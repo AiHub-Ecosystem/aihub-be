@@ -36,11 +36,11 @@ two-minute claim lease remains for work that has not reached the dispatch mark.
 before reading the Audio asset. After a successful read, it takes a fresh
 timestamp immediately before attempting to record `dispatch_started_at`. It
 uses that timestamp both to check retention and to write the dispatch mark.
-If the timestamp is at or after the deadline, the job fails with
-`AUDIO_ASSET_EXPIRED` without a dispatch mark, an AI Service call, or billable
-usage. If the timestamp is before the deadline, the worker can call the AI
-Service once the mark succeeds, even if PostgreSQL finishes the write after
-the deadline.
+At or after the deadline, the worker attempts a pre-dispatch failure with
+`AUDIO_ASSET_EXPIRED` and exits without marking dispatch, calling the AI
+Service, or generating billable usage. If the timestamp is before the
+deadline, the worker can call the AI Service once the mark succeeds, even if
+PostgreSQL finishes the write after the deadline.
 
 A worker can record a pre-dispatch failure only while `dispatch_started_at`
 is unset. It releases the Sandbox dispatch reservation only if its failure

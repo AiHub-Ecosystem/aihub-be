@@ -124,11 +124,12 @@ export interface SpeakingGradingJobRepositoryPort {
   /** Releases successful job's monthly-quota reservation after metering handoff. */
   releaseQuotaReservation(jobId: string): Promise<boolean>;
 
-  /** Any non-terminal state -> `failed` with the error. */
+  /** Fails a non-terminal job, optionally only while its dispatch mark is unset. */
   fail(input: {
     readonly jobId: string;
     readonly error: SpeakingGradingJobError;
     readonly completedAt: Date;
+    readonly onlyBeforeDispatch?: true;
   }): Promise<boolean>;
 
   /** Active quota reservations (`queued`, `running`, or `succeeded` whose meter has not counted it yet) for the Organization and Environment, whatever month they were created in. */

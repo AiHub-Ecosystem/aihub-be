@@ -176,6 +176,10 @@ export class ProcessSpeakingGradingJob {
     }
 
     const dispatchStartedAt = this.now();
+    if (asset.retentionExpiresAt.getTime() <= dispatchStartedAt.getTime()) {
+      await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
+      return;
+    }
     if (
       !(await this.dependencies.repository.markDispatchStarted(
         job.jobId,
@@ -196,6 +200,7 @@ export class ProcessSpeakingGradingJob {
       jobId: job.jobId,
       error,
       completedAt: this.now(),
+      onlyBeforeDispatch: true,
     });
     if (failed && job.environment === 'sandbox') {
       await this.dependencies.sandboxBudget

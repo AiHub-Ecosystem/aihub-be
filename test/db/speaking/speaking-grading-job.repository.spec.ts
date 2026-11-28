@@ -330,6 +330,53 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     expect(requeued).not.toHaveProperty('leaseExpiresAt');
   });
 
+  it('refuses a pre-dispatch failure after a reclaimed job marks dispatch', async () => {
+    const job = makeJob();
+    await repository.create(job);
+    await claimJobForWorker(job);
+
+    const reclaimedAt = new Date(NOW.getTime() + 60_000);
+    await repository.releaseExpiredLeases(reclaimedAt);
+    await expect(
+      repository.claim({
+        jobId: job.jobId,
+        now: reclaimedAt,
+        leaseExpiresAt: new Date(reclaimedAt.getTime() + 60_000),
+        expireBefore: new Date(reclaimedAt.getTime() - 15 * 60_000),
+      }),
+    ).resolves.toMatchObject({ status: 'running' });
+    await expect(
+      repository.markDispatchStarted(job.jobId, reclaimedAt),
+    ).resolves.toBe(true);
+
+    const expiredAssetFailure = {
+      jobId: job.jobId,
+      error: {
+        code: 'AUDIO_ASSET_EXPIRED',
+        message: 'Speaking audio asset has expired',
+        retryable: false,
+      },
+      completedAt: new Date(reclaimedAt.getTime() + 1),
+      onlyBeforeDispatch: true as const,
+    };
+    await expect(workerRepository.fail(expiredAssetFailure)).resolves.toBe(
+      false,
+    );
+    await expect(
+      repository.findOwned(owner(job), job.jobId),
+    ).resolves.toMatchObject({
+      status: 'running',
+      dispatchStartedAt: reclaimedAt,
+    });
+    await expect(
+      repository.succeed({
+        jobId: job.jobId,
+        result: RESULT,
+        completedAt: reclaimedAt,
+      }),
+    ).resolves.toBe(true);
+  });
+
   it('interrupts dispatched jobs and expires queued jobs in one sweep update each', async () => {
     const dispatched = makeJob();
     await repository.create(dispatched);
@@ -420,11 +467,18 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       leaseExpiresAt: new Date(NOW.getTime() + 60_000),
       expireBefore: new Date(NOW.getTime() - 15 * 60_000),
     });
-    await repository.fail({
-      jobId: terminal.jobId,
-      error: { code: 'JOB_EXPIRED', message: 'Job expired.', retryable: true },
-      completedAt: NOW,
-    });
+    await expect(
+      repository.fail({
+        jobId: terminal.jobId,
+        error: {
+          code: 'JOB_EXPIRED',
+          message: 'Job expired.',
+          retryable: true,
+        },
+        completedAt: NOW,
+        onlyBeforeDispatch: true,
+      }),
+    ).resolves.toBe(true);
 
     await expect(
       repository.countInFlight({

@@ -397,17 +397,22 @@ export class PostgresSpeakingGradingJobRepository
     readonly jobId: string;
     readonly error: SpeakingGradingJobError;
     readonly completedAt: Date;
+    readonly onlyBeforeDispatch?: true;
   }): Promise<boolean> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly { readonly jobId: string }[]
       >(
-        `UPDATE speaking_grading_jobs SET status = 'failed', result = NULL, quota_reservation_active = false, completed_at = $2, lease_expires_at = NULL, error_code = $3, error_message = $4, error_retryable = $5 WHERE job_id = $1 AND status IN ('queued', 'running') RETURNING job_id AS "jobId"`,
+        `UPDATE speaking_grading_jobs SET status = 'failed', result = NULL, quota_reservation_active = false, completed_at = $2, lease_expires_at = NULL, error_code = $3, error_message = $4, error_retryable = $5
+         WHERE job_id = $1 AND status IN ('queued', 'running')
+           AND (NOT $6::boolean OR dispatch_started_at IS NULL)
+         RETURNING job_id AS "jobId"`,
         input.jobId,
         input.completedAt,
         input.error.code,
         input.error.message,
         input.error.retryable,
+        input.onlyBeforeDispatch ?? false,
       );
       return rows.length === 1;
     });
