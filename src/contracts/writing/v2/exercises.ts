@@ -33,22 +33,26 @@ const CommentSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ExerciseReferenceFields = {
+  prompt: Type.String({ minLength: 1, maxLength: 2_000 }),
+  question_type: Type.String({ minLength: 1 }),
+  image_url: Type.Optional(
+    Type.Union([
+      Type.String({
+        minLength: 1,
+        maxLength: WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH,
+      }),
+      Type.Null(),
+    ]),
+  ),
+  comments: Type.Array(CommentSchema, { minItems: 1 }),
+};
+
 export const WritingExerciseErrorSchema = Type.Object(
   {
     criterion: CriterionIdSchema,
     error_code: ErrorCodeSchema,
-    prompt: Type.String({ minLength: 1, maxLength: 2_000 }),
-    question_type: Type.String({ minLength: 1 }),
-    image_url: Type.Optional(
-      Type.Union([
-        Type.String({
-          minLength: 1,
-          maxLength: WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH,
-        }),
-        Type.Null(),
-      ]),
-    ),
-    comments: Type.Array(CommentSchema, { minItems: 1 }),
+    ...ExerciseReferenceFields,
   },
   { additionalProperties: false },
 );
@@ -72,6 +76,37 @@ export const CreateMicroExerciseRequestSchema = Type.Object(
 export type CreateMicroExerciseRequest = Static<
   typeof CreateMicroExerciseRequestSchema
 >;
+
+export const WritingPracticeSessionPathSchema = Type.Object(
+  {
+    session_id: Type.String({
+      pattern:
+        '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    }),
+  },
+  { additionalProperties: false },
+);
+
+export const CreatePracticeSessionExerciseRequestSchema = Type.Object(
+  {
+    ...ExerciseSelection,
+    criterion: CriterionIdSchema,
+    error_code: ErrorCodeSchema,
+    exercise_index: Type.Integer({
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+    }),
+    reference: Type.Optional(
+      Type.Object(ExerciseReferenceFields, { additionalProperties: false }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export type CreatePracticeSessionExerciseInput = Static<
+  typeof CreatePracticeSessionExerciseRequestSchema
+> &
+  Static<typeof WritingPracticeSessionPathSchema>;
 
 export const CreateLongWritingExerciseRequestSchema = Type.Object(
   {
@@ -295,6 +330,24 @@ export const MicroExerciseResponseSchema = Type.Union([
 ]);
 
 export type MicroExerciseResponse = Static<typeof MicroExerciseResponseSchema>;
+
+export const PlannedMicroExerciseTypesSchema = Type.Array(
+  MicroExerciseTypeSchema,
+  { minItems: 3 },
+);
+
+export const PracticeSessionExerciseResponseSchema = Type.Union(
+  MicroExerciseResponseSchema.anyOf.map((variant) =>
+    Type.Object(
+      { ...variant.properties, planned_types: PlannedMicroExerciseTypesSchema },
+      { additionalProperties: false },
+    ),
+  ),
+);
+
+export type PracticeSessionExerciseResponse = Static<
+  typeof PracticeSessionExerciseResponseSchema
+>;
 
 const LongWritingExerciseResponse = Type.Object(
   {

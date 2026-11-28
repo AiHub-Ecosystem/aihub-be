@@ -4445,6 +4445,58 @@
           ]
         },
         {
+          "name": "Create a practice-session exercise",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Identity",
+                "value": "{{declaredUserId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_index\": 1,\n  \"topic\": \"Environment\",\n  \"writing_task\": 2,\n  \"criterion\": \"coherence_cohesion\",\n  \"error_code\": \"CC03\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/v2/ielts/writing/practice-sessions/{{$guid}}/micro-exercises",
+            "description": "Creates the first exercise in a new practice session. Replace the generated path UUID with a retained UUID to continue a session or retry it. Reuse the request body and Idempotency-Key when retrying."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('success envelope carries the right operation and an AIHUB-generated request id', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.meta.operation).to.eql('writing.v2.practice-sessions.micro-exercises.create');",
+                  "  pm.expect(body.meta.service).to.eql('ai-writing');",
+                  "  pm.expect(body.meta.request_id).to.match(/^req_[0-9A-HJKMNP-TV-Z]{26}$/);",
+                  "});",
+                  "pm.test('response includes the planned exercise type', function () {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.planned_types[0]).to.equal(data.meta.type);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "4. List Writing Task 1 templates",
           "request": {
             "method": "GET",

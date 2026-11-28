@@ -1325,7 +1325,7 @@ describe('buildOpenApiDocument', () => {
     expect(major).toBeDefined();
     const doc = buildOpenApiDocument(major) as OpenApiDocument;
 
-    expect(V2_OPERATION_IDS).toHaveLength(11);
+    expect(V2_OPERATION_IDS).toHaveLength(12);
     for (const operationId of V2_OPERATION_IDS) {
       const catalogued: OperationDef = OPERATION_CATALOG[operationId];
       const pathItem = doc.paths[catalogued.path];
@@ -1344,6 +1344,30 @@ describe('buildOpenApiDocument', () => {
     expect(
       Object.keys(doc.paths).filter((path) => !path.startsWith('/v2/')),
     ).toEqual([]);
+  });
+
+  it('documents the practice-session UUID and its operation-specific conflict', () => {
+    const doc = buildOpenApiDocument(findPublicApiMajor(2)) as OpenApiDocument;
+    const route =
+      doc.paths[
+        '/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises'
+      ]?.post;
+
+    expect(route?.parameters).toContainEqual({
+      name: 'session_id',
+      in: 'path',
+      required: true,
+      schema:
+        OPERATION_CATALOG['writing.v2.practice-sessions.micro-exercises.create']
+          .pathParamsSchema.properties.session_id,
+    });
+    expect(route?.responses['409']).toHaveProperty(
+      'description',
+      'IDEMPOTENCY_CONFLICT | WRITING_SESSION_CONFLICT',
+    );
+    expect(JSON.stringify(doc.components.responses['Error409'])).not.toContain(
+      'WRITING_SESSION_CONFLICT',
+    );
   });
 
   it('embeds the exact request and response schema objects from the catalog', () => {

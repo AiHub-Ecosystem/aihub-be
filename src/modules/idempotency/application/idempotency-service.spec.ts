@@ -121,6 +121,30 @@ async function withFakeTimers(run: () => Promise<void>): Promise<void> {
 }
 
 describe('IdempotencyService', () => {
+  it('stores the practice-session replay owner without changing key scope or leaking it into the result', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_000);
+    const result = { data: { exercise: [] } };
+
+    await expect(
+      service.execute(
+        {
+          ...input(),
+          operation: 'writing.v2.practice-sessions.micro-exercises.create',
+          deadlineAt: new Date(1_050),
+        },
+        async () => result,
+        () => result,
+      ),
+    ).resolves.toEqual({ result, replay: false });
+
+    expect(repository.completed).toHaveLength(1);
+    expect(repository.completed[0]).toMatchObject({
+      actorScope: '',
+      responseBody: { ...result, end_user_id: 'user_1' },
+    });
+  });
+
   it('checks for an exact completed gateway replay without reserving or changing the record', async () => {
     const repository = new FakeRepository();
     repository.completedMatch = {
@@ -643,6 +667,7 @@ describe('IdempotencyService', () => {
   it.each([
     [401, 'AI_SERVICE_UNAVAILABLE', 503, 'failed'],
     [403, 'AI_SERVICE_UNAVAILABLE', 503, 'failed'],
+    [403, 'NOT_FOUND', 404, 'deleted'],
     [408, 'AI_SERVICE_ERROR', 502, 'deleted'],
     [425, 'AI_SERVICE_ERROR', 502, 'deleted'],
   ] as const)(

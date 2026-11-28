@@ -524,6 +524,7 @@ export function collectSourceTextFailures(options) {
       '/v2/ielts/writing/task1/grade',
       '/v2/ielts/writing/task2/grade',
       '/v2/ielts/writing/micro-exercises',
+      '/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises',
       '/v2/ielts/writing/long-writing-exercises',
       '/v2/ielts/writing/micro-exercises/grade',
       '/v2/ielts/speaking/questions/grade',

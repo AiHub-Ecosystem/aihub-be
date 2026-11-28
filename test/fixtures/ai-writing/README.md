@@ -1,5 +1,9 @@
 # AI Writing fixtures
 
+`micro-session-v3-gap-filling.response.json` is the complete dev response for
+the first generation of exercise 2 in the provider's November 28 follow-up
+for ADR-0202. It includes the full set of ten questions and the session plan.
+
 ## Response limits (#377)
 
 AIHUB reads an AI Service response as untrusted input. It bounds the body it

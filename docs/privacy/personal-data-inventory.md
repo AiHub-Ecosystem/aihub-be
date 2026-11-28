@@ -73,6 +73,23 @@ retention prune. The audit and its prune are implemented but not deployed.
 Public cache behavior for existing chart objects is still unverified; the
 configured `max-age=300` is not an observed stale-serving bound.
 
+### Writing practice sessions (A6)
+
+For the operation in [ADR-0202](../adr/0202-writing-practice-sessions.md),
+Writing stores the Organization and End-User IDs, provider session identifier,
+exercise plan, and generated exercises including answer keys without a TTL.
+AIHUB stores the completed response for idempotency replay. The 24-hour replay
+window limits retrieval. Physical erasure is handled separately.
+
+For subject erasure, coordinate with the Writing team to delete sessions by
+Organization and End-User ID and confirm deletion of their exercise items.
+Stop new requests for the subject and let outstanding generation and replay
+writes settle before completing erasure. In each applicable AIHUB environment
+database, scope replay erasure to `idempotency_records` matching the authorized
+`organization_id`, `response_body ->> 'end_user_id'` (resolved End-User ID), and
+operation `writing.v2.practice-sessions.micro-exercises.create`. Record
+completion for both stores. This is an operator procedure.
+
 ### Speaking grading jobs (A6)
 
 Postgres `speaking_grading_jobs` stores the Organization and End-User IDs,

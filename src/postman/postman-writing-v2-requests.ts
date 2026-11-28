@@ -196,6 +196,23 @@ export function writingV2Folder(): Record<string, unknown> {
   pm.expect(data.comment).to.be.a('string');
 });`,
       ),
+      exerciseRequest(
+        'Create a practice-session exercise',
+        'Creates the first exercise in a new practice session. Replace the generated path UUID with a retained UUID to continue a session or retry it. Reuse the request body and Idempotency-Key when retrying.',
+        '/v2/ielts/writing/practice-sessions/{{$guid}}/micro-exercises',
+        {
+          exercise_index: 1,
+          topic: 'Environment',
+          writing_task: 2,
+          criterion: 'coherence_cohesion',
+          error_code: 'CC03',
+        },
+        'writing.v2.practice-sessions.micro-exercises.create',
+        `pm.test('response includes the planned exercise type', function () {
+  const data = pm.response.json().data;
+  pm.expect(data.planned_types[0]).to.equal(data.meta.type);
+});`,
+      ),
       {
         name: '4. List Writing Task 1 templates',
         request: {

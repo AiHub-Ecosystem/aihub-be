@@ -1,13 +1,17 @@
+import { createHash } from 'node:crypto';
+
 import { type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { MODEL_TEXT_MAX_LENGTH } from '@/contracts/model-text';
 import {
   type CreateLongWritingExerciseRequest,
   type CreateMicroExerciseRequest,
+  type CreatePracticeSessionExerciseInput,
   type GradeMicroExerciseRequest,
   type LongWritingExerciseResponse,
   LongWritingExerciseResponseSchema,
@@ -15,6 +19,8 @@ import {
   type MicroExerciseGradeResponse,
   MicroExerciseGradeResponseSchema,
   type MicroExerciseResponse,
+  PlannedMicroExerciseTypesSchema,
+  type PracticeSessionExerciseResponse,
 } from '@/contracts/writing/v2/exercises';
 import { contractViolation } from '@/downstream/contract-violation';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
@@ -169,6 +175,77 @@ export const createMicroExerciseAdapter: DownstreamAdapter<
 
   parseResponse: (response) => parseMicroExerciseResponse(response.body),
   parseError: parseWritingExerciseError,
+};
+
+const SESSION_EXERCISE_CREATE =
+  'writing.v2.practice-sessions.micro-exercises.create';
+
+export const createPracticeSessionExerciseAdapter: DownstreamAdapter<
+  CreatePracticeSessionExerciseInput,
+  PracticeSessionExerciseResponse
+> = {
+  operation: SESSION_EXERCISE_CREATE,
+  downstream: 'ai-writing',
+
+  buildRequest(input, context): DownstreamRequest {
+    const { environment, organizationId, userId } = context;
+    if (
+      environment === undefined ||
+      organizationId === undefined ||
+      userId === undefined
+    ) {
+      throw internalError('Writing practice session context is incomplete');
+    }
+    const sessionId = createHash('sha256')
+      .update(
+        JSON.stringify([environment, organizationId, userId, input.session_id]),
+      )
+      .digest('hex');
+    return jsonRequest(
+      OPERATION_CATALOG[SESSION_EXERCISE_CREATE].downstreamPath,
+      context,
+      {
+        session_id: sessionId,
+        exercise_index: input.exercise_index,
+        topic: input.topic,
+        writing_task: input.writing_task,
+        criterion: providerCriterion(input.criterion),
+        error_code: input.error_code,
+        references:
+          input.reference === undefined
+            ? []
+            : [providerReference(input.reference)],
+      },
+    );
+  },
+
+  parseResponse({ body }) {
+    const data = parseMicroExerciseResponse(body);
+    const plan = isRecord(body) ? body['planned_types'] : undefined;
+    if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
+      throw contractViolation('response has an invalid micro-exercise plan');
+    }
+    return { ...data, planned_types: plan };
+  },
+
+  parseError(status, body) {
+    const code = isRecord(body) ? body['error_code'] : undefined;
+    if (status === 403 && code === 'forbidden') {
+      return {
+        code: 'NOT_FOUND',
+        message: 'Writing practice session not found',
+        retryable: false,
+      };
+    }
+    if (status === 409 && code === 'conflict') {
+      return {
+        code: 'WRITING_SESSION_CONFLICT',
+        message: 'Request conflicts with the Writing practice session',
+        retryable: false,
+      };
+    }
+    return parseWritingExerciseError(status, body);
+  },
 };
 
 export const createLongWritingExerciseAdapter: DownstreamAdapter<
