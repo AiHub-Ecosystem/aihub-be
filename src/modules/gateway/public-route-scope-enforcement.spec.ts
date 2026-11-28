@@ -10,16 +10,14 @@ import {
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
-import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/api-key-user-identity.guard';
-import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
-import {
-  REQUIRED_API_KEY_SCOPE_METADATA,
-  RequireApiKeyScope,
-} from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
+  ApiKeyGuard,
+  ApiKeyUserIdentityGuard,
+  REQUIRED_API_KEY_SCOPE_METADATA,
   REQUIRED_OPERATION_METADATA,
-} from '@/modules/identity/shared/presentation/require-operation.decorator';
+  RequireApiKeyScope,
+} from '../../../test/support/cross-module-identity';
 import { getOwnPrototypeMethod } from '../../../test/support/own-prototype-method';
 
 type Handler = (...args: never[]) => unknown;

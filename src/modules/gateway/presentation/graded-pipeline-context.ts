@@ -10,7 +10,6 @@ import { markRequestAdmission } from '@/common/http/hooks/request-timing.hook';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import { getAuthenticatedApiKey } from '@/common/security/authenticated-request';
 import type { GradedPipelineContext } from '@/modules/gateway/application/graded-request/graded-pipeline.port';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import {
   markGradedCompletionSettled,
   markGradedCompletionStarted,
@@ -20,6 +19,7 @@ import {
   addMeteringEvidence,
   getMeteringEvidence,
 } from '@/modules/metering/public/metering-evidence';
+import type { AuthenticatedRequest } from './authenticated-request';
 import { reportStanding } from './rate-limit-standing';
 
 export function createGradedPipelineContext<K extends OperationId>(

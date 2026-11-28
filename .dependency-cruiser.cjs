@@ -575,6 +575,14 @@ module.exports = {
       to: { path: '^src/modules/gateway/' },
     },
     {
+      name: 'no-gateway-identity-import',
+      severity: 'error',
+      comment:
+        'Gateway declares the API-key, user-identity and request shapes it consumes; Identity satisfies them. No Gateway file, source or spec, imports Identity, including type-only imports (#2056). Specs compose Identity guards through test/support instead.',
+      from: { path: '^src/modules/gateway/' },
+      to: { path: '^src/modules/identity/' },
+    },
+    {
       name: 'no-non-module-private-import',
       severity: 'error',
       comment:

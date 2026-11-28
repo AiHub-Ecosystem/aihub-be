@@ -1,6 +1,6 @@
 import type { FastifyReply } from 'fastify';
 
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import type { AuthenticatedRequest } from './authenticated-request';
 import { createGradedPipelineContext } from './graded-pipeline-context';
 
 describe('createGradedPipelineContext', () => {

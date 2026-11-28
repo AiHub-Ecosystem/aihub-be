@@ -6,12 +6,33 @@ import type {
   ResponseFor,
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import type { RateLimitStanding } from '@/modules/gateway/application/rate-limiter.port';
-import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
-import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import type {
   MeteringEvidence,
   MeteringGatheredEvidence,
 } from '@/modules/metering/public/metering-evidence';
+
+/**
+ * The identity shapes the graded pipeline consumes. Identity satisfies them
+ * structurally; Gateway declares them so the type edge stays one-way (#2056).
+ */
+export interface AuthenticatedApiKey {
+  readonly organizationId: string;
+  readonly apiKeyId: string;
+  readonly environment: string;
+  readonly scopes: readonly string[];
+  readonly rateLimitRpm: number;
+  readonly maxConcurrent: number;
+  readonly monthlyRequestQuota: number | null;
+  readonly hardStopOnQuota: boolean;
+  readonly allowedEnvironments: readonly string[];
+}
+
+export interface ResolvedUserIdentity {
+  readonly userId: string;
+  readonly organizationId: string;
+  readonly scopes: readonly string[];
+  readonly mode: 'declared_id' | 'signed_assertion';
+}
 
 /** Request-scoped effects supplied by the presentation boundary. */
 export interface GradedPipelineMetering {

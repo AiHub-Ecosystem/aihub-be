@@ -91,6 +91,9 @@ const nonModuleRule = rules.find(
 const cliSpeakingAvatarRule = rules.find(
   (rule) => rule.name === 'no-cli-speaking-avatar-infrastructure-import',
 );
+const gatewayIdentityRule = rules.find(
+  (rule) => rule.name === 'no-gateway-identity-import',
+);
 
 function matches(pattern: string | string[], path: string): boolean {
   const patterns = Array.isArray(pattern) ? pattern : [pattern];
@@ -526,6 +529,34 @@ describe('restricted-edge import rules', () => {
       ),
     ).toBe(false);
   });
+
+  it('keeps every gateway source file free of identity imports', () => {
+    expect(gatewayIdentityRule?.severity).toBe('error');
+    // No `pathNot` on either side: an application port or a shared primitive
+    // on the identity side, and a spec file on the gateway side, are still
+    // violations because Gateway owns its shapes and its test seam is outside
+    // the module tree.
+    expect(gatewayIdentityRule?.to.pathNot).toBeUndefined();
+    expect(gatewayIdentityRule?.from.pathNot).toBeUndefined();
+    expect(
+      matches(
+        gatewayIdentityRule?.from.path ?? '',
+        'src/modules/gateway/presentation/graded-pipeline-context.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        gatewayIdentityRule?.to.path ?? '',
+        'src/modules/identity/api-keys/application/api-key-authenticator.port',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        gatewayIdentityRule?.from.path ?? '',
+        'src/modules/identity/api-keys/application/api-key-authenticator.port',
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('dependency-cruiser cache policy', () => {
@@ -583,7 +614,7 @@ describe('dependency-cruiser cache policy', () => {
  * The module each fixture folder is created under; every case before #1733
  * predates the field, so it defaults to identity.
  */
-type FixtureModule = 'identity' | 'writing' | 'avatar';
+type FixtureModule = 'identity' | 'writing' | 'avatar' | 'gateway';
 
 interface DependencyRuleCase {
   readonly name: string;
@@ -661,6 +692,26 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
           "import { OPERATION_DISPATCHER } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';\nvoid OPERATION_DISPATCHER;\n",
       },
     },
+    {
+      name: 'a gateway file importing an identity port with a type-only import',
+      folder: '.tmp-gateway-identity-edge',
+      rule: 'no-gateway-identity-import',
+      module: 'gateway',
+      files: {
+        'application/probe.ts':
+          "import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';\nexport type Probe = AuthenticatedApiKey;\n",
+      },
+    },
+    {
+      name: 'a gateway spec importing an identity port',
+      folder: '.tmp-gateway-identity-spec-edge',
+      rule: 'no-gateway-identity-import',
+      module: 'gateway',
+      files: {
+        'presentation/probe.spec.ts':
+          "import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';\nexport type Probe = AuthenticatedRequest;\n",
+      },
+    },
   ].map(({ name, folder, rule, module, files }) => ({
     name,
     folder,
@@ -679,6 +730,7 @@ function runDependencyRuleCases() {
     identity: join(workspaceRoot(), 'src', 'modules', 'identity'),
     writing: join(workspaceRoot(), 'src', 'modules', 'writing'),
     avatar: join(workspaceRoot(), 'src', 'modules', 'avatar'),
+    gateway: join(workspaceRoot(), 'src', 'modules', 'gateway'),
   };
   try {
     for (const { folder, files, module } of dependencyRuleCases) {
@@ -735,6 +787,7 @@ describe('cross-module import rule over the real tree', () => {
   let authBoundaryViolations: Array<{ from: string; to: string }>;
   let nonModuleViolations: Array<{ from: string; to: string }>;
   let cliSpeakingAvatarViolations: Array<{ from: string; to: string }>;
+  let gatewayIdentityViolations: Array<{ from: string; to: string }>;
 
   beforeAll(() => {
     const result = spawnSync(
@@ -786,10 +839,15 @@ describe('cross-module import rule over the real tree', () => {
     cliSpeakingAvatarViolations = violationsFor(
       'no-cli-speaking-avatar-infrastructure-import',
     );
+    gatewayIdentityViolations = violationsFor('no-gateway-identity-import');
   });
 
   it('reports no imports of another module internal files', () => {
     expect(violations).toEqual([]);
+  });
+
+  it('reports no gateway import of identity, including type-only edges', () => {
+    expect(gatewayIdentityViolations).toEqual([]);
   });
 
   it('reports no guard, interceptor, or decorator left', () => {
