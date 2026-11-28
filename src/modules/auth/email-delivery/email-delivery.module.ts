@@ -80,6 +80,7 @@ import {
 } from './infrastructure/email-outbox-poller.scheduler';
 import {
   recordEmailOutboxBackpressureRefusal,
+  recordEmailOutboxFirstHandoff,
   registerEmailDeliveryMetrics,
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
@@ -237,6 +238,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
             shouldStop: isShuttingDown,
             onTerminalFailure: reportTerminalEmailDeliveryFailure,
             onUnrecognisedPayload: reportUnrecognisedEmailPayload,
+            onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
             onProviderConfigurationFailure:
               reportEmailProviderConfigurationFailure,
             dailySendBudget,

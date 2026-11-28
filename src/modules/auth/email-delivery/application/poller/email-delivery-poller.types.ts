@@ -23,6 +23,11 @@ export interface EmailDeliveryPollerOptions
   readonly onUnrecognisedPayload?: (request: {
     readonly kind: EmailDeliveryRequestRecord['kind'];
   }) => void;
+  /** Once per request, after a provider response confirms its first handoff. */
+  readonly onFirstProviderHandoff?: (handoff: {
+    readonly kind: EmailDeliveryRequestRecord['kind'];
+    readonly latencyMs: number;
+  }) => void;
 }
 
 export type EmailDispatchOutcome =

@@ -18,6 +18,10 @@ import type {
   EmailDispatchWalReadPort,
 } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import {
+  EMAIL_DELIVERY_KINDS,
+  EMAIL_KIND_POLICIES,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
@@ -65,19 +69,51 @@ export class PostgresEmailDispatchStore
     return row as EmailDeliveryDispatchState | null;
   }
 
+  async readDispatchStates(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, EmailDeliveryDispatchState>> {
+    const rows = await this.client.emailDeliveryRequest.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        status: true,
+        attempts: true,
+        lastAttemptAt: true,
+        leaseExpiresAt: true,
+      },
+    });
+    return new Map(
+      rows.map(({ id, ...state }) => [id, state as EmailDeliveryDispatchState]),
+    );
+  }
+
+  async readKinds(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const rows = await this.client.emailDeliveryRequest.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, kind: true },
+    });
+    return new Map(rows.map(({ id, kind }) => [id, kind]));
+  }
+
   async queuedIds(input: {
-    readonly afterId?: string;
+    readonly kinds: readonly string[];
+    readonly excludeIds: readonly string[];
     readonly limit: number;
   }): Promise<readonly string[]> {
-    const rows = await this.client.emailDeliveryRequest.findMany({
-      where: {
-        status: 'queued',
-        ...(input.afterId === undefined ? {} : { id: { gt: input.afterId } }),
-      },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: input.limit,
-    });
+    const priority = EMAIL_DELIVERY_KINDS.map(
+      (kind) => `WHEN '${kind}' THEN ${EMAIL_KIND_POLICIES[kind].priorityTier}`,
+    ).join(' ');
+    const rows = await authQueryRows<{ id: string }>(
+      this.client,
+      `SELECT id FROM email_delivery_requests
+       WHERE status = 'queued' AND kind = ANY($1::text[])
+         AND NOT (id = ANY($2::text[]))
+       ORDER BY CASE kind ${priority} ELSE 5 END, created_at, id
+       LIMIT $3`,
+      [input.kinds, input.excludeIds, input.limit],
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -94,6 +130,23 @@ export class PostgresEmailDispatchStore
       [this.walSlotName],
     );
     return rows[0]?.confirmed_flush_lsn ?? null;
+  }
+
+  async recordFirstProviderHandoff(input: {
+    readonly id: string;
+    readonly owner: string;
+    readonly handedOffAt: Date;
+  }): Promise<boolean> {
+    const result = await this.client.emailDeliveryRequest.updateMany({
+      where: {
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+        firstProviderHandoffAt: null,
+      },
+      data: { firstProviderHandoffAt: input.handedOffAt },
+    });
+    return result.count === 1;
   }
 
   async markProviderAccepted(input: {

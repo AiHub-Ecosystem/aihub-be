@@ -29,6 +29,10 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
+  allowProviderOutagePermit,
+  allowSendRateReservation,
+} from './email-dispatch-permits';
+import {
   type PostgresAuthClient,
   createPostgresAuthClient,
 } from './postgres-auth.client';
@@ -43,16 +47,6 @@ const NOW = new Date('2026-10-05T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
 const OWNER_A = 'outbox-instance-a';
 const OWNER_B = 'outbox-instance-b';
-const allowSendRateReservation = {
-  reserve: async () => ({ reserved: true as const }),
-};
-const allowProviderOutagePermit = {
-  acquireSendPermit: async () => ({ allowed: true as const }),
-  releaseProbe: async () => undefined,
-  recordProviderFailure: async (retryAfterMs: number) => retryAfterMs,
-  recordProviderReachable: async () => undefined,
-  readOutageDurationMs: async () => 0,
-};
 const allowInvitationEmailRateLimit = {
   check: async () => ({ allowed: true as const }),
   consume: async () => ({ allowed: true as const }),
@@ -1314,6 +1308,8 @@ describe('email outbox dispatch poller', () => {
       const unreachable: EmailDispatchPollerPort = {
         claim: (input) => store.claim(input),
         reserveAttempt: (input) => store.reserveAttempt(input),
+        recordFirstProviderHandoff: (input) =>
+          store.recordFirstProviderHandoff(input),
         releaseUnspentAttempt: (input) => store.releaseUnspentAttempt(input),
         markProviderAccepted: async () => {
           throw new Error('store is unavailable');

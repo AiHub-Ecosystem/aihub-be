@@ -486,7 +486,27 @@ export class EmailDeliveryPollerDispatchSteps {
     // The row's own id is the provider idempotency key: it is already unique,
     // already durable, and already what every attempt of this request has
     // used, so an uncertain handoff can be retried without a second email.
-    return this.sender.send(message, { idempotencyKey: request.id });
+    const handedOffAt = this.now();
+    const response = await this.sender.send(message, {
+      idempotencyKey: request.id,
+    });
+    try {
+      if (
+        await this.store.recordFirstProviderHandoff({
+          id: request.id,
+          owner: this.options.owner,
+          handedOffAt,
+        })
+      ) {
+        this.options.onFirstProviderHandoff?.({
+          kind: request.kind,
+          latencyMs: handedOffAt.getTime() - request.createdAt.getTime(),
+        });
+      }
+    } catch {
+      // Telemetry must not change a confirmed provider outcome.
+    }
+    return response;
   }
 
   private reportProviderConfigurationFailure(status: 401 | 403): void {

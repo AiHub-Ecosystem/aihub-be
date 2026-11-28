@@ -644,6 +644,40 @@ key suppress duplicates within Resend's 24-hour idempotency retention. An
 ambiguous outcome replayed after that window may duplicate a send; see the
 provider idempotency limit above and ADR-0122.
 
+### Scheduling bound and password-reset handoff latency
+
+The consumer keeps at most 500 requests pending. Invitations and API-key
+notices hold at most 450 of those positions; the other 50 are reserved for
+password-reset, verification, and MFA or password-change notices. Each batch
+is claimed from every pending ID, ranked by kind priority, FIFO, and
+invitation fair share (ADR-0153 amendment for #2005). If 450 routine requests
+are pending, a routine WAL message waits for a free routine position. Queued
+reset, verification, and MFA rows still take the reserved positions while it
+waits; only the acknowledgement of later commits waits for it.
+
+A WAL message whose kind only a newer release knows is skipped. It stays queued
+and unattempted, and it does not hold its commit's acknowledgement.
+`aihub_email_outbox_unsupported_kind_total` counts each skip, and the
+`email_outbox_unsupported_kind` warning names the kind once per process. During
+a rolling deployment this is expected until the newer release starts and its
+startup reconciliation dispatches the row. If it keeps rising after every
+replica runs the newer release, a writer is ahead of the reader rollout
+(ADR-0128).
+
+#### Password-reset handoff latency
+
+`aihub_email_outbox_first_handoff_seconds{kind}` records one sample per
+request, when a provider response confirms its first handoff, measured from
+the row's `created_at` to the start of that call. `first_provider_handoff_at`
+on the row deduplicates the sample, so retries add none. `AIHUBEmailPasswordResetHandoffSlow` fires when more than
+5% of password-reset samples in 5 minutes exceeded 12 seconds (p95 above 12s),
+with at least ten samples, for 5 minutes. A queue that stops sending produces
+no samples; `AIHUBEmailOutboxQueueAgeAboveBound` covers that case.
+
+When it fires, check `EmailOutboxWalSlotUnavailable`, the queued count and
+oldest age by kind, `aihub_email_outbox_unsupported_kind_total`, the provider
+outage circuit, and the shared send-rate limiter.
+
 ### PostgreSQL and Vault setup
 
 Provision these settings on both the Production and Sandbox databases before

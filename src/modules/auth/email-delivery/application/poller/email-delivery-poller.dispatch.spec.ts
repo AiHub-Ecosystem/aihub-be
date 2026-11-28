@@ -100,7 +100,55 @@ describe('EmailDeliveryPoller', () => {
       cancelled: 0,
       failed: 0,
       deferred: 0,
+      claimedIds: [ROW_ID],
     });
+  });
+
+  it('reports queue-to-first-handoff latency once, on the first attempt only', async () => {
+    const handoffs: { kind: string; latencyMs: number }[] = [];
+    const { poller, store } = harness({
+      now: () => new Date(NOW.getTime() + 1_500),
+      onFirstProviderHandoff: (handoff) => handoffs.push(handoff),
+    });
+    store.firstHandoffs.add('edr_retried');
+    store.claimResult = [
+      claimed(),
+      claimed({ id: 'edr_retried', attempts: 1, lastAttemptAt: NOW }),
+    ];
+
+    await poller.runOnce();
+
+    expect(handoffs).toEqual([
+      { kind: 'verification_email', latencyMs: 1_500 },
+    ]);
+  });
+
+  it('does not report a handoff when transport never confirms provider receipt', async () => {
+    const handoffs: number[] = [];
+    const { poller, store, sender } = harness({
+      onFirstProviderHandoff: ({ latencyMs }) => handoffs.push(latencyMs),
+    });
+    store.claimResult = [claimed()];
+    sender.failure = new EmailProviderTransportError();
+    await poller.runOnce();
+    expect(handoffs).toEqual([]);
+  });
+
+  it('does not sample a refunded provider handoff twice on a later retry', async () => {
+    const handoffs: number[] = [];
+    let now = NOW;
+    const { poller, store, sender } = harness({
+      now: () => now,
+      onFirstProviderHandoff: ({ latencyMs }) => handoffs.push(latencyMs),
+    });
+    store.claimResult = [claimed()];
+    sender.response = { status: 503, retryAfter: undefined };
+    await poller.runOnce();
+    now = new Date(NOW.getTime() + 120_000);
+    sender.response = { status: 202, retryAfter: undefined };
+    await poller.runOnce();
+    expect(sender.sends).toHaveLength(2);
+    expect(handoffs).toHaveLength(1);
   });
 
   it('sends a password reset request for its own kind', async () => {
@@ -717,6 +765,7 @@ describe('EmailDeliveryPoller', () => {
       cancelled: 1,
       failed: 0,
       deferred: 0,
+      claimedIds: [ROW_ID],
     });
   });
 
@@ -788,6 +837,7 @@ describe('EmailDeliveryPoller', () => {
       cancelled: 0,
       failed: 0,
       deferred: 0,
+      claimedIds: ['edr_first', 'edr_second'],
     });
   });
 
@@ -1007,6 +1057,7 @@ describe('EmailDeliveryPoller', () => {
       cancelled: 0,
       failed: 0,
       deferred: 0,
+      claimedIds: [ROW_ID],
     });
   });
 

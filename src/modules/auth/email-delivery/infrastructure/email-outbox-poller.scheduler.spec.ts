@@ -29,6 +29,7 @@ class ControllablePoller {
     cancelled: number;
     failed: number;
     deferred: number;
+    claimedIds: readonly string[];
   }> {
     this.dispatchCalls += 1;
     await this.reconcile();
@@ -38,6 +39,7 @@ class ControllablePoller {
       cancelled: 0,
       failed: 0,
       deferred: 0,
+      claimedIds: [],
     };
   }
 

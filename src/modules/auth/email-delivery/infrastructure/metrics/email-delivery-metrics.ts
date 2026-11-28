@@ -1,4 +1,4 @@
-import { Counter } from '@prometheus-io/client';
+import { Counter, Histogram } from '@prometheus-io/client';
 
 import { registry } from '@/common/observability/metrics/metrics';
 import { registerEmailDailySendBudgetMetric } from './email-daily-send-budget-metric';
@@ -49,6 +49,43 @@ const emailOutboxUnrecognisedPayloadTotal = new Counter({
   labelNames: ['kind'],
   registers: [registry],
 });
+
+/**
+ * Counts WAL messages for a kind only a newer release knows (#2005). No label:
+ * the kind is outside this release's bounded label domain.
+ */
+const emailOutboxUnsupportedKindTotal = new Counter({
+  name: 'aihub_email_outbox_unsupported_kind_total',
+  help: 'Email Delivery WAL messages skipped because their kind is unknown to this release.',
+  registers: [registry],
+});
+
+export function recordEmailOutboxUnsupportedKind(): void {
+  emailOutboxUnsupportedKindTotal.inc();
+}
+
+/**
+ * Queue-to-first-handoff latency (#2005): one sample per request, once a provider
+ * response confirms its first handoff, measured from durable creation. The 12-second bucket is the
+ * password-reset alert bound.
+ */
+const emailOutboxFirstHandoffSeconds = new Histogram({
+  name: 'aihub_email_outbox_first_handoff_seconds',
+  help: 'Seconds from durable Email Delivery Request creation to its first provider handoff, by kind.',
+  labelNames: ['kind'],
+  buckets: [0.25, 0.5, 1, 2, 5, 12, 30, 60, 300, 900],
+  registers: [registry],
+});
+
+export function recordEmailOutboxFirstHandoff(handoff: {
+  readonly kind: EmailDeliveryKindLabel;
+  readonly latencyMs: number;
+}): void {
+  emailOutboxFirstHandoffSeconds.observe(
+    { kind: handoff.kind },
+    Math.max(0, handoff.latencyMs) / 1_000,
+  );
+}
 
 export function recordEmailDeliveryFailed(kind: EmailDeliveryKindLabel): void {
   emailDeliveryFailedTotal.inc({ kind });

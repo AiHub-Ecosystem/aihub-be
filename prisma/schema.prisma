@@ -156,6 +156,8 @@ model EmailDeliveryRequest {
   organizationId                  String?  @map("organization_id")
   inviterId                       String?  @map("inviter_id")
   credentialId                    String?  @map("credential_id")
+  /// First provider call confirmed by a response; durable deduplication for #2005 telemetry.
+  firstProviderHandoffAt           DateTime? @map("first_provider_handoff_at") @db.Timestamptz(6)
 
   @@index([status, createdAt], map: "email_delivery_requests_status_created_idx")
   @@map("email_delivery_requests")
