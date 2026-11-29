@@ -256,17 +256,23 @@ async function startProbeServer(prisma: PrismaClient) {
     mode: 'off' as const,
     verifier: { verify: async () => undefined },
   };
+  const rateLimiter = {
+    check: async () => ({ allowed: true }),
+    consume: async () => ({ allowed: true }),
+  };
   const baselineGuard = new UserAccessJwtGuard(
     verifier,
     userAccounts,
     noRevocationLookup,
     dpopOffPolicy,
+    rateLimiter,
   );
   const exactGuard = new UserAccessJwtGuard(
     verifier,
     userAccounts,
     revocations,
     dpopOffPolicy,
+    rateLimiter,
   );
   const app = fastify({ logger: false });
   registerGuardRoute(app, 'baseline', baselineGuard);

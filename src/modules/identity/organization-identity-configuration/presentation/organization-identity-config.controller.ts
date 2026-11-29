@@ -41,6 +41,7 @@ import {
   identityConfigEtag,
   parseIdentityConfigPrecondition,
 } from './identity-config-precondition';
+import { IdentityConfigSaveGuard } from './identity-config-save.guard';
 
 type ConfiguredResponse = Extract<
   ReadOrganizationIdentityConfigResponse['data'],
@@ -108,6 +109,7 @@ export class OrganizationIdentityConfigController {
   }
 
   @Put(PUBLIC_ROUTES['organizations.identityConfig.set'].path)
+  @UseGuards(IdentityConfigSaveGuard)
   @HttpCode(PUBLIC_ROUTES['organizations.identityConfig.set'].successStatus)
   async set(
     @Req() request: FastifyRequest,

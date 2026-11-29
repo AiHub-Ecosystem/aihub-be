@@ -226,7 +226,7 @@ export const AUTH_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: RevokeUserAccessTokenRequestSchema,
     responseSchema: null,
-    errorStatuses: [400, 401, 500, 503],
+    errorStatuses: [400, 401, 429, 500, 503],
   },
 } as const;
 

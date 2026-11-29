@@ -48,4 +48,5 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0201](0201-pace-ai-service-recovery.md)                          | Pace recovery across AIHUB tiers and slots                              | Accepted; implementation pending               |
 | [0203](0203-authentication-caller-budgets-group-ipv6-prefixes.md) | Group IPv6 addresses for authentication caller budgets                  | Accepted                                       |
 | [0205](0205-issue-restricted-sandbox-api-trial-keys.md)           | Issue restricted Sandbox API trial keys from the public demo            | Accepted; implementation pending               |
-| [0206](0206-bearer-request-rate-limit-fails-open.md)              | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; implementation pending               |
+| [0206](0206-bearer-request-rate-limit-fails-open.md)              | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; amended by ADR-0207                  |
+| [0207](0207-identity-config-save-admission.md)                    | Count identity configuration save attempts before HTTP validation       | Accepted; amends ADR-0206                      |

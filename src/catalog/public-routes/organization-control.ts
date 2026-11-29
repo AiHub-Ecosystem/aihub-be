@@ -43,7 +43,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ListOrganizationApiKeysResponseSchema,
-    errorStatuses: [401, 403, 500, 503],
+    errorStatuses: [401, 403, 429, 500, 503],
   },
   'organizations.apiKeys.create': {
     cacheControl: { value: 'no-store' },
@@ -70,7 +70,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: CreateOrganizationApiKeyRequestSchema,
     responseSchema: OrganizationApiKeySecretResponseSchema,
-    errorStatuses: [400, 401, 403, 500, 503],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.apiKeys.revoke': {
     openApi: {
@@ -104,7 +104,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: RevokeOrganizationApiKeyResponseSchema,
-    errorStatuses: [401, 403, 404, 500, 503],
+    errorStatuses: [401, 403, 404, 429, 500, 503],
   },
   'organizations.apiKeys.rotate': {
     cacheControl: { value: 'no-store' },
@@ -140,7 +140,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: OrganizationApiKeySecretResponseSchema,
-    errorStatuses: [401, 403, 404, 500, 503],
+    errorStatuses: [401, 403, 404, 429, 500, 503],
   },
   'organizations.identityConfig.set': {
     openApi: {
@@ -186,7 +186,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: SetOrganizationIdentityConfigRequestSchema,
     responseSchema: ReadOrganizationIdentityConfigResponseSchema,
-    errorStatuses: [400, 401, 403, 409, 412, 500, 503],
+    errorStatuses: [400, 401, 403, 409, 412, 429, 500, 503],
   },
   'organizations.identityConfig.read': {
     openApi: {
@@ -216,7 +216,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ReadOrganizationIdentityConfigResponseSchema,
-    errorStatuses: [401, 403, 500, 503],
+    errorStatuses: [401, 403, 429, 500, 503],
   },
   'organizations.auditEvents.list': {
     openApi: {
@@ -302,6 +302,6 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ListOrganizationAuditEventsResponseSchema,
-    errorStatuses: [400, 401, 403, 500, 503],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
 } as const;

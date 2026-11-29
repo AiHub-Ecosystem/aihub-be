@@ -190,6 +190,39 @@ describe('RedisAuthRateLimiter', () => {
     await expect(limiter.consume(input)).resolves.toEqual({ allowed: true });
   });
 
+  it.each([
+    ['bearer_user', 120, 60_000],
+    ['identity_config_user', 10, 15 * 60_000],
+  ] as const)(
+    'enforces the %s budget through fallback when Redis commands fail',
+    async (scope, limit, windowMs) => {
+      let now = 1_000;
+      const redis = new FakeRedis();
+      redis.eval = async () => {
+        throw new Error('Redis unavailable');
+      };
+      const limiter = new RedisAuthRateLimiter(
+        'redis://test',
+        () => now,
+        redis,
+      );
+      const input = { scope, key: 'user-account', limit, windowMs };
+
+      for (let request = 0; request < limit; request += 1) {
+        await expect(limiter.consume(input)).resolves.toEqual({
+          allowed: true,
+        });
+      }
+      await expect(limiter.consume(input)).resolves.toMatchObject({
+        allowed: false,
+        retryAfterMs: windowMs,
+      });
+
+      now += windowMs + 1;
+      await expect(limiter.consume(input)).resolves.toEqual({ allowed: true });
+    },
+  );
+
   it('evicts the oldest fallback key at the hard cap', async () => {
     const limiter = new RedisAuthRateLimiter('', Date.now, undefined, 2);
     const consume = (key: string) =>

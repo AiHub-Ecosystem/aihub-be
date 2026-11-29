@@ -1771,6 +1771,8 @@ come back at the same instant:
 | `RATE_LIMITED` (API key authentication failures)                                         | 5 minutes: the window of 20 failures                                                                                                                           |
 | `RATE_LIMITED` (when account sign-in, verification, or password recovery knows the wait) | Until the longest exhausted window resets; without a known wait, neither the field nor `Retry-After` is sent                                                   |
 | `RATE_LIMITED` (when an Organization invitation knows the wait)                          | Until the exhausted window resets (15 minutes or 24 hours); without a known wait the field is absent                                                           |
+| `RATE_LIMITED` (Bearer Request Rate Limit)                                               | 120 requests per 60 seconds per User Account; until that 60-second window resets                                                                               |
+| `RATE_LIMITED` (identity configuration saves)                                            | 10 saves per 15 minutes per User Account; until that 15-minute window resets                                                                                   |
 | `RATE_LIMITED` (Writing chart uploads)                                                   | 1 hour, the whole rolling window                                                                                                                               |
 | `CONCURRENCY_LIMIT`                                                                      | 500–999 ms                                                                                                                                                     |
 | `CONCURRENCY_LIMIT` (Speaking upload ceiling)                                            | 1000–1999 ms                                                                                                                                                   |
@@ -1792,6 +1794,16 @@ come back at the same instant:
 
 Every row with a hint also sends `Retry-After`. The header and the field never
 disagree: the header is the field rounded up to whole seconds.
+
+The Bearer Request Rate Limit also covers `/openapi.json`, `/openapi/:document` and `/docs`.
+
+Both budgets follow the User Account across Organizations and tokens. Authenticated
+attempts count even when authorization, validation, or a conflict later refuses
+them, or idempotency returns a replay. The identity configuration save budget
+also counts malformed bodies, path parameters, and conditional headers before
+any JWKS resolution or fetch. Rejected credentials spend neither budget. While
+Redis is unavailable, the same limits apply per serving process through bounded
+local counters.
 
 Outage refusals carry a spread hint too. Honour it rather than retrying on a
 fixed interval: clients that all retry one second after an outage arrive

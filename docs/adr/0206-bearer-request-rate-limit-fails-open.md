@@ -1,6 +1,6 @@
 # ADR-0206: The Bearer Request Rate Limit fails open to process-local counters
 
-- Status: Accepted; implementation pending
+- Status: Accepted; identity configuration budget placement amended by [ADR-0207](0207-identity-config-save-admission.md)
 - Date: 2026-11-29
 - Related issue: [#424](https://github.com/AiHub-Ecosystem/aihub-be/issues/424)
 - Related: [ADR-0006](0006-redis-scoped-role-fail-open.md), [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md), [ADR-0125](0125-bounded-protection-metrics.md), [ADR-0192](0192-gateway-multi-instance-admission.md)

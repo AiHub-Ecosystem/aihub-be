@@ -11,6 +11,21 @@ function organizationSegments(path: string): string[] {
 }
 
 describe('PUBLIC_ROUTES', () => {
+  it('declares 429 for every route authenticated with a User Access JWT', () => {
+    const missingRateLimit: string[] = [];
+    for (const [routeId, route] of Object.entries(PUBLIC_ROUTES)) {
+      if (
+        route.callerAuth === 'bearer' &&
+        (!Array.isArray(route.errorStatuses) ||
+          !route.errorStatuses.includes(429))
+      ) {
+        missingRateLimit.push(routeId);
+      }
+    }
+
+    expect(missingRateLimit).toEqual([]);
+  });
+
   /**
    * `organizationResolution` is a declaration, not a comment: nothing in the
    * runtime reads it. Without this, a route could claim to take its

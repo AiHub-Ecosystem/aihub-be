@@ -10,6 +10,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '@/common/errors/app-error';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
 import { isRecord } from '@/common/is-record';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -19,6 +20,11 @@ import {
   type UserAccountRepositoryPort,
 } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import {
+  AUTH_RATE_LIMITER,
+  type AuthRateLimiterPort,
+} from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { enforceAuthRateLimits } from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import {
   USER_ACCESS_TOKEN_REVOCATION_RECORD,
   type UserAccessTokenRevocationRecordPort,
@@ -53,6 +59,8 @@ function requiredToken(): AppError {
 
 const BEARER_CHALLENGE = 'Bearer';
 const DPOP_CHALLENGE = 'DPoP algs="ES256"';
+const BEARER_REQUEST_LIMIT = 120;
+const BEARER_REQUEST_WINDOW_MS = 60_000;
 
 function challenge(
   context: ExecutionContext,
@@ -109,6 +117,8 @@ export class UserAccessJwtGuard implements CanActivate {
     private readonly revocations: UserAccessTokenRevocationRecordPort,
     @Inject(USER_ACCESS_DPOP_POLICY)
     private readonly dpop: DpopGuardPolicy,
+    @Inject(AUTH_RATE_LIMITER)
+    private readonly rateLimiter: AuthRateLimiterPort,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -201,6 +211,22 @@ export class UserAccessJwtGuard implements CanActivate {
       userId: verified.userId,
       ...(verified.session === undefined ? {} : { session: verified.session }),
     };
+    try {
+      await enforceAuthRateLimits(this.rateLimiter, [
+        {
+          scope: 'bearer_user',
+          key: verified.userId,
+          limit: BEARER_REQUEST_LIMIT,
+          windowMs: BEARER_REQUEST_WINDOW_MS,
+        },
+      ]);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'RATE_LIMITED') {
+        recordRejected('rate_limit');
+      }
+      throw error;
+    }
+
     return true;
   }
 

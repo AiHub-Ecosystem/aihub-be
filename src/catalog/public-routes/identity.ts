@@ -76,7 +76,7 @@ export const AVATAR_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: AvatarResponseSchema,
-    errorStatuses: [400, 401, 404, 409, 413, 500, 503],
+    errorStatuses: [400, 401, 404, 409, 413, 429, 500, 503],
   },
   // Always `200`: an account with no Avatar answers `avatar: null`.
   'me.avatar.read': {
@@ -95,7 +95,7 @@ export const AVATAR_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ReadAvatarResponseSchema,
-    errorStatuses: [401, 500, 503],
+    errorStatuses: [401, 429, 500, 503],
   },
   // Always `204`, including for an account with no Avatar: absence is what
   // was asked for.
@@ -116,7 +116,7 @@ export const AVATAR_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: null,
-    errorStatuses: [401, 409, 500, 503],
+    errorStatuses: [401, 409, 429, 500, 503],
   },
 } as const;
 
@@ -132,7 +132,7 @@ export const ME_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ReadCurrentUserResponseSchema,
-    errorStatuses: [401, 500, 503],
+    errorStatuses: [401, 429, 500, 503],
   },
 } as const;
 
