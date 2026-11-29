@@ -253,16 +253,19 @@ export class EmailOutboxPollerScheduler
       setEmailOutboxWalHealthSource(undefined);
   }
 
-  async dispatchRequests(requestIds: readonly string[]): Promise<void> {
-    if (isShuttingDown()) return;
+  /** Returns the ids the pass claimed; an unclaimed id stays queued. */
+  async dispatchRequests(
+    requestIds: readonly string[],
+  ): Promise<readonly string[]> {
+    if (isShuttingDown()) return [];
     // Join the shutdown drain before the first asynchronous boundary, so a
     // recipient-key gate query that is still pending cannot be closed under
     // Postgres while shutdown waits (#833).
     backgroundWorkStarted();
     try {
-      if (!(await this.runRecipientKeyGate(false))) return;
-      if (isShuttingDown()) return;
-      await this.poller.runOnce({ requestIds });
+      if (!(await this.runRecipientKeyGate(false))) return [];
+      if (isShuttingDown()) return [];
+      return (await this.poller.runOnce({ requestIds })).claimedIds;
     } finally {
       backgroundWorkSettled();
     }

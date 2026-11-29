@@ -1,14 +1,15 @@
 import { AppError } from '@/common/errors/app-error';
-import type {
-  CancelStaleEmailDeliveryRequestsInput,
-  ClaimEmailDeliveryRequestsInput,
-  ClaimedFailureReport,
-  EmailDeliveryCancelReason,
-  EmailDeliveryDispatchState,
-  EmailDeliveryErrorCode,
-  EmailDeliveryRequestRecord,
-  EmailOutboxWalSlotHealth,
-  ReleaseUnspentEmailAttemptInput,
+import {
+  type CancelStaleEmailDeliveryRequestsInput,
+  type ClaimEmailDeliveryRequestsInput,
+  type ClaimedFailureReport,
+  EMAIL_DELIVERY_REQUEST_STATUSES,
+  type EmailDeliveryCancelReason,
+  type EmailDeliveryDispatchState,
+  type EmailDeliveryErrorCode,
+  type EmailDeliveryRequestRecord,
+  type EmailOutboxWalSlotHealth,
+  type ReleaseUnspentEmailAttemptInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import type {
   EmailDispatchAttemptOutcomePort,
@@ -16,15 +17,65 @@ import type {
   EmailDispatchFailureReportPort,
   EmailDispatchSweepPort,
   EmailDispatchWalReadPort,
+  PersistedEmailDeliveryKind,
 } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/auth-prisma';
-import type { claimEmailDeliveryRequests } from './email-delivery-claim';
+import {
+  EMAIL_KIND_PRIORITY_SQL,
+  type claimEmailDeliveryRequests,
+} from './email-delivery-claim';
 import { readEmailOutboxCancellationTimestamps } from './postgres-email-outbox-cancellation-metrics';
 import { readEmailOutboxWalSlotHealth } from './postgres-email-outbox-wal-slot-health';
+
+/**
+ * WAL reconciliation candidates: kind priority, then invitation fair share,
+ * then FIFO. Invitations take turns by Organization and by inviter, ranked over
+ * the rows the consumer does not hold yet, so one Organization's backlog cannot
+ * fill the routine positions ahead of another's (#2005). The claim still
+ * applies ADR-0117's per-batch share to whatever is admitted.
+ */
+const QUEUED_IDS_SQL = `
+  SELECT id FROM email_delivery_requests
+  WHERE status = 'queued' AND kind = ANY($1::text[])
+    AND NOT (id = ANY($2::text[]))
+  ORDER BY ${EMAIL_KIND_PRIORITY_SQL},
+    CASE WHEN kind = 'organization_invite_email' THEN GREATEST(
+      row_number() OVER (
+        PARTITION BY kind, organization_id ORDER BY created_at, id
+      ),
+      row_number() OVER (PARTITION BY kind, inviter_id ORDER BY created_at, id)
+    ) ELSE 1 END,
+    created_at, id
+  LIMIT $3`;
+
+function toDispatchState(row: {
+  readonly status: string;
+  readonly attempts: number;
+  readonly lastAttemptAt: Date | null;
+  readonly leaseExpiresAt: Date | null;
+}): EmailDeliveryDispatchState {
+  const status = EMAIL_DELIVERY_REQUEST_STATUSES.find(
+    (known) => known === row.status,
+  );
+  if (status === undefined) {
+    throw new AppError({
+      code: 'INTERNAL_ERROR',
+      message: 'Email delivery request status is invalid',
+      retryable: false,
+    });
+  }
+  return {
+    status,
+    attempts: row.attempts,
+    lastAttemptAt: row.lastAttemptAt,
+    leaseExpiresAt: row.leaseExpiresAt,
+  };
+}
 
 /**
  * Claims run in a short transaction; dispatch runs outside it, so no database
@@ -62,22 +113,47 @@ export class PostgresEmailDispatchStore
         leaseExpiresAt: true,
       },
     });
-    return row as EmailDeliveryDispatchState | null;
+    return row === null ? null : toDispatchState(row);
+  }
+
+  async readDispatchStates(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, EmailDeliveryDispatchState>> {
+    const rows = await this.client.emailDeliveryRequest.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        status: true,
+        attempts: true,
+        lastAttemptAt: true,
+        leaseExpiresAt: true,
+      },
+    });
+    return new Map(
+      rows.map(({ id, ...state }) => [id, toDispatchState(state)]),
+    );
+  }
+
+  async readKinds(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, PersistedEmailDeliveryKind>> {
+    const rows = await this.client.emailDeliveryRequest.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, kind: true },
+    });
+    return new Map(rows.map(({ id, kind }) => [id, kind]));
   }
 
   async queuedIds(input: {
-    readonly afterId?: string;
+    readonly kinds: readonly EmailDeliveryKind[];
+    readonly excludeIds: readonly string[];
     readonly limit: number;
   }): Promise<readonly string[]> {
-    const rows = await this.client.emailDeliveryRequest.findMany({
-      where: {
-        status: 'queued',
-        ...(input.afterId === undefined ? {} : { id: { gt: input.afterId } }),
-      },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: input.limit,
-    });
+    const rows = await authQueryRows<{ id: string }>(
+      this.client,
+      QUEUED_IDS_SQL,
+      [input.kinds, input.excludeIds, input.limit],
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -94,6 +170,23 @@ export class PostgresEmailDispatchStore
       [this.walSlotName],
     );
     return rows[0]?.confirmed_flush_lsn ?? null;
+  }
+
+  async recordFirstProviderHandoff(input: {
+    readonly id: string;
+    readonly owner: string;
+    readonly handedOffAt: Date;
+  }): Promise<boolean> {
+    const result = await this.client.emailDeliveryRequest.updateMany({
+      where: {
+        id: input.id,
+        status: 'queued',
+        leaseOwner: input.owner,
+        firstProviderHandoffAt: null,
+      },
+      data: { firstProviderHandoffAt: input.handedOffAt },
+    });
+    return result.count === 1;
   }
 
   async markProviderAccepted(input: {

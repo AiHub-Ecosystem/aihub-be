@@ -34,6 +34,8 @@ export interface EmailDispatchSummary {
   readonly failed: number;
   /** Requests handed back because this instance cannot open their payload. */
   readonly deferred: number;
+  /** The requests this pass leased, in dispatch order. */
+  readonly claimedIds: readonly string[];
 }
 
 /**
@@ -148,6 +150,7 @@ export class EmailDeliveryPoller {
       cancelled: maintenance.cancelled,
       failed: maintenance.failed,
       deferred: 0,
+      claimedIds: claimed.map(({ id }) => id),
     };
     let pauseBatch = false;
     for (const request of claimed) {

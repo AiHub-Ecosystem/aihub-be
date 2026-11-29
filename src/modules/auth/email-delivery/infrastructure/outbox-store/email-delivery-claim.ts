@@ -19,12 +19,16 @@ const CLAIM_PRIORITY_CASE = EMAIL_DELIVERY_KINDS.map(
   (kind) => `WHEN '${kind}' THEN ${EMAIL_KIND_POLICIES[kind].priorityTier}`,
 ).join('\n             ');
 
+/**
+ * Kind priority tier as SQL (ADR-0117, ADR-0120). Shared by the claim and by
+ * WAL reconciliation, so the two orderings cannot drift.
+ */
+export const EMAIL_KIND_PRIORITY_SQL = `CASE kind ${CLAIM_PRIORITY_CASE} ELSE 4 END`;
+
 const CLAIM_SQL = `
   WITH eligible AS (
     SELECT id, kind, created_at, organization_id, inviter_id,
-           CASE kind ${CLAIM_PRIORITY_CASE}
-             ELSE 4
-           END AS priority
+           ${EMAIL_KIND_PRIORITY_SQL} AS priority
     FROM email_delivery_requests
     WHERE status = 'queued'
       AND kind = ANY($5::text[])

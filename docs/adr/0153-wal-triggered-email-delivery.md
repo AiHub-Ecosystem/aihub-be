@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005) (see below)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
@@ -59,3 +59,51 @@ Never advance or drop a slot to clear retained WAL without that reconciliation.
 The email-outbox runbook documents setup, rollout, restart, and lost-slot
 recovery. Logical WAL is part of PostgreSQL availability: if the consumer stops,
 the slot retains WAL until it resumes or reaches the configured cap.
+
+## Amendment for #2005
+
+The claim no longer ranks only the IDs of one WAL batch. The consumer passes
+every pending request ID to one claim, which applies the ADR-0117 kind priority,
+FIFO within a tier, and invitation fair share before it takes the ten-request
+batch. One batch runs at a time.
+
+The pending ceiling stays at 500 requests. Routine kinds (invitations and
+API-key notices) hold at most 450 of those positions; the other 50 are reserved
+for password-reset, verification, and MFA or password-change notices, which can
+also use any free routine position. Startup reconciliation admits the reserved
+kinds before routine kinds, so a reconnect cannot fill the ceiling with routine
+rows first.
+
+A WAL message whose kind this release does not know is skipped. Its row stays
+queued and unattempted, and it does not count toward its commit. A commit is
+acknowledged once every supported request in it has reached a durable terminal
+state; a retryable supported request still holds it. Startup reconciliation
+reads only kinds this release supports, so the release that adds a kind
+discovers the preserved row when it starts (ADR-0128). Each skip increments
+`aihub_email_outbox_unsupported_kind_total`, which has no labels; the
+`email_outbox_unsupported_kind` warning carries only the kind and is emitted at
+most once per kind per process.
+
+Reconciliation admits only as many rows as there are free positions, and
+resumes when a position frees. It ranks them by kind priority, then by
+invitation fair share (invitations take turns by Organization and by inviter,
+over the rows the consumer does not yet hold), then by `created_at` and `id`, so
+one Organization's backlog cannot fill the routine positions ahead of
+another's. The claim then applies ADR-0117's per-batch share to what is held.
+The admission bound lives in the application layer
+(`email-wal-admission.policy.ts`), the consumer only applies it. A routine WAL message that arrives while 450 routine requests are
+pending waits for a routine position. While it waits, the consumer rechecks
+queued reserved-kind rows and admits them into the reserved positions, so a
+reset committed behind that message is still dispatched. Its commit is
+acknowledged in WAL order, after the earlier commits.
+
+Queue-to-first-handoff latency is recorded once per request, for the first
+attempt the provider is known to have received: any provider response,
+including a 429 or 5xx, confirms receipt. The sample measures from
+`created_at` to the start of that attempt. A transport failure leaves receipt
+unknown, so it adds no sample and the next confirmed attempt is measured
+instead; that overstates latency, which errs toward alerting. The request row
+records the confirmed time in `first_provider_handoff_at`, so a refunded
+attempt that is retried later adds no second sample. The column exists only
+for this deduplication: the attempt count cannot serve, because a refund
+returns it to its earlier value.

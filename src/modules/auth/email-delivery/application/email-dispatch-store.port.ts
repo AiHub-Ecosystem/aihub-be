@@ -8,6 +8,10 @@ import type {
   EmailDeliveryRequestRecord,
   ReleaseUnspentEmailAttemptInput,
 } from './email-delivery-request.types';
+import type { EmailDeliveryKind } from './email-kind-handler.registry';
+
+/** A kind as persisted; it may be one only a newer release knows (ADR-0128). */
+export type PersistedEmailDeliveryKind = string;
 
 export interface EmailDispatchClaimPort {
   claim(
@@ -16,6 +20,12 @@ export interface EmailDispatchClaimPort {
 }
 
 export interface EmailDispatchAttemptOutcomePort {
+  /** Fenced, durable first confirmed handoff; false when already recorded. */
+  recordFirstProviderHandoff(input: {
+    readonly id: string;
+    readonly owner: string;
+    readonly handedOffAt: Date;
+  }): Promise<boolean>;
   /**
    * Counts the attempt before the provider is called, durably, and refuses a row
    * that has used its three. Counting it here rather than in the transition that
@@ -143,10 +153,23 @@ export interface EmailDispatchStateReadPort {
 }
 
 export interface EmailDispatchWalReadPort extends EmailDispatchStateReadPort {
+  /**
+   * Queued candidates of the given kinds, ranked by kind priority, then
+   * invitation fair share, then creation time and id.
+   */
   queuedIds(input: {
-    readonly afterId?: string;
+    readonly kinds: readonly EmailDeliveryKind[];
+    readonly excludeIds: readonly string[];
     readonly limit: number;
   }): Promise<readonly string[]>;
+  /** The persisted kind of each request found; a missing id has no entry. */
+  readKinds(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, PersistedEmailDeliveryKind>>;
+  /** One read for a batch; a missing id has no entry. */
+  readDispatchStates(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, EmailDeliveryDispatchState>>;
 }
 
 export interface EmailDispatchPollerPort
