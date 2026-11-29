@@ -285,7 +285,11 @@ export const OPERATION_CATALOG = {
     namedDownstreamErrors: ['AUDIO_UNREADABLE'],
   },
   'speaking.grading-json': {
-    openApi: { summary: 'Grade a Speaking response from a JSON request' },
+    openApi: {
+      summary: 'Grade a Speaking response from a JSON request',
+      description:
+        'Omitting X-User-Identity in Production is supported only for a catalogue sample URL and an Organization without active identity verification. A retained recording requires the identity used when it was uploaded.',
+    },
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading-json',
