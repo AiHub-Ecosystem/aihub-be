@@ -162,7 +162,7 @@ describe('AuthMfaService', () => {
       service.confirmEnrollment({
         userId: USER_ID,
         code: '000000',
-        ip: '192.0.2.1',
+        ip: '2001:db8:1234:5678::1',
       }),
     ).rejects.toMatchObject({
       code: 'AUTH_CREDENTIALS_INVALID',
@@ -171,6 +171,10 @@ describe('AuthMfaService', () => {
     expect(limiter.calls.map(({ scope }) => scope)).toEqual([
       'login_ip',
       'login_email',
+    ]);
+    expect(limiter.calls.map(({ key }) => key)).toEqual([
+      '2001:db8:1234:5678::',
+      '["2001:db8:1234:5678::","person@example.com"]',
     ]);
     expect(state.mfaFactors.get(USER_ID)?.status).toBe('pending');
   });

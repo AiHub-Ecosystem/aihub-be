@@ -1,10 +1,11 @@
 # ADR-0203: Group IPv6 addresses for authentication caller budgets
 
-- Status: Accepted; implementation pending
+- Status: Accepted
 - Date: 2026-11-29
 - Related issue: [#2069](https://github.com/AiHub-Ecosystem/aihub-be/issues/2069)
 - Amends: [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md) for authentication caller IP dimensions
 - Related: [ADR-0086](0086-trust-single-nginx-hop-for-caller-ips.md), [#1097](https://github.com/AiHub-Ecosystem/aihub-be/issues/1097), [#622](https://github.com/AiHub-Ecosystem/aihub-be/issues/622)
+- Implementation: Auth key builders use the shared `authCallerGroup` policy; BFF owner confirmation and production evidence remain outstanding under #2069.
 
 ## Context
 

@@ -1,3 +1,4 @@
+export { authCallerGroup } from '@/modules/auth/rate-limit/application/auth-caller-group';
 export {
   checkAuthRateLimits,
   enforceAuthRateLimits,

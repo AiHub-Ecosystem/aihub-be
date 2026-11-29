@@ -3,7 +3,10 @@ import type {
   AuthMfaServicePort,
   MfaSessionProof,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
-import { enforceAuthRateLimits } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
+  authCallerGroup,
+  enforceAuthRateLimits,
+} from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import {
@@ -212,7 +215,7 @@ export class LocalSessionService implements LocalSessionPort {
     await enforceAuthRateLimits(this.credentials.rateLimiter, [
       {
         ...SESSION_RATE_LIMITS.refresh.ip,
-        key: ip,
+        key: authCallerGroup(ip),
       },
       ...(tokenHash === undefined
         ? []
