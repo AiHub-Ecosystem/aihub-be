@@ -3,6 +3,7 @@ import type { FastifyReply } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { OperationId } from '@/catalog/operation-id';
+import { AppError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { normalizeIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
@@ -11,10 +12,7 @@ import type {
   ResolvedUserIdentity,
   UserIdentityResolverPort,
 } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
-import {
-  type AuthenticatedRequest,
-  getAuthenticatedApiKey,
-} from './authenticated-request';
+import type { AuthenticatedRequest } from './authenticated-request';
 
 type UserIdentityStart = OperationId | 'upload';
 
@@ -24,8 +22,14 @@ export async function resolveRequestUserIdentity(
   resolver: UserIdentityResolverPort,
   start: UserIdentityStart | undefined,
 ): Promise<ResolvedUserIdentity> {
-  const authenticated = getAuthenticatedApiKey(request);
-  const { organizationId, environment } = authenticated;
+  const { organizationId, environment } = request.aihubAuth ?? {};
+  if (organizationId === undefined || environment === undefined) {
+    throw new AppError({
+      code: 'UNAUTHORIZED',
+      message: 'Authentication is required',
+      retryable: false,
+    });
+  }
   const header = request.headers['x-user-identity'];
   if (header !== undefined) {
     return resolveUserIdentity(header, organizationId, resolver);
