@@ -1,6 +1,6 @@
 # ADR-0053: Make end-user identity verification optional per Organization
 
-- Status: Accepted (supersedes ADR-0050; amends ADR-0004)
+- Status: Accepted (supersedes ADR-0050; amends ADR-0004; ADR-0204 proposes generated End-User IDs for Production start routes)
 - Amends: [ADR-0004](0004-signed-user-assertions-jwks.md)
 - Supersedes: ADR-0050
 - Related ADR: ADR-0049

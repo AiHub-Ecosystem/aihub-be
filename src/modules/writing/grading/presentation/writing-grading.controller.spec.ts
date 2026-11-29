@@ -18,7 +18,10 @@ import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
-import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
+import {
+  USER_IDENTITY_RESOLVER,
+  type UserIdentityResolverPort,
+} from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import {
   QUOTA_COUNTER,
@@ -168,14 +171,15 @@ describe('Writing grading HTTP flow', () => {
       })
       .overrideProvider(USER_IDENTITY_RESOLVER)
       .useValue({
-        async resolve({ organizationId }: { organizationId: string }) {
+        async resolve({ organizationId, generate, value }) {
           return {
-            userId: 'user_quota_replay',
+            userId: value ?? generate(),
             organizationId,
             scopes: [],
+            mode: 'declared_id',
           };
         },
-      })
+      } satisfies UserIdentityResolverPort)
       .overrideProvider(QUOTA_COUNTER)
       .useValue({
         async read() {
@@ -387,6 +391,43 @@ describe('Writing grading HTTP flow', () => {
     expect(gradingResponse(replay).meta.request_id).not.toBe(
       gradingResponse(first).meta.request_id,
     );
+  });
+
+  it('replays a Production submission with the generated identity and dispatches once', async () => {
+    const before = task1DownstreamCalls;
+    const request = {
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/grade',
+      headers: {
+        host: 'api.aihubproduction.com',
+        'x-api-key': 'production-api-key',
+        'idempotency-key': 'generated-identity-replay',
+      },
+      payload: {
+        question: task1Request.question,
+        chart_type: task1Request.topic,
+        essay: task1Request.essay,
+        image_url: task1Request.url,
+      },
+    } as const;
+
+    const first = await app.inject(request);
+    expect(first.statusCode).toBe(200);
+    const identity = first.headers['x-user-identity'];
+    if (typeof identity !== 'string') throw new Error('Missing generated ID');
+
+    const replay = await app.inject(request);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.headers['x-user-identity']).toBe(identity);
+
+    const explicitReplay = await app.inject({
+      ...request,
+      headers: { ...request.headers, 'x-user-identity': identity },
+    });
+    expect(explicitReplay.statusCode).toBe(200);
+    expect(explicitReplay.headers['idempotent-replay']).toBe('true');
+    expect(task1DownstreamCalls - before).toBe(1);
   });
 
   it('serves a completed replay at exhausted monthly quota without another bill or dispatch', async () => {

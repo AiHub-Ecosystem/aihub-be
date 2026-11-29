@@ -76,6 +76,7 @@ describe('Writing user identity HTTP flow', () => {
   let identityConfigMissing = false;
   let providerUnavailable = false;
   let configStoreDown = false;
+  let environment = authenticatedApiKey.environment;
 
   const configRepository = {
     findActiveByOrganizationId: async () => {
@@ -101,7 +102,7 @@ describe('Writing user identity HTTP flow', () => {
     },
   };
   const authenticator: ApiKeyAuthenticatorPort = {
-    authenticate: async () => authenticatedApiKey,
+    authenticate: async () => ({ ...authenticatedApiKey, environment }),
   };
   const dispatcher: OperationDispatcherPort = {
     dispatch: async (
@@ -192,6 +193,7 @@ describe('Writing user identity HTTP flow', () => {
   });
 
   beforeEach(() => {
+    environment = authenticatedApiKey.environment;
     capturedContext = undefined;
     identityConfigMissing = false;
     providerUnavailable = false;
@@ -231,6 +233,48 @@ describe('Writing user identity HTTP flow', () => {
         : { 'x-user-identity': identityValue }),
     };
   }
+
+  it('returns an AIHUB-generated ID that is stable across retries of a submission', async () => {
+    environment = 'production';
+    identityConfigMissing = true;
+    const send = (key: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/v1/ielts/writing/task1/grade',
+        headers: { ...apiKeyHeaders(), 'idempotency-key': key },
+        payload: gradePayload,
+      });
+
+    const first = await send('submission-1');
+    expect(first.statusCode).toBe(200);
+    const issued = first.headers['x-user-identity'];
+    expect(issued).toEqual(expect.stringMatching(/^guest_/u));
+    expect(capturedContext?.userId).toBe(issued);
+
+    const retry = await send('submission-1');
+    expect(retry.statusCode).toBe(200);
+    expect(retry.headers['x-user-identity']).toBe(issued);
+    expect(capturedContext?.userId).toBe(issued);
+
+    const next = await send('submission-2');
+    expect(next.statusCode).toBe(200);
+    expect(next.headers['x-user-identity']).not.toBe(issued);
+  });
+
+  it('still requires an assertion in production when verification is active', async () => {
+    environment = 'production';
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/grade',
+      headers: apiKeyHeaders(),
+      payload: gradePayload,
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json<unknown>()).toMatchObject({
+      error: { code: 'USER_IDENTITY_REQUIRED' },
+    });
+    expect(capturedContext).toBeUndefined();
+  });
 
   it('rejects missing Task 1 and Task 2 user identities before dispatch', async () => {
     for (const url of [

@@ -15,6 +15,11 @@ import { generateRequestId } from '@/common/request-context/request-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
+import {
+  API_KEY_AUTHENTICATOR,
+  type ApiKeyAuthenticatorPort,
+} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/request-environment';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { METERING_FINALIZER } from '@/modules/metering/public/metering-finalizer';
@@ -232,6 +237,22 @@ describe('Speaking v2 HTTP flow', () => {
     );
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(API_KEY_AUTHENTICATOR)
+      .useValue({
+        authenticate: async ({ environment }) => ({
+          organizationId: 'org_production',
+          apiKeyId: 'ak_production',
+          environment,
+          scopes: ['speaking.grade'],
+          rateLimitRpm: 60,
+          maxConcurrent: 2,
+          monthlyRequestQuota: null,
+          hardStopOnQuota: true,
+          allowedEnvironments: ['production'],
+        }),
+      } satisfies ApiKeyAuthenticatorPort)
+      .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
+      .useValue({ findActiveByOrganizationId: async () => null })
       .overrideProvider(SPEAKING_V2_RESULT_OWNERSHIP)
       .useValue(ownership)
       .overrideProvider(DownstreamHttpClient)
@@ -341,6 +362,54 @@ describe('Speaking v2 HTTP flow', () => {
       expect(response.payload).not.toContain(hidden);
     }
     expect(response.payload).not.toContain('speaking-secret');
+  });
+
+  it('requires the identity issued at question grading to read the stored result', async () => {
+    const resultId = '[redacted]';
+    provider(
+      'GET',
+      `/api/v2/speaking/responses/${encodeURIComponent(resultId)}`,
+      200,
+      currentSpeakingV2Fixture('grading-v2-question-get.200.json'),
+    );
+    const headers = {
+      host: 'api.aihubproduction.com',
+      'x-api-key': 'production-key',
+    };
+    const request = multipartPayload(
+      { part: '1', question_id: 'p1_hometown' },
+      Buffer.alloc(200, 1),
+    );
+    const grade = await app.inject({
+      method: 'POST',
+      url: '/v2/ielts/speaking/questions/grade',
+      headers: { ...headers, 'content-type': request.contentType },
+      payload: request.payload,
+    });
+    expect(grade.statusCode).toBe(200);
+    expect(payloadJson(grade)).toMatchObject({
+      data: { meta: { response_id: resultId } },
+    });
+    const identity = grade.headers['x-user-identity'];
+    if (typeof identity !== 'string') throw new Error('Missing generated ID');
+    expect(headerOf(outboundHeaders, 'x-aihub-user-id')).toBe(identity);
+
+    const url = `/v2/ielts/speaking/responses/${encodeURIComponent(resultId)}`;
+    const missing = await app.inject({ method: 'GET', url, headers });
+    expect(missing.statusCode).toBe(401);
+    const foreign = await app.inject({
+      method: 'GET',
+      url,
+      headers: { ...headers, 'x-user-identity': 'someone-else' },
+    });
+    expect(foreign.statusCode).toBe(404);
+    const owner = await app.inject({
+      method: 'GET',
+      url,
+      headers: { ...headers, 'x-user-identity': identity },
+    });
+    expect(owner.statusCode).toBe(200);
+    expect(headerOf(outboundHeaders, 'x-aihub-user-id')).toBe(identity);
   });
 
   it.each([
