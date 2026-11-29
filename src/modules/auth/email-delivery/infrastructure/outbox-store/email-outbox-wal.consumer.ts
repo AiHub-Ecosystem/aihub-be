@@ -17,11 +17,15 @@ import {
 } from '@/common/background-work-tracker';
 import { AppError } from '@/common/errors/app-error';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import {
-  EMAIL_DELIVERY_KINDS,
-  EMAIL_KIND_POLICIES,
-} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import {
+  MAX_PENDING_EMAIL_REQUESTS,
+  PROTECTED_EMAIL_KINDS,
+  ROUTINE_EMAIL_KINDS,
+  freeEmailWalPositions,
+  isProtectedEmailKind,
+} from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
@@ -33,29 +37,10 @@ const RECONNECT_DELAY_MS = 5_000;
 const DISPATCH_BATCH_WINDOW_MS = 100;
 const RECONCILE_PAGE_SIZE = 100;
 const MAX_PENDING_CHECKPOINTS = 1_000;
-const MAX_PENDING_REQUESTS = 500;
-/**
- * Routine kinds stop short of the ceiling, so retry timers cannot take the
- * last positions from password-reset, verification and MFA email (#2005).
- */
-const MAX_ROUTINE_PENDING_REQUESTS = 450;
-const LOWEST_PROTECTED_PRIORITY_TIER = 2;
-const PROTECTED_KINDS = EMAIL_DELIVERY_KINDS.filter(
-  (kind) =>
-    EMAIL_KIND_POLICIES[kind].priorityTier <= LOWEST_PROTECTED_PRIORITY_TIER,
-);
-const ROUTINE_KINDS = EMAIL_DELIVERY_KINDS.filter(
-  (kind) => !PROTECTED_KINDS.includes(kind),
-);
-const reportedUnsupportedKinds = new Set<string>();
 const EMAIL_REQUEST_ID = /^edr_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
-
-function isProtectedKind(kind: string | undefined): boolean {
-  return PROTECTED_KINDS.some((protectedKind) => protectedKind === kind);
-}
 
 interface WalCheckpoint {
   readonly lsn: string;
@@ -84,6 +69,8 @@ export class EmailOutboxWalConsumer
   private readonly activeRequests = new Set<string>();
   private readonly pendingDispatchIds = new Set<string>();
   private readonly routineRequests = new Set<string>();
+  /** One consumer runs per process, so this keeps the warning once per kind per process. */
+  private readonly reportedUnsupportedKinds = new Set<string>();
   private dispatching = false;
   private dispatchWork: Promise<void> | undefined;
   private reconciliationPending = false;
@@ -179,7 +166,7 @@ export class EmailOutboxWalConsumer
         while (
           !this.stopped &&
           (this.checkpoints.length >= MAX_PENDING_CHECKPOINTS ||
-            this.requestCheckpoints.size >= MAX_PENDING_REQUESTS)
+            this.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS)
         ) {
           await this.reconcileQueuedRequests(true);
           await wait(RECONNECT_DELAY_MS);
@@ -199,7 +186,8 @@ export class EmailOutboxWalConsumer
           const entries = this.requestCheckpoints.get(id) ?? [];
           entries.push(checkpoint);
           this.requestCheckpoints.set(id, entries);
-          if (!(await this.admit(id, isProtectedKind(kinds.get(id))))) return;
+          if (!(await this.admit(id, isProtectedEmailKind(kinds.get(id)))))
+            return;
         }
         ids = [];
         await this.acknowledgeCompleted();
@@ -234,16 +222,11 @@ export class EmailOutboxWalConsumer
   private async reconcileQueuedRequests(protectedOnly = false): Promise<void> {
     if (!protectedOnly) this.reconciliationPending = false;
     for (const kinds of protectedOnly
-      ? [PROTECTED_KINDS]
-      : [PROTECTED_KINDS, ROUTINE_KINDS]) {
-      const protectedKind = kinds === PROTECTED_KINDS;
+      ? [PROTECTED_EMAIL_KINDS]
+      : [PROTECTED_EMAIL_KINDS, ROUTINE_EMAIL_KINDS]) {
+      const protectedKind = kinds === PROTECTED_EMAIL_KINDS;
       while (!this.stopped) {
-        const capacity = Math.min(
-          MAX_PENDING_REQUESTS - this.pendingRequestCount(),
-          protectedKind
-            ? MAX_PENDING_REQUESTS
-            : MAX_ROUTINE_PENDING_REQUESTS - this.routineRequests.size,
-        );
+        const capacity = this.freePositions(protectedKind);
         if (capacity <= 0) {
           if (!protectedOnly) this.reconciliationPending = true;
           break;
@@ -291,8 +274,8 @@ export class EmailOutboxWalConsumer
       return true;
     }
     recordEmailOutboxUnsupportedKind();
-    if (!reportedUnsupportedKinds.has(kind)) {
-      reportedUnsupportedKinds.add(kind);
+    if (!this.reportedUnsupportedKinds.has(kind)) {
+      this.reportedUnsupportedKinds.add(kind);
       this.logger.warn({ event: 'email_outbox_unsupported_kind', kind });
     }
     return false;
@@ -316,10 +299,16 @@ export class EmailOutboxWalConsumer
   }
 
   private hasCapacity(protectedKind: boolean): boolean {
-    return (
-      this.pendingRequestCount() < MAX_PENDING_REQUESTS &&
-      (protectedKind ||
-        this.routineRequests.size < MAX_ROUTINE_PENDING_REQUESTS)
+    return this.freePositions(protectedKind) > 0;
+  }
+
+  private freePositions(protectedKind: boolean): number {
+    return freeEmailWalPositions(
+      {
+        pending: this.pendingRequestCount(),
+        routine: this.routineRequests.size,
+      },
+      protectedKind,
     );
   }
 

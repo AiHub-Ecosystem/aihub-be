@@ -28,6 +28,7 @@ import {
   testDatabaseUrl,
 } from '../shared/database';
 import {
+  allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
   allowSendRateReservation,
 } from './email-dispatch-permits';
@@ -165,6 +166,7 @@ describe('email outbox WAL consumer', () => {
       { hash },
       {
         owner: `wal-consumer-test-${ulid().toLowerCase()}`,
+        invitationEmailRateLimiter: allowInvitationEmailRateLimit,
         onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
       },
     );
@@ -309,6 +311,71 @@ describe('email outbox WAL consumer', () => {
     });
   }
 
+  /**
+   * Live invitations from one Organization and inviter, each tried once just
+   * now, so they wait one minute before their next attempt.
+   */
+  async function invitationRetryBacklog(
+    connection: PoolClient,
+    count: number,
+  ): Promise<string[]> {
+    const kind = 'organization_invite_email';
+    const userId = `usr_${ulid()}`;
+    const organizationId = `org_${ulid()}`;
+    const expiresAt = new Date(Date.now() + HOUR);
+    await connection.query(
+      `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+       VALUES ($1, $2, 'active', now(), now())`,
+      [userId, `user-${userId.slice(4, 16).toLowerCase()}`],
+    );
+    await connection.query(
+      'INSERT INTO organizations (id, name, status) VALUES ($1, $2, $3)',
+      [organizationId, `Organization ${organizationId}`, 'active'],
+    );
+    const ids: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const email = `invitee-${ulid().toLowerCase()}@example.com`;
+      const token = `raw-token-${ulid()}`;
+      await connection.query(
+        `INSERT INTO organization_invitations (
+           id, organization_id, email, role, invited_by, token_hash,
+           expires_at, consumed_at, created_at
+         ) VALUES ($1, $2, $3, 'member', $4, $5, $6, NULL, now())`,
+        [
+          `oiv_${ulid()}`,
+          organizationId,
+          email,
+          userId,
+          hash(token),
+          expiresAt,
+        ],
+      );
+      const id = `edr_${ulid()}`;
+      await connection.query(
+        `INSERT INTO email_delivery_requests (
+           id, kind, status, payload_ciphertext, attempts, last_attempt_at,
+           created_at, organization_id, inviter_id
+         ) VALUES ($1, $2, 'queued', $3, 1, clock_timestamp(),
+                   clock_timestamp(), $4, $5)`,
+        [
+          id,
+          kind,
+          sealed(kind, {
+            email,
+            token,
+            expiresAt: expiresAt.toISOString(),
+            organizationName: 'Resonance',
+            role: 'member',
+          })(id),
+          organizationId,
+          userId,
+        ],
+      );
+      ids.push(id);
+    }
+    return ids;
+  }
+
   async function createdAtMs(id: string): Promise<number> {
     const result = await pool.query<{ created_at: Date }>(
       'SELECT created_at FROM email_delivery_requests WHERE id = $1',
@@ -342,37 +409,30 @@ describe('email outbox WAL consumer', () => {
     ).toBe(true);
   }, 30_000);
 
-  it('hands a reset to the provider within 12 seconds behind a retry backlog and a reconnect', async () => {
+  it('hands a reset to the provider within 12 seconds behind a retry backlog and a reconnect, then drains the backlog', async () => {
     let slowId = '';
-    const backlogIds: string[] = [];
+    let backlogIds: string[] = [];
     await commit(async (connection) => {
-      for (let index = 0; index < 450; index += 1) {
-        backlogIds.push(
-          await insertRequest(connection, {
-            kind: 'organization_invite_email',
-            payload: 'retry-backlog',
-            attempts: 1,
-            lastAttemptAt: new Date(),
-          }),
-        );
-      }
+      backlogIds = await invitationRetryBacklog(connection, 450);
       slowId = await notification(connection);
       return [];
     });
     sender.delays.set(slowId, 5_000);
     await startConsumer();
+    // One provider call is in flight, for five seconds, when the reconnect starts.
     expect(await waitFor(() => sender.received.has(slowId), 5_000)).toBe(true);
-
-    let resetId = '';
-    await commit(async (connection) => {
-      resetId = await passwordReset(connection);
-      return [resetId];
-    });
     await pool.query(
       `SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots
        WHERE slot_name = $1`,
       [walSlot],
     );
+
+    // The reset becomes eligible while the consumer is reconnecting.
+    let resetId = '';
+    await commit(async (connection) => {
+      resetId = await passwordReset(connection);
+      return [resetId];
+    });
 
     expect(await waitFor(() => sender.received.has(resetId), 15_000)).toBe(
       true,
@@ -387,8 +447,21 @@ describe('email outbox WAL consumer', () => {
       backlog.every((row) => row.status === 'queued' && row.attempts === 1),
     ).toBe(true);
     expect(new Set(sender.idempotencyKeys)).toEqual(new Set([slowId, resetId]));
-    expect(sender.idempotencyKeys).toHaveLength(2);
-  }, 60_000);
+
+    // Once the one-minute retry delay passes, the backlog drains through the
+    // provider, each request handed off once.
+    // real-timer-ok: the drain waits on the production one-minute retry delay.
+    const drained = await waitFor(
+      async () =>
+        (await rows(backlogIds)).every(
+          (row) => row.status === 'provider_accepted',
+        ),
+      150_000,
+    );
+    expect(drained).toBe(true);
+    expect(sender.idempotencyKeys).toHaveLength(452);
+    expect(new Set(sender.idempotencyKeys).size).toBe(452);
+  }, 240_000);
 
   it('does not strand a reset behind routine overflow in startup reconciliation or WAL', async () => {
     const routineIds: string[] = [];
@@ -430,7 +503,19 @@ describe('email outbox WAL consumer', () => {
     );
     let supportedId = '';
     let unknownId = '';
+    let preStartId = '';
     try {
+      // Queued before the N-1 consumer starts, so only its startup
+      // reconciliation can meet this row.
+      const connection = await pool.connect();
+      try {
+        preStartId = await insertRequest(connection, {
+          kind: FUTURE_KIND,
+          payload: 'future-payload',
+        });
+      } finally {
+        connection.release();
+      }
       await startConsumer();
       const initialLsn = await confirmedLsn();
       await commit(async (connection) => {
@@ -449,7 +534,7 @@ describe('email outbox WAL consumer', () => {
         true,
       );
       expect(sender.idempotencyKeys).toEqual([supportedId]);
-      expect(await rows([supportedId, unknownId])).toEqual(
+      expect(await rows([supportedId, unknownId, preStartId])).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: supportedId,
@@ -459,6 +544,13 @@ describe('email outbox WAL consumer', () => {
           }),
           expect.objectContaining({
             id: unknownId,
+            kind: FUTURE_KIND,
+            status: 'queued',
+            attempts: 0,
+            payload_ciphertext: 'future-payload',
+          }),
+          expect.objectContaining({
+            id: preStartId,
             kind: FUTURE_KIND,
             status: 'queued',
             attempts: 0,
@@ -477,28 +569,37 @@ describe('email outbox WAL consumer', () => {
         true,
       );
       expect(sender.idempotencyKeys).not.toContain(unknownId);
+      expect(sender.idempotencyKeys).not.toContain(preStartId);
 
       // Roll-forward: the next release knows the kind, and its startup
       // reconciliation finds the preserved row.
       await consumer?.onApplicationShutdown();
       consumer = undefined;
       const rolledKind = 'password_changed_notification';
-      await pool.query(
-        `UPDATE email_delivery_requests SET kind = $2, payload_ciphertext = $3
-         WHERE id = $1`,
-        [
-          unknownId,
-          rolledKind,
-          sealed(rolledKind, { email: 'rolled@example.com' })(unknownId),
-        ],
-      );
+      for (const id of [unknownId, preStartId]) {
+        await pool.query(
+          `UPDATE email_delivery_requests SET kind = $2, payload_ciphertext = $3
+           WHERE id = $1`,
+          [
+            id,
+            rolledKind,
+            sealed(rolledKind, { email: 'rolled@example.com' })(id),
+          ],
+        );
+      }
       await startConsumer();
-      expect(await waitFor(() => sender.received.has(unknownId), 10_000)).toBe(
-        true,
-      );
       expect(
-        sender.idempotencyKeys.filter((id) => id === unknownId),
-      ).toHaveLength(1);
+        await waitFor(
+          () =>
+            sender.received.has(unknownId) && sender.received.has(preStartId),
+          10_000,
+        ),
+      ).toBe(true);
+      for (const id of [unknownId, preStartId]) {
+        expect(sender.idempotencyKeys.filter((key) => key === id)).toHaveLength(
+          1,
+        );
+      }
     } finally {
       await pool.query('DELETE FROM email_delivery_requests WHERE kind = $1', [
         FUTURE_KIND,
@@ -589,4 +690,68 @@ describe('email outbox WAL consumer', () => {
       );
     }
   }, 60_000);
+
+  it('ranks reconciliation candidates by priority, then invitation fair share, then FIFO', async () => {
+    const connection = await pool.connect();
+    const insert = async (
+      kind: EmailDeliveryKind,
+      group: { organizationId: string; inviterId: string } | null,
+    ): Promise<string> => {
+      const id = `edr_${ulid()}`;
+      await connection.query(
+        `INSERT INTO email_delivery_requests (
+           id, kind, status, payload_ciphertext, attempts, created_at,
+           organization_id, inviter_id
+         ) VALUES ($1, $2, 'queued', 'sealed', 0, clock_timestamp(), $3, $4)`,
+        [id, kind, group?.organizationId ?? null, group?.inviterId ?? null],
+      );
+      return id;
+    };
+    const busy: string[] = [];
+    let quiet: string[] = [];
+    let verificationId = '';
+    let resetId = '';
+    try {
+      const busyGroup = {
+        organizationId: `org_${ulid()}`,
+        inviterId: `usr_${ulid()}`,
+      };
+      const quietGroup = {
+        organizationId: `org_${ulid()}`,
+        inviterId: `usr_${ulid()}`,
+      };
+      for (let index = 0; index < 6; index += 1) {
+        busy.push(await insert('organization_invite_email', busyGroup));
+      }
+      quiet = [
+        await insert('organization_invite_email', quietGroup),
+        await insert('organization_invite_email', quietGroup),
+      ];
+      verificationId = await insert('verification_email', null);
+      resetId = await insert('password_reset_email', null);
+    } finally {
+      connection.release();
+    }
+
+    const ids = await store.queuedIds({
+      kinds: [
+        'verification_email',
+        'password_reset_email',
+        'organization_invite_email',
+      ],
+      excludeIds: [busy[0] ?? ''],
+      limit: 6,
+    });
+
+    // A newer reset outranks an older verification; an Organization with a
+    // long backlog takes turns with one that has two invitations.
+    expect(ids).toEqual([
+      resetId,
+      verificationId,
+      busy[1],
+      quiet[0],
+      busy[2],
+      quiet[1],
+    ]);
+  }, 30_000);
 });

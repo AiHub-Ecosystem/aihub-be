@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005) (see below)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
@@ -84,15 +84,26 @@ discovers the preserved row when it starts (ADR-0128). Each skip increments
 `email_outbox_unsupported_kind` warning carries only the kind and is emitted at
 most once per kind per process.
 
-Reconciliation admits only as many rows as there are free positions, ranked by
-kind priority and then `created_at` and `id`, and resumes when a position
-frees. A routine WAL message that arrives while 450 routine requests are
+Reconciliation admits only as many rows as there are free positions, and
+resumes when a position frees. It ranks them by kind priority, then by
+invitation fair share (invitations take turns by Organization and by inviter,
+over the rows the consumer does not yet hold), then by `created_at` and `id`, so
+one Organization's backlog cannot fill the routine positions ahead of
+another's. The claim then applies ADR-0117's per-batch share to what is held.
+The admission bound lives in the application layer
+(`email-wal-admission.policy.ts`), the consumer only applies it. A routine WAL message that arrives while 450 routine requests are
 pending waits for a routine position. While it waits, the consumer rechecks
 queued reserved-kind rows and admits them into the reserved positions, so a
 reset committed behind that message is still dispatched. Its commit is
 acknowledged in WAL order, after the earlier commits.
 
-Queue-to-first-handoff latency is recorded once per request, when a provider
-response confirms the first handoff. The request row records that time in
-`first_provider_handoff_at`, so a refunded attempt that is retried later adds no
-second sample.
+Queue-to-first-handoff latency is recorded once per request, for the first
+attempt the provider is known to have received: any provider response,
+including a 429 or 5xx, confirms receipt. The sample measures from
+`created_at` to the start of that attempt. A transport failure leaves receipt
+unknown, so it adds no sample and the next confirmed attempt is measured
+instead; that overstates latency, which errs toward alerting. The request row
+records the confirmed time in `first_provider_handoff_at`, so a refunded
+attempt that is retried later adds no second sample. The column exists only
+for this deduplication: the attempt count cannot serve, because a refund
+returns it to its earlier value.

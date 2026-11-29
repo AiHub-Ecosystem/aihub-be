@@ -27,8 +27,8 @@ import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infras
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
-import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
+  allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
   allowSendRateReservation,
 } from './email-dispatch-permits';
@@ -47,10 +47,6 @@ const NOW = new Date('2026-10-05T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
 const OWNER_A = 'outbox-instance-a';
 const OWNER_B = 'outbox-instance-b';
-const allowInvitationEmailRateLimit = {
-  check: async () => ({ allowed: true as const }),
-  consume: async () => ({ allowed: true as const }),
-} satisfies AuthRateLimiterPort;
 
 /**
  * The cipher the application itself uses, so a row written here can only be read
