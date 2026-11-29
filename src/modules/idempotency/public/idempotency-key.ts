@@ -1,6 +1,7 @@
 import { resolveIdempotencyKey as resolveApplicationIdempotencyKey } from '@/modules/idempotency/application/idempotency-key';
 import type { IdempotencyOperation } from './idempotency-operation';
 
+export { normalizeIdempotencyKey } from '@/modules/idempotency/application/idempotency-key';
 export { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/application/idempotency-service';
 
 export function resolveIdempotencyKey(

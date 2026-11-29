@@ -101,7 +101,14 @@ describe('Speaking user identity HTTP flow', () => {
   let mockAgent: MockAgent;
   let outboundRequests: CapturedOutboundRequest[];
   const authenticator: ApiKeyAuthenticatorPort = {
-    authenticate: async () => authenticatedApiKey,
+    authenticate: async ({ environment }) =>
+      environment === 'production'
+        ? {
+            ...authenticatedApiKey,
+            environment,
+            allowedEnvironments: [environment],
+          }
+        : authenticatedApiKey,
   };
 
   beforeAll(async () => {
@@ -110,6 +117,7 @@ describe('Speaking user identity HTTP flow', () => {
       DOWNSTREAM_AI_SPEAKING_URL: FIXTURE_URL,
       DOWNSTREAM_AI_SPEAKING_CLIENT_ID: 'speaking-client',
       DOWNSTREAM_AI_SPEAKING_SECRET_KEY: 'speaking-secret',
+      SEAWEEDFS_AUDIO_ASSET_BUCKET: 'aihub-speaking-recordings',
     });
     outboundRequests = [];
     mockAgent = new MockAgent();
@@ -215,6 +223,27 @@ describe('Speaking user identity HTTP flow', () => {
 
   beforeEach(() => {
     outboundRequests = [];
+  });
+
+  it('requires the existing owner identity for a retained recording in Production', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: jsonUrl,
+      headers: { ...apiKeyHeaders(), host: 'api.aihubproduction.com' },
+      payload: {
+        audio_url:
+          'https://s3.wispace.app/aihub-speaking-recordings/orgs/org_acme/speaking/aud_01ARZ3NDEKTSV4RRFFQ69G5FAV/original',
+        part: 1,
+        question_id: 'q1',
+      },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json<unknown>()).toMatchObject({
+      error: { code: 'USER_IDENTITY_REQUIRED' },
+    });
+    expect(response.headers['x-user-identity']).toBeUndefined();
+    expect(outboundRequests).toHaveLength(0);
   });
 
   it.each([

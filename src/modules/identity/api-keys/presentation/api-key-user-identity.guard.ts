@@ -5,9 +5,10 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { FastifyReply } from 'fastify';
 
-import { userIdentityRequired } from '@/common/errors/user-identity-required';
-import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -22,7 +23,7 @@ import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/applicatio
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import { REQUIRED_API_KEY_SCOPE_METADATA } from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
-import { resolveUserIdentity } from '@/modules/identity/shared/presentation/resolve-user-identity';
+import { resolveRequestUserIdentity } from '@/modules/identity/shared/presentation/resolve-user-identity';
 import { authenticateApiKey, forbidden } from './authenticate-api-key';
 
 /** Authenticates an API-key Public API Route that also resolves an End-User ID. */
@@ -60,17 +61,15 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
     ) {
       throw forbidden();
     }
-    const header = request.headers['x-user-identity'];
-
-    if (header === undefined) {
-      recordRejected('auth');
-      throw userIdentityRequired();
-    }
-
-    request.aihubIdentity = await resolveUserIdentity(
-      header,
-      authenticated.organizationId,
+    const audioCreate = 'speaking.audioUploads.create';
+    const starts =
+      request.routeOptions?.url === PUBLIC_ROUTES[audioCreate].path &&
+      allowsGeneratedUserIdentity(audioCreate);
+    request.aihubIdentity = await resolveRequestUserIdentity(
+      request,
+      () => context.switchToHttp().getResponse<FastifyReply>(),
       this.resolver,
+      starts ? 'upload' : undefined,
     );
     return true;
   }

@@ -18,18 +18,20 @@ function isOptionalIdempotency(
   return mode === 'optional';
 }
 
+export function normalizeIdempotencyKey(
+  header: string | readonly string[] | undefined,
+): string | undefined {
+  if (typeof header !== 'string') return undefined;
+  const normalized = header.trim();
+  const bytes = Buffer.byteLength(normalized, 'utf8');
+  return bytes >= 1 && bytes <= 255 ? normalized : undefined;
+}
+
 export function requireIdempotencyKey(
   header: string | readonly string[] | undefined,
 ): string {
-  if (typeof header !== 'string') {
-    throw invalidIdempotencyKey();
-  }
-
-  const normalized = header.trim();
-  const bytes = Buffer.byteLength(normalized, 'utf8');
-  if (bytes < 1 || bytes > 255) {
-    throw invalidIdempotencyKey();
-  }
+  const normalized = normalizeIdempotencyKey(header);
+  if (normalized === undefined) throw invalidIdempotencyKey();
   return normalized;
 }
 

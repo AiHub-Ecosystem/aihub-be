@@ -1,3 +1,5 @@
+import { userIdentityRequired } from '@/common/errors/user-identity-required';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { isEndUserId } from '@/common/security/end-user-id';
 import type {
   OrganizationIdentityConfig,
@@ -17,8 +19,9 @@ import type {
 /**
  * Chooses the User Identity form from the Organization's saved identity
  * configuration, never from the shape of the value (ADR-0053). An active
- * configuration demands a Signed User Assertion; without one, the value is a
- * Declared User ID. A configuration-store failure is an outage, not "no
+ * configuration demands a Signed User Assertion. Without one, declared mode
+ * accepts the supplied ID or invokes the caller's ID generator. A
+ * configuration-store failure is an outage, not "no
  * configuration", so it never falls through to the declared form.
  */
 export class UserIdentityResolver implements UserIdentityResolverPort {
@@ -33,6 +36,10 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
   async resolve(input: UserIdentityInput): Promise<ResolvedUserIdentity> {
     const config = await this.loadConfig(input.organizationId);
     if (config !== null) {
+      if (input.value === undefined) {
+        recordRejected('auth');
+        throw userIdentityRequired();
+      }
       return {
         ...(await this.verifier.verify({
           signedAssertion: input.value,
@@ -43,12 +50,13 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
       };
     }
 
-    if (!isEndUserId(input.value)) {
+    const userId = input.value ?? input.generate();
+    if (!isEndUserId(userId)) {
       throw invalidDeclaredUserId();
     }
 
     return {
-      userId: input.value,
+      userId,
       organizationId: input.organizationId,
       scopes: [],
       mode: 'declared_id',

@@ -19,6 +19,86 @@ supported major; some operations remain available on `/v1` while others use
 `/v2`. Read the [Public API changelog](../CHANGELOG.md) for customer-visible
 changes by contract version.
 
+## Sandbox quickstart
+
+Use a Customer Sandbox API key with `writing.grade` to try Writing or
+`speaking.grade` to try Speaking. A key with both scopes can run both examples.
+The examples supply `X-User-Identity: student_456` for Organizations with no
+active Identity Configuration. If your Organization has enabled verification,
+follow the [Signed User Assertion guide](#3-optional-verify-end-users-with-a-signed-user-assertion).
+
+In Bash with `curl` available, enter your Sandbox API key at the prompt.
+
+```bash
+read -r -s -p 'Sandbox API key: ' SANDBOX_API_KEY
+printf '\n'
+```
+
+### Try Writing Task 2
+
+With `uuidgen` installed, generate a key for this submission.
+
+```bash
+IDEMPOTENCY_KEY=$(uuidgen)
+```
+
+Send the sample essay.
+
+```bash
+curl -sS --max-time 160 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade' \
+  -H "X-API-Key: $SANDBOX_API_KEY" \
+  -H 'X-User-Identity: student_456' \
+  -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "question": "With the rise of online learning platforms, some argue that traditional classroom education is becoming obsolete. To what extent do you agree or disagree?",
+    "topic": "education",
+    "essay": "The proliferation of online learning platforms has led some observers to claim that conventional classroom instruction is no longer relevant. While I acknowledge the considerable advantages of digital education, I disagree that it renders traditional teaching obsolete."
+  }'
+```
+
+A successful response is `200 OK` and contains the grading result in `data`.
+To retry the same submission, rerun the `curl` block in the same shell with the
+same body, User ID, and `IDEMPOTENCY_KEY`. For a new submission, generate a new
+`IDEMPOTENCY_KEY` with `uuidgen` before running `curl` again. When integrating
+your application, replace the sample User ID with a stable ID from your system.
+
+### Try Speaking question grading
+
+Run this block from a scratch directory. It saves the published sample answer
+as `aihub-speaking-sample.webm` and submits it with the matching Part 1 prompt.
+
+```bash
+curl -fsS --max-time 30 -o aihub-speaking-sample.webm \
+  'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm' &&
+curl -sS --max-time 330 -X POST 'https://sandbox.aihubproduction.com/v2/ielts/speaking/questions/grade' \
+  -H "X-API-Key: $SANDBOX_API_KEY" \
+  -H 'X-User-Identity: student_456' \
+  -F 'audio=@aihub-speaking-sample.webm;type=audio/webm' \
+  -F 'part=1' \
+  -F 'question_id=p1_do-you-enjoy-living-in-your-city-or-hometown' \
+  -F 'prompt_text=Do you enjoy living in your city or hometown?' \
+  -F 'test_type=practice'
+```
+
+A successful response is `200 OK`. Use `data.meta.response_id` to
+[read the stored result](#moving-speaking-from-v1-to-v2) with the same API key
+and User ID. Each repeat of the grading `POST` starts a separate attempt and
+can consume another Sandbox allowance unit.
+
+### Identity across the Public API
+
+Use the route's credentials in the API Reference. The sample ID applies to all
+user-scoped routes in Sandbox when your Organization uses Declared User IDs.
+
+| Routes                                                                                                                                                                             | What to send                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Writing grading and exercises](#4-endpoints) and [chart uploads](#3d-writing-task-1-chart-uploads)                                                                                | Send the API key with the route's required scope and `X-User-Identity`. Keep the same User ID across chart upload, grading, and retries of the same submission.                        |
+| [Speaking grading and stored results](#moving-speaking-from-v1-to-v2), [grading jobs](#async-speaking-grading-jobs), and [audio upload endpoints](#retaining-a-speaking-recording) | Send the API key with `speaking.grade` and `X-User-Identity`. Keep the same Organization, User ID, and environment across upload, grading, polling, aggregation, and result retrieval. |
+| Public question catalogs and practice content                                                                                                                                      | Call the route directly. These endpoints require neither an API key nor `X-User-Identity`.                                                                                             |
+| Account, Organization, and Customer Web routes                                                                                                                                     | Follow the route's auth requirements, such as a Bearer token for Organization management. These routes do not consume `X-User-Identity`.                                               |
+| Sandbox demo key validation and assertion minting                                                                                                                                  | Follow the endpoint-specific credentials in the API Reference. These endpoints do not consume `X-User-Identity`.                                                                       |
+
 ## Compatibility promise
 
 The URI major version applies to the whole Public API Contract. AIHUB currently
@@ -91,9 +171,9 @@ Choose the identity mode saved for your Organization:
 
 Start with section 1a if you do not need signed verification. Read section 3
 only when you choose Signed User Assertions. Section 2 explains the shared
-onboarding steps and the optional signed-mode setup. The Customer Sandbox for
-Writing is a separate environment with its own key and allowance; see section
-3b.
+onboarding steps and the optional signed-mode setup. Customer Sandbox is a
+separate environment with its own key and allowance for Writing and Speaking.
+See section 3b.
 
 ---
 
@@ -306,20 +386,9 @@ enabled.
 
 A new Organization can grade as soon as it has an API key and the operation's
 scope. If it has no active identity configuration, send your own stable
-identifier for the end user in `X-User-Identity`:
-
-```bash
-curl -sS -X POST "$AIHUB_BASE_URL/v1/ielts/writing/task2/grade" \
-  -H "X-API-Key: $AIHUB_API_KEY" \
-  -H "X-User-Identity: student_456" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{
-        "question": "Should schools provide more arts education?",
-        "topic": "education",
-        "essay": "..."
-      }'
-```
+identifier for the end user in `X-User-Identity`. The
+[Sandbox quickstart](#sandbox-quickstart) shows a complete request with a
+sample ID.
 
 Rules for a Declared User ID (the same rule applies to a signed assertion's
 `sub`):
@@ -348,7 +417,7 @@ AIHUB and your team complete these steps in order:
 
 1. **Choose the capabilities and environment.** Decide which operations you
    need (`writing.grade`, `writing.exercise`, `speaking.grade`, or a combination) and whether you are setting
-   up staging, production, or the separate Writing Sandbox in section 3b. Use a
+   up staging, production, or the separate Customer Sandbox in section 3b. Use a
    key authorized for that environment and scope.
 2. **Create your Organization and API key.** Register an AIHUB account, then
    create your Organization through `POST /v1/organizations`. A new
@@ -391,7 +460,7 @@ is sent to AIHUB by email. These are the values you supply to those endpoints.
 | --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | Organization name           | Every integration    | Your display or legal name                                                                             |
 | Capabilities                | Every integration    | Granted automatically to a new Organization; ask an operator to change them on an existing one         |
-| Environment                 | Every integration    | Staging, production, or Sandbox for Writing; each uses its matching key and base URL                   |
+| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key and base URL                               |
 | Issuer (`iss`)              | Signed mode only     | Exact string; it must match the assertion character for character                                      |
 | JWKS source                 | Signed mode only     | Configure exactly one: a publicly reachable HTTPS URL or a public JWKS document                        |
 | Signing algorithm and `kid` | First signed request | Use a supported algorithm (`RS256` or `ES256`) and a `kid` identifying exactly one matching public key |
@@ -628,11 +697,11 @@ String assertion = jwt.serialize();
 
 ### Which calls need one
 
-All current grading and Writing exercise operations are user-scoped and require
-`X-User-Identity`. The required value is a Declared
-User ID when there is no active identity configuration, or a Signed User
-Assertion when there is one. In signed mode, the assertion's `sub` claim is the
-learner identity AIHUB accepts.
+[User-scoped routes](#identity-across-the-public-api) require `X-User-Identity`,
+including grading, exercises, upload endpoints, and Speaking job and result
+reads. Send a Declared User ID when there is no active Identity Configuration,
+or a Signed User Assertion when there is one. In signed mode, the assertion's
+`sub` claim is the learner identity AIHUB accepts.
 
 ### Rotating keys
 
@@ -733,14 +802,12 @@ ceiling bounds the number of AI calls; it is not a USD spending limit.
 
 ## 3b. Customer Sandbox Environment
 
-The Customer Sandbox backend supports customer Organization keys for trying
-the live Writing API without using the Organization's production quota or
-receiving a customer bill. An active Organization owner or admin creates a
-separate API key restricted to the `sandbox` Environment and either
-`writing.grade` or `writing.exercise`. Keep production and Sandbox keys
-separate; a Sandbox key cannot call the production hostname. Customer Sandbox
-supports Writing Task 1 and Task 2 grading and Writing exercises.
-Speaking remains available to the dedicated demo Organization only.
+Customer Sandbox supports live Writing and Speaking calls without using the
+Organization's production quota or billing the customer. An active
+Organization owner or admin creates a separate key restricted to the `sandbox`
+Environment with the scopes needed for the routes being tested, such as
+`writing.grade`, `writing.exercise`, or `speaking.grade`. A Sandbox key works
+only in Sandbox.
 
 Use `https://sandbox.aihubproduction.com` as the base URL when Sandbox is
 enabled for your deployment. The request uses the same Organization Identity
@@ -748,8 +815,7 @@ Configuration as production: send a Declared User ID when no active
 configuration exists, or a Signed User Assertion when it does. Customer
 Organization keys cannot call `POST /v1/sandbox/assertions`; that route remains
 restricted to the dedicated demo Organization. Use section 4 and
-`/docs/reference`
-for the Writing request and response schemas.
+`/docs/reference` for the Writing and Speaking request and response schemas.
 
 Sandbox dispatches are limited per Customer Organization per UTC calendar month
 and to 500 across the entire Sandbox Environment per month. The default
@@ -770,12 +836,12 @@ two-process verification are tracked in [#1571](https://github.com/AiHub-Ecosyst
 The durable monthly allowance remains the hard spending boundary. If the
 durable Sandbox quota store is unavailable, the gateway fails closed.
 
-Each downstream Writing dispatch consumes one allowance, including a downstream
-error or timeout. A completed request replayed with the same `Idempotency-Key`
-returns its stored result without another AI call or allowance unit, even when
-the quota has run out. Speaking has no idempotent replay: an explicit retry is a
-new attempt and can consume another unit. These request limits cap the number of
-calls, not their exact cost in USD.
+Each downstream dispatch consumes one allowance unit, including a downstream
+error or timeout. Replaying a completed Writing request with the same
+`Idempotency-Key` returns its stored result without another AI call or allowance
+unit, even when the quota has run out. Repeating synchronous Speaking grading
+starts another attempt and can consume another unit. For an asynchronous
+Speaking job, the optional `Idempotency-Key` can replay the job acceptance.
 
 ## 3c. Account Avatar (Customer Web)
 

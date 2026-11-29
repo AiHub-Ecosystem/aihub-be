@@ -11,6 +11,7 @@ import type { FastifyReply } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { invalidRequest } from '@/common/errors/invalid-request';
+import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import {
   callerIsAuthenticated,
   parseRequestBody,
@@ -169,6 +170,10 @@ export class SpeakingGradingController {
         // takes no monthly quota (ADR-0018).
         let gradingInput = input;
         if (assetId !== undefined) {
+          if (request.aihubIdentity?.generated === true) {
+            reply.removeHeader('X-User-Identity');
+            throw userIdentityRequired();
+          }
           gradingInput = {
             ...input,
             audioUrl: await this.recordings.gradingUrl(

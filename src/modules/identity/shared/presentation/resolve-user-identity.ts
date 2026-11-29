@@ -1,15 +1,73 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { FastifyReply } from 'fastify';
+
+import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import type { OperationId } from '@/catalog/operation-id';
+import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { normalizeIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import { invalidUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import type {
   ResolvedUserIdentity,
   UserIdentityResolverPort,
 } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
+import {
+  type AuthenticatedRequest,
+  getAuthenticatedApiKey,
+} from './authenticated-request';
+
+type UserIdentityStart = OperationId | 'upload';
+
+export async function resolveRequestUserIdentity(
+  request: AuthenticatedRequest,
+  reply: () => FastifyReply,
+  resolver: UserIdentityResolverPort,
+  start: UserIdentityStart | undefined,
+): Promise<ResolvedUserIdentity> {
+  const authenticated = getAuthenticatedApiKey(request);
+  const { organizationId, environment } = authenticated;
+  const header = request.headers['x-user-identity'];
+  if (header !== undefined) {
+    return resolveUserIdentity(header, organizationId, resolver);
+  }
+  if (start === undefined || environment !== 'production') {
+    recordRejected('auth');
+    throw userIdentityRequired();
+  }
+
+  const idempotencyHeader = request.headers['idempotency-key'];
+  const identity = await resolver.resolve({
+    organizationId,
+    generate: () => {
+      // The grading pipeline rejects malformed keys after admission and input checks.
+      const key =
+        start === 'upload' || OPERATION_CATALOG[start].idempotency === 'none'
+          ? undefined
+          : normalizeIdempotencyKey(idempotencyHeader);
+      if (key === undefined) return `guest_${randomUUID()}`;
+
+      // A generated ID identifies the learner within the Organization's API-key boundary.
+      const digest = createHash('sha256')
+        .update(JSON.stringify([organizationId, environment, start, key]))
+        .digest('hex');
+      return `guest_${digest}`;
+    },
+  });
+  if (
+    identity.organizationId !== organizationId ||
+    identity.mode !== 'declared_id'
+  ) {
+    recordRejected('auth');
+    throw invalidUserIdentity();
+  }
+  reply().header('X-User-Identity', identity.userId);
+  return { ...identity, generated: true };
+}
 
 /**
  * The one chain every guard runs on a present `X-User-Identity` header:
  * a non-blank string, resolved against the caller's Organization, and an
- * answer that still names that Organization. Absence is each guard's own
- * decision, since only some routes have a local bypass.
+ * answer that still names that Organization.
  */
 export async function resolveUserIdentity(
   header: unknown,
