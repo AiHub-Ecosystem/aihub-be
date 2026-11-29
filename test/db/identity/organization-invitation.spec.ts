@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import type {

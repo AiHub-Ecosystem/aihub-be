@@ -4,7 +4,7 @@ import {
   type PendingRegistrationRecordPort,
 } from '@/modules/auth/public/pending-registration-expiry';
 
-import { runOperatorCommand } from './operator-command-context';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 
 type ClosableRecords = PendingRegistrationRecordPort & {
   close(): Promise<void>;
@@ -23,7 +23,7 @@ async function openRecords(
 ): Promise<ClosableRecords> {
   if (input.records !== undefined) return input.records;
   const { createOperatorRegistrationClient } = await import(
-    './operator-registration-client'
+    '@/cli/clients/operator-registration-client'
   );
   return createOperatorRegistrationClient(input.databaseUrl);
 }

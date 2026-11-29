@@ -38,25 +38,25 @@
     },
     {
       "ruleId": "js/clear-text-logging",
-      "path": "src/cli/organization-api-key.ts",
+      "path": "src/cli/commands/organization-api-key.ts",
       "fingerprint": "441f75c8cbe1e849:1",
       "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
     },
     {
       "ruleId": "js/clear-text-logging",
-      "path": "src/cli/organization-api-key.ts",
+      "path": "src/cli/commands/organization-api-key.ts",
       "fingerprint": "2bbe37d2eaaa331a:1",
       "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
     },
     {
       "ruleId": "js/clear-text-logging",
-      "path": "src/cli/organization-api-key.ts",
+      "path": "src/cli/commands/organization-api-key.ts",
       "fingerprint": "9138d0ffb5b5325d:1",
       "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
     },
     {
       "ruleId": "js/clear-text-logging",
-      "path": "src/cli/organization-api-key.ts",
+      "path": "src/cli/commands/organization-api-key.ts",
       "fingerprint": "2642b5968eda5950:1",
       "reason": "Logs apiKeyId, the public key identifier, never the key secret; the name matches the sensitive-data heuristic."
     },

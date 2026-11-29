@@ -1,10 +1,10 @@
+import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import type {
   AttachFirstOwnerResult,
   OrganizationFirstOwnerPort,
 } from '@/modules/identity/organizations/application/organization-first-owner.port';
 import { PostgresOrganizationFirstOwnerRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-first-owner.repository';
-import { runOperatorCommand } from './operator-command-context';
-import { createOperatorIdentityClient } from './operator-identity-client';
 
 export interface AttachFirstOwnerCliInput {
   readonly databaseUrl: string;

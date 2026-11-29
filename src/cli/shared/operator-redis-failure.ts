@@ -1,9 +1,9 @@
+import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import type {
   OperatorRedisFailurePort,
   OperatorRedisFailureSeam,
 } from '@/modules/identity/shared/application/operator-redis-failure.port';
 import { PostgresOperatorRedisFailureRepository } from '@/modules/identity/shared/infrastructure/postgres-operator-redis-failure.repository';
-import { createOperatorIdentityClient } from './operator-identity-client';
 
 /** Reopens only after the mutation's client closed, within existing CLI headroom. */
 export async function reportOperatorRedisFailure(

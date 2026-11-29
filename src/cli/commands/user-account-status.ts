@@ -1,3 +1,5 @@
+import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { createOperatorUserAccountStatusRepository } from '@/modules/auth/public/user-account-status';
 import type {
   DisableUserAccountResult,
@@ -5,8 +7,6 @@ import type {
   RevokeAllRefreshSessionsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
-import { createOperatorAuthClient } from './operator-auth-client';
-import { runOperatorCommand } from './operator-command-context';
 
 interface OperatorStatusCommandInput {
   readonly databaseUrl: string;

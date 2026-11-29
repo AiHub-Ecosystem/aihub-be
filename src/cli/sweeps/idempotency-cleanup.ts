@@ -1,6 +1,6 @@
+import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
-import { createOperatorMeteringClient } from './operator-metering-client';
 
 export interface IdempotencyCleanupCliInput {
   readonly databaseUrl: string;

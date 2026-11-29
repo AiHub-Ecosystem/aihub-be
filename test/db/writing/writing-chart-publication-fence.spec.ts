@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { runWritingChartRevokeCommand } from '@/cli/writing-chart-revoke';
+import { runWritingChartRevokeCommand } from '@/cli/commands/writing-chart-revoke';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { UploadSessionService } from '@/modules/uploads/public';
 import {

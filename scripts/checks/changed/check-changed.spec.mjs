@@ -633,6 +633,13 @@ const pathCases = [
   },
 ];
 
+await test('Operator CLI edits select the folder-entry ceiling gate (#1507)', () => {
+  for (const group of ['commands', 'sweeps', 'clients', 'shared']) {
+    const { gates } = planChangedFiles([`src/cli/${group}/example.ts`]);
+    assert.ok(gates.includes('check:folder-entries'), group);
+  }
+});
+
 for (const { path, gates } of pathCases) {
   await test(`${path} maps to its exact gates`, () => {
     assert.deepEqual(planChangedFiles([path]).gates, gates);

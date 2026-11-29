@@ -291,7 +291,7 @@ Never deploy the writer release while an older reader can still claim a row, and
 never roll back past the reader release while `v2` rows are queued: an image
 that cannot open `v2` fails them as `payload_unreadable` and emits the terminal
 signal. The operator CLI seals notices too
-(`src/cli/operator-notification-client.ts`), and
+(`src/cli/clients/operator-notification-client.ts`), and
 it runs from the same image: move it through the same two releases in the same
 order, and do not run its sweep from an older image after the writer release.
 

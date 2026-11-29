@@ -1,3 +1,4 @@
+import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/infrastructure/billing/postgres-public-api-major-usage.repository';
 import {
   type PublicApiMajorReport,
@@ -8,7 +9,6 @@ import {
   buildPublicApiMajorReport,
   parsePublicApiMajorWindow,
 } from '@/modules/metering/public/public-api-major-usage';
-import { createOperatorMeteringClient } from './operator-metering-client';
 
 export interface PublicApiMajorReportCliInput {
   readonly databaseUrl: string;

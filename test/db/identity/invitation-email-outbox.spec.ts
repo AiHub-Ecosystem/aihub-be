@@ -9,7 +9,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { AppModule } from '@/app.module';
-import { createCliRuntimeSecretProvider } from '@/cli/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { generateRequestId } from '@/common/request-context/request-id';
 import type {
   EmailDeliveryKind,

@@ -1,12 +1,12 @@
+import { createCliAvatarStorage } from '@/cli/clients/avatar-storage';
 import {
   AvatarOrphanSweep,
   type AvatarRepositoryPort,
   type AvatarStoragePort,
   type AvatarSweepSummary,
 } from '@/modules/avatar/public/avatar-sweep';
-import { createCliAvatarStorage } from './avatar-storage';
 
-import { runOperatorCommand } from './operator-command-context';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 
 export interface AvatarSweepCliInput {
   readonly databaseUrl: string;
@@ -25,7 +25,7 @@ export async function openAvatarOperatorRepository(
   databaseUrl: string,
 ): Promise<AvatarRepositoryPort & { close(): Promise<void> }> {
   const { createOperatorAvatarClient } = await import(
-    './operator-avatar-client'
+    '@/cli/clients/operator-avatar-client'
   );
   return createOperatorAvatarClient(databaseUrl);
 }

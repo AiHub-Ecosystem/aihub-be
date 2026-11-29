@@ -1,3 +1,7 @@
+import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
+import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
 import {
   type OrganizationStatus,
   type OrganizationStatusPort,
@@ -5,10 +9,6 @@ import {
 } from '@/modules/identity/organizations/application/organization-status.port';
 import { PostgresOrganizationStatusRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-status.repository';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
-import { purgeApiKeyCache } from './cli-redis';
-import { runOperatorCommand } from './operator-command-context';
-import { createOperatorIdentityClient } from './operator-identity-client';
-import { reportOperatorRedisFailure } from './operator-redis-failure';
 
 export interface OrganizationStatusCliInput {
   readonly databaseUrl: string;

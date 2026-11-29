@@ -1,5 +1,5 @@
+import { connectCliRedis } from '@/cli/clients/cli-redis';
 import { internalError } from '@/common/errors/app-error';
-import { connectCliRedis } from './cli-redis';
 
 const AIHUB_KEY_SCAN_COUNT = 250;
 const JWKS_GENERATION_PREFIX = 'aihub:v1:jwks-generation:';

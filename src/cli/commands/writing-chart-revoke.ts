@@ -1,3 +1,4 @@
+import { createCliWritingChartStorage } from '@/cli/clients/writing-chart-storage';
 import { internalError } from '@/common/errors/app-error';
 import {
   WRITING_CHART_PUBLICATION_LEASE_MS,
@@ -7,7 +8,6 @@ import {
   type WritingChartRevocationStoragePort,
   isWritingChartAssetId,
 } from '@/modules/writing/public/chart-uploads';
-import { createCliWritingChartStorage } from './writing-chart-storage';
 
 export type WritingChartRevokeErrorCode =
   | 'INVALID_PUBLIC_URL'
@@ -336,7 +336,7 @@ export async function runWritingChartRevokeCommand(
   const audit =
     input.audit ??
     (await (
-      await import('./operator-writing-chart-client')
+      await import('@/cli/clients/operator-writing-chart-client')
     ).createOperatorWritingChartRevocationAuditClient(input.databaseUrl));
   const result = await runAndCloseAudit(input, target, audit);
   (input.emit ?? console.log)(formatWritingChartRevokeResult(result));

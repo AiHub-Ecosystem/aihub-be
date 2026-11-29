@@ -1,5 +1,6 @@
 import process from 'node:process';
 
+import { createCliWritingChartStorage } from '@/cli/clients/writing-chart-storage';
 import { UploadSessionSweep } from '@/modules/uploads/public';
 import {
   WRITING_CHART_ORPHAN_GRACE_MS,
@@ -7,7 +8,6 @@ import {
   type WritingChartUploadStoragePort,
   WritingChartUploadSweep,
 } from '@/modules/writing/public/chart-uploads';
-import { createCliWritingChartStorage } from './writing-chart-storage';
 
 import { runUploadSessionSweepCli } from './upload-session-sweep-cli';
 
@@ -33,7 +33,7 @@ async function openRepository(
 ): Promise<ClosableRepository> {
   if (input.repository !== undefined) return input.repository;
   const { createOperatorWritingChartClient } = await import(
-    './operator-writing-chart-client'
+    '@/cli/clients/operator-writing-chart-client'
   );
   return createOperatorWritingChartClient(input.databaseUrl);
 }

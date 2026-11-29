@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { monotonicFactory } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import type {
   ApiKeyNearExpiryNotificationPayload,

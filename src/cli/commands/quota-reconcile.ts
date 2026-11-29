@@ -1,3 +1,5 @@
+import { connectCliRedis } from '@/cli/clients/cli-redis';
+import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresQuotaReconciliationRepository } from '@/modules/metering/infrastructure/billing/postgres-quota-reconciliation.repository';
 import {
@@ -9,8 +11,6 @@ import {
   QuotaReconciliationService,
   type QuotaReconciliationSummary,
 } from '@/modules/metering/public/quota-reconciliation';
-import { connectCliRedis } from './cli-redis';
-import { createOperatorMeteringClient } from './operator-metering-client';
 
 export { parseTargetMonth } from '@/modules/metering/public/quota-reconciliation';
 

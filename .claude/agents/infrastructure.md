@@ -6,6 +6,7 @@
 
 - `src/**/infrastructure/**`
 - `src/config/**`
+- `src/cli/**`
 - `scripts/**`
 - `ops/**`
 - `.dependency-cruiser.cjs`

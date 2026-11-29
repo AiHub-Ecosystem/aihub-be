@@ -1,3 +1,7 @@
+import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
+import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
 import type {
   CreateOperatorApiKeyResult,
   OperatorApiKeyPort,
@@ -5,10 +9,6 @@ import type {
 } from '@/modules/identity/api-keys/application/operator-api-key.port';
 import { PostgresOperatorApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-operator-api-key.repository';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
-import { purgeApiKeyCache } from './cli-redis';
-import { runOperatorCommand } from './operator-command-context';
-import { createOperatorIdentityClient } from './operator-identity-client';
-import { reportOperatorRedisFailure } from './operator-redis-failure';
 
 /**
  * A credential `scripts/cli/cli.mjs` already generated. The raw value is carried

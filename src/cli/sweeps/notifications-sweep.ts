@@ -5,7 +5,7 @@ import {
   SweepApiKeyNearExpiry,
 } from '@/modules/identity/public/api-key-near-expiry-sweep';
 
-import { runOperatorCommand } from './operator-command-context';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 
 type ClosableRecords = ApiKeyNearExpiryNoticeRecordPort & {
   close(): Promise<void>;
@@ -23,7 +23,7 @@ async function openRecords(
 ): Promise<ClosableRecords> {
   if (input.records !== undefined) return input.records;
   const { createOperatorNotificationClient } = await import(
-    './operator-notification-client'
+    '@/cli/clients/operator-notification-client'
   );
   return createOperatorNotificationClient(input.databaseUrl);
 }

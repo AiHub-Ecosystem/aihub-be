@@ -1,3 +1,4 @@
+import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { parseUtcTimestamp } from '@/common/time/parse-utc-timestamp';
 import { PostgresUsageCompletenessReportRepository } from '@/modules/metering/infrastructure/billing/postgres-usage-completeness-report.repository';
 import {
@@ -14,7 +15,6 @@ import {
   UsagePruneError,
   calculateUsageRetentionCutoff,
 } from '@/modules/metering/public/usage-retention';
-import { createOperatorMeteringClient } from './operator-metering-client';
 
 export interface UsageReportCliInput {
   readonly databaseUrl: string;

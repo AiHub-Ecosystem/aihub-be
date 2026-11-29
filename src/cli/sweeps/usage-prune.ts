@@ -1,3 +1,4 @@
+import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresUsageRetentionRepository } from '@/modules/metering/infrastructure/billing/postgres-usage-retention.repository';
 import {
@@ -16,7 +17,6 @@ import {
   WritingChartRevocationAuditRetentionService,
   calculateWritingChartRevocationAuditCutoff,
 } from '@/modules/writing/public/chart-uploads';
-import { createOperatorMeteringClient } from './operator-metering-client';
 
 export interface UsagePruneCliInput {
   readonly databaseUrl: string;
@@ -181,7 +181,7 @@ async function createWritingChartAuditRepository(
     const repository =
       input.writingChartAuditRepository ??
       (
-        await import('./operator-writing-chart-client')
+        await import('@/cli/clients/operator-writing-chart-client')
       ).createOperatorWritingChartRevocationAuditClient(input.databaseUrl);
     return await repository;
   } catch {
@@ -396,7 +396,7 @@ async function pruneWritingChartAudits(
   let failed = false;
   try {
     auditRepository ??= await (
-      await import('./operator-writing-chart-client')
+      await import('@/cli/clients/operator-writing-chart-client')
     ).createOperatorWritingChartRevocationAuditClient(databaseUrl);
     auditSummary = await new WritingChartRevocationAuditRetentionService(
       auditRepository,

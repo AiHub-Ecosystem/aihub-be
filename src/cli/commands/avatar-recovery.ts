@@ -6,14 +6,14 @@ import {
   type AvatarStoragePort,
 } from '@/modules/avatar/public/avatar-sweep';
 
+import { createCliAvatarStorage } from '@/cli/clients/avatar-storage';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { openAvatarOperatorRepository } from '@/cli/sweeps/avatar-sweep';
 import {
   type AvatarRecoveryScope,
   type AvatarRecoveryStateStore,
   createFileAvatarRecoveryStateStore,
 } from './avatar-recovery-state';
-import { createCliAvatarStorage } from './avatar-storage';
-import { openAvatarOperatorRepository } from './avatar-sweep';
-import { runOperatorCommand } from './operator-command-context';
 
 export interface AvatarRecoveryCliInput {
   readonly databaseUrl: string;

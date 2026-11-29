@@ -4,7 +4,7 @@ import type {
   UsageRetentionPort,
 } from '@/modules/metering/application/billing/usage-retention';
 import type { WritingChartRevocationAuditRepositoryPort } from '@/modules/writing/chart-uploads/application/writing-chart-revocation.port';
-import { effectiveMaintenanceTime } from '../../scripts/cli/operator-safety.cjs';
+import { effectiveMaintenanceTime } from '../../../scripts/cli/operator-safety.cjs';
 import {
   formatUsageRetentionEvent,
   parseUsagePruneArguments,

@@ -22,7 +22,7 @@ const ROOT = join(__dirname, '../../..');
 // failing on a missing build.
 const BUILT = [
   'dist/modules/identity/domain/api-key.js',
-  'dist/cli/organization-api-key.js',
+  'dist/cli/commands/organization-api-key.js',
 ].every((path) => existsSync(join(ROOT, path)));
 const withBuild = BUILT ? describe : describe.skip;
 

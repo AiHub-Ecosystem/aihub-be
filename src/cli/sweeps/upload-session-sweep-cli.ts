@@ -1,4 +1,4 @@
-import { runOperatorCommand } from './operator-command-context';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 
 export interface UploadSessionSweepCliOptions {
   readonly dryRun: boolean;

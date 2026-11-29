@@ -1,4 +1,8 @@
 import { publishedEntitlements } from '@/catalog/operation-catalog';
+import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
+import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
 import {} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import type {
   GrantOrganizationEntitlementResult,
@@ -6,10 +10,6 @@ import type {
 } from '@/modules/identity/organizations/application/organization-entitlement.port';
 import { PostgresOrganizationEntitlementRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-entitlement.repository';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
-import { purgeApiKeyCache } from './cli-redis';
-import { runOperatorCommand } from './operator-command-context';
-import { createOperatorIdentityClient } from './operator-identity-client';
-import { reportOperatorRedisFailure } from './operator-redis-failure';
 
 export interface GrantOrganizationEntitlementCliInput {
   readonly databaseUrl: string;
