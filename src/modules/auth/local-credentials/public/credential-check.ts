@@ -1,5 +1,6 @@
 export {
   type AuthenticatedCredentials,
+  type CredentialCheckPorts,
   authenticateCredentials,
   checkLoginLimits,
   rejectCredentials,

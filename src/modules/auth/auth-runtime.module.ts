@@ -33,6 +33,7 @@ import {
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import { USER_ACCOUNT_REPOSITORY } from './accounts/application/user-account.port';
 import { PostgresUserAccountRepository } from './accounts/infrastructure/postgres-user-account.repository';
+import { webSessionServiceProvider } from './auth-web-session.provider';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
@@ -101,13 +102,11 @@ import {
 } from './web-sessions/application/web-session-client-secret.port';
 import { WEB_SESSION_POLICY } from './web-sessions/application/web-session-policy';
 import { WEB_SESSION_REPOSITORY } from './web-sessions/application/web-session-repository.port';
-import { WEB_SESSION_SERVICE } from './web-sessions/application/web-session-service.port';
 import {
   WEB_SESSION_ID,
   WEB_SESSION_TOKEN_ISSUER,
   type WebSessionTokenIssuerPort,
 } from './web-sessions/application/web-session-token.port';
-import { WebSessionService } from './web-sessions/application/web-session.service';
 import { CryptoRefreshToken } from './web-sessions/infrastructure/crypto-refresh-token';
 import { JoseDpopProofVerifier } from './web-sessions/infrastructure/jose-dpop-proof.verifier';
 import {
@@ -392,26 +391,7 @@ function createUserAccessTokenCrypto(
         resolve: () => provider.getSnapshot().webSession?.clientSecret,
       }),
     },
-    {
-      provide: WEB_SESSION_SERVICE,
-      useFactory: (
-        ...ports: ConstructorParameters<typeof WebSessionService>
-      ): WebSessionService => new WebSessionService(...ports),
-      inject: [
-        WEB_SESSION_REPOSITORY,
-        WEB_SESSION_TOKEN_ISSUER,
-        WEB_SESSION_ID,
-        USER_ACCOUNT_REPOSITORY,
-        PASSWORD_HASHER,
-        AUTH_RATE_LIMITER,
-        AUTH_CLOCK,
-        VERIFICATION_TOKEN_REPOSITORY,
-        VERIFICATION_TOKEN,
-        USER_ACCESS_TOKEN_ISSUER,
-        AUTH_MFA_SERVICE,
-        AUTH_SECURITY_EVENT_RECORDER,
-      ],
-    },
+    webSessionServiceProvider,
     {
       provide: PASSWORD_HASHER,
       inject: [appConfig.KEY],

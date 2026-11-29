@@ -133,15 +133,17 @@ function harness(
   };
   const service = new WebSessionService(
     webSessions,
-    new WebSessionTokenFake(),
-    (() => 'wss_01J00000000000000000000000') satisfies IdMinter,
-    userAccounts,
-    passwordHasher,
-    new LoginRateLimiterFake(),
+    {
+      sessionTokens: new WebSessionTokenFake(),
+      accessTokens,
+      newSessionId: (() => 'wss_01J00000000000000000000000') satisfies IdMinter,
+    },
+    { userAccounts, passwordHasher, rateLimiter: new LoginRateLimiterFake() },
     { now: () => NOW },
-    new InMemoryVerificationTokenAdapter(state),
-    new VerificationTokenFake(),
-    accessTokens,
+    {
+      store: new InMemoryVerificationTokenAdapter(state),
+      tokens: new VerificationTokenFake(),
+    },
     new LoginMfaFake(mfaResult),
     securityEventRecorder,
   );

@@ -1,9 +1,8 @@
 import { AppError } from '@/common/errors/app-error';
 import type { IdMinter } from '@/common/ids/prefixed-id';
-import { type UserAccountRepositoryPort } from '@/modules/auth/accounts/application/user-account.port';
-import { type PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import {
   type AuthenticatedCredentials,
+  type CredentialCheckPorts,
   authenticateCredentials,
   rejectCredentials,
   upgradePasswordHashIfNeeded,
@@ -50,6 +49,17 @@ import {
 import { type WebSessionTokenIssuerPort } from './web-session-token.port';
 
 const HOUR_MS = 60 * 60 * 1000;
+
+export interface WebSessionIssuers {
+  readonly sessionTokens: WebSessionTokenIssuerPort;
+  readonly accessTokens: UserAccessTokenIssuerPort;
+  readonly newSessionId: IdMinter;
+}
+
+export interface WebSessionVerificationTokens {
+  readonly store: VerificationTokenRepositoryPort;
+  readonly tokens: VerificationTokenPort;
+}
 
 /** Exchange failures use a validated end-user address and the presented token hash. */
 const EXCHANGE_IP_RATE_LIMIT = {
@@ -98,15 +108,10 @@ function invalidWebSession(): AppError {
 export class WebSessionService implements WebSessionServicePort {
   constructor(
     private readonly webSessions: WebSessionRepositoryPort,
-    private readonly tokenIssuer: WebSessionTokenIssuerPort,
-    private readonly newSessionId: IdMinter,
-    private readonly userAccounts: UserAccountRepositoryPort,
-    private readonly passwordHasher: PasswordHasherPort,
-    private readonly rateLimiter: AuthRateLimiterPort,
+    private readonly issuers: WebSessionIssuers,
+    private readonly credentials: CredentialCheckPorts,
     private readonly clock: AuthClock,
-    private readonly verificationTokenStore: VerificationTokenRepositoryPort,
-    private readonly verificationTokens: VerificationTokenPort,
-    private readonly accessTokenIssuer: UserAccessTokenIssuerPort,
+    private readonly verification: WebSessionVerificationTokens,
     private readonly mfa: AuthMfaServicePort,
     private readonly securityEvents: AuthSecurityEventRecorderPort,
   ) {}
@@ -124,11 +129,7 @@ export class WebSessionService implements WebSessionServicePort {
         // The same check, dummy hash, and login limits login applies, so this route
         // adds no way around them.
         const credentials = await authenticateCredentials(
-          {
-            userAccounts: this.userAccounts,
-            passwordHasher: this.passwordHasher,
-            rateLimiter: this.rateLimiter,
-          },
+          this.credentials,
           input,
           endUserIp,
           rememberUserAccountId,
@@ -141,7 +142,7 @@ export class WebSessionService implements WebSessionServicePort {
         if (mfa.kind === 'required') return { kind: 'mfa-required' };
         if (mfa.kind === 'invalid') {
           await rejectCredentials(
-            this.rateLimiter,
+            this.credentials.rateLimiter,
             endUserIp,
             credentials.email,
           );
@@ -151,11 +152,7 @@ export class WebSessionService implements WebSessionServicePort {
         let currentCredentials: AuthenticatedCredentials;
         try {
           currentCredentials = await upgradePasswordHashIfNeeded(
-            {
-              userAccounts: this.userAccounts,
-              passwordHasher: this.passwordHasher,
-              rateLimiter: this.rateLimiter,
-            },
+            this.credentials,
             credentials,
             input.password,
             now,
@@ -167,7 +164,7 @@ export class WebSessionService implements WebSessionServicePort {
         }
         const outcome = await this.commitSession(
           currentCredentials,
-          this.tokenIssuer.issue(now),
+          this.issuers.sessionTokens.issue(now),
           now,
           endUserIp,
           mfa.kind === 'proved' ? mfa.proof : undefined,
@@ -202,23 +199,23 @@ export class WebSessionService implements WebSessionServicePort {
     // BFF requests share a proxy address. Bound repeat attempts by the token
     // hash instead, using the same verification attempt budget.
     await enforceWebSessionVerificationRateLimit(
-      this.rateLimiter,
-      this.verificationTokens.hash(input.token),
+      this.credentials.rateLimiter,
+      this.verification.tokens.hash(input.token),
     );
 
     const now = this.clock.now();
     // Pre-issued, because the Web Session is stored in the same durable step as
     // the claim it won. A write failure rolls the claim back and the sign-in
     // stays available while the token is unexpired.
-    const token = this.tokenIssuer.issue(now);
-    const tokenHash = this.verificationTokens.hash(input.token);
+    const token = this.issuers.sessionTokens.issue(now);
+    const tokenHash = this.verification.tokens.hash(input.token);
     let userAccountId: string | undefined;
     let proof: Awaited<ReturnType<typeof proveVerificationPassword>>;
     try {
       proof = await proveVerificationPassword(
         {
-          store: this.verificationTokenStore,
-          hasher: this.passwordHasher,
+          store: this.verification.store,
+          hasher: this.credentials.passwordHasher,
           rememberUserAccountId: (userId) => {
             userAccountId = userId;
           },
@@ -236,13 +233,13 @@ export class WebSessionService implements WebSessionServicePort {
     }
     let outcome;
     try {
-      outcome = await this.verificationTokenStore.consumeVerificationToken({
+      outcome = await this.verification.store.consumeVerificationToken({
         tokenHash,
-        ...browserBindingHash(this.verificationTokens, input.browserBinding),
+        ...browserBindingHash(this.verification.tokens, input.browserBinding),
         ...proof,
         signInSession: {
           kind: 'web-session',
-          sessionId: this.newSessionId(now),
+          sessionId: this.issuers.newSessionId(now),
           token,
           issuedAt: now,
         },
@@ -295,7 +292,7 @@ export class WebSessionService implements WebSessionServicePort {
       throw invalidWebSession();
     }
 
-    const tokenHash = this.tokenIssuer.hash(input.token);
+    const tokenHash = this.issuers.sessionTokens.hash(input.token);
     const now = this.clock.now();
 
     let userId: string;
@@ -313,7 +310,7 @@ export class WebSessionService implements WebSessionServicePort {
         await this.enforceExchangeFailureLimits(tokenHash, endUserIp);
         throw invalidWebSession();
       }
-      const status = await this.userAccounts.findUserAccountStatus(
+      const status = await this.credentials.userAccounts.findUserAccountStatus(
         session.userId,
       );
       if (status !== 'active') {
@@ -336,7 +333,7 @@ export class WebSessionService implements WebSessionServicePort {
     // Sign before the final durable check, but publish nothing until it passes.
     // If the session already has a key, its thumbprint must stay the same; an
     // unset key can be claimed once with a compare-and-set in the repository.
-    const issued = await this.accessTokenIssuer.issue(
+    const issued = await this.issuers.accessTokens.issue(
       userId,
       { kind: 'web', id: sessionId },
       input.proofKey,
@@ -405,7 +402,7 @@ export class WebSessionService implements WebSessionServicePort {
 
     try {
       await this.webSessions.revokeWebSession({
-        tokenHash: this.tokenIssuer.hash(input.token),
+        tokenHash: this.issuers.sessionTokens.hash(input.token),
         revokedAt: this.clock.now(),
       });
     } catch (error) {
@@ -453,7 +450,7 @@ export class WebSessionService implements WebSessionServicePort {
     let created: boolean;
     try {
       created = await this.webSessions.createWebSession({
-        sessionId: this.newSessionId(now),
+        sessionId: this.issuers.newSessionId(now),
         userId: credentials.userId,
         expectedPasswordHash: credentials.passwordHash,
         token,
@@ -465,7 +462,11 @@ export class WebSessionService implements WebSessionServicePort {
     }
 
     if (!created) {
-      await rejectCredentials(this.rateLimiter, endUserIp, credentials.email);
+      await rejectCredentials(
+        this.credentials.rateLimiter,
+        endUserIp,
+        credentials.email,
+      );
     }
 
     return {
@@ -487,7 +488,7 @@ export class WebSessionService implements WebSessionServicePort {
     // Both dimensions are spent before the refusal is built, so a caller held by
     // the token budget is also charged for the address budget and is told the
     // longer of the two waits.
-    await enforceAuthRateLimits(this.rateLimiter, [
+    await enforceAuthRateLimits(this.credentials.rateLimiter, [
       ...(endUserIp === undefined
         ? []
         : [{ ...EXCHANGE_IP_RATE_LIMIT, key: authCallerGroup(endUserIp) }]),
