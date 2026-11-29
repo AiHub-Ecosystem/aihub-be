@@ -13,7 +13,7 @@ export const WRITING_PUBLIC_ROUTES = {
     openApi: {
       summary: 'Create a Writing Task 1 chart upload intent',
       description: [
-        'Requires an API key with `writing.grade` or `writing.exercise` and the same declared or signed `X-User-Identity` accepted by Writing Task 1 grading. The intent is bound to that Organization, End User, and API-key environment.',
+        'Requires an API key with `writing.grade` or `writing.exercise`. Reuse the same End-User ID when completing the upload and grading, including when AIHUB assigns the ID. The intent is bound to the Organization, End User, and API-key environment.',
         'Upload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.',
       ].join('\n\n'),
       successDescription:

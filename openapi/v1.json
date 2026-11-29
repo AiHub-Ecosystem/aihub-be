@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "1.20.0"
+    "version": "1.22.0"
   },
   "servers": [
     {
@@ -65,6 +65,16 @@
           "minLength": 1
         },
         "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent."
+      },
+      "OptionalUserIdentity": {
+        "name": "X-User-Identity",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header."
       }
     },
     "schemas": {
@@ -797,7 +807,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -884,6 +894,12 @@
           "200": {
             "description": "Success",
             "headers": {
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Idempotent-Replay": {
                 "description": "Present with value true when the completed business result was replayed for this key.",
                 "schema": {
@@ -1180,7 +1196,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -1234,6 +1250,12 @@
           "200": {
             "description": "Success",
             "headers": {
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Idempotent-Replay": {
                 "description": "Present with value true when the completed business result was replayed for this key.",
                 "schema": {
@@ -1530,7 +1552,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -1626,6 +1648,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -2258,6 +2286,7 @@
       "post": {
         "operationId": "speaking.grading-json",
         "summary": "Grade a Speaking response from a JSON request",
+        "description": "Omitting X-User-Identity in Production is supported only for a catalogue sample URL and an Organization without active identity verification. A retained recording requires the identity used when it was uploaded.",
         "x-required-scope": "speaking.grade",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -2271,7 +2300,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -2368,6 +2397,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -3619,7 +3654,7 @@
       "post": {
         "operationId": "speaking.audioUploads.create",
         "summary": "Create a Speaking Audio upload intent",
-        "description": "Creates a one-hour intent bound to the Organization and exact End-User ID resolved from `X-User-Identity`. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
+        "description": "Creates a one-hour intent bound to the Organization and the resolved or AIHUB-generated End-User ID. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
         "x-identity-scope": "user",
         "x-required-scope": "speaking.grade",
         "security": [
@@ -3632,7 +3667,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           }
         ],
         "requestBody": {
@@ -3686,6 +3721,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -4201,7 +4242,7 @@
       "post": {
         "operationId": "writing.chartUploads.create",
         "summary": "Create a Writing Task 1 chart upload intent",
-        "description": "Requires an API key with `writing.grade` or `writing.exercise` and the same declared or signed `X-User-Identity` accepted by Writing Task 1 grading. The intent is bound to that Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
+        "description": "Requires an API key with `writing.grade` or `writing.exercise`. Reuse the same End-User ID when completing the upload and grading, including when AIHUB assigns the ID. The intent is bound to the Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
         "x-identity-scope": "user",
         "x-required-scope": "writing.grade",
         "x-accepted-scopes": ["writing.grade", "writing.exercise"],
@@ -4215,7 +4256,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           }
         ],
         "requestBody": {
@@ -4261,6 +4302,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },

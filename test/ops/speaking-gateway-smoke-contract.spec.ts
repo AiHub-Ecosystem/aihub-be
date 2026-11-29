@@ -146,8 +146,9 @@ function conforming(contract: ExpectedRequest): EmittedRequest {
   };
 }
 
-/** The optional fields the helper sends on purpose; it sends no optional header. */
+// The smoke helper supplies an identity to exercise declared and signed mode.
 const DELIBERATE: DeliberateOptionals = {
+  headers: ['X-User-Identity'],
   fields: ['prompt_text', 'test_type'],
 };
 
@@ -177,10 +178,10 @@ describe('Speaking smoke request against the public contract', () => {
         driftBetween(contract, {
           ...stale,
           headers: stale.headers.filter(
-            (name) => name.toLowerCase() !== 'x-user-identity',
+            (name) => name.toLowerCase() !== 'x-api-key',
           ),
         }),
-      ).toEqual(['omits required header "X-User-Identity"']);
+      ).toEqual(['omits required header "X-API-Key"']);
     });
 
     it('names a multipart field the contract does not define and a required one it omits', () => {
@@ -243,18 +244,21 @@ describe('Speaking smoke request against the public contract', () => {
           schema['required'] = items(schema, 'required').filter(
             (name) => name !== 'part',
           );
-          operation['parameters'] = items(operation, 'parameters').map(
-            (parameter) =>
-              isRecord(parameter) &&
-              parameter['$ref'] === '#/components/parameters/UserIdentity'
-                ? { name: 'X-User-Identity', in: 'header', required: false }
-                : parameter,
-          );
+          items(operation, 'parameters').push({
+            name: 'X-Test-Header',
+            in: 'header',
+            required: false,
+          });
         }),
       );
 
-      expect(driftBetween(optional, stale)).toEqual([
-        'sends header "X-User-Identity", which the contract no longer requires',
+      expect(
+        driftBetween(optional, {
+          ...stale,
+          headers: [...stale.headers, 'X-Test-Header'],
+        }),
+      ).toEqual([
+        'sends header "X-Test-Header", which the contract no longer requires',
         'sends form field "part", which the contract no longer requires',
       ]);
     });
@@ -314,7 +318,8 @@ describe('Speaking smoke request against the public contract', () => {
           (parameter) =>
             !(
               isRecord(parameter) &&
-              parameter['$ref'] === '#/components/parameters/UserIdentity'
+              parameter['$ref'] ===
+                '#/components/parameters/OptionalUserIdentity'
             ),
         );
       });
