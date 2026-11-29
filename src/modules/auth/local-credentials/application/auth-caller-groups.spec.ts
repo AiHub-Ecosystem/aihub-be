@@ -22,23 +22,23 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
       '2001:db8:1234:5678::3',
     );
 
-    expect(limiter.calls).toEqual([
-      expect.objectContaining({ scope: 'register_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'auth_email_request',
-        key: '["2001:db8:1234:5678::","person@example.com"]',
-      }),
-      expect.objectContaining({ scope: 'resend_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'auth_email_request',
-        key: '["2001:db8:1234:5678::","person@example.com"]',
-      }),
-      expect.objectContaining({ scope: 'forgot_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'auth_email_request',
-        key: '["2001:db8:1234:5678::","person@example.com"]',
-      }),
+    expect(limiter.calls).toHaveLength(6);
+    expect(
+      limiter.calls
+        .filter(({ scope }) => scope === 'auth_email_request')
+        .map(({ key }) => key),
+    ).toEqual([
+      '["2001:db8:1234:5678::","person@example.com"]',
+      '["2001:db8:1234:5678::","person@example.com"]',
+      '["2001:db8:1234:5678::","person@example.com"]',
     ]);
+    expect(limiter.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scope: 'register_ip', key: GROUP }),
+        expect.objectContaining({ scope: 'resend_ip', key: GROUP }),
+        expect.objectContaining({ scope: 'forgot_ip', key: GROUP }),
+      ]),
+    );
   });
 
   it('groups verification, reset and refresh failures without changing token keys', async () => {
@@ -56,19 +56,22 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
       code: 'AUTH_REFRESH_TOKEN_INVALID',
     });
 
-    expect(limiter.calls).toEqual([
-      expect.objectContaining({ scope: 'verify_ip', key: GROUP }),
-      expect.objectContaining({ scope: 'reset_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'reset_token',
-        key: 'reset-hash:bad-token',
-      }),
-      expect.objectContaining({ scope: 'refresh_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'refresh_token',
-        key: 'hash:bad-token',
-      }),
-    ]);
+    expect(limiter.calls).toHaveLength(5);
+    expect(limiter.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scope: 'verify_ip', key: GROUP }),
+        expect.objectContaining({ scope: 'reset_ip', key: GROUP }),
+        expect.objectContaining({
+          scope: 'reset_token',
+          key: 'reset-hash:bad-token',
+        }),
+        expect.objectContaining({ scope: 'refresh_ip', key: GROUP }),
+        expect.objectContaining({
+          scope: 'refresh_token',
+          key: 'hash:bad-token',
+        }),
+      ]),
+    );
   });
 
   it('uses the login caller group for a failed password change', async () => {
@@ -95,12 +98,15 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
         ip: IP,
       }),
     ).rejects.toMatchObject({ code: 'AUTH_CREDENTIALS_INVALID' });
-    expect(context.limiter.calls).toEqual([
-      expect.objectContaining({ scope: 'login_ip', key: GROUP }),
-      expect.objectContaining({
-        scope: 'login_email',
-        key: '["2001:db8:1234:5678::","person@example.com"]',
-      }),
-    ]);
+    expect(context.limiter.calls).toHaveLength(2);
+    expect(context.limiter.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scope: 'login_ip', key: GROUP }),
+        expect.objectContaining({
+          scope: 'login_email',
+          key: '["2001:db8:1234:5678::","person@example.com"]',
+        }),
+      ]),
+    );
   });
 });

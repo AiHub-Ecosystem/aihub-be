@@ -151,7 +151,7 @@ class FakeRefreshTokenIssuer implements RefreshTokenIssuerPort {
 }
 
 class FakeLimiter implements AuthRateLimiterPort {
-  calls: unknown[] = [];
+  calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
   allowed = true;
 
   async check() {
