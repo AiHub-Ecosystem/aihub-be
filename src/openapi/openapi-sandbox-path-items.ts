@@ -68,6 +68,38 @@ export function sandboxAssertionPathItem(
   };
 }
 
+function demoKeyResponses(
+  id: 'sandbox.demo-key.validate' | 'sandbox.demo-key.trial',
+  description: string,
+  groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
+): Record<string, unknown> {
+  return {
+    [routeSuccessKeyOf(id)]: {
+      description,
+      headers: routeCacheControlHeadersOf(id),
+      content: {
+        'application/json': {
+          schema: Type.Object(
+            {
+              data: routeSchemaOf(id, 'response'),
+              meta: Type.Object(
+                {
+                  request_id: Type.String({
+                    pattern: '^req_[0-9A-HJKMNP-TV-Z]{26}$',
+                  }),
+                },
+                { additionalProperties: false },
+              ),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+    },
+    ...routeErrorResponsesOf(id, groupedErrors),
+  };
+}
+
 // Manual: the shared builder cannot express the trusted BFF header and narrower success envelope.
 export function sandboxDemoKeyValidationPathItem(
   groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
@@ -101,31 +133,49 @@ export function sandboxDemoKeyValidationPathItem(
           'application/json': { schema: routeSchemaOf(id, 'request') },
         },
       },
-      responses: {
-        [routeSuccessKeyOf(id)]: {
-          description: 'Key is eligible for the requested live demo skill',
-          headers: routeCacheControlHeadersOf(id),
-          content: {
-            'application/json': {
-              schema: Type.Object(
-                {
-                  data: routeSchemaOf(id, 'response'),
-                  meta: Type.Object(
-                    {
-                      request_id: Type.String({
-                        pattern: '^req_[0-9A-HJKMNP-TV-Z]{26}$',
-                      }),
-                    },
-                    { additionalProperties: false },
-                  ),
-                },
-                { additionalProperties: false },
-              ),
-            },
-          },
+      responses: demoKeyResponses(
+        id,
+        'Key is eligible for the requested live demo skill',
+        groupedErrors,
+      ),
+    },
+  };
+}
+
+// This route returns the same request_id-only envelope as demo key validation.
+export function sandboxTrialPathItem(
+  groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
+): Record<string, unknown> {
+  const id = 'sandbox.demo-key.trial' as const;
+  return {
+    [PUBLIC_ROUTES[id].method.toLowerCase()]: {
+      operationId: id,
+      summary: 'Issue a restricted Sandbox trial key',
+      description:
+        'Customer Web BFF only, on the Production API host. X-AIHUB-Client-Secret carries the scoped trial issuance credential. Each key lasts 60 minutes and is bound to the returned Declared User ID. It authorizes Writing Task 2 grading on Sandbox, subject to the approved trial allowance.',
+      'x-internal': true,
+      ...routeIdentityScopeOf(id),
+      ...routeSecurityOf(id),
+      parameters: [
+        {
+          name: 'X-AIHUB-Visitor-IP',
+          in: 'header',
+          required: true,
+          schema: { type: 'string', format: 'ip' },
+          description:
+            'Trusted visitor IP forwarded by the authenticated Customer Web BFF.',
         },
-        ...routeErrorResponsesOf(id, groupedErrors),
+      ],
+      requestBody: {
+        content: {
+          'application/json': { schema: routeSchemaOf(id, 'request') },
+        },
       },
+      responses: demoKeyResponses(
+        id,
+        'New trial key, revealed once',
+        groupedErrors,
+      ),
     },
   };
 }

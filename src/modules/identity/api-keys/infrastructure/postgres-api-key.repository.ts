@@ -31,6 +31,7 @@ export const API_KEY_LOOKUP_SQL = `
   SELECT
     api_key.organization_id AS "organizationId",
     api_key.id AS "apiKeyId",
+    api_key.trial_user_id AS "trialUserId",
     organization.status AS "organizationStatus",
     api_key.status AS status,
     api_key.scopes AS scopes,
@@ -60,6 +61,7 @@ export function apiKeyRecordFromRow(value: unknown): ApiKeyRecord | undefined {
 
   const organizationId = stringValue(value, 'organizationId');
   const apiKeyId = stringValue(value, 'apiKeyId');
+  const trialUserId = stringValue(value, 'trialUserId');
   const organizationStatus = oneOf<OrganizationStatus>(
     value,
     'organizationStatus',
@@ -84,6 +86,8 @@ export function apiKeyRecordFromRow(value: unknown): ApiKeyRecord | undefined {
   if (
     organizationId === undefined ||
     apiKeyId === undefined ||
+    (value['trialUserId'] != null &&
+      (trialUserId === undefined || expiresAt == null)) ||
     organizationStatus === undefined ||
     status === undefined ||
     scopes === undefined ||
@@ -101,6 +105,7 @@ export function apiKeyRecordFromRow(value: unknown): ApiKeyRecord | undefined {
   return {
     organizationId,
     apiKeyId,
+    ...(trialUserId === undefined ? {} : { trialUserId }),
     organizationStatus,
     status,
     scopes,

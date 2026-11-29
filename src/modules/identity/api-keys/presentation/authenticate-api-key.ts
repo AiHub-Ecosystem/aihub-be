@@ -1,16 +1,23 @@
 import { isIP } from 'node:net';
 
+import type { OperationId } from '@/catalog/operation-id';
 import { AppError } from '@/common/errors/app-error';
+import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import {
+  sandboxTrialApprovedForMonth,
+  sandboxTrialDenied,
+} from '@/modules/identity/sandbox-trial/application/sandbox-trial-policy';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import {
   type RequestEnvironmentConfig,
   resolveAihubEnvironment,
 } from '@/modules/identity/shared/presentation/request-environment';
+import { invalidUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
 export function forbidden(): AppError {
   recordRejected('auth');
@@ -38,6 +45,8 @@ export function forwardedVisitorIp(
 export interface AuthenticateApiKeyOptions {
   /** Use when the route must observe revocation and policy changes immediately. */
   readonly forceFresh?: boolean;
+  /** Only explicitly authorized operations accept trial credentials. */
+  readonly trialOperation?: OperationId;
   /** Trusted only after a server-to-server BFF guard has authenticated the caller. */
   readonly clientIp?: string;
 }
@@ -68,6 +77,49 @@ export async function authenticateApiKey(
     ...(options.forceFresh === true ? { forceFresh: true } : {}),
   });
 
+  authorizeSandboxTrial(
+    request,
+    authenticated,
+    configuration,
+    options.trialOperation,
+  );
   request.aihubAuth = authenticated;
   return authenticated;
+}
+
+function authorizeSandboxTrial(
+  request: AuthenticatedRequest,
+  authorization: AuthenticatedApiKey,
+  configuration: RequestEnvironmentConfig,
+  operation: OperationId | undefined,
+): void {
+  const trialOrganization = configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID;
+  if (authorization.trialUserId === undefined) {
+    if (authorization.organizationId === trialOrganization) throw forbidden();
+    return;
+  }
+  if (
+    authorization.environment !== 'sandbox' ||
+    operation !== 'writing.v2.task2.grade'
+  ) {
+    throw forbidden();
+  }
+  if (
+    authorization.organizationId !== trialOrganization ||
+    !sandboxTrialApprovedForMonth(
+      configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+      new Date(),
+    )
+  ) {
+    throw sandboxTrialDenied();
+  }
+  const identity = request.headers['x-user-identity'];
+  if (identity === undefined) {
+    recordRejected('auth');
+    throw userIdentityRequired();
+  }
+  if (identity !== authorization.trialUserId) {
+    recordRejected('auth');
+    throw invalidUserIdentity();
+  }
 }

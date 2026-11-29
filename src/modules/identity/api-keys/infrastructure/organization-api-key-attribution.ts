@@ -49,6 +49,7 @@ export const LOCK_API_KEY_SQL = `
     api_key.scopes,
     api_key.allowed_environments,
     api_key.status,
+    api_key.trial_user_id,
     api_key.expires_at,
     ${ATTRIBUTION_COLUMNS_SQL}
   FROM api_keys AS api_key

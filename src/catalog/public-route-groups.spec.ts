@@ -87,6 +87,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'auth.web_sessions.exchange',
   'auth.web_sessions.logout',
   'sandbox.assertions.mint',
+  'sandbox.demo-key.trial',
   'sandbox.demo-key.validate',
 ] as const;
 

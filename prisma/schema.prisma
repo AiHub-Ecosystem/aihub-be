@@ -70,6 +70,9 @@ model ApiKey {
   createdBy            String?      @map("created_by")
   /// Who last rotated the key; absent for a key nobody rotated (migration 0063).
   lastRotatedBy        String?      @map("last_rotated_by")
+  /// Trial binding CHECK is defined in 0075 and validated in 0076.
+  trialUserId          String?      @map("trial_user_id")
+  trialCallerGroup     String?      @map("trial_caller_group")
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   createdByAccount     UserAccount? @relation("ApiKeyCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
   lastRotatedByAccount UserAccount? @relation("ApiKeyLastRotatedBy", fields: [lastRotatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -474,6 +477,7 @@ model UserAccountStatusAudit {
 /// @owner gateway
 model SandboxDispatchReservation {
   requestId      String   @id @map("request_id")
+  apiKeyId       String?  @map("api_key_id")
   organizationId String   @map("organization_id")
   monthStart     DateTime @map("month_start") @db.Date
   status         String   @default("reserved")

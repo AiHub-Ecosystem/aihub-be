@@ -53,11 +53,11 @@ export type CallerAuth =
  * `path` means the caller named it in the route. `caller` means the route
  * carries no organization segment: the Organization is the one the caller's
  * credential already belongs to, or — for `organizations.create` — does not yet
- * exist. `none` means the route acts on no Organization at all. Reading this
+ * exist. `configured` means the service selects the Organization. `none` means the route acts on no Organization at all. Reading this
  * field is the only way to tell those apart, and a generator that assumed
  * `path` would publish an `organization_id` parameter the route does not accept.
  */
-export type OrganizationResolution = 'path' | 'caller' | 'none';
+export type OrganizationResolution = 'path' | 'caller' | 'configured' | 'none';
 
 /**
  * The statuses an operation may return besides its success status.

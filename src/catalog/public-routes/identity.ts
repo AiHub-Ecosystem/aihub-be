@@ -14,6 +14,11 @@ import {
   SandboxDemoKeyValidationResponseSchema,
 } from '@/contracts/sandbox/demo-key-validation';
 
+import {
+  SandboxTrialRequestSchema,
+  SandboxTrialResponseSchema,
+} from '@/contracts/sandbox/demo-trial-key';
+
 export const AVATAR_PUBLIC_ROUTES = {
   'me.avatar.uploads.create': {
     cacheControl: { value: 'no-store' },
@@ -143,6 +148,19 @@ export const SANDBOX_PUBLIC_ROUTES = {
     requestSchema: MintSandboxAssertionRequestSchema,
     responseSchema: MintSandboxAssertionResponseSchema,
     errorStatuses: 'all-except-idempotency-conflict',
+  },
+  'sandbox.demo-key.trial': {
+    cacheControl: { value: 'no-store' },
+    method: 'POST',
+    path: '/v1/sandbox/demo/api-keys/trial',
+    callerAuth: 'bff-client-secret',
+    organizationResolution: 'configured',
+    successStatus: 201,
+    publishedIdentityScope: 'organization',
+    idempotency: 'none',
+    requestSchema: SandboxTrialRequestSchema,
+    responseSchema: SandboxTrialResponseSchema,
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'sandbox.demo-key.validate': {
     cacheControl: { value: 'no-store' },

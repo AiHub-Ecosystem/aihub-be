@@ -6,7 +6,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 
 | Table (model)                       | Owner       | Columns |
 | ----------------------------------- | ----------- | ------- |
-| ApiKey                              | identity    | 19      |
+| ApiKey                              | identity    | 21      |
 | OperatorRedisFailure                | identity    | 2       |
 | NotificationEvent                   | identity    | 8       |
 | AuthIdentity                        | auth        | 8       |
@@ -25,7 +25,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
 | UserAccountStatusAudit              | auth        | 9       |
-| SandboxDispatchReservation          | gateway     | 6       |
+| SandboxDispatchReservation          | gateway     | 7       |
 | SandboxAllowanceDefault             | gateway     | 2       |
 | SandboxAllowanceOverride            | gateway     | 3       |
 | PublicApiMajorUsage                 | metering    | 7       |
@@ -73,6 +73,8 @@ Owner: `identity`
 | internal             | Boolean             | @default(false)                                                                                                     |
 | createdBy            | String?             | @map("created_by")                                                                                                  |
 | lastRotatedBy        | String?             | @map("last_rotated_by")                                                                                             |
+| trialUserId          | String?             | @map("trial_user_id")                                                                                               |
+| trialCallerGroup     | String?             | @map("trial_caller_group")                                                                                          |
 | organization         | Organization        | @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)                       |
 | createdByAccount     | UserAccount?        | @relation("ApiKeyCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)         |
 | lastRotatedByAccount | UserAccount?        | @relation("ApiKeyLastRotatedBy", fields: [lastRotatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction) |
@@ -381,6 +383,7 @@ Owner: `gateway`
 | Column         | Type      | Attributes                                            |
 | -------------- | --------- | ----------------------------------------------------- |
 | requestId      | String    | @id @map("request_id")                                |
+| apiKeyId       | String?   | @map("api_key_id")                                    |
 | organizationId | String    | @map("organization_id")                               |
 | monthStart     | DateTime  | @map("month_start") @db.Date                          |
 | status         | String    | @default("reserved")                                  |

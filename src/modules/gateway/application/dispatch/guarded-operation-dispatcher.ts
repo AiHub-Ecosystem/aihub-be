@@ -1,3 +1,5 @@
+import type { TrialDispatchAuthorization } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
+
 import type { OperationId } from '@/catalog/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
 import {
@@ -89,6 +91,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     private readonly observer: DispatchObserverPort,
     private readonly warn: (event: string) => void,
     private readonly attemptsPolicy: DispatchAttemptPolicy,
+    private readonly authorizeTrial?: TrialDispatchAuthorization,
   ) {}
 
   async dispatch<O extends OperationId>(
@@ -169,8 +172,6 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
       }
     };
     signal.addEventListener('abort', noteDeadlineAbort, { once: true });
-    run.callStarted = true;
-    run.callInFlight = true;
     try {
       return await this.attemptsPolicy.execute(
         run.operation,
@@ -181,7 +182,29 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             run.responseStatus = statusCode;
           },
         },
-        (next) => prepared.send(next),
+        async (next) => {
+          const authorization = this.authorizeTrial?.(run.context);
+          let deadlineMs = next.deadlineMs;
+          if (authorization) {
+            await authorization;
+            deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
+          }
+          run.callStarted = true;
+          run.callInFlight = true;
+          try {
+            return await prepared.send({ ...next, deadlineMs });
+          } catch (error) {
+            if (
+              authorization &&
+              run.responseStatus === undefined &&
+              this.transport.isUndelivered(error)
+            ) {
+              run.callStarted = false;
+              run.callInFlight = false;
+            }
+            throw error;
+          }
+        },
       );
     } finally {
       run.callInFlight = false;

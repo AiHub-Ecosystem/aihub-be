@@ -23,6 +23,7 @@ import { extendPublicResponseSchemas } from './openapi-response-schemas';
 import {
   sandboxAssertionPathItem,
   sandboxDemoKeyValidationPathItem,
+  sandboxTrialPathItem,
 } from './openapi-sandbox-path-items';
 import {
   CORRELATION_ID_PARAMETER,
@@ -106,6 +107,8 @@ export function buildOpenApiDocument(
     sandboxAssertionPathItem(groupedErrors);
   paths[routePathOf('sandbox.demo-key.validate')] =
     sandboxDemoKeyValidationPathItem(groupedErrors);
+  paths[routePathOf('sandbox.demo-key.trial')] =
+    sandboxTrialPathItem(groupedErrors);
   for (const [routeId, route] of Object.entries(PUBLIC_ROUTES) as [
     PublicRouteId,
     PublicRouteDef,

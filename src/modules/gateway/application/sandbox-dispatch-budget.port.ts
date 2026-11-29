@@ -1,6 +1,17 @@
+import type { RequestContext } from '@/common/request-context/request-context';
+
+export type TrialDispatchAuthorization = (
+  context: RequestContext,
+) => Promise<void> | undefined;
+
+export const SANDBOX_TRIAL_DISPATCH_AUTHORIZATION = Symbol(
+  'SANDBOX_TRIAL_DISPATCH_AUTHORIZATION',
+);
+
 export interface SandboxDispatchReservation {
   readonly organizationId: string;
   readonly requestId: string;
+  readonly apiKeyId?: string;
 }
 
 /**

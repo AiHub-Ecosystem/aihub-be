@@ -11,6 +11,7 @@ export interface ApiKeyCredential {
 export interface AuthenticatedApiKey {
   readonly organizationId: string;
   readonly apiKeyId: string;
+  readonly trialUserId?: string;
   readonly environment: string;
   readonly scopes: readonly string[];
   readonly rateLimitRpm: number;
@@ -30,6 +31,7 @@ export type DurableApiKeyStatus = 'active' | 'revoked';
 export interface ApiKeyRecord {
   readonly organizationId: string;
   readonly apiKeyId: string;
+  readonly trialUserId?: string;
   readonly organizationStatus: OrganizationStatus;
   readonly status: DurableApiKeyStatus;
   readonly scopes: readonly string[];
