@@ -91,13 +91,13 @@ can consume another Sandbox allowance unit.
 Use the route's credentials in the API Reference. The sample ID applies to all
 user-scoped routes in Sandbox when your Organization uses Declared User IDs.
 
-| Routes                                                                                                                                                                             | What to send                                                                                                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Writing grading and exercises](#4-endpoints) and [chart uploads](#3d-writing-task-1-chart-uploads)                                                                                | Send the API key with the route's required scope and `X-User-Identity`. Keep the same User ID across chart upload, grading, and retries of the same submission.                        |
-| [Speaking grading and stored results](#moving-speaking-from-v1-to-v2), [grading jobs](#async-speaking-grading-jobs), and [audio upload endpoints](#retaining-a-speaking-recording) | Send the API key with `speaking.grade` and `X-User-Identity`. Keep the same Organization, User ID, and environment across upload, grading, polling, aggregation, and result retrieval. |
-| Public question catalogs and practice content                                                                                                                                      | Call the route directly. These endpoints require neither an API key nor `X-User-Identity`.                                                                                             |
-| Account, Organization, and Customer Web routes                                                                                                                                     | Follow the route's auth requirements, such as a Bearer token for Organization management. These routes do not consume `X-User-Identity`.                                               |
-| Sandbox demo key validation and assertion minting                                                                                                                                  | Follow the endpoint-specific credentials in the API Reference. These endpoints do not consume `X-User-Identity`.                                                                       |
+| Routes                                                                                                                                                                             | What to send                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Writing grading and exercises](#4-endpoints) and [chart uploads](#3d-writing-task-1-chart-uploads)                                                                                | Send the API key with the route's required scope. On [eligible Production start requests](#starting-a-flow-with-an-aihub-generated-id), AIHUB can assign the User ID. Keep that ID across chart upload and grading.               |
+| [Speaking grading and stored results](#moving-speaking-from-v1-to-v2), [grading jobs](#async-speaking-grading-jobs), and [audio upload endpoints](#retaining-a-speaking-recording) | Send the API key with `speaking.grade`. On [eligible Production start requests](#starting-a-flow-with-an-aihub-generated-id), AIHUB can assign the User ID. Keep the same Organization, User ID, and environment for later steps. |
+| Public question catalogs and practice content                                                                                                                                      | Call the route directly. These endpoints require neither an API key nor `X-User-Identity`.                                                                                                                                        |
+| Account, Organization, and Customer Web routes                                                                                                                                     | Follow the route's auth requirements, such as a Bearer token for Organization management. These routes do not consume `X-User-Identity`.                                                                                          |
+| Sandbox demo key validation and assertion minting                                                                                                                                  | Follow the endpoint-specific credentials in the API Reference. These endpoints do not consume `X-User-Identity`.                                                                                                                  |
 
 ## Compatibility promise
 
@@ -161,8 +161,8 @@ AIHUB sets a baseline Content-Security-Policy, X-Frame-Options: DENY,
 X-Content-Type-Options: nosniff, and Referrer-Policy: no-referrer on every
 response.
 
-Every grading request needs an `X-User-Identity` value, but a JWKS is optional.
-Choose the identity mode saved for your Organization:
+Choose the identity mode saved for your Organization. In declared mode,
+[eligible Production requests can omit the identity header](#starting-a-flow-with-an-aihub-generated-id).
 
 | Mode                  | When it applies                            | Value in `X-User-Identity`               | JWKS needed?                                      |
 | --------------------- | ------------------------------------------ | ---------------------------------------- | ------------------------------------------------- |
@@ -346,13 +346,12 @@ Your user  →  your app  →  YOUR BACKEND  →  AIHUB  →  AI service
                            API key lives here, and nowhere else
 ```
 
-Two headers travel on every grading request, and they answer different
-questions:
+Grading uses these headers for Organization and learner identity.
 
-| Header            | Answers                       | Who creates it         |
-| ----------------- | ----------------------------- | ---------------------- |
-| `X-API-Key`       | Which organization is calling | AIHUB issues it to you |
-| `X-User-Identity` | Which of your users is acting | Your backend sets it   |
+| Header            | Answers                       | Who creates it                                                                       |
+| ----------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
+| `X-API-Key`       | Which organization is calling | AIHUB issues it to you                                                               |
+| `X-User-Identity` | Which learner is acting       | Your backend supplies the value, or AIHUB assigns it on eligible Production requests |
 
 **The API key must stay on your server.** Embedding it in a mobile app, a
 single-page app, or anything else a user can read hands your organization's
@@ -362,17 +361,17 @@ quotas, and usage attribution depend on the key.
 Your learners sign in to _your_ product, however you already do it — password,
 Google, SSO, or another provider. AIHUB also has accounts and sessions for its
 Organization control plane, but grading does not use those to identify your
-learners. For grading, AIHUB gets the learner identity only from
-`X-User-Identity`.
+learners. For grading, send learner identity in `X-User-Identity`. In declared
+mode, AIHUB can also assign the identity when you start an eligible Production
+flow.
 
-`X-User-Identity` is required on every grading request. Its value takes one of
-two forms. Your Organization's saved identity configuration decides which one,
-never the shape of the value:
+`X-User-Identity` has two forms when supplied. Your Organization's saved
+identity configuration determines which form to send.
 
-| Your organization                | `X-User-Identity` carries                               |
-| -------------------------------- | ------------------------------------------------------- |
-| No active identity configuration | A **Declared User ID**: your own user id, as plain text |
-| Active identity configuration    | A **Signed User Assertion**: a short-lived JWT you sign |
+| Your organization                | `X-User-Identity` carries                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| No active identity configuration | A **Declared User ID**: your stable ID or an AIHUB-generated ID, as plain text |
+| Active identity configuration    | A **Signed User Assertion**: a short-lived JWT you sign                        |
 
 Without an active identity configuration, AIHUB treats the value as a Declared
 User ID and does not need a JWKS. With an active configuration, AIHUB requires
@@ -385,8 +384,8 @@ enabled.
 ## 1a. Quick start: identify users without signing
 
 A new Organization can grade as soon as it has an API key and the operation's
-scope. If it has no active identity configuration, send your own stable
-identifier for the end user in `X-User-Identity`. The
+scope. If it has no active identity configuration, you can send your own
+stable identifier for the end user in `X-User-Identity`. The
 [Sandbox quickstart](#sandbox-quickstart) shows a complete request with a
 sample ID.
 
@@ -406,6 +405,31 @@ usage attributed per user is only as reliable as your key handling. Other
 Organizations are never affected: the Organization always comes from the API
 key. Enable Signed User Assertions if you need AIHUB to verify that your
 backend vouched for each user.
+
+### Starting a flow with an AIHUB-generated ID
+
+In Production, an Organization without an active identity configuration can
+omit `X-User-Identity` on the start routes marked **Optional at start** in
+[Endpoints](#4-endpoints). Send an API key with the operation's required scope
+and an `Idempotency-Key` where the operation requires one. AIHUB returns the
+assigned ID in the response header `X-User-Identity`.
+
+Save that value and send it in `X-User-Identity` for later steps in the same
+flow. For example, omit the header when creating a Speaking audio upload
+intent, then send the returned ID when refreshing or completing the upload,
+grading the retained recording, polling a grading job, or reading stored
+results. Use the same ID from Writing chart upload creation through completion
+and grading. Speaking JSON-by-URL grading can assign an ID for a catalogue
+sample only.
+
+A start request without an idempotency key gets a new random ID. To retry the
+same idempotent submission when you omitted the header, omit it again and
+reuse the same body and `Idempotency-Key`. AIHUB assigns the same ID for
+that key on the same operation within the same Organization and environment.
+
+Sandbox requires an identity on user-scoped requests. An Organization with
+active identity verification must send a Signed User Assertion on every
+user-scoped request.
 
 ---
 
@@ -442,9 +466,9 @@ AIHUB and your team complete these steps in order:
    Signed User Assertion. In signed mode, also check expected failures such as
    a missing or expired assertion, a wrong issuer, and an unknown `kid`.
 5. **Move to production.** After staging works, use the production key and
-   production base URL. Keep the same Organization identity mode and send the
-   matching form of `X-User-Identity`. Never use a staging key against
-   production.
+   production base URL. Send the form of `X-User-Identity` that matches your
+   Organization mode, or let AIHUB assign an ID on an eligible Production
+   start request in declared mode. Use the key issued for that environment.
 
 Onboarding is complete when the required Organization, scope, environment, and
 API key are ready and your team has saved a successful staging `request_id` for
@@ -528,8 +552,8 @@ breaking change. Send one `If-Match` with one quoted value, or
 - the base URL for your environment
 - the enabled capabilities, scopes, and environment binding for the key
 
-**Declared mode:** no issuer or JWKS is sent to AIHUB. Your backend sends the
-stable user ID in `X-User-Identity` on each grading request.
+**Declared mode:** your backend sends a stable user ID in `X-User-Identity`
+or [lets AIHUB assign one on eligible Production requests](#starting-a-flow-with-an-aihub-generated-id).
 
 **Signed mode:** configure an issuer and either a JWKS URL or the public JWKS
 document through the control-plane API above. Only public keys leave your
@@ -697,11 +721,10 @@ String assertion = jwt.serialize();
 
 ### Which calls need one
 
-[User-scoped routes](#identity-across-the-public-api) require `X-User-Identity`,
-including grading, exercises, upload endpoints, and Speaking job and result
-reads. Send a Declared User ID when there is no active Identity Configuration,
-or a Signed User Assertion when there is one. In signed mode, the assertion's
-`sub` claim is the learner identity AIHUB accepts.
+In signed mode, send a Signed User Assertion in `X-User-Identity` on every
+[user-scoped route](#identity-across-the-public-api). Its `sub` claim gives
+AIHUB the learner identity. In declared mode, see
+[starting a flow with an AIHUB-generated ID](#starting-a-flow-with-an-aihub-generated-id).
 
 ### Rotating keys
 
@@ -886,10 +909,10 @@ and includes a short `retry_after_ms` hint. Storage calls stop at the request's
 
 An API key with `writing.grade` or `writing.exercise` can upload a chart for a
 Writing Task 1 grade or exercise.
-The request must include the same `X-User-Identity` value as grading: a
-Declared User ID when the Organization has no active identity configuration,
-or a Signed User Assertion when it does. The upload is bound to the
-Organization, End User, and API-key environment. The no-key Customer Web demo
+Use the same End-User ID for upload and grading. If AIHUB assigns the ID
+when you create an upload intent, send it in `X-User-Identity` when you
+refresh, complete, and grade. The upload is bound to the Organization, End
+User, and API-key environment. The no-key Customer Web demo
 stays in its fixed Mock mode.
 
 Create an intent with `POST /v1/ielts/writing/task1/chart-uploads` and
@@ -936,20 +959,24 @@ read-back routes are `GET`. Writing and Speaking JSON-by-URL use
 `Content-Type: application/json`; Speaking file grading uses
 `multipart/form-data`.
 
+**Optional at start** applies only in Production for Organizations without
+active identity verification. See
+[how to reuse the generated ID](#starting-a-flow-with-an-aihub-generated-id).
+
 | Path                                         | `X-User-Identity`                              | `Idempotency-Key` | Max body | AIHUB timeout |
 | -------------------------------------------- | ---------------------------------------------- | ----------------- | -------: | ------------: |
-| `/v1/ielts/writing/task1/grade`              | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           60s |
-| `/v1/ielts/writing/task2/grade`              | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           60s |
-| `/v1/ielts/speaking/grading`                 | Required; plain ID or JWT by Organization mode | None              |   26 MiB |           60s |
-| `/v1/ielts/speaking/grading-json`            | Required; plain ID or JWT by Organization mode | None              |   256 KB |           60s |
-| `/v2/ielts/writing/task1/grade`              | Required; plain ID or JWT by Organization mode | Required          |   256 KB |          125s |
-| `/v2/ielts/writing/task2/grade`              | Required; plain ID or JWT by Organization mode | Required          |   256 KB |          125s |
-| `/v2/ielts/writing/micro-exercises`          | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           45s |
-| `/v2/ielts/writing/long-writing-exercises`   | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           35s |
-| `/v2/ielts/writing/micro-exercises/grade`    | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           20s |
+| `/v1/ielts/writing/task1/grade`              | Optional at start                              | Required          |   256 KB |           60s |
+| `/v1/ielts/writing/task2/grade`              | Optional at start                              | Required          |   256 KB |           60s |
+| `/v1/ielts/speaking/grading`                 | Optional at start                              | None              |   26 MiB |           60s |
+| `/v1/ielts/speaking/grading-json`            | Optional at start for catalogue samples        | None              |   256 KB |           60s |
+| `/v2/ielts/writing/task1/grade`              | Optional at start                              | Required          |   256 KB |          125s |
+| `/v2/ielts/writing/task2/grade`              | Optional at start                              | Required          |   256 KB |          125s |
+| `/v2/ielts/writing/micro-exercises`          | Optional at start                              | Required          |   256 KB |           45s |
+| `/v2/ielts/writing/long-writing-exercises`   | Optional at start                              | Required          |   256 KB |           35s |
+| `/v2/ielts/writing/micro-exercises/grade`    | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/speaking/grading-jobs`            | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
 | `/v2/ielts/speaking/grading-jobs/{job_id}`   | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
-| `/v2/ielts/speaking/questions/grade`         | Required; plain ID or JWT by Organization mode | None              |   26 MiB |          300s |
+| `/v2/ielts/speaking/questions/grade`         | Optional at start                              | None              |   26 MiB |          300s |
 | `/v2/ielts/speaking/parts/grade`             | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
 | `/v2/ielts/speaking/tests/grade`             | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
 | `/v2/ielts/speaking/responses/{response_id}` | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
@@ -959,20 +986,20 @@ read-back routes are `GET`. Writing and Speaking JSON-by-URL use
 These routes are not grading operations and appear here only so the list is
 complete:
 
-| Path                                    | `X-User-Identity`                              | `Idempotency-Key` | Notes                                                                      |
-| --------------------------------------- | ---------------------------------------------- | ----------------- | -------------------------------------------------------------------------- |
-| `/v1/sandbox/assertions`                | Not used                                       | None              | Dedicated demo Organization only; see section 3a                           |
-| `/v1/ielts/speaking/questions`          | Not used                                       | None              | Public question catalog; no API key needed                                 |
-| `/v1/speaking/audio/uploads`            | Required; plain ID or JWT by Organization mode | None              | Requires `speaking.grade`; create, refresh, and complete recording uploads |
-| `/v1/ielts/writing/task1/chart-uploads` | Required; plain ID or JWT by Organization mode | None              | Requires `writing.grade` or `writing.exercise`; see section 3d             |
+| Path                                    | `X-User-Identity` | `Idempotency-Key` | Notes                                                                      |
+| --------------------------------------- | ----------------- | ----------------- | -------------------------------------------------------------------------- |
+| `/v1/sandbox/assertions`                | Not used          | None              | Dedicated demo Organization only; see section 3a                           |
+| `/v1/ielts/speaking/questions`          | Not used          | None              | Public question catalog; no API key needed                                 |
+| `/v1/speaking/audio/uploads`            | Optional at start | None              | Requires `speaking.grade`; create, refresh, and complete recording uploads |
+| `/v1/ielts/writing/task1/chart-uploads` | Optional at start | None              | Requires `writing.grade` or `writing.exercise`; see section 3d             |
 
 `/v1/sandbox/assertions` takes an API key and a `user_id` in its body; it does
 not take `X-User-Identity` because issuing that value is what the route does.
 `/v1/ielts/speaking/questions` takes neither credential and is described in
 the Speaking grading section. The create, refresh, and complete
 `/v1/speaking/audio/uploads` routes require an API key with `speaking.grade`
-and take `X-User-Identity` because the recording is attributed to that exact
-End-User ID.
+and bind the recording to the same End-User ID. Refresh and complete require
+`X-User-Identity`, including when AIHUB assigned the ID at creation.
 
 ### Enumerated values
 
@@ -1102,10 +1129,10 @@ The multipart request itself is capped at 26 MiB, so a full 25 MiB audio file
 fits together with its multipart framing. The 25 MiB file cap mirrors the AI
 Speaking service's own limit.
 
-Send the learner identity only through `X-User-Identity`; do not send a
-`user_id` form field. AIHUB derives the downstream identity from the End-User ID:
-the verified `sub` claim, or your Declared User ID when your organization has no
-active identity configuration. The response uses the common `{ "data", "meta" }` envelope; see
+Use `X-User-Identity` for any supplied learner identity. AIHUB identifies
+the learner by the verified `sub` claim, a Declared User ID, or an ID it
+assigns at an eligible Production start. The response uses the common
+`{ "data", "meta" }` envelope. See
 `/docs/reference` for the complete Speaking response schema.
 
 `POST /v1/ielts/speaking/grading-json` is the URL fallback. It accepts the same
@@ -1267,7 +1294,9 @@ refresh, and complete routes all require an API key with `speaking.grade`.
    `{ "content_type": "audio/wav", "byte_size": 204800 }`. It answers `201`
    with an `asset_id`, an `upload_url`, `method: "PUT"`, the two headers you
    must send unchanged (`Content-Type`, `Content-Length`), `expires_at` for
-   that URL, and `intent_expires_at` for the upload itself.
+   that URL, and `intent_expires_at` for the upload itself. If AIHUB assigns
+   the End-User ID, save the response header `X-User-Identity` and send it
+   on refresh, completion, and grading requests for that recording.
 2. `PUT` the bytes to `upload_url` with exactly those headers, within five
    minutes.
 3. `POST /v1/speaking/audio/uploads/{asset_id}/complete` within one hour of
@@ -1654,9 +1683,9 @@ cut off part way. If you lose that response and the key has since expired, a
 retry with the old key is refused with `401 UNAUTHORIZED` before AIHUB looks up
 the stored result. Retry with another active key of the same organization,
 allowed in the same environment, sending the same `Idempotency-Key`, the same
-body, and the same `X-User-Identity` user: within the 24 hours the record is
-kept, AIHUB returns the stored result as a replay without grading or billing
-again. The stored result is keyed by organization, operation, and
+body, and the same `X-User-Identity` user. If you omitted the header on the
+original request, omit it again to get the same generated identity. Within
+24 hours AIHUB replays the stored result without grading or billing again. The stored result is keyed by organization, operation, and
 `Idempotency-Key`, not by the API key that made the request.
 
 ---
@@ -1784,7 +1813,7 @@ separate table below.
 | ---: | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 |  400 | `INVALID_REQUEST`               | Body failed validation, or carried an unknown field                                                                                        | Fix the request. Retrying is pointless                                                                             |
 |  401 | `UNAUTHORIZED`                  | Missing, unknown, revoked, or expired API key                                                                                              | Check the credential                                                                                               |
-|  401 | `USER_IDENTITY_REQUIRED`        | User-scoped operation called without `X-User-Identity`                                                                                     | Send `X-User-Identity`                                                                                             |
+|  401 | `USER_IDENTITY_REQUIRED`        | A request omitted `X-User-Identity` where the header is required                                                                           | Send `X-User-Identity`                                                                                             |
 |  401 | `INVALID_USER_IDENTITY`         | Declared User ID breaks the rule, or the Signed User Assertion failed verification or was already used                                     | Declared: fix the value. Signed: mint a fresh assertion; check issuer, `kid`, and JWKS                             |
 |  403 | `FORBIDDEN`                     | Key lacks the scope for this operation                                                                                                     | Ask your Organization owner or AIHUB support to enable the scope and issue an appropriate key                      |
 |  403 | `ENVIRONMENT_NOT_ALLOWED`       | Key is not valid for this environment                                                                                                      | Use the key issued for that environment                                                                            |
@@ -1941,7 +1970,7 @@ next one to flood.
 - [ ] API key stored server-side in a secret manager, never in a client build
 - [ ] Staging and production keys stored separately and used only with their allowed environment
 - [ ] Decided between Declared User IDs and Signed User Assertions
-- [ ] `X-User-Identity` included on every grading request; its value matches the Organization's saved identity mode
+- [ ] `X-User-Identity` matches the Organization's saved mode on requests that send it
 - [ ] Signed only: signing private key never leaves your infrastructure
 - [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source
 - [ ] Signed only: current `kid` and signing algorithm match exactly one usable JWKS key
@@ -1949,9 +1978,9 @@ next one to flood.
 
 ### Every request
 
-- [ ] Declared: the same stable, opaque id for the same learner on every call
+- [ ] Declared: use a stable, opaque ID for a known learner, or reuse the ID AIHUB assigned for later steps of that flow
 - [ ] Signed: assertions minted per request, ≤ 300s lifetime, with a fresh `jti`
-- [ ] `X-User-Identity` contains the learner identity; no client-supplied `user_id` is sent
+- [ ] When supplying a learner identity to grading, send it in `X-User-Identity`
 - [ ] `Idempotency-Key` generated per Writing submission and reused across retries
 - [ ] Speaking: catalog fetched from `GET /v1/ielts/speaking/questions`; the submitted `question_id` and `prompt_text` come from the same entry
 - [ ] Speaking audio is one supported file within the documented size limit

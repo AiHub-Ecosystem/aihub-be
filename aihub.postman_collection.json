@@ -21,7 +21,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -94,7 +94,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -167,7 +167,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -261,7 +261,10 @@
       "name": "Grade a Speaking response from a JSON request",
       "request": {
         "name": "Grade a Speaking response from a JSON request",
-        "description": {},
+        "description": {
+          "content": "Omitting X-User-Identity in Production is supported only for a catalogue sample URL and an Organization without active identity verification. A retained recording requires the identity used when it was uploaded.",
+          "type": "text/plain"
+        },
         "url": {
           "path": ["v1", "ielts", "speaking", "grading-json"],
           "host": ["{{baseUrl}}"],
@@ -277,7 +280,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -536,7 +539,7 @@
       "request": {
         "name": "Create a Speaking Audio upload intent",
         "description": {
-          "content": "Creates a one-hour intent bound to the Organization and exact End-User ID resolved from `X-User-Identity`. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
+          "content": "Creates a one-hour intent bound to the Organization and the resolved or AIHUB-generated End-User ID. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
           "type": "text/plain"
         },
         "url": {
@@ -554,7 +557,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -750,7 +753,7 @@
       "request": {
         "name": "Create a Writing Task 1 chart upload intent",
         "description": {
-          "content": "Requires an API key with `writing.grade` or `writing.exercise` and the same declared or signed `X-User-Identity` accepted by Writing Task 1 grading. The intent is bound to that Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
+          "content": "Requires an API key with `writing.grade` or `writing.exercise`. Reuse the same End-User ID when completing the upload and grading, including when AIHUB assigns the ID. The intent is bound to the Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
           "type": "text/plain"
         },
         "url": {
@@ -768,7 +771,7 @@
           },
           {
             "disabled": false,
-            "description": "(Required) Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.",
+            "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.",
             "key": "X-User-Identity",
             "value": "<string>"
           },
@@ -5881,6 +5884,6 @@
     "name": "AIHUB Writing API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Generated by `bun run generate:postman` from openapi.json — do not hand-edit. The \"D1 handover test cases\" folder is the D2 handover artifact described in docs/history/aihub-deliverable-1-historical-contract.md §G; it is not a CI regression suite.",
-    "version": "1.20.0"
+    "version": "1.21.0"
   }
 }

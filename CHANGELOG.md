@@ -9,6 +9,26 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.14.0] - 2026-11-29
+
+### Added
+
+- Production Organizations without active identity verification can omit
+  `X-User-Identity` when starting Writing grading, Writing exercises, or
+  synchronous Speaking question grading. AIHUB returns its assigned ID in the
+  `X-User-Identity` response header. Reuse the same ID for later steps.
+
+## [1.21.0] - 2026-11-29
+
+### Added
+
+- Production Organizations without active identity verification can omit
+  `X-User-Identity` when starting Writing grading, creating a Writing chart or
+  Speaking audio upload intent, or grading Speaking synchronously. Speaking
+  JSON-by-URL grading allows omission only for catalogue samples. AIHUB
+  returns its assigned ID in the `X-User-Identity` response header. Reuse the
+  same ID for later steps.
+
 ## [2.13.0] - 2026-11-27
 
 ### Changed

@@ -26,6 +26,7 @@ import {
 } from './openapi-sandbox-path-items';
 import {
   CORRELATION_ID_PARAMETER,
+  OPTIONAL_USER_IDENTITY_PARAMETER,
   USER_IDENTITY_PARAMETER,
   errorsByStatus,
   operationToPathItem,
@@ -170,6 +171,7 @@ export function buildOpenApiDocument(
       parameters: {
         CorrelationId: CORRELATION_ID_PARAMETER,
         UserIdentity: USER_IDENTITY_PARAMETER,
+        OptionalUserIdentity: OPTIONAL_USER_IDENTITY_PARAMETER,
       },
       schemas: { OrganizationId: OrganizationIdSchema },
       responses: errorResponses,
