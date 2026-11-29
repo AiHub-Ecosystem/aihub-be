@@ -5,6 +5,7 @@
 - Related: [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0070](0070-speaking-audio-upload-intent-and-retention.md), [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#1051](https://github.com/AiHub-Ecosystem/aihub-be/issues/1051), [#1752](https://github.com/AiHub-Ecosystem/aihub-be/issues/1752)
 - Amended 2026-11-23: Speaking v2 provider timeouts and post-dispatch recovery threshold follow the provider's updated 2026-11-21 guide.
 - Amended 2026-11-24: a succeeded job the meter has already counted stops counting as a reservation, so one request is never both live usage and an outstanding reservation (#1950).
+- Amended 2026-11-28: clarify the Audio asset retention check and protect jobs already marked as dispatched ([#2050](https://github.com/AiHub-Ecosystem/aihub-be/issues/2050)).
 
 ## Context
 
@@ -30,6 +31,21 @@ these operation budgets to 300 and 120 seconds respectively. A dispatched job
 is marked `DISPATCH_INTERRUPTED` after six minutes, allowing the 300-second
 dispatch deadline plus a 60-second persistence/finalization margin. The
 two-minute claim lease remains for work that has not reached the dispatch mark.
+
+**Amended 2026-11-28 (Audio asset retention).** The worker checks retention
+before reading the Audio asset. After a successful read, it takes a fresh
+timestamp immediately before attempting to record `dispatch_started_at`. It
+uses that timestamp both to check retention and to write the dispatch mark.
+At or after the deadline, the worker attempts a pre-dispatch failure with
+`AUDIO_ASSET_EXPIRED` and exits without marking dispatch, calling the AI
+Service, or generating billable usage. If the timestamp is before the
+deadline, the worker can call the AI Service once the mark succeeds, even if
+PostgreSQL finishes the write after the deadline.
+
+A worker can record a pre-dispatch failure only while `dispatch_started_at`
+is unset. It releases the Sandbox dispatch reservation only if its failure
+update succeeds. This protects a job already marked by another worker after
+lease recovery.
 
 ## Consequences
 

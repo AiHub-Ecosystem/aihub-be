@@ -144,9 +144,14 @@ an intermediary, such as the Customer Web BFF, rather than the end user; the
 recorded source must make that distinction explicit.
 _Avoid_: end-user IP (unless verified forwarding is in place)
 
+**Authentication caller group**:
+The source network addresses treated as one caller for authentication request
+budgets. It is a protection boundary, not an **AIHUB User Account** or proof
+that requests belong to one person.
+
 **Caller-and-address budget**:
-A per-caller allowance for requests concerning one email address. It prevents one
-caller's repeated attempts from consuming every other caller's allowance.
+An allowance for one **Authentication caller group** making requests concerning
+one email address. Different caller groups have independent allowances.
 _Avoid_: email-only caller key
 
 **Authentication email ceiling**:

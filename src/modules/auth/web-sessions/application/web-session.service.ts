@@ -13,7 +13,10 @@ import type {
   MfaSessionProof,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { enforceAuthRateLimits } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
+  authCallerGroup,
+  enforceAuthRateLimits,
+} from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import { invalidVerificationToken } from '@/modules/auth/shared/application/local-auth-errors';
@@ -487,7 +490,7 @@ export class WebSessionService implements WebSessionServicePort {
     await enforceAuthRateLimits(this.rateLimiter, [
       ...(endUserIp === undefined
         ? []
-        : [{ ...EXCHANGE_IP_RATE_LIMIT, key: endUserIp }]),
+        : [{ ...EXCHANGE_IP_RATE_LIMIT, key: authCallerGroup(endUserIp) }]),
       { ...EXCHANGE_TOKEN_RATE_LIMIT, key: tokenHash },
     ]);
   }

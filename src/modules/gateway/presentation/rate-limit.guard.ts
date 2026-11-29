@@ -13,7 +13,7 @@ import {
   RATE_LIMITER,
   type RateLimiterPort,
 } from '@/modules/gateway/application/rate-limiter.port';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import type { AuthenticatedRequest } from './authenticated-request';
 import { reportStanding } from './rate-limit-standing';
 
 /**

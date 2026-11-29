@@ -66,6 +66,10 @@ const asset: SpeakingAudioAsset = {
   acceptedAt: NOW,
   retentionExpiresAt: new Date('2026-12-08T01:00:00.000Z'),
 };
+const soonExpiringAsset = {
+  ...asset,
+  retentionExpiresAt: new Date(NOW.getTime() + 10),
+};
 const audio: SpeakingAudio = {
   blob: new Blob([Buffer.from('audio bytes')], { type: 'audio/wav' }),
   filename: 'audio.wav',
@@ -77,11 +81,13 @@ function harness(
     readonly claimed?: SpeakingGradingJob | null;
     readonly audioAsset?: SpeakingAudioAsset | null;
     readonly readError?: unknown;
+    readonly advanceReadClockMs?: number;
     readonly dispatchError?: unknown;
     readonly recordError?: unknown;
     readonly permit?: 'allowed' | 'denied';
     readonly acquireError?: unknown;
     readonly markDispatchStarted?: boolean;
+    readonly advanceMarkClockMs?: number;
     readonly advanceClockMs?: number;
     readonly succeed?: boolean;
     readonly jobAfterSucceed?: SpeakingGradingJob | null;
@@ -96,9 +102,10 @@ function harness(
         : (options.claimed ?? { ...job, status: 'running' as const }),
     ),
     returnToQueue: jest.fn(async () => true),
-    markDispatchStarted: jest.fn(
-      async () => options.markDispatchStarted ?? true,
-    ),
+    markDispatchStarted: jest.fn(async () => {
+      clock = new Date(clock.getTime() + (options.advanceMarkClockMs ?? 0));
+      return options.markDispatchStarted ?? true;
+    }),
     findOwned: jest.fn(async () =>
       options.jobAfterSucceed === null
         ? undefined
@@ -106,7 +113,7 @@ function harness(
     ),
     succeed: jest.fn(async () => options.succeed ?? true),
     releaseQuotaReservation: jest.fn(async () => true),
-    fail: jest.fn(async () => true),
+    fail: jest.fn(async (): Promise<boolean> => true),
   } satisfies Pick<
     SpeakingGradingJobRepositoryPort,
     | 'claim'
@@ -132,6 +139,7 @@ function harness(
   const audioStorage = {
     readObject: jest.fn(async () => {
       if (options.readError !== undefined) throw options.readError;
+      clock = new Date(clock.getTime() + (options.advanceReadClockMs ?? 0));
       return audio;
     }),
   } satisfies Pick<SpeakingAudioAssetStoragePort, 'readObject'>;
@@ -205,6 +213,7 @@ function expectExpiredAssetCleanup(
   expect(subject.repository.fail).toHaveBeenCalledWith(
     expect.objectContaining({
       ...(includeJobId ? { jobId: job.jobId } : {}),
+      onlyBeforeDispatch: true,
       error: expect.objectContaining({
         code: 'AUDIO_ASSET_EXPIRED',
       }) as unknown as SpeakingGradingJobError,
@@ -216,6 +225,7 @@ function expectExpiredAssetCleanup(
   );
   expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
   expect(subject.execute).not.toHaveBeenCalled();
+  expect(subject.finalize).not.toHaveBeenCalled();
   expect(subject.release).toHaveBeenCalledTimes(1);
 }
 
@@ -292,6 +302,64 @@ describe('ProcessSpeakingGradingJob', () => {
 
     expectExpiredAssetCleanup(subject, true);
     expect(subject.repository.fail).toHaveBeenCalled();
+  });
+
+  it.each([10, 11])(
+    'refuses an audio read that reaches expiry after %i ms',
+    async (advanceReadClockMs) => {
+      const subject = harness({
+        audioAsset: soonExpiringAsset,
+        advanceReadClockMs,
+      });
+
+      await subject.processor.execute({
+        jobId: job.jobId,
+        environment: job.environment,
+      });
+
+      expect(subject.audioStorage.readObject).toHaveBeenCalledTimes(1);
+      expectExpiredAssetCleanup(subject, true);
+    },
+  );
+
+  it('dispatches once when the audio is eligible before the dispatch mark write', async () => {
+    const subject = harness({
+      audioAsset: soonExpiringAsset,
+      advanceReadClockMs: 9,
+      advanceMarkClockMs: 2,
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.repository.markDispatchStarted).toHaveBeenCalledWith(
+      job.jobId,
+      new Date(NOW.getTime() + 9),
+    );
+    expect(subject.execute).toHaveBeenCalledTimes(1);
+    expect(subject.repository.fail).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Sandbox reservation when the pre-dispatch failure loses', async () => {
+    const subject = harness({
+      audioAsset: soonExpiringAsset,
+      advanceReadClockMs: 11,
+    });
+    subject.repository.fail.mockResolvedValueOnce(false);
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.repository.fail).toHaveBeenCalledWith(
+      expect.objectContaining({ onlyBeforeDispatch: true }),
+    );
+    expect(subject.sandboxRelease).not.toHaveBeenCalled();
+    expect(subject.execute).not.toHaveBeenCalled();
+    expect(subject.release).toHaveBeenCalledTimes(1);
   });
 
   it('maps a missing object to AUDIO_ASSET_EXPIRED before dispatch', async () => {

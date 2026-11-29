@@ -1,5 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import type {
+  AuthenticatedApiKey as GatewayAuthenticatedApiKey,
+  ResolvedUserIdentity as GatewayResolvedUserIdentity,
+} from '@/modules/gateway/application/graded-request/graded-pipeline.port';
+import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import {
   API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT,
   AUTH_FAILURE_LIMIT,
@@ -11,6 +16,7 @@ import type {
   ApiKeyRecord,
   ApiKeyRepositoryPort,
   AuthFailureCounterPort,
+  AuthenticatedApiKey,
 } from './api-key-authenticator.port';
 import { hashApiKey } from './organization-api-key-generator';
 
@@ -175,6 +181,14 @@ function createAuthenticator(
     environmentRefusals,
   };
 }
+
+// Identity satisfies the shapes Gateway declares, without Gateway importing
+// Identity. If either port drifts, one of these aliases becomes false and the
+// assertion below stops compiling (#2056).
+type ApiKeyShapeSatisfies =
+  AuthenticatedApiKey extends GatewayAuthenticatedApiKey ? true : false;
+type UserIdentityShapeSatisfies =
+  ResolvedUserIdentity extends GatewayResolvedUserIdentity ? true : false;
 
 describe('ApiKeyAuthenticator', () => {
   it('accepts only the prefixed 256-bit base62 credential shape', () => {
@@ -874,4 +888,10 @@ describe('ApiKeyAuthenticator', () => {
       ).rejects.toMatchObject({ code: 'ENVIRONMENT_NOT_ALLOWED' });
     },
   );
+
+  it('keeps its output shapes assignable to the Gateway declarations', () => {
+    const apiKey: ApiKeyShapeSatisfies = true;
+    const userIdentity: UserIdentityShapeSatisfies = true;
+    expect([apiKey, userIdentity]).toEqual([true, true]);
+  });
 });

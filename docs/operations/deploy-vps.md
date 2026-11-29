@@ -2821,6 +2821,17 @@ by the automated rehearsal recorded in #224.
 
 ## Blue-green rollout and rollback (#224)
 
+For the Auth IPv6 caller-group change in #2069, follow
+[ADR-0203](../adr/0203-authentication-caller-budgets-group-ipv6-prefixes.md).
+Old in-flight requests can use whole-address counters while the new slot uses
+/64 counters. Record the served release and completed drain of every old
+Auth-serving slot before claiming full protection. Changed key representations
+receive a one-time fresh allowance; leave old counters to expire naturally
+(up to 24 hours) and do not flush unrelated protection state. Automatic and
+manual rollback remain available, but restoring code without grouping reopens
+the defect and invalidates that protection claim. BFF IPv6 owner confirmation
+is separate issue-closure evidence, not a new deployment gate.
+
 The accepted design in
 [ADR-0085](../adr/0085-per-tier-blue-green-cutover.md) is implemented by the CD
 workflow and host helper. Issue #224 records the controlled Sandbox

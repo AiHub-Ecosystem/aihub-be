@@ -48,12 +48,6 @@ import {
 } from '@/modules/gateway/application/graded-admission.port';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
-import {
-  GRADED_REQUEST_GUARDS,
-  GRADED_REQUEST_INTERCEPTORS,
-  GRADED_REQUEST_OPERATIONS,
-} from '@/modules/identity/shared/presentation/graded-request.decorator';
-import { REQUIRED_OPERATION_METADATA } from '@/modules/identity/shared/presentation/require-operation.decorator';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { SpeakingGradingController } from '@/modules/speaking/presentation/speaking-grading.controller';
@@ -63,6 +57,12 @@ import {
   WritingGradingController,
   WritingV2GradingController,
 } from '@/modules/writing/public/grading';
+import {
+  GRADED_REQUEST_GUARDS,
+  GRADED_REQUEST_INTERCEPTORS,
+  GRADED_REQUEST_OPERATIONS,
+  REQUIRED_OPERATION_METADATA,
+} from '../../../test/support/cross-module-identity';
 import { fixtureJson } from '../../../test/support/json-fixtures';
 import { useTestRuntimeConfiguration } from '../../../test/support/test-runtime-configuration';
 import { DownstreamCircuitBreakers } from './infrastructure/dispatch/downstream-circuit-breakers';

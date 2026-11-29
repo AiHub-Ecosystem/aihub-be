@@ -7,7 +7,10 @@ import {
   normalizeEmail,
   normalizeRegistration,
 } from '@/modules/auth/local-credentials/public/local-auth';
-import { enforceAuthRateLimits } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
+  authCallerGroup,
+  enforceAuthRateLimits,
+} from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
@@ -86,10 +89,10 @@ export class LocalRegistrationService implements LocalRegistrationPort {
     return this.emailOutbox.withAdmission('verification_email', async () => {
       // Before the limits are spent: an outage is not the caller's fault.
       await enforceAuthRateLimits(this.credentials.rateLimiter, [
-        { ...REGISTRATION_RATE_LIMITS.register.ip, key: ip },
+        { ...REGISTRATION_RATE_LIMITS.register.ip, key: authCallerGroup(ip) },
         {
           ...AUTH_EMAIL_REQUEST_LIMIT,
-          key: JSON.stringify([ip, normalized.email]),
+          key: JSON.stringify([authCallerGroup(ip), normalized.email]),
         },
       ]);
 
@@ -229,10 +232,10 @@ export class LocalRegistrationService implements LocalRegistrationPort {
 
     await this.emailOutbox.withAdmission('verification_email', async () => {
       await enforceAuthRateLimits(this.credentials.rateLimiter, [
-        { ...REGISTRATION_RATE_LIMITS.resend.ip, key: ip },
+        { ...REGISTRATION_RATE_LIMITS.resend.ip, key: authCallerGroup(ip) },
         {
           ...AUTH_EMAIL_REQUEST_LIMIT,
-          key: JSON.stringify([ip, normalizedEmail]),
+          key: JSON.stringify([authCallerGroup(ip), normalizedEmail]),
         },
       ]);
 
