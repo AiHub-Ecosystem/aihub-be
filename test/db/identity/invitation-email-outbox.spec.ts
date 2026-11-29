@@ -24,6 +24,7 @@ import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastr
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {
   AUTH_RATE_LIMITER,
+  type AuthRateLimitScope,
   type AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
@@ -98,7 +99,7 @@ class RecordingSender implements EmailSenderPort {
 }
 
 class CountingRateLimiter implements AuthRateLimiterPort {
-  consumed = 0;
+  consumed: Partial<Record<AuthRateLimitScope, number>> = {};
   denyEmailKey: string | undefined;
 
   async check(): Promise<{ readonly allowed: true }> {
@@ -108,7 +109,7 @@ class CountingRateLimiter implements AuthRateLimiterPort {
   async consume(
     input: Parameters<AuthRateLimiterPort['consume']>[0],
   ): Promise<{ readonly allowed: boolean }> {
-    this.consumed += 1;
+    this.consumed[input.scope] = (this.consumed[input.scope] ?? 0) + 1;
     return { allowed: input.key !== this.denyEmailKey };
   }
 }
@@ -210,7 +211,7 @@ beforeEach(async () => {
   await seedOwner();
   identityClient.failOutboxInserts = false;
   sender.calls = [];
-  rateLimiter.consumed = 0;
+  rateLimiter.consumed = {};
   rateLimiter.denyEmailKey = undefined;
 });
 
@@ -377,7 +378,7 @@ describe('organization invitation email outbox over HTTP', () => {
     const key = { 'idempotency-key': 'invite-once-key' };
 
     const first = await invite(key);
-    const consumedAfterFirst = rateLimiter.consumed;
+    const consumedAfterFirst = { ...rateLimiter.consumed };
     const second = await invite(key);
 
     expect(first.statusCode).toBe(201);
@@ -389,7 +390,17 @@ describe('organization invitation email outbox over HTTP', () => {
     );
     expect(await countRows('organization_invitations')).toBe(1);
     expect(await queuedRequests()).toHaveLength(1);
-    // A replayed key spends no further allowance (ADR-0074).
-    expect(rateLimiter.consumed).toBe(consumedAfterFirst);
+    expect(consumedAfterFirst).toEqual({
+      bearer_user: 1,
+      organization_invitation_user: 1,
+      organization_invitation_organization: 1,
+      organization_invitation_email: 1,
+    });
+    // Replay preserves invitation allowances (ADR-0074), but spends the
+    // Bearer Request Rate Limit on each authenticated attempt (ADR-0206).
+    expect(rateLimiter.consumed).toEqual({
+      ...consumedAfterFirst,
+      bearer_user: 2,
+    });
   });
 });
