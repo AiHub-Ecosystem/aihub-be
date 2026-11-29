@@ -581,7 +581,7 @@ describe('Speaking Audio upload HTTP flow', () => {
     expect(response.body).not.toContain('student-123');
   });
 
-  it('returns a generated ID for a new production upload and checks it on refresh', async () => {
+  it('requires the generated ID to refresh and complete a Production upload', async () => {
     const headers = {
       host: 'sandbox.test',
       'x-api-key': 'aihub_sk_generated_identity',
@@ -596,23 +596,42 @@ describe('Speaking Audio upload HTTP flow', () => {
     const identity = start.headers['x-user-identity'];
     expect(typeof identity).toBe('string');
     if (typeof identity !== 'string') throw new Error('Missing generated ID');
-    const url = `/v1/speaking/audio/uploads/${uploadUrlBody(start).data.asset_id}/refresh`;
+    const assetId = uploadUrlBody(start).data.asset_id;
+    storage.objects.set(
+      speakingAudioStagingObjectKey('org_audio_upload', assetId),
+      {
+        contentType: 'audio/wav',
+        byteSize: 1_024,
+      },
+    );
 
-    const missing = await app.inject({ method: 'POST', url, headers });
-    expect(missing.statusCode).toBe(401);
-    const otherUser = await app.inject({
-      method: 'POST',
-      url,
-      headers: { ...headers, 'x-user-identity': 'another-user' },
+    for (const [action, status] of [
+      ['refresh', 200],
+      ['complete', 201],
+    ] as const) {
+      const url = `/v1/speaking/audio/uploads/${assetId}/${action}`;
+      const missing = await app.inject({ method: 'POST', url, headers });
+      expect(missing.statusCode).toBe(401);
+      expectErrorCode(missing, 'USER_IDENTITY_REQUIRED');
+      const otherUser = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'x-user-identity': 'another-user' },
+      });
+      expect(otherUser.statusCode).toBe(404);
+      const owner = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'x-user-identity': identity },
+      });
+      expect(owner.statusCode).toBe(status);
+      expect(owner.headers['x-user-identity']).toBeUndefined();
+    }
+
+    expect(repository.assets.get(assetId)).toMatchObject({
+      endUserId: identity,
+      environment: 'production',
     });
-    expect(otherUser.statusCode).toBe(404);
-    const owner = await app.inject({
-      method: 'POST',
-      url,
-      headers: { ...headers, 'x-user-identity': identity },
-    });
-    expect(owner.statusCode).toBe(200);
-    expect(owner.headers['x-user-identity']).toBeUndefined();
   });
 
   it('refreshes only for the same owner and leaves the intent deadline unchanged', async () => {
