@@ -1,7 +1,7 @@
 [
   {
     "major": 1,
-    "contractVersion": "1.21.0",
+    "contractVersion": "1.22.0",
     "status": "supported",
     "releasedAt": "2026-11-02",
     "sunset": {

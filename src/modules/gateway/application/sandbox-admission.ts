@@ -66,8 +66,16 @@ export class SandboxAdmission {
       admitted = await budget.reserve({
         organizationId,
         requestId: context.requestId,
+        ...(context.apiKeyId === undefined
+          ? {}
+          : { apiKeyId: context.apiKeyId }),
       });
     } catch (error) {
+      if (
+        error instanceof AppError &&
+        (error.code === 'FORBIDDEN' || error.code === 'QUOTA_EXCEEDED')
+      )
+        throw error;
       throw sandboxBudgetUnavailable(error);
     }
     const reservation: SandboxReservation = {

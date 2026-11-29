@@ -1,6 +1,9 @@
 /** The shared prefix every key issued before ADR-0095 carries. */
 export const API_KEY_PREFIX = 'aihub_sk_';
 
+/** Releases predating the trial never grant an AI Service scope to this key. */
+export const SANDBOX_TRIAL_SCOPE = 'trial.restricted';
+
 /** The environments a newly issued key may be bound to. */
 export type KeyEnvironment = 'sandbox' | 'production' | 'staging';
 

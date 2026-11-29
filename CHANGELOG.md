@@ -18,6 +18,14 @@ out.
   synchronous Speaking question grading. AIHUB returns its assigned ID in the
   `X-User-Identity` response header. Reuse the same ID for later steps.
 
+## [1.22.0] - 2026-11-29
+
+### Added
+
+- `POST /v1/sandbox/demo/api-keys/trial` lets the authorized Customer Web BFF
+  issue a 60-minute Sandbox key and a bound user ID when the trial is enabled.
+  The key is scoped to `POST /v2/ielts/writing/task2/grade` in Sandbox.
+
 ## [1.21.0] - 2026-11-29
 
 ### Added

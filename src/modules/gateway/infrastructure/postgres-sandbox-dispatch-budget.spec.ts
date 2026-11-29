@@ -17,6 +17,8 @@ interface FakePolicy {
   defaults?: readonly PolicyRow[];
   overrides?: readonly (PolicyRow & { readonly organizationId: string })[];
   reservedByOrganization?: Record<string, number>;
+  reservedByKey?: Record<string, number>;
+  trialReserved?: number;
   reserved?: number;
   failReads?: boolean;
   held?: readonly {
@@ -103,10 +105,15 @@ class FakeClient {
         status: string;
         monthStart: Date;
         organizationId?: string;
+        apiKeyId?: string | { not: null };
       };
     }) => {
       if (this.policy.failReads === true)
         throw new Error('connection terminated');
+      if (where.apiKeyId && typeof where.apiKeyId === 'object')
+        return this.policy.trialReserved ?? 0;
+      if (typeof where.apiKeyId === 'string')
+        return this.policy.reservedByKey?.[where.apiKeyId] ?? 0;
       return where.organizationId === undefined
         ? (this.policy.reserved ?? 0)
         : (this.policy.reservedByOrganization?.[where.organizationId] ?? 0);
@@ -151,6 +158,110 @@ function asBudgetClient(client: FakeClient): BudgetClient {
 }
 
 describe('PostgresSandboxDispatchBudget allowance policy', () => {
+  it('refuses if monthly trial approval expires while reservation locks are held', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    });
+    let now = OCTOBER;
+    const execute = client.$executeRawUnsafe.bind(client);
+    client.$executeRawUnsafe = async (...parameters) => {
+      if (parameters[1] === 182) now = NOVEMBER_START;
+      return execute(...parameters);
+    };
+    const subject = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => now,
+      {
+        organizationId: 'org_trial',
+        approvedMonth: '2026-10',
+      },
+    );
+
+    await expect(
+      subject.reserve({
+        organizationId: 'org_trial',
+        requestId: 'req_rollover',
+        apiKeyId: 'ak_trial',
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(client.created).toEqual([]);
+  });
+
+  it('honors an operator override of zero for the trial Organization', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      overrides: [
+        {
+          monthStart: OCTOBER_START,
+          organizationId: 'org_trial',
+          allowance: 0,
+        },
+      ],
+    });
+    const subject = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      {
+        organizationId: 'org_trial',
+        approvedMonth: '2026-10',
+      },
+    );
+    await expect(
+      subject.reserve({
+        organizationId: 'org_trial',
+        requestId: 'req_off',
+        apiKeyId: 'ak_trial',
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('refuses a third trial dispatch even when the Organization has room', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByKey: { ak_trial: 2 },
+    });
+    const subject = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      {
+        organizationId: 'org_trial',
+        approvedMonth: '2026-10',
+      },
+    );
+
+    await expect(
+      subject.reserve({
+        organizationId: 'org_trial',
+        requestId: 'req_3',
+        apiKeyId: 'ak_trial',
+      }),
+    ).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED', retryable: false });
+    expect(client.created).toEqual([]);
+  });
+
+  it('refuses trial dispatch at rollover without approval for the new UTC month', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    });
+    const subject = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => NOVEMBER_START,
+      {
+        organizationId: 'org_trial',
+        approvedMonth: '2026-10',
+      },
+    );
+
+    await expect(
+      subject.reserve({
+        organizationId: 'org_trial',
+        requestId: 'req_4',
+        apiKeyId: 'ak_trial',
+      }),
+    ).rejects.toThrow('Sandbox trial is unavailable');
+    expect(client.created).toEqual([]);
+  });
+
   // Two values cross a process boundary here: the `YYYYMM` advisory-lock id,
   // and the `monthStart` date stored on the reservation. Renumbering or
   // shifting either splits one month's reservations across two locks, so both

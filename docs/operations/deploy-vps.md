@@ -240,6 +240,7 @@ GRANT SELECT (id, organization_id, key_hash, status, scopes,
               allowed_environments, expires_at, last_used_at),
       UPDATE (last_used_at)
   ON api_keys TO aihub_sandbox_reader;
+GRANT SELECT (trial_user_id) ON api_keys TO aihub_sandbox_reader;
 GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
               allowed_algorithms, max_assertion_ttl_seconds, status,
               jwks_cache_version)

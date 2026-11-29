@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import {
   FastifyAdapter,
@@ -10,6 +10,7 @@ import { exportPKCS8 } from 'jose';
 import { ulid } from 'ulid';
 
 import { AppModule } from '@/app.module';
+import { AppError } from '@/common/errors/app-error';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
@@ -25,6 +26,7 @@ import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
 } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
 import {
   RATE_WINDOW_MS,
@@ -40,6 +42,10 @@ import { generateApiKey } from '@/modules/identity/api-keys/application/organiza
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import {
+  DISPATCH_ATTEMPT_RECORD,
+  type DispatchAttemptRecordPort,
+} from '@/modules/metering/public/dispatch-attempts';
+import {
   QUOTA_COUNTER_SEED,
   type QuotaCounterSeedPort,
 } from '@/modules/metering/public/quota-counter';
@@ -47,6 +53,7 @@ import { RUNTIME_CONNECTION_CONFIGURATION } from '@/modules/secrets/application/
 import { flushOwnedRedisDatabase } from '../../../scripts/checks/db-lane/ownership';
 import { fixtureJson } from '../../support/json-fixtures';
 import { TcpFaultProxy } from '../../support/tcp-fault-proxy';
+import { withWritingErrorPriorityCapture } from '../../support/writing-error-priority-fixture';
 import {
   createSandboxTestPool,
   createSandboxTestRedis,
@@ -64,9 +71,15 @@ import {
 const ORGANIZATION_ID = 'org_sandbox_customer';
 const OTHER_ORGANIZATION_ID = 'org_sandbox_customer_replay_scope';
 const DEMO_ORGANIZATION_ID = 'org_sandbox_demo_config_test';
+const TRIAL_ORGANIZATION_ID = 'org_sandbox_trial';
+const TEST_BFF_SECRET = 'test-customer-web-client-secret';
+const TEST_TRIAL_CREDENTIAL = createHmac('sha256', TEST_BFF_SECRET)
+  .update('aihub-sandbox-trial-issuance:v1')
+  .digest('base64url');
 const ASSERTION_ISSUER = 'https://identity.customer.test';
 const GRADE_PATH = '/v1/ielts/writing/task1/grade';
 const TASK2_PATH = '/v1/ielts/writing/task2/grade';
+const TRIAL_TASK2_PATH = '/v2/ielts/writing/task2/grade';
 const GRADE_REQUEST_FIXTURE = fixtureJson(
   'ai-writing',
   'grade-task1.request.json',
@@ -98,6 +111,13 @@ const TASK2_INPUT = {
 const TASK2_RESPONSE: unknown = fixtureJson(
   'ai-writing',
   'grade-task2.response.json',
+);
+const TRIAL_TASK2_RESPONSE = withWritingErrorPriorityCapture(
+  fixtureJson('ai-writing', 'grade-v3-task2.response.json') as Record<
+    string,
+    unknown
+  >,
+  2,
 );
 const SPEAKING_RESPONSE: unknown = fixtureJson(
   'ai-speaking',
@@ -208,7 +228,7 @@ beforeAll(async () => {
   );
   await controlPlane.query(
     `GRANT SELECT (id, organization_id, key_hash, status, scopes,
-       allowed_environments, expires_at, last_used_at),
+       allowed_environments, expires_at, last_used_at, trial_user_id),
        UPDATE (last_used_at) ON api_keys TO ${controlPlaneReaderRole}`,
   );
   await controlPlane.query(
@@ -292,6 +312,11 @@ beforeAll(async () => {
     [OTHER_ORGANIZATION_ID, ownerUserId],
   );
 
+  await controlPlane.query(
+    "INSERT INTO organizations (id, name, entitlements) VALUES ($1, 'Trial', ARRAY['writing'])",
+    [TRIAL_ORGANIZATION_ID],
+  );
+
   controlPlaneConfiguration = createAppConfiguration('production');
   controlPlaneConnectionConfiguration = createConnectionConfiguration(
     testDatabaseUrl(),
@@ -317,6 +342,8 @@ beforeAll(async () => {
     .useValue(controlPlaneConfiguration)
     .overrideProvider(RUNTIME_CONNECTION_CONFIGURATION)
     .useValue(controlPlaneConnectionConfiguration)
+    .overrideProvider(WEB_SESSION_CLIENT_SECRET)
+    .useValue({ resolve: () => TEST_BFF_SECRET })
     .overrideProvider(USER_ACCESS_TOKEN_VERIFIER)
     .useValue(verifier)
     .overrideProvider(USER_ACCOUNT_REPOSITORY)
@@ -372,9 +399,11 @@ beforeAll(async () => {
         headers: {},
         body: request.path.includes('/speaking/')
           ? SPEAKING_RESPONSE
-          : request.path.includes('task2')
-            ? TASK2_RESPONSE
-            : GRADE_RESPONSE,
+          : request.path === '/v3/grading-feedback-task2'
+            ? TRIAL_TASK2_RESPONSE
+            : request.path.includes('task2')
+              ? TASK2_RESPONSE
+              : GRADE_RESPONSE,
       };
     },
     // The shedding governor samples this on a timer; a sandbox that never
@@ -436,6 +465,8 @@ function createAppConfiguration(
     AIHUB_SANDBOX_HOST: 'api.sandbox.test',
     AIHUB_RUNTIME_DATABASE_SCOPE: scope,
     AIHUB_SANDBOX_ORG_IDS: undefined,
+    AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: TRIAL_ORGANIZATION_ID,
+    AIHUB_SANDBOX_TRIAL_APPROVED_MONTH: new Date().toISOString().slice(0, 7),
   };
 }
 
@@ -534,6 +565,36 @@ async function requestGrade(
     });
 }
 
+async function issueTrialGrant(visitorIp: string) {
+  const issued = await controlPlaneApp.inject({
+    method: 'POST',
+    url: '/v1/sandbox/demo/api-keys/trial',
+    headers: {
+      host: 'api.production.test',
+      'x-aihub-client-secret': TEST_TRIAL_CREDENTIAL,
+      'x-aihub-visitor-ip': visitorIp,
+    },
+    payload: {},
+  });
+  expect(issued.statusCode).toBe(201);
+  expect(issued.headers['cache-control']).toBe('no-store');
+  const grant = issued.json<{
+    data: { api_key: string; user_id: string };
+  }>().data;
+  return {
+    userId: grant.user_id,
+    submit: (submission: string, userId = grant.user_id) =>
+      requestGrade(
+        TRIAL_TASK2_PATH,
+        TASK2_INPUT,
+        submission,
+        'api.sandbox.test',
+        userId,
+        grant.api_key,
+      ),
+  };
+}
+
 function createSandboxKey(
   userId: string,
   name = 'Sandbox integration',
@@ -580,7 +641,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
       count: number;
     }>('SELECT count(*)::int AS count FROM organizations');
     expect(sandboxOrganization.rows[0]?.count).toBe(0);
-    expect(controlPlaneOrganizations.rows[0]?.count).toBe(2);
+    expect(controlPlaneOrganizations.rows[0]?.count).toBe(3);
 
     const [identityConfig, createOrganization] = await Promise.all([
       app
@@ -615,7 +676,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
     ).resolves.toMatchObject({ rows: [{ count: 0 }] });
     await expect(
       controlPlane.query('SELECT count(*)::int AS count FROM organizations'),
-    ).resolves.toMatchObject({ rows: [{ count: 2 }] });
+    ).resolves.toMatchObject({ rows: [{ count: 3 }] });
   });
 
   it('keeps the migrated demo key usable for assertion minting and Speaking', async () => {
@@ -1137,6 +1198,98 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
         [ORGANIZATION_ID],
       ),
     ).resolves.toMatchObject({ rows: [{ operation: 'writing.task2.grade' }] });
+  });
+
+  it('issues a trial key on Production and grades only bound Sandbox Task 2 requests within its budget', async () => {
+    const { submit } = await issueTrialGrant('203.0.113.7');
+    expect((await submit('trial-first', 'other-visitor')).statusCode).toBe(401);
+    expect((await submit('trial-first')).statusCode).toBe(200);
+    expect((await submit('trial-second')).statusCode).toBe(200);
+    expect((await submit('trial-first')).statusCode).toBe(200);
+
+    const exhausted = await submit('trial-third');
+    expect(exhausted.statusCode).toBe(429);
+    expect(exhausted.json()).toMatchObject({
+      error: { code: 'QUOTA_EXCEEDED', retryable: false },
+    });
+    expect(downstreamCalls).toBe(2);
+  });
+
+  it.each([
+    ['suspension', 403],
+    ['revocation', 401],
+    ['expiry', 401],
+  ] as const)(
+    'checks trial %s again after reserving a dispatch',
+    async (change, status) => {
+      const { submit, userId } = await issueTrialGrant('203.0.113.8');
+      const attempts = app.get<DispatchAttemptRecordPort>(
+        DISPATCH_ATTEMPT_RECORD,
+      );
+      const beginAttempt = attempts.beginAttempt.bind(attempts);
+      const transition = jest
+        .spyOn(attempts, 'beginAttempt')
+        .mockImplementationOnce(async (input) => {
+          if (change === 'suspension') {
+            await controlPlane.query(
+              "UPDATE organizations SET status = 'suspended' WHERE id = $1",
+              [TRIAL_ORGANIZATION_ID],
+            );
+          } else if (change === 'revocation') {
+            await controlPlane.query(
+              "UPDATE api_keys SET status = 'revoked' WHERE trial_user_id = $1",
+              [userId],
+            );
+          } else {
+            await controlPlane.query(
+              'UPDATE api_keys SET expires_at = clock_timestamp() WHERE trial_user_id = $1',
+              [userId],
+            );
+          }
+          return beginAttempt(input);
+        });
+      try {
+        expect((await submit('trial-interrupted')).statusCode).toBe(status);
+        expect(downstreamCalls).toBe(0);
+        await expect(
+          sandbox.query('SELECT status FROM sandbox_dispatch_reservations'),
+        ).resolves.toMatchObject({ rows: [{ status: 'released' }] });
+      } finally {
+        transition.mockRestore();
+        await controlPlane.query(
+          "UPDATE organizations SET status = 'active' WHERE id = $1",
+          [TRIAL_ORGANIZATION_ID],
+        );
+      }
+    },
+  );
+
+  it('counts a timeout after dispatch against the trial key', async () => {
+    const { submit } = await issueTrialGrant('203.0.113.9');
+    const client = app.get(DownstreamHttpClient);
+    const timeout = jest
+      .spyOn(client, 'request')
+      .mockImplementationOnce(async () => {
+        downstreamCalls += 1;
+        throw new AppError({
+          code: 'AI_SERVICE_TIMEOUT',
+          message: 'Downstream timed out after dispatch',
+          retryable: true,
+        });
+      });
+    try {
+      const timedOut = await submit('trial-timeout');
+      expect(timedOut.statusCode).toBe(504);
+      expect((await submit('trial-after-timeout')).statusCode).toBe(200);
+      const exhausted = await submit('trial-no-slot');
+      expect(exhausted.statusCode).toBe(429);
+      expect(exhausted.json()).toMatchObject({
+        error: { code: 'QUOTA_EXCEEDED', retryable: false },
+      });
+      expect(downstreamCalls).toBe(2);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('accepts a Declared User ID when the Organization has no active identity configuration', async () => {

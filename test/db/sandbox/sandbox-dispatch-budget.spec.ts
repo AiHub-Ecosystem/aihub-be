@@ -40,6 +40,45 @@ afterAll(async () => {
 });
 
 describe('Postgres Sandbox dispatch budget', () => {
+  it('blocks concurrent trial requests at the last slot, across database clients', async () => {
+    const configuration = {
+      organizationId: ORGANIZATION_ID,
+      approvedMonth: '2026-09',
+    };
+    const createBudget = () =>
+      new PostgresSandboxDispatchBudget(
+        createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
+        () => NOW,
+        configuration,
+      );
+    const first = createBudget();
+    const second = createBudget();
+    try {
+      const reservation = {
+        organizationId: ORGANIZATION_ID,
+        apiKeyId: 'ak_trial',
+      };
+      await expect(
+        first.reserve({ ...reservation, requestId: 'trial-seed' }),
+      ).resolves.toBe(true);
+      const contenders = await Promise.allSettled([
+        first.reserve({ ...reservation, requestId: 'trial-a' }),
+        second.reserve({ ...reservation, requestId: 'trial-b' }),
+      ]);
+      expect(contenders).toContainEqual({ status: 'fulfilled', value: true });
+      const refusal: unknown = expect.objectContaining({
+        code: 'QUOTA_EXCEEDED',
+        retryable: false,
+      });
+      expect(contenders).toContainEqual({
+        status: 'rejected',
+        reason: refusal,
+      });
+    } finally {
+      await Promise.all([first.onModuleDestroy(), second.onModuleDestroy()]);
+    }
+  });
+
   it('atomically enforces the per-Organization and shared monthly ceilings', async () => {
     await pool.query(
       `INSERT INTO sandbox_allowance_overrides (organization_id, month_start, allowance)
@@ -70,6 +109,56 @@ describe('Postgres Sandbox dispatch budget', () => {
       budget.reserve({ organizationId: 'org_over_limit', requestId: 'r-501' }),
     ).resolves.toBe(false);
   });
+
+  it.each([
+    { ceiling: 'trial', priorTrial: 49, otherTraffic: 0 },
+    { ceiling: 'shared', priorTrial: 0, otherTraffic: 499 },
+  ])(
+    'admits one trial contender for the last $ceiling slot',
+    async ({ priorTrial, otherTraffic }) => {
+      await pool.query(
+        `INSERT INTO sandbox_dispatch_reservations
+           (request_id, organization_id, month_start, api_key_id)
+         SELECT 'old-' || n, 'org_previous_trial', ${SEPTEMBER}, 'trial-' || n
+         FROM generate_series(1, $1::int) AS n
+         UNION ALL
+         SELECT 'customer-' || n, 'org_other_customer', ${SEPTEMBER}, NULL
+         FROM generate_series(1, $2::int) AS n`,
+        [priorTrial, otherTraffic],
+      );
+      const openBudget = () =>
+        new PostgresSandboxDispatchBudget(
+          createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
+          () => NOW,
+          { organizationId: ORGANIZATION_ID, approvedMonth: '2026-09' },
+        );
+      const first = openBudget();
+      const second = openBudget();
+      try {
+        const contenders = await Promise.all([
+          first.reserve({
+            organizationId: ORGANIZATION_ID,
+            requestId: 'first',
+            apiKeyId: 'key-first',
+          }),
+          second.reserve({
+            organizationId: ORGANIZATION_ID,
+            requestId: 'second',
+            apiKeyId: 'key-second',
+          }),
+        ]);
+        expect(contenders.sort()).toEqual([false, true]);
+        await expect(
+          pool.query(
+            'SELECT count(*)::int AS count FROM sandbox_dispatch_reservations WHERE organization_id = $1 AND status = $2',
+            [ORGANIZATION_ID, 'reserved'],
+          ),
+        ).resolves.toMatchObject({ rows: [{ count: 1 }] });
+      } finally {
+        await Promise.all([first.onModuleDestroy(), second.onModuleDestroy()]);
+      }
+    },
+  );
 
   it('serializes concurrent reservations and releases only the proven pre-dispatch reservation', async () => {
     await pool.query(

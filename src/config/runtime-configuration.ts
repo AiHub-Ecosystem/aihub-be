@@ -20,6 +20,7 @@ interface RuntimeField {
   readonly requiredWhenSecretSource?: boolean;
   readonly secret?: boolean;
   readonly allowEmpty?: boolean;
+  readonly pattern?: string;
   readonly format?: 'url' | 'uri' | 'hostname' | 'ip' | 'absolute-path';
   readonly minValue?: number;
   readonly maxValue?: number;
@@ -104,6 +105,14 @@ const fields = {
     values: ['production', 'sandbox'],
     defaultValue: 'production',
     requiredIn: PROD_MODES,
+  },
+  AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: {
+    kind: 'string',
+    pattern: '^org_[A-Za-z0-9][A-Za-z0-9_-]*$',
+  },
+  AIHUB_SANDBOX_TRIAL_APPROVED_MONTH: {
+    kind: 'string',
+    pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$',
   },
   AIHUB_DATABASE_POOLER_ENABLED: {
     kind: 'boolean',
@@ -389,6 +398,8 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_AUTH_MFA_SECRETS_FILE',
     'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE',
     'AIHUB_RUNTIME_DATABASE_SCOPE',
+    'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
+    'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
     'AIHUB_DATABASE_POOLER_ENABLED',
     'AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD',
     'AIHUB_USER_ACCESS_ISSUER',
@@ -530,7 +541,13 @@ const propertySchema = (field: RuntimeField): TSchema => {
       ),
     );
   }
-  return Type.Optional(Type.String(defaults));
+  return Type.Optional(
+    Type.String(
+      field.pattern === undefined
+        ? defaults
+        : { ...defaults, pattern: field.pattern },
+    ),
+  );
 };
 
 /** TypeBox contract for every environment variable read by Nest. */

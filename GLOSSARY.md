@@ -257,6 +257,11 @@ stored environment, scope, and Organization policy. Creation permits only
 `writing.grade`, `speaking.grade`, or both, and the public demo checks the
 selected skill's scope ([ADR-0094](docs/adr/0094-sandbox-demo-key-admission.md)).
 
+**Sandbox trial API key**:
+A temporary API key AIHUB issues to a visitor without sign-in for approved
+AI Service operations in the Sandbox Environment. A dedicated
+AIHUB-operated Organization owns the key and its usage.
+
 **Customer Production API key**:
 An Organization-owned API key whose stored authorization permits Production;
 its use may incur charges under the Organization's Production policy.

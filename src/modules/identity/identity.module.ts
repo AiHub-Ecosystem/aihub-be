@@ -157,6 +157,13 @@ import { RENAME_ORGANIZATION } from './organizations/application/rename-organiza
 import { PostgresOrganizationCreationRepository } from './organizations/infrastructure/postgres-organization-creation.repository';
 import { PostgresOrganizationRenameRepository } from './organizations/infrastructure/postgres-organization-rename.repository';
 import { OrganizationController } from './organizations/presentation/organization.controller';
+import {
+  IssueSandboxTrial,
+  SANDBOX_TRIAL_ISSUER,
+} from './sandbox-trial/application/issue-sandbox-trial';
+import { PostgresSandboxTrialRepository } from './sandbox-trial/infrastructure/postgres-sandbox-trial.repository';
+import { SandboxTrialController } from './sandbox-trial/presentation/sandbox-trial.controller';
+import { SandboxTrialDispatchModule } from './sandbox-trial/sandbox-trial-dispatch.module';
 import { createIdentityTransactionRunner } from './shared/infrastructure/postgres-identity.client';
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis-auth-failure-counter';
 import { RedisIdentityStore } from './shared/infrastructure/redis-identity.store';
@@ -213,11 +220,13 @@ type IdentityTransactionClient = ReturnType<
     SecretsModule,
     AuthModule,
     GatewayModule,
+    SandboxTrialDispatchModule,
     IdempotencyModule,
   ],
   controllers: [
     SandboxAssertionController,
     SandboxDemoKeyValidationController,
+    SandboxTrialController,
     OrganizationController,
     OrganizationMembershipController,
     OrganizationInvitationController,
@@ -660,6 +669,19 @@ type IdentityTransactionClient = ReturnType<
         ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
         SANDBOX_ASSERTION_SIGNER,
       ],
+    },
+    {
+      provide: SANDBOX_TRIAL_ISSUER,
+      inject: [IDENTITY_TRANSACTION_CLIENT, appConfig.KEY],
+      useFactory: (
+        client: IdentityTransactionClient,
+        configuration: ConfigType<typeof appConfig>,
+      ) =>
+        new IssueSandboxTrial(
+          new PostgresSandboxTrialRepository(client),
+          configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
+          configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+        ),
     },
     {
       provide: ValidateSandboxDemoKey,

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "1.21.0"
+    "version": "1.22.0"
   },
   "servers": [
     {
@@ -3311,6 +3311,115 @@
                               "type": "null"
                             }
                           ]
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/sandbox/demo/api-keys/trial": {
+      "post": {
+        "operationId": "sandbox.demo-key.trial",
+        "summary": "Issue a restricted Sandbox trial key",
+        "description": "Customer Web BFF only, on the Production API host. X-AIHUB-Client-Secret carries the scoped trial issuance credential. Each key lasts 60 minutes and is bound to the returned Declared User ID. It authorizes Writing Task 2 grading on Sandbox, subject to the approved trial allowance.",
+        "x-internal": true,
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BffClientSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-AIHUB-Visitor-IP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "ip"
+            },
+            "description": "Trusted visitor IP forwarded by the authenticated Customer Web BFF."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New trial key, revealed once",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["api_key", "user_id", "expires_at"],
+                      "properties": {
+                        "api_key": {
+                          "pattern": "^aihub_sandbox_[0-9A-Za-z]{43}$",
+                          "type": "string"
+                        },
+                        "user_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "format": "date-time",
+                          "type": "string"
                         }
                       }
                     },

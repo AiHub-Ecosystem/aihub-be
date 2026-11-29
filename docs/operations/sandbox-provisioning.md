@@ -35,6 +35,34 @@ draws from the same allowance. Normal pacing is five requests per minute per
 key, one in-flight request per Organization, and ten across Sandbox. These are
 request-count ceilings, not a USD cost guarantee.
 
+## Sandbox trial pilot
+
+The public trial starts disabled. To enable it after the release checks in
+[ADR-0205](../adr/0205-issue-restricted-sandbox-api-trial-keys.md), provision a
+dedicated active Organization with the Writing entitlement and Declared User
+ID mode. Keep it outside the Sandbox assertion-mint allowlist. Apply the schema
+migrations and the restricted reader grant before switching either tier to the
+new release.
+
+Deploy the matching Customer Web BFF with the provisioned Web Session client
+secret. Both sides derive the issuance-only credential from that secret. The
+ingress must overwrite `X-Real-IP` before forwarding Customer Web traffic.
+
+Set `AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID` and
+`AIHUB_SANDBOX_TRIAL_APPROVED_MONTH` (UTC `YYYY-MM`) consistently in the two
+tiers. Set the Sandbox Organization override for that month to the approved
+allowance, at most 50. The dispatch gate applies the lower of the effective
+Organization allowance, the trial ceiling across trial Organizations, and
+the shared Sandbox ceiling. Approval expires at UTC month
+rollover. Remove the approval or suspend the trial Organization to pause new
+issuance and grading admission.
+
+Before rolling either tier back, disable issuance. Stored trial keys carry
+only `trial.restricted` and the previous grader cannot authorize them for
+Writing. Use `aihub_sandbox_trial_issuance_total` and
+`aihub_sandbox_trial_reservations_total` for issuance and reservation outcomes.
+Durable reservations show consumption after pre-dispatch releases.
+
 ## Sandbox dispatch allowance
 
 The allowance is durable policy in the Sandbox runtime database, not code. Run
