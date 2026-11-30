@@ -119,7 +119,6 @@ it.each([0, 1] as const)(
           },
         },
         orchestrator: { execute: dispatch },
-        resultOwnership: { record: async () => undefined },
         finalizer: {
           finalize: async () => {
             finalizing.resolve();
