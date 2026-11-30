@@ -367,15 +367,31 @@ export class PostgresSpeakingGradingJobRepository
     readonly result: SpeakingGradingJob['result'];
     readonly completedAt: Date;
   }): Promise<boolean> {
-    if (input.result === undefined) return false;
+    const result = input.result;
+    if (result === undefined) return false;
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly { readonly jobId: string }[]
       >(
-        `UPDATE speaking_grading_jobs SET status = 'succeeded', result = $2::jsonb, completed_at = $3, lease_expires_at = NULL WHERE job_id = $1 AND status = 'running' RETURNING job_id AS "jobId"`,
+        `WITH settled AS (
+           UPDATE speaking_grading_jobs
+           SET status = 'succeeded', result = $2::jsonb, completed_at = $3, lease_expires_at = NULL
+           WHERE job_id = $1 AND status = 'running'
+           RETURNING job_id, organization_id, environment, end_user_id, part_result_id
+         ), ownership AS (
+           INSERT INTO speaking_v2_result_ownership
+             (organization_id, environment, end_user_id, kind, id)
+           SELECT organization_id, environment, end_user_id, 'response', $4 FROM settled
+           UNION ALL
+           SELECT organization_id, environment, end_user_id, 'part', part_result_id
+           FROM settled WHERE part_result_id IS NOT NULL
+           ON CONFLICT DO NOTHING
+         )
+         SELECT job_id AS "jobId" FROM settled`,
         input.jobId,
-        JSON.stringify(input.result),
+        JSON.stringify(result),
         input.completedAt,
+        result.meta.response_id,
       );
       return rows.length === 1;
     });

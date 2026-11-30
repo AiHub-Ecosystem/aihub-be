@@ -73,6 +73,33 @@ retention prune. The audit and its prune are implemented but not deployed.
 Public cache behavior for existing chart objects is still unverified; the
 configured `max-age=300` is not an observed stale-serving bound.
 
+### Speaking result ownership (A5)
+
+Reviewed 2026-11-30 for [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510).
+Postgres `speaking_v2_result_ownership` stores `organization_id`, `environment`,
+`end_user_id`, `kind` (`response`, `part`, or `test`), `id` (the provider result
+identifier), and `recorded_at`. These are customer end-user pseudonymous data
+and metadata, not the provider-held transcript or grading result itself. They
+bind provider result access and aggregation to the caller's Organization,
+exact End-User ID, and Environment.
+
+Ownership has no age-based prune: the provider confirmed on 2026-11-02 that
+stored results do not expire automatically. The Speaking-local
+`EraseSpeakingResultOwnership` step deletes by `(organization_id, end_user_id)`
+across every result kind and environment value in its connected runtime
+database, idempotently. Production and Sandbox are physically separate
+databases, so the parent workflow must invoke the step in every relevant
+database. It owns authorization, temporarily blocking new work for that exact
+subject, draining accepted synchronous work, deleting jobs before ownership,
+retry/resume, and per-store completion under #288 / #407. That parent workflow
+is not implemented yet. Later grading may create ownership again; this is not
+a permanent subject ban.
+
+Deleting local ownership does not erase provider-held results. Provider-side
+erasure and its completion guarantees remain with #72 / #288; backup copies
+follow the separate limitations below. This store uses the Postgres hosting,
+operator access, unknown residency, and at-rest status recorded in this inventory.
+
 ### Speaking grading jobs (A6)
 
 Postgres `speaking_grading_jobs` stores the Organization and End-User IDs,
@@ -87,8 +114,12 @@ are separate databases, so the parent deletion workflow must invoke it against
 each target and track per-store completion under #288 / #407. That workflow is
 not implemented yet.
 An already-dispatched worker may still complete provider and metering work after
-the job row is erased; the parent flow must order the related ownership-store
-erasure after those workers settle or add an equivalent guard.
+the job row is erased. Settlement commits the job result and response/optional
+Part ownership atomically, only while the job is running: if job erasure wins,
+the worker writes no ownership; if settlement wins, the parent removes the
+ownership afterward. The parent must delete jobs before ownership and drain
+accepted synchronous work, as specified in
+[ADR-0159](../adr/0159-async-speaking-grading-job-on-v2-with-bullmq.md).
 
 ## Backup copies
 
@@ -183,6 +214,7 @@ requires this review.
 - [ADR-0063: request tracing](../adr/0063-request-tracing-through-otlp.md)
 - [ADR-0068: avatars](../adr/0068-avatar-is-a-user-account-owned-asset.md) and [ADR-0194: Avatar privacy and audit](../adr/0194-avatar-uploads-are-re-encoded-and-audited.md)
 - [ADR-0070: Speaking upload intent and retention](../adr/0070-speaking-audio-upload-intent-and-retention.md)
+- [Speaking ownership schema](../../prisma/migrations/0058_speaking_v2_result_ownership/migration.sql), [ADR-0159: async Speaking settlement and erasure](../adr/0159-async-speaking-grading-job-on-v2-with-bullmq.md), and [provider v2.4 contract](../contracts/ai-services/ai-speaking-grading-v2.4.md)
 - [ADR-0074: transactional email outbox](../adr/0074-transactional-email-outbox.md)
 - [ADR-0081: Web Sessions](../adr/0081-aihub-owned-customer-web-web-sessions.md)
 - [ADR-0093: request and ingress log correlation](../adr/0093-correlate-request-completion-with-ingress-logs.md)

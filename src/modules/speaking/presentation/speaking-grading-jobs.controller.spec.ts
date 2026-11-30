@@ -589,7 +589,6 @@ describe('Speaking grading jobs HTTP flow', () => {
         }),
       } satisfies ConcurrencyLimiterPort,
       orchestrator: new GradingOrchestrator(dispatcher, idempotency),
-      resultOwnership: { record: async () => undefined },
       finalizer: { finalize: async () => undefined },
       sandboxBudget: { release: async () => undefined },
     });

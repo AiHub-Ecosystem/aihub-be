@@ -78,6 +78,7 @@ describe('SpeakingV2WorkflowEngine', () => {
   it('refuses unowned aggregation inputs before downstream dispatch', async () => {
     let downstreamStarted = false;
     const resultOwnership: SpeakingV2ResultOwnershipPort = {
+      eraseByEndUser: async () => 0,
       record: async () => undefined,
       findOwnedIds: async () => [],
     };
@@ -110,6 +111,7 @@ describe('SpeakingV2WorkflowEngine', () => {
       }),
       uploadCeiling,
       {
+        eraseByEndUser: async () => 0,
         record: async () => undefined,
         findOwnedIds: async () => [],
       },

@@ -6,6 +6,7 @@ import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
@@ -18,6 +19,7 @@ const repository = new PostgresSpeakingGradingJobRepository(
   client,
   releaseSandboxDispatchReservations,
 );
+const ownership = new PostgresSpeakingV2ResultOwnershipRepository(client);
 const workerClient = createFixturePrismaClient(
   testDatabaseUrl(),
   undefined,
@@ -71,6 +73,15 @@ function owner(job: NewSpeakingGradingJob) {
     endUserId: job.endUserId,
     environment: job.environment,
   };
+}
+
+async function createOrganization(organizationId: string): Promise<void> {
+  await client.$executeRawUnsafe(
+    `INSERT INTO organizations (id, name, status) VALUES ($1, $2, 'active')
+     ON CONFLICT DO NOTHING`,
+    organizationId,
+    'Speaking settlement test',
+  );
 }
 
 async function claimJobForWorker(job: NewSpeakingGradingJob): Promise<void> {
@@ -190,16 +201,189 @@ async function expectNoAdmissionLockDuringAdmission(
   });
 }
 
+async function waitForBlockedApplication(
+  applicationName: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    const waiting = await observerPool.query(
+      `SELECT 1 FROM pg_stat_activity
+       WHERE application_name = $1 AND wait_event_type = 'Lock'`,
+      [applicationName],
+    );
+    if (waiting.rowCount !== 0) return;
+  }
+  throw new Error(`No lock wait observed for ${applicationName}`);
+}
+
 describe('Speaking grading job repository in PostgreSQL', () => {
   afterAll(async () =>
     Promise.all([client.close(), workerClient.close(), observerPool.end()]),
   );
+
+  it('commits the result with response and requested Part ownership only once', async () => {
+    const job = makeJob();
+    await createOrganization(job.organizationId);
+    await repository.create(job);
+    await claimJobForWorker(job);
+    await ownership.record(owner(job), 'response', RESULT.meta.response_id);
+
+    await expect(
+      workerRepository.succeed({
+        jobId: job.jobId,
+        result: RESULT,
+        completedAt: NOW,
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      repository.findOwned(owner(job), job.jobId),
+    ).resolves.toMatchObject({
+      status: 'succeeded',
+      result: RESULT,
+    });
+    await expect(
+      ownership.findOwnedIds(owner(job), 'response', [RESULT.meta.response_id]),
+    ).resolves.toEqual([RESULT.meta.response_id]);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'part', ['part-result-1']),
+    ).resolves.toEqual(['part-result-1']);
+    await expect(
+      workerRepository.succeed({
+        jobId: job.jobId,
+        result: {
+          ...RESULT,
+          meta: { ...RESULT.meta, response_id: 'late-response' },
+        },
+        completedAt: NOW,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'response', ['late-response']),
+    ).resolves.toEqual([]);
+  });
+
+  it.each(['settlement', 'erasure'] as const)(
+    'does not leave ownership behind when %s wins the job-row lock',
+    async (first) => {
+      const job = makeJob();
+      await createOrganization(job.organizationId);
+      await repository.create(job);
+      await claimJobForWorker(job);
+      await workerRepository.markDispatchStarted(job.jobId, NOW);
+      const settle = () =>
+        workerRepository.succeed({
+          jobId: job.jobId,
+          result: RESULT,
+          completedAt: NOW,
+        });
+      const erase = () => repository.eraseByEndUser(owner(job));
+      const blocker = await observerPool.connect();
+      const attempts: Promise<boolean | number>[] = [];
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query(
+          'SELECT job_id FROM speaking_grading_jobs WHERE job_id = $1 FOR UPDATE',
+          [job.jobId],
+        );
+        attempts.push(first === 'settlement' ? settle() : erase());
+        await waitForBlockedApplication(
+          first === 'settlement' ? 'speaking-worker' : 'speaking-submit',
+        );
+        attempts.push(first === 'settlement' ? erase() : settle());
+        await waitForBlockedApplication(
+          first === 'settlement' ? 'speaking-submit' : 'speaking-worker',
+        );
+      } finally {
+        await blocker.query('ROLLBACK');
+        blocker.release();
+        await Promise.all(attempts);
+      }
+
+      await expect(Promise.all(attempts)).resolves.toEqual(
+        first === 'settlement' ? [true, 1] : [1, false],
+      );
+      await expect(ownership.eraseByEndUser(owner(job))).resolves.toBe(
+        first === 'settlement' ? 2 : 0,
+      );
+      await expect(
+        repository.findOwned(owner(job), job.jobId),
+      ).resolves.toBeUndefined();
+      await expect(
+        ownership.findOwnedIds(owner(job), 'response', [
+          RESULT.meta.response_id,
+        ]),
+      ).resolves.toEqual([]);
+      await expect(
+        ownership.findOwnedIds(owner(job), 'part', ['part-result-1']),
+      ).resolves.toEqual([]);
+    },
+  );
+
+  it('rolls back settlement and ownership together when the ownership write fails', async () => {
+    const job = makeJob();
+    await repository.create(job);
+    await claimJobForWorker(job);
+
+    await expect(
+      workerRepository.succeed({
+        jobId: job.jobId,
+        result: RESULT,
+        completedAt: NOW,
+      }),
+    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
+    await expect(
+      repository.findOwned(owner(job), job.jobId),
+    ).resolves.toMatchObject({ status: 'running' });
+    expect(
+      (await repository.findOwned(owner(job), job.jobId))?.result,
+    ).toBeUndefined();
+    await expect(
+      ownership.findOwnedIds(owner(job), 'response', [RESULT.meta.response_id]),
+    ).resolves.toEqual([]);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'part', ['part-result-1']),
+    ).resolves.toEqual([]);
+  });
+
+  it('writes no ownership for a queued job and no Part ownership without a requested Part', async () => {
+    const job = makeJob();
+    const unlinked = {
+      ...job,
+      request: { part: 1 as const, questionId: 'question-1' },
+    };
+    await createOrganization(job.organizationId);
+    await repository.create(unlinked);
+    await expect(
+      workerRepository.succeed({
+        jobId: job.jobId,
+        result: RESULT,
+        completedAt: NOW,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'response', [RESULT.meta.response_id]),
+    ).resolves.toEqual([]);
+    await claimJobForWorker(unlinked);
+    await expect(
+      workerRepository.succeed({
+        jobId: job.jobId,
+        result: RESULT,
+        completedAt: NOW,
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'response', [RESULT.meta.response_id]),
+    ).resolves.toEqual([RESULT.meta.response_id]);
+    await expect(
+      ownership.findOwnedIds(owner(job), 'part', ['part-result-1']),
+    ).resolves.toEqual([]);
+  });
 
   async function createClaimedSucceededJob(
     organizationId: string,
     completedAt: Date = NOW,
   ): Promise<NewSpeakingGradingJob> {
     const job = makeJob({ organizationId });
+    await createOrganization(organizationId);
     await repository.create(job);
     await repository.claim({
       jobId: job.jobId,
@@ -332,6 +516,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
   it('refuses a pre-dispatch failure after a reclaimed job marks dispatch', async () => {
     const job = makeJob();
+    await createOrganization(job.organizationId);
     await repository.create(job);
     await claimJobForWorker(job);
 
@@ -588,6 +773,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
   it('releases a successful job whose metering handoff never completed once the grace window passes', async () => {
     const organizationId = 'org_' + ulid();
+    await createOrganization(organizationId);
     const settled = makeJob({ organizationId });
     const recent = makeJob({ organizationId });
     for (const [job, completedAt] of [
@@ -948,6 +1134,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
   it('stores a successful result and refuses to fail a terminal job', async () => {
     const job = makeJob();
+    await createOrganization(job.organizationId);
     await repository.create(job);
     await repository.claim({
       jobId: job.jobId,

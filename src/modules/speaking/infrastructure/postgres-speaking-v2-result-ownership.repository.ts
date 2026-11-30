@@ -11,6 +11,25 @@ export class PostgresSpeakingV2ResultOwnershipRepository
 {
   constructor(private readonly client: PrismaClient) {}
 
+  async eraseByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    try {
+      return await this.client.$executeRawUnsafe(
+        `DELETE FROM speaking_v2_result_ownership
+         WHERE organization_id = $1 AND end_user_id = $2`,
+        input.organizationId,
+        input.endUserId,
+      );
+    } catch (error) {
+      throw databaseUnavailableError(
+        error,
+        'Speaking result ownership unavailable',
+      );
+    }
+  }
+
   async record(
     owner: SpeakingV2ResultOwner,
     kind: SpeakingV2ResultKind,

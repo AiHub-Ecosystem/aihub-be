@@ -58,6 +58,7 @@ const LOCAL_OWNER: SpeakingV2ResultOwner = {
 class FakeResultOwnership implements SpeakingV2ResultOwnershipPort {
   readonly rows = new Set<string>();
   failWrites = false;
+  eraseByEndUser = jest.fn(async () => 0);
 
   /** Seeds a row for the local-development caller unless another owner is named. */
   seed(
