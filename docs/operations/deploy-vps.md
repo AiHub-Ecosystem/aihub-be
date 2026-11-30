@@ -1300,6 +1300,19 @@ database during a maintenance window. Restore over a live database only after
 taking a fresh dump of it, and run `quota:reconcile` afterwards so Redis
 counters match the restored `usage_records`.
 
+A restore must not make a closed User Account identifiable again
+([ADR-0209](../adr/0209-user-account-closure.md)). Restoring the newest hourly
+dump loses at most the last hour's closures. Before restoring any older dump,
+list the `closed` accounts in the newest dump you can still read; after the
+restore, and before traffic is admitted, run `user:erase` for each of them.
+The operator performing the restore owns this step. `user:erase` ships with
+#651; until then no account can be closed, so there is nothing to re-erase.
+
+When an account to be closed is the only owner of a suspended Organization,
+closure is refused because ownership transfer is refused while suspended.
+Restore the Organization, have the owner transfer ownership, suspend it again,
+then close the account.
+
 ## SSH access (#570)
 
 ### Operator workstation Postgres tunnel
