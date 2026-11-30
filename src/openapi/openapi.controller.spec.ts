@@ -1,14 +1,19 @@
+import { promisify } from 'node:util';
+import { gunzipSync, gzip } from 'node:zlib';
+
 import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   type PublicApiMajorDef,
   latestPublicApiMajor,
 } from '@/catalog/public-api-majors';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
+import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
@@ -19,6 +24,7 @@ import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-
 import { USER_ACCESS_DPOP_POLICY } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
 import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/user-access-token.port';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';
+import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { registerRequestHooks } from '@/register-request-hooks';
 import { buildOpenApiDocument } from './build-openapi-document';
 import {
@@ -29,6 +35,19 @@ import {
 
 describe('OpenApiController', () => {
   let app: NestFastifyApplication;
+  let status: LocalAccountStatus;
+  let revoked: boolean;
+  let invalidToken: boolean;
+  let remainingReads: number;
+  let compress: boolean;
+
+  beforeEach(() => {
+    status = 'active';
+    revoked = false;
+    invalidToken = false;
+    remainingReads = Number.POSITIVE_INFINITY;
+    compress = false;
+  });
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -37,22 +56,33 @@ describe('OpenApiController', () => {
         UserAccessJwtGuard,
         {
           provide: AUTH_RATE_LIMITER,
-          useValue: ALLOW_ALL_AUTH_RATE_LIMITER,
+          useValue: {
+            ...ALLOW_ALL_AUTH_RATE_LIMITER,
+            consume: async () => ({
+              allowed: remainingReads-- > 0,
+              retryAfterMs: 1_000,
+            }),
+          },
         },
         {
           provide: USER_ACCESS_TOKEN_VERIFIER,
           useValue: {
-            verify: async () =>
-              verifiedUserAccessToken('active-user', 'test-token'),
+            verify: async () => {
+              if (invalidToken) throw new Error('Invalid token');
+              return verifiedUserAccessToken('active-user', 'test-token');
+            },
           },
         },
         {
           provide: USER_ACCESS_TOKEN_REVOCATION_RECORD,
-          useValue: NO_USER_ACCESS_TOKEN_REVOCATIONS,
+          useValue: {
+            ...NO_USER_ACCESS_TOKEN_REVOCATIONS,
+            isRevoked: async () => revoked,
+          },
         },
         {
           provide: USER_ACCOUNT_REPOSITORY,
-          useValue: { findUserAccountStatus: async () => 'active' },
+          useValue: { findUserAccountStatus: async () => status },
         },
         {
           provide: USER_ACCESS_DPOP_POLICY,
@@ -68,12 +98,183 @@ describe('OpenApiController', () => {
       new FastifyAdapter(),
     );
     registerRequestHooks(app.getHttpAdapter().getInstance(), undefined);
+    // Model content coding by an intermediary after the controller's decision.
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onSend', async (request, reply, payload) => {
+        if (
+          compress &&
+          request.headers['accept-encoding'] === 'gzip' &&
+          reply.statusCode === 200 &&
+          typeof payload === 'string'
+        ) {
+          reply.header('Content-Encoding', 'gzip');
+          return promisify(gzip)(payload);
+        }
+        return payload;
+      });
+    app.useGlobalFilters(
+      new HttpExceptionFilter({ finalize: async () => undefined }),
+    );
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('returns an ETag and a bodyless conditional response with the same cache metadata', async () => {
+    const headers = { authorization: 'Bearer test.payload.signature' };
+    const full = await app.inject({ url: '/openapi.json', headers });
+    expect(full.headers.etag).toEqual(
+      expect.stringMatching(/^W\/"[a-f0-9]{64}"$/u),
+    );
+    expect(full.headers['cache-control']).toBe('no-store');
+    expect(full.headers.vary).toBe('Accept-Encoding');
+    const conditional = await app.inject({
+      url: '/openapi.json',
+      headers: { ...headers, 'if-none-match': String(full.headers.etag) },
+    });
+    expect(conditional.statusCode).toBe(304);
+    expect(conditional.payload).toBe('');
+    expect(conditional.headers.etag).toBe(full.headers.etag);
+    expect(conditional.headers['cache-control']).toBe('no-store');
+    expect(conditional.headers.vary).toBe(full.headers.vary);
+    expect(conditional.headers.date).toEqual(expect.any(String));
+    expect(conditional.headers['content-length']).toBeUndefined();
+  });
+
+  it('keeps weak validation correct across an actual gzip transformation', async () => {
+    const headers = { authorization: 'Bearer test.payload.signature' };
+    const identity = await app.inject({ url: '/openapi.json', headers });
+    compress = true;
+    const encoded = await app.inject({
+      url: '/openapi.json',
+      headers: { ...headers, 'accept-encoding': 'gzip' },
+    });
+    expect(encoded.headers['content-encoding']).toBe('gzip');
+    expect(encoded.rawPayload).not.toEqual(identity.rawPayload);
+    expect(gunzipSync(encoded.rawPayload).toString()).toBe(identity.payload);
+    expect(encoded.headers.etag).toBe(identity.headers.etag);
+    const conditional = await app.inject({
+      url: '/openapi.json',
+      headers: { ...headers, 'if-none-match': String(encoded.headers.etag) },
+    });
+    expect(conditional.statusCode).toBe(304);
+    expect(conditional.payload).toBe('');
+    expect(conditional.headers.etag).toBe(encoded.headers.etag);
+    expect(conditional.headers.vary).toBe('Accept-Encoding');
+  });
+
+  it.each(['identity', 'gzip', 'br'])(
+    'validates the same semantic representation with Accept-Encoding: %s',
+    async (encoding) => {
+      const headers = { authorization: 'Bearer test.payload.signature' };
+      const full = await app.inject({ url: '/openapi.json', headers });
+      const versioned = await app.inject({
+        url: `/openapi/v${latestPublicApiMajor().major}.json`,
+        headers: { ...headers, 'accept-encoding': encoding },
+      });
+      expect(versioned.payload).toBe(full.payload);
+      expect(versioned.headers.etag).toBe(full.headers.etag);
+      // The application and the shipped nginx catch-all do not compress OpenAPI.
+      expect(versioned.headers['content-encoding']).toBeUndefined();
+      const conditional = await app.inject({
+        url: '/openapi.json',
+        headers: {
+          ...headers,
+          'accept-encoding': encoding,
+          'if-none-match': `"older", ${String(full.headers.etag).replace(/^W\//u, '')}`,
+        },
+      });
+      expect(conditional.statusCode).toBe(304);
+      expect(conditional.payload).toBe('');
+      expect(conditional.headers.vary).toBe('Accept-Encoding');
+    },
+  );
+
+  it.each(
+    Object.values(OPENAPI_DOCUMENT_ROUTES).map(({ path }) =>
+      path.replace(':document', 'v1.json'),
+    ),
+  )(
+    'keeps authentication, account status, revocation and rate admission on full and conditional reads of %s',
+    async (url) => {
+      const authorization = 'Bearer test.payload.signature';
+      const full = await app.inject({ url, headers: { authorization } });
+      expect(full.statusCode).toBe(200);
+      for (const ifNoneMatch of [undefined, String(full.headers.etag)]) {
+        const headers =
+          ifNoneMatch === undefined ? {} : { 'if-none-match': ifNoneMatch };
+        const missing = await app.inject({ url, headers });
+        expect(missing.statusCode).toBe(401);
+        expect(missing.headers['cache-control']).toBe('no-store');
+        expect(missing.headers.etag).toBeUndefined();
+
+        for (const refusal of ['invalid', 'disabled', 'revoked', 'limited']) {
+          invalidToken = refusal === 'invalid';
+          status = refusal === 'disabled' ? 'disabled' : 'active';
+          revoked = refusal === 'revoked';
+          remainingReads = refusal === 'limited' ? 0 : Number.POSITIVE_INFINITY;
+          const response = await app.inject({
+            url,
+            headers: { ...headers, authorization },
+          });
+          expect(response.statusCode).toBe(refusal === 'limited' ? 429 : 401);
+          expect(response.headers['cache-control']).toBe('no-store');
+          expect(response.headers.etag).toBeUndefined();
+        }
+        invalidToken = false;
+        status = 'active';
+        revoked = false;
+        remainingReads = Number.POSITIVE_INFINITY;
+      }
+    },
+  );
+
+  it('charges full and conditional reads against the same Bearer budget', async () => {
+    remainingReads = 2;
+    const headers = { authorization: 'Bearer test.payload.signature' };
+    const full = await app.inject({ url: '/openapi.json', headers });
+    const conditionalHeaders = {
+      ...headers,
+      'if-none-match': String(full.headers.etag),
+    };
+    const conditional = await app.inject({
+      url: '/openapi.json',
+      headers: conditionalHeaders,
+    });
+    const limited = await app.inject({
+      url: '/openapi.json',
+      headers: conditionalHeaders,
+    });
+    expect(full.statusCode).toBe(200);
+    expect(conditional.statusCode).toBe(304);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBe('1');
+  });
+
+  it('keeps HEAD bodyless and does not mistake a different major validator for a match', async () => {
+    const headers = { authorization: 'Bearer test.payload.signature' };
+    const v1 = await app.inject({ url: '/openapi/v1.json', headers });
+    const changed = await app.inject({
+      url: '/openapi.json',
+      headers: { ...headers, 'if-none-match': String(v1.headers.etag) },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers.etag).not.toBe(v1.headers.etag);
+    for (const condition of ['*', String(changed.headers.etag)]) {
+      const head = await app.inject({
+        method: 'HEAD',
+        url: '/openapi.json',
+        headers: { ...headers, 'if-none-match': condition },
+      });
+      expect(head.statusCode).toBe(304);
+      expect(head.payload).toBe('');
+      expect(head.headers['cache-control']).toBe('no-store');
+    }
   });
 
   it('serves /openapi.json to an active account, matching the running catalog', async () => {
@@ -115,6 +316,30 @@ describe('OpenApiController', () => {
       JSON.stringify(buildOpenApiDocument()),
     );
     expect(response.json()).toEqual(expected);
+  });
+
+  it('reuses byte-identical catalog documents across concurrent and repeated HTTP reads', async () => {
+    const headers = { authorization: 'Bearer test.payload.signature' };
+    for (const major of [
+      versionedDocumentMajor('v1.json'),
+      latestPublicApiMajor(),
+    ]) {
+      if (major === undefined) throw new Error('Supported major is missing');
+      const url = `/openapi/v${major.major}.json`;
+      const expected = JSON.stringify(buildOpenApiDocument(major));
+      const responses = await Promise.all(
+        Array.from({ length: 8 }, () => app.inject({ url, headers })),
+      );
+      for (const response of responses) {
+        expect(response.statusCode).toBe(200);
+        expect(response.payload).toBe(expected);
+        expect(response.headers.etag).toBe(responses[0]?.headers.etag);
+      }
+      const head = await app.inject({ method: 'HEAD', url, headers });
+      expect(head.statusCode).toBe(200);
+      expect(head.payload).toBe('');
+      expect(head.headers.etag).toBe(responses[0]?.headers.etag);
+    }
   });
 
   it('serves /docs as HTML that points Scalar at the same-origin spec endpoint', async () => {
@@ -161,10 +386,15 @@ describe('OpenApiController', () => {
       const response = await app.inject({
         method: 'GET',
         url,
-        headers: { authorization: 'Bearer test.payload.signature' },
+        headers: {
+          authorization: 'Bearer test.payload.signature',
+          'if-none-match': '*',
+        },
       });
 
       expect(response.statusCode).toBe(404);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers.etag).toBeUndefined();
     },
   );
 });

@@ -14,6 +14,15 @@ and `GET /openapi/vN.json` require that JWT in the Bearer authorization header.
 The Customer Web integration guide and its curated product and endpoint pages
 remain public.
 
+OpenAPI document responses use `Cache-Control: no-store`, including authentication
+errors and conditional responses. AIHUB builds and serializes each supported
+major once per process; `/openapi.json` shares the newest major's representation.
+Successful reads include a weak `ETag` and `Vary: Accept-Encoding`. A matching
+`If-None-Match` (or `*`) returns a bodyless `304` only after authentication,
+active-account and revocation checks, route validation, and the Bearer Request
+Rate Limit. The validator does not authorize storing the response. These
+documentation endpoints are outside the versioned OpenAPI `paths` contract.
+
 The latest Public API Major is `/v2`. The API Reference selector lists every
 supported major; some operations remain available on `/v1` while others use
 `/v2`. Read the [Public API changelog](../CHANGELOG.md) for customer-visible

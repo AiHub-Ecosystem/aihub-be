@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   OPERATION_CATALOG,
   type OperationDef,
@@ -22,14 +23,15 @@ const DEPRECATED_ROUTES = Object.values(PUBLIC_ROUTES).filter(
 
 type DeprecatedRoute = Pick<PublicRouteDef, 'method' | 'path' | 'sunset'>;
 
-const NO_STORE_ROUTES = new Set([
-  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[])
+const NO_STORE_ROUTES = new Set(
+  [
+    ...Object.values(OPENAPI_DOCUMENT_ROUTES),
+    ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]),
+    ...(Object.values(OPERATION_CATALOG) as OperationDef[]),
+  ]
     .filter((route) => route.cacheControl?.value === 'no-store')
     .map((route) => `${route.method} ${route.path}`),
-  ...(Object.values(OPERATION_CATALOG) as OperationDef[])
-    .filter((operation) => operation.cacheControl?.value === 'no-store')
-    .map((operation) => `${operation.method} ${operation.path}`),
-]);
+);
 
 function matchDeprecatedRoute(
   method: string,

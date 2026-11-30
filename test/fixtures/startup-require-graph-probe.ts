@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { AppModule } from '@/app.module';
-import { OpenApiController } from '@/openapi/openapi.controller';
+import { openApiDocument } from '@/openapi/openapi-document';
 
 function loadedModules(): string[] {
   return Object.keys(require.cache).map((name) => name.replace(/\\/g, '/'));
@@ -19,8 +19,7 @@ function snapshot(): { openApi: string[]; total: number } {
 async function main(): Promise<void> {
   void AppModule;
   const before = snapshot();
-  const controller = new OpenApiController();
-  await controller.getSpec();
+  await openApiDocument();
   const after = snapshot();
   writeFileSync(
     process.argv[2] as string,
