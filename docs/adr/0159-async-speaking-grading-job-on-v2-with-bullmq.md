@@ -6,6 +6,7 @@
 - Amended 2026-11-23: Speaking v2 provider timeouts and post-dispatch recovery threshold follow the provider's updated 2026-11-21 guide.
 - Amended 2026-11-24: a succeeded job the meter has already counted stops counting as a reservation, so one request is never both live usage and an outstanding reservation (#1950).
 - Amended 2026-11-28: clarify the Audio asset retention check and protect jobs already marked as dispatched ([#2050](https://github.com/AiHub-Ecosystem/aihub-be/issues/2050)).
+- Amended by: [ADR-0208](0208-concurrency-permit-ownership.md) for per-claim concurrency accounting and permit release ownership in overlapping Speaking worker claims only. All other requirements in this record remain active.
 
 ## Context
 

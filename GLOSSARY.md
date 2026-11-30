@@ -109,11 +109,10 @@ running, or succeeded before the metering handoff.
 _Avoid_: Concurrency permit, HTTP stream
 
 **Concurrency permit**:
-The right for one graded request to occupy one of its Organization's in-flight
-dispatch slots, acquired after Graded admission and released when the request
-settles. A permit held past the response by background work ages out after the
-stale-lease window. It is admission control, not usage evidence, and is separate
-from a Job quota reservation.
+The right for one execution of graded work to occupy one of its Organization's
+in-flight dispatch slots until settlement, acquired after Graded admission.
+A permit controls admission; metering records usage, and a **Job quota
+reservation** reserves monthly quota.
 _Avoid_: job quota reservation, in-flight jobs
 
 **Organization retry budget**:

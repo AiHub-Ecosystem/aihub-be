@@ -34,6 +34,14 @@ class FakeRedis implements RedisConcurrencyClient {
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
+    if (!script.includes('ZADD')) {
+      const member = String(args[numberOfKeys]);
+      return Promise.all(
+        args
+          .slice(0, numberOfKeys - 1)
+          .map((key) => this.zrem(String(key), member)),
+      ).then(() => 1);
+    }
     this.evaluations.push({ script, numberOfKeys, args });
     return Promise.resolve(this.nextEvaluation);
   }
@@ -95,7 +103,7 @@ describe('RedisConcurrencyLimiter', () => {
     expect(quit).not.toHaveBeenCalled();
   });
 
-  it('atomically acquires an organization lease and releases its request member', async () => {
+  it('atomically acquires an organization lease and releases its execution member once', async () => {
     const redis = new FakeRedis();
     const limiter = new RedisConcurrencyLimiter(redis);
 
@@ -114,12 +122,14 @@ describe('RedisConcurrencyLimiter', () => {
     expect(evaluation?.script).toMatch(/ZREMRANGEBYSCORE[\s\S]*EXPIRE/);
     expect(evaluation).toEqual({
       script: evaluation?.script,
-      numberOfKeys: 1,
+      numberOfKeys: 2,
       args: [
         'aihub:v1:inflight:org_acme',
+        'aihub:v1:inflight-owner:permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
         '20',
-        'req_01JCONCURRENCYLEASE0000000000',
+        'permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
         String(CONCURRENCY_STALE_LEASE_MS),
+        expect.any(String),
       ],
     });
 
@@ -129,7 +139,7 @@ describe('RedisConcurrencyLimiter', () => {
     expect(redis.removals).toEqual([
       {
         key: 'aihub:v1:inflight:org_acme',
-        member: 'req_01JCONCURRENCYLEASE0000000000',
+        member: 'permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
       },
     ]);
   });
@@ -186,14 +196,16 @@ describe('RedisConcurrencyLimiter', () => {
     expect(evaluation?.script).toContain("ZCARD', KEYS[2]");
     expect(evaluation).toEqual({
       script: evaluation?.script,
-      numberOfKeys: 2,
+      numberOfKeys: 3,
       args: [
         'aihub:v1:inflight:org_customer',
         'aihub:v1:inflight:sandbox',
+        'aihub:v1:inflight-owner:permit:["org_customer","req_sandbox",null]',
         '1',
         '10',
-        'req_sandbox',
+        'permit:["org_customer","req_sandbox",null]',
         String(CONCURRENCY_STALE_LEASE_MS),
+        expect.any(String),
       ],
     });
     if (!decision.allowed) {
@@ -201,8 +213,14 @@ describe('RedisConcurrencyLimiter', () => {
     }
     await decision.lease.release();
     expect(redis.removals).toEqual([
-      { key: 'aihub:v1:inflight:org_customer', member: 'req_sandbox' },
-      { key: 'aihub:v1:inflight:sandbox', member: 'req_sandbox' },
+      {
+        key: 'aihub:v1:inflight:org_customer',
+        member: 'permit:["org_customer","req_sandbox",null]',
+      },
+      {
+        key: 'aihub:v1:inflight:sandbox',
+        member: 'permit:["org_customer","req_sandbox",null]',
+      },
     ]);
   });
 
@@ -415,7 +433,6 @@ describe('RedisConcurrencyLimiter', () => {
           numberOfKeys: number,
           ...args: readonly (string | number)[]
         ) => current.eval(script, numberOfKeys, ...args),
-        zrem: (key: string, member: string) => current.zrem(key, member),
       },
       logger,
     );
