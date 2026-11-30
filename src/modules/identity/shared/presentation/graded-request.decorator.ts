@@ -20,6 +20,7 @@ export const GRADED_REQUEST_OPERATIONS = [
   'writing.v2.task1.grade',
   'writing.v2.task2.grade',
   'writing.v2.micro-exercises.create',
+  'writing.v2.practice-sessions.micro-exercises.create',
   'writing.v2.long-writing-exercises.create',
   'writing.v2.micro-exercises.grade',
   'speaking.grading',

@@ -27,7 +27,7 @@ function isCircuitFailure(error: unknown, operation: OperationId): boolean {
     return false;
   }
   if (error.downstreamStatus !== undefined)
-    return isDownstreamFault(error.downstreamStatus);
+    return isDownstreamFault(error.downstreamStatus, error.code);
   return (
     error.code === 'AI_SERVICE_TIMEOUT' ||
     error.code === 'AI_SERVICE_UNAVAILABLE'

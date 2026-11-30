@@ -136,6 +136,7 @@ Stable structural terms are defined in [GLOSSARY.md](GLOSSARY.md); the linked en
   _Avoid_: calling it an approved asset URL, or treating the sample image's
   host as the only supported host.
 - **Micro-exercise:** a short Writing practice task focused on one selected error pattern; a long-writing exercise combines two to four selected patterns.
+- **Writing practice session:** an ordered series of micro-exercises for one selected error pattern in one Writing task, owned by an Organization and End-User ID pair. The learner can return to exercises they have already generated.
 - **Micro-exercise score:** a 1–10 practice result based on the submitted answer and rubric; it is not an IELTS band score or proof of a particular exercise history.
 - **JSON-by-URL grading:** the synchronous Speaking grading transport that
   carries an approved audio URL; it is a fallback transport beside multipart

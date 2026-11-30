@@ -983,25 +983,26 @@ read-back routes are `GET`. Writing and Speaking JSON-by-URL use
 active identity verification. See
 [how to reuse the generated ID](#starting-a-flow-with-an-aihub-generated-id).
 
-| Path                                         | `X-User-Identity`                              | `Idempotency-Key` | Max body | AIHUB timeout |
-| -------------------------------------------- | ---------------------------------------------- | ----------------- | -------: | ------------: |
-| `/v1/ielts/writing/task1/grade`              | Optional at start                              | Required          |   256 KB |           60s |
-| `/v1/ielts/writing/task2/grade`              | Optional at start                              | Required          |   256 KB |           60s |
-| `/v1/ielts/speaking/grading`                 | Optional at start                              | None              |   26 MiB |           60s |
-| `/v1/ielts/speaking/grading-json`            | Optional at start for catalogue samples        | None              |   256 KB |           60s |
-| `/v2/ielts/writing/task1/grade`              | Optional at start                              | Required          |   256 KB |          125s |
-| `/v2/ielts/writing/task2/grade`              | Optional at start                              | Required          |   256 KB |          125s |
-| `/v2/ielts/writing/micro-exercises`          | Optional at start                              | Required          |   256 KB |           45s |
-| `/v2/ielts/writing/long-writing-exercises`   | Optional at start                              | Required          |   256 KB |           35s |
-| `/v2/ielts/writing/micro-exercises/grade`    | Optional at start                              | Required          |   256 KB |           20s |
-| `/v2/ielts/speaking/grading-jobs`            | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
-| `/v2/ielts/speaking/grading-jobs/{job_id}`   | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
-| `/v2/ielts/speaking/questions/grade`         | Optional at start                              | None              |   26 MiB |          300s |
-| `/v2/ielts/speaking/parts/grade`             | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
-| `/v2/ielts/speaking/tests/grade`             | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
-| `/v2/ielts/speaking/responses/{response_id}` | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
-| `/v2/ielts/speaking/parts/{part_result_id}`  | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
-| `/v2/ielts/speaking/tests/{test_id}`         | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+| Path                                                               | `X-User-Identity`                              | `Idempotency-Key` | Max body | AIHUB timeout |
+| ------------------------------------------------------------------ | ---------------------------------------------- | ----------------- | -------: | ------------: |
+| `/v1/ielts/writing/task1/grade`                                    | Optional at start                              | Required          |   256 KB |           60s |
+| `/v1/ielts/writing/task2/grade`                                    | Optional at start                              | Required          |   256 KB |           60s |
+| `/v1/ielts/speaking/grading`                                       | Optional at start                              | None              |   26 MiB |           60s |
+| `/v1/ielts/speaking/grading-json`                                  | Optional at start for catalogue samples        | None              |   256 KB |           60s |
+| `/v2/ielts/writing/task1/grade`                                    | Optional at start                              | Required          |   256 KB |          125s |
+| `/v2/ielts/writing/task2/grade`                                    | Optional at start                              | Required          |   256 KB |          125s |
+| `/v2/ielts/writing/micro-exercises`                                | Optional at start                              | Required          |   256 KB |           45s |
+| `/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises` | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           45s |
+| `/v2/ielts/writing/long-writing-exercises`                         | Optional at start                              | Required          |   256 KB |           35s |
+| `/v2/ielts/writing/micro-exercises/grade`                          | Optional at start                              | Required          |   256 KB |           20s |
+| `/v2/ielts/speaking/grading-jobs`                                  | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
+| `/v2/ielts/speaking/grading-jobs/{job_id}`                         | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+| `/v2/ielts/speaking/questions/grade`                               | Optional at start                              | None              |   26 MiB |          300s |
+| `/v2/ielts/speaking/parts/grade`                                   | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
+| `/v2/ielts/speaking/tests/grade`                                   | Required; plain ID or JWT by Organization mode | None              |   256 KB |          120s |
+| `/v2/ielts/speaking/responses/{response_id}`                       | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+| `/v2/ielts/speaking/parts/{part_result_id}`                        | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+| `/v2/ielts/speaking/tests/{test_id}`                               | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 
 These routes are not grading operations and appear here only so the list is
 complete:
@@ -1509,14 +1510,14 @@ received, and tolerate new or renamed values without branching on them.
 
 Use an API key with `writing.exercise`, the same `X-User-Identity` mode as
 grading, and a unique `Idempotency-Key` for each new request. Reusing the same
-key and body replays the completed response for 24 hours. The three operations
-are:
+key and body replays the completed response for 24 hours.
 
-| Method | Route                                      | AIHUB timeout |
-| ------ | ------------------------------------------ | ------------: |
-| `POST` | `/v2/ielts/writing/micro-exercises`        |           45s |
-| `POST` | `/v2/ielts/writing/long-writing-exercises` |           35s |
-| `POST` | `/v2/ielts/writing/micro-exercises/grade`  |           20s |
+| Method | Route                                                              | AIHUB timeout |
+| ------ | ------------------------------------------------------------------ | ------------: |
+| `POST` | `/v2/ielts/writing/micro-exercises`                                |           45s |
+| `POST` | `/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises` |           45s |
+| `POST` | `/v2/ielts/writing/long-writing-exercises`                         |           35s |
+| `POST` | `/v2/ielts/writing/micro-exercises/grade`                          |           20s |
 
 A micro request selects one error. Its public body has `topic` (up to 200
 characters), `writing_task` (`1` or `2`), `criterion`, `error_code`, `prompt`
@@ -1527,6 +1528,25 @@ choose, or set to one of `multiple_choice_single`,
 `multiple_choice_multiple`, `choose_from_list`, `gap_filling`, `annotation`,
 `reorder`, or `short_writing`.
 
+For practice-session exercises, create and retain one UUID per session as
+`session_id`. Send `exercise_index` (a positive integer), `topic`,
+`writing_task`, `criterion`, and `error_code`. Keep `writing_task` and
+`error_code` fixed within a session. You may include one `reference` containing
+`prompt`, `question_type`, `comments`, and optional `image_url` under the same
+limits. Writing selects the exercise type.
+
+`data.planned_types` lists the planned types in index order. A new session can
+start with any of indices 1–3. To extend an existing plan, request the next
+index after the end of the plan. Skipping past that index or changing the task
+or error code returns `409 WRITING_SESSION_CONFLICT`.
+
+Use a new `Idempotency-Key` for each new request. Retry with the same session
+UUID, key, and body, and honor `Retry-After`. A replay returns the plan snapshot
+from the original response and consumes no additional quota. A new successful
+Production dispatch counts once even if Writing returns an already-generated
+exercise. The existing exercise grading route also accepts short-writing
+exercises from a practice session.
+
 Long-writing creation uses the same error fields inside `errors`, with two to
 four entries. Task 1 image URLs must be public HTTPS URLs; the chart upload flow
 in section 3d also accepts `writing.exercise` keys. The grade request includes
@@ -1535,7 +1555,7 @@ in section 3d also accepts `writing.exercise` keys. The grade request includes
 `ai_grading_rubric`, optional `note`, and `user_answer`. Answers are limited to
 1,500 characters for short writing and 4,000 for long writing.
 
-All three routes allow a 256 KB request body and return the common `{ "data",
+All four routes allow a 256 KB request body and return the common `{ "data",
 "meta" }` envelope. Creation responses identify their variant with
 `data.meta.type`; each exercise row contains its question and answer key. Keep
 answer keys from learners until appropriate. Grading returns `data.score` and
@@ -1851,6 +1871,7 @@ separate table below.
 |  403 | `ENVIRONMENT_NOT_ALLOWED`       | Key is not valid for this environment                                                                                                      | Use the key issued for that environment                                                                            |
 |  404 | `NOT_FOUND`                     | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                      | Check path and method; for v2 reads, verify the ID and User Identity                                               |
 |  409 | `IDEMPOTENCY_CONFLICT`          | Writing reused a key with a different body, or an identical Writing request is still running                                               | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
+|  409 | `WRITING_SESSION_CONFLICT`      | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                         | Use the session's original task and error code and request an index within the plan or the next index              |
 |  410 | `API_VERSION_RETIRED`           | The URI names a retired Public API major (`retryable: false`); `details.successor_major` and `details.successor_docs` name its replacement | Move to the successor major; retrying is pointless                                                                 |
 |  413 | `PAYLOAD_TOO_LARGE`             | Request body exceeded the operation's limit                                                                                                | Reduce the essay or audio size to fit the route limit                                                              |
 |  422 | `AUDIO_UNREADABLE`              | The Speaking audio could not be decoded (`retryable: false`)                                                                               | Check the file is a real recording in a supported format, then send a new one; resending the same file fails again |

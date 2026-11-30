@@ -30,10 +30,13 @@ import {
 import {
   CreateLongWritingExerciseRequestSchema,
   CreateMicroExerciseRequestSchema,
+  CreatePracticeSessionExerciseRequestSchema,
   GradeMicroExerciseRequestSchema,
   LongWritingExerciseResponseSchema,
   MicroExerciseGradeResponseSchema,
   MicroExerciseResponseSchema,
+  PracticeSessionExerciseResponseSchema,
+  WritingPracticeSessionPathSchema,
 } from '@/contracts/writing/v2/exercises';
 import {
   WritingV2GradeResponseSchema,
@@ -105,7 +108,7 @@ export type OperationDef = OperationDefBase &
         readonly method: 'POST';
         readonly contentType: 'application/json' | 'multipart/form-data';
         readonly requestSchema: TSchema;
-        readonly pathParamsSchema?: never;
+        readonly pathParamsSchema?: TSchema;
       }
     | {
         readonly method: 'GET';
@@ -217,6 +220,29 @@ export const OPERATION_CATALOG = {
     requestSchema: CreateMicroExerciseRequestSchema,
     responseContract: MicroExerciseResponseSchema,
     namedDownstreamErrors: ['INVALID_REQUEST'],
+  },
+  'writing.v2.practice-sessions.micro-exercises.create': {
+    openApi: {
+      summary: 'Create or reopen a Writing practice-session exercise',
+    },
+    method: 'POST',
+    path: '/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises',
+    requiredScope: 'writing.exercise',
+    identityScope: 'user',
+    execution: 'sync',
+    contentType: 'application/json',
+    idempotency: 'required',
+    family: 'writing',
+    meteringMode: 'model',
+    maxBodyBytes: 256 * 1024,
+    timeoutMs: 45_000,
+    maxResponseBytes: WRITING_RESPONSE_MAX_BYTES,
+    downstream: 'ai-writing',
+    downstreamPath: '/v3/create-micro-exercise',
+    requestSchema: CreatePracticeSessionExerciseRequestSchema,
+    pathParamsSchema: WritingPracticeSessionPathSchema,
+    responseContract: PracticeSessionExerciseResponseSchema,
+    namedDownstreamErrors: ['INVALID_REQUEST', 'WRITING_SESSION_CONFLICT'],
   },
   'writing.v2.long-writing-exercises.create': {
     openApi: { summary: 'Create a long Writing exercise' },

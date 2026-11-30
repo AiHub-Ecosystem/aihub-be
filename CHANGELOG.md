@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.15.0] - 2026-11-30
+
+### Added
+
+- Create or reopen a micro-exercise in a Writing practice session with
+  `POST /v2/ielts/writing/practice-sessions/{session_id}/micro-exercises`.
+  The response includes `planned_types`. A request that conflicts with the
+  session's task, selected error, or planned indices returns
+  `WRITING_SESSION_CONFLICT` with HTTP `409`.
+
 ## [2.14.1] - 2026-11-29
 
 ### Added

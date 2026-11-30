@@ -58,26 +58,33 @@ const RATE_LIMIT_HEADERS = {
   },
 };
 
+export function buildStatusErrorResponse(
+  status: HttpStatus,
+  codes: readonly ErrorCode[],
+): Record<string, unknown> {
+  return {
+    description: codes.join(' | '),
+    ...(RETRY_HINT_STATUSES.has(status)
+      ? {
+          headers: {
+            'Retry-After': RETRY_AFTER_HEADER,
+            ...(status === 429 ? RATE_LIMIT_HEADERS : {}),
+          },
+        }
+      : {}),
+    content: {
+      'application/json': { schema: errorResponseSchema(codes) },
+    },
+  };
+}
+
 export function buildErrorResponses(
   groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
   includeClientAddressRateLimited = false,
 ): Record<string, unknown> {
   const responses: Record<string, unknown> = {};
   for (const [status, codes] of groupedErrors) {
-    responses[`Error${status}`] = {
-      description: codes.join(' | '),
-      ...(RETRY_HINT_STATUSES.has(status)
-        ? {
-            headers: {
-              'Retry-After': RETRY_AFTER_HEADER,
-              ...(status === 429 ? RATE_LIMIT_HEADERS : {}),
-            },
-          }
-        : {}),
-      content: {
-        'application/json': { schema: errorResponseSchema(codes) },
-      },
-    };
+    responses[`Error${status}`] = buildStatusErrorResponse(status, codes);
   }
   responses['AuthRateLimited'] = {
     description:

@@ -21,6 +21,7 @@ import type {
 import type {
   CreateLongWritingExerciseRequest,
   CreateMicroExerciseRequest,
+  CreatePracticeSessionExerciseInput,
   GradeMicroExerciseRequest,
 } from '@/contracts/writing/v2/exercises';
 import type {
@@ -75,7 +76,9 @@ export type RequestFor<K extends OperationId> = K extends 'writing.task1.grade'
                       ? SpeakingV2PartGradeInput
                       : K extends 'speaking.v2.test-grading'
                         ? SpeakingV2TestGradeInput
-                        : CatalogRequest<K>;
+                        : K extends 'writing.v2.practice-sessions.micro-exercises.create'
+                          ? CreatePracticeSessionExerciseInput
+                          : CatalogRequest<K>;
 
 type CatalogResponse<K extends OperationId> =
   (typeof OPERATION_CATALOG)[K]['responseContract'] extends infer T

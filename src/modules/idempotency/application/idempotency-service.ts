@@ -6,6 +6,7 @@ import {
 import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
+import { isRecord } from '@/common/is-record';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -114,7 +115,10 @@ function malformedReplayError(cause: unknown): AppError {
 function isClientError(error: unknown): boolean {
   if (!(error instanceof AppError)) return false;
   const downstreamStatus = error.downstreamStatus;
-  if (downstreamStatus !== undefined && isDownstreamFault(downstreamStatus))
+  if (
+    downstreamStatus !== undefined &&
+    isDownstreamFault(downstreamStatus, error.code)
+  )
     return false;
   return (
     (error.httpStatus >= 400 && error.httpStatus < 500) ||
@@ -366,6 +370,14 @@ export class IdempotencyService implements IdempotencyServicePort {
     requestId: string,
     result: T,
   ): Promise<void> {
+    let responseBody: unknown = result;
+    if (
+      input.operation === 'writing.v2.practice-sessions.micro-exercises.create'
+    ) {
+      if (!isRecord(result))
+        throw internalError('Invalid practice-session replay');
+      responseBody = { ...result, end_user_id: input.actorId };
+    }
     const completeInput: CompleteIdempotencyInput = {
       organizationId: input.organizationId,
       operation: input.operation,
@@ -373,7 +385,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       idempotencyKey: input.idempotencyKey,
       requestId,
       responseStatus: input.responseStatus ?? 200,
-      responseBody: result,
+      responseBody,
     };
     try {
       await this.repository.complete(completeInput);

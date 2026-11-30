@@ -89,7 +89,7 @@ describe('committed aihub.postman_collection.json', () => {
     const urls = folders
       .flatMap((folder) => folder.item ?? [])
       .map((entry) =>
-        (entry.request?.url ?? '').replace(/\{\{v2\w+\}\}/g, '{id}'),
+        (entry.request?.url ?? '').replace(/\{\{(?:v2\w+|\$guid)\}\}/g, '{id}'),
       );
 
     for (const path of Object.keys(v2.paths)) {

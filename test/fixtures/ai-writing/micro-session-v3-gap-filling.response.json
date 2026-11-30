@@ -1,0 +1,141 @@
+{
+  "success": true,
+  "message": "Tạo bài tập micro v3 thành công",
+  "data": {
+    "meta": {
+      "id": "micro_v3_1795875827_b9e949",
+      "type": "gap_filling",
+      "ai_grading": "false",
+      "error_code": "CC03",
+      "difficulty": "B2",
+      "topic": "Environment",
+      "instruction": "Điền từ/cụm từ thích hợp vào chỗ trống _______ để tạo liên kết và chuyển đoạn hợp lý, tránh đưa hai ý trung tâm không liên quan vào cùng một đoạn.",
+      "number_of_questions": 10,
+      "rationale_for_exercise": "Lỗi CC03 thường xảy ra khi câu chuyển đoạn/liên từ báo hiệu sai nên người đọc bị “lạc” giữa hai ý trung tâm. Bài tập này luyện bạn dùng đúng tín hiệu chuyển ý (nguyên nhân → giải pháp, lập luận → ví dụ, tương phản, kết luận) để giữ một trục nội dung trong mỗi đoạn."
+    },
+    "exercise": [
+      {
+        "questions_no": 1,
+        "question_text": "To sum up the argument, governments should adopt stricter emissions standards, and individuals should also change their daily habits. _______ , these measures would help slow climate change.",
+        "question_image": null,
+        "explanation": "Ở vị trí cuối đoạn, cần một tín hiệu kết luận/nhấn mạnh để “khóa” lập luận theo hướng tích cực. 'Therefore/Thus' hợp logic: là kết quả của các biện pháp đã nêu. Tránh các tín hiệu mâu thuẫn kiểu 'however' trong câu kết luận vì gây cảm giác đối lập không tồn tại.",
+        "correct": [
+          "Therefore",
+          "Thus",
+          "As a result"
+        ]
+      },
+      {
+        "questions_no": 2,
+        "question_text": "The main reason emissions keep rising is that policies are not enforced consistently. _______ , a clear enforcement mechanism must be introduced at national level.",
+        "question_image": null,
+        "explanation": "Câu sau là giải pháp hệ quả trực tiếp: phải có cơ chế thực thi. Do đó cần từ nối chỉ kết luận/giải pháp từ nguyên nhân: 'Therefore/Thus/Consequently'. 'However' không đúng vì không có đối lập.",
+        "correct": [
+          "Therefore",
+          "Thus",
+          "Consequently"
+        ]
+      },
+      {
+        "questions_no": 3,
+        "question_text": "Stricter building regulations can significantly reduce energy consumption. _______, installing better insulation in older apartments can lower heating demand.",
+        "question_image": null,
+        "explanation": "Câu sau minh họa cho nhận định về tiết kiệm năng lượng bằng quy định nhà ở. 'For example/For instance' giúp người đọc hiểu đây là ví dụ cùng chủ đề, không phải ý trung tâm mới.",
+        "correct": [
+          "For example",
+          "For instance"
+        ]
+      },
+      {
+        "questions_no": 4,
+        "question_text": "Some critics argue that individual lifestyle changes are too small to matter. _______ , even minor reductions in energy use add up when millions of people act together.",
+        "question_image": null,
+        "explanation": "Quan hệ ở đây là đối lập/nhượng bộ để phản biện: một bên nói quá nhỏ, bên kia khẳng định tác động tập thể. Vì vậy cần 'However/Nevertheless/Nonetheless'.",
+        "correct": [
+          "However",
+          "Nevertheless",
+          "Nonetheless"
+        ]
+      },
+      {
+        "questions_no": 5,
+        "question_text": "Alongside regulation, governments can support cleaner technologies through investment and tax incentives. _______ , these policies make low-carbon alternatives more affordable for businesses.",
+        "question_image": null,
+        "explanation": "Đây là ý bổ sung làm rõ cách giải pháp hoạt động: đầu tư và ưu đãi thuế giúp công nghệ sạch rẻ hơn. Vì vậy chọn 'Moreover/Furthermore'. Tránh 'As a result' vì câu sau không phải hệ quả trực tiếp duy nhất.",
+        "correct": [
+          "Moreover",
+          "Furthermore",
+          "In addition"
+        ]
+      },
+      {
+        "questions_no": 6,
+        "question_text": "First, we need to understand why emissions are rising in many cities. _______ , the impact of transport on air quality is a major concern.",
+        "question_image": null,
+        "explanation": "Từ nối 'First/Second' hoặc 'Secondly' đánh dấu chuyển sang luận điểm cùng trục nguyên nhân (emissions). Nó giúp không nhảy đột ngột sang giải pháp. Chọn 'Secondly/Moreover' tùy ngữ nghĩa, nhưng 'Secondly' phù hợp cấu trúc phân mục nguyên nhân.",
+        "correct": [
+          "Secondly",
+          "Next"
+        ]
+      },
+      {
+        "questions_no": 7,
+        "question_text": "Although some people believe climate action is mainly the responsibility of governments, individual behaviour still has an important role. _______ , community-level initiatives can strengthen public commitment.",
+        "question_image": null,
+        "explanation": "Quan hệ là bổ sung/nhấn mạnh vai trò cộng đồng sau khi nêu nhượng bộ. 'Therefore' không đúng vì không phải kết quả logic ngay lập tức; 'Moreover/Furthermore/Additionally' đúng hơn.",
+        "correct": [
+          "Moreover",
+          "Furthermore",
+          "Additionally"
+        ]
+      },
+      {
+        "questions_no": 8,
+        "question_text": "Since the problem is closely linked to weak enforcement, we should focus on practical remedies. _______ , improving monitoring systems can ensure that targets are met.",
+        "question_image": null,
+        "explanation": "Câu sau là remedy: cải thiện hệ thống giám sát để đạt mục tiêu. Từ nối phù hợp phải báo hiệu “sắp tới là giải pháp/tiếp theo là…”. 'In particular' cũng có thể dùng để giới thiệu giải pháp cụ thể, nhưng 'For example' sẽ thiên về ví dụ. Ở đây dùng 'In particular/One practical step is'.",
+        "correct": [
+          "In particular",
+          "One practical step is to",
+          "In this regard"
+        ]
+      },
+      {
+        "questions_no": 9,
+        "question_text": "Overall, reducing emissions requires coordinated effort across policy, technology, and personal choices. _______ , these actions are more effective when they are sustained over time.",
+        "question_image": null,
+        "explanation": "Câu hai củng cố, nhấn mạnh điều kiện để hiệu quả bền vững: cần từ nối kết luận/nhấn mạnh. 'Overall/Overall' đã có sẵn, nên chỗ trống thường là 'In the long run/Ultimately'.",
+        "correct": [
+          "Ultimately",
+          "In the long run"
+        ]
+      },
+      {
+        "questions_no": 10,
+        "question_text": "Finally, public education campaigns can change consumer attitudes and encourage low-carbon habits. _______ , the combined effect of informed choices and policy support can make a measurable difference.",
+        "question_image": null,
+        "explanation": "Câu sau là kết luận của các giải pháp đã nêu. 'Therefore/Thus' dùng được, nhưng vì câu có cấu trúc khái quát 'combined effect', nên 'Overall' hoặc 'Ultimately' tốt. Trong các lựa chọn chấp nhận các tín hiệu kết luận.",
+        "correct": [
+          "Therefore",
+          "Thus",
+          "Overall",
+          "Ultimately"
+        ]
+      }
+    ]
+  },
+  "planned_types": [
+    "choose_from_list",
+    "gap_filling",
+    "short_writing"
+  ],
+  "usage": {
+    "input_tokens": 7581,
+    "output_tokens": 2054,
+    "total_tokens": 9635,
+    "cost": 0.0040837
+  },
+  "metrics": {
+    "ai_processing_ms": 12277
+  }
+}

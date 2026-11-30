@@ -24,6 +24,7 @@ import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
+  createPracticeSessionExerciseAdapter,
   gradeMicroExerciseAdapter,
 } from '@/downstream/writing/writing-micro-exercises.adapters';
 import {
@@ -140,6 +141,7 @@ export const PRODUCTION_ADAPTERS = [
   writingV3Task1GradeAdapter,
   writingV3Task2GradeAdapter,
   createMicroExerciseAdapter,
+  createPracticeSessionExerciseAdapter,
   createLongWritingExerciseAdapter,
   gradeMicroExerciseAdapter,
   speakingGradingAdapter,

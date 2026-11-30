@@ -3,6 +3,7 @@ import {
   Controller,
   HttpCode,
   Inject,
+  Param,
   Post,
   Req,
   Res,
@@ -12,13 +13,17 @@ import type { FastifyReply } from 'fastify';
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
+import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   CreateLongWritingExerciseRequestSchema,
   CreateMicroExerciseRequestSchema,
+  CreatePracticeSessionExerciseRequestSchema,
   GradeMicroExerciseRequestSchema,
   type LongWritingExerciseResponse,
   type MicroExerciseGradeResponse,
   type MicroExerciseResponse,
+  type PracticeSessionExerciseResponse,
+  WritingPracticeSessionPathSchema,
 } from '@/contracts/writing/v2/exercises';
 import type { DispatchResult } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import {
@@ -35,6 +40,8 @@ import {
 } from '@/modules/writing/grading/domain/writing-exercise-request.policy';
 
 const MICRO_CREATE = 'writing.v2.micro-exercises.create' as const;
+const SESSION_EXERCISE_CREATE =
+  'writing.v2.practice-sessions.micro-exercises.create' as const;
 const LONG_CREATE = 'writing.v2.long-writing-exercises.create' as const;
 const MICRO_GRADE = 'writing.v2.micro-exercises.grade' as const;
 
@@ -66,6 +73,49 @@ export class WritingExerciseController {
         }
         return { input };
       }),
+    );
+  }
+
+  @Post(
+    OPERATION_CATALOG[SESSION_EXERCISE_CREATE].path.replace(
+      '{session_id}',
+      ':session_id',
+    ),
+  )
+  @HttpCode(200)
+  @RequireOperation(SESSION_EXERCISE_CREATE)
+  async createPracticeSessionExercise(
+    @Req() request: AuthenticatedRequest,
+    @Param() params: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<DispatchResult<PracticeSessionExerciseResponse>> {
+    return this.gradedRequest.execute(
+      createGradedPipelineContext(
+        request,
+        reply,
+        SESSION_EXERCISE_CREATE,
+        () => {
+          const { session_id } = parseRequestQuery(
+            WritingPracticeSessionPathSchema,
+            params,
+          );
+          const input = parseRequestBody(
+            CreatePracticeSessionExerciseRequestSchema,
+            body,
+            request,
+          );
+          if (
+            !isValidWritingExerciseError(input.writing_task, {
+              criterion: input.criterion,
+              ...input.reference,
+            })
+          ) {
+            throw invalidRequest();
+          }
+          return { input: { ...input, session_id: session_id.toLowerCase() } };
+        },
+      ),
     );
   }
 

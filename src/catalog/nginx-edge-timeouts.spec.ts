@@ -5,7 +5,7 @@ import { OPERATION_CATALOG } from './operation-catalog';
 
 // The edge must not cut a call before AIHUB answers it. nginx's
 // `proxy_read_timeout` and `proxy_send_timeout` come from the exact-match
-// location for the route, else the `location /` block, else the server block.
+// or ^~ prefix location for the route, else the `location /` block, else the server block.
 // Writing /v2 grading runs 125 seconds, so a missing 135-second block for it
 // would hand the customer a bare nginx 504 instead of AI_SERVICE_TIMEOUT
 // (ADR-0143 decision 7).
@@ -81,12 +81,21 @@ function effectiveTimeoutSeconds(
   const exact = server.children.find(
     (child) => child.header === `location = ${path}`,
   );
+  const prefix = server.children
+    .filter((child) => child.header.startsWith('location ^~ '))
+    .sort((a, b) => b.header.length - a.header.length)
+    .find((child) =>
+      path.startsWith(child.header.slice('location ^~ '.length)),
+    );
+  const location = exact ?? prefix;
   const fallback = server.children.find(
     (child) => child.header === 'location /',
   );
   return seconds(
-    exact?.directives.get(directive) ??
-      (exact === undefined ? fallback?.directives.get(directive) : undefined) ??
+    location?.directives.get(directive) ??
+      (location === undefined
+        ? fallback?.directives.get(directive)
+        : undefined) ??
       server.directives.get(directive),
   );
 }
@@ -136,6 +145,10 @@ describe('nginx edge timeouts', () => {
         ['/v2/ielts/writing/task1/grade', 135],
         ['/v2/ielts/writing/task2/grade', 135],
         ['/v2/ielts/writing/micro-exercises', 55],
+        [
+          '/v2/ielts/writing/practice-sessions/11111111-1111-4111-8111-111111111111/micro-exercises',
+          55,
+        ],
         ['/v2/ielts/writing/long-writing-exercises', 45],
         ['/v2/ielts/writing/micro-exercises/grade', 30],
       ] as const) {

@@ -84,6 +84,10 @@ describe('PostgresDispatchAttemptRepository', () => {
       { operation: 'writing.v2.task1.grade', count: 0 },
       { operation: 'writing.v2.task2.grade', count: 0 },
       { operation: 'writing.v2.micro-exercises.create', count: 0 },
+      {
+        operation: 'writing.v2.practice-sessions.micro-exercises.create',
+        count: 0,
+      },
       { operation: 'writing.v2.long-writing-exercises.create', count: 0 },
       { operation: 'writing.v2.micro-exercises.grade', count: 0 },
       { operation: 'speaking.grading', count: 0 },
@@ -123,22 +127,8 @@ describe('PostgresDispatchAttemptRepository', () => {
       fakePrisma().client,
     );
 
-    await expect(repository.getUnresolvedByOperation()).resolves.toEqual([
-      { operation: 'writing.task1.grade', count: 0 },
-      { operation: 'writing.task2.grade', count: 0 },
-      { operation: 'writing.v2.task1.grade', count: 0 },
-      { operation: 'writing.v2.task2.grade', count: 0 },
-      { operation: 'writing.v2.micro-exercises.create', count: 0 },
-      { operation: 'writing.v2.long-writing-exercises.create', count: 0 },
-      { operation: 'writing.v2.micro-exercises.grade', count: 0 },
-      { operation: 'speaking.grading', count: 0 },
-      { operation: 'speaking.grading-json', count: 0 },
-      { operation: 'speaking.v2.question-grading', count: 0 },
-      { operation: 'speaking.v2.part-grading', count: 0 },
-      { operation: 'speaking.v2.test-grading', count: 0 },
-      { operation: 'speaking.v2.response-get', count: 0 },
-      { operation: 'speaking.v2.part-get', count: 0 },
-      { operation: 'speaking.v2.test-get', count: 0 },
-    ]);
+    await expect(repository.getUnresolvedByOperation()).resolves.toEqual(
+      OPERATION_IDS.map((operation) => ({ operation, count: 0 })),
+    );
   });
 });

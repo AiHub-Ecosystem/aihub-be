@@ -489,6 +489,64 @@ describe('graded request chain', () => {
     expect(executed).toEqual([...EXPECTED_ORDER]);
   });
 
+  it('creates a practice-session exercise and replays it only for the same session', async () => {
+    const provider = fixture('micro-session-v3-gap-filling.response.json');
+    const interceptor = mockAgent.get('https://ai-writing.test').intercept({
+      method: 'POST',
+      path: '/v3/create-micro-exercise',
+      body: (body) => {
+        const input: unknown = JSON.parse(body);
+        if (!isRecord(input)) return false;
+        const { session_id, references } = input;
+        return (
+          typeof session_id === 'string' &&
+          session_id !== '11111111-1111-4111-8111-111111111111' &&
+          input['exercise_index'] === 2 &&
+          input['error_code'] === 'CC03' &&
+          Array.isArray(references) &&
+          references.length === 0
+        );
+      },
+    });
+    interceptor.reply(200, provider);
+
+    const request = {
+      method: 'POST',
+      url: '/v2/ielts/writing/practice-sessions/11111111-1111-4111-8111-111111111111/micro-exercises',
+      headers: { 'idempotency-key': 'writing-practice-session-2' },
+      payload: {
+        exercise_index: 2,
+        topic: 'Environment',
+        writing_task: 2,
+        criterion: 'coherence_cohesion',
+        error_code: 'CC03',
+      },
+    } as const;
+
+    const first = await app.inject(request);
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({
+      data: { planned_types: provider['planned_types'] },
+    });
+    const { data } = first.json<{ data: unknown }>();
+    expect(data).not.toHaveProperty('usage');
+
+    const replay = await app.inject(request);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json<{ data: unknown }>().data).toEqual(data);
+    expect(replay.json()).not.toHaveProperty('end_user_id');
+
+    retryBudgetCounts.clear(); // Exercise the conflict in a new retry-budget window.
+    const otherSession = await app.inject({
+      ...request,
+      url: request.url.replaceAll('1111', '2222'),
+    });
+    expect(otherSession.statusCode).toBe(409);
+    expect(otherSession.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT' },
+    });
+  });
+
   it('maps a provider exercise refusal to a sanitized public error', async () => {
     mockAgent
       .get('https://ai-writing.test')
@@ -513,6 +571,41 @@ describe('graded request chain', () => {
     expect(response.body).not.toContain('Dữ liệu yêu cầu');
     expect(response.body).not.toContain('provider-added-code');
   });
+
+  it.each([
+    [403, 'forbidden', 404, 'NOT_FOUND'],
+    [409, 'conflict', 409, 'WRITING_SESSION_CONFLICT'],
+    [502, 'bad_gateway', 502, 'AI_SERVICE_ERROR'],
+    [504, 'gateway_timeout', 504, 'AI_SERVICE_TIMEOUT'],
+  ] as const)(
+    'sanitizes practice-session provider status %i (%s)',
+    async (status, errorCode, expectedStatus, expectedCode) => {
+      mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(status, {
+          success: false,
+          error_code: errorCode,
+          details: 'private provider detail',
+        });
+
+      const response = await app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/practice-sessions/11111111-1111-4111-8111-111111111111/micro-exercises',
+        headers: { 'idempotency-key': `practice-session-failure-${status}` },
+        payload: {
+          exercise_index: 2,
+          topic: 'Environment',
+          writing_task: 2,
+          criterion: 'coherence_cohesion',
+          error_code: 'CC03',
+        },
+      });
+      expect(response.statusCode).toBe(expectedStatus);
+      expect(response.json()).toMatchObject({ error: { code: expectedCode } });
+      expect(response.body).not.toContain('private provider detail');
+    },
+  );
 
   it('maps provider failures on every exercise route to sanitized public errors', async () => {
     const routes = [

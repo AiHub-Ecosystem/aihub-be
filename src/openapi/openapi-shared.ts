@@ -18,6 +18,7 @@ import {
   httpStatusForErrorCode,
 } from '@/common/errors/error-registry';
 import { isRecord } from '@/common/is-record';
+import { buildStatusErrorResponse } from './openapi-error-responses';
 import { toOpenApiPath } from './openapi-path';
 
 /**
@@ -240,6 +241,7 @@ export function errorsByStatus(): ReadonlyMap<
     if (code === 'API_VERSION_RETIRED') continue;
     // Documented on the regeneration route, which is only available in v1.
     if (code === 'AUTH_RECOVERY_CODES_STALE') continue;
+    if (code === 'WRITING_SESSION_CONFLICT') continue;
     const status = httpStatusForErrorCode(code);
     const codes = grouped.get(status);
     if (codes === undefined) {
@@ -374,22 +376,17 @@ export function operationToPathItem(
   operation: OperationDef,
   groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
 ): Record<string, unknown> {
-  const pathParameters =
-    operation.method === 'GET'
-      ? [...operation.path.matchAll(/\{([^}]+)\}/g)].map(([, name]) => {
-          if (name === undefined) throw new Error('Invalid path parameter');
-          const properties = isRecord(operation.pathParamsSchema['properties'])
-            ? operation.pathParamsSchema['properties']
-            : {};
-          const schema = properties[name];
-          if (schema === undefined) {
-            throw new Error(
-              `${operationId} path parameter ${name} has no schema`,
-            );
-          }
-          return { name, in: 'path', required: true, schema };
-        })
-      : [];
+  const pathParameters = [...operation.path.matchAll(/\{([^}]+)\}/g)].map(
+    ([, name]) => {
+      if (name === undefined) throw new Error('Invalid path parameter');
+      const properties: unknown = operation.pathParamsSchema?.['properties'];
+      const schema = isRecord(properties) ? properties[name] : undefined;
+      if (schema === undefined) {
+        throw new Error(`${operationId} path parameter ${name} has no schema`);
+      }
+      return { name, in: 'path', required: true, schema };
+    },
+  );
   const allowsGeneratedIdentity = allowsGeneratedUserIdentity(operationId);
   const parameters = [
     { $ref: '#/components/parameters/CorrelationId' },
@@ -448,9 +445,14 @@ export function operationToPathItem(
     ) {
       continue;
     }
-    responses[String(status)] = {
-      $ref: `#/components/responses/Error${status}`,
-    };
+    responses[String(status)] =
+      status === 409 &&
+      operation.namedDownstreamErrors?.includes('WRITING_SESSION_CONFLICT')
+        ? buildStatusErrorResponse(409, [
+            'IDEMPOTENCY_CONFLICT',
+            'WRITING_SESSION_CONFLICT',
+          ])
+        : { $ref: `#/components/responses/Error${status}` };
   }
 
   return {
