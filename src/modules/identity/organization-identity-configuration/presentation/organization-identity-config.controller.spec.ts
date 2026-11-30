@@ -5,6 +5,8 @@ import { Value } from '@sinclair/typebox/value';
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
 import { ReadOrganizationIdentityConfigResponseSchema } from '@/contracts/organization/identity-config';
+import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { LimiterFake } from '@/modules/auth/testing/local-auth.controller.spec-support';
 import {
   ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
   type OrganizationIdentityConfigRepositoryPort,
@@ -72,6 +74,8 @@ describe('Organization identity configuration HTTP flow', () => {
   let app: NestFastifyApplication;
   let configs: jest.Mocked<OrganizationIdentityConfigRepositoryPort>;
   const admission = new OrganizationAdmissionHarness();
+  let now = 0;
+  const limiter = new LimiterFake(() => now);
 
   let result: StoredOrganizationIdentityConfig | null = config();
   let auditWrites = 0;
@@ -122,6 +126,8 @@ describe('Organization identity configuration HTTP flow', () => {
     const moduleBuilder = Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(AUTH_RATE_LIMITER)
+      .useValue(limiter)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue(configs)
       .overrideProvider(JWKS_KEY_PROVIDER)
@@ -147,6 +153,7 @@ describe('Organization identity configuration HTTP flow', () => {
   });
 
   beforeEach(() => {
+    now += 15 * 60_000;
     result = config();
     admission.reset();
     auditWrites = 0;
@@ -170,14 +177,112 @@ describe('Organization identity configuration HTTP flow', () => {
     headers: Record<string, string> = {
       authorization: 'Bearer valid.token.value',
     },
+    url = IDENTITY_CONFIG_URL,
   ) {
     return app.inject({
       method: 'PUT',
-      url: IDENTITY_CONFIG_URL,
+      url,
       headers,
       payload,
     });
   }
+
+  it.each([
+    ['an empty issuer', { issuer: '', jwks_url: 'https://acme.edu/keys' }],
+    [
+      'invalid inline keys',
+      { issuer: 'https://acme.edu', public_keys_jwks: 42 },
+    ],
+  ])(
+    'counts malformed saves with %s before refusing any JWKS fetch',
+    async (_label, payload) => {
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        expect((await set(payload)).statusCode).toBe(400);
+      }
+
+      const response = await set({
+        issuer: 'https://acme.edu',
+        jwks_url: 'https://acme.edu/keys',
+      });
+
+      expect(response.statusCode).toBe(429);
+      expect(response.headers['retry-after']).toBe('900');
+      expectError(response, {
+        code: 'RATE_LIMITED',
+        retryable: true,
+        retry_after_ms: 900_000,
+      });
+      expect(validateRemote).not.toHaveBeenCalled();
+      const saveCallCount = configs.saveForOwner.mock.calls.length;
+      expect(saveCallCount).toBe(0);
+    },
+  );
+
+  it('shares exactly ten save attempts across Organizations and resets the window', async () => {
+    const payload = {
+      issuer: 'https://acme.edu',
+      jwks_url: 'https://acme.edu/keys',
+    };
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const url = `/v1/organizations/org_${attempt}/identity-config`;
+      expect((await set(payload, undefined, url)).statusCode).toBe(200);
+    }
+
+    expect((await set(payload)).statusCode).toBe(429);
+    expect(validateRemote).toHaveBeenCalledTimes(10);
+    now += 15 * 60_000;
+    expect((await set(payload)).statusCode).toBe(200);
+  });
+
+  it('counts authorization denials and invalid path or precondition attempts', async () => {
+    const payload = {
+      issuer: 'https://acme.edu',
+      jwks_url: 'https://acme.edu/keys',
+    };
+    admission.callerRole = 'member';
+    expect((await set(payload)).statusCode).toBe(403);
+    admission.callerRole = 'owner';
+    expect(
+      (
+        await set(
+          payload,
+          undefined,
+          '/v1/organizations/invalid/identity-config',
+        )
+      ).statusCode,
+    ).toBe(400);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      expect(
+        (
+          await set(payload, {
+            authorization: 'Bearer valid.token.value',
+            'if-match': 'invalid',
+          })
+        ).statusCode,
+      ).toBe(400);
+    }
+
+    expect((await set(payload)).statusCode).toBe(429);
+    expect(validateRemote).not.toHaveBeenCalled();
+  });
+
+  it('does not charge the save budget for rejected credentials or reads', async () => {
+    const payload = {
+      issuer: 'https://acme.edu',
+      jwks_url: 'https://acme.edu/keys',
+    };
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      expect(
+        (await set(payload, { authorization: 'Bearer invalid.token.value' }))
+          .statusCode,
+      ).toBe(401);
+      expect((await read()).statusCode).toBe(200);
+    }
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect((await set(payload)).statusCode).toBe(200);
+    }
+    expect((await set(payload)).statusCode).toBe(429);
+  });
 
   it('creates an identity configuration through the owner Bearer route', async () => {
     const response = await set({

@@ -1,5 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common';
 
+import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
   createInMemoryAuthState,
   seedAccount,
@@ -30,6 +31,21 @@ const DPOP_OFF_POLICY: DpopGuardPolicy = {
   verifier: { verify: async () => undefined },
 };
 
+function rateLimiter(
+  calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [],
+  allowed = true,
+): AuthRateLimiterPort {
+  return {
+    check: async () => ({ allowed }),
+    consume: async (input) => {
+      calls.push(input);
+      return allowed
+        ? { allowed: true }
+        : { allowed: false, retryAfterMs: 2_500 };
+    },
+  };
+}
+
 describe('UserAccessJwtGuard', () => {
   const verified: VerifiedUserAccessToken = {
     userId: 'usr_01J00000000000000000000000',
@@ -43,6 +59,7 @@ describe('UserAccessJwtGuard', () => {
     verifier: UserAccessTokenVerifierPort = { verify: async () => verified },
     status: 'active' | 'disabled' = 'active',
     revocations = new InMemoryUserAccessTokenRevocationAdapter(),
+    limiter: AuthRateLimiterPort = rateLimiter(),
   ): UserAccessJwtGuard {
     const state = createInMemoryAuthState();
     seedAccount(state, {
@@ -56,6 +73,7 @@ describe('UserAccessJwtGuard', () => {
       new InMemoryUserAccountAdapter(state),
       revocations,
       DPOP_OFF_POLICY,
+      limiter,
     );
   }
 
@@ -67,6 +85,46 @@ describe('UserAccessJwtGuard', () => {
 
     await expect(guard.canActivate(context(request))).resolves.toBe(true);
     expect(request['aihubUser']).toEqual({ userId: verified.userId });
+  });
+
+  it('spends one base-budget unit for the verified user account', async () => {
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const guard = makeGuard(undefined, 'active', undefined, rateLimiter(calls));
+
+    await guard.canActivate(
+      context({ headers: { authorization: 'Bearer compact.token.value' } }),
+    );
+
+    expect(calls).toEqual([
+      {
+        scope: 'bearer_user',
+        key: verified.userId,
+        limit: 120,
+        windowMs: 60_000,
+      },
+    ]);
+  });
+
+  it('refuses an exhausted budget before the protected handler can run', async () => {
+    const handler = jest.fn();
+    const guard = makeGuard(
+      undefined,
+      'active',
+      undefined,
+      rateLimiter([], false),
+    );
+
+    await expect(async () => {
+      await guard.canActivate(
+        context({ headers: { authorization: 'Bearer compact.token.value' } }),
+      );
+      handler();
+    }).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryAfterMs: 2_500,
+    });
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('exposes a verified session identity to authenticated routes', async () => {
@@ -97,7 +155,13 @@ describe('UserAccessJwtGuard', () => {
     'rejects %s with the correct generic boundary error',
     async (_label, headers) => {
       const response = { header: jest.fn() };
-      const guard = makeGuard();
+      const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+      const guard = makeGuard(
+        undefined,
+        'active',
+        undefined,
+        rateLimiter(calls),
+      );
 
       await expect(
         guard.canActivate(context({ headers }, response)),
@@ -112,6 +176,7 @@ describe('UserAccessJwtGuard', () => {
         'WWW-Authenticate',
         'Bearer',
       );
+      expect(calls).toEqual([]);
     },
   );
 
@@ -140,25 +205,12 @@ describe('UserAccessJwtGuard', () => {
   });
 
   it('rejects a validly signed token when the durable account is no longer active', async () => {
-    const guard = makeGuard(undefined, 'disabled');
-
-    await expect(
-      guard.canActivate(
-        context({ headers: { authorization: 'Bearer compact.token.value' } }),
-      ),
-    ).rejects.toMatchObject({
-      code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
-      httpStatus: 401,
-    });
-  });
-
-  it('rejects a validly signed token whose account no longer exists', async () => {
-    const state = createInMemoryAuthState();
-    const guard = new UserAccessJwtGuard(
-      { verify: async () => verified },
-      new InMemoryUserAccountAdapter(state),
-      new InMemoryUserAccessTokenRevocationAdapter(),
-      DPOP_OFF_POLICY,
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const guard = makeGuard(
+      undefined,
+      'disabled',
+      undefined,
+      rateLimiter(calls, false),
     );
 
     await expect(
@@ -169,16 +221,19 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
+    expect(calls).toEqual([]);
   });
 
-  it('rejects a JWT found in durable revocation state', async () => {
-    const revocations = new InMemoryUserAccessTokenRevocationAdapter();
-    await revocations.revoke({
-      issuer: verified.issuer,
-      jti: verified.jti,
-      effectiveExpiresAt: verified.validUntil,
-    });
-    const guard = makeGuard(undefined, 'active', revocations);
+  it('rejects a validly signed token whose account no longer exists', async () => {
+    const state = createInMemoryAuthState();
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const guard = new UserAccessJwtGuard(
+      { verify: async () => verified },
+      new InMemoryUserAccountAdapter(state),
+      new InMemoryUserAccessTokenRevocationAdapter(),
+      DPOP_OFF_POLICY,
+      rateLimiter(calls, false),
+    );
 
     await expect(
       guard.canActivate(
@@ -188,12 +243,66 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
+    expect(calls).toEqual([]);
+  });
+
+  it('rejects a JWT found in durable revocation state', async () => {
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const revocations = new InMemoryUserAccessTokenRevocationAdapter();
+    await revocations.revoke({
+      issuer: verified.issuer,
+      jti: verified.jti,
+      effectiveExpiresAt: verified.validUntil,
+    });
+    const guard = makeGuard(
+      undefined,
+      'active',
+      revocations,
+      rateLimiter(calls, false),
+    );
+
+    await expect(
+      guard.canActivate(
+        context({ headers: { authorization: 'Bearer compact.token.value' } }),
+      ),
+    ).rejects.toMatchObject({
+      code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+      httpStatus: 401,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('does not spend the budget when token verification fails', async () => {
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const guard = makeGuard(
+      {
+        verify: async () => {
+          throw new Error('invalid signature');
+        },
+      },
+      'active',
+      undefined,
+      rateLimiter(calls),
+    );
+
+    await expect(
+      guard.canActivate(
+        context({ headers: { authorization: 'Bearer compact.token.value' } }),
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
+    expect(calls).toEqual([]);
   });
 
   it('fails closed with a retryable database error when revocation state is unavailable', async () => {
     const revocations = new InMemoryUserAccessTokenRevocationAdapter();
     revocations.failLookup = true;
-    const guard = makeGuard(undefined, 'active', revocations);
+    const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const guard = makeGuard(
+      undefined,
+      'active',
+      revocations,
+      rateLimiter(calls, false),
+    );
 
     await expect(
       guard.canActivate(
@@ -204,5 +313,6 @@ describe('UserAccessJwtGuard', () => {
       httpStatus: 503,
       retryable: true,
     });
+    expect(calls).toEqual([]);
   });
 });

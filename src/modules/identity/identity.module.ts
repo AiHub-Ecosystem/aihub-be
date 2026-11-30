@@ -138,6 +138,7 @@ import { READ_ORGANIZATION_IDENTITY_CONFIG } from './organization-identity-confi
 import { SetOrganizationIdentityConfig } from './organization-identity-configuration/application/set-organization-identity-config';
 import { SET_ORGANIZATION_IDENTITY_CONFIG } from './organization-identity-configuration/application/set-organization-identity-config.port';
 import { PostgresOrganizationIdentityConfigRepository } from './organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
+import { IdentityConfigSaveGuard } from './organization-identity-configuration/presentation/identity-config-save.guard';
 import { OrganizationIdentityConfigController } from './organization-identity-configuration/presentation/organization-identity-config.controller';
 import {
   CreateOrganization,
@@ -236,6 +237,7 @@ type IdentityTransactionClient = ReturnType<
   ],
   providers: [
     SandboxManagementGuard,
+    IdentityConfigSaveGuard,
     CreateOrganizationApiKeyHandler,
     ListOrganizationApiKeysHandler,
     RevokeOrganizationApiKeyHandler,

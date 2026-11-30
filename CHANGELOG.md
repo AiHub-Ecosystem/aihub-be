@@ -9,6 +9,22 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.14.1] - 2026-11-29
+
+### Added
+
+- Bearer-authenticated requests are limited to 120 per minute per User Account;
+  Identity Configuration saves have a separate limit of 10 per 15 minutes.
+  Excess requests return `429 RATE_LIMITED` with `Retry-After`.
+
+## [1.23.0] - 2026-11-29
+
+### Added
+
+- Every User Access JWT-authenticated route declares `429 RATE_LIMITED` for the
+  Bearer Request Rate Limit; identity configuration saves also have a separate
+  10-attempt budget per 15 minutes. Both responses carry `Retry-After`.
+
 ## [2.14.0] - 2026-11-29
 
 ### Added

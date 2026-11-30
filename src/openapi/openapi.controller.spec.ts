@@ -9,6 +9,7 @@ import {
   latestPublicApiMajor,
 } from '@/catalog/public-api-majors';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
+import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -33,6 +34,13 @@ describe('OpenApiController', () => {
       controllers: [OpenApiController],
       providers: [
         UserAccessJwtGuard,
+        {
+          provide: AUTH_RATE_LIMITER,
+          useValue: {
+            check: async () => ({ allowed: true }),
+            consume: async () => ({ allowed: true }),
+          },
+        },
         {
           provide: USER_ACCESS_TOKEN_VERIFIER,
           useValue: {
@@ -95,7 +103,7 @@ describe('OpenApiController', () => {
       headers,
     });
     expect(v1.statusCode).toBe(200);
-    expect(v1.json()).toMatchObject({ info: { version: '1.22.0' } });
+    expect(v1.json()).toMatchObject({ info: { version: '1.23.0' } });
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['referrer-policy']).toBe('no-referrer');
     expect(response.headers['content-security-policy']).toBe(

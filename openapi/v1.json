@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "1.22.0"
+    "version": "1.23.0"
   },
   "servers": [
     {
@@ -5026,6 +5026,9 @@
           "413": {
             "$ref": "#/components/responses/Error413"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -5139,6 +5142,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -5172,6 +5178,9 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -5200,6 +5209,9 @@
             "description": "Success; same headers as GET, without a response body."
           },
           "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -5334,6 +5346,9 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           }
@@ -5445,6 +5460,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -5649,6 +5667,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           }
@@ -5702,6 +5723,9 @@
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -5864,6 +5888,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           }
@@ -5937,6 +5964,9 @@
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -6104,6 +6134,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -6353,6 +6386,9 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
           }
@@ -6407,6 +6443,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -6512,6 +6551,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -6690,6 +6732,9 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           }
@@ -6838,6 +6883,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -6989,6 +7037,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -7169,6 +7220,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -7403,6 +7457,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -7443,6 +7500,9 @@
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -7631,6 +7691,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -7830,6 +7893,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -8306,6 +8372,9 @@
           "412": {
             "$ref": "#/components/responses/Error412"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -8567,6 +8636,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -8615,6 +8687,9 @@
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -8909,6 +8984,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -9038,6 +9116,9 @@
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -9176,6 +9257,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -10469,6 +10553,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -10504,6 +10591,9 @@
             }
           },
           "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {

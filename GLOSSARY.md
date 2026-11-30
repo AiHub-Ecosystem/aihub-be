@@ -82,6 +82,15 @@ declares. It is distinct from Request admission and Organization admission; the
 Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
+**Bearer Request Rate Limit**:
+The maximum number of authenticated requests one AIHUB User Account may send
+across the Bearer boundary in a time window, whatever Organization they name.
+Every authenticated request counts, including one later denied or replayed;
+a request whose User Access JWT is not accepted has no User Account and is not
+counted. It is separate from the API key's rate limit in Graded admission and
+from act-specific limits such as the Organization Invitation Send Limit.
+_Avoid_: per-user rate limit, account quota
+
 **Job quota reservation**:
 One accepted Speaking grading job that occupies a unit of its Organization's
 monthly request quota until metering has accounted for it. It is independent

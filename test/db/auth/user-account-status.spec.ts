@@ -192,6 +192,10 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
         mode: 'off',
         verifier: { verify: async () => undefined },
       },
+      {
+        check: async () => ({ allowed: true }),
+        consume: async () => ({ allowed: true }),
+      },
     );
 
     const bearerRequest = {
