@@ -90,6 +90,35 @@ An already-dispatched worker may still complete provider and metering work after
 the job row is erased; the parent flow must order the related ownership-store
 erasure after those workers settle or add an equivalent guard.
 
+### Speaking result ownership (A5)
+
+Targeted source review: 2026-11-30. Postgres
+`speaking_v2_result_ownership` stores six columns: `organization_id`,
+`environment`, `end_user_id`, `kind` (`response`, `part`, or `test`), `id`
+(the provider result identifier), and `recorded_at`. These are pseudonymous
+customer end-user identifiers and linkage metadata used to authorize reads
+and aggregation; the table holds no transcript, audio, or grade payload.
+Its residency and at-rest access follow the Postgres store described below.
+
+The [provider stated on 2026-11-02](../contracts/ai-services/ai-speaking-grading-v2.4.md#5-tenant-storage-and-v1-compatibility)
+that stored Speaking results do not expire automatically and remain until
+the Organization asks for deletion. Ownership has no age-based expiry under
+that contract. The 30-day Speaking job sweep does not delete these records.
+Current code supports recording and reading ownership only: it has no
+End-User erasure operation or finite-age prune. Job deletion does not cascade
+to this table, and a dispatched worker can write ownership after its job is
+erased. Synchronous grading is another ownership writer.
+
+[ADR-0208](../adr/0208-speaking-result-ownership-erasure-and-job-completion.md)
+accepts the pending #1510 design: exact `(organization_id, end_user_id)`
+deletion across every environment value in one target database, plus atomic
+async job success and ownership persistence. The parent #288/#407 workflow
+must coordinate admitted work, delete jobs before ownership, invoke both
+Production and Sandbox databases, and track per-store completion. The
+admission/drain coordination and parent workflow are not implemented. Local
+ownership deletion alone does not establish deletion at the provider or in
+other stores and backups. New authorized grading may create new ownership.
+
 ## Backup copies
 
 - A manual pg_dump -Fc is stored under ~/aihub-backups on the same VPS before
@@ -114,7 +143,7 @@ assumption that the recipient has no retention or a particular location.
 | Recipient                                                                                          | Data received or accessible                                                                                                                                                                              | Hosting country / region                                                                                                              | Recipient-side retention                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Resend                                                                                             | Recipient email address and verification, reset, or invitation message containing an actionable credential link                                                                                          | Unknown                                                                                                                               | Unknown. Resend's documented 24-hour idempotency-key retention is not message-data retention.                                                                                                                                                                                                                                                                        |
-| AI Writing and AI Speaking services, and their model providers                                     | AI Writing receives writing text, exercise prompts and answer inputs plus user IDs and request metadata; AI Speaking receives essay/audio submissions and user IDs; both return grading results to AIHUB | Unknown; deployed endpoint domains do not establish physical location                                                                 | AI Writing team reports no exercise, answer, or grading data in Postgres/S3; telemetry (user ID, endpoint, tokens, cost, latency) retained 30–90 days with user-specific purge on request; Uvicorn INFO request-metadata logs rotate every 7–14 days, but prompt/output logging is unspecified. AI Speaking and onward model-provider retention/deletion are unknown |
+| AI Writing and AI Speaking services, and their model providers                                     | AI Writing receives writing text, exercise prompts and answer inputs plus user IDs and request metadata; AI Speaking receives essay/audio submissions and user IDs; both return grading results to AIHUB | Unknown; deployed endpoint domains do not establish physical location                                                                 | AI Writing team reports no exercise, answer, or grading data in Postgres/S3; telemetry (user ID, endpoint, tokens, cost, latency) retained 30–90 days with user-specific purge on request; Uvicorn INFO request-metadata logs rotate every 7–14 days, but prompt/output logging is unspecified. AI Speaking stored-result retention follows the provider statement above; retention/deletion of its other data and onward model-provider data remain unknown |
 | SeaweedFS service at s3.wispace.app                                                                | Avatar, Speaking audio, and Writing chart objects, object keys, and upload metadata; Avatar audits are in Postgres, chart staging is private, and published charts are public-read by URL                | Runs on the shared production VPS. SEAWEEDFS_REGION=us-east-1 is an S3-compatible setting and does not establish the physical country | AIHUB object policy applies to live objects; service-side copies/backups and deletion propagation are unknown                                                                                                                                                                                                                                                        |
 | Shared VPS provider, host/infrastructure operators, and operators of applications sharing the host | Root-equivalent access can read all AIHUB data on the host, including Postgres, SeaweedFS, application/nginx logs, and local dumps. The Postgres login is a superuser shared with other applications.    | Physical country not established here                                                                                                 | Follows the underlying AIHUB store or host snapshot; provider-side retention is unknown                                                                                                                                                                                                                                                                              |
 | Shared Redis project/operators                                                                     | Authentication cache, organization/key identifiers, JWKS cache, quota and limiter counters                                                                                                               | Unknown                                                                                                                               | Key TTLs are listed under A9; persistence/backup retention is unknown                                                                                                                                                                                                                                                                                                |

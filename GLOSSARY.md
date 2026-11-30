@@ -205,6 +205,17 @@ metering and downstream `user_id`/`sub`, and is compared exactly as sent, never
 case-folded or normalized — one end user must always use the same value.
 _Avoid_: API-key owner ID
 
+**Speaking result ownership**:
+The relationship that permits an **Organization** and **End-User ID** pair to
+read or aggregate a Speaking result in one environment.
+_Avoid_: result content, ownership by End-User ID alone
+
+**Speaking result ownership erasure**:
+Removal of **Speaking result ownership** for one **Organization** and
+**End-User ID** pair across environments. It does not establish deletion of
+the provider's result content or other stores' copies.
+_Avoid_: complete end-user erasure
+
 **AIHUB User Account**:
 The person-level account AIHUB manages for user-facing access; it is distinct
 from an Organization and its API keys, and may belong to zero or more
