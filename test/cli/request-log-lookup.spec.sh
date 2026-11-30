@@ -154,6 +154,7 @@ assert_status 0
 assert_contains "$test_root/output.log" "request_id=$request_id"
 assert_contains "$test_root/output.log" 'application: route=/v1/items/:itemId status=200 outcome=success'
 assert_contains "$test_root/output.log" 'nginx: method=GET path=/v1/items/42 status=200'
+assert_contains "$test_root/output.log" 'client_ip=192.0.2.10 client_ip_source=nginx'
 for secret in query-secret header-secret body-secret api-key-secret; do
   assert_not_contains "$test_root/output.log" "$secret"
 done
@@ -211,6 +212,49 @@ sed -i 's/"client_ip":"192.0.2.10"/"client_ip":"192.0.2.11"/' \
 run_verify
 assert_status 1
 [[ "$(cat "$test_root/output.log")" == FAIL ]]
+
+# A guarded BFF record retains its observed caller address and provenance.
+write_app_event "$FAKE_DOCKER_LOGS/app-container.log" '/v1/auth/web-sessions' 401 client_error UNAUTHORIZED
+sed -i 's/"client_ip_source":"nginx"/"client_ip_source":"customer_web_bff"/' \
+  "$FAKE_DOCKER_LOGS/app-container.log"
+write_nginx_event "$FAKE_NGINX_ACTIVE" POST '/v1/auth/web-sessions' 401
+run_lookup
+assert_status 0
+assert_contains "$test_root/output.log" 'client_ip=192.0.2.10 client_ip_source=customer_web_bff'
+assert_contains "$test_root/output.log" 'nginx: method=POST path=/v1/auth/web-sessions status=401 client_ip=192.0.2.10'
+run_verify
+assert_status 1
+[[ "$(cat "$test_root/output.log")" == FAIL ]]
+
+# IPv6 caller evidence is printed without changing its precision or spelling.
+sed -i 's/192.0.2.10/2001:db8::10/g' "$FAKE_DOCKER_LOGS/app-container.log" "$FAKE_NGINX_ACTIVE"
+run_lookup
+assert_status 0
+assert_contains "$test_root/output.log" 'client_ip=2001:db8::10 client_ip_source=customer_web_bff'
+
+# Missing or unsafe address/source fields preserve route diagnostics and mark
+# the search incomplete without copying the untrusted field into the output.
+sed -i 's/"client_ip":"2001:db8::10"/"client_ip":"address-secret"/; s/"client_ip_source":"customer_web_bff"/"client_ip_source":"source-secret"/' \
+  "$FAKE_DOCKER_LOGS/app-container.log"
+run_lookup
+assert_status 2
+assert_contains "$test_root/output.log" 'application: route=/v1/auth/web-sessions status=401'
+assert_not_contains "$test_root/output.log" 'address-secret'
+assert_not_contains "$test_root/output.log" 'source-secret'
+write_app_event "$FAKE_DOCKER_LOGS/app-container.log" '/v1/items/:itemId' 200 success
+sed -i 's/,"client_ip":"[^"]*"//; s/,"client_ip_source":"[^"]*"//' \
+  "$FAKE_DOCKER_LOGS/app-container.log"
+run_lookup
+assert_status 2
+assert_contains "$test_root/output.log" 'application: route=/v1/items/:itemId status=200'
+
+write_app_event "$FAKE_DOCKER_LOGS/app-container.log" '/v1/items/:itemId' 200 success
+write_nginx_event "$FAKE_NGINX_ACTIVE" GET '/v1/items/42' 200
+sed -i 's/"client_ip":"192.0.2.10"/"client_ip":"nginx-address-secret"/' "$FAKE_NGINX_ACTIVE"
+run_lookup
+assert_status 2
+assert_contains "$test_root/output.log" 'nginx: method=GET path=/v1/items/42 status=200'
+assert_not_contains "$test_root/output.log" 'nginx-address-secret'
 
 : >"$FAKE_DOCKER_LOGS/app-container.log"
 : >"$FAKE_NGINX_ACTIVE"

@@ -148,10 +148,21 @@ deadline expires.
 _Avoid_: caller response timeout
 
 **Observed caller IP**:
-The network address AIHUB attributes to the request at ingress. It can identify
-an intermediary, such as the Customer Web BFF, rather than the end user; the
-recorded source must make that distinction explicit.
-_Avoid_: end-user IP (unless verified forwarding is in place)
+The network address AIHUB observes for the API caller through its ingress trust
+boundary. When the caller is a backend, this identifies that backend's network
+egress, with the observation source recorded explicitly.
+_Avoid_: end-user IP, BFF-forwarded visitor IP
+
+**BFF-forwarded visitor IP**:
+The visitor network address the authenticated Customer Web BFF reports for a
+request. Its provenance is the BFF's observation and forwarding chain.
+_Avoid_: Observed caller IP, independently verified visitor IP
+
+**Customer-attested end-user IP**:
+An end-user network address attested to by a specific **Organization**. A
+verified signature establishes which Organization made the statement, while
+the address remains that Organization's claim.
+_Avoid_: Observed caller IP, independently verified end-user IP
 
 **Authentication caller group**:
 The source network addresses treated as one caller for authentication request

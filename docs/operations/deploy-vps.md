@@ -2132,8 +2132,11 @@ AIHUB nginx access record. Use that identifier to join the event to the path
 and status logged by nginx. The event also has `client_ip` and
 `client_ip_source`; `customer_web_bff` identifies the BFF address after its
 client-secret guard succeeds. A failed guard is classified from the network
-path as `nginx` or `direct_peer`. No end-user forwarded address is recorded
-until #436 validates that contract.
+path as `nginx` or `direct_peer`. #436 completed the BFF forwarding contract on
+2026-10-13. Auth consumes that forwarded visitor address for selected rate
+limits, while completion logs continue to record the observed BFF address. Follow
+[the caller and visitor lookup procedure](aihub-observability.md#find-the-observed-caller-by-request-id)
+for source attribution and evidence limits.
 
 Production and Sandbox events come from separate app files, and an unmatched
 request may not have an `environment` field. The lookup below checks both
@@ -2146,9 +2149,10 @@ rotated `/var/log/aihub-app-production.log*` and
 containers, retained snapshots under `deploy-logs/`, and active or rotated
 AIHUB nginx access logs. Syslog-backed app containers have no Docker dual-log
 cache, so `docker logs` is unavailable for them. The lookup prints only the
-application route/status/outcome and nginx method/path/status for the exact
-request ID. A missing record or an unreadable source is reported separately;
-it never infers a match from time or path:
+application route/status/outcome with caller IP/source and nginx
+method/path/status with caller IP for the exact request ID. A missing record or
+incomplete access/address evidence is reported separately. Run the command
+below with the exact request ID to establish the match.
 
 ```sh
 ./scripts/ops/logs/request-log-lookup.sh req_01ARZ3NDEKTSV4RRFFQ69G5FAV
