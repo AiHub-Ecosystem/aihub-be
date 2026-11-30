@@ -17,7 +17,10 @@ import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
 import { WEB_SESSION_CLIENT_SECRET_HEADER } from '@/modules/auth/public/client-secret-header';
 import { REFRESH_COOKIE_NAME } from '@/modules/auth/public/web-sessions';
-import { buildErrorResponses } from './openapi-error-responses';
+import {
+  RETRY_AFTER_HEADER,
+  buildErrorResponses,
+} from './openapi-error-responses';
 import { localAuthPathItems } from './openapi-local-auth-path-items';
 import { extendPublicResponseSchemas } from './openapi-response-schemas';
 import {
@@ -62,7 +65,11 @@ function addHeadOperations(paths: Record<string, unknown>): void {
       : {};
     const responses = Object.fromEntries(
       Object.entries(getResponses).map(([status, response]) => {
-        const headers = isRecord(response) ? response['headers'] : undefined;
+        const headers = isRecord(response)
+          ? response['$ref'] === '#/components/responses/AuthRateLimited'
+            ? { 'Retry-After': RETRY_AFTER_HEADER }
+            : response['headers']
+          : undefined;
         return [
           status,
           {

@@ -225,6 +225,14 @@ export class MfaFake implements AuthMfaServicePort {
     return this.loginResult;
   }
 
+  async readRecoveryCodeStatus(): Promise<never> {
+    throw new Error('unused');
+  }
+
+  async regenerateRecoveryCodes(): Promise<never> {
+    throw new Error('unused');
+  }
+
   async beginEnrollment() {
     return { secret: 'A'.repeat(32), otpauthUri: 'otpauth://totp/AIHUB:test' };
   }

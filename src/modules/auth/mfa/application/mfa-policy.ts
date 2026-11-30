@@ -48,6 +48,13 @@ export function hashMfaRecoveryCode(code: string): string {
   return createHash('sha256').update(normalized).digest('hex');
 }
 
+export function recoveryCodesVersion(
+  factorId: string,
+  revision: bigint,
+): string {
+  return createHash('sha256').update(`${factorId}:${revision}`).digest('hex');
+}
+
 function totpAt(secret: Buffer, counter: number): string {
   const movingFactor = Buffer.alloc(8);
   movingFactor.writeBigUInt64BE(BigInt(counter));

@@ -262,6 +262,7 @@ function createUserAccessTokenCrypto(
         AUTH_RATE_LIMITER,
         AUTH_MFA_ID,
         AUTH_CLOCK,
+        AUTH_SECURITY_EVENT_RECORDER,
       ],
     },
     {

@@ -205,6 +205,26 @@ queue is full or your request waits too long, AIHUB returns retryable
 `503 AUTH_ARGON2_CAPACITY` with `Retry-After` and `error.retry_after_ms`; wait
 for that interval before retrying the password operation.
 
+### Manage Recovery Codes
+
+Send a User Access JWT with `GET /v1/auth/mfa` to read your account's MFA
+status. The response reports `enabled` and `recovery_codes_remaining`.
+An enabled factor also returns `recovery_codes_version`, including when all
+codes have been used.
+
+To replace the set, send your current `password`, an unused six-digit TOTP
+`code`, and the version as `recovery_codes_version` to
+`POST /v1/auth/mfa/recovery-codes/regenerate`. Use the same Bearer boundary
+and, for BFF calls, the same client secret and end-user IP forwarding as
+other MFA operations. A `200` response returns eight new codes in
+`data.recovery_codes`. Save them securely. The old set is invalid as soon
+as the replacement commits, and existing sessions stay valid.
+
+Both routes send `Cache-Control: no-store`. If you receive
+`409 AUTH_RECOVERY_CODES_STALE` or lose the response, read the status again.
+Start a new replacement only after the user explicitly requests it with
+fresh proof.
+
 ### Revoke one User Access JWT
 
 An active account can revoke one User Access JWT without ending its Refresh or

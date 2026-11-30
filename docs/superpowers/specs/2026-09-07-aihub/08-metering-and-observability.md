@@ -207,8 +207,9 @@ Undici records each actual HTTP attempt as its own client span.
 
 `aihub_auth_security_events_total{event}` increments once per recorded Auth
 security event. Its complete fixed `event` values are `refresh_reuse`,
-`password_reset_completed`, `login_succeeded`, `login_failed`, and
-`verification_sign_in`. `event` is the only metric label; it never carries an
+`password_reset_completed`, `login_succeeded`, `login_failed`,
+`verification_sign_in`, and `recovery_codes_regenerated`. `event` is the only
+metric label; it never carries an
 account, user, request, credential, or IP dimension. Request-path events emit
 one structured JSON line with request ID and time, the account ID when known,
 and fixed event-specific fields. These fields are not metric labels. Event logs

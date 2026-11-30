@@ -17,6 +17,16 @@ out.
   Identity Configuration saves have a separate limit of 10 per 15 minutes.
   Excess requests return `429 RATE_LIMITED` with `Retry-After`.
 
+## [1.24.0] - 2026-11-30
+
+### Added
+
+- `GET /v1/auth/mfa` reports MFA status and the number of unused Recovery
+  Codes for the signed-in account.
+- `POST /v1/auth/mfa/recovery-codes/regenerate` replaces the set after password
+  and TOTP verification. `AUTH_RECOVERY_CODES_STALE` signals that the client
+  must read the current status before starting a new replacement.
+
 ## [1.23.0] - 2026-11-29
 
 ### Added

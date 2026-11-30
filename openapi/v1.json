@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "1.23.0"
+    "version": "1.24.0"
   },
   "servers": [
     {
@@ -9787,6 +9787,111 @@
       }
     },
     "/v1/auth/mfa": {
+      "get": {
+        "operationId": "auth.mfa.status",
+        "summary": "Read MFA status and the number of remaining recovery codes",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MFA status and the current set version when the factor is enabled.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["enabled", "recovery_codes_remaining"],
+                          "properties": {
+                            "enabled": {
+                              "const": false,
+                              "type": "boolean"
+                            },
+                            "recovery_codes_remaining": {
+                              "const": 0,
+                              "type": "number"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "enabled",
+                            "recovery_codes_remaining",
+                            "recovery_codes_version"
+                          ],
+                          "properties": {
+                            "enabled": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "recovery_codes_remaining": {
+                              "minimum": 0,
+                              "maximum": 8,
+                              "type": "integer"
+                            },
+                            "recovery_codes_version": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
       "delete": {
         "operationId": "auth.mfa.remove",
         "summary": "Remove TOTP factor",
@@ -9855,6 +9960,216 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "head": {
+        "operationId": "auth.mfa.status.head",
+        "summary": "Retrieve response headers",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body.",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
+      }
+    },
+    "/v1/auth/mfa/recovery-codes/regenerate": {
+      "post": {
+        "operationId": "auth.mfa.recovery_codes.regenerate",
+        "summary": "Replace the signed-in account recovery codes",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["password", "code", "recovery_codes_version"],
+                "properties": {
+                  "password": {
+                    "minLength": 12,
+                    "maxLength": 128,
+                    "description": "12–128 Unicode code points; no normalization.",
+                    "type": "string"
+                  },
+                  "code": {
+                    "pattern": "^\\d{6}$",
+                    "type": "string"
+                  },
+                  "recovery_codes_version": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Eight new recovery codes, shown once. The previous set is invalid.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["recovery_codes"],
+                      "properties": {
+                        "recovery_codes": {
+                          "minItems": 8,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}$",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "description": "The recovery code set changed. Read the MFA status before trying again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": ["AUTH_RECOVERY_CODES_STALE"],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"

@@ -6,7 +6,9 @@ import {
 import type {
   AuthMfaFactorRecord,
   AuthMfaRepositoryPort,
+  RecoveryCodeStatus,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
 import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
   type AuthRepositoryClient,
@@ -26,6 +28,85 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     private readonly client: AuthRepositoryClient,
     private readonly emailOutbox: EmailOutboxPort,
   ) {}
+
+  async readRecoveryCodeStatus(
+    userId: string,
+  ): Promise<RecoveryCodeStatus | undefined> {
+    const [factor] = await authQueryRows<{
+      factor_id: string;
+      recovery_codes_revision: string;
+      remaining: number;
+    }>(
+      this.client,
+      `SELECT factor.factor_id, factor.recovery_codes_revision::text,
+              (SELECT count(*)::int FROM user_mfa_recovery_codes
+               WHERE user_account_id = factor.user_account_id AND consumed_at IS NULL) AS remaining
+       FROM user_mfa_factors AS factor
+       JOIN user_accounts AS account ON account.id = factor.user_account_id
+       WHERE factor.user_account_id = $1 AND factor.status = 'enabled'
+         AND account.status = 'active'`,
+      [userId],
+    );
+    return factor === undefined
+      ? undefined
+      : {
+          remaining: factor.remaining,
+          version: recoveryCodesVersion(
+            factor.factor_id,
+            BigInt(factor.recovery_codes_revision),
+          ),
+        };
+  }
+
+  replaceRecoveryCodes(
+    input: Parameters<AuthMfaRepositoryPort['replaceRecoveryCodes']>[0],
+  ): ReturnType<AuthMfaRepositoryPort['replaceRecoveryCodes']> {
+    return authTransaction(this.client, async (transaction) => {
+      // Lock order: account, password identity, then MFA factor and codes (ADR-0107).
+      const identity = await lockActivePasswordIdentity(
+        transaction,
+        input.userId,
+      );
+      if (
+        identity?.canonicalEmail !== input.email ||
+        identity.passwordHash !== input.expectedPasswordHash
+      ) {
+        return 'invalid';
+      }
+      const factor = await transaction.userMfaFactor.findUnique({
+        where: { userAccountId: input.userId },
+        select: { factorId: true, status: true, recoveryCodesRevision: true },
+      });
+      if (factor?.status !== 'enabled' || factor.factorId !== input.factorId)
+        return 'invalid';
+      if (
+        recoveryCodesVersion(factor.factorId, factor.recoveryCodesRevision) !==
+        input.version
+      ) {
+        return 'stale';
+      }
+      if (
+        !(await claimTotpStep(
+          transaction,
+          input.userId,
+          factor.factorId,
+          input.totpStep,
+        ))
+      ) {
+        return 'invalid';
+      }
+      await this.writeRecoveryCodes(transaction, input);
+      await transaction.userMfaFactor.update({
+        where: { factorId: factor.factorId },
+        data: {
+          recoveryCodesRevision: { increment: 1n },
+          updatedAt: input.now,
+        },
+      });
+      await this.insertEmailDelivery(transaction, input.emailDelivery);
+      return 'replaced';
+    });
+  }
 
   async findActiveFactor(
     userId: string,
@@ -122,16 +203,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         where: { userAccountId: input.userId },
         data: { status: 'enabled', updatedAt: input.now },
       });
-      await transaction.userMfaRecoveryCode.deleteMany({
-        where: { userAccountId: input.userId },
-      });
-      await transaction.userMfaRecoveryCode.createMany({
-        data: input.recoveryCodeHashes.map((codeHash) => ({
-          userAccountId: input.userId,
-          codeHash,
-          createdAt: input.now,
-        })),
-      });
+      await this.writeRecoveryCodes(transaction, input);
       await this.insertEmailDelivery(transaction, input.emailDelivery);
       return true;
     });
@@ -248,5 +320,25 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       new EmailDeliveryTransactionAdapter(transaction),
       input,
     );
+  }
+
+  private async writeRecoveryCodes(
+    transaction: AuthTransactionClient,
+    input: {
+      readonly userId: string;
+      readonly recoveryCodeHashes: readonly string[];
+      readonly now: Date;
+    },
+  ): Promise<void> {
+    await transaction.userMfaRecoveryCode.deleteMany({
+      where: { userAccountId: input.userId },
+    });
+    await transaction.userMfaRecoveryCode.createMany({
+      data: input.recoveryCodeHashes.map((codeHash) => ({
+        userAccountId: input.userId,
+        codeHash,
+        createdAt: input.now,
+      })),
+    });
   }
 }

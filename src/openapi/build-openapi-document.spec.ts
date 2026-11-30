@@ -1022,7 +1022,7 @@ describe('buildOpenApiDocument', () => {
         const lockout = (
           operation as { responses?: Record<string, { $ref?: unknown }> }
         ).responses?.['429'];
-        if (lockout === undefined) {
+        if (lockout === undefined || method === 'head') {
           continue;
         }
         if (path.startsWith('/v1/auth')) {
@@ -1039,6 +1039,9 @@ describe('buildOpenApiDocument', () => {
       authenticationRoutes.map(() => '#/components/responses/AuthRateLimited'),
     );
     expect(otherRefs).not.toContain('#/components/responses/AuthRateLimited');
+    const mfaHeadLockout = doc.paths['/v1/auth/mfa']?.head?.responses['429'];
+    expect(mfaHeadLockout).toHaveProperty('headers.Retry-After');
+    expect(mfaHeadLockout).not.toHaveProperty('content');
     // The routes that answered with a header before this rule existed, kept so a
     // future registry edit that drops one of them is visible here.
     expect(authenticationRoutes).toEqual(
@@ -1048,6 +1051,8 @@ describe('buildOpenApiDocument', () => {
         'post /v1/auth/mfa/enrollment',
         'post /v1/auth/mfa/enrollment/confirm',
         'delete /v1/auth/mfa',
+        'get /v1/auth/mfa',
+        'post /v1/auth/mfa/recovery-codes/regenerate',
         'post /v1/auth/register',
         'post /v1/auth/forgot-password',
         'post /v1/auth/reset-password',
@@ -1070,6 +1075,7 @@ describe('buildOpenApiDocument', () => {
       doc.paths['/v1/auth/web-sessions']?.post,
       doc.paths['/v1/auth/mfa/enrollment']?.post,
       doc.paths['/v1/auth/mfa']?.delete,
+      doc.paths['/v1/auth/mfa/recovery-codes/regenerate']?.post,
       doc.paths['/v1/auth/reset-password']?.post,
     ];
 

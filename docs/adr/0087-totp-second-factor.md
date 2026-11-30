@@ -1,6 +1,6 @@
 # ADR-0087: Add an optional TOTP second factor to local login
 
-- Status: Accepted
+- Status: Accepted. Recovery Code regeneration was added by [#665](https://github.com/AiHub-Ecosystem/aihub-be/issues/665).
 - Date: 2026-10-10
 - Related: [#467](https://github.com/AiHub-Ecosystem/aihub-be/issues/467), [#461](https://github.com/AiHub-Ecosystem/aihub-be/issues/461), [#484](https://github.com/AiHub-Ecosystem/aihub-be/issues/484), [ADR-0074](0074-transactional-email-outbox.md), [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md)
 
@@ -37,6 +37,60 @@ Wrong password, TOTP, or Recovery Code produces the existing generic
 factor-change email includes only the email address and action. The new
 outbox kinds are written only after the #489 unknown-kind reader is deployed;
 N-1 skips unknown kinds and continues dispatching neighboring rows.
+
+## Recovery Code status and regeneration
+
+An AIHUB User Account can check its own MFA status and replace its Recovery
+Code set through the existing MFA Bearer boundary, including the Customer Web
+BFF path. Both routes send `Cache-Control: no-store`. This amendment covers
+the API and the BFF contract.
+
+- `GET /v1/auth/mfa` returns `200` with `data.enabled` and
+  `data.recovery_codes_remaining`. Pending enrollment and no enrollment both
+  return `false` and `0`. An enabled factor with an exhausted set returns `true`
+  and `0`. For an enabled factor the same snapshot also returns an opaque
+  `data.recovery_codes_version`. The version identifies the factor and its
+  current set and stays stable when an individual code is consumed.
+- `POST /v1/auth/mfa/recovery-codes/regenerate` requires `password`, the
+  six-digit TOTP `code`, and `recovery_codes_version`. Current password and
+  TOTP verification use the existing credential limits and generic credential
+  failures under [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md).
+  The TOTP replay protection tracked by
+  [#586](https://github.com/AiHub-Ecosystem/aihub-be/issues/586) must cover
+  login, factor removal, and regeneration before this route ships. A TOTP step
+  accepted at login or removal cannot authorize regeneration. Refuse a code
+  that matches more than one step in the tolerance window.
+
+Regeneration follows the account-first lock order in
+[ADR-0107](0107-user-accounts-read-contract-and-lock-order.md). After verifying
+the proofs, the transaction rechecks the active account, password hash, and
+enabled factor, then compares the version before consuming the TOTP step. A
+superseded version returns `409 AUTH_RECOVERY_CODES_STALE` with no change.
+This gives at most one success for two requests based on the same set,
+including a later submission from a stale tab. A successful transaction
+consumes the TOTP step, replaces all prior
+Recovery Code hashes, advances the version, and queues one security notice
+for the account's verified email. The notice names the action. Regeneration
+preserves existing Refresh Sessions and Web Sessions.
+
+The `200` response returns the eight new codes once in `data.recovery_codes`,
+using the enrollment confirmation response shape. If the response is lost,
+the client reads the current status and the account holder can explicitly
+regenerate with fresh proof. The operation uses no idempotency replay.
+
+The notice uses the existing Auth transactional outbox. Deploy the release
+that adds TOTP replay protection and reads
+`mfa_recovery_codes_regenerated_notification` before deploying the release
+that exposes the regeneration route and writes the new kind, per
+[ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md).
+The earlier release skips unknown kinds and leaves their rows queued.
+Customer Web `dev` must recognize `AUTH_RECOVERY_CODES_STALE` in its
+error-code policy before the writer is pushed.
+After commit, the Auth security recorder emits `recovery_codes_regenerated`
+using the bounded log and metric from
+[#368](https://github.com/AiHub-Ecosystem/aihub-be/issues/368). This work can
+ship independently of the Notification Event catalog expansion in
+[#615](https://github.com/AiHub-Ecosystem/aihub-be/issues/615).
 
 ## Follow-up
 

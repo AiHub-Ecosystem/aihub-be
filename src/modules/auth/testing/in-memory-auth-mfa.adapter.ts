@@ -3,10 +3,56 @@ import type {
   AuthMfaFactorRecord,
   AuthMfaRepositoryPort,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
 import type { InMemoryAuthState } from './in-memory-auth.state';
 
 export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
   constructor(private readonly state: InMemoryAuthState) {}
+
+  async readRecoveryCodeStatus(userId: string) {
+    const factor = this.state.mfaFactors.get(userId);
+    if (
+      factor?.status !== 'enabled' ||
+      this.state.accounts.get(userId)?.status !== 'active'
+    ) {
+      return undefined;
+    }
+    return {
+      remaining: this.state.recoveryCodes.get(userId)?.size ?? 0,
+      version: recoveryCodesVersion(
+        factor.factorId,
+        factor.recoveryCodesRevision ?? 0n,
+      ),
+    };
+  }
+
+  async replaceRecoveryCodes(
+    input: Parameters<AuthMfaRepositoryPort['replaceRecoveryCodes']>[0],
+  ) {
+    const account = this.state.accounts.get(input.userId);
+    const factor = this.state.mfaFactors.get(input.userId);
+    if (
+      account?.status !== 'active' ||
+      account.email !== input.email ||
+      account.passwordHash !== input.expectedPasswordHash ||
+      factor?.status !== 'enabled' ||
+      factor.factorId !== input.factorId
+    ) {
+      return 'invalid';
+    }
+    const revision = factor.recoveryCodesRevision ?? 0n;
+    if (recoveryCodesVersion(factor.factorId, revision) !== input.version)
+      return 'stale';
+    if (input.totpStep <= (factor.lastTotpStep ?? -1)) return 'invalid';
+    factor.lastTotpStep = input.totpStep;
+    factor.recoveryCodesRevision = revision + 1n;
+    this.state.recoveryCodes.set(
+      input.userId,
+      new Set(input.recoveryCodeHashes),
+    );
+    this.state.emailDeliveryRequests.push(input.emailDelivery);
+    return 'replaced';
+  }
 
   async findActiveFactor(
     userId: string,

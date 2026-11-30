@@ -238,6 +238,8 @@ export function errorsByStatus(): ReadonlyMap<
     // Only a retired major answers with it, and a retired major has no
     // document; the Integration Guide describes it instead.
     if (code === 'API_VERSION_RETIRED') continue;
+    // Documented on the regeneration route, which is only available in v1.
+    if (code === 'AUTH_RECOVERY_CODES_STALE') continue;
     const status = httpStatusForErrorCode(code);
     const codes = grouped.get(status);
     if (codes === undefined) {

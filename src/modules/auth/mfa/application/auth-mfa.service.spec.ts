@@ -84,6 +84,7 @@ function harness() {
     limiter,
     prefixedIdGenerator('mfa_'),
     new FakeClock(),
+    { record: jest.fn() },
   );
   return { service, state, limiter };
 }
@@ -270,6 +271,7 @@ describe('AuthMfaService', () => {
         built.limiter,
         prefixedIdGenerator('mfa_'),
         new FakeClock(),
+        { record: jest.fn() },
       );
       return { ...built, service };
     }

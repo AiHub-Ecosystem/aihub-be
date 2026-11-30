@@ -10,12 +10,15 @@ import {
 } from '@/modules/auth/local-credentials/public/credential-check';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
+import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import { invalidCredentials } from '@/modules/auth/shared/application/local-auth-errors';
 import type {
   AuthMfaCipherPort,
   AuthMfaRepositoryPort,
   AuthMfaServicePort,
   MfaSessionProof,
+  RecoveryCodeStatus,
+  RegenerateRecoveryCodesInput,
 } from './auth-mfa-repository.port';
 import {
   generateMfaRecoveryCodes,
@@ -45,7 +48,67 @@ export class AuthMfaService implements AuthMfaServicePort {
     private readonly rateLimiter: AuthRateLimiterPort,
     private readonly newFactorId: IdMinter,
     private readonly clock: AuthClock,
+    private readonly securityEvents: AuthSecurityEventRecorderPort,
   ) {}
+
+  readRecoveryCodeStatus(
+    userId: string,
+  ): Promise<RecoveryCodeStatus | undefined> {
+    return this.repository.readRecoveryCodeStatus(userId);
+  }
+
+  async regenerateRecoveryCodes(
+    input: RegenerateRecoveryCodesInput,
+  ): Promise<readonly string[]> {
+    const credentials = await this.reauthenticate(
+      input.userId,
+      input.password,
+      input.ip,
+    );
+    const factor = await this.repository.findActiveFactor(input.userId);
+    if (factor === undefined) throw invalidCredentials();
+
+    const now = this.clock.now();
+    const secret = this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
+    const totpStep = matchingTotpStep(secret, input.code, now);
+    if (totpStep === undefined) {
+      return rejectCredentials(this.rateLimiter, input.ip, credentials.email);
+    }
+    const recoveryCodes = generateMfaRecoveryCodes();
+    const outcome = await this.repository.replaceRecoveryCodes({
+      userId: input.userId,
+      factorId: factor.factorId,
+      email: credentials.email,
+      expectedPasswordHash: credentials.passwordHash,
+      version: input.version,
+      totpStep,
+      recoveryCodeHashes: recoveryCodes.map(hashMfaRecoveryCode),
+      emailDelivery: this.emailDelivery(
+        'mfa_recovery_codes_regenerated_notification',
+        { email: credentials.email },
+        now,
+      ),
+      now,
+    });
+    if (outcome === 'stale') {
+      throw new AppError({
+        code: 'AUTH_RECOVERY_CODES_STALE',
+        message:
+          'The Recovery Code set changed. Read the MFA status and try again.',
+        retryable: false,
+      });
+    }
+    if (outcome === 'invalid') {
+      return rejectCredentials(this.rateLimiter, input.ip, credentials.email);
+    }
+
+    this.securityEvents.record({
+      event: 'recovery_codes_regenerated',
+      userAccountId: input.userId,
+      occurredAt: now,
+    });
+    return recoveryCodes;
+  }
 
   async loginProof(
     userId: string,
@@ -228,7 +291,10 @@ export class AuthMfaService implements AuthMfaServicePort {
   }
 
   private emailDelivery(
-    kind: 'mfa_enabled_notification' | 'mfa_removed_notification',
+    kind:
+      | 'mfa_enabled_notification'
+      | 'mfa_removed_notification'
+      | 'mfa_recovery_codes_regenerated_notification',
     payload: { readonly email: string },
     now: Date,
   ): QueueEmailDeliveryRequestInput {

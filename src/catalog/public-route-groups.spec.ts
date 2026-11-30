@@ -73,6 +73,8 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'auth.mfa.enrollment',
   'auth.mfa.enrollment.confirm',
   'auth.mfa.remove',
+  'auth.mfa.status',
+  'auth.mfa.recovery_codes.regenerate',
   'auth.verify_email',
   'auth.resend_verification',
   'auth.forgot_password',

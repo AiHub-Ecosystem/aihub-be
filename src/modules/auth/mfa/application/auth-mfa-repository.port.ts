@@ -12,7 +12,34 @@ export type MfaSessionProof =
   | { readonly kind: 'totp'; readonly factorId: string; readonly step: number }
   | { readonly kind: 'recovery'; readonly codeHash: string };
 
+export interface RecoveryCodeStatus {
+  readonly remaining: number;
+  readonly version: string;
+}
+
+export interface RegenerateRecoveryCodesInput {
+  readonly userId: string;
+  readonly password: string;
+  readonly code: string;
+  readonly version: string;
+  readonly ip: string;
+}
+
 export interface AuthMfaRepositoryPort {
+  readRecoveryCodeStatus(
+    userId: string,
+  ): Promise<RecoveryCodeStatus | undefined>;
+  replaceRecoveryCodes(input: {
+    readonly userId: string;
+    readonly factorId: string;
+    readonly email: string;
+    readonly expectedPasswordHash: string;
+    readonly version: string;
+    readonly totpStep: number;
+    readonly recoveryCodeHashes: readonly string[];
+    readonly emailDelivery: QueueEmailDeliveryRequestInput;
+    readonly now: Date;
+  }): Promise<'replaced' | 'stale' | 'invalid'>;
   findActiveFactor(userId: string): Promise<AuthMfaFactorRecord | undefined>;
   findPendingFactor(userId: string): Promise<AuthMfaFactorRecord | undefined>;
   savePendingFactor(input: {
@@ -60,6 +87,12 @@ export interface AuthMfaCipherPort {
 export const AUTH_MFA_CIPHER = Symbol('AUTH_MFA_CIPHER');
 
 export interface AuthMfaServicePort {
+  readRecoveryCodeStatus(
+    userId: string,
+  ): Promise<RecoveryCodeStatus | undefined>;
+  regenerateRecoveryCodes(
+    input: RegenerateRecoveryCodesInput,
+  ): Promise<readonly string[]>;
   loginProof(
     userId: string,
     code: string | undefined,

@@ -63,6 +63,14 @@ class LoginMfaFake implements AuthMfaServicePort {
     return this.result;
   }
 
+  async readRecoveryCodeStatus(): Promise<never> {
+    throw new Error('unused');
+  }
+
+  async regenerateRecoveryCodes(): Promise<never> {
+    throw new Error('unused');
+  }
+
   async beginEnrollment() {
     return { secret: 'secret', otpauthUri: 'otpauth://totp/AIHUB:test' };
   }

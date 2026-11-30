@@ -1,4 +1,9 @@
 import { AppModule } from '@/app.module';
+import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
+import {
+  ConfirmMfaEnrollmentResponseSchema,
+  ReadMfaStatusResponseSchema,
+} from '@/contracts/auth/mfa';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import { PASSWORD_HASHER } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import {
@@ -14,6 +19,10 @@ import {
   RedisAuthRateLimiter,
 } from '@/modules/auth/rate-limit/infrastructure/redis-auth-rate-limiter';
 import { AUTH_CLOCK } from '@/modules/auth/shared/application/auth-clock';
+import {
+  AUTH_SECURITY_EVENT_RECORDER,
+  type AuthSecurityEvent,
+} from '@/modules/auth/shared/application/auth-security-event.port';
 import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory-auth-mfa.adapter';
 import {
   createInMemoryAuthState,
@@ -40,6 +49,7 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import { Value } from '@sinclair/typebox/value';
 
 const LOGIN = '/v1/auth/login';
 const MFA_BEGIN = '/v1/auth/mfa/enrollment';
@@ -75,6 +85,7 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
     [string, string, { readonly userId: string; readonly factorId: string }]
   >;
   const state = createInMemoryAuthState();
+  const securityEvents: AuthSecurityEvent[] = [];
 
   beforeAll(async () => {
     verifyPassword = jest.fn(
@@ -83,6 +94,10 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
     decryptMfaSecret = jest.fn(
       (_keyId: string, ciphertext: string, _binding) => ciphertext,
     );
+    const rateLimits: AuthRateLimiterPort = {
+      check: (input) => limiter.check(input),
+      consume: (input) => limiter.consume(input),
+    };
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(USER_ACCOUNT_REPOSITORY)
       .useValue(new InMemoryUserAccountAdapter(state))
@@ -117,19 +132,19 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
       })
       .overrideProvider(AUTH_CLOCK)
       .useValue({ now: () => new Date(now) })
-      .overrideProvider(AUTH_RATE_LIMITER)
+      .overrideProvider(AUTH_SECURITY_EVENT_RECORDER)
       .useValue({
-        check: (input: Parameters<AuthRateLimiterPort['check']>[0]) =>
-          limiter.check(input),
-        consume: (input: Parameters<AuthRateLimiterPort['consume']>[0]) =>
-          limiter.consume(input),
+        record: (event: AuthSecurityEvent) => securityEvents.push(event),
       })
+      .overrideProvider(AUTH_RATE_LIMITER)
+      .useValue(rateLimits)
       .compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
     const fastify = app.getHttpAdapter().getInstance();
     await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
+    registerSecurityHeaders(fastify);
     await app.init();
     await fastify.ready();
   });
@@ -141,6 +156,7 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
   beforeEach(() => {
     now = NOW;
     state.reset();
+    securityEvents.length = 0;
     limiter = new RedisAuthRateLimiter('', () => now, redisUnavailable);
     verifyPassword.mockClear();
     decryptMfaSecret.mockClear();
@@ -181,6 +197,99 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
       secret: TOTP_SECRET,
     });
   }
+
+  it('replaces the signed-in account code set only once for the same version', async () => {
+    const unauthenticated = await app.inject({
+      method: 'GET',
+      url: MFA_REMOVE,
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+    const readStatus = (headers: Record<string, string> = {}) =>
+      app.inject({
+        method: 'GET',
+        url: MFA_REMOVE,
+        headers: { authorization: `Bearer ${TOKEN}`, ...headers },
+      });
+    expect(
+      (await readStatus({ 'x-aihub-client-secret': SECRET })).statusCode,
+    ).toBe(503);
+    seedFactor('pending');
+    const pending = await readStatus({
+      'x-aihub-client-secret': SECRET,
+      'x-aihub-end-user-ip': END_USER_IP,
+    });
+    expect(pending.statusCode).toBe(200);
+    expect(
+      Value.Parse(ReadMfaStatusResponseSchema, pending.json()).data,
+    ).toEqual({
+      enabled: false,
+      recovery_codes_remaining: 0,
+    });
+
+    seedFactor('enabled');
+    const initial = await readStatus();
+    expect(Value.Check(ReadMfaStatusResponseSchema, initial.json())).toBe(true);
+    const { data: status } = Value.Parse(
+      ReadMfaStatusResponseSchema,
+      initial.json(),
+    );
+    if (!status.enabled) throw new Error('expected an enabled factor');
+    const version = status.recovery_codes_version;
+    expect(initial.headers['cache-control']).toBe('no-store');
+    expect(status.recovery_codes_remaining).toBe(0);
+    const regenerate = (code: string, recoveryCodesVersion: string) =>
+      mfa('POST', '/v1/auth/mfa/recovery-codes/regenerate', {
+        password: PASSWORD,
+        code,
+        recovery_codes_version: recoveryCodesVersion,
+      });
+    expect((await regenerate('000000', version)).statusCode).toBe(401);
+    const results = await Promise.all([
+      regenerate(TOTP_CODE, version),
+      regenerate(TOTP_CODE, version),
+    ]);
+    expect(
+      results
+        .map((response) => response.statusCode)
+        .sort((left, right) => left - right),
+    ).toEqual([200, 409]);
+    const success = results.find((response) => response.statusCode === 200);
+    if (success === undefined)
+      throw new Error('expected a successful replacement');
+    expect(success.headers['cache-control']).toBe('no-store');
+    expect(
+      Value.Parse(ConfirmMfaEnrollmentResponseSchema, success.json()).data
+        .recovery_codes,
+    ).toHaveLength(8);
+    const stale = results.find((response) => response.statusCode === 409);
+    expect(stale?.json()).toMatchObject({
+      error: { code: 'AUTH_RECOVERY_CODES_STALE' },
+    });
+
+    const { data: after } = Value.Parse(
+      ReadMfaStatusResponseSchema,
+      (await readStatus()).json(),
+    );
+    if (!after.enabled) throw new Error('expected an enabled factor');
+    expect(after.recovery_codes_remaining).toBe(8);
+    expect(after.recovery_codes_version).not.toBe(version);
+    expect(
+      (await regenerate(TOTP_CODE, after.recovery_codes_version)).statusCode,
+    ).toBe(401);
+    expect(state.emailDeliveryRequests).toEqual([
+      expect.objectContaining({
+        kind: 'mfa_recovery_codes_regenerated_notification',
+        payload: { email: EMAIL },
+      }),
+    ]);
+    expect(securityEvents).toEqual([
+      {
+        event: 'recovery_codes_regenerated',
+        userAccountId: USER_ID,
+        occurredAt: new Date(NOW),
+      },
+    ]);
+  });
 
   async function failFiveTimes(request: () => Promise<{ statusCode: number }>) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
