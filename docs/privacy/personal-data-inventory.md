@@ -52,9 +52,11 @@ bodies.
 
 ### User Account closure outcome
 
-Decided 2026-11-30 in [ADR-0209](../adr/0209-user-account-closure.md); the
-implementation is pending under #650–#656, so the lifecycle table above still
-describes current behavior. Account closure takes effect at once, with no grace
+Decided 2026-11-30 in [ADR-0209](../adr/0209-user-account-closure.md) and
+amended by [ADR-0210](../adr/0210-account-closure-releases-memberships.md).
+`user:close` (#650) sets `closed`, ends sessions, and disables memberships;
+erasure (#651–#656) is pending, so the lifecycle table above still describes
+what a closed account's data looks like until then. Account closure takes effect at once, with no grace
 window. The account row stays, anonymized, because audit tables refuse deletes.
 
 | ID     | Outcome at Account closure                                                                                                                                                                                                                                                                                                   |

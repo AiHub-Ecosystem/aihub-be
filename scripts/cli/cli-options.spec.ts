@@ -583,6 +583,7 @@ describe('operator CLI safety', () => {
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
         'usage:prune',
+        'user:close',
         'user:disable',
         'user:restore',
         'writing:chart-revoke',

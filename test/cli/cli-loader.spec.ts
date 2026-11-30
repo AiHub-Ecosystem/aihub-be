@@ -115,6 +115,7 @@ describe('loadCliRunner', () => {
       ['commands/quota-reconcile.ts', 'parseTargetMonth'],
       ['commands/redis-ttl-audit.ts', 'runRedisTtlAuditCommand'],
       ['commands/usage-report.ts', 'runUsageReportCommand'],
+      ['commands/user-account-closure.ts', 'runCloseUserAccountCommand'],
       ['commands/user-account-status.ts', 'runDisableUserAccountCommand'],
       ['commands/user-account-status.ts', 'runRestoreUserAccountCommand'],
       ['commands/user-account-status.ts', 'runRevokeAllRefreshSessionsCommand'],

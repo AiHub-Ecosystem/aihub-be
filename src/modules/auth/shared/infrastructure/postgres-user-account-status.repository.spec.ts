@@ -77,6 +77,31 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(script.statements).toHaveLength(2);
     });
 
+    it('refuses a closed account, so closure cannot be undone through disable and restore', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [{ id: TARGET_USER_ID, username: TARGET_USERNAME, status: 'closed' }],
+      ];
+      const repository = new PostgresUserAccountStatusRepository(
+        script.client(),
+      );
+
+      const result = await repository.disableUserAccount({
+        user: TARGET_USERNAME,
+        actorUsername: ACTOR_USERNAME,
+        requestId: REQUEST_ID,
+        occurredAt: NOW,
+      });
+
+      expect(result).toEqual({
+        kind: 'account_closed',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements).toHaveLength(2);
+    });
+
     it('disables user and revokes all sessions and tokens in one atomic transaction', async () => {
       const script = new ScriptedPrisma();
       script.inside = [
@@ -212,6 +237,35 @@ describe('PostgresUserAccountStatusRepository', () => {
       });
       expect(script.statements).toHaveLength(2);
     });
+
+    it.each(['closed', 'pending_verification'] as const)(
+      'refuses a %s account without changing anything',
+      async (status) => {
+        const script = new ScriptedPrisma();
+        script.inside = [
+          [{ id: ACTOR_ID }],
+          [{ id: TARGET_USER_ID, username: TARGET_USERNAME, status }],
+        ];
+        const repository = new PostgresUserAccountStatusRepository(
+          script.client(),
+        );
+
+        const result = await repository.restoreUserAccount({
+          user: TARGET_USERNAME,
+          actorUsername: ACTOR_USERNAME,
+          requestId: REQUEST_ID,
+          occurredAt: NOW,
+        });
+
+        expect(result).toEqual({
+          kind: 'not_disabled',
+          userId: TARGET_USER_ID,
+          username: TARGET_USERNAME,
+          status,
+        });
+        expect(script.statements).toHaveLength(2);
+      },
+    );
 
     it('restores user to active without reviving any session, in one transaction', async () => {
       const script = new ScriptedPrisma();

@@ -77,6 +77,12 @@ export async function runDisableUserAccountCommand(
     );
     return result.kind;
   }
+  if (result.kind === 'account_closed') {
+    emit(
+      `User Account ${result.username} (${result.userId}) is closed and cannot be disabled; nothing was recorded.`,
+    );
+    return result.kind;
+  }
 
   const {
     refreshTokens,
@@ -131,6 +137,12 @@ export async function runRestoreUserAccountCommand(
   if (result.kind === 'unchanged') {
     emit(
       `User Account ${result.username} (${result.userId}) is already active; nothing was recorded.`,
+    );
+    return result.kind;
+  }
+  if (result.kind === 'not_disabled') {
+    emit(
+      `User Account ${result.username} (${result.userId}) is ${result.status}, not disabled, and cannot be restored; nothing was recorded.`,
     );
     return result.kind;
   }

@@ -51,4 +51,5 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0206](0206-bearer-request-rate-limit-fails-open.md)                 | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; amended by ADR-0207                            |
 | [0207](0207-identity-config-save-admission.md)                       | Count identity configuration save attempts before HTTP validation       | Accepted; amends ADR-0206                                |
 | [0208](0208-speaking-result-ownership-erasure-and-job-completion.md) | Coordinate Speaking result ownership erasure with job completion        | Accepted; local implementation complete; amends ADR-0159 |
-| [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted; implementation pending; amends ADR-0158        |
+| [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted; amended by ADR-0210; amends ADR-0158           |
+| [0210](0210-account-closure-releases-memberships.md)                 | Account closure releases memberships in its own transaction             | Accepted; amends ADR-0209                                |

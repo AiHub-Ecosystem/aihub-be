@@ -1,0 +1,166 @@
+import { AppError } from '@/common/errors/app-error';
+import {
+  databaseUnavailableError,
+  isPostgresUnavailable,
+} from '@/common/postgres/postgres-unavailable-error';
+import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import type { UserAccountClosureReason } from '@/modules/auth/shared/application/user-account-closure.port';
+import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
+import {
+  type AuthSqlClient,
+  type AuthTransactionClient,
+  authQueryRows,
+} from '@/modules/auth/shared/infrastructure/auth-prisma';
+import {
+  authStoreError,
+  isAccountStatus,
+} from '@/modules/auth/shared/infrastructure/auth-row';
+import { ulid } from 'ulid';
+
+/*
+ * The statements every operator status act runs inside its transaction:
+ * resolve the actor, lock the target, end sessions, append the status audit
+ * (ADR-0158, ADR-0209, ADR-0210).
+ */
+
+const FIND_ACTIVE_ACTOR_SQL = `
+  SELECT id
+  FROM user_accounts
+  WHERE username = $1 AND status = 'active'
+`;
+
+const LOCK_USER_ACCOUNT_SQL = `
+  SELECT id, username, status
+  FROM user_accounts
+  WHERE id = $1 OR username = $1
+  FOR UPDATE
+`;
+
+export function accountStatus(value: string): LocalAccountStatus {
+  if (!isAccountStatus(value)) {
+    throw authStoreError('User account row has an unknown status');
+  }
+  return value;
+}
+
+export function rethrowDatabaseFailure(error: unknown): never {
+  if (error instanceof AppError) {
+    throw error;
+  }
+  if (isPostgresUnavailable(error)) {
+    throw databaseUnavailableError(error);
+  }
+  throw error;
+}
+
+export async function findActiveActorId(
+  transaction: AuthSqlClient,
+  username: string,
+): Promise<string | undefined> {
+  const actorRows = await authQueryRows<{ id: string }>(
+    transaction,
+    FIND_ACTIVE_ACTOR_SQL,
+    [username],
+  );
+  return actorRows[0]?.id;
+}
+
+interface LockedTarget {
+  readonly id: string;
+  readonly username: string;
+  readonly status: LocalAccountStatus;
+}
+
+/**
+ * Resolves the operator's active account, then locks the target account row
+ * so the status act decides against a status nothing else can change.
+ */
+export async function lockActorAndTarget(
+  transaction: AuthSqlClient,
+  input: { readonly user: string; readonly actorUsername: string },
+): Promise<
+  | { readonly kind: 'actor_invalid' }
+  | { readonly kind: 'user_not_found' }
+  | {
+      readonly kind: 'found';
+      readonly actorId: string;
+      readonly target: LockedTarget;
+    }
+> {
+  const actorId = await findActiveActorId(transaction, input.actorUsername);
+  if (actorId === undefined) return { kind: 'actor_invalid' };
+  const row = (
+    await authQueryRows<{ id: string; username: string; status: string }>(
+      transaction,
+      LOCK_USER_ACCOUNT_SQL,
+      [input.user],
+    )
+  )[0];
+  if (row === undefined) return { kind: 'user_not_found' };
+  return {
+    kind: 'found',
+    actorId,
+    target: { ...row, status: accountStatus(row.status) },
+  };
+}
+
+export async function recordStatusAudit(
+  transaction: AuthTransactionClient,
+  input: {
+    readonly userAccountId: string | null;
+    readonly actorUserAccountId: string;
+    readonly action:
+      | 'user_account.disabled'
+      | 'user_account.restored'
+      | 'user_account.closed'
+      | 'refresh_session.revoked_all';
+    readonly reason?: UserAccountClosureReason;
+    readonly requestId: string;
+    readonly occurredAt: Date;
+  },
+): Promise<void> {
+  const auditId = `uasa_${ulid()}`;
+  await transaction.userAccountStatusAudit.create({
+    data: {
+      id: auditId,
+      userAccountId: input.userAccountId,
+      actorUserAccountId: input.actorUserAccountId,
+      actorSource: 'self_declared_operator',
+      action: input.action,
+      reason: input.reason ?? null,
+      requestId: input.requestId,
+      occurredAt: input.occurredAt,
+    },
+  });
+}
+
+/** Ends every session and open credential of one account (ADR-0158). */
+export async function revokeAccountSessions(
+  transaction: AuthTransactionClient,
+  userAccountId: string,
+  at: Date,
+): Promise<RevokedSessionsCount> {
+  const refreshResult = await transaction.refreshToken.updateMany({
+    where: { userAccountId, revokedAt: null },
+    data: { revokedAt: at },
+  });
+  const webSessionResult = await transaction.webSession.updateMany({
+    where: { userAccountId, revokedAt: null },
+    data: { revokedAt: at },
+  });
+  const verificationResult =
+    await transaction.emailVerificationToken.updateMany({
+      where: { userAccountId, consumedAt: null },
+      data: { consumedAt: at, consumedReason: 'superseded' },
+    });
+  const passwordResetResult = await transaction.passwordResetToken.updateMany({
+    where: { userAccountId, consumedAt: null },
+    data: { consumedAt: at },
+  });
+  return {
+    refreshTokens: refreshResult.count,
+    webSessions: webSessionResult.count,
+    verificationTokens: verificationResult.count,
+    passwordResetTokens: passwordResetResult.count,
+  };
+}

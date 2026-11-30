@@ -81,6 +81,9 @@ export const LOCK_INVITATION_SQL = `
  * The account must still be active where the membership is granted, not only at
  * the guard. A disabled account simply resolves no row here, so it lands in
  * the one generic token rejection rather than earning an outcome of its own.
+ * The row is held shared so an Account closure, which takes it `FOR UPDATE`,
+ * either commits first and resolves no row here or waits for this grant and
+ * then releases the membership it created (ADR-0210).
  * The Organization status is not joined here: this transaction already holds
  * that row shared and reads it from the lock.
  */
@@ -92,6 +95,7 @@ export const ACCEPTING_ACCOUNT_SQL = `
    AND identity.provider = 'password'
   WHERE account.id = $1
     AND account.status = 'active'
+  FOR SHARE OF account
 `;
 
 /**

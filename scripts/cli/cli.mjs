@@ -236,6 +236,12 @@ const disableUserAccountDescriptor = cliRunnerDescriptor(
   'runDisableUserAccountCommand',
   'disable user account command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').runCloseUserAccountCommand>} */
+const closeUserAccountDescriptor = cliRunnerDescriptor(
+  'commands/user-account-closure',
+  'runCloseUserAccountCommand',
+  'close user account command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-status').runRestoreUserAccountCommand>} */
 const restoreUserAccountDescriptor = cliRunnerDescriptor(
   'commands/user-account-status',
@@ -1222,6 +1228,39 @@ async function userAccountStatusCommand(options, status) {
   if (outcome === 'user_not_found' || outcome === 'actor_invalid') {
     usageError();
   }
+  if (outcome === 'account_closed' || outcome === 'not_disabled') {
+    throw new Error(`${command} refused; nothing was changed`);
+  }
+}
+
+const CLOSURE_REASONS = new Set(['subject_request', 'operator_decision']);
+
+// Account closure is terminal (ADR-0209, ADR-0210). `--reason` says why:
+// `subject_request` when the person asked, `operator_decision` otherwise.
+// `--dry-run true` runs the closure and rolls it back, so the preview names
+// the sessions, memberships, and blocking Organizations a real run meets.
+/** @param {CliOptions} options */
+async function userAccountClosureCommand(options) {
+  const user = requiredOption(options, 'user');
+  const actorUsername = requiredOption(options, 'actor');
+  const reason = requiredOption(options, 'reason');
+  if (!CLOSURE_REASONS.has(reason)) usageError();
+  const dryRun = booleanOption(options, 'dry-run');
+  requireOperatorSafety(await prepareOperatorMutation('user:close', options));
+
+  const outcome = await runCliCommand(closeUserAccountDescriptor, {
+    databaseUrl: controlPlaneDatabaseUrl(),
+    user,
+    actorUsername,
+    reason: /** @type {'subject_request' | 'operator_decision'} */ (reason),
+    dryRun,
+  });
+  if (outcome === 'user_not_found' || outcome === 'actor_invalid') {
+    usageError();
+  }
+  if (outcome === 'sole_owner' || outcome === 'actor_is_target') {
+    throw new Error('user:close refused; nothing was changed');
+  }
 }
 
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
@@ -1638,6 +1677,10 @@ async function main() {
   }
   if (command === 'user:restore') {
     await userAccountStatusCommand(options, 'active');
+    return;
+  }
+  if (command === 'user:close') {
+    await userAccountClosureCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {

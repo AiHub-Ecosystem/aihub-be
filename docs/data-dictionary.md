@@ -24,7 +24,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | PasswordResetToken                  | auth        | 7       |
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
-| UserAccountStatusAudit              | auth        | 9       |
+| UserAccountStatusAudit              | auth        | 10      |
 | SandboxDispatchReservation          | gateway     | 7       |
 | SandboxAllowanceDefault             | gateway     | 2       |
 | SandboxAllowanceOverride            | gateway     | 3       |
@@ -371,6 +371,7 @@ Owner: `auth`
 | actorUserAccountId | String       | @map("actor_user_account_id")                                                                                            |
 | actorSource        | String       | @default("legacy_unknown") @map("actor_source")                                                                          |
 | action             | String       |                                                                                                                          |
+| reason             | String?      |                                                                                                                          |
 | requestId          | String       | @map("request_id")                                                                                                       |
 | occurredAt         | DateTime     | @map("occurred_at") @db.Timestamptz(6)                                                                                   |
 | userAccount        | UserAccount? | @relation("target_status_audits", fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)     |

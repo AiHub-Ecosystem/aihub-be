@@ -4,7 +4,11 @@ import { hasOneWritingSystem } from './script-mix';
 export const PASSWORD_MIN_CODE_POINTS = 12;
 export const PASSWORD_MAX_CODE_POINTS = 128;
 
-export type LocalAccountStatus = 'pending_verification' | 'active' | 'disabled';
+export type LocalAccountStatus =
+  | 'pending_verification'
+  | 'active'
+  | 'disabled'
+  | 'closed';
 
 export interface RegistrationInput {
   readonly email: string;

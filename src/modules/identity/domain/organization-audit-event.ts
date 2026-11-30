@@ -215,6 +215,8 @@ interface DisabledDraft {
   readonly username: string;
   readonly role: OrganizationAuditRole;
   readonly denial?: OrganizationAuditDenial;
+  /** Set when Account closure ended the membership (ADR-0210). */
+  readonly cause?: 'account_closure';
 }
 
 interface OwnerTransferredDraft {
@@ -409,7 +411,12 @@ function shape(draft: OrganizationAuditDraft): Shape {
         targetLabel: draft.username,
         detail:
           denial === undefined
-            ? { role: draft.role, fromStatus: 'active', toStatus: 'disabled' }
+            ? {
+                role: draft.role,
+                fromStatus: 'active',
+                toStatus: 'disabled',
+                ...(draft.cause === undefined ? {} : { cause: draft.cause }),
+              }
             : { role: draft.role, denial },
         outcome,
       };
