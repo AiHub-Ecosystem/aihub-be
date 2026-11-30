@@ -9,7 +9,6 @@ import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
-import type { SpeakingV2ResultOwnershipPort } from '@/modules/speaking/application/speaking-v2-result-ownership.port';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 import {
   SPEAKING_GRADING_JOB_ERRORS,
@@ -48,7 +47,6 @@ export interface ProcessSpeakingGradingJobDependencies {
   readonly audioStorage: Pick<SpeakingAudioAssetStoragePort, 'readObject'>;
   readonly concurrencyLimiter: ConcurrencyLimiterPort;
   readonly orchestrator: GradingOrchestratorPort;
-  readonly resultOwnership: Pick<SpeakingV2ResultOwnershipPort, 'record'>;
   readonly finalizer: MeteringFinalizerPort;
   readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>;
   readonly now?: () => Date;
@@ -280,18 +278,6 @@ export class ProcessSpeakingGradingJob {
       environment: job.environment,
     };
     try {
-      await this.dependencies.resultOwnership.record(
-        owner,
-        'response',
-        result.data.meta.response_id,
-      );
-      if (job.request.partResultId !== undefined) {
-        await this.dependencies.resultOwnership.record(
-          owner,
-          'part',
-          job.request.partResultId,
-        );
-      }
       const succeeded = await this.dependencies.repository.succeed({
         jobId: job.jobId,
         result: result.data,

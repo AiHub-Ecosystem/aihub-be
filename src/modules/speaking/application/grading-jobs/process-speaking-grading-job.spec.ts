@@ -15,7 +15,6 @@ import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
-import type { SpeakingV2ResultOwnershipPort } from '@/modules/speaking/application/speaking-v2-result-ownership.port';
 import type { SpeakingAudioAsset } from '@/modules/speaking/domain/speaking-audio-asset';
 import { ProcessSpeakingGradingJob } from './process-speaking-grading-job';
 import type {
@@ -83,7 +82,7 @@ function harness(
     readonly readError?: unknown;
     readonly advanceReadClockMs?: number;
     readonly dispatchError?: unknown;
-    readonly recordError?: unknown;
+    readonly succeedError?: unknown;
     readonly permit?: 'allowed' | 'denied';
     readonly acquireError?: unknown;
     readonly markDispatchStarted?: boolean;
@@ -111,7 +110,10 @@ function harness(
         ? undefined
         : (options.jobAfterSucceed ?? { ...job, status: 'running' as const }),
     ),
-    succeed: jest.fn(async () => options.succeed ?? true),
+    succeed: jest.fn(async () => {
+      if (options.succeedError !== undefined) throw options.succeedError;
+      return options.succeed ?? true;
+    }),
     releaseQuotaReservation: jest.fn(async () => true),
     fail: jest.fn(async (): Promise<boolean> => true),
   } satisfies Pick<
@@ -164,14 +166,6 @@ function harness(
     };
   });
   const orchestrator = { execute } as unknown as GradingOrchestratorPort;
-  const record = jest.fn(async () => {
-    if (options.recordError !== undefined) throw options.recordError;
-    return undefined;
-  });
-  const resultOwnership = { record } satisfies Pick<
-    SpeakingV2ResultOwnershipPort,
-    'record'
-  >;
   const finalize = jest.fn(async (_input: MeteringFinalizeInput) => undefined);
   const finalizer = { finalize } satisfies MeteringFinalizerPort;
   const sandboxRelease = jest.fn(async () => undefined);
@@ -186,7 +180,6 @@ function harness(
     audioStorage,
     concurrencyLimiter,
     orchestrator,
-    resultOwnership,
     finalizer,
     sandboxBudget,
     now: () => new Date(clock),
@@ -199,7 +192,6 @@ function harness(
     audioStorage,
     concurrencyLimiter,
     execute,
-    record,
     finalize,
     release,
     sandboxRelease,
@@ -380,7 +372,7 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.fail).toHaveBeenCalled();
   });
 
-  it('stores the captured provider result, records ownership and finalizes metering once', async () => {
+  it('settles the captured provider result and finalizes metering once', async () => {
     const subject = harness({ advanceClockMs: 321 });
 
     await subject.processor.execute({
@@ -393,16 +385,6 @@ describe('ProcessSpeakingGradingJob', () => {
       result: questionResult,
       completedAt: new Date(NOW.getTime() + 321),
     });
-    expect(subject.record).toHaveBeenCalledTimes(1);
-    expect(subject.record).toHaveBeenCalledWith(
-      {
-        organizationId: job.organizationId,
-        endUserId: job.endUserId,
-        environment: job.environment,
-      },
-      'response',
-      questionResult.meta.response_id,
-    );
     expect(subject.execute).toHaveBeenCalledWith(
       expect.objectContaining({ identityMode: job.identityMode }),
     );
@@ -424,12 +406,6 @@ describe('ProcessSpeakingGradingJob', () => {
     );
     expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledWith(
       job.jobId,
-    );
-    expect(subject.repository.succeed.mock.invocationCallOrder[0]).toBeLessThan(
-      subject.finalize.mock.invocationCallOrder[0]!,
-    );
-    expect(subject.finalize.mock.invocationCallOrder[0]).toBeLessThan(
-      subject.repository.releaseQuotaReservation.mock.invocationCallOrder[0]!,
     );
     expect(subject.release).toHaveBeenCalledTimes(1);
   });
@@ -456,6 +432,9 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledWith(
       job.jobId,
     );
+    expect(subject.finalize).toHaveBeenCalledTimes(1);
+    expect(subject.execute).toHaveBeenCalledTimes(1);
+    expect(subject.queue.enqueue).not.toHaveBeenCalled();
   });
 
   it('does not finalize a dispatched success when the job still exists after completion fails', async () => {
@@ -488,39 +467,6 @@ describe('ProcessSpeakingGradingJob', () => {
 
     expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledTimes(1);
     expect(subject.release).toHaveBeenCalledTimes(1);
-  });
-
-  it('records Part ownership when the job is linked to a Part result', async () => {
-    const linkedJob: SpeakingGradingJob = {
-      ...job,
-      status: 'running',
-      request: { ...job.request, partResultId: 'part-result-1' },
-    };
-    const subject = harness({ claimed: linkedJob });
-
-    await subject.processor.execute({
-      jobId: job.jobId,
-      environment: job.environment,
-    });
-
-    const owner = {
-      organizationId: job.organizationId,
-      endUserId: job.endUserId,
-      environment: job.environment,
-    };
-    expect(subject.record).toHaveBeenNthCalledWith(
-      1,
-      owner,
-      'response',
-      questionResult.meta.response_id,
-    );
-    expect(subject.record).toHaveBeenNthCalledWith(
-      2,
-      owner,
-      'part',
-      'part-result-1',
-    );
-    expect(subject.repository.succeed).toHaveBeenCalled();
   });
 
   it('stores the synchronous AUDIO_UNREADABLE code and still finalizes the dispatched attempt', async () => {
@@ -571,9 +517,9 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.release).toHaveBeenCalledTimes(1);
   });
 
-  it('suppresses metering and fails the job when result ownership recording fails', async () => {
+  it('suppresses metering and fails the job when atomic settlement fails', async () => {
     const subject = harness({
-      recordError: new Error('Ownership write failed'),
+      succeedError: new Error('Settlement write failed'),
     });
 
     await subject.processor.execute({
@@ -581,7 +527,7 @@ describe('ProcessSpeakingGradingJob', () => {
       environment: job.environment,
     });
 
-    expect(subject.repository.succeed).not.toHaveBeenCalled();
+    expect(subject.repository.succeed).toHaveBeenCalledTimes(1);
     expect(subject.finalize).not.toHaveBeenCalled();
     expect(subject.repository.fail).toHaveBeenCalledWith(
       expect.objectContaining({

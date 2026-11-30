@@ -131,6 +131,7 @@ import { PostgresSpeakingGradingJobRepository } from './infrastructure/grading-j
 import { SpeakingGradingJobSweepScheduler } from './infrastructure/grading-jobs/speaking-grading-job-sweep-scheduler';
 import { SpeakingQuotaReservationRegistration } from './infrastructure/grading-jobs/speaking-quota-reservation-registration';
 import { EraseSpeakingGradingJobs } from './public/speaking-grading-job-erasure';
+import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership-erasure';
 
 /**
  * Jobs a worker grades at once in this process, per Environment queue. The
@@ -175,6 +176,12 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
     inject: [SPEAKING_GRADING_JOB_REPOSITORY],
     useFactory: (repository: SpeakingGradingJobRepositoryPort) =>
       new EraseSpeakingGradingJobs(repository),
+  },
+  {
+    provide: EraseSpeakingResultOwnership,
+    inject: [SPEAKING_V2_RESULT_OWNERSHIP],
+    useFactory: (repository: SpeakingV2ResultOwnershipPort) =>
+      new EraseSpeakingResultOwnership(repository),
   },
   {
     provide: SpeakingQuotaReservationRegistration,
@@ -240,7 +247,6 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       SPEAKING_AUDIO_ASSET_STORAGE,
       CONCURRENCY_LIMITER,
       GRADING_ORCHESTRATOR,
-      SPEAKING_V2_RESULT_OWNERSHIP,
       METERING_FINALIZER,
       SANDBOX_DISPATCH_BUDGET,
     ],
@@ -251,7 +257,6 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       audioStorage: SpeakingAudioAssetStoragePort,
       concurrencyLimiter: ConcurrencyLimiterPort,
       orchestrator: GradingOrchestratorPort,
-      resultOwnership: SpeakingV2ResultOwnershipPort,
       finalizer: MeteringFinalizerPort,
       sandboxBudget: SandboxDispatchBudgetPort,
     ) =>
@@ -262,7 +267,6 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
         audioStorage,
         concurrencyLimiter,
         orchestrator,
-        resultOwnership,
         finalizer,
         sandboxBudget,
       }),
@@ -495,6 +499,10 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       useValue: new InFlightCeiling(SPEAKING_UPLOADS_IN_FLIGHT_MAX),
     },
   ],
-  exports: [SpeakingAudioUploadSweep, EraseSpeakingGradingJobs],
+  exports: [
+    SpeakingAudioUploadSweep,
+    EraseSpeakingGradingJobs,
+    EraseSpeakingResultOwnership,
+  ],
 })
 export class SpeakingModule {}

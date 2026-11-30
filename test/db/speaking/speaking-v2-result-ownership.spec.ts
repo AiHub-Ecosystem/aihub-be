@@ -1,6 +1,9 @@
 import { ulid } from 'ulid';
 
-import type { SpeakingV2ResultOwner } from '@/modules/speaking/application/speaking-v2-result-ownership.port';
+import type {
+  SpeakingV2ResultKind,
+  SpeakingV2ResultOwner,
+} from '@/modules/speaking/application/speaking-v2-result-ownership.port';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
@@ -27,6 +30,39 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
   });
 
   afterAll(async () => client.close());
+
+  it('erases every kind and environment for the exact Organization and End-User only, idempotently', async () => {
+    const target = { ...base, endUserId: "Learner-B' OR true --" };
+    const others = [
+      { ...target, organizationId: otherOrganizationId },
+      { ...target, endUserId: "learner-b' OR true --" },
+      { ...target, endUserId: 'Learner-C' },
+    ];
+    const kinds: readonly SpeakingV2ResultKind[] = ['response', 'part', 'test'];
+    for (const owner of [target, ...others]) {
+      for (const environment of ['production', 'sandbox']) {
+        for (const kind of kinds) {
+          await repository.record({ ...owner, environment }, kind, id);
+        }
+      }
+    }
+
+    await expect(repository.eraseByEndUser(target)).resolves.toBe(6);
+    await expect(repository.eraseByEndUser(target)).resolves.toBe(0);
+    for (const owner of [target, ...others]) {
+      for (const environment of ['production', 'sandbox']) {
+        for (const kind of kinds) {
+          await expect(
+            repository.findOwnedIds({ ...owner, environment }, kind, [id]),
+          ).resolves.toEqual(owner === target ? [] : [id]);
+        }
+      }
+    }
+    await repository.record(target, 'response', id);
+    await expect(
+      repository.findOwnedIds(target, 'response', [id]),
+    ).resolves.toEqual([id]);
+  });
 
   it('refuses a record for an Organization that does not exist', async () => {
     await expect(

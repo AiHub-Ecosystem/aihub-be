@@ -7,6 +7,10 @@ export interface SpeakingV2ResultOwner {
 }
 
 export interface SpeakingV2ResultOwnershipPort {
+  eraseByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
   record(
     owner: SpeakingV2ResultOwner,
     kind: SpeakingV2ResultKind,

@@ -1,0 +1,17 @@
+import type { SpeakingV2ResultOwnershipPort } from './speaking-v2-result-ownership.port';
+
+export class EraseSpeakingResultOwnership {
+  constructor(
+    private readonly repository: Pick<
+      SpeakingV2ResultOwnershipPort,
+      'eraseByEndUser'
+    >,
+  ) {}
+
+  execute(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return this.repository.eraseByEndUser(input);
+  }
+}
