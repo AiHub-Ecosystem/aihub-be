@@ -1,4 +1,5 @@
 import { File } from 'node:buffer';
+import { context } from '@opentelemetry/api';
 
 import {
   type Dispatcher,
@@ -16,6 +17,7 @@ import {
   type DownstreamPoolQueuedSample,
   setDownstreamPoolQueuedSource,
 } from '@/common/observability/metrics/metrics';
+import { createTraceContextHeaders } from '@/common/observability/tracing/inbound-trace-context-propagator';
 import { contractViolation } from '@/downstream/contract-violation';
 import type {
   DownstreamId,
@@ -166,6 +168,43 @@ function errorCode(error: unknown): string {
   return isRecord(error) && 'code' in error ? String(error['code']) : '';
 }
 
+function withoutTraceContextHeaders(
+  source: object | undefined,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source ?? {})) {
+    if (
+      typeof value === 'string' &&
+      !['traceparent', 'tracestate', 'baggage'].includes(key.toLowerCase())
+    ) {
+      headers[key] = value;
+    }
+  }
+  return headers;
+}
+
+function aiServiceRequestHeaders(
+  requestHeaders: DownstreamRequest['headers'] | undefined,
+  authorization: string | undefined,
+  contentType: string | undefined,
+  requestId: string,
+  deadlineMs: number,
+  configuredHeaders: Readonly<Record<string, string>> | undefined,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    ...createTraceContextHeaders(context.active()),
+    ...withoutTraceContextHeaders(requestHeaders),
+    ...(authorization === undefined ? {} : { authorization }),
+    ...(contentType === undefined ? {} : { 'content-type': contentType }),
+    'x-request-id': requestId,
+    'x-request-deadline': String(deadlineMs),
+    // Configured credentials are applied last so an adapter cannot replace
+    // the per-service credential header AIHUB owns (#1866).
+    ...withoutTraceContextHeaders(configuredHeaders),
+  };
+  return headers;
+}
+
 function isTransportFailure(error: unknown): boolean {
   const name = errorName(error);
   const code = errorCode(error);
@@ -298,24 +337,21 @@ export class DownstreamHttpClient {
     try {
       let response: Dispatcher.ResponseData;
       try {
+        const headers = aiServiceRequestHeaders(
+          request.headers,
+          options.authorization,
+          request.method === 'GET' || isMultipartBody(request.body)
+            ? undefined
+            : (request.contentType ?? 'application/json'),
+          options.requestId,
+          options.deadlineMs,
+          this.configuredHeaders[downstream],
+        );
         const requestOptions: Dispatcher.RequestOptions = {
           origin: base.origin,
           path: `${url.pathname}${url.search}`,
           method: request.method,
-          headers: {
-            ...request.headers,
-            ...(options.authorization === undefined
-              ? {}
-              : { authorization: options.authorization }),
-            ...(request.method === 'GET' || isMultipartBody(request.body)
-              ? {}
-              : { 'content-type': request.contentType ?? 'application/json' }),
-            'x-request-id': options.requestId,
-            'x-request-deadline': String(options.deadlineMs),
-            // Configured credentials are applied last: an adapter cannot
-            // replace the per-service credential header AIHUB owns (#1866).
-            ...this.configuredHeaders[downstream],
-          },
+          headers,
           signal: options.signal,
           headersTimeout: options.deadlineMs,
           bodyTimeout: options.deadlineMs,
