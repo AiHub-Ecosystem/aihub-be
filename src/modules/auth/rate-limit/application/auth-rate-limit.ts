@@ -1,4 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+
 import type { AuthRateLimiterPort } from './auth-rate-limiter.port';
 
 type AuthRateLimit = Parameters<AuthRateLimiterPort['consume']>[0];
@@ -90,4 +92,23 @@ export async function enforceAuthRateLimits(
   limits: readonly AuthRateLimit[],
 ): Promise<void> {
   await applyRateLimits(limiter, limits, 'consume');
+}
+
+/**
+ * Spends like enforceAuthRateLimits and counts a refusal on the shared
+ * rejection metric. Used by the Bearer budgets (ADR-0206, ADR-0207), which are
+ * admission seams rather than proof gates.
+ */
+export async function enforceAuthRateLimitsWithRejectionMetric(
+  limiter: AuthRateLimiterPort,
+  limits: readonly AuthRateLimit[],
+): Promise<void> {
+  try {
+    await enforceAuthRateLimits(limiter, limits);
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'RATE_LIMITED') {
+      recordRejected('rate_limit');
+    }
+    throw error;
+  }
 }

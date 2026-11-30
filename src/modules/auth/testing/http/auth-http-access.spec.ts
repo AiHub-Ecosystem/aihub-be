@@ -258,7 +258,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
 
   it('returns a rate-limit refusal with Retry-After for an exhausted Bearer budget', async () => {
     seedActiveAccount();
-    c.limiter.blockedKeys.add(`bearer_user:${USER_ID}`);
+    c.limiter.allowed = false;
 
     const response = await c.app.inject({
       method: 'GET',

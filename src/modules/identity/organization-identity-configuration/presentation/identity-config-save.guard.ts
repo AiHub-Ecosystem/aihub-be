@@ -6,19 +6,20 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { AppError } from '@/common/errors/app-error';
 import { authenticatedUserContextMissing } from '@/common/errors/auth-boundary-errors';
-import { recordRejected } from '@/common/observability/metrics/rejected-metric';
-import { enforceAuthRateLimits } from '@/modules/auth/public/auth-rate-limit';
+import { enforceAuthRateLimitsWithRejectionMetric } from '@/modules/auth/public/auth-rate-limit';
 import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
-const IDENTITY_CONFIG_SAVE_LIMIT = 10;
-const IDENTITY_CONFIG_SAVE_WINDOW_MS = 15 * 60_000;
+const IDENTITY_CONFIG_SAVE_RATE_LIMIT = {
+  scope: 'identity_config_user',
+  limit: 10,
+  windowMs: 15 * 60_000,
+} as const;
 
-/** Runs after JWT authentication and before pipes reject malformed saves (ADR-0206). */
+/** Runs after JWT authentication and before pipes reject malformed saves (ADR-0207). */
 @Injectable()
 export class IdentityConfigSaveGuard implements CanActivate {
   constructor(
@@ -31,21 +32,9 @@ export class IdentityConfigSaveGuard implements CanActivate {
     const userId = request.aihubUser?.userId;
     if (userId === undefined) throw authenticatedUserContextMissing();
 
-    try {
-      await enforceAuthRateLimits(this.rateLimiter, [
-        {
-          scope: 'identity_config_user',
-          key: userId,
-          limit: IDENTITY_CONFIG_SAVE_LIMIT,
-          windowMs: IDENTITY_CONFIG_SAVE_WINDOW_MS,
-        },
-      ]);
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'RATE_LIMITED') {
-        recordRejected('rate_limit');
-      }
-      throw error;
-    }
+    await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
+      { ...IDENTITY_CONFIG_SAVE_RATE_LIMIT, key: userId },
+    ]);
     return true;
   }
 }

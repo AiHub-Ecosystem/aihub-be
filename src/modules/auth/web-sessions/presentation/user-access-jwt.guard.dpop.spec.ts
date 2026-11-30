@@ -2,6 +2,7 @@ import type { ExecutionContext } from '@nestjs/common';
 
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { invalidUserAccessToken } from '@/modules/auth/shared/application/local-auth-errors';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
   createInMemoryAuthState,
   seedAccount,
@@ -20,10 +21,6 @@ import { UserAccessJwtGuard } from './user-access-jwt.guard';
 
 const ISSUER = 'https://api.test.aihub.example.com';
 const TOKEN = 'compact.token.value';
-const ALLOW_RATE_LIMIT: AuthRateLimiterPort = {
-  check: async () => ({ allowed: true }),
-  consume: async () => ({ allowed: true }),
-};
 
 const webSession = {
   kind: 'web',
@@ -81,7 +78,7 @@ function setup(
   mode: DpopMode,
   token: VerifiedUserAccessToken,
   proofVerifier: DpopProofVerifierPort = { verify: async () => undefined },
-  rateLimiter: AuthRateLimiterPort = ALLOW_RATE_LIMIT,
+  rateLimiter: AuthRateLimiterPort = ALLOW_ALL_AUTH_RATE_LIMITER,
 ) {
   const state = createInMemoryAuthState();
   seedAccount(state, {
@@ -138,7 +135,7 @@ describe('UserAccessJwtGuard token use accounting', () => {
     'still measures a verified %s token use when the request budget refuses it',
     async (scheme) => {
       const { guard, uses, response } = setup('verify', webToken, undefined, {
-        ...ALLOW_RATE_LIMIT,
+        ...ALLOW_ALL_AUTH_RATE_LIMITER,
         consume: async () => ({ allowed: false, retryAfterMs: 60_000 }),
       });
 
@@ -183,7 +180,7 @@ describe('UserAccessJwtGuard token use accounting', () => {
         recordUse: (use) => uses.push(use),
         verifier: { verify: async () => undefined },
       },
-      ALLOW_RATE_LIMIT,
+      ALLOW_ALL_AUTH_RATE_LIMITER,
     );
 
     await expect(
