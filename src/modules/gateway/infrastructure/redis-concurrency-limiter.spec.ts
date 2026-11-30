@@ -1,4 +1,3 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
 import {
   beginShutdown,
@@ -9,10 +8,12 @@ import {
   largestRequestTimeoutMs,
 } from '@/common/http/runtime/shutdown-budget';
 import {
+  CONCURRENCY_RENEWAL_INTERVAL_MS,
   CONCURRENCY_STALE_LEASE_MS,
   type RedisConcurrencyClient,
   RedisConcurrencyLimiter,
 } from './redis-concurrency-limiter';
+import { REDIS_COMMAND_TIMEOUT_MS } from './redis-gateway.client';
 
 // What ioredis rejects with when the socket is not writable and the offline
 // queue is off: the command never reached Redis, so no lease can exist.
@@ -84,13 +85,13 @@ class FakeLogger {
 }
 
 describe('RedisConcurrencyLimiter', () => {
-  it('keeps a lease live for longer than any operation response deadline, so a request still being graded never frees its own slot', () => {
-    const longest = Math.max(
-      ...Object.values(OPERATION_CATALOG).map(({ timeoutMs }) => timeoutMs),
-    );
-
-    expect(CONCURRENCY_STALE_LEASE_MS).toBeGreaterThan(longest);
-    expect(longest).toBeGreaterThanOrEqual(300_000);
+  it('allows a timed-out renewal and the next attempt before either stale cutoff', () => {
+    // Renewal runs through settlement irrespective of the operation budget.
+    // Include the command timeout because attempts are serialized.
+    const twoAttempts =
+      2 * (CONCURRENCY_RENEWAL_INTERVAL_MS + REDIS_COMMAND_TIMEOUT_MS);
+    expect(twoAttempts).toBeLessThan(CONCURRENCY_STALE_LEASE_MS);
+    expect(twoAttempts).toBeLessThan(135_000);
   });
 
   it('does not close its injected Redis client during module teardown', async () => {

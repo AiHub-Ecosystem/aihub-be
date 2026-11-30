@@ -38,9 +38,10 @@ function isCommandNotSent(error: unknown): boolean {
 
 /** A refused permit is told to wait this long, plus up to as long again. */
 export const CONCURRENCY_RETRY_AFTER_MS = 500;
-// A lease older than this no longer counts toward the cap, so it must outlast
-// the longest response deadline by the finalization margin.
-export const CONCURRENCY_STALE_LEASE_MS = largestRequestTimeoutMs() + 10_000;
+// ADR-0209: reclaim after this window without an acquire or renewal. Renewal
+// covers the entire execution, including preparation and the background deadline.
+export const CONCURRENCY_STALE_LEASE_MS = 310_000;
+export const CONCURRENCY_RENEWAL_INTERVAL_MS = 30_000;
 export const LEASE_REMOVAL_RETRY_MS = 1_000;
 // Retry for as long as the background drain waits, keeping 15 seconds of it for
 // event-loop delay. Derived, so a longer route timeout widens both together.
@@ -88,6 +89,23 @@ redis.call('SET', KEYS[3], ARGV[5], 'PX', stale_ms)
 return 1
 `;
 
+const RENEW_CONCURRENCY_SCRIPT = `
+if redis.call('GET', KEYS[#KEYS]) ~= ARGV[2] then return 0 end
+local server_time = redis.call('TIME')
+local now_ms = tonumber(server_time[1]) * 1000 + math.floor(tonumber(server_time[2]) / 1000)
+local stale_ms = tonumber(ARGV[3])
+for i = 1, #KEYS - 1 do
+  local score = redis.call('ZSCORE', KEYS[i], ARGV[1])
+  if not score or tonumber(score) <= now_ms - stale_ms then return 0 end
+end
+for i = 1, #KEYS - 1 do
+  redis.call('ZADD', KEYS[i], now_ms, ARGV[1])
+  redis.call('PEXPIRE', KEYS[i], stale_ms)
+end
+redis.call('PEXPIRE', KEYS[#KEYS], stale_ms)
+return 1
+`;
+
 const RELEASE_CONCURRENCY_SCRIPT = `
 if redis.call('GET', KEYS[#KEYS]) ~= ARGV[2] then return 0 end
 for i = 1, #KEYS - 1 do
@@ -113,7 +131,9 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
 
   constructor(
     private readonly client: RedisConcurrencyClient | undefined,
-    logger: LoggerLike = new Logger(RedisConcurrencyLimiter.name),
+    private readonly logger: LoggerLike = new Logger(
+      RedisConcurrencyLimiter.name,
+    ),
     private readonly random: () => number = Math.random,
   ) {
     this.health = new RedisHealthReporter(
@@ -201,8 +221,46 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     owner: string,
   ): ConcurrencyLease {
     let releaseAttempt: Promise<void> | undefined;
+    // Speaking can still be draining after module destruction.
+    let renewalTimer: ReturnType<typeof setTimeout>;
+    const scheduleRenewal = (): void => {
+      renewalTimer = setTimeout(() => {
+        void renew();
+      }, CONCURRENCY_RENEWAL_INTERVAL_MS);
+      renewalTimer.unref();
+    };
+    const renew = async (): Promise<void> => {
+      if (releaseAttempt !== undefined) return;
+      try {
+        const result = await client.eval(
+          RENEW_CONCURRENCY_SCRIPT,
+          keys.length,
+          ...keys,
+          member,
+          owner,
+          CONCURRENCY_STALE_LEASE_MS,
+        );
+        if (result !== 0 && result !== 1) {
+          throw internalError('Redis concurrency renewal response is invalid');
+        }
+        this.health.reportRecovered();
+        if (result === 0) {
+          if (releaseAttempt === undefined) {
+            this.logger.warn({ event: 'concurrency_permit_lost' });
+          }
+          return;
+        }
+      } catch (error) {
+        this.health.reportDegraded(error);
+      }
+      if (releaseAttempt === undefined) {
+        scheduleRenewal();
+      }
+    };
+    scheduleRenewal();
     return {
       release: () => {
+        clearTimeout(renewalTimer);
         releaseAttempt ??= Promise.resolve().then(async () => {
           try {
             await client.eval(

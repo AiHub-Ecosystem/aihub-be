@@ -59,20 +59,9 @@ Brief §15 observed: _"AI requests exhibit high latency and hold open connection
 
 Example: A customer sends 60 requests/minute (well within limit), but each request takes 30 seconds to run → at any given time, ~30 requests hang open against AI Writing. Three such customers will collapse AI Writing — **even though none of them ever breached their rate limits**.
 
-```ts
-const k = `v1:inflight:${orgId}`;
-await redis.zremrangebyscore(k, 0, Date.now() - 120_000); // prune stale/dead requests
-if ((await redis.zcard(k)) >= org.max_concurrent)
-  throw new ConcurrencyLimitError();
-await redis.zadd(k, Date.now(), requestId);
-try {
-  /* invoke downstream */
-} finally {
-  await redis.zrem(k, requestId);
-}
-```
+Admission atomically prunes stale members, checks the applicable ceilings, and adds a member to the Organization sorted set and, for Sandbox, the shared Sandbox sorted set. Redis uses its own clock. The sorted-set score lets later admissions reclaim slots left behind by a crashed worker. [ADR-0208](../../../adr/0208-concurrency-permit-ownership.md) defines execution identity and owner-checked release.
 
-We utilize a sorted set (zset) instead of `INCR`/`DECR` because sorted sets are **self-healing**: if a worker process crashes mid-execution, `finally` never runs, `DECR` is permanently lost, and counters drift upwards until that organization is indefinitely locked out. `zremrangebyscore` cleans up zombie entries older than 120 seconds automatically.
+[ADR-0209](../../../adr/0209-renew-concurrency-permits-during-execution.md) defines the lifetime policy. An active permit renews on a 30-second interval from acquire through preparation, dispatch, and settlement, including Writing completion after the response deadline. Redis can reclaim it 310 seconds after its most recent acquire or renewal. An expired or superseded hold cannot be renewed. A failed renewal retries on the next interval. Once Redis confirms the permit is lost, renewal stops and the admitted work follows its normal completion path.
 
 Default `max_concurrent = 20`/org → triggers `429 CONCURRENCY_LIMIT` with a short `retry_after_ms`: 500 ms plus 0–499 ms of jitter, so a burst refused together does not retry together (#403).
 

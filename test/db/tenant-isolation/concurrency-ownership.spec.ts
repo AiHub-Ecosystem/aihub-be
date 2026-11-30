@@ -15,6 +15,7 @@ import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrast
 
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import { concurrencyClock } from './concurrency-clock';
 import { createTenantIsolationRedisClients } from './fixtures';
 
 const clients = createTenantIsolationRedisClients();
@@ -65,10 +66,17 @@ it.each([0, 1] as const)(
       createdAt: now,
     };
     await repository.create(job);
+    const clockStart = 2_000_000_000_000;
+    const { limiter: timedLimiter, advanceTo } = concurrencyClock(
+      clients.gateway,
+      clockStart,
+    );
     const reading = [deferred(), deferred()] as const;
     const resumeRead = [deferred(), deferred()] as const;
     const dispatching = deferred();
     const settleDispatch = deferred();
+    const finalizing = deferred();
+    const settleFinalization = deferred();
     const dispatch = jest.fn(async () => {
       dispatching.resolve();
       await settleDispatch.promise;
@@ -82,7 +90,7 @@ it.each([0, 1] as const)(
       new ProcessSpeakingGradingJob({
         repository,
         queue: { enqueue: async () => undefined },
-        concurrencyLimiter: limiter,
+        concurrencyLimiter: timedLimiter,
         audioRepository: {
           findUpload: async () => ({
             kind: 'asset',
@@ -112,10 +120,19 @@ it.each([0, 1] as const)(
         },
         orchestrator: { execute: dispatch },
         resultOwnership: { record: async () => undefined },
-        finalizer: { finalize: async () => undefined },
+        finalizer: {
+          finalize: async () => {
+            finalizing.resolve();
+            await settleFinalization.promise;
+          },
+        },
         sandboxBudget: { release: async () => undefined },
         now: () => now,
       }).execute({ jobId: job.jobId, environment: job.environment });
+    jest.useFakeTimers({
+      now: clockStart,
+      doNotFake: ['nextTick', 'setImmediate'],
+    });
     const runs = [worker(0)];
     const request = {
       organizationId: job.organizationId,
@@ -124,6 +141,7 @@ it.each([0, 1] as const)(
     };
     try {
       await reading[0].promise;
+      await advanceTo(60_000);
       now = new Date(
         now.getTime() + SPEAKING_GRADING_JOB_POLICY.claimLeaseMs + 1,
       );
@@ -134,7 +152,8 @@ it.each([0, 1] as const)(
       const secondRun = worker(1);
       runs.push(secondRun);
       await reading[1].promise;
-      await expect(limiter.acquire(request)).resolves.toMatchObject({
+      await advanceTo(90_000);
+      await expect(timedLimiter.acquire(request)).resolves.toMatchObject({
         allowed: false,
       });
 
@@ -143,24 +162,41 @@ it.each([0, 1] as const)(
       const loser = winner === 0 ? 1 : 0;
       resumeRead[loser].resolve();
       await (winner === 0 ? secondRun : runs[0]);
-      const blocker = await limiter.acquire(request);
+      const blocker = await timedLimiter.acquire(request);
       if (!blocker.allowed)
         throw new Error('released losing claim did not free its slot');
       try {
         await expect(
-          limiter.acquire({ ...request, requestId: 'req_over_cap' }),
+          timedLimiter.acquire({ ...request, requestId: 'req_over_cap' }),
         ).resolves.toMatchObject({ allowed: false });
         expect(dispatch).toHaveBeenCalledTimes(1);
         expect(dispatch).toHaveBeenCalledWith(
           expect.objectContaining({ requestId: job.jobId }),
         );
+        await advanceTo(360_000);
+        settleDispatch.resolve();
+        await finalizing.promise;
+        await advanceTo(390_000);
+        await expect(
+          timedLimiter.acquire({ ...request, requestId: 'req_over_cap' }),
+        ).resolves.toMatchObject({ allowed: false });
+        settleFinalization.resolve();
+        await runs[winner];
+        const next = await timedLimiter.acquire({
+          ...request,
+          requestId: 'req_after_settlement',
+        });
+        expect(next.allowed).toBe(true);
+        if (next.allowed) await next.lease.release();
       } finally {
         await blocker.lease.release();
       }
     } finally {
       resumeRead.forEach((gate) => gate.resolve());
       settleDispatch.resolve();
+      settleFinalization.resolve();
       await Promise.allSettled(runs);
+      jest.useRealTimers();
     }
   },
 );

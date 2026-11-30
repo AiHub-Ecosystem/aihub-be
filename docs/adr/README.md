@@ -50,4 +50,5 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0205](0205-issue-restricted-sandbox-api-trial-keys.md)           | Issue restricted Sandbox API trial keys from the public demo            | Accepted; implementation pending               |
 | [0206](0206-bearer-request-rate-limit-fails-open.md)              | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; amended by ADR-0207                  |
 | [0207](0207-identity-config-save-admission.md)                    | Count identity configuration save attempts before HTTP validation       | Accepted; amends ADR-0206                      |
-| [0208](0208-concurrency-permit-ownership.md)                      | Concurrency permits distinguish overlapping Speaking job claims         | Accepted                                       |
+| [0208](0208-concurrency-permit-ownership.md)                      | Concurrency permits distinguish overlapping Speaking job claims         | Accepted; amended by ADR-0209                  |
+| [0209](0209-renew-concurrency-permits-during-execution.md)        | Renew concurrency permits during graded execution                       | Accepted                                       |
