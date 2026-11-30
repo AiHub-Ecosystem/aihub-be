@@ -4,6 +4,7 @@ import { Value } from '@sinclair/typebox/value';
 import { isRecord } from '@/common/is-record';
 import { OPAQUE_TOKEN_BINDINGS } from '@/common/security/opaque-token-issuer';
 import {
+  type MfaSecurityNotificationInput,
   composeApiKeyNearExpiryNotification,
   composeMfaSecurityNotification,
   composeOrganizationInviteEmail,
@@ -129,6 +130,21 @@ export const MAX_CREDENTIAL_LIFETIME_MS = Math.max(
 
 const API_KEY_NEAR_EXPIRY_KIND = 'api_key_near_expiry_notification';
 
+function mfaSecurityNotice(action: MfaSecurityNotificationInput['action']) {
+  return {
+    priorityTier: 2,
+    dailyBudgetBucket: 'priority',
+    staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
+    staleCancellationReason: 'not_actionable',
+    backpressureLifetimeMs: null,
+    handler: createEmailKindHandler(
+      MfaSecurityNotificationPayloadSchema,
+      () => undefined,
+      ({ email }) => composeMfaSecurityNotification({ email, action }),
+    ),
+  } as const;
+}
+
 export const EMAIL_KIND_POLICIES = {
   verification_email: {
     priorityTier: 1,
@@ -196,38 +212,11 @@ export const EMAIL_KIND_POLICIES = {
       hasUnrecognisedInvitationRole,
     ),
   },
-  mfa_enabled_notification: {
-    priorityTier: 2,
-    dailyBudgetBucket: 'priority',
-    staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'not_actionable',
-    backpressureLifetimeMs: null,
-    handler: createEmailKindHandler(
-      MfaSecurityNotificationPayloadSchema,
-      () => undefined,
-      (payload) =>
-        composeMfaSecurityNotification({
-          email: payload.email,
-          action: 'enabled',
-        }),
-    ),
-  },
-  mfa_removed_notification: {
-    priorityTier: 2,
-    dailyBudgetBucket: 'priority',
-    staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'not_actionable',
-    backpressureLifetimeMs: null,
-    handler: createEmailKindHandler(
-      MfaSecurityNotificationPayloadSchema,
-      () => undefined,
-      (payload) =>
-        composeMfaSecurityNotification({
-          email: payload.email,
-          action: 'removed',
-        }),
-    ),
-  },
+  mfa_enabled_notification: mfaSecurityNotice('enabled'),
+  mfa_removed_notification: mfaSecurityNotice('removed'),
+  mfa_recovery_codes_regenerated_notification: mfaSecurityNotice(
+    'recovery_codes_regenerated',
+  ),
   password_changed_notification: {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',

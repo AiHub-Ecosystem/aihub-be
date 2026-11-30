@@ -6,13 +6,17 @@ import {
 } from './mfa-policy';
 
 describe('MFA policy', () => {
-  it('accepts the current TOTP and one adjacent time step only', () => {
+  it('accepts TOTP when it matches exactly one step within the tolerance window', () => {
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
     const now = new Date(59_000);
     expect(verifyTotp(secret, '287082', now)).toBe(true);
     expect(verifyTotp(secret, '287082', new Date(89_000))).toBe(true);
     expect(verifyTotp(secret, '287082', new Date(119_000))).toBe(false);
     expect(verifyTotp(secret, '000000', now)).toBe(false);
+    expect(verifyTotp(secret, '468457', new Date(153_567 * 30_000))).toBe(true);
+    expect(verifyTotp(secret, '468457', new Date(153_568 * 30_000))).toBe(
+      false,
+    );
     expect(generateTotpSecret()).toMatch(/^[A-Z2-7]{32}$/u);
   });
 

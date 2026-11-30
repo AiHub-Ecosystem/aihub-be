@@ -78,7 +78,7 @@ export const SPEAKING_PUBLIC_ROUTES = {
     openApi: {
       summary: 'Create a Speaking Audio upload intent',
       description: [
-        'Creates a one-hour intent bound to the Organization and exact End-User ID resolved from `X-User-Identity`. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.',
+        'Creates a one-hour intent bound to the Organization and the resolved or AIHUB-generated End-User ID. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.',
         'The URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.',
       ].join('\n\n'),
       successDescription:

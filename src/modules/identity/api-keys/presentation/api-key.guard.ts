@@ -164,6 +164,7 @@ export class ApiKeyGuard implements CanActivate {
         configuration,
         {
           ...(bffVisitorIp === undefined ? {} : { clientIp: bffVisitorIp }),
+          trialOperation: operationId,
           forceFresh:
             isAiServiceScope(operation.requiredScope) ||
             additionalScopes.some(isAiServiceScope),

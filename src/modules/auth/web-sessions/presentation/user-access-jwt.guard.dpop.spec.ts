@@ -1,6 +1,8 @@
 import type { ExecutionContext } from '@nestjs/common';
 
+import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { invalidUserAccessToken } from '@/modules/auth/shared/application/local-auth-errors';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
   createInMemoryAuthState,
   seedAccount,
@@ -76,6 +78,7 @@ function setup(
   mode: DpopMode,
   token: VerifiedUserAccessToken,
   proofVerifier: DpopProofVerifierPort = { verify: async () => undefined },
+  rateLimiter: AuthRateLimiterPort = ALLOW_ALL_AUTH_RATE_LIMITER,
 ) {
   const state = createInMemoryAuthState();
   seedAccount(state, {
@@ -100,6 +103,7 @@ function setup(
         },
       },
     },
+    rateLimiter,
   );
   return { guard, seen, uses, response: { header: jest.fn() } };
 }
@@ -124,6 +128,27 @@ describe('UserAccessJwtGuard token use accounting', () => {
       );
 
       expect(uses).toEqual([expected]);
+    },
+  );
+
+  it.each(['Bearer', 'DPoP'])(
+    'still measures a verified %s token use when the request budget refuses it',
+    async (scheme) => {
+      const { guard, uses, response } = setup('verify', webToken, undefined, {
+        ...ALLOW_ALL_AUTH_RATE_LIMITER,
+        consume: async () => ({ allowed: false, retryAfterMs: 60_000 }),
+      });
+
+      await expect(
+        guard.canActivate(
+          context(
+            requestWith({ authorization: `${scheme} ${TOKEN}`, dpop: 'p' }),
+            response,
+          ),
+        ),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+
+      expect(uses).toEqual([{ scheme: scheme.toLowerCase(), session: 'web' }]);
     },
   );
 
@@ -155,6 +180,7 @@ describe('UserAccessJwtGuard token use accounting', () => {
         recordUse: (use) => uses.push(use),
         verifier: { verify: async () => undefined },
       },
+      ALLOW_ALL_AUTH_RATE_LIMITER,
     );
 
     await expect(
@@ -165,6 +191,40 @@ describe('UserAccessJwtGuard token use accounting', () => {
       ),
     ).rejects.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
     expect(uses).toEqual([]);
+  });
+
+  it('spends nothing when a verified DPoP token fails proof validation', async () => {
+    const rateLimitCalls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+    const { guard, response } = setup(
+      'verify',
+      webToken,
+      {
+        verify: async () => {
+          throw invalidUserAccessToken();
+        },
+      },
+      {
+        check: async () => ({ allowed: true }),
+        consume: async (input) => {
+          rateLimitCalls.push(input);
+          return { allowed: false, retryAfterMs: 60_000 };
+        },
+      },
+    );
+
+    await expect(
+      guard.canActivate(
+        context(
+          requestWith({
+            authorization: `DPoP ${TOKEN}`,
+            dpop: 'invalid-proof',
+          }),
+          response,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
+
+    expect(rateLimitCalls).toEqual([]);
   });
 });
 

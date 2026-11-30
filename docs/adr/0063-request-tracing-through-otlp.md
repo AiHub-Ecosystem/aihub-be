@@ -1,7 +1,8 @@
 # ADR-0063: Trace request stages through OTLP
 
-- Status: Accepted
+- Status: Accepted; outbound trace propagation narrowed by [#2037](https://github.com/AiHub-Ecosystem/aihub-be/issues/2037)
 - Date: 2026-09-29
+- Related: [#417](https://github.com/AiHub-Ecosystem/aihub-be/issues/417)
 - Supersedes: [ADR-0012](0012-defer-distributed-tracing.md) (Stage A tracing deferral in [01-context-and-stack](../superpowers/specs/2026-09-07-aihub/01-context-and-stack.md) and [10-deployment-roadmap](../superpowers/specs/2026-09-07-aihub/10-deployment-roadmap.md))
 
 ## Context
@@ -19,7 +20,16 @@ Use the OpenTelemetry Node SDK with narrowly selected instrumentation for
 Fastify request lifecycles, ioredis, `pg`, and Undici. Start one server span per
 request from the route template and AIHUB-generated request ID; attach client
 spans for each Redis command, Postgres operation, and downstream HTTP request.
-Propagate W3C trace context downstream, without baggage.
+Propagate W3C trace context only on AI Service dispatch requests whose
+destination origin is in the AI Service origins already used by dispatch.
+Derive the permitted origins from that dispatch configuration; keep no second
+allowlist. Request purpose takes precedence over origin overlap: email provider,
+object storage, and customer-controlled Organization JWKS requests carry no
+`traceparent` or `tracestate`, even when their origin matches a configured AI
+Service. A redirect may receive trace context only when its destination is a
+configured AI Service origin and it remains part of AI Service dispatch.
+Existing sanitized outbound spans for email and JWKS stay in the AIHUB trace;
+this decision adds no object-storage instrumentation. Never propagate baggage.
 
 Export spans with OTLP/HTTP only when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is
 configured. Batch export away from the response path. Do not add a collector or

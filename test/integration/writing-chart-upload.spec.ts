@@ -362,8 +362,8 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
       }),
     };
     const identities: UserIdentityResolverPort = {
-      resolve: async ({ organizationId, value }) => ({
-        userId: value,
+      resolve: async ({ organizationId, value, generate }) => ({
+        userId: value ?? generate(),
         organizationId,
         scopes: [],
         mode: 'declared_id',

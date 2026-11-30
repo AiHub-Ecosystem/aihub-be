@@ -21,6 +21,7 @@ import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/infrastructure/postgres-speaking-audio-upload.repository';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 
 /**
@@ -321,12 +322,23 @@ const groups: readonly Group[] = [
           chartOwner,
           NOW,
         ),
+      erasureCandidates: (client) =>
+        new PostgresWritingChartUploadRepository(client).erasureCandidates({
+          organizationId: ORG,
+          endUserId: chartIntent.endUserId,
+        }),
+      removeErasedUpload: (client) =>
+        new PostgresWritingChartUploadRepository(client).removeErasedUpload(
+          { ...chartIntent, publicationStartedAt: null },
+          NOW,
+        ),
     },
     unscoped: {
       cleanupCandidates: SWEEP,
       removeCleanupCandidate: SWEEP,
       lock: HELPER,
       transaction: HELPER,
+      erasureTransaction: HELPER,
       run: HELPER,
     },
   },
@@ -579,6 +591,20 @@ function methodNames(prototype: object): string[] {
 }
 
 describe('Organization seam coverage (#785, ADR-0109)', () => {
+  it('Speaking ownership erasure runs inside the Organization seam', async () => {
+    const prisma = new ScriptedPrisma();
+    const repository = new PostgresSpeakingV2ResultOwnershipRepository(
+      prisma.client(),
+    );
+
+    await repository.eraseByEndUser({
+      organizationId: ORG,
+      endUserId: 'Learner-A',
+    });
+
+    expect(seamViolations(prisma)).toEqual([]);
+  });
+
   it.each(groups.map((group) => [group.name, group] as const))(
     '%s classifies every method',
     (_name, group) => {

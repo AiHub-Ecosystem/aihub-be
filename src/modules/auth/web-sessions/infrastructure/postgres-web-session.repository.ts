@@ -3,7 +3,6 @@ import {
   type AuthRepositoryClient,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { passwordHashIsCurrent } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import { insertWebSession } from '@/modules/auth/shared/infrastructure/web-session-statements';
 import type {
   CreateWebSessionInput,
@@ -26,18 +25,10 @@ export class PostgresWebSessionRepository implements WebSessionRepositoryPort {
         input.userId,
         input.mfaProof,
         input.now,
+        input.expectedPasswordHash,
       );
       if (admission === undefined) return false;
 
-      if (
-        !(await passwordHashIsCurrent(
-          transaction,
-          input.userId,
-          input.expectedPasswordHash,
-        ))
-      ) {
-        return false;
-      }
       await insertWebSession(
         transaction,
         {

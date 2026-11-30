@@ -157,10 +157,10 @@ const CODERABBIT_CONFIG_INPUT =
 
 /**
  * The trees the folder-entry ceilings measure (#1347): everything under
- * src/modules/, under the six scripts roots, and under test/.
+ * src/modules/, the Operator CLI root, the six scripts roots, and test/.
  */
 const FOLDER_ENTRIES_INPUT =
-  /^(?:src\/modules\/|scripts\/(?:ci|cli|generate|checks|ops|runtime)\/|test\/)/;
+  /^(?:src\/(?:modules|cli)\/|scripts\/(?:ci|cli|generate|checks|ops|runtime)\/|test\/)/;
 
 /** @param {string} dir @returns {string[]} */
 function listDirEntries(dir) {

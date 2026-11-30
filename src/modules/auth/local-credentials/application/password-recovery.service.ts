@@ -8,7 +8,10 @@ import {
 import type { PasswordResetTokenRepositoryPort } from '@/modules/auth/password-reset/application/password-reset-token-repository.port';
 import type { PasswordResetTokenPort } from '@/modules/auth/password-reset/application/password-reset-token.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { enforceAuthRateLimits } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
+  authCallerGroup,
+  enforceAuthRateLimits,
+} from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import { invalidPasswordResetToken } from '@/modules/auth/shared/application/local-auth-errors';
@@ -58,11 +61,11 @@ export class PasswordRecoveryService implements PasswordRecoveryPort {
       await enforceAuthRateLimits(this.rateLimiter, [
         {
           ...PASSWORD_RECOVERY_RATE_LIMITS.forgotPassword.ip,
-          key: ip,
+          key: authCallerGroup(ip),
         },
         {
           ...AUTH_EMAIL_REQUEST_LIMIT,
-          key: JSON.stringify([ip, normalizedEmail]),
+          key: JSON.stringify([authCallerGroup(ip), normalizedEmail]),
         },
       ]);
 
@@ -138,7 +141,7 @@ export class PasswordRecoveryService implements PasswordRecoveryPort {
     await enforceAuthRateLimits(this.rateLimiter, [
       {
         ...PASSWORD_RECOVERY_RATE_LIMITS.resetPassword.ip,
-        key: ip,
+        key: authCallerGroup(ip),
       },
       {
         ...PASSWORD_RECOVERY_RATE_LIMITS.resetPassword.token,

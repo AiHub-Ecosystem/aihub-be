@@ -152,6 +152,8 @@ const BFF_API_KEY_PATHS: ReadonlySet<string> = new Set(
     .map((route) => route.path),
 );
 
+const SANDBOX_TRIAL_PATH = PUBLIC_ROUTES['sandbox.demo-key.trial'].path;
+
 export function addBffClientSecret(items: unknown[]): void {
   for (const item of items) {
     if (!isRecord(item)) continue;
@@ -159,11 +161,18 @@ export function addBffClientSecret(items: unknown[]): void {
     if (isRecord(item['request'])) {
       const url = item['request']['url'];
       const path = isRecord(url) ? url['path'] : undefined;
+      const requestPath =
+        Array.isArray(path) && path.every((part) => typeof part === 'string')
+          ? `/${path.join('/')}`
+          : undefined;
       if (
-        Array.isArray(path) &&
-        path.every((part) => typeof part === 'string') &&
-        BFF_API_KEY_PATHS.has(`/${path.join('/')}`)
+        requestPath !== undefined &&
+        (requestPath === SANDBOX_TRIAL_PATH ||
+          BFF_API_KEY_PATHS.has(requestPath))
       ) {
+        if (requestPath === SANDBOX_TRIAL_PATH) {
+          item['request']['auth'] = { type: 'noauth' };
+        }
         const headers = Array.isArray(item['request']['header'])
           ? item['request']['header']
           : [];
@@ -174,7 +183,14 @@ export function addBffClientSecret(items: unknown[]): void {
               header['key'] === BFF_CLIENT_SECRET_HEADER.key,
           )
         ) {
-          headers.push(BFF_CLIENT_SECRET_HEADER);
+          headers.push(
+            requestPath === SANDBOX_TRIAL_PATH
+              ? {
+                  ...BFF_CLIENT_SECRET_HEADER,
+                  value: '{{sandboxTrialClientSecret}}',
+                }
+              : BFF_CLIENT_SECRET_HEADER,
+          );
         }
         item['request']['header'] = headers;
       }

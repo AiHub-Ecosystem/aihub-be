@@ -6,8 +6,8 @@
  *
  * Scope, recorded here and in AGENTS.md so "each root" is not ambiguous:
  *   - 15-entry ceiling: the six scripts roots (scripts/{cli,ops,generate,
- *     checks,ci,runtime}) and the test roots the grouping sentence names
- *     (test/, test/cli/, test/integration/).
+ *     checks,ci,runtime}), the Operator CLI root (src/cli/), and the test
+ *     roots the grouping sentence names (test/, test/cli/, test/integration/).
  *   - 20-entry ceiling: every layer folder under src/modules/ — a directory
  *     named application, domain, infrastructure, presentation, public or
  *     testing at any depth — plus each direct feature subfolder of one, the
@@ -31,7 +31,7 @@ import { pathToFileURL } from 'node:url';
 export const SCRIPTS_CEILING = 15;
 export const LAYER_CEILING = 20;
 
-/** The six scripts roots and the test roots the grouping sentence names. */
+/** The six scripts roots, Operator CLI root, and named test roots. */
 export const MEASURED_ROOTS = [
   'scripts/ci',
   'scripts/cli',
@@ -39,6 +39,7 @@ export const MEASURED_ROOTS = [
   'scripts/checks',
   'scripts/ops',
   'scripts/runtime',
+  'src/cli',
   'test',
   'test/cli',
   'test/integration',

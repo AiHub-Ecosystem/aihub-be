@@ -8,6 +8,7 @@ export {
   WRITING_CHART_ORPHAN_GRACE_MS,
   WRITING_CHART_PUBLICATION_LEASE_MS,
 } from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
+export { EraseWritingChartUploads } from '@/modules/writing/chart-uploads/application/erase-writing-chart-uploads';
 export { WritingChartUploadSweep } from '@/modules/writing/chart-uploads/application/writing-chart-upload.sweep';
 export type {
   WritingChartUploadRepositoryPort,

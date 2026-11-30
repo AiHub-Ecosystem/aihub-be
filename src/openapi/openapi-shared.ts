@@ -1,5 +1,6 @@
 import { type TSchema, Type } from '@sinclair/typebox';
 
+import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
 import type { CacheControlPolicy } from '@/catalog/openapi-operation-metadata';
 import {
   type IdempotencyMode,
@@ -238,7 +239,8 @@ export function errorsByStatus(): ReadonlyMap<
     // Only a retired major answers with it, and a retired major has no
     // document; the Integration Guide describes it instead.
     if (code === 'API_VERSION_RETIRED') continue;
-    // Only the practice-session operation publishes this 409 code.
+    // Documented on the regeneration route, which is only available in v1.
+    if (code === 'AUTH_RECOVERY_CODES_STALE') continue;
     if (code === 'WRITING_SESSION_CONFLICT') continue;
     const status = httpStatusForErrorCode(code);
     const codes = grouped.get(status);
@@ -329,6 +331,30 @@ export const USER_IDENTITY_PARAMETER = {
     'Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent.',
 };
 
+export const OPTIONAL_USER_IDENTITY_PARAMETER = {
+  ...USER_IDENTITY_PARAMETER,
+  required: false,
+  description: `${USER_IDENTITY_PARAMETER.description} When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header.`,
+};
+
+const GENERATED_USER_IDENTITY_HEADER = {
+  'X-User-Identity': {
+    description:
+      'Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.',
+    schema: { type: 'string' },
+  },
+};
+
+function userIdentityParameter(allowsGeneratedIdentity: boolean): {
+  $ref: string;
+} {
+  return {
+    $ref: allowsGeneratedIdentity
+      ? '#/components/parameters/OptionalUserIdentity'
+      : '#/components/parameters/UserIdentity',
+  };
+}
+
 function resolvedResponseSchema(
   operationId: string,
   operation: OperationDef,
@@ -350,24 +376,22 @@ export function operationToPathItem(
   operation: OperationDef,
   groupedErrors: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
 ): Record<string, unknown> {
-  const pathParamsSchema = operation.pathParamsSchema;
   const pathParameters = [...operation.path.matchAll(/\{([^}]+)\}/g)].map(
     ([, name]) => {
       if (name === undefined) throw new Error('Invalid path parameter');
-      const properties = isRecord(pathParamsSchema?.['properties'])
-        ? pathParamsSchema['properties']
-        : {};
-      const schema = properties[name];
+      const properties: unknown = operation.pathParamsSchema?.['properties'];
+      const schema = isRecord(properties) ? properties[name] : undefined;
       if (schema === undefined) {
         throw new Error(`${operationId} path parameter ${name} has no schema`);
       }
       return { name, in: 'path', required: true, schema };
     },
   );
+  const allowsGeneratedIdentity = allowsGeneratedUserIdentity(operationId);
   const parameters = [
     { $ref: '#/components/parameters/CorrelationId' },
     operation.identityScope === 'user'
-      ? { $ref: '#/components/parameters/UserIdentity' }
+      ? userIdentityParameter(allowsGeneratedIdentity)
       : undefined,
     idempotencyKeyParameter(operation.idempotency),
     ...pathParameters,
@@ -375,6 +399,7 @@ export function operationToPathItem(
 
   const successHeaders = {
     ...cacheControlHeadersOf(operation.cacheControl),
+    ...(allowsGeneratedIdentity ? GENERATED_USER_IDENTITY_HEADER : {}),
     ...(operation.idempotency !== 'none'
       ? {
           'Idempotent-Replay': {
@@ -467,6 +492,7 @@ export function publicRouteToPathItem(
     throw new Error(`${routeId} has no OpenAPI operation metadata`);
   }
 
+  const allowsGeneratedIdentity = allowsGeneratedUserIdentity(routeId);
   const parameters = [
     ...(metadata.includeCorrelationId === false
       ? []
@@ -475,12 +501,13 @@ export function publicRouteToPathItem(
       ? []
       : [idempotencyKeyParameter(route.idempotency)]),
     ...(route.publishedIdentityScope === 'user'
-      ? [{ $ref: '#/components/parameters/UserIdentity' }]
+      ? [userIdentityParameter(allowsGeneratedIdentity)]
       : []),
     ...(metadata.parameters ?? []),
   ];
   const successHeaders = {
     ...routeCacheControlHeadersOf(routeId),
+    ...(allowsGeneratedIdentity ? GENERATED_USER_IDENTITY_HEADER : {}),
     ...(metadata.etagHeaderDescription === undefined
       ? {}
       : {

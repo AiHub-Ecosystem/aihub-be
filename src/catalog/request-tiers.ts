@@ -59,6 +59,8 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'auth.mfa.enrollment': 'critical',
   'auth.mfa.enrollment.confirm': 'critical',
   'auth.mfa.remove': 'critical',
+  'auth.mfa.status': 'critical',
+  'auth.mfa.recovery_codes.regenerate': 'critical',
   'auth.verify_email': 'critical',
   'auth.resend_verification': 'critical',
   'auth.forgot_password': 'critical',
@@ -74,4 +76,5 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'auth.web_sessions.logout': 'critical',
   'sandbox.assertions.mint': 'critical',
   'sandbox.demo-key.validate': 'critical',
+  'sandbox.demo-key.trial': 'critical',
 };

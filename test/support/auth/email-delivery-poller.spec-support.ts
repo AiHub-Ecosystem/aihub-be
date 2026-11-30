@@ -110,6 +110,14 @@ export class FakeStore implements EmailDispatchPollerPort {
     return this.dispatchState;
   }
 
+  readonly firstHandoffs = new Set<string>();
+
+  async recordFirstProviderHandoff(input: { id: string }): Promise<boolean> {
+    if (this.firstHandoffs.has(input.id)) return false;
+    this.firstHandoffs.add(input.id);
+    return true;
+  }
+
   async markProviderAccepted(input: { id: string }): Promise<void> {
     this.accepted.push(input.id);
   }
@@ -418,6 +426,10 @@ export function harness(
     onProviderConfigurationFailure?: (failure: {
       readonly status: number;
     }) => void;
+    onFirstProviderHandoff?: (handoff: {
+      readonly kind: EmailDeliveryKind;
+      readonly latencyMs: number;
+    }) => void;
   } = {},
 ): {
   poller: EmailDeliveryPoller;
@@ -469,6 +481,9 @@ export function harness(
       ...(options.dailySendBudget === undefined
         ? {}
         : { dailySendBudget: options.dailySendBudget }),
+      ...(options.onFirstProviderHandoff === undefined
+        ? {}
+        : { onFirstProviderHandoff: options.onFirstProviderHandoff }),
     },
   );
   return {

@@ -9,7 +9,7 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
-## [2.14.0] - 2026-11-28
+## [2.15.0] - 2026-11-30
 
 ### Added
 
@@ -18,6 +18,60 @@ out.
   The response includes `planned_types`. A request that conflicts with the
   session's task, selected error, or planned indices returns
   `WRITING_SESSION_CONFLICT` with HTTP `409`.
+
+## [2.14.1] - 2026-11-29
+
+### Added
+
+- Bearer-authenticated requests are limited to 120 per minute per User Account;
+  Identity Configuration saves have a separate limit of 10 per 15 minutes.
+  Excess requests return `429 RATE_LIMITED` with `Retry-After`.
+
+## [1.24.0] - 2026-11-30
+
+### Added
+
+- `GET /v1/auth/mfa` reports MFA status and the number of unused Recovery
+  Codes for the signed-in account.
+- `POST /v1/auth/mfa/recovery-codes/regenerate` replaces the set after password
+  and TOTP verification. `AUTH_RECOVERY_CODES_STALE` signals that the client
+  must read the current status before starting a new replacement.
+
+## [1.23.0] - 2026-11-29
+
+### Added
+
+- Every User Access JWT-authenticated route declares `429 RATE_LIMITED` for the
+  Bearer Request Rate Limit; identity configuration saves also have a separate
+  10-attempt budget per 15 minutes. Both responses carry `Retry-After`.
+
+## [2.14.0] - 2026-11-29
+
+### Added
+
+- Production Organizations without active identity verification can omit
+  `X-User-Identity` when starting Writing grading, Writing exercises, or
+  synchronous Speaking question grading. AIHUB returns its assigned ID in the
+  `X-User-Identity` response header. Reuse the same ID for later steps.
+
+## [1.22.0] - 2026-11-29
+
+### Added
+
+- `POST /v1/sandbox/demo/api-keys/trial` lets the authorized Customer Web BFF
+  issue a 60-minute Sandbox key and a bound user ID when the trial is enabled.
+  The key is scoped to `POST /v2/ielts/writing/task2/grade` in Sandbox.
+
+## [1.21.0] - 2026-11-29
+
+### Added
+
+- Production Organizations without active identity verification can omit
+  `X-User-Identity` when starting Writing grading, creating a Writing chart or
+  Speaking audio upload intent, or grading Speaking synchronously. Speaking
+  JSON-by-URL grading allows omission only for catalogue samples. AIHUB
+  returns its assigned ID in the `X-User-Identity` response header. Reuse the
+  same ID for later steps.
 
 ## [2.13.0] - 2026-11-27
 

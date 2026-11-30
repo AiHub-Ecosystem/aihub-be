@@ -25,6 +25,7 @@ import {
   UploadSessionSweep,
 } from '@/modules/uploads/public';
 import { UploadsModule } from '@/modules/uploads/uploads.module';
+import { EraseWritingChartUploads } from './chart-uploads/application/erase-writing-chart-uploads';
 import {
   writingChartUploadSessionPolicy,
   writingChartUploadVerification,
@@ -155,7 +156,25 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       useFactory: (core: UploadSessionSweep) =>
         new WritingChartUploadSweep(core),
     },
+    {
+      provide: EraseWritingChartUploads,
+      inject: [
+        RUNTIME_PRISMA_CLIENT,
+        WRITING_CHART_UPLOAD_STORAGE,
+        WRITING_CHART_UPLOAD_CLOCK,
+      ],
+      useFactory: (
+        runtime: PrismaClientHolder,
+        storage: WritingChartUploadStoragePort,
+        clock: () => Date,
+      ) =>
+        new EraseWritingChartUploads(
+          new PostgresWritingChartUploadRepository(runtime.prisma),
+          storage,
+          clock,
+        ),
+    },
   ],
-  exports: [WritingChartUploadSweep],
+  exports: [WritingChartUploadSweep, EraseWritingChartUploads],
 })
 export class WritingModule {}

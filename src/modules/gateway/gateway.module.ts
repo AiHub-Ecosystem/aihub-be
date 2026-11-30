@@ -101,7 +101,9 @@ import { RATE_LIMITER } from './application/rate-limiter.port';
 import { SandboxAdmission } from './application/sandbox-admission';
 import {
   SANDBOX_DISPATCH_BUDGET,
+  SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
   type SandboxDispatchBudgetPort,
+  type TrialDispatchAuthorization,
 } from './application/sandbox-dispatch-budget.port';
 import { SHEDDING_LEVEL } from './application/shedding/shedding-level.port';
 import { ConfiguredTokenIssuer } from './infrastructure/dispatch/configured-token-issuer';
@@ -271,9 +273,15 @@ export const PRODUCTION_ADAPTERS = [
     },
     {
       provide: SANDBOX_DISPATCH_BUDGET,
-      inject: [RUNTIME_PRISMA_CLIENT],
-      useFactory: (runtime: PrismaClientHolder): SandboxDispatchBudgetPort =>
-        new PostgresSandboxDispatchBudget(runtime.prisma),
+      inject: [RUNTIME_PRISMA_CLIENT, appConfig.KEY],
+      useFactory: (
+        runtime: PrismaClientHolder,
+        configuration: ConfigType<typeof appConfig>,
+      ): SandboxDispatchBudgetPort =>
+        new PostgresSandboxDispatchBudget(runtime.prisma, undefined, {
+          organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
+          approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+        }),
     },
     {
       provide: RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
@@ -293,7 +301,14 @@ export const PRODUCTION_ADAPTERS = [
         sandboxBudget: SandboxDispatchBudgetPort,
         retryBudget: DownstreamRetryBudgetPort,
         circuitBreakers: DownstreamCircuitBreakers,
+        configuration: ConfigType<typeof appConfig>,
+        authorizeTrial?: TrialDispatchAuthorization,
       ): OperationDispatcherPort => {
+        if (
+          configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID !== undefined &&
+          !authorizeTrial
+        )
+          throw internalError('Sandbox trial authorization is not configured');
         const logger = new Logger(DISPATCHER_LOG_CONTEXT);
         const warn = (event: string): void => logger.warn({ event });
         const transport = new HttpOperationTransport(
@@ -316,6 +331,7 @@ export const PRODUCTION_ADAPTERS = [
           metricsDispatchObserver,
           warn,
           policy,
+          authorizeTrial,
         );
       },
       inject: [
@@ -325,6 +341,8 @@ export const PRODUCTION_ADAPTERS = [
         SANDBOX_DISPATCH_BUDGET,
         DOWNSTREAM_RETRY_BUDGET,
         DownstreamCircuitBreakers,
+        appConfig.KEY,
+        { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
       ],
     },
     {

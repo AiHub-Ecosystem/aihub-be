@@ -406,7 +406,9 @@ describe('buildOpenApiDocument', () => {
         const consumesUserIdentity = parameters.some(
           (parameter) =>
             isRecord(parameter) &&
-            parameter['$ref'] === '#/components/parameters/UserIdentity',
+            (parameter['$ref'] === '#/components/parameters/UserIdentity' ||
+              parameter['$ref'] ===
+                '#/components/parameters/OptionalUserIdentity'),
         );
         const claimsUser = operation['x-identity-scope'] === 'user';
 
@@ -1020,7 +1022,7 @@ describe('buildOpenApiDocument', () => {
         const lockout = (
           operation as { responses?: Record<string, { $ref?: unknown }> }
         ).responses?.['429'];
-        if (lockout === undefined) {
+        if (lockout === undefined || method === 'head') {
           continue;
         }
         if (path.startsWith('/v1/auth')) {
@@ -1037,6 +1039,9 @@ describe('buildOpenApiDocument', () => {
       authenticationRoutes.map(() => '#/components/responses/AuthRateLimited'),
     );
     expect(otherRefs).not.toContain('#/components/responses/AuthRateLimited');
+    const mfaHeadLockout = doc.paths['/v1/auth/mfa']?.head?.responses['429'];
+    expect(mfaHeadLockout).toHaveProperty('headers.Retry-After');
+    expect(mfaHeadLockout).not.toHaveProperty('content');
     // The routes that answered with a header before this rule existed, kept so a
     // future registry edit that drops one of them is visible here.
     expect(authenticationRoutes).toEqual(
@@ -1046,6 +1051,8 @@ describe('buildOpenApiDocument', () => {
         'post /v1/auth/mfa/enrollment',
         'post /v1/auth/mfa/enrollment/confirm',
         'delete /v1/auth/mfa',
+        'get /v1/auth/mfa',
+        'post /v1/auth/mfa/recovery-codes/regenerate',
         'post /v1/auth/register',
         'post /v1/auth/forgot-password',
         'post /v1/auth/reset-password',
@@ -1068,6 +1075,7 @@ describe('buildOpenApiDocument', () => {
       doc.paths['/v1/auth/web-sessions']?.post,
       doc.paths['/v1/auth/mfa/enrollment']?.post,
       doc.paths['/v1/auth/mfa']?.delete,
+      doc.paths['/v1/auth/mfa/recovery-codes/regenerate']?.post,
       doc.paths['/v1/auth/reset-password']?.post,
     ];
 
@@ -1446,23 +1454,54 @@ describe('buildOpenApiDocument', () => {
     }
   });
 
-  it('requires a user identity only for user-scoped operations', () => {
-    const userParameters =
-      build().paths['/v1/ielts/writing/task1/grade']?.post?.parameters;
-    const speakingParameters =
-      build().paths['/v1/ielts/speaking/grading']?.post?.parameters;
+  it('documents generated user identities on eligible start routes in both majors', () => {
+    const v1 = build();
+    const v2 = buildOpenApiDocument(findPublicApiMajor(2)) as OpenApiDocument;
 
-    expect(userParameters).toContainEqual({
-      $ref: '#/components/parameters/UserIdentity',
-    });
-    expect(speakingParameters).toContainEqual({
-      $ref: '#/components/parameters/UserIdentity',
-    });
-    expect(build().components.parameters['UserIdentity']).toMatchObject({
+    for (const [doc, path, status] of [
+      [v1, '/v1/ielts/writing/task1/grade', '200'],
+      [v1, '/v1/ielts/writing/task1/chart-uploads', '201'],
+      [v1, '/v1/speaking/audio/uploads', '201'],
+      [v1, '/v1/ielts/speaking/grading-json', '200'],
+      [v2, '/v2/ielts/writing/micro-exercises/grade', '200'],
+      [v2, '/v2/ielts/speaking/questions/grade', '200'],
+    ] as const) {
+      const operation = doc.paths[path]?.post;
+      expect(operation?.parameters).toContainEqual({
+        $ref: '#/components/parameters/OptionalUserIdentity',
+      });
+      expect(
+        operation?.responses[status]?.headers?.['X-User-Identity'],
+      ).toMatchObject({
+        schema: { type: 'string' },
+      });
+      expect(doc.components.parameters['OptionalUserIdentity']).toMatchObject({
+        name: 'X-User-Identity',
+        in: 'header',
+        required: false,
+      });
+    }
+
+    for (const operation of [
+      v1.paths['/v1/speaking/audio/uploads/{asset_id}/complete']?.post,
+      v2.paths['/v2/ielts/speaking/grading-jobs']?.post,
+      v2.paths['/v2/ielts/speaking/responses/{response_id}']?.get,
+    ]) {
+      expect(operation?.parameters).toContainEqual({
+        $ref: '#/components/parameters/UserIdentity',
+      });
+      expect(
+        operation?.responses['200']?.headers?.['X-User-Identity'],
+      ).toBeUndefined();
+    }
+    expect(v2.components.parameters['UserIdentity']).toMatchObject({
       name: 'X-User-Identity',
       in: 'header',
       required: true,
     });
+    expect(
+      v1.paths['/v1/ielts/speaking/grading-json']?.post?.description,
+    ).toContain('catalogue sample');
   });
 
   it('declares the organization API key as a security scheme, not a bare header parameter', () => {
@@ -1653,7 +1692,7 @@ describe('buildOpenApiDocument', () => {
       'x-required-scope': 'speaking.grade',
     });
     expect(create?.parameters).toContainEqual({
-      $ref: '#/components/parameters/UserIdentity',
+      $ref: '#/components/parameters/OptionalUserIdentity',
     });
     expect(create?.description).toContain('five-minute');
     expect(create?.responses['201']?.headers?.['Cache-Control']).toBeDefined();

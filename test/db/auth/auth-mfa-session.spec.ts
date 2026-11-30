@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import type { InsertEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
@@ -116,12 +116,13 @@ function recoveryProof(codeHash: string): MfaSessionProof {
 async function createWebSession(
   userId: string,
   mfaProof?: MfaSessionProof,
+  expectedPasswordHash = PASSWORD_HASH,
 ): Promise<boolean> {
   const now = new Date(NOW);
   return webSessions.createWebSession({
     sessionId: `wbs_${ulid()}`,
     userId,
-    expectedPasswordHash: PASSWORD_HASH,
+    expectedPasswordHash,
     token: {
       raw: 'raw-web-session-token',
       hash: tokenHash(),
@@ -133,7 +134,10 @@ async function createWebSession(
 }
 
 function delivery(
-  kind: 'mfa_enabled_notification' | 'mfa_removed_notification',
+  kind:
+    | 'mfa_enabled_notification'
+    | 'mfa_removed_notification'
+    | 'mfa_recovery_codes_regenerated_notification',
 ): QueueEmailDeliveryRequestInput {
   return {
     kind,
@@ -143,6 +147,114 @@ function delivery(
 }
 
 describe('MFA session persistence on PostgreSQL', () => {
+  it('rolls back an unqueued replacement and lets only one request replace the same set', async () => {
+    const userId = await seedAccount();
+    expect(await createWebSession(userId)).toBe(true);
+    const oldCodeHash = 'a'.repeat(64);
+    const factorId = await seedEnabledFactor(userId, oldCodeHash);
+    const initial = await mfa.readRecoveryCodeStatus(userId);
+    if (initial === undefined) throw new Error('expected an enabled factor');
+    expect(initial.remaining).toBe(1);
+
+    const notice = delivery('mfa_recovery_codes_regenerated_notification');
+    const input = {
+      userId,
+      factorId,
+      email: EMAIL,
+      expectedPasswordHash: PASSWORD_HASH,
+      version: initial.version,
+      totpStep: 100,
+      recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
+      emailDelivery: notice,
+      now: NOW,
+    };
+    const secrets = createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
+    const failingRepository = new PostgresAuthMfaRepository(
+      client,
+      createDatabaseTestEmailOutbox(secrets, new FailingEmailRequests()),
+    );
+    await expect(failingRepository.replaceRecoveryCodes(input)).rejects.toThrow(
+      'email delivery request store is unavailable',
+    );
+    await expect(mfa.readRecoveryCodeStatus(userId)).resolves.toEqual(initial);
+
+    const other = {
+      ...input,
+      recoveryCodeHashes: Array.from({ length: 8 }, tokenHash),
+    };
+    const outcomes = await Promise.all([
+      mfa.replaceRecoveryCodes(input),
+      mfa.replaceRecoveryCodes(other),
+    ]);
+    expect(outcomes.toSorted()).toEqual(['replaced', 'stale']);
+    const after = await mfa.readRecoveryCodeStatus(userId);
+    if (after === undefined) throw new Error('expected an enabled factor');
+    expect(after.remaining).toBe(8);
+    expect(after.version).not.toBe(initial.version);
+    await expect(
+      createWebSession(userId, recoveryProof(oldCodeHash)),
+    ).resolves.toBe(false);
+    const [winner, loser] =
+      outcomes[0] === 'replaced' ? [input, other] : [other, input];
+    const [winningCode] = winner.recoveryCodeHashes;
+    const [losingCode] = loser.recoveryCodeHashes;
+    if (winningCode === undefined || losingCode === undefined)
+      throw new Error('missing test codes');
+    await expect(
+      createWebSession(userId, recoveryProof(losingCode)),
+    ).resolves.toBe(false);
+    await expect(
+      createWebSession(userId, recoveryProof(winningCode)),
+    ).resolves.toBe(true);
+    await expect(mfa.readRecoveryCodeStatus(userId)).resolves.toEqual({
+      remaining: 7,
+      version: after.version,
+    });
+    expect(
+      await pool.query(
+        'SELECT revoked_at FROM web_sessions WHERE user_account_id = $1',
+        [userId],
+      ),
+    ).toMatchObject({ rows: [{ revoked_at: null }, { revoked_at: null }] });
+    const notices = await pool.query(
+      'SELECT kind FROM email_delivery_requests WHERE kind = $1 AND created_at = $2',
+      [notice.kind, notice.createdAt],
+    );
+    expect(notices.rows).toEqual([{ kind: notice.kind }]);
+  });
+
+  it('accepts a TOTP step once across concurrent sessions and subsequent factor removal', async () => {
+    const userId = await seedAccount();
+    const factorId = await seedEnabledFactor(userId, 'a'.repeat(64));
+    const proof = {
+      kind: 'totp',
+      factorId,
+      step: 100,
+    } satisfies MfaSessionProof;
+
+    await expect(
+      createWebSession(userId, proof, 'stale password hash'),
+    ).resolves.toBe(false);
+    const outcomes = await Promise.all([
+      createWebSession(userId, proof),
+      createWebSession(userId, proof),
+    ]);
+    expect(outcomes.filter(Boolean)).toHaveLength(1);
+    const removal = {
+      factorId,
+      userId,
+      email: EMAIL,
+      emailDelivery: delivery('mfa_removed_notification'),
+      now: NOW,
+    };
+    await expect(mfa.removeFactor({ ...removal, totpStep: 100 })).resolves.toBe(
+      false,
+    );
+    await expect(mfa.removeFactor({ ...removal, totpStep: 101 })).resolves.toBe(
+      true,
+    );
+  });
+
   it('allows only one concurrent Web Session to consume a Recovery Code', async () => {
     const userId = await seedAccount();
     const codeHash = createHash('sha256').update('one-time-code').digest('hex');

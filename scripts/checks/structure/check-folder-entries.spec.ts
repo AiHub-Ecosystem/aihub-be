@@ -48,20 +48,23 @@ function runOnFixture(
 }
 
 describe('folder-entry ceiling check', () => {
-  it('fails when a scripts root gains an entry past its ceiling', () => {
-    const result = runOnFixture({ 'scripts/cli': 16 });
+  it.each(['scripts/cli', 'src/cli'])(
+    'fails when %s gains an entry past its ceiling',
+    (folder) => {
+      const result = runOnFixture({ [folder]: 16 });
 
-    expect(result.status).not.toBe(0);
-    expect(result.output).toMatch(
-      /scripts\/cli holds 16 direct entries against the 15-entry ceiling/,
-    );
-    expect(result.output).toMatch(
-      /AGENTS\.md: "Keep each root at 15 direct entries or fewer"/,
-    );
-  });
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain(
+        `${folder} holds 16 direct entries against the 15-entry ceiling`,
+      );
+      expect(result.output).toMatch(
+        /AGENTS\.md: "Keep each root at 15 direct entries or fewer"/,
+      );
+    },
+  );
 
-  it('passes at the ceiling', () => {
-    const result = runOnFixture({ 'scripts/cli': 15 });
+  it.each(['scripts/cli', 'src/cli'])('passes %s at the ceiling', (folder) => {
+    const result = runOnFixture({ [folder]: 15 });
 
     expect(result.status).toBe(0);
     expect(result.output).toMatch(/Folder-entry ceiling check passed/);

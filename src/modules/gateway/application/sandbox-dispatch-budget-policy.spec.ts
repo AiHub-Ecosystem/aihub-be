@@ -1,40 +1,40 @@
 import {
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
-  canReserveSandboxDispatch,
+  sandboxDispatchRefusal,
 } from './sandbox-dispatch-budget-policy';
 
 describe('Sandbox dispatch budget policy', () => {
   it('admits only while both locked reservation counts are below their limits', () => {
     expect(
-      canReserveSandboxDispatch({
+      sandboxDispatchRefusal({
         organizationCount: 4,
         organizationLimit: 5,
         environmentCount: SANDBOX_ENVIRONMENT_MONTHLY_LIMIT - 1,
       }),
-    ).toBe(true);
+    ).toBeUndefined();
     expect(
-      canReserveSandboxDispatch({
+      sandboxDispatchRefusal({
         organizationCount: 5,
         organizationLimit: 5,
         environmentCount: 0,
       }),
-    ).toBe(false);
+    ).toBe('organization_limit');
     expect(
-      canReserveSandboxDispatch({
+      sandboxDispatchRefusal({
         organizationCount: 0,
         organizationLimit: 5,
         environmentCount: SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
       }),
-    ).toBe(false);
+    ).toBe('shared_limit');
   });
 
   it('does not admit reservations against a zero Organization allowance', () => {
     expect(
-      canReserveSandboxDispatch({
+      sandboxDispatchRefusal({
         organizationCount: 0,
         organizationLimit: 0,
         environmentCount: 0,
       }),
-    ).toBe(false);
+    ).toBe('organization_limit');
   });
 });

@@ -27,9 +27,10 @@ export function admitsInMemorySession(
   if (factor?.status === 'enabled') {
     if (
       input.mfaProof?.kind === 'totp' &&
-      input.mfaProof.factorId === factor.factorId
+      input.mfaProof.factorId === factor.factorId &&
+      input.mfaProof.step > (factor.lastTotpStep ?? -1)
     ) {
-      // The application verified this factor snapshot before the transaction.
+      factor.lastTotpStep = input.mfaProof.step;
     } else if (
       input.mfaProof?.kind === 'recovery' &&
       state.recoveryCodes.get(input.userId)?.delete(input.mfaProof.codeHash)

@@ -13,15 +13,27 @@ export function generateTotpSecret(): string {
 }
 
 export function verifyTotp(secret: string, code: string, now: Date): boolean {
-  if (!/^\d{6}$/u.test(code)) return false;
+  return matchingTotpStep(secret, code, now) !== undefined;
+}
+
+export function matchingTotpStep(
+  secret: string,
+  code: string,
+  now: Date,
+): number | undefined {
+  if (!/^\d{6}$/u.test(code)) return undefined;
   const key = decodeBase32(secret);
   const counter = Math.floor(now.getTime() / TOTP_STEP_MS);
-  let matches = false;
+  let matchedStep: number | undefined;
+  let matches = 0;
   for (const offset of [-1, 0, 1]) {
-    matches =
-      constantTimeEquals(totpAt(key, counter + offset), code) || matches;
+    const step = counter + offset;
+    if (step >= 0 && constantTimeEquals(totpAt(key, step), code)) {
+      matchedStep = step;
+      matches += 1;
+    }
   }
-  return matches;
+  return matches === 1 ? matchedStep : undefined;
 }
 
 export function generateMfaRecoveryCodes(): readonly string[] {
@@ -34,6 +46,13 @@ export function generateMfaRecoveryCodes(): readonly string[] {
 export function hashMfaRecoveryCode(code: string): string {
   const normalized = code.replaceAll('-', '').trim().toUpperCase();
   return createHash('sha256').update(normalized).digest('hex');
+}
+
+export function recoveryCodesVersion(
+  factorId: string,
+  revision: bigint,
+): string {
+  return createHash('sha256').update(`${factorId}:${revision}`).digest('hex');
 }
 
 function totpAt(secret: Buffer, counter: number): string {

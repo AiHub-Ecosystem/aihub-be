@@ -1,11 +1,12 @@
 # ADR-0159: The async Speaking grading job lives on `/v2`, runs on BullMQ, and never re-dispatches
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it in [#1718](https://github.com/AiHub-Ecosystem/aihub-be/issues/1718) on 2026-11-08.
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it in [#1718](https://github.com/AiHub-Ecosystem/aihub-be/issues/1718) on 2026-11-08; decision 5 amended by [ADR-0208](0208-speaking-result-ownership-erasure-and-job-completion.md).
 - Amends: [ADR-0014](0014-ai-speaking-d2-contract-boundary.md) (the planned `POST /v1/speaking/grade`), [ADR-0074](0074-transactional-email-outbox.md) (Redis is not used as a queue), [ADR-0129](0129-public-route-and-response-convention.md) (a graded operation ends in `/grade`)
 - Related: [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0070](0070-speaking-audio-upload-intent-and-retention.md), [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#1051](https://github.com/AiHub-Ecosystem/aihub-be/issues/1051), [#1752](https://github.com/AiHub-Ecosystem/aihub-be/issues/1752)
 - Amended 2026-11-23: Speaking v2 provider timeouts and post-dispatch recovery threshold follow the provider's updated 2026-11-21 guide.
 - Amended 2026-11-24: a succeeded job the meter has already counted stops counting as a reservation, so one request is never both live usage and an outstanding reservation (#1950).
 - Amended 2026-11-28: clarify the Audio asset retention check and protect jobs already marked as dispatched ([#2050](https://github.com/AiHub-Ecosystem/aihub-be/issues/2050)).
+- Amended 2026-11-30: [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510) implements atomic result-ownership persistence and the Speaking-local erasure step. Parent erasure orchestration remains with #288 / #407.
 
 ## Context
 
@@ -46,6 +47,34 @@ A worker can record a pre-dispatch failure only while `dispatch_started_at`
 is unset. It releases the Sandbox dispatch reservation only if its failure
 update succeeds. This protects a job already marked by another worker after
 lease recovery.
+
+**Amended 2026-11-30 (result-ownership erasure).**
+The previous worker wrote ownership before attempting to settle the job;
+erasing the job during dispatch could therefore leave ownership behind. The
+Worker decision now commits the result and its response and optional Part
+ownership atomically with the conditional `running` to `succeeded` transition.
+A missing or no-longer-running job creates no ownership. Separate writes in
+either order leave a race window; a preliminary existence check does not close
+it. Erasing a job does not waive metering for work already dispatched or permit
+re-dispatch.
+
+The parent erasure workflow in [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288)
+and [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407) owns temporarily
+blocking new work for the Organization and exact End-User ID, waiting for
+accepted synchronous work to finish, and deleting jobs before deleting
+ownership. If settlement wins, the later erasure removes its ownership; if job
+erasure wins, the worker cannot recreate it. The local ownership step deletes
+all result kinds and environments for that subject in its connected runtime
+database; the parent invokes it in every relevant runtime database and owns
+authorization, retry/resume, and completion reporting. Completion is not a
+permanent ban: later grading may create new ownership.
+
+Deleting AIHUB ownership is not provider-side result erasure, whose procedure
+and completion guarantees remain with [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72)
+and #288. Ownership has no age-based prune while provider-held results do not
+expire automatically, as the provider confirmed on 2026-11-02 in
+[the v2.4 contract](../contracts/ai-services/ai-speaking-grading-v2.4.md).
+A future finite provider retention window needs a separate decision.
 
 ## Consequences
 

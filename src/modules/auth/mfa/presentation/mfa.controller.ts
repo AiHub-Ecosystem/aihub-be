@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   HttpCode,
   Inject,
   Post,
@@ -17,6 +18,8 @@ import {
   type BeginMfaEnrollmentResponse,
   ConfirmMfaEnrollmentRequestSchema,
   type ConfirmMfaEnrollmentResponse,
+  type ReadMfaStatusResponse,
+  RegenerateRecoveryCodesRequestSchema,
   RemoveMfaFactorRequestSchema,
 } from '@/contracts/auth/mfa';
 import {
@@ -38,6 +41,53 @@ export class MfaController {
     @Inject(AUTH_MFA_SERVICE)
     private readonly mfa: AuthMfaServicePort,
   ) {}
+
+  @Get(PUBLIC_ROUTES['auth.mfa.status'].path)
+  @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
+  async readMfaStatus(
+    @Req() request: FastifyRequest,
+  ): Promise<ReadMfaStatusResponse> {
+    credentialIp(request);
+    const status = await this.mfa.readRecoveryCodeStatus(
+      authenticatedUserId(request),
+    );
+    return {
+      data:
+        status === undefined
+          ? { enabled: false, recovery_codes_remaining: 0 }
+          : {
+              enabled: true,
+              recovery_codes_remaining: status.remaining,
+              recovery_codes_version: status.version,
+            },
+      meta: { request_id: String(request.id) },
+    };
+  }
+
+  @Post(PUBLIC_ROUTES['auth.mfa.recovery_codes.regenerate'].path)
+  @HttpCode(PUBLIC_ROUTES['auth.mfa.recovery_codes.regenerate'].successStatus)
+  @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
+  async regenerateRecoveryCodes(
+    @Req() request: FastifyRequest,
+    @Body() body: unknown,
+  ): Promise<ConfirmMfaEnrollmentResponse> {
+    const input = parseRequestBody(
+      RegenerateRecoveryCodesRequestSchema,
+      body,
+      request,
+    );
+    const recoveryCodes = await this.mfa.regenerateRecoveryCodes({
+      userId: authenticatedUserId(request),
+      password: input.password,
+      code: input.code,
+      version: input.recovery_codes_version,
+      ip: credentialIp(request),
+    });
+    return {
+      data: { recovery_codes: [...recoveryCodes] },
+      meta: { request_id: String(request.id) },
+    };
+  }
 
   @Post(PUBLIC_ROUTES['auth.mfa.enrollment'].path)
   @HttpCode(PUBLIC_ROUTES['auth.mfa.enrollment'].successStatus)

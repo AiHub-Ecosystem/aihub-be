@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
   EMAIL_DELIVERY_KINDS,
@@ -27,7 +27,11 @@ import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infras
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
-import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import {
+  allowInvitationEmailRateLimit,
+  allowProviderOutagePermit,
+  allowSendRateReservation,
+} from './email-dispatch-permits';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
@@ -43,20 +47,6 @@ const NOW = new Date('2026-10-05T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
 const OWNER_A = 'outbox-instance-a';
 const OWNER_B = 'outbox-instance-b';
-const allowSendRateReservation = {
-  reserve: async () => ({ reserved: true as const }),
-};
-const allowProviderOutagePermit = {
-  acquireSendPermit: async () => ({ allowed: true as const }),
-  releaseProbe: async () => undefined,
-  recordProviderFailure: async (retryAfterMs: number) => retryAfterMs,
-  recordProviderReachable: async () => undefined,
-  readOutageDurationMs: async () => 0,
-};
-const allowInvitationEmailRateLimit = {
-  check: async () => ({ allowed: true as const }),
-  consume: async () => ({ allowed: true as const }),
-} satisfies AuthRateLimiterPort;
 
 /**
  * The cipher the application itself uses, so a row written here can only be read
@@ -1314,6 +1304,8 @@ describe('email outbox dispatch poller', () => {
       const unreachable: EmailDispatchPollerPort = {
         claim: (input) => store.claim(input),
         reserveAttempt: (input) => store.reserveAttempt(input),
+        recordFirstProviderHandoff: (input) =>
+          store.recordFirstProviderHandoff(input),
         releaseUnspentAttempt: (input) => store.releaseUnspentAttempt(input),
         markProviderAccepted: async () => {
           throw new Error('store is unavailable');

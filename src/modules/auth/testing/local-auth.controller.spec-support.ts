@@ -178,6 +178,8 @@ export class LimiterFake implements AuthRateLimiterPort {
     { readonly expiresAt: number; count: number }
   >();
 
+  constructor(private readonly now: () => number = () => Date.now()) {}
+
   async check(): Promise<{ allowed: boolean }> {
     return { allowed: this.allowed };
   }
@@ -187,10 +189,10 @@ export class LimiterFake implements AuthRateLimiterPort {
   ): Promise<{ readonly allowed: boolean; readonly retryAfterMs?: number }> {
     this.calls.push(input);
     if (!this.allowed || this.blockedKeys.has(`${input.scope}:${input.key}`)) {
-      return { allowed: false };
+      return { allowed: false, retryAfterMs: 60_000 };
     }
     const key = `${input.scope}:${input.key}`;
-    const now = Date.now();
+    const now = this.now();
     const current = this.counters.get(key);
     const counter =
       current === undefined || current.expiresAt <= now
@@ -221,6 +223,14 @@ export class MfaFake implements AuthMfaServicePort {
 
   async loginProof() {
     return this.loginResult;
+  }
+
+  async readRecoveryCodeStatus(): Promise<never> {
+    throw new Error('unused');
+  }
+
+  async regenerateRecoveryCodes(): Promise<never> {
+    throw new Error('unused');
   }
 
   async beginEnrollment() {

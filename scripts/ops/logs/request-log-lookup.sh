@@ -42,6 +42,11 @@ json_number_field() {
   sed -nE "s/.*\"$1\":([0-9]+).*/\1/p" <<<"$2"
 }
 
+has_safe_address_text() {
+  # Log producers own IP validation; restrict terminal output to address characters.
+  [[ "$1" == *[.:]* && "$1" =~ ^[0-9A-Fa-f:.]+(%[0-9A-Za-z_.-]+)?$ ]]
+}
+
 print_app_record() {
   local line="$1" event route status outcome error_code client_ip client_ip_source
   event="$(json_string_field event "$line")"
@@ -68,6 +73,12 @@ print_app_record() {
   else
     printf 'application: route=%s status=%s outcome=%s' "$route" "$status" "$outcome"
     [[ -z "$error_code" ]] || printf ' error_code=%s' "$error_code"
+    if has_safe_address_text "$client_ip" &&
+      [[ "$client_ip_source" =~ ^(nginx|direct_peer|customer_web_bff)$ ]]; then
+      printf ' client_ip=%s client_ip_source=%s' "$client_ip" "$client_ip_source"
+    else
+      app_incomplete=true
+    fi
     printf '\n'
   fi
   app_found=true
@@ -91,7 +102,13 @@ print_nginx_record() {
     nginx_ips+=("$client_ip")
     [[ -n "$client_ip" ]] || nginx_verification_bad=true
   else
-    printf 'nginx: method=%s path=%s status=%s\n' "$method" "$path" "$status"
+    printf 'nginx: method=%s path=%s status=%s' "$method" "$path" "$status"
+    if has_safe_address_text "$client_ip"; then
+      printf ' client_ip=%s\n' "$client_ip"
+    else
+      nginx_incomplete=true
+      printf '\n'
+    fi
   fi
   nginx_found=true
 }

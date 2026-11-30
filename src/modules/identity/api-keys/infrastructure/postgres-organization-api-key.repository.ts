@@ -245,6 +245,10 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'key_not_found' as const };
         }
 
+        if (typeof key['trial_user_id'] === 'string') {
+          return { kind: 'key_not_rotatable' as const };
+        }
+
         const retiredKeyHash = stringValue(key, 'key_hash_hex');
         const retiredKeyPrefix = stringValue(key, 'key_prefix');
         const name = stringValue(key, 'name');

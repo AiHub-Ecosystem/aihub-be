@@ -21,7 +21,8 @@ Each environment keeps its own outbox and poller. Within that environment, dispa
 
 1. `password_reset_email`
 2. `verification_email` (first sign-up and verification resend share this kind)
-3. `mfa_enabled_notification` and `mfa_removed_notification`
+3. `mfa_enabled_notification`, `mfa_removed_notification`, and
+   `mfa_recovery_codes_regenerated_notification`
 4. `organization_invite_email`
 
 Rows within the same priority tier are ordered by `created_at`, then `id`. This priority and fairness policy does not coordinate queue ordering between Production and Sandbox.

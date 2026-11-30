@@ -51,6 +51,8 @@ export interface InMemoryMfaFactor {
   status: 'pending' | 'enabled';
   readonly email: string;
   readonly secret: string;
+  lastTotpStep?: number;
+  recoveryCodesRevision?: bigint;
 }
 
 /**

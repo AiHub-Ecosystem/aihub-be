@@ -84,6 +84,7 @@ function harness() {
     limiter,
     prefixedIdGenerator('mfa_'),
     new FakeClock(),
+    { record: jest.fn() },
   );
   return { service, state, limiter };
 }
@@ -162,16 +163,25 @@ describe('AuthMfaService', () => {
       service.confirmEnrollment({
         userId: USER_ID,
         code: '000000',
-        ip: '192.0.2.1',
+        ip: '2001:db8:1234:5678::1',
       }),
     ).rejects.toMatchObject({
       code: 'AUTH_CREDENTIALS_INVALID',
       httpStatus: 401,
     });
-    expect(limiter.calls.map(({ scope }) => scope)).toEqual([
-      'login_ip',
-      'login_email',
-    ]);
+    expect(limiter.calls).toHaveLength(2);
+    expect(limiter.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scope: 'login_ip',
+          key: '2001:db8:1234:5678::',
+        }),
+        expect.objectContaining({
+          scope: 'login_email',
+          key: '["2001:db8:1234:5678::","person@example.com"]',
+        }),
+      ]),
+    );
     expect(state.mfaFactors.get(USER_ID)?.status).toBe('pending');
   });
 
@@ -189,7 +199,7 @@ describe('AuthMfaService', () => {
     });
     await expect(service.loginProof(USER_ID, '287082')).resolves.toEqual({
       kind: 'proved',
-      proof: { kind: 'totp', factorId: FACTOR_ID },
+      proof: { kind: 'totp', factorId: FACTOR_ID, step: 1 },
     });
   });
 
@@ -261,6 +271,7 @@ describe('AuthMfaService', () => {
         built.limiter,
         prefixedIdGenerator('mfa_'),
         new FakeClock(),
+        { record: jest.fn() },
       );
       return { ...built, service };
     }

@@ -27,7 +27,14 @@ export type RequestEnvironmentConfig = Pick<
   | 'AIHUB_STAGING_HOST'
   | 'AIHUB_DEVELOPMENT_HOST'
   | 'AIHUB_SANDBOX_HOST'
->;
+> &
+  Partial<
+    Pick<
+      RuntimeConfiguration,
+      | 'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID'
+      | 'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH'
+    >
+  >;
 
 function configuredHosts(
   config: RequestEnvironmentConfig,

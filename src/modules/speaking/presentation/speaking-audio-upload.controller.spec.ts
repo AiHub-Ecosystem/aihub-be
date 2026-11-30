@@ -328,7 +328,10 @@ describe('Speaking Audio upload HTTP flow', () => {
                 ? 'org_audio_no_speaking_entitlement'
                 : 'org_audio_upload',
           apiKeyId: 'ak_audio_upload',
-          environment,
+          environment:
+            value === 'aihub_sk_generated_identity'
+              ? 'production'
+              : environment,
           scopes:
             value === 'aihub_sk_writing_only'
               ? ['writing.grade']
@@ -345,8 +348,8 @@ describe('Speaking Audio upload HTTP flow', () => {
       },
     };
     const identities: UserIdentityResolverPort = {
-      resolve: async ({ organizationId, value }) => ({
-        userId: value,
+      resolve: async ({ organizationId, value, generate }) => ({
+        userId: value ?? generate(),
         organizationId,
         scopes: [],
         mode: 'declared_id',
@@ -576,6 +579,59 @@ describe('Speaking Audio upload HTTP flow', () => {
     ]);
     expect(repository.assets.size).toBe(0);
     expect(response.body).not.toContain('student-123');
+  });
+
+  it('requires the generated ID to refresh and complete a Production upload', async () => {
+    const headers = {
+      host: 'sandbox.test',
+      'x-api-key': 'aihub_sk_generated_identity',
+    };
+    const start = await app.inject({
+      method: 'POST',
+      url: '/v1/speaking/audio/uploads',
+      headers,
+      payload: { content_type: 'audio/wav', byte_size: 1_024 },
+    });
+    expect(start.statusCode).toBe(201);
+    const identity = start.headers['x-user-identity'];
+    expect(typeof identity).toBe('string');
+    if (typeof identity !== 'string') throw new Error('Missing generated ID');
+    const assetId = uploadUrlBody(start).data.asset_id;
+    storage.objects.set(
+      speakingAudioStagingObjectKey('org_audio_upload', assetId),
+      {
+        contentType: 'audio/wav',
+        byteSize: 1_024,
+      },
+    );
+
+    for (const [action, status] of [
+      ['refresh', 200],
+      ['complete', 201],
+    ] as const) {
+      const url = `/v1/speaking/audio/uploads/${assetId}/${action}`;
+      const missing = await app.inject({ method: 'POST', url, headers });
+      expect(missing.statusCode).toBe(401);
+      expectErrorCode(missing, 'USER_IDENTITY_REQUIRED');
+      const otherUser = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'x-user-identity': 'another-user' },
+      });
+      expect(otherUser.statusCode).toBe(404);
+      const owner = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'x-user-identity': identity },
+      });
+      expect(owner.statusCode).toBe(status);
+      expect(owner.headers['x-user-identity']).toBeUndefined();
+    }
+
+    expect(repository.assets.get(assetId)).toMatchObject({
+      endUserId: identity,
+      environment: 'production',
+    });
   });
 
   it('refreshes only for the same owner and leaves the intent deadline unchanged', async () => {

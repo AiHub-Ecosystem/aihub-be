@@ -1,5 +1,4 @@
 import { trace } from '@opentelemetry/api';
-import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
@@ -13,6 +12,7 @@ import { NodeSDK } from '@opentelemetry/sdk-node';
 import { AlwaysOnSampler } from '@opentelemetry/sdk-trace';
 
 import { getRuntimeConfiguration } from '@/config/runtime-configuration';
+import { InboundTraceContextPropagator } from './inbound-trace-context-propagator';
 import {
   downstreamUrlAttributes,
   postgresOperationName,
@@ -41,7 +41,7 @@ if (exporterEndpoint !== undefined && exporterEndpoint.length > 0) {
     ),
     serviceName: configuration.OTEL_SERVICE_NAME,
     sampler: new AlwaysOnSampler(),
-    textMapPropagator: new W3CTraceContextPropagator(),
+    textMapPropagator: new InboundTraceContextPropagator(),
     traceExporter: withTraceExportSignals(
       new OTLPTraceExporter({ url: exporterEndpoint }),
     ),

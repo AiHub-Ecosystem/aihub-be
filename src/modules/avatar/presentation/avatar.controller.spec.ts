@@ -16,6 +16,8 @@ import {
 } from '@/contracts/avatar/avatar';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -189,6 +191,8 @@ describe('Avatar upload HTTP flow', () => {
     };
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AUTH_RATE_LIMITER)
+      .useValue(ALLOW_ALL_AUTH_RATE_LIMITER)
       .overrideProvider(AVATAR_STORAGE)
       .useValue(storage)
       .overrideProvider(AVATAR_REPOSITORY)

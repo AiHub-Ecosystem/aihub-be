@@ -17,33 +17,39 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 [the retroactive records](0001-nestjs-fastify-single-application.md)
 (added 2026-11-07) now occupy them. Do not renumber 0013 onward.
 
-| ADR                                                             | Title                                                                   | Status                                         |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
-| [0001](0001-nestjs-fastify-single-application.md)               | NestJS + Fastify as one application, no separate data plane             | Accepted                                       |
-| [0002](0002-postgresql-control-plane-pruned-tables.md)          | PostgreSQL control plane with a pruned table set                        | Accepted                                       |
-| [0003](0003-api-keys-sha256-not-slow-hash.md)                   | API keys use SHA-256 hashes, not bcrypt/argon2                          | Accepted                                       |
-| [0004](0004-signed-user-assertions-jwks.md)                     | Signed User Assertions verified against per-organization JWKS           | Accepted; amended by ADR-0053                  |
-| [0005](0005-internal-eddsa-jwt.md)                              | Internal EdDSA JWT for AIHUB-to-AI-service authentication               | Accepted                                       |
-| [0006](0006-redis-scoped-role-fail-open.md)                     | Redis has a scoped role and fails open where blocking costs more        | Accepted; graded routes amended by ADR-0116    |
-| [0007](0007-postgres-idempotency-no-distributed-locks.md)       | Postgres-backed idempotency without distributed locks                   | Accepted                                       |
-| [0008](0008-operation-catalog-in-code.md)                       | The operation catalog lives in code, not in the database                | Accepted                                       |
-| [0009](0009-pure-downstream-adapters.md)                        | Downstream adapters are pure functions without I/O                      | Accepted                                       |
-| [0010](0010-meter-requests-and-tokens.md)                       | Meter both request counts and token metrics from day one                | Accepted                                       |
-| [0011](0011-docker-compose-single-vps.md)                       | Docker Compose on a single VPS with documented exit triggers            | Accepted; see ADR-0085 and ADR-0165            |
-| [0012](0012-defer-distributed-tracing.md)                       | Defer distributed tracing in Stage A                                    | Superseded by ADR-0063                         |
-| [0013](0013-vault-runtime-secret-management.md)                 | Vault-backed runtime secret management                                  | Accepted; amended by ADR-0171                  |
-| [0171](0171-vault-runtime-login-requires-a-secret-id.md)        | Vault runtime login requires a Secret ID as well as the role ID         | Accepted; supersedes ADR-0170                  |
-| [0172](0172-writing-priority-errors-in-v2-grading.md)           | Publish provider-ranked Writing priority errors in `/v2`                | Accepted; amends ADR-0143; amended by ADR-0177 |
-| [0173](0173-gateway-prioritized-load-shedding.md)               | The gateway sheds load by request tier and keeps the tier local         | Accepted                                       |
-| [0174](0174-bounded-uncached-api-key-lookups.md)                | Bound uncached API-key lookups across the deployment                    | Accepted; amends ADR-0006 and ADR-0114         |
-| [0175](0175-single-use-environment-bound-user-assertions.md)    | Make Signed User Assertions single-use per Organization and environment | Accepted; amends ADR-0006                      |
-| [0176](0176-dpop-binds-web-session-jwts.md)                     | DPoP binds Web Session User Access JWTs to a client key                 | Accepted; amends ADR-0022                      |
-| [0177](0177-sanitize-and-bound-ai-service-grading-responses.md) | Sanitize and bound AI Service grading responses                         | Accepted; amends ADR-0143 and ADR-0172         |
-| [0178](0178-registration-may-confirm-an-active-account.md)      | Registration may confirm that an email has an active account            | Accepted; amends ADR-0022 and ADR-0123         |
-| [0179](0179-constrain-the-production-deploy-identity.md)        | Constrain the production deploy identity                                | Accepted; implementation pending               |
-| [0180](0180-speaking-priority-errors-in-v2.md)                  | Publish Speaking priority errors in `/v2`                               | Accepted                                       |
-| [0181](0181-scalar-renderer-1-83.md)                            | Scalar renderer 1.83.0                                                  | Accepted                                       |
-| [0182](0182-security-reads-use-postgres-writer.md)              | Keep security decisions on the PostgreSQL writer                        | Accepted; implementation pending               |
-| [0183](0183-explicit-request-context-stays-the-default.md)      | Keep explicit request context as the default                            | Accepted                                       |
-| [0201](0201-pace-ai-service-recovery.md)                        | Pace recovery across AIHUB tiers and slots                              | Accepted; implementation pending               |
-| [0202](0202-writing-practice-sessions.md)                       | Add Writing practice sessions to Public API v2                          | Accepted (Production rollout pending)          |
+| ADR                                                                  | Title                                                                   | Status                                                   |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| [0001](0001-nestjs-fastify-single-application.md)                    | NestJS + Fastify as one application, no separate data plane             | Accepted                                                 |
+| [0002](0002-postgresql-control-plane-pruned-tables.md)               | PostgreSQL control plane with a pruned table set                        | Accepted                                                 |
+| [0003](0003-api-keys-sha256-not-slow-hash.md)                        | API keys use SHA-256 hashes, not bcrypt/argon2                          | Accepted                                                 |
+| [0004](0004-signed-user-assertions-jwks.md)                          | Signed User Assertions verified against per-organization JWKS           | Accepted; amended by ADR-0053                            |
+| [0005](0005-internal-eddsa-jwt.md)                                   | Internal EdDSA JWT for AIHUB-to-AI-service authentication               | Accepted                                                 |
+| [0006](0006-redis-scoped-role-fail-open.md)                          | Redis has a scoped role and fails open where blocking costs more        | Accepted; graded routes amended by ADR-0116              |
+| [0007](0007-postgres-idempotency-no-distributed-locks.md)            | Postgres-backed idempotency without distributed locks                   | Accepted                                                 |
+| [0008](0008-operation-catalog-in-code.md)                            | The operation catalog lives in code, not in the database                | Accepted                                                 |
+| [0009](0009-pure-downstream-adapters.md)                             | Downstream adapters are pure functions without I/O                      | Accepted                                                 |
+| [0010](0010-meter-requests-and-tokens.md)                            | Meter both request counts and token metrics from day one                | Accepted                                                 |
+| [0011](0011-docker-compose-single-vps.md)                            | Docker Compose on a single VPS with documented exit triggers            | Accepted; see ADR-0085 and ADR-0165                      |
+| [0012](0012-defer-distributed-tracing.md)                            | Defer distributed tracing in Stage A                                    | Superseded by ADR-0063                                   |
+| [0013](0013-vault-runtime-secret-management.md)                      | Vault-backed runtime secret management                                  | Accepted; amended by ADR-0171                            |
+| [0171](0171-vault-runtime-login-requires-a-secret-id.md)             | Vault runtime login requires a Secret ID as well as the role ID         | Accepted; supersedes ADR-0170                            |
+| [0172](0172-writing-priority-errors-in-v2-grading.md)                | Publish provider-ranked Writing priority errors in `/v2`                | Accepted; amends ADR-0143; amended by ADR-0177           |
+| [0173](0173-gateway-prioritized-load-shedding.md)                    | The gateway sheds load by request tier and keeps the tier local         | Accepted                                                 |
+| [0174](0174-bounded-uncached-api-key-lookups.md)                     | Bound uncached API-key lookups across the deployment                    | Accepted; amends ADR-0006 and ADR-0114                   |
+| [0175](0175-single-use-environment-bound-user-assertions.md)         | Make Signed User Assertions single-use per Organization and environment | Accepted; amends ADR-0006                                |
+| [0176](0176-dpop-binds-web-session-jwts.md)                          | DPoP binds Web Session User Access JWTs to a client key                 | Accepted; amends ADR-0022                                |
+| [0177](0177-sanitize-and-bound-ai-service-grading-responses.md)      | Sanitize and bound AI Service grading responses                         | Accepted; amends ADR-0143 and ADR-0172                   |
+| [0178](0178-registration-may-confirm-an-active-account.md)           | Registration may confirm that an email has an active account            | Accepted; amends ADR-0022 and ADR-0123                   |
+| [0179](0179-constrain-the-production-deploy-identity.md)             | Constrain the production deploy identity                                | Accepted; implementation pending                         |
+| [0180](0180-speaking-priority-errors-in-v2.md)                       | Publish Speaking priority errors in `/v2`                               | Accepted                                                 |
+| [0181](0181-scalar-renderer-1-83.md)                                 | Scalar renderer 1.83.0                                                  | Accepted                                                 |
+| [0182](0182-security-reads-use-postgres-writer.md)                   | Keep security decisions on the PostgreSQL writer                        | Accepted; implementation pending                         |
+| [0183](0183-explicit-request-context-stays-the-default.md)           | Keep explicit request context as the default                            | Accepted                                                 |
+| [0201](0201-pace-ai-service-recovery.md)                             | Pace recovery across AIHUB tiers and slots                              | Accepted; implementation pending                         |
+| [0202](0202-writing-practice-sessions.md)                            | Add Writing practice sessions to Public API v2                          | Accepted (Production rollout pending)                    |
+| [0203](0203-authentication-caller-budgets-group-ipv6-prefixes.md)    | Group IPv6 addresses for authentication caller budgets                  | Accepted                                                 |
+| [0205](0205-issue-restricted-sandbox-api-trial-keys.md)              | Issue restricted Sandbox API trial keys from the public demo            | Accepted; implementation pending                         |
+| [0206](0206-bearer-request-rate-limit-fails-open.md)                 | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; amended by ADR-0207                            |
+| [0207](0207-identity-config-save-admission.md)                       | Count identity configuration save attempts before HTTP validation       | Accepted; amends ADR-0206                                |
+| [0208](0208-speaking-result-ownership-erasure-and-job-completion.md) | Coordinate Speaking result ownership erasure with job completion        | Accepted; local implementation complete; amends ADR-0159 |
+| [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted; implementation pending; amends ADR-0158        |

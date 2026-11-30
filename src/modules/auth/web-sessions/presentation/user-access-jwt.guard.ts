@@ -20,6 +20,11 @@ import {
 } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import {
+  AUTH_RATE_LIMITER,
+  type AuthRateLimiterPort,
+} from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { enforceAuthRateLimitsWithRejectionMetric } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
   USER_ACCESS_TOKEN_REVOCATION_RECORD,
   type UserAccessTokenRevocationRecordPort,
 } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
@@ -53,6 +58,11 @@ function requiredToken(): AppError {
 
 const BEARER_CHALLENGE = 'Bearer';
 const DPOP_CHALLENGE = 'DPoP algs="ES256"';
+const BEARER_REQUEST_RATE_LIMIT = {
+  scope: 'bearer_user',
+  limit: 120,
+  windowMs: 60_000,
+} as const;
 
 function challenge(
   context: ExecutionContext,
@@ -109,6 +119,8 @@ export class UserAccessJwtGuard implements CanActivate {
     private readonly revocations: UserAccessTokenRevocationRecordPort,
     @Inject(USER_ACCESS_DPOP_POLICY)
     private readonly dpop: DpopGuardPolicy,
+    @Inject(AUTH_RATE_LIMITER)
+    private readonly rateLimiter: AuthRateLimiterPort,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -201,6 +213,10 @@ export class UserAccessJwtGuard implements CanActivate {
       userId: verified.userId,
       ...(verified.session === undefined ? {} : { session: verified.session }),
     };
+    await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
+      { ...BEARER_REQUEST_RATE_LIMIT, key: verified.userId },
+    ]);
+
     return true;
   }
 

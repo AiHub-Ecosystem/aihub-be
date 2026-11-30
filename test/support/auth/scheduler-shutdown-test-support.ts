@@ -12,6 +12,7 @@ const SUMMARY = {
   cancelled: 0,
   failed: 0,
   deferred: 0,
+  claimedIds: [],
 };
 
 export class HeldPoller {

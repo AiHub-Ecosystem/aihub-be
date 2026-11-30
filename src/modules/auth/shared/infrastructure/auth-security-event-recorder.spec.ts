@@ -41,6 +41,7 @@ function eventFor(event: AuthSecurityEventName): AuthSecurityEvent {
     case 'password_reset_completed':
     case 'login_succeeded':
     case 'verification_sign_in':
+    case 'recovery_codes_regenerated':
       return { event, occurredAt: OCCURRED_AT, userAccountId: USER_ID };
   }
 }
@@ -88,6 +89,7 @@ describe('Auth security event recorder', () => {
       'login_succeeded',
       'login_failed',
       'verification_sign_in',
+      'recovery_codes_regenerated',
     ]);
   });
 

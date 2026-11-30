@@ -1,8 +1,7 @@
-export interface UserIdentityInput {
-  /** The raw `X-User-Identity` value. */
-  readonly value: string;
-  readonly organizationId: string;
-}
+export type UserIdentityInput = { readonly organizationId: string } & (
+  | { readonly value: string; readonly generate?: never }
+  | { readonly value?: never; readonly generate: () => string }
+);
 
 export interface ResolvedUserIdentity {
   /** The End-User ID. */
@@ -10,6 +9,7 @@ export interface ResolvedUserIdentity {
   readonly organizationId: string;
   readonly scopes: readonly string[];
   readonly mode: 'declared_id' | 'signed_assertion';
+  readonly generated?: true;
 }
 
 export interface UserIdentityResolverPort {

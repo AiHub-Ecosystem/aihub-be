@@ -1095,3 +1095,41 @@ tests:
               summary: "AIHUB host disk use is above 80%"
               description: "production filesystem / is above the 80% disk threshold."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#host-disk
+  # Password-reset handoff latency (#2005): 25% of 20 samples per 5 minutes
+  # above 12s fires after 5 minutes; fewer than ten samples, or all of them
+  # inside the bound, stay quiet.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-production-app",kind="password_reset_email"}'
+        values: "0+4x20"
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12"}'
+        values: "0+3x20"
+      - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-sandbox-app",kind="password_reset_email"}'
+        values: "0+1x20"
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-sandbox-app",kind="password_reset_email",le="12"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBEmailPasswordResetHandoffSlow
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AIHUBEmailPasswordResetHandoffSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB password-reset email is slow to reach the provider"
+              description: "The p95 queue-to-first-handoff time for password-reset email on aihub-production-app has been above 12 seconds for 5 minutes. Check the WAL consumer, the retry backlog and the shared Resend rate limiter."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#password-reset-handoff-latency
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_outbox_first_handoff_seconds_count{job="aihub-production-app",kind="password_reset_email"}'
+        values: "0+4x20"
+      - series: 'aihub_email_outbox_first_handoff_seconds_bucket{job="aihub-production-app",kind="password_reset_email",le="12"}'
+        values: "0+4x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBEmailPasswordResetHandoffSlow
+        exp_alerts: []

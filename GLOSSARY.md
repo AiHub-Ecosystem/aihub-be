@@ -82,6 +82,15 @@ declares. It is distinct from Request admission and Organization admission; the
 Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
+**Bearer Request Rate Limit**:
+The maximum number of authenticated requests one AIHUB User Account may send
+across the Bearer boundary in a time window, whatever Organization they name.
+Every authenticated request counts, including one later denied or replayed;
+a request whose User Access JWT is not accepted has no User Account and is not
+counted. It is separate from the API key's rate limit in Graded admission and
+from act-specific limits such as the Organization Invitation Send Limit.
+_Avoid_: per-user rate limit, account quota
+
 **Job quota reservation**:
 One accepted Speaking grading job that occupies a unit of its Organization's
 monthly request quota until metering has accounted for it. It is independent
@@ -139,14 +148,30 @@ deadline expires.
 _Avoid_: caller response timeout
 
 **Observed caller IP**:
-The network address AIHUB attributes to the request at ingress. It can identify
-an intermediary, such as the Customer Web BFF, rather than the end user; the
-recorded source must make that distinction explicit.
-_Avoid_: end-user IP (unless verified forwarding is in place)
+The network address AIHUB observes for the API caller through its ingress trust
+boundary. When the caller is a backend, this identifies that backend's network
+egress, with the observation source recorded explicitly.
+_Avoid_: end-user IP, BFF-forwarded visitor IP
+
+**BFF-forwarded visitor IP**:
+The visitor network address the authenticated Customer Web BFF reports for a
+request. Its provenance is the BFF's observation and forwarding chain.
+_Avoid_: Observed caller IP, independently verified visitor IP
+
+**Customer-attested end-user IP**:
+An end-user network address attested to by a specific **Organization**. A
+verified signature establishes which Organization made the statement, while
+the address remains that Organization's claim.
+_Avoid_: Observed caller IP, independently verified end-user IP
+
+**Authentication caller group**:
+The source network addresses treated as one caller for authentication request
+budgets. It is a protection boundary, not an **AIHUB User Account** or proof
+that requests belong to one person.
 
 **Caller-and-address budget**:
-A per-caller allowance for requests concerning one email address. It prevents one
-caller's repeated attempts from consuming every other caller's allowance.
+An allowance for one **Authentication caller group** making requests concerning
+one email address. Different caller groups have independent allowances.
 _Avoid_: email-only caller key
 
 **Authentication email ceiling**:
@@ -191,11 +216,42 @@ metering and downstream `user_id`/`sub`, and is compared exactly as sent, never
 case-folded or normalized — one end user must always use the same value.
 _Avoid_: API-key owner ID
 
+**Speaking result ownership**:
+The relationship that permits an **Organization** and **End-User ID** pair to
+read or aggregate a Speaking result in one environment.
+_Avoid_: result content, ownership by End-User ID alone
+
+**Speaking result ownership erasure**:
+Removal of **Speaking result ownership** for one **Organization** and
+**End-User ID** pair across environments. It does not establish deletion of
+the provider's result content or other stores' copies.
+_Avoid_: complete end-user erasure
+
+**Writing chart erasure**:
+Removal of every **Writing Task 1 chart asset** and its upload record for one
+**Organization** and **End-User ID** pair from AIHUB's origin storage. It does
+not establish removal from public caches or from copies an AI Service fetched.
+_Avoid_: chart revocation (an operator takedown of one reported asset),
+complete end-user erasure
+
 **AIHUB User Account**:
 The person-level account AIHUB manages for user-facing access; it is distinct
 from an Organization and its API keys, and may belong to zero or more
 Organizations through Organization Membership.
 _Avoid_: customer account (ambiguous between a person and an Organization)
+
+**Account closure**:
+The one-way act that ends an **AIHUB User Account**: sign-in stops, every
+session ends, and the account's personal data is erased or anonymized. The
+account itself remains as an identifier that no longer leads to a person, so
+records of what it did stay readable. It cannot be undone.
+_Avoid_: account deletion (the account remains), deactivation (sounds
+reversible, like disabling)
+
+**Closed User Account**:
+An **AIHUB User Account** after **Account closure**. Unlike a disabled account,
+it can never be restored.
+_Avoid_: deleted account, inactive account
 
 **User Access JWT revocation**:
 Invalidating one issued User Access JWT before its normal expiry. It leaves
@@ -251,6 +307,11 @@ Environment. Its prefix does not grant access; the backend checks the key's
 stored environment, scope, and Organization policy. Creation permits only
 `writing.grade`, `speaking.grade`, or both, and the public demo checks the
 selected skill's scope ([ADR-0094](docs/adr/0094-sandbox-demo-key-admission.md)).
+
+**Sandbox trial API key**:
+A temporary API key AIHUB issues to a visitor without sign-in for approved
+AI Service operations in the Sandbox Environment. A dedicated
+AIHUB-operated Organization owns the key and its usage.
 
 **Customer Production API key**:
 An Organization-owned API key whose stored authorization permits Production;

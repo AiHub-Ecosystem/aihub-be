@@ -181,7 +181,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/cli/organization-status.spec.ts',
+        file: 'src/cli/commands/organization-status.spec.ts',
         titles: [
           'persists a failed %s purge without changing the committed act',
           'reports a repeat as unchanged and still purges',
@@ -331,7 +331,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       {
         file: 'src/modules/speaking/application/grading-jobs/process-speaking-grading-job.spec.ts',
         titles: [
-          'suppresses metering and fails the job when result ownership recording fails',
+          'suppresses metering and fails the job when atomic settlement fails',
         ],
       },
     ],

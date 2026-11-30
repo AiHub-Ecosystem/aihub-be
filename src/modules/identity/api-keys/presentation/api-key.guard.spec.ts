@@ -1,6 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 
+import type { OperationId } from '@/catalog/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { WebSessionClientSecretPort } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
@@ -57,11 +58,14 @@ function context(value: Record<string, unknown>): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-function reflector(additionalScopes: readonly string[] = []): Reflector {
+function reflector(
+  additionalScopes: readonly string[] = [],
+  operationId: OperationId = OPERATION_ID,
+): Reflector {
   return {
     getAllAndOverride: (metadataKey: string) =>
       metadataKey === REQUIRED_OPERATION_METADATA
-        ? OPERATION_ID
+        ? operationId
         : metadataKey === ADDITIONAL_OPERATION_SCOPES_METADATA
           ? additionalScopes
           : undefined,
@@ -73,9 +77,10 @@ function guard(
   secret?: WebSessionClientSecretPort,
   additionalScopes: readonly string[] = [],
   configOverrides: Partial<RequestEnvironmentConfig> = {},
+  operationId: OperationId = OPERATION_ID,
 ): ApiKeyGuard {
   return new ApiKeyGuard(
-    reflector(additionalScopes),
+    reflector(additionalScopes, operationId),
     authenticator,
     {
       NODE_ENV: 'test',
@@ -92,6 +97,54 @@ function guard(
 }
 
 describe('ApiKeyGuard scope check', () => {
+  it.each([
+    ['writing.task1.grade', 'bound', 'FORBIDDEN'],
+    ['writing.v2.task2.grade', 'different', 'INVALID_USER_IDENTITY'],
+    ['writing.v2.task2.grade', 'bound', undefined],
+  ] as const)(
+    'checks trial operation %s and identity %s',
+    async (operation, user, error) => {
+      const trialUserId = '83802919-2519-44c9-bbd6-bbd66fe59871';
+      const value = request({
+        headers: {
+          host: 'sandbox.aihub.test',
+          'x-api-key': 'aihub_sandbox_trial',
+          'x-user-identity': user === 'bound' ? trialUserId : 'other-visitor',
+        },
+      });
+      const secured = guard(
+        {
+          authenticate: async () => ({
+            ...baseKey,
+            organizationId: 'org_trial',
+            environment: 'sandbox',
+            allowedEnvironments: ['sandbox'],
+            trialUserId,
+          }),
+        },
+        undefined,
+        [],
+        {
+          AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+          AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID: 'org_trial',
+          AIHUB_SANDBOX_TRIAL_APPROVED_MONTH: new Date()
+            .toISOString()
+            .slice(0, 7),
+        },
+        operation,
+      );
+
+      const [admission] = await Promise.allSettled([
+        secured.canActivate(context(value)),
+      ]);
+      const expected =
+        error === undefined
+          ? { status: 'fulfilled', value: true }
+          : { status: 'rejected', reason: { code: error } };
+      expect(admission).toMatchObject(expected);
+    },
+  );
+
   it('admits a key whose Scopes cover the operation requiredScope', async () => {
     const value = request();
 

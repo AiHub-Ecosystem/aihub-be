@@ -3,6 +3,7 @@ import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import {
+  SANDBOX_TRIAL_SCOPE,
   entitlementOfScope,
   isApiKeyFormat,
 } from '@/modules/identity/domain/api-key';
@@ -31,7 +32,13 @@ export const API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT = 1_024;
 const AUTH_FAILURE_WINDOW_MS = 5 * 60 * 1_000;
 
 export function effectiveScopes(record: ApiKeyRecord): readonly string[] {
-  return record.scopes.filter((scope) => {
+  const scopes =
+    record.trialUserId === undefined
+      ? record.scopes
+      : record.scopes.includes(SANDBOX_TRIAL_SCOPE)
+        ? ['writing.grade']
+        : [];
+  return scopes.filter((scope) => {
     const entitlement = entitlementOfScope(scope);
     return (
       entitlement !== undefined && record.entitlements.includes(entitlement)
@@ -192,6 +199,9 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
     return {
       organizationId: record.organizationId,
       apiKeyId: record.apiKeyId,
+      ...(record.trialUserId === undefined
+        ? {}
+        : { trialUserId: record.trialUserId }),
       environment: credentials.environment,
       scopes: effectiveScopes(record),
       rateLimitRpm: record.rateLimitRpm,

@@ -240,6 +240,7 @@ GRANT SELECT (id, organization_id, key_hash, status, scopes,
               allowed_environments, expires_at, last_used_at),
       UPDATE (last_used_at)
   ON api_keys TO aihub_sandbox_reader;
+GRANT SELECT (trial_user_id) ON api_keys TO aihub_sandbox_reader;
 GRANT SELECT (organization_id, issuer, jwks_url, public_keys_jwks,
               allowed_algorithms, max_assertion_ttl_seconds, status,
               jwks_cache_version)
@@ -1299,6 +1300,19 @@ database during a maintenance window. Restore over a live database only after
 taking a fresh dump of it, and run `quota:reconcile` afterwards so Redis
 counters match the restored `usage_records`.
 
+A restore must not make a closed User Account identifiable again
+([ADR-0209](../adr/0209-user-account-closure.md)). Restoring the newest hourly
+dump loses at most the last hour's closures. Before restoring any older dump,
+list the `closed` accounts in the newest dump you can still read; after the
+restore, and before traffic is admitted, run `user:erase` for each of them.
+The operator performing the restore owns this step. `user:erase` ships with
+#651; until then no account can be closed, so there is nothing to re-erase.
+
+When an account to be closed is the only owner of a suspended Organization,
+closure is refused because ownership transfer is refused while suspended.
+Restore the Organization, have the owner transfer ownership, suspend it again,
+then close the account.
+
 ## SSH access (#570)
 
 ### Operator workstation Postgres tunnel
@@ -2131,8 +2145,11 @@ AIHUB nginx access record. Use that identifier to join the event to the path
 and status logged by nginx. The event also has `client_ip` and
 `client_ip_source`; `customer_web_bff` identifies the BFF address after its
 client-secret guard succeeds. A failed guard is classified from the network
-path as `nginx` or `direct_peer`. No end-user forwarded address is recorded
-until #436 validates that contract.
+path as `nginx` or `direct_peer`. #436 completed the BFF forwarding contract on
+2026-10-13. Auth consumes that forwarded visitor address for selected rate
+limits, while completion logs continue to record the observed BFF address. Follow
+[the caller and visitor lookup procedure](aihub-observability.md#find-the-observed-caller-by-request-id)
+for source attribution and evidence limits.
 
 Production and Sandbox events come from separate app files, and an unmatched
 request may not have an `environment` field. The lookup below checks both
@@ -2145,9 +2162,10 @@ rotated `/var/log/aihub-app-production.log*` and
 containers, retained snapshots under `deploy-logs/`, and active or rotated
 AIHUB nginx access logs. Syslog-backed app containers have no Docker dual-log
 cache, so `docker logs` is unavailable for them. The lookup prints only the
-application route/status/outcome and nginx method/path/status for the exact
-request ID. A missing record or an unreadable source is reported separately;
-it never infers a match from time or path:
+application route/status/outcome with caller IP/source and nginx
+method/path/status with caller IP for the exact request ID. A missing record or
+incomplete access/address evidence is reported separately. Run the command
+below with the exact request ID to establish the match.
 
 ```sh
 ./scripts/ops/logs/request-log-lookup.sh req_01ARZ3NDEKTSV4RRFFQ69G5FAV
@@ -2820,6 +2838,17 @@ by the automated rehearsal recorded in #224.
 | 2026-10-10 | 00d97c5dd44cc43dcc465ecf8889b7742ff9f22a | f17a570c9381584ecad88ee8604936added3c781 | Sandbox-only rollback; Production container ID and revision stayed unchanged; health/readiness and runtime dependencies passed; Production auth 400, Sandbox auth 200; N-1 unknown-kind metric=1 while password-reset row reached provider_accepted. Fixed forward to 00d97c5; MFA login 200 and unknown-kind metric returned to 0. Fixture setup intentionally held Sandbox stopped for about 6m46 before the rollback timer started. | 9s from changing the image through authenticated probes |
 
 ## Blue-green rollout and rollback (#224)
+
+For the Auth IPv6 caller-group change in #2069, follow
+[ADR-0203](../adr/0203-authentication-caller-budgets-group-ipv6-prefixes.md).
+Old in-flight requests can use whole-address counters while the new slot uses
+/64 counters. Record the served release and completed drain of every old
+Auth-serving slot before claiming full protection. Changed key representations
+receive a one-time fresh allowance; leave old counters to expire naturally
+(up to 24 hours) and do not flush unrelated protection state. Automatic and
+manual rollback remain available, but restoring code without grouping reopens
+the defect and invalidates that protection claim. BFF IPv6 owner confirmation
+is separate issue-closure evidence, not a new deployment gate.
 
 The accepted design in
 [ADR-0085](../adr/0085-per-tier-blue-green-cutover.md) is implemented by the CD

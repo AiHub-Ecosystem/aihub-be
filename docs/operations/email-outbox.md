@@ -170,9 +170,10 @@ alerts. The counter is exposed at 0 for every kind when the application starts;
 without that, Prometheus reads the first failure of a kind after a restart as no
 increase.
 
-`kind` separates the six flows (`verification_email`,
+`kind` separates the delivery flows (`verification_email`,
 `password_reset_email`, `organization_invite_email`,
 `mfa_enabled_notification`, `mfa_removed_notification`,
+`mfa_recovery_codes_regenerated_notification`, `password_changed_notification`,
 `api_key_near_expiry_notification`). `job` says whether it was Production or
 Sandbox. A `kind`-specific rise points at that flow's recipient domain or its
 `from` address, which is the usual cause.
@@ -291,7 +292,7 @@ Never deploy the writer release while an older reader can still claim a row, and
 never roll back past the reader release while `v2` rows are queued: an image
 that cannot open `v2` fails them as `payload_unreadable` and emits the terminal
 signal. The operator CLI seals notices too
-(`src/cli/operator-notification-client.ts`), and
+(`src/cli/clients/operator-notification-client.ts`), and
 it runs from the same image: move it through the same two releases in the same
 order, and do not run its sweep from an older image after the writer release.
 
@@ -643,6 +644,44 @@ replays that work; the request ID, database lease, and stable Resend idempotency
 key suppress duplicates within Resend's 24-hour idempotency retention. An
 ambiguous outcome replayed after that window may duplicate a send; see the
 provider idempotency limit above and ADR-0122.
+
+### Scheduling bound and password-reset handoff latency
+
+The consumer keeps at most 500 requests pending. Invitations and API-key
+notices hold at most 450 of those positions; the other 50 are reserved for
+password-reset, verification, and MFA or password-change notices. Each batch
+is claimed from every pending ID, ranked by kind priority, FIFO, and
+invitation fair share (ADR-0153 amendment for #2005). Startup reconciliation
+fills free positions in the same priority order and lets invitation groups take
+turns, so one Organization's backlog does not crowd out another's. If 450 routine requests
+are pending, a routine WAL message waits for a free routine position. Queued
+reset, verification, and MFA rows still take the reserved positions while it
+waits; only the acknowledgement of later commits waits for it.
+
+A WAL message whose kind only a newer release knows is skipped. It stays queued
+and unattempted, and it does not hold its commit's acknowledgement.
+`aihub_email_outbox_unsupported_kind_total` counts each skip, and the
+`email_outbox_unsupported_kind` warning names the kind once per process. During
+a rolling deployment this is expected until the newer release starts and its
+startup reconciliation dispatches the row. If it keeps rising after every
+replica runs the newer release, a writer is ahead of the reader rollout
+(ADR-0128).
+
+#### Password-reset handoff latency
+
+`aihub_email_outbox_first_handoff_seconds{kind}` records one sample per
+request, for the first attempt the provider answered (any status confirms
+receipt), measured from the row's `created_at` to the start of that call. A
+transport failure leaves receipt unknown and adds no sample; the next answered
+attempt is measured instead, which overstates latency rather than hiding it. `first_provider_handoff_at`
+on the row deduplicates the sample, so retries add none. `AIHUBEmailPasswordResetHandoffSlow` fires when more than
+5% of password-reset samples in 5 minutes exceeded 12 seconds (p95 above 12s),
+with at least ten samples, for 5 minutes. A queue that stops sending produces
+no samples; `AIHUBEmailOutboxQueueAgeAboveBound` covers that case.
+
+When it fires, check `EmailOutboxWalSlotUnavailable`, the queued count and
+oldest age by kind, `aihub_email_outbox_unsupported_kind_total`, the provider
+outage circuit, and the shared send-rate limiter.
 
 ### PostgreSQL and Vault setup
 

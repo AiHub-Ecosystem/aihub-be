@@ -11,6 +11,7 @@ function transaction(rows: {
   readonly factorId?: string;
   readonly consumedRecoveryCodes?: number;
 }) {
+  let lastTotpStep = -1n;
   const updateMany = jest.fn(async () => ({
     count: rows.consumedRecoveryCodes ?? 0,
   }));
@@ -19,6 +20,21 @@ function transaction(rows: {
       if (text.includes('FROM user_accounts')) return [{ status: rows.status }];
       return rows.factorId === undefined ? [] : [{ factor_id: rows.factorId }];
     }),
+    userMfaFactor: {
+      async updateMany(input: {
+        where: { factorId: string };
+        data: { lastTotpStep: bigint };
+      }) {
+        if (
+          input.where.factorId !== rows.factorId ||
+          input.data.lastTotpStep <= lastTotpStep
+        ) {
+          return { count: 0 };
+        }
+        lastTotpStep = input.data.lastTotpStep;
+        return { count: 1 };
+      },
+    },
     userMfaRecoveryCode: { updateMany },
   } as unknown as Prisma.TransactionClient;
   return { client, updateMany };
@@ -27,6 +43,7 @@ function transaction(rows: {
 const totp = (factorId: string): MfaSessionProof => ({
   kind: 'totp',
   factorId,
+  step: 1,
 });
 const recovery: MfaSessionProof = {
   kind: 'recovery',
@@ -75,6 +92,18 @@ describe('authorizeMfaSession', () => {
         totp('mfa_01J00000000000000000000099'),
         NOW,
       ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('spends a TOTP time step only once across session admissions', async () => {
+    const { client } = transaction({ status: 'active', factorId: FACTOR_ID });
+    const proof = totp(FACTOR_ID);
+
+    await expect(
+      authorizeMfaSession(client, USER_ID, proof, NOW),
+    ).resolves.toBeDefined();
+    await expect(
+      authorizeMfaSession(client, USER_ID, proof, NOW),
     ).resolves.toBeUndefined();
   });
 

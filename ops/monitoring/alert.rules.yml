@@ -262,7 +262,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "a55149ed80df2d980c6e3e5072e4c09d51ac6f2558f9848b2749e3ab5ac87aac"
+          rules_sha256: "374f1841b10e3d914bbbc55d3b7bb25842e61343f53252e5a5f615a1b8342152"
 
   - name: aihub-email-outbox
     rules:
@@ -332,6 +332,26 @@ groups:
           summary: "An AIHUB email gave up without provider acceptance"
           description: "A {{ $labels.kind }} email on {{ $labels.job }} used all its attempts in the last 15 minutes and was never accepted by the provider. Check the error code and the recipient domain or from address for that kind."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#terminal-delivery-failure
+
+      # p95 above 12s is more than 5% of samples above the le="12" bucket, which
+      # needs no quantile interpolation. Ten samples keep one slow reset quiet.
+      # A stalled queue produces no samples; AIHUBEmailOutboxQueueAgeAboveBound covers it.
+      - alert: AIHUBEmailPasswordResetHandoffSlow
+        expr: |
+          (
+            sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m]))
+            - sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_bucket{kind="password_reset_email",le="12"}[5m]))
+          )
+          / sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m])) > 0.05
+          and sum by (job) (increase(aihub_email_outbox_first_handoff_seconds_count{kind="password_reset_email"}[5m])) >= 10
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "AIHUB password-reset email is slow to reach the provider"
+          description: "The p95 queue-to-first-handoff time for password-reset email on {{ $labels.job }} has been above 12 seconds for 5 minutes. Check the WAL consumer, the retry backlog and the shared Resend rate limiter."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#password-reset-handoff-latency
 
       # A request the limiter cannot decide is handed back every 10 seconds, so a
       # real outage raises the counter continuously. Five minutes of increase held

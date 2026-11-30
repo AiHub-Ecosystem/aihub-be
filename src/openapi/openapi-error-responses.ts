@@ -38,7 +38,7 @@ export function errorResponse(
 /** Statuses whose errors can carry `retry_after_ms`, and so `Retry-After`. */
 const RETRY_HINT_STATUSES: ReadonlySet<HttpStatus> = new Set([409, 429, 503]);
 
-const RETRY_AFTER_HEADER = {
+export const RETRY_AFTER_HEADER = {
   description:
     'Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.',
   schema: { type: 'string', pattern: '^[0-9]+$' },

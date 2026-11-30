@@ -1,7 +1,7 @@
 import {
   type RedisTtlAuditClient,
   runRedisTtlAuditCommand,
-} from '@/cli/redis-ttl-audit';
+} from '@/cli/commands/redis-ttl-audit';
 
 class FakeRedis implements RedisTtlAuditClient {
   readonly pages: [string, string[]][] = [];

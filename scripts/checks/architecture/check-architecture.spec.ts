@@ -984,9 +984,9 @@ describe('cross-module import rule over the real tree', () => {
     // The real-tree assertions above would pass if the rule were silently
     // dropped from the config, so its presence is checked directly.
     expect(cliRule?.severity).toBe('error');
-    expect(matches(cliRule?.from.path ?? '', 'src/cli/usage-prune.ts')).toBe(
-      true,
-    );
+    expect(
+      matches(cliRule?.from.path ?? '', 'src/cli/sweeps/usage-prune.ts'),
+    ).toBe(true);
     expect(matches(cliRule?.from.path ?? '', 'src/common/foo.ts')).toBe(false);
   });
 
@@ -1027,11 +1027,14 @@ describe('Speaking and Avatar CLI facade boundary (#1509)', () => {
     expect(
       matches(
         cliSpeakingAvatarRule?.from.path ?? '',
-        'src/cli/avatar-sweep.ts',
+        'src/cli/sweeps/avatar-sweep.ts',
       ),
     ).toBe(true);
     expect(
-      matches(cliSpeakingAvatarRule?.from.path ?? '', 'src/cli/usage-prune.ts'),
+      matches(
+        cliSpeakingAvatarRule?.from.path ?? '',
+        'src/cli/sweeps/usage-prune.ts',
+      ),
     ).toBe(true);
     expect(
       matches(cliSpeakingAvatarRule?.from.path ?? '', 'src/common/foo.ts'),
@@ -1077,7 +1080,7 @@ describe('non-module import boundary fixtures (#1827)', () => {
     expect(matches(fromPath, 'src/postman/postman-example-scenarios.ts')).toBe(
       true,
     );
-    expect(matches(fromPath, 'src/cli/usage-report.ts')).toBe(false);
+    expect(matches(fromPath, 'src/cli/commands/usage-report.ts')).toBe(false);
     expect(matches(fromPath, 'src/modules/auth/auth.module.ts')).toBe(false);
     expect(matches(pathNot, 'src/modules/metering/public/http-hooks.ts')).toBe(
       true,
@@ -1105,7 +1108,9 @@ describe('external Auth import boundary fixtures', () => {
     expect(authBoundaryRule?.severity).toBe('error');
     expect(matches(fromPath, 'src/openapi/openapi.controller.ts')).toBe(true);
     expect(matches(fromPath, 'src/modules/auth/auth.module.ts')).toBe(false);
-    expect(matches(fromPath, 'src/cli/operator-auth-client.ts')).toBe(true);
+    expect(matches(fromPath, 'src/cli/clients/operator-auth-client.ts')).toBe(
+      true,
+    );
     expect(matches(pathNot, 'src/modules/auth/public/email-outbox.ts')).toBe(
       true,
     );

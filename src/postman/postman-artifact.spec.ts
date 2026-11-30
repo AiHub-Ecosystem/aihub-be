@@ -20,6 +20,7 @@ const OPENAPI_V2_PATH = join(REPO_ROOT, 'openapi/v2.json');
 interface PostmanEntry {
   readonly name?: string;
   readonly request?: {
+    readonly auth?: { readonly type?: string };
     readonly header?: { key: string; value: string }[];
     readonly url?: { readonly path?: string[] };
   };
@@ -130,10 +131,7 @@ describe('committed aihub.postman_collection.json', () => {
       'Logout a Web Session',
     ]);
 
-    // The folder is the only surface that authenticates with the BFF secret, so
-    // every request in it must carry the header. The value stays a variable
-    // reference, never an inline literal: the real secret comes from Vault and
-    // must not be committable from here.
+    // The real secret comes from Vault, so collection requests use a variable.
     const secret = collection.variable?.find(
       (entry) => entry.key === 'webSessionClientSecret',
     );
@@ -159,6 +157,20 @@ describe('committed aihub.postman_collection.json', () => {
     expect(validation?.request?.header).toContainEqual({
       key: 'X-AIHUB-Client-Secret',
       value: '{{webSessionClientSecret}}',
+    });
+  });
+
+  it('uses the dedicated credential variable for trial issuance', () => {
+    const collection = committedCollection() as PostmanCollection;
+    const trial = findPostmanRequest(
+      collection.item,
+      'v1/sandbox/demo/api-keys/trial',
+    );
+
+    expect(trial?.request?.auth?.type).toBe('noauth');
+    expect(trial?.request?.header).toContainEqual({
+      key: 'X-AIHUB-Client-Secret',
+      value: '{{sandboxTrialClientSecret}}',
     });
   });
 

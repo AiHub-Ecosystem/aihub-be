@@ -308,6 +308,26 @@ export function localAuthPathItems(): Record<string, Record<string, unknown>> {
       },
     },
     [routePathOf('auth.mfa.remove')]: {
+      get: {
+        operationId: 'auth.mfa.status',
+        summary: 'Read MFA status and the number of remaining recovery codes',
+        ...routeIdentityScopeOf('auth.mfa.status'),
+        ...routeSecurityOf('auth.mfa.status'),
+        parameters: [{ $ref: '#/components/parameters/CorrelationId' }],
+        responses: {
+          '200': {
+            description:
+              'MFA status and the current set version when the factor is enabled.',
+            headers: routeCacheControlHeadersOf('auth.mfa.status'),
+            content: {
+              'application/json': {
+                schema: routeSchemaOf('auth.mfa.status', 'response'),
+              },
+            },
+          },
+          ...routeErrorResponsesOf('auth.mfa.status'),
+        },
+      },
       delete: {
         operationId: 'auth.mfa.remove',
         summary: 'Remove TOTP factor',
@@ -333,6 +353,30 @@ export function localAuthPathItems(): Record<string, Record<string, unknown>> {
         },
       },
     },
+    [routePathOf('auth.mfa.recovery_codes.regenerate')]: operation(
+      'auth.mfa.recovery_codes.regenerate',
+      'Replace the signed-in account recovery codes',
+      publishedLocalAuthRequestSchema(
+        routeSchemaOf('auth.mfa.recovery_codes.regenerate', 'request'),
+      ),
+      {
+        '200': {
+          description:
+            'Eight new recovery codes, shown once. The previous set is invalid.',
+          headers: routeCacheControlHeadersOf(
+            'auth.mfa.recovery_codes.regenerate',
+          ),
+          content: {
+            'application/json': { schema: ConfirmMfaEnrollmentResponseSchema },
+          },
+        },
+        ...routeErrorResponsesOf('auth.mfa.recovery_codes.regenerate'),
+        '409': errorResponse(
+          'The recovery code set changed. Read the MFA status before trying again.',
+          ['AUTH_RECOVERY_CODES_STALE'],
+        ),
+      },
+    ),
     [routePathOf('auth.verify_email')]: operation(
       'auth.verify_email',
       'Verify a local account email address',

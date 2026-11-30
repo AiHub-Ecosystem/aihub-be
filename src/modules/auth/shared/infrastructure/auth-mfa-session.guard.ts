@@ -55,6 +55,7 @@ export async function authorizeMfaSession(
   userId: string,
   proof: MfaSessionProof | undefined,
   now: Date,
+  expectedPasswordHash?: string,
 ): Promise<SessionAdmission | undefined> {
   const accounts = await authQueryRows(
     transaction,
@@ -62,6 +63,24 @@ export async function authorizeMfaSession(
     [userId],
   );
   if (accounts[0]?.['status'] !== 'active') return undefined;
+  if (expectedPasswordHash !== undefined) {
+    // Check the password snapshot under the account lock before spending MFA proof.
+    const identity = await transaction.authIdentity.findFirst({
+      where: { userAccountId: userId, provider: 'password' },
+      select: { passwordHash: true },
+    });
+    if (identity?.passwordHash !== expectedPasswordHash) return undefined;
+  }
+  if (proof?.kind === 'totp') {
+    return (await claimTotpStep(
+      transaction,
+      userId,
+      proof.factorId,
+      proof.step,
+    ))
+      ? admit(userId)
+      : undefined;
+  }
 
   const factors = await authQueryRows(
     transaction,
@@ -74,10 +93,6 @@ export async function authorizeMfaSession(
     return proof === undefined ? admit(userId) : undefined;
   }
   if (typeof factorId !== 'string' || proof === undefined) return undefined;
-  if (proof.kind === 'totp') {
-    return proof.factorId === factorId ? admit(userId) : undefined;
-  }
-
   const consumed = await transaction.userMfaRecoveryCode.updateMany({
     where: {
       userAccountId: userId,
@@ -87,4 +102,23 @@ export async function authorizeMfaSession(
     data: { consumedAt: now },
   });
   return consumed.count > 0 ? admit(userId) : undefined;
+}
+
+export async function claimTotpStep(
+  transaction: AuthSqlClient,
+  userId: string,
+  factorId: string,
+  step: number,
+): Promise<boolean> {
+  const counter = BigInt(step);
+  const claimed = await transaction.userMfaFactor.updateMany({
+    where: {
+      factorId,
+      userAccountId: userId,
+      status: 'enabled',
+      OR: [{ lastTotpStep: null }, { lastTotpStep: { lt: counter } }],
+    },
+    data: { lastTotpStep: counter },
+  });
+  return claimed.count === 1;
 }

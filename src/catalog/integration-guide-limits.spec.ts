@@ -30,6 +30,14 @@ function documentedLimits(path: string): { bytes: number; ms: number } {
 }
 
 describe('integration guide endpoint table', () => {
+  it('documents both account budgets and the routes covered by the Bearer limit', () => {
+    expect(GUIDE).toContain('120 requests per 60 seconds per User Account');
+    expect(GUIDE).toContain('10 saves per 15 minutes per User Account');
+    expect(GUIDE).toContain(
+      'The Bearer Request Rate Limit also covers `/openapi.json`, `/openapi/:document` and `/docs`.',
+    );
+  });
+
   it.each(Object.values(OPERATION_CATALOG).map((op) => [op.path, op]))(
     'states the catalog body limit and budget for %s',
     (path, op) => {

@@ -17,8 +17,17 @@ import {
 } from '@/common/background-work-tracker';
 import { AppError } from '@/common/errors/app-error';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import {
+  MAX_PENDING_EMAIL_REQUESTS,
+  PROTECTED_EMAIL_KINDS,
+  ROUTINE_EMAIL_KINDS,
+  freeEmailWalPositions,
+  isProtectedEmailKind,
+} from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
+import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
   EMAIL_DELIVERY_WAL_PUBLICATION,
@@ -28,8 +37,10 @@ const RECONNECT_DELAY_MS = 5_000;
 const DISPATCH_BATCH_WINDOW_MS = 100;
 const RECONCILE_PAGE_SIZE = 100;
 const MAX_PENDING_CHECKPOINTS = 1_000;
-const MAX_PENDING_REQUESTS = 500;
 const EMAIL_REQUEST_ID = /^edr_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 interface WalCheckpoint {
   readonly lsn: string;
@@ -57,6 +68,12 @@ export class EmailOutboxWalConsumer
   private readonly requestTimers = new Map<string, NodeJS.Timeout>();
   private readonly activeRequests = new Set<string>();
   private readonly pendingDispatchIds = new Set<string>();
+  private readonly routineRequests = new Set<string>();
+  /** One consumer runs per process, so this keeps the warning once per kind per process. */
+  private readonly reportedUnsupportedKinds = new Set<string>();
+  private dispatching = false;
+  private dispatchWork: Promise<void> | undefined;
+  private reconciliationPending = false;
   private stopped = false;
   private running: Promise<void> | undefined;
   private service: LogicalReplicationService | undefined;
@@ -79,6 +96,7 @@ export class EmailOutboxWalConsumer
     if (this.dispatchTimer !== undefined) clearTimeout(this.dispatchTimer);
     await this.service?.stop();
     await this.running;
+    await this.dispatchWork;
   }
 
   private async consume(): Promise<void> {
@@ -148,32 +166,28 @@ export class EmailOutboxWalConsumer
         while (
           !this.stopped &&
           (this.checkpoints.length >= MAX_PENDING_CHECKPOINTS ||
-            this.requestCheckpoints.size >= MAX_PENDING_REQUESTS)
+            this.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS)
         ) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, RECONNECT_DELAY_MS),
-          );
+          await this.reconcileQueuedRequests(true);
+          await wait(RECONNECT_DELAY_MS);
         }
+        const kinds = await this.readKinds(ids);
+        if (kinds === undefined) return;
+        // A kind only a newer release knows keeps its queued row for that
+        // release's reconciliation; it must not hold this checkpoint (#2005).
+        const supported = ids.filter((id) => this.isSupported(kinds.get(id)));
         const checkpoint: WalCheckpoint = {
           lsn: message.commitEndLsn,
-          remaining: ids.length,
-          complete: ids.length === 0,
+          remaining: supported.length,
+          complete: supported.length === 0,
         };
         this.checkpoints.push(checkpoint);
-        for (const id of ids) {
-          while (
-            !this.stopped &&
-            this.pendingRequestCount() >= MAX_PENDING_REQUESTS
-          ) {
-            await new Promise((resolve) =>
-              setTimeout(resolve, RECONNECT_DELAY_MS),
-            );
-          }
-          if (this.stopped) return;
+        for (const id of supported) {
           const entries = this.requestCheckpoints.get(id) ?? [];
           entries.push(checkpoint);
           this.requestCheckpoints.set(id, entries);
-          this.enqueue(id);
+          if (!(await this.admit(id, isProtectedEmailKind(kinds.get(id)))))
+            return;
         }
         ids = [];
         await this.acknowledgeCompleted();
@@ -196,35 +210,114 @@ export class EmailOutboxWalConsumer
         await service.destroy();
         if (this.service === service) this.service = undefined;
       }
-      if (!this.stopped) {
-        await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
+      if (!this.stopped) await wait(RECONNECT_DELAY_MS);
+    }
+  }
+
+  /**
+   * Fill available positions without waiting for routine retries. While WAL
+   * applies backpressure, recheck protected rows so unused reserved positions
+   * remain useful even for a reset committed behind the blocked message.
+   */
+  private async reconcileQueuedRequests(protectedOnly = false): Promise<void> {
+    if (!protectedOnly) this.reconciliationPending = false;
+    for (const kinds of protectedOnly
+      ? [PROTECTED_EMAIL_KINDS]
+      : [PROTECTED_EMAIL_KINDS, ROUTINE_EMAIL_KINDS]) {
+      const protectedKind = kinds === PROTECTED_EMAIL_KINDS;
+      while (!this.stopped) {
+        const capacity = this.freePositions(protectedKind);
+        if (capacity <= 0) {
+          if (!protectedOnly) this.reconciliationPending = true;
+          break;
+        }
+        const limit = Math.min(RECONCILE_PAGE_SIZE, capacity);
+        const ids = await this.options.store.queuedIds({
+          kinds,
+          excludeIds: [
+            ...new Set([
+              ...this.pendingDispatchIds,
+              ...this.activeRequests,
+              ...this.requestTimers.keys(),
+            ]),
+          ],
+          limit,
+        });
+        for (const id of ids) {
+          if (!this.tryAdmit(id, protectedKind)) {
+            this.reconciliationPending = true;
+            return;
+          }
+        }
+        if (ids.length < limit) break;
       }
     }
   }
 
-  private async reconcileQueuedRequests(): Promise<void> {
-    let afterId: string | undefined;
-    for (;;) {
-      const ids = await this.options.store.queuedIds({
-        ...(afterId === undefined ? {} : { afterId }),
-        limit: RECONCILE_PAGE_SIZE,
-      });
-      if (ids.length === 0) return;
-      for (const id of ids) {
-        while (
-          !this.stopped &&
-          this.pendingRequestCount() >= MAX_PENDING_REQUESTS
-        ) {
-          await new Promise((resolve) =>
-            setTimeout(resolve, RECONNECT_DELAY_MS),
-          );
-        }
-        if (this.stopped) return;
-        this.enqueue(id);
+  private async readKinds(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, string> | undefined> {
+    if (ids.length === 0) return new Map();
+    while (!this.stopped) {
+      try {
+        return await this.options.store.readKinds(ids);
+      } catch {
+        await wait(RECONNECT_DELAY_MS);
       }
-      afterId = ids[ids.length - 1];
-      if (ids.length < RECONCILE_PAGE_SIZE) return;
     }
+    return undefined;
+  }
+
+  /** A missing row keeps the supported path, as before. */
+  private isSupported(kind: string | undefined): boolean {
+    if (kind === undefined || EMAIL_DELIVERY_KINDS.some((k) => k === kind)) {
+      return true;
+    }
+    recordEmailOutboxUnsupportedKind();
+    if (!this.reportedUnsupportedKinds.has(kind)) {
+      this.reportedUnsupportedKinds.add(kind);
+      this.logger.warn({ event: 'email_outbox_unsupported_kind', kind });
+    }
+    return false;
+  }
+
+  private async admit(id: string, protectedKind: boolean): Promise<boolean> {
+    while (!this.stopped && !this.tryAdmit(id, protectedKind)) {
+      await this.reconcileQueuedRequests(true);
+      await wait(RECONNECT_DELAY_MS);
+    }
+    return !this.stopped;
+  }
+
+  private tryAdmit(id: string, protectedKind: boolean): boolean {
+    if (this.stopped) return false;
+    if (this.isTracked(id)) return true;
+    if (!this.hasCapacity(protectedKind)) return false;
+    if (!protectedKind) this.routineRequests.add(id);
+    this.enqueue(id);
+    return true;
+  }
+
+  private hasCapacity(protectedKind: boolean): boolean {
+    return this.freePositions(protectedKind) > 0;
+  }
+
+  private freePositions(protectedKind: boolean): number {
+    return freeEmailWalPositions(
+      {
+        pending: this.pendingRequestCount(),
+        routine: this.routineRequests.size,
+      },
+      protectedKind,
+    );
+  }
+
+  private isTracked(id: string): boolean {
+    return (
+      this.requestTimers.has(id) ||
+      this.activeRequests.has(id) ||
+      this.pendingDispatchIds.has(id)
+    );
   }
 
   private pendingRequestCount(): number {
@@ -236,53 +329,66 @@ export class EmailOutboxWalConsumer
   }
 
   private enqueue(id: string): void {
-    if (
-      this.requestTimers.has(id) ||
-      this.activeRequests.has(id) ||
-      this.pendingDispatchIds.has(id)
-    ) {
-      return;
-    }
+    if (this.isTracked(id)) return;
     this.pendingDispatchIds.add(id);
     this.scheduleDispatchBatch();
   }
 
+  /**
+   * Hands every pending id to one claim, which ranks by kind priority, FIFO
+   * and invitation fair share before taking a batch (#2005). One batch runs at
+   * a time, so no id is a candidate of two claims.
+   */
   private async dispatchBatch(): Promise<void> {
-    if (this.stopped) return;
-    const requestIds = [...this.pendingDispatchIds].slice(
-      0,
-      EmailDeliveryPoller.BATCH_SIZE,
-    );
-    for (const id of requestIds) {
+    if (this.stopped || this.dispatching) return;
+    const candidates = [...this.pendingDispatchIds];
+    if (candidates.length === 0) return;
+    this.dispatching = true;
+    for (const id of candidates) {
       this.pendingDispatchIds.delete(id);
       this.activeRequests.add(id);
     }
-    if (requestIds.length === 0) return;
     backgroundWorkStarted();
     try {
-      await this.options.scheduler.dispatchRequests(requestIds);
-      const states = await Promise.all(
-        requestIds.map((id) => this.options.store.readDispatchState(id)),
+      const claimed = new Set(
+        await this.options.scheduler.dispatchRequests(candidates),
       );
-      for (const [index, id] of requestIds.entries()) {
-        const state = states[index];
+      // A full batch can leave eligible ids unclaimed; they wait for the next
+      // batch. A short batch means every unclaimed id was not eligible.
+      let settled = candidates;
+      if (claimed.size >= EmailDeliveryPoller.BATCH_SIZE) {
+        settled = candidates.filter((id) => claimed.has(id));
+        for (const id of candidates) {
+          if (claimed.has(id)) continue;
+          this.activeRequests.delete(id);
+          this.pendingDispatchIds.add(id);
+        }
+      }
+      const states = await this.options.store.readDispatchStates(settled);
+      for (const id of settled) {
+        const state = states.get(id);
         if (this.stopped) continue;
-        if (
-          state !== null &&
-          state !== undefined &&
-          state.status !== 'queued'
-        ) {
+        if (state !== undefined && state.status !== 'queued') {
           this.completeRequest(id);
         } else {
-          this.scheduleRetry(id, state ?? undefined);
+          this.scheduleRetry(id, state);
         }
       }
     } catch {
-      for (const id of requestIds) {
-        if (!this.stopped) this.scheduleRetry(id);
+      for (const id of candidates) {
+        if (!this.stopped && this.activeRequests.has(id))
+          this.scheduleRetry(id);
       }
     } finally {
-      for (const id of requestIds) this.activeRequests.delete(id);
+      for (const id of candidates) this.activeRequests.delete(id);
+      if (this.reconciliationPending && !this.stopped) {
+        try {
+          await this.reconcileQueuedRequests();
+        } catch {
+          this.reconciliationPending = true;
+        }
+      }
+      this.dispatching = false;
       backgroundWorkSettled();
       if (this.pendingDispatchIds.size > 0) this.enqueueNextBatch();
     }
@@ -296,7 +402,7 @@ export class EmailOutboxWalConsumer
     if (this.dispatchTimer !== undefined || this.stopped) return;
     this.dispatchTimer = setTimeout(() => {
       this.dispatchTimer = undefined;
-      void this.dispatchBatch();
+      this.dispatchWork = this.dispatchBatch();
     }, DISPATCH_BATCH_WINDOW_MS);
     this.dispatchTimer.unref();
   }
@@ -329,6 +435,7 @@ export class EmailOutboxWalConsumer
   private completeRequest(id: string): void {
     const checkpoints = this.requestCheckpoints.get(id) ?? [];
     this.requestCheckpoints.delete(id);
+    this.routineRequests.delete(id);
     for (const checkpoint of checkpoints) {
       checkpoint.remaining -= 1;
       checkpoint.complete = checkpoint.remaining === 0;

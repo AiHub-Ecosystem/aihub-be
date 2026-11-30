@@ -86,7 +86,7 @@ describe('loadCliRunner', () => {
     });
   });
 
-  it('falls back to all six TypeScript sources when built paths are absent', async () => {
+  it('falls back to every TypeScript runner when built paths are absent', async () => {
     const loaderPath = join(
       process.cwd(),
       'scripts',
@@ -94,13 +94,44 @@ describe('loadCliRunner', () => {
       'load-cli-runner.cjs',
     );
     const sourceRunners = [
-      ['organization-status.ts', 'runOrganizationStatusCommand'],
-      ['organization-first-owner.ts', 'runAttachFirstOwnerCommand'],
-      ['organization-create.ts', 'runCreateOrganizationCommand'],
-      ['usage-prune.ts', 'runUsagePruneCommand'],
-      ['usage-report.ts', 'runUsageReportCommand'],
-      ['quota-reconcile.ts', 'runQuotaReconciliationCommand'],
-      ['quota-reconcile.ts', 'parseTargetMonth'],
+      ['commands/avatar-recovery.ts', 'runAvatarRecoveryCommand'],
+      ['commands/billing-statement.ts', 'runBillingStatementCommand'],
+      ['commands/billing-statement.ts', 'runBillingAdjustCommand'],
+      ['commands/organization-api-key.ts', 'runCreateOperatorApiKeyCommand'],
+      ['commands/organization-api-key.ts', 'runRevokeOperatorApiKeyCommand'],
+      ['commands/organization-create.ts', 'runCreateOrganizationCommand'],
+      [
+        'commands/organization-entitlement.ts',
+        'runGrantOrganizationEntitlementCommand',
+      ],
+      ['commands/organization-first-owner.ts', 'runAttachFirstOwnerCommand'],
+      [
+        'commands/organization-identity-issuer-release.ts',
+        'runReleaseOrganizationIdentityIssuerCommand',
+      ],
+      ['commands/organization-status.ts', 'runOrganizationStatusCommand'],
+      ['commands/public-api-major-report.ts', 'runPublicApiMajorReportCommand'],
+      ['commands/quota-reconcile.ts', 'runQuotaReconciliationCommand'],
+      ['commands/quota-reconcile.ts', 'parseTargetMonth'],
+      ['commands/redis-ttl-audit.ts', 'runRedisTtlAuditCommand'],
+      ['commands/usage-report.ts', 'runUsageReportCommand'],
+      ['commands/user-account-status.ts', 'runDisableUserAccountCommand'],
+      ['commands/user-account-status.ts', 'runRestoreUserAccountCommand'],
+      ['commands/user-account-status.ts', 'runRevokeAllRefreshSessionsCommand'],
+      ['commands/writing-chart-revoke.ts', 'runWritingChartRevokeCommand'],
+      ['sweeps/avatar-sweep.ts', 'runAvatarSweepCommand'],
+      ['sweeps/idempotency-cleanup.ts', 'runIdempotencyCleanupCommand'],
+      ['sweeps/notifications-sweep.ts', 'runNotificationsSweepCommand'],
+      ['sweeps/registrations-sweep.ts', 'runRegistrationsSweepCommand'],
+      [
+        'sweeps/speaking-audio-upload-sweep.ts',
+        'runSpeakingAudioUploadSweepCommand',
+      ],
+      ['sweeps/usage-prune.ts', 'runUsagePruneCommand'],
+      [
+        'sweeps/writing-chart-upload-sweep.ts',
+        'runWritingChartUploadSweepCommand',
+      ],
     ] as const;
     const descriptors = sourceRunners.map(([file, exportName]) => ({
       builtPath: join(process.cwd(), 'dist', 'missing-cli-runner.js'),

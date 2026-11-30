@@ -221,7 +221,7 @@ describe('LocalSessionService', () => {
     });
     context.mfa.result = {
       kind: 'proved',
-      proof: { kind: 'totp', factorId },
+      proof: { kind: 'totp', factorId, step: 1 },
     };
 
     await expect(

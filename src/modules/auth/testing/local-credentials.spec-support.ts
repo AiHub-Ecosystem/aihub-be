@@ -151,7 +151,7 @@ class FakeRefreshTokenIssuer implements RefreshTokenIssuerPort {
 }
 
 class FakeLimiter implements AuthRateLimiterPort {
-  calls: unknown[] = [];
+  calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
   allowed = true;
 
   async check() {
@@ -179,6 +179,14 @@ class FakeMfaService implements AuthMfaServicePort {
 
   async loginProof() {
     return this.result;
+  }
+
+  async readRecoveryCodeStatus(): Promise<never> {
+    throw new Error('unused');
+  }
+
+  async regenerateRecoveryCodes(): Promise<never> {
+    throw new Error('unused');
   }
 
   async beginEnrollment(): Promise<{

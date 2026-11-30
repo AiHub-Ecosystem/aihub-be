@@ -14,17 +14,17 @@ import {
 } from '@/modules/secrets/public/object-storage';
 import { isSafeObjectKey } from '@/modules/uploads/public';
 import type { WritingChartRevocationStoragePort } from '@/modules/writing/chart-uploads/application/writing-chart-revocation.port';
-import { WRITING_CHART_MAX_BYTES } from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
+import {
+  WRITING_CHART_MAX_BYTES,
+  WRITING_CHART_UPLOAD_URL_TTL_SECONDS,
+} from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
 import type { WritingChartUploadStoragePort } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
 import {
   type WritingChartContentType,
   type WritingChartEnvironment,
   isWritingChartContentType,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import {
-  WRITING_CHART_BUCKETS,
-  WRITING_CHART_UPLOAD_URL_TTL_SECONDS,
-} from './writing-chart-storage.policy';
+import { WRITING_CHART_BUCKETS } from './writing-chart-storage.policy';
 
 type S3ClientPort = Pick<S3Client, 'send'>;
 

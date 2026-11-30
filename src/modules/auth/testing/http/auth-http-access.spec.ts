@@ -256,6 +256,36 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     });
   });
 
+  it('returns a rate-limit refusal with Retry-After for an exhausted Bearer budget', async () => {
+    seedActiveAccount();
+    c.limiter.allowed = false;
+
+    const response = await c.app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: { authorization: 'Bearer valid.user.access' },
+    });
+
+    expect(response.statusCode).toBe(429);
+    const { error } = Value.Parse(
+      Type.Object({
+        error: Type.Object({
+          code: Type.Literal('RATE_LIMITED'),
+          retryable: Type.Boolean(),
+          retry_after_ms: Type.Number(),
+        }),
+      }),
+      responseBody(response),
+    );
+    expect(error.retryable).toBe(true);
+    expect(error.retry_after_ms).toBeGreaterThan(0);
+    expect(response.headers['retry-after']).toBe(
+      String(Math.ceil(error.retry_after_ms / 1_000)),
+    );
+    expect(response.headers['ratelimit-policy']).toBeUndefined();
+    expect(response.headers['ratelimit']).toBeUndefined();
+  });
+
   it('registers and acknowledges first and repeated verification through HTTP', async () => {
     const register = await c.app.inject({
       method: 'POST',

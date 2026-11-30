@@ -22,6 +22,22 @@ describe('web session HTTP boundary', () => {
       webSessionHelpers.seedActiveAccount();
     });
 
+    it('groups a validated BFF IPv6 address for exchange failure limits', async () => {
+      const response = await webSessionHelpers.exchange('t'.repeat(43), {
+        headers: { 'x-aihub-end-user-ip': '2001:0DB8:1234:5678::ABCD' },
+      });
+
+      expect(response.statusCode).toBe(401);
+      expect(suite.context.limiter.calls).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            scope: 'web_session_exchange_ip',
+            key: '2001:db8:1234:5678::',
+          }),
+        ]),
+      );
+    });
+
     it('refuses a disabled account and leaves its sessions in place', async () => {
       const token = await webSessionHelpers.webSessionToken();
       const account = suite.context.state.accounts.get(USER_ID);

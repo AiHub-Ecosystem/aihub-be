@@ -5,12 +5,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { FastifyReply } from 'fastify';
 
+import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { OperationId } from '@/catalog/operation-id';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
-import { userIdentityRequired } from '@/common/errors/user-identity-required';
-import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
@@ -27,7 +28,7 @@ import {
   isLocalAuthBypassEnabled,
 } from './request-environment';
 import { REQUIRED_OPERATION_METADATA } from './require-operation.decorator';
-import { resolveUserIdentity } from './resolve-user-identity';
+import { resolveRequestUserIdentity } from './resolve-user-identity';
 
 @Injectable()
 export class UserIdentityGuard implements CanActivate {
@@ -54,30 +55,35 @@ export class UserIdentityGuard implements CanActivate {
     const authenticated = getAuthenticatedApiKey(request);
     const header = request.headers['x-user-identity'];
 
-    if (header === undefined) {
-      if (
-        this.configuration !== undefined &&
-        isLocalAuthBypassEnabled(this.configuration) &&
-        authenticated.organizationId === LOCAL_DEVELOPMENT_ORGANIZATION_ID
-      ) {
-        request.aihubIdentity = {
-          userId: 'local-development',
-          organizationId: authenticated.organizationId,
-          scopes: [],
-          mode: 'declared_id',
-        };
-        addMeteringEvidence(request, { actorId: 'local-development' });
-        return true;
-      }
-
-      recordRejected('auth');
-      throw userIdentityRequired();
+    if (
+      header === undefined &&
+      this.configuration !== undefined &&
+      isLocalAuthBypassEnabled(this.configuration) &&
+      authenticated.organizationId === LOCAL_DEVELOPMENT_ORGANIZATION_ID
+    ) {
+      request.aihubIdentity = {
+        userId: 'local-development',
+        organizationId: authenticated.organizationId,
+        scopes: [],
+        mode: 'declared_id',
+      };
+      addMeteringEvidence(request, { actorId: 'local-development' });
+      return true;
     }
 
-    request.aihubIdentity = await resolveUserIdentity(
-      header,
-      authenticated.organizationId,
+    const routePath = request.routeOptions?.url;
+    const chartCreate = 'writing.chartUploads.create';
+    const gradeStarts =
+      routePath === OPERATION_CATALOG[operationId].path &&
+      allowsGeneratedUserIdentity(operationId);
+    const chartStarts =
+      routePath === PUBLIC_ROUTES[chartCreate].path &&
+      allowsGeneratedUserIdentity(chartCreate);
+    request.aihubIdentity = await resolveRequestUserIdentity(
+      request,
+      () => context.switchToHttp().getResponse<FastifyReply>(),
       this.resolver,
+      gradeStarts ? operationId : chartStarts ? 'upload' : undefined,
     );
     addMeteringEvidence(request, { actorId: request.aihubIdentity.userId });
     return true;

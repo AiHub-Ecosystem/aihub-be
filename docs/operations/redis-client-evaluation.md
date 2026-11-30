@@ -62,7 +62,7 @@ Every consumer of the shared client seam:
 - Email send-rate limiter `redis-email-send-rate-limiter.ts`: hand-built
   `new Redis` with `lazyConnect: true`; narrow
   EmailSendRateRedisClient. Six EVAL scripts.
-- Operator CLI `src/cli/cli-redis.ts` (connectCliRedis): lazyConnect true,
+- Operator CLI `src/cli/clients/cli-redis.ts` (connectCliRedis): lazyConnect true,
   5 s timeouts, raw return type. Consumers: purgeApiKeyCache (del),
   redis-ttl-audit (scan + pipeline ttl), quota-reconcile (get/set).
 - N-1 CI `scripts/ci/n-minus-one/`: direct `new Redis`, two probes use

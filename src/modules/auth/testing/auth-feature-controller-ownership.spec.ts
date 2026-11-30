@@ -34,6 +34,8 @@ const FEATURE_ROUTE_OWNERS: readonly {
       'auth.mfa.enrollment',
       'auth.mfa.enrollment.confirm',
       'auth.mfa.remove',
+      'auth.mfa.status',
+      'auth.mfa.recovery_codes.regenerate',
     ],
   },
   {

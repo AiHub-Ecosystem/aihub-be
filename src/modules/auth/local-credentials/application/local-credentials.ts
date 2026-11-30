@@ -3,6 +3,7 @@ import { type UserAccountRepositoryPort } from '@/modules/auth/accounts/applicat
 import { normalizeLogin } from '@/modules/auth/local-credentials/public/local-auth';
 import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
+  authCallerGroup,
   checkAuthRateLimits,
   enforceAuthRateLimits,
 } from '@/modules/auth/rate-limit/public/auth-rate-limit';
@@ -39,9 +40,10 @@ export async function checkLoginLimits(
   ip: string,
   email: string,
 ): Promise<void> {
+  const callerGroup = authCallerGroup(ip);
   await checkAuthRateLimits(rateLimiter, [
-    { ...LOGIN_RATE_LIMITS.ip, key: ip },
-    { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([ip, email]) },
+    { ...LOGIN_RATE_LIMITS.ip, key: callerGroup },
+    { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },
   ]);
 }
 
@@ -50,9 +52,10 @@ async function consumeLoginFailureLimits(
   ip: string,
   email: string,
 ): Promise<void> {
+  const callerGroup = authCallerGroup(ip);
   await enforceAuthRateLimits(rateLimiter, [
-    { ...LOGIN_RATE_LIMITS.ip, key: ip },
-    { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([ip, email]) },
+    { ...LOGIN_RATE_LIMITS.ip, key: callerGroup },
+    { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },
   ]);
 }
 

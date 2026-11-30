@@ -70,6 +70,9 @@ model ApiKey {
   createdBy            String?      @map("created_by")
   /// Who last rotated the key; absent for a key nobody rotated (migration 0063).
   lastRotatedBy        String?      @map("last_rotated_by")
+  /// Trial binding CHECK is defined in 0075 and validated in 0076.
+  trialUserId          String?      @map("trial_user_id")
+  trialCallerGroup     String?      @map("trial_caller_group")
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   createdByAccount     UserAccount? @relation("ApiKeyCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
   lastRotatedByAccount UserAccount? @relation("ApiKeyLastRotatedBy", fields: [lastRotatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -156,6 +159,8 @@ model EmailDeliveryRequest {
   organizationId                  String?  @map("organization_id")
   inviterId                       String?  @map("inviter_id")
   credentialId                    String?  @map("credential_id")
+  /// First provider call confirmed by a response; durable deduplication for #2005 telemetry.
+  firstProviderHandoffAt           DateTime? @map("first_provider_handoff_at") @db.Timestamptz(6)
 
   @@index([status, createdAt], map: "email_delivery_requests_status_created_idx")
   @@map("email_delivery_requests")
@@ -472,6 +477,7 @@ model UserAccountStatusAudit {
 /// @owner gateway
 model SandboxDispatchReservation {
   requestId      String   @id @map("request_id")
+  apiKeyId       String?  @map("api_key_id")
   organizationId String   @map("organization_id")
   monthStart     DateTime @map("month_start") @db.Date
   status         String   @default("reserved")
@@ -764,6 +770,7 @@ model WritingChartUpload {
   /// When the current publication began, so a revocation can tell a publisher still inside its deadline (#1206).
   publicationStartedAt DateTime? @map("publication_started_at") @db.Timestamptz(6)
 
+  @@index([organizationId, endUserId], map: "writing_chart_uploads_org_end_user_idx")
   @@index([organizationId, environment, createdAt], map: "writing_chart_uploads_org_created_idx")
   @@index([organizationId, environment, publishedAt], map: "writing_chart_uploads_org_published_idx", where: raw("(status = 'published'::text)"))
   @@index([expiresAt, createdAt], map: "writing_chart_uploads_intent_expiry_idx", where: raw("(status = ANY (ARRAY['open'::text, 'rejected'::text, 'publishing'::text]))"))
@@ -923,14 +930,16 @@ model UserAvatarAudit {
 /// `CHECK` constraints are owned by migration 0034.
 /// @owner auth
 model UserMfaFactor {
-  factorId         String      @id @map("factor_id")
-  userAccountId    String      @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id")
-  secretKeyId      String      @map("secret_key_id")
-  secretCiphertext String      @map("secret_ciphertext")
-  status           String
-  createdAt        DateTime    @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime    @map("updated_at") @db.Timestamptz(6)
-  userAccount      UserAccount @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)
+  factorId              String      @id @map("factor_id")
+  userAccountId         String      @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id")
+  secretKeyId           String      @map("secret_key_id")
+  secretCiphertext      String      @map("secret_ciphertext")
+  status                String
+  lastTotpStep          BigInt?     @map("last_totp_step")
+  recoveryCodesRevision BigInt      @default(0) @map("recovery_codes_revision")
+  createdAt             DateTime    @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime    @map("updated_at") @db.Timestamptz(6)
+  userAccount           UserAccount @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)
 
   @@map("user_mfa_factors")
 }
