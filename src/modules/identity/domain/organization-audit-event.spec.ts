@@ -253,6 +253,27 @@ describe('organizationAuditEvent', () => {
     });
   });
 
+  it('says a membership ended because its account was closed', () => {
+    const event = organizationAuditEvent(
+      { ...STAMP, actorSource: 'self_declared_operator' },
+      {
+        action: 'membership.disabled',
+        targetUserAccountId: 'usr_01J00000000000000000000004',
+        username: 'bob',
+        role: 'admin',
+        cause: 'account_closure',
+      },
+    );
+
+    expect(event.outcome).toBe('applied');
+    expect(event.detail).toEqual({
+      role: 'admin',
+      fromStatus: 'active',
+      toStatus: 'disabled',
+      cause: 'account_closure',
+    });
+  });
+
   it('names the replacement a rotation installed beside the key it withdrew', () => {
     const event = organizationAuditEvent(STAMP, {
       action: 'api_key.rotated',

@@ -49,6 +49,7 @@
     "src/cli/commands/quota-reconcile.ts",
     "src/cli/commands/redis-ttl-audit.ts",
     "src/cli/commands/usage-report.ts",
+    "src/cli/commands/user-account-closure.ts",
     "src/cli/commands/user-account-status.ts",
     "src/cli/commands/writing-chart-revoke.ts",
     "src/cli/sweeps/avatar-sweep.ts",

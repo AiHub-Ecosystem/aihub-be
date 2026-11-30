@@ -98,7 +98,11 @@ const allowlist = new Map([
   ],
   [
     'src/modules/identity/invitations/infrastructure/postgres-organization-invitation-accept.repository.ts::user_accounts',
-    'account status check',
+    'account status check, held shared against a concurrent Account closure (ADR-0210)',
+  ],
+  [
+    'src/modules/identity/membership/infrastructure/postgres-account-closure-memberships.ts::user_accounts',
+    'reads the closing account username for its membership.disabled events (ADR-0210)',
   ],
   [
     'src/modules/identity/invitations/infrastructure/postgres-organization-invitation-accept.repository.ts::auth_identities',

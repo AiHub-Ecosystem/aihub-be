@@ -5,6 +5,7 @@ const ACCOUNT_STATUSES = [
   'pending_verification',
   'active',
   'disabled',
+  'closed',
 ] as const satisfies readonly LocalAccountStatus[];
 
 /**

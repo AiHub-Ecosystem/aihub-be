@@ -204,6 +204,49 @@ describe('runRestoreUserAccountCommand', () => {
   });
 });
 
+describe('closed and unverified accounts', () => {
+  it('refuses to disable a closed account', async () => {
+    const lines: string[] = [];
+    const outcome = await runDisableUserAccountCommand({
+      databaseUrl: 'postgres://unused',
+      user: 'targetuser',
+      actorUsername: 'operator_alice',
+      repository: new UserAccountStatusFake({
+        kind: 'account_closed',
+        userId: 'usr_target',
+        username: 'targetuser',
+      }),
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('account_closed');
+    expect(lines[0]).toBe(
+      'User Account targetuser (usr_target) is closed and cannot be disabled; nothing was recorded.',
+    );
+  });
+
+  it('refuses to restore an account that is not disabled', async () => {
+    const lines: string[] = [];
+    const outcome = await runRestoreUserAccountCommand({
+      databaseUrl: 'postgres://unused',
+      user: 'targetuser',
+      actorUsername: 'operator_alice',
+      repository: new UserAccountStatusFake(undefined, {
+        kind: 'not_disabled',
+        userId: 'usr_target',
+        username: 'targetuser',
+        status: 'pending_verification',
+      }),
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('not_disabled');
+    expect(lines[0]).toBe(
+      'User Account targetuser (usr_target) is pending_verification, not disabled, and cannot be restored; nothing was recorded.',
+    );
+  });
+});
+
 describe('runRevokeAllRefreshSessionsCommand', () => {
   it('revokes all refresh sessions across all accounts', async () => {
     const repository = new UserAccountStatusFake();

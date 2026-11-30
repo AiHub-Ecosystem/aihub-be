@@ -1031,7 +1031,7 @@ When responding to an abusive, compromised, or credential-leaked User Account (#
    ```
 
 2. **Restore an account**:
-   Restores a disabled account back to `active`. It leaves all previously revoked sessions and tokens revoked (they must sign in afresh). Pre-disable User Access JWTs carry an accepted residual window of at most 15 minutes bounded by original expiry (ADR-0158).
+   Restores a disabled account back to `active`. It leaves all previously revoked sessions and tokens revoked (they must sign in afresh). Pre-disable User Access JWTs carry an accepted residual window of at most 15 minutes bounded by original expiry (ADR-0158). It refuses an account that is not `disabled`: a closed account cannot be restored, and a `pending_verification` account must verify its email (ADR-0210).
 
    ```sh
    bun run cli user:restore --user <id-or-username> \
@@ -1051,6 +1051,36 @@ When responding to an abusive, compromised, or credential-leaked User Account (#
    ```
 
 Both commands append an immutable audit record to `user_account_status_audits` naming the Operator actor, target account, action, and timestamp.
+
+### Closing a User Account
+
+Account closure is terminal ([ADR-0209](../adr/0209-user-account-closure.md),
+[ADR-0210](../adr/0210-account-closure-releases-memberships.md)). In one
+transaction it sets the account `closed`, ends every session and open token,
+and disables every membership, writing a `membership.disabled` event with
+`cause: account_closure` in each Organization's trail. `user:disable` and
+`user:restore` refuse a closed account. Erasing the account's data is a
+separate step (#651).
+
+Use `--reason subject_request` when the person asked, through any channel,
+and `--reason operator_decision` otherwise. Always preview first: the dry run
+executes the closure and rolls it back, so it reports what a real run would
+revoke and which Organizations block it.
+
+```sh
+bun run cli user:close --user <id-or-username> \
+  --actor <active-operator-username> --reason subject_request \
+  --target production --dry-run true
+bun run cli user:close --user <id-or-username> \
+  --actor <active-operator-username> --reason subject_request \
+  --target production
+```
+
+The command refuses, changes nothing, and exits non-zero when the account is
+the only owner of an Organization (it names each one) or is the operator's
+own. The person transfers ownership first; for a suspended Organization, see
+[Restore rehearsal and restore](#restore-rehearsal-and-restore). Closing an
+already closed account reports it and records nothing.
 
 ### Scheduled operator jobs
 

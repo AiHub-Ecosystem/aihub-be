@@ -1,3 +1,5 @@
+import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+
 export interface DisableUserAccountInput {
   readonly user: string;
   readonly actorUsername: string;
@@ -24,6 +26,11 @@ export type DisableUserAccountResult =
       readonly userId: string;
       readonly username: string;
     }
+  | {
+      readonly kind: 'account_closed';
+      readonly userId: string;
+      readonly username: string;
+    }
   | { readonly kind: 'user_not_found' }
   | { readonly kind: 'actor_invalid' };
 
@@ -44,6 +51,12 @@ export type RestoreUserAccountResult =
       readonly kind: 'unchanged';
       readonly userId: string;
       readonly username: string;
+    }
+  | {
+      readonly kind: 'not_disabled';
+      readonly userId: string;
+      readonly username: string;
+      readonly status: LocalAccountStatus;
     }
   | { readonly kind: 'user_not_found' }
   | { readonly kind: 'actor_invalid' };

@@ -37,6 +37,10 @@ const MUTATION_ACTIONS = {
   'billing:statement': ['close a billing month', 'month'],
   'user:disable': ['disable a user account and end all its sessions', 'user'],
   'user:restore': ['restore a user account to active', 'user'],
+  'user:close': [
+    'close a user account for good, ending its sessions and memberships',
+    'user',
+  ],
   'session:revoke-all-refresh': [
     'revoke all refresh sessions for all accounts',
   ],
@@ -90,6 +94,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'billing:statement': ['month', 'org', 'close', 'actor'],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
+  'user:close': ['user', 'actor', 'reason'],
   'session:revoke-all-refresh': ['actor'],
 };
 /**
@@ -151,6 +156,7 @@ const COMMAND_OPTIONS = {
   ],
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
+  'user:close': ['user', 'actor', 'reason'],
   'session:revoke-all-refresh': ['actor'],
 };
 const MUTATING_COMMANDS = new Set(Object.keys(MUTATION_ACTIONS));
@@ -166,6 +172,7 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'org:attach-owner',
   'user:disable',
   'user:restore',
+  'user:close',
   'session:revoke-all-refresh',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([
@@ -174,6 +181,7 @@ const NATIVE_DRY_RUN_COMMANDS = new Set([
   'writing:chart-upload-sweep',
   'usage:prune',
   'quota:reconcile',
+  'user:close',
 ]);
 
 /** @param {string | undefined} command @param {ReadonlyMap<string, string>} options @returns {boolean} */

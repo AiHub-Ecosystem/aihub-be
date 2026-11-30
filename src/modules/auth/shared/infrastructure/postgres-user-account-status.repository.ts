@@ -1,8 +1,7 @@
-import { AppError } from '@/common/errors/app-error';
 import {
-  databaseUnavailableError,
-  isPostgresUnavailable,
-} from '@/common/postgres/postgres-unavailable-error';
+  disableDecision,
+  restoreDecision,
+} from '@/modules/auth/shared/application/user-account-status.policy';
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
@@ -14,74 +13,15 @@ import type {
 } from '@/modules/auth/shared/application/user-account-status.port';
 import {
   type AuthRepositoryClient,
-  type AuthSqlClient,
-  type AuthTransactionClient,
-  authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { ulid } from 'ulid';
-
-const FIND_ACTIVE_ACTOR_SQL = `
-  SELECT id
-  FROM user_accounts
-  WHERE username = $1 AND status = 'active'
-`;
-
-const LOCK_USER_ACCOUNT_SQL = `
-  SELECT id, username, status
-  FROM user_accounts
-  WHERE id = $1 OR username = $1
-  FOR UPDATE
-`;
-
-function rethrowDatabaseFailure(error: unknown): never {
-  if (error instanceof AppError) {
-    throw error;
-  }
-  if (isPostgresUnavailable(error)) {
-    throw databaseUnavailableError(error);
-  }
-  throw error;
-}
-
-async function findActiveActorId(
-  transaction: AuthSqlClient,
-  username: string,
-): Promise<string | undefined> {
-  const actorRows = await authQueryRows<{ id: string }>(
-    transaction,
-    FIND_ACTIVE_ACTOR_SQL,
-    [username],
-  );
-  return actorRows[0]?.id;
-}
-
-async function recordStatusAudit(
-  transaction: AuthTransactionClient,
-  input: {
-    readonly userAccountId: string | null;
-    readonly actorUserAccountId: string;
-    readonly action:
-      | 'user_account.disabled'
-      | 'user_account.restored'
-      | 'refresh_session.revoked_all';
-    readonly requestId: string;
-    readonly occurredAt: Date;
-  },
-): Promise<void> {
-  const auditId = `uasa_${ulid()}`;
-  await transaction.userAccountStatusAudit.create({
-    data: {
-      id: auditId,
-      userAccountId: input.userAccountId,
-      actorUserAccountId: input.actorUserAccountId,
-      actorSource: 'self_declared_operator',
-      action: input.action,
-      requestId: input.requestId,
-      occurredAt: input.occurredAt,
-    },
-  });
-}
+import {
+  findActiveActorId,
+  lockActorAndTarget,
+  recordStatusAudit,
+  rethrowDatabaseFailure,
+  revokeAccountSessions,
+} from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 
 export class PostgresUserAccountStatusRepository
   implements UserAccountStatusPort
@@ -97,27 +37,14 @@ export class PostgresUserAccountStatusRepository
   ): Promise<DisableUserAccountResult> {
     try {
       return await authTransaction(this.client, async (transaction) => {
-        const actorId = await findActiveActorId(
-          transaction,
-          input.actorUsername,
-        );
-        if (actorId === undefined) {
-          return { kind: 'actor_invalid' };
-        }
+        const locked = await lockActorAndTarget(transaction, input);
+        if (locked.kind !== 'found') return locked;
+        const { actorId, target } = locked;
 
-        const targetRows = await authQueryRows<{
-          id: string;
-          username: string;
-          status: string;
-        }>(transaction, LOCK_USER_ACCOUNT_SQL, [input.user]);
-        const target = targetRows[0];
-        if (target === undefined) {
-          return { kind: 'user_not_found' };
-        }
-
-        if (target.status === 'disabled') {
+        const decision = disableDecision(target.status);
+        if (decision !== 'apply') {
           return {
-            kind: 'unchanged',
+            kind: decision === 'refuse' ? 'account_closed' : 'unchanged',
             userId: target.id,
             username: target.username,
           };
@@ -128,30 +55,11 @@ export class PostgresUserAccountStatusRepository
           data: { status: 'disabled', updatedAt: input.occurredAt },
         });
 
-        const refreshResult = await transaction.refreshToken.updateMany({
-          where: { userAccountId: target.id, revokedAt: null },
-          data: { revokedAt: input.occurredAt },
-        });
-
-        const webSessionResult = await transaction.webSession.updateMany({
-          where: { userAccountId: target.id, revokedAt: null },
-          data: { revokedAt: input.occurredAt },
-        });
-
-        const verificationResult =
-          await transaction.emailVerificationToken.updateMany({
-            where: { userAccountId: target.id, consumedAt: null },
-            data: {
-              consumedAt: input.occurredAt,
-              consumedReason: 'superseded',
-            },
-          });
-
-        const passwordResetResult =
-          await transaction.passwordResetToken.updateMany({
-            where: { userAccountId: target.id, consumedAt: null },
-            data: { consumedAt: input.occurredAt },
-          });
+        const revokedSessions = await revokeAccountSessions(
+          transaction,
+          target.id,
+          input.occurredAt,
+        );
 
         await recordStatusAudit(transaction, {
           userAccountId: target.id,
@@ -165,12 +73,7 @@ export class PostgresUserAccountStatusRepository
           kind: 'disabled',
           userId: target.id,
           username: target.username,
-          revokedSessions: {
-            refreshTokens: refreshResult.count,
-            webSessions: webSessionResult.count,
-            verificationTokens: verificationResult.count,
-            passwordResetTokens: passwordResetResult.count,
-          },
+          revokedSessions,
         };
       });
     } catch (error) {
@@ -183,29 +86,25 @@ export class PostgresUserAccountStatusRepository
   ): Promise<RestoreUserAccountResult> {
     try {
       return await authTransaction(this.client, async (transaction) => {
-        const actorId = await findActiveActorId(
-          transaction,
-          input.actorUsername,
-        );
-        if (actorId === undefined) {
-          return { kind: 'actor_invalid' };
-        }
+        const locked = await lockActorAndTarget(transaction, input);
+        if (locked.kind !== 'found') return locked;
+        const { actorId, target } = locked;
 
-        const targetRows = await authQueryRows<{
-          id: string;
-          username: string;
-          status: string;
-        }>(transaction, LOCK_USER_ACCOUNT_SQL, [input.user]);
-        const target = targetRows[0];
-        if (target === undefined) {
-          return { kind: 'user_not_found' };
-        }
-
-        if (target.status === 'active') {
+        const { status } = target;
+        const decision = restoreDecision(status);
+        if (decision === 'unchanged') {
           return {
             kind: 'unchanged',
             userId: target.id,
             username: target.username,
+          };
+        }
+        if (decision === 'refuse') {
+          return {
+            kind: 'not_disabled',
+            userId: target.id,
+            username: target.username,
+            status,
           };
         }
 
