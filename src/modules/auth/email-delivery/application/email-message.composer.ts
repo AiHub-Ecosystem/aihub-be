@@ -31,7 +31,7 @@ export interface OrganizationInviteEmailInput {
 
 export interface MfaSecurityNotificationInput {
   readonly email: string;
-  readonly action: 'enabled' | 'removed';
+  readonly action: 'enabled' | 'removed' | 'recovery_codes_regenerated';
 }
 
 export interface PasswordChangedNotificationInput {
@@ -342,15 +342,26 @@ export function composeApiKeyNearExpiryNotification(
 export function composeMfaSecurityNotification(
   input: MfaSecurityNotificationInput,
 ): EmailMessage {
-  const enabled = input.action === 'enabled';
+  const messages = {
+    enabled: {
+      subject: 'AIHUB two-factor authentication enabled',
+      action: 'A TOTP second factor was enabled on your AIHUB account.',
+    },
+    removed: {
+      subject: 'AIHUB two-factor authentication removed',
+      action:
+        'The TOTP second factor was removed from your AIHUB account and all refresh and web sessions were ended.',
+    },
+    recovery_codes_regenerated: {
+      subject: 'Your AIHUB recovery codes were replaced',
+      action: 'The recovery codes for your AIHUB account were replaced.',
+    },
+  };
+  const message = messages[input.action];
   return {
     recipient: input.email,
-    subject: enabled
-      ? 'AIHUB two-factor authentication enabled'
-      : 'AIHUB two-factor authentication removed',
-    text: enabled
-      ? 'A TOTP second factor was enabled on your AIHUB account. If you did not make this change, contact AIHUB support immediately.'
-      : 'The TOTP second factor was removed from your AIHUB account and all refresh and web sessions were ended. If you did not make this change, contact AIHUB support immediately.',
+    subject: message.subject,
+    text: `${message.action} If you did not make this change, contact AIHUB support immediately.`,
   };
 }
 

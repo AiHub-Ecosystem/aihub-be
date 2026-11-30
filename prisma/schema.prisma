@@ -929,14 +929,16 @@ model UserAvatarAudit {
 /// `CHECK` constraints are owned by migration 0034.
 /// @owner auth
 model UserMfaFactor {
-  factorId         String      @id @map("factor_id")
-  userAccountId    String      @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id")
-  secretKeyId      String      @map("secret_key_id")
-  secretCiphertext String      @map("secret_ciphertext")
-  status           String
-  createdAt        DateTime    @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime    @map("updated_at") @db.Timestamptz(6)
-  userAccount      UserAccount @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)
+  factorId              String      @id @map("factor_id")
+  userAccountId         String      @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id")
+  secretKeyId           String      @map("secret_key_id")
+  secretCiphertext      String      @map("secret_ciphertext")
+  status                String
+  lastTotpStep          BigInt?     @map("last_totp_step")
+  recoveryCodesRevision BigInt      @default(0) @map("recovery_codes_revision")
+  createdAt             DateTime    @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime    @map("updated_at") @db.Timestamptz(6)
+  userAccount           UserAccount @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)
 
   @@map("user_mfa_factors")
 }

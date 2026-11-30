@@ -143,6 +143,35 @@ function delivery(
 }
 
 describe('MFA session persistence on PostgreSQL', () => {
+  it('accepts a TOTP step once across concurrent sessions and subsequent factor removal', async () => {
+    const userId = await seedAccount();
+    const factorId = await seedEnabledFactor(userId, 'a'.repeat(64));
+    const proof = {
+      kind: 'totp',
+      factorId,
+      step: 100,
+    } satisfies MfaSessionProof;
+
+    const outcomes = await Promise.all([
+      createWebSession(userId, proof),
+      createWebSession(userId, proof),
+    ]);
+    expect(outcomes.filter(Boolean)).toHaveLength(1);
+    const removal = {
+      factorId,
+      userId,
+      email: EMAIL,
+      emailDelivery: delivery('mfa_removed_notification'),
+      now: NOW,
+    };
+    await expect(mfa.removeFactor({ ...removal, totpStep: 100 })).resolves.toBe(
+      false,
+    );
+    await expect(mfa.removeFactor({ ...removal, totpStep: 101 })).resolves.toBe(
+      true,
+    );
+  });
+
   it('allows only one concurrent Web Session to consume a Recovery Code', async () => {
     const userId = await seedAccount();
     const codeHash = createHash('sha256').update('one-time-code').digest('hex');

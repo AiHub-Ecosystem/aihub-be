@@ -122,6 +122,7 @@ describe('readEmailPayload', () => {
       ['organization_invite_email', INVITATION_PAYLOAD],
       ['mfa_enabled_notification', MFA_PAYLOAD],
       ['mfa_removed_notification', MFA_PAYLOAD],
+      ['mfa_recovery_codes_regenerated_notification', MFA_PAYLOAD],
       ['api_key_near_expiry_notification', NEAR_EXPIRY_PAYLOAD],
     ] as const)(
       'is readable for %s when it carries a member this release does not know',

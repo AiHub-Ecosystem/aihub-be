@@ -41,6 +41,7 @@ describe('email WAL admission policy', () => {
   it('protects reset, verification and account security notices only', () => {
     expect([...PROTECTED_EMAIL_KINDS].sort()).toEqual([
       'mfa_enabled_notification',
+      'mfa_recovery_codes_regenerated_notification',
       'mfa_removed_notification',
       'password_changed_notification',
       'password_reset_email',

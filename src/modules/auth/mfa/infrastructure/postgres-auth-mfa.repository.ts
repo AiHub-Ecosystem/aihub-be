@@ -7,6 +7,7 @@ import type {
   AuthMfaFactorRecord,
   AuthMfaRepositoryPort,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
@@ -141,6 +142,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     readonly userId: string;
     readonly email: string;
     readonly expectedPasswordHash?: string;
+    readonly totpStep?: number;
     readonly emailDelivery: QueueEmailDeliveryRequestInput | undefined;
     readonly now: Date;
   }): Promise<boolean> {
@@ -166,6 +168,17 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
       const factorId = factors[0]?.['factor_id'];
       if (factorId === undefined) return input.factorId === undefined;
       if (factorId !== input.factorId) return false;
+      if (
+        input.totpStep !== undefined &&
+        !(await claimTotpStep(
+          transaction,
+          input.userId,
+          input.factorId,
+          input.totpStep,
+        ))
+      ) {
+        return false;
+      }
       await transaction.userMfaFactor.deleteMany({
         where: { userAccountId: input.userId },
       });

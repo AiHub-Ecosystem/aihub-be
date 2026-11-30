@@ -21,6 +21,7 @@ import {
   generateMfaRecoveryCodes,
   generateTotpSecret,
   hashMfaRecoveryCode,
+  matchingTotpStep,
   verifyTotp,
 } from './mfa-policy';
 
@@ -62,10 +63,11 @@ export class AuthMfaService implements AuthMfaServicePort {
     if (code === undefined) return { kind: 'required' };
 
     const secret = this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
-    if (verifyTotp(secret, code, this.clock.now())) {
+    const step = matchingTotpStep(secret, code, this.clock.now());
+    if (step !== undefined) {
       return {
         kind: 'proved',
-        proof: { kind: 'totp', factorId: factor.factorId },
+        proof: { kind: 'totp', factorId: factor.factorId, step },
       };
     }
     return {
@@ -168,6 +170,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     const factor = await this.repository.findActiveFactor(input.userId);
     let email = factor?.email;
     let expectedPasswordHash: string | undefined;
+    let totpStep: number | undefined;
     if ('password' in input.proof) {
       const credentials = await this.reauthenticate(
         input.userId,
@@ -184,7 +187,8 @@ export class AuthMfaService implements AuthMfaServicePort {
         factor.ciphertext,
         factor,
       );
-      if (!verifyTotp(secret, input.proof.code, this.clock.now())) {
+      totpStep = matchingTotpStep(secret, input.proof.code, this.clock.now());
+      if (totpStep === undefined) {
         return rejectCredentials(this.rateLimiter, input.ip, factor.email);
       }
       email = factor.email;
@@ -196,6 +200,7 @@ export class AuthMfaService implements AuthMfaServicePort {
       userId: input.userId,
       email: email ?? '',
       ...(expectedPasswordHash === undefined ? {} : { expectedPasswordHash }),
+      ...(totpStep === undefined ? {} : { totpStep }),
       emailDelivery:
         factor === undefined
           ? undefined
@@ -206,7 +211,12 @@ export class AuthMfaService implements AuthMfaServicePort {
             ),
       now,
     });
-    if (!removed) throw invalidCredentials();
+    if (!removed) {
+      if (totpStep !== undefined && email !== undefined) {
+        return rejectCredentials(this.rateLimiter, input.ip, email);
+      }
+      throw invalidCredentials();
+    }
   }
 
   private async emailForUser(userId: string): Promise<string> {

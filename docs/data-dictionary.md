@@ -46,7 +46,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UserAvatar                          | avatar      | 7       |
 | UserAvatarUploadGrant               | avatar      | 7       |
 | UserAvatarAudit                     | avatar      | 8       |
-| UserMfaFactor                       | auth        | 8       |
+| UserMfaFactor                       | auth        | 10      |
 | UserMfaRecoveryCode                 | auth        | 5       |
 | WebSession                          | auth        | 9       |
 | BillingAdjustment                   | metering    | 11      |
@@ -733,16 +733,18 @@ Owner: `avatar`
 
 Owner: `auth`
 
-| Column           | Type        | Attributes                                                                   |
-| ---------------- | ----------- | ---------------------------------------------------------------------------- |
-| factorId         | String      | @id @map("factor_id")                                                        |
-| userAccountId    | String      | @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id") |
-| secretKeyId      | String      | @map("secret_key_id")                                                        |
-| secretCiphertext | String      | @map("secret_ciphertext")                                                    |
-| status           | String      |                                                                              |
-| createdAt        | DateTime    | @map("created_at") @db.Timestamptz(6)                                        |
-| updatedAt        | DateTime    | @map("updated_at") @db.Timestamptz(6)                                        |
-| userAccount      | UserAccount | @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)     |
+| Column                | Type        | Attributes                                                                   |
+| --------------------- | ----------- | ---------------------------------------------------------------------------- |
+| factorId              | String      | @id @map("factor_id")                                                        |
+| userAccountId         | String      | @unique(map: "user_mfa_factors_user_account_id_key") @map("user_account_id") |
+| secretKeyId           | String      | @map("secret_key_id")                                                        |
+| secretCiphertext      | String      | @map("secret_ciphertext")                                                    |
+| status                | String      |                                                                              |
+| lastTotpStep          | BigInt?     | @map("last_totp_step")                                                       |
+| recoveryCodesRevision | BigInt      | @default(0) @map("recovery_codes_revision")                                  |
+| createdAt             | DateTime    | @map("created_at") @db.Timestamptz(6)                                        |
+| updatedAt             | DateTime    | @map("updated_at") @db.Timestamptz(6)                                        |
+| userAccount           | UserAccount | @relation(fields: [userAccountId], references: [id], onUpdate: NoAction)     |
 
 ## UserMfaRecoveryCode
 

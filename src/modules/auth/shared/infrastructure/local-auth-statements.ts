@@ -178,20 +178,3 @@ export async function lockActivePasswordIdentity(
         passwordHash: identity['password_hash'],
       };
 }
-
-/**
- * Whether the account still holds the password hash a sign-in verified. It is a
- * fresh statement taken after the caller's account lock, so a reset that
- * committed in between is seen rather than hidden behind an earlier snapshot.
- */
-export async function passwordHashIsCurrent(
-  client: AuthSqlClient,
-  userId: string,
-  expectedPasswordHash: string,
-): Promise<boolean> {
-  const identity = await client.authIdentity.findFirst({
-    where: { userAccountId: userId, provider: 'password' },
-    select: { passwordHash: true },
-  });
-  return identity?.passwordHash === expectedPasswordHash;
-}

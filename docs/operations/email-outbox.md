@@ -170,9 +170,10 @@ alerts. The counter is exposed at 0 for every kind when the application starts;
 without that, Prometheus reads the first failure of a kind after a restart as no
 increase.
 
-`kind` separates the six flows (`verification_email`,
+`kind` separates the delivery flows (`verification_email`,
 `password_reset_email`, `organization_invite_email`,
 `mfa_enabled_notification`, `mfa_removed_notification`,
+`mfa_recovery_codes_regenerated_notification`, `password_changed_notification`,
 `api_key_near_expiry_notification`). `job` says whether it was Production or
 Sandbox. A `kind`-specific rise points at that flow's recipient domain or its
 `from` address, which is the usual cause.

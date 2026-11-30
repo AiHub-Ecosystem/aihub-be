@@ -12,7 +12,6 @@ import {
   LOCK_ACCOUNT_SQL,
   insertRefreshSession,
   lockOwningAccount,
-  passwordHashIsCurrent,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import type {
   CreateRefreshSessionInput,
@@ -76,17 +75,9 @@ export class PostgresRefreshSessionRepository
         input.userId,
         input.mfaProof,
         input.issuedAt,
+        input.expectedPasswordHash,
       );
       if (admission === undefined) return false;
-      if (
-        !(await passwordHashIsCurrent(
-          transaction,
-          input.userId,
-          input.expectedPasswordHash,
-        ))
-      ) {
-        return false;
-      }
       await insertRefreshSession(transaction, input, admission);
       return true;
     });

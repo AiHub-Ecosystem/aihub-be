@@ -49,15 +49,17 @@ describe('PostgresRefreshSessionRepository', () => {
 
     script.inside = [
       [{ status: 'active' }],
-      [],
       { passwordHash: 'verified-hash' },
+      [],
     ];
-    await repository.createRefreshSession({
-      userId: USER_ID,
-      token: refreshToken,
-      issuedAt: input.now,
-      expectedPasswordHash: 'verified-hash',
-    });
+    await expect(
+      repository.createRefreshSession({
+        userId: USER_ID,
+        token: refreshToken,
+        issuedAt: input.now,
+        expectedPasswordHash: 'verified-hash',
+      }),
+    ).resolves.toBe(true);
     const created = script.statements.find(
       ({ name }) => name === 'refreshToken.create',
     );
@@ -101,11 +103,7 @@ describe('PostgresRefreshSessionRepository', () => {
 
   it('refuses a session whose verified password is no longer the stored one', async () => {
     const script = new ScriptedPrisma();
-    script.inside = [
-      [{ status: 'active' }],
-      [],
-      { passwordHash: 'reset-hash' },
-    ];
+    script.inside = [[{ status: 'active' }], { passwordHash: 'reset-hash' }];
 
     await expect(
       repositoryOver(script).createRefreshSession({

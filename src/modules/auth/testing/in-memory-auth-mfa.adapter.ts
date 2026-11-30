@@ -95,6 +95,7 @@ export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
     readonly userId: string;
     readonly email: string;
     readonly expectedPasswordHash?: string;
+    readonly totpStep?: number;
     readonly emailDelivery: QueueEmailDeliveryRequestInput | undefined;
     readonly now: Date;
   }): Promise<boolean> {
@@ -110,6 +111,12 @@ export class InMemoryAuthMfaAdapter implements AuthMfaRepositoryPort {
     const factor = this.state.mfaFactors.get(input.userId);
     if (factor === undefined) return input.factorId === undefined;
     if (factor.status !== 'enabled' || factor.factorId !== input.factorId) {
+      return false;
+    }
+    if (
+      input.totpStep !== undefined &&
+      input.totpStep <= (factor.lastTotpStep ?? -1)
+    ) {
       return false;
     }
     this.state.mfaFactors.delete(input.userId);

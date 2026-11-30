@@ -198,7 +198,7 @@ describe('AuthMfaService', () => {
     });
     await expect(service.loginProof(USER_ID, '287082')).resolves.toEqual({
       kind: 'proved',
-      proof: { kind: 'totp', factorId: FACTOR_ID },
+      proof: { kind: 'totp', factorId: FACTOR_ID, step: 1 },
     });
   });
 

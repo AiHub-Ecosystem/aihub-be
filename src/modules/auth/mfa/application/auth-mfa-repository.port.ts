@@ -9,7 +9,7 @@ export interface AuthMfaFactorRecord {
 }
 
 export type MfaSessionProof =
-  | { readonly kind: 'totp'; readonly factorId: string }
+  | { readonly kind: 'totp'; readonly factorId: string; readonly step: number }
   | { readonly kind: 'recovery'; readonly codeHash: string };
 
 export interface AuthMfaRepositoryPort {
@@ -36,6 +36,7 @@ export interface AuthMfaRepositoryPort {
     readonly userId: string;
     readonly email: string;
     readonly expectedPasswordHash?: string;
+    readonly totpStep?: number;
     readonly emailDelivery: QueueEmailDeliveryRequestInput | undefined;
     readonly now: Date;
   }): Promise<boolean>;
