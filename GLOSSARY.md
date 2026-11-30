@@ -147,10 +147,21 @@ deadline expires.
 _Avoid_: caller response timeout
 
 **Observed caller IP**:
-The network address AIHUB attributes to the request at ingress. It can identify
-an intermediary, such as the Customer Web BFF, rather than the end user; the
-recorded source must make that distinction explicit.
-_Avoid_: end-user IP (unless verified forwarding is in place)
+The network address AIHUB observes for the API caller through its ingress trust
+boundary. When the caller is a backend, this identifies that backend's network
+egress, with the observation source recorded explicitly.
+_Avoid_: end-user IP, BFF-forwarded visitor IP
+
+**BFF-forwarded visitor IP**:
+The visitor network address the authenticated Customer Web BFF reports for a
+request. Its provenance is the BFF's observation and forwarding chain.
+_Avoid_: Observed caller IP, independently verified visitor IP
+
+**Customer-attested end-user IP**:
+An end-user network address attested to by a specific **Organization**. A
+verified signature establishes which Organization made the statement, while
+the address remains that Organization's claim.
+_Avoid_: Observed caller IP, independently verified end-user IP
 
 **Authentication caller group**:
 The source network addresses treated as one caller for authentication request
@@ -203,6 +214,24 @@ obtained from either a Signed User Assertion or a Declared User ID, resolves for
 metering and downstream `user_id`/`sub`, and is compared exactly as sent, never
 case-folded or normalized — one end user must always use the same value.
 _Avoid_: API-key owner ID
+
+**Speaking result ownership**:
+The relationship that permits an **Organization** and **End-User ID** pair to
+read or aggregate a Speaking result in one environment.
+_Avoid_: result content, ownership by End-User ID alone
+
+**Speaking result ownership erasure**:
+Removal of **Speaking result ownership** for one **Organization** and
+**End-User ID** pair across environments. It does not establish deletion of
+the provider's result content or other stores' copies.
+_Avoid_: complete end-user erasure
+
+**Writing chart erasure**:
+Removal of every **Writing Task 1 chart asset** and its upload record for one
+**Organization** and **End-User ID** pair from AIHUB's origin storage. It does
+not establish removal from public caches or from copies an AI Service fetched.
+_Avoid_: chart revocation (an operator takedown of one reported asset),
+complete end-user erasure
 
 **AIHUB User Account**:
 The person-level account AIHUB manages for user-facing access; it is distinct

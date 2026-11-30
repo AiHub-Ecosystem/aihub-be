@@ -53,13 +53,221 @@ logrotate timer running, all local app records expire within 30 days.
 A read-only host check on 2026-11-14 confirmed managed host-helper version 2,
 the loopback app syslog receiver, all four Production/Sandbox app service
 configurations on the receiver, and the daily logrotate timer. The local rsyslog
-files had only partial-day data, so the required seven-day sample remains
-incomplete. Before Production deployment of Loki/Alloy, collect a representative
-seven-day volume sample, derive 30-day storage needs, set hard CPU, memory, and
-disk caps for Loki and Alloy, and record the caps and full-disk behavior in the
-private monitoring configuration repository. Keep all credentials in Vault.
-There is no off-host Loki backup; losing the monitoring host loses its retained
-log history.
+files had only partial-day data. Deployment reports on #1905/#1906 dated
+2026-11-16 subsequently recorded searchable Sandbox, Production, and Nginx
+records, with 720-hour Loki retention. Those reports also recorded provisional
+resource caps and outstanding sizing, alert, full-disk, container-replacement,
+and usage-correlation evidence. The fresh Sandbox check below confirms the
+request-ID lookup path on 2026-11-30. Check #1904/#1905/#1906 for the remaining
+acceptance evidence. Record the seven-day volume measurement, derived 30-day
+storage needs, approved CPU/memory/disk caps, and full-disk behavior in the
+private monitoring configuration repository under ADR-0190. Keep all credentials
+in Vault. Loki history is stored solely on the monitoring host and is lost
+with that host.
+
+### Find the observed caller by request ID
+
+Use the AIHUB-generated `X-Request-Id` returned for the individual upstream
+attempt. A retry receives its own identifier. Operator access to the Grafana
+Loki datasource (`uid=loki`) is required. Choose the UTC interval containing the
+request and query the application and ingress files separately. Use the
+following Sandbox queries with the request ID being investigated.
+
+```logql
+{deployment="aihub-app-host", filename="/var/log/aihub-app-sandbox.log"}
+  |= "req_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+  | json | __error__=""
+  | request_id="req_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+  | event="request_completed"
+```
+
+```logql
+{deployment="aihub-app-host", filename="/var/log/aihub-access.log"}
+  |= "req_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+  | json | __error__=""
+  | request_id="req_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+```
+
+For Production, select `/var/log/aihub-app-production.log`. The shared
+AIHUB-specific Nginx stream contains requests for both tiers, and its observed
+`tier="production"` label also covered the Sandbox probe on 2026-11-30. Select
+that stream by filename and exact request ID. Record the actual selector,
+UTC interval, query, and access used in the investigation.
+
+Read `client_ip` and `client_ip_source` from the completion event, then compare
+the address with Nginx `client_ip` and the independently established backend
+egress. Compare parsed IP values, accounting for compressed/expanded IPv6 and
+IPv4-mapped IPv6 representations. For example, Python's standard-library
+`ipaddress.ip_address` parses both families and `IPv6Address.ipv4_mapped`
+identifies the corresponding IPv4 value. Keep full address precision for this
+comparison. ADR-0203 defines IPv6 `/64` grouping for authentication counters.
+
+`nginx` attributes the caller through the trusted ingress hop. A guarded
+`customer_web_bff` event records the observed BFF address. `direct_peer`
+identifies a socket peer and needs its own topology evidence. A signature or a
+shared BFF client secret establishes the asserting Organization or credential
+holder. Identifying a particular backend instance requires additional evidence.
+An address may represent shared NAT, VPN, or proxy egress.
+
+When Loki is unavailable, use an account with existing read access to the
+AIHUB log files and deployment snapshots, plus non-interactive Docker access for
+legacy containers. App files are `syslog:adm` and Nginx files are `root:adm`,
+mode `0640`. From the AIHUB deployment checkout, run:
+
+```sh
+./scripts/ops/logs/request-log-lookup.sh req_01ARZ3NDEKTSV4RRFFQ69G5FAV
+```
+
+The diagnostic output includes application route/status/outcome, `client_ip`
+and `client_ip_source`, and Nginx method/path/status and `client_ip`. It reads
+the existing fields from active/rotated files, retained snapshots, and legacy
+Docker logs. A completed search with a missing record exits `1`. Incomplete
+access, source parsing, or address/source evidence produces exit `2`.
+Usable route diagnostics remain visible when an address field is absent or
+unsafe to print. Preserve the permissions of source files and treat the output
+as personal data. Record only sanitized findings on GitHub.
+
+The release gate's `verify` mode emits PASS/FAIL and requires
+`client_ip_source=nginx` with textually equal application/Nginx addresses. Use
+the diagnostic output and parsed-address comparison for guarded BFF calls and
+equivalent IP spellings.
+
+### Follow the request back to a visitor
+
+Start from the exact AIHUB request ID and find the originating backend's
+recorded mapping from that upstream attempt to its incoming request. Include
+every retry's returned ID. Then inspect its retained ingress/application
+evidence for the visitor address, recording the store, observation point,
+forwarding trust, permissions, and retention. Time proximity or a common
+backend egress alone cannot establish the mapping.
+
+Customer Web forwards Nginx-overwritten `X-Real-IP` as
+`X-AIHUB-End-User-IP` after BFF authentication. #436 recorded completion on
+2026-10-13. Auth uses the BFF-forwarded visitor IP for selected rate limits,
+while completion logs record the observed BFF address. The reader checks
+IP-literal syntax with `isIP()`. #622 tracks routable-address validation. The
+current Signed User Assertion contract consumes End-User ID through `sub` and
+has no IP claim. Customer-supplied address evidence remains attributable to the
+Organization supplying it.
+
+Record the investigation's evidence gap using the applicable outcome below.
+
+- **Missing correlation mapping** when the backend has no recorded link from
+  this AIHUB request ID to its incoming request.
+- **Unrecorded address** when the incoming request is identified but its
+  visitor address was never retained.
+- **Expired evidence** when the identified source's retention removed the
+  required record.
+- **Inaccessible evidence** when the source is identified but operator access
+  is unavailable.
+
+Customer Web's reviewed `postAihubWebSession` helper and login handler do not
+retain the returned AIHUB request ID or a mapping to the incoming request.
+That source observation alone does not establish the deployed ingress's
+logging behavior. Obtain its evidence and version before concluding whether
+a visitor lookup is available.
+
+Every AIHUB log copy, including Loki, local files, legacy Docker logs, deploy
+snapshots, and investigation exports, has a 30-day maximum under ADR-0190.
+Size limits can remove records earlier. Record originating-backend retention
+separately. A follow-up adding visitor evidence must specify its source identity,
+routes/outcomes, validated input boundary, precision/purpose, access, and
+retention for each copy. Identify amendments to ADR-0081/ADR-0093 and inventory
+A8, plus the assertion ADRs for a signed claim. BFF-forwarded logging depends
+on #622 and needs the relevant logging/redaction coverage tracked by #620.
+
+### Evaluation evidence for #2088
+
+On 2026-11-30 at 06:09:11 UTC, a diagnostic client on the monitoring host used
+the existing internal Sandbox-probe credential to call
+`POST /v1/sandbox/assertions`. The response had the expected status `200` and
+`X-Request-Id` of `req_01M8NH4P1ZB4JX9VACJ8C56SJA`. Both API tiers reported
+revision `e59e6e1`, healthy with readiness `200`. The client discarded the
+credential-bearing response without reading or storing it. The flow stopped
+after assertion minting. The topology was monitoring-host egress, public Sandbox
+Nginx, then the Sandbox application.
+
+Using datasource `loki`, selector `{deployment="aihub-app-host"}`, UTC window
+06:08:00–06:12:00, and an exact JSON `request_id` filter returned one Sandbox
+completion event and one Nginx access record. The application source was
+`nginx` and both statuses were `200`. Both caller addresses matched the backend
+egress, independently observed before the request. Running the updated local
+lookup over SSH, without installing it on the host, also found both records
+and matched both addresses, exit `0`. Address comparisons remained in process,
+with only their sanitized outcomes recorded here.
+
+The initial probe established authenticated caller lookup. The controlled
+visitor-backed evaluation subsequently ran on 2026-11-30, 09:30:29–09:30:39 UTC,
+against Sandbox API revision `5369f102eea4a1ffea424606683e456f87437b03`.
+
+The BFF preview from #2008 still pointed to Sandbox on loopback port `3102`,
+with build ID `aac5521e92e41d499cd16d97ca5ead9beada36a4`. CD had removed its
+public `/app` route. For the evaluation, the operator temporarily exposed only
+the login POST and an ephemeral test-backend path through Sandbox Nginx,
+allowlisted to the monitoring-host visitor. The login location used the existing
+preview snippet's forwarding directives. Nginx overwrote incoming `X-Real-IP`
+and `X-Forwarded-For`, including deliberately supplied documentation-address
+values. The configuration was restored byte-for-byte after the calls.
+
+The visitor's public egress was established through an independent HTTPS echo
+before the calls. The BFF's pre-call TCP socket source to Sandbox matched its
+Docker network address. This co-located BFF reaches host Nginx through the
+Docker bridge, so its observed caller is a private container address. The test
+backend's separate external egress observation matched the source address of
+its actual API sockets. All address comparisons used parsed IP values, including
+IPv4-mapped IPv6 normalization. Raw addresses are omitted from this record.
+
+| Controlled flow                                                      | AIHUB request ID                 | Expected and observed result                                                                             |
+| -------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| BFF password login, `POST /v1/auth/web-sessions`                     | `req_01M8NWNEBVK9XWYBSNRD3GVXFS` | `401 AUTH_CREDENTIALS_INVALID` for a nonexistent test identity, with BFF `303` to the invalid-login page |
+| Visitor-backed backend, `POST /v1/sandbox/assertions`, first attempt | `req_01M8NWNF69GQYAQXAGNCWS19Z8` | API-key authentication and assertion minting returned `200`                                              |
+| Same incoming backend request, deliberate second upstream attempt    | `req_01M8NWNFDCDJ9RGA5TZA1EQ0B3` | A separate AIHUB request ID and `200`                                                                    |
+
+The BFF observer identified the sole matching completion event using the
+controlled interval, route, independently known socket source, and exact
+150-byte upstream request length. BFF ingress recorded the independently known
+visitor, with an empty upstream request-ID field. Response and container-log
+inspection classified the AIHUB request-ID mapping as unavailable. Source
+inspection of the deployed auth helper chunks confirmed the correlation gap. Operational
+lookup therefore reports **missing correlation mapping** for this BFF flow.
+The experiment's isolated observation supplies the evaluation request ID.
+
+The operator-owned customer-like backend received one visitor request and
+recorded each returned AIHUB request ID against incoming request
+`0d25647c-14fe-4ce2-80f6-a1a7a4c36211` and the Nginx-observed visitor address.
+Its mode-`0600` JSONL ledger held both attempts, so visitor lookup was available
+for each ID during inspection. The ledger was deleted at evaluation cleanup.
+It was outside Alloy collection and accessible to its SSH account and root.
+Both assertion response bodies were discarded unread, and the flow ended
+before grading or billing. A customer-operated equivalent needs its own
+attributable mapping, authorized access, and stated retention.
+
+Fresh Loki lookup used operator access to datasource `loki`, UTC interval
+09:29:30–09:31:30, and selector
+`{deployment="aihub-app-host", filename=~"/var/log/(aihub-app-sandbox|aihub-access)\\.log"}`,
+followed by exact JSON `request_id` filtering for the three IDs above. Each ID
+returned a completion event and an AIHUB Nginx access record. Parsed caller
+addresses matched the independently known backend sources. The BFF source was
+`customer_web_bff`, and both mint attempts used `nginx`. A separate auth failure
+event and mint audit events were also present.
+
+AIHUB copies retain the 30-day maximum and existing size limits described
+above. The originating preview's container stdout uses size-only rotation with
+three 10 MiB generations. Its per-request mapping was unavailable for this
+probe. Its ingress evidence was in the AIHUB-specific Nginx file with the
+AIHUB retention policy. Reading local files requires the existing operator
+account's log access, and container inspection requires its Docker capability.
+After cleanup, both API tiers remained healthy on the expected revision,
+with `/health` and `/ready` returning `200`, zero restarts, and zero error-like
+lines since startup.
+
+The evaluation decision is to **adopt the existing caller lookup and
+source-backend evidence paths** and **decline additional AIHUB visitor-IP fields
+or signed IP claims**. Caller evidence is available for both flows. Visitor
+evidence depends on the originating backend's mapping, with an explicit BFF
+correlation gap and a working controlled-backend example. Additional logging
+requires a concrete investigation need and the scoped follow-up requirements
+above. #1905/#1906's broader remaining criteria are tracked separately.
 
 ## Grafana and OTLP HTTPS routes
 

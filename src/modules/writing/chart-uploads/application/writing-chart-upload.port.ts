@@ -61,6 +61,38 @@ export interface WritingChartUploadRepositoryPort {
   ): Promise<boolean>;
 }
 
+/** One Organization and End-User ID pair whose chart uploads are erased. */
+export interface WritingChartErasureSubject {
+  readonly organizationId: string;
+  readonly endUserId: string;
+}
+
+export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
+  readonly stagingKey: string;
+  readonly publishedKey: string;
+  readonly status: WritingChartUploadIntent['status'] | 'published';
+  readonly expiresAt: Date;
+  readonly publicationStartedAt: Date | null;
+}
+
+/** Writing chart erasure (#1550) over one connected database. */
+export interface WritingChartErasureRepositoryPort {
+  /** Every upload of the pair, whatever its `environment` value. */
+  erasureCandidates(
+    subject: WritingChartErasureSubject,
+  ): Promise<readonly WritingChartErasureCandidate[]>;
+  /**
+   * Deletes the row once its objects are gone. Under the publication lock it
+   * returns `pending` instead when `hasWritingChartErasureStateChanged` or
+   * `isWritingChartErasurePending` holds, because a writer may have put an
+   * object back.
+   */
+  removeErasedUpload(
+    candidate: WritingChartErasureCandidate,
+    now: Date,
+  ): Promise<'deleted' | 'pending' | 'absent'>;
+}
+
 export interface WritingChartUploadStoragePort {
   createUploadUrl(input: {
     readonly environment: WritingChartEnvironment;
