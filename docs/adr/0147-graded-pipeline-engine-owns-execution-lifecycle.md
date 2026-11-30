@@ -1,6 +1,7 @@
 # ADR-0147: Let GradedPipelineEngine own the graded execution lifecycle
 
 - Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-03 in [#1514](https://github.com/AiHub-Ecosystem/aihub-be/issues/1514).
+- Amended by: [ADR-0209](0209-renew-concurrency-permits-during-execution.md) for reclaim when a completion signal is missing.
 - Date: 2026-11-03
 - Amends: [ADR-0058](0058-concurrency-permit-is-acquired-and-released-by-one-unit.md) (concurrency permit ownership only)
 - Related: [#1499](https://github.com/AiHub-Ecosystem/aihub-be/issues/1499), [#1514](https://github.com/AiHub-Ecosystem/aihub-be/issues/1514)
@@ -36,8 +37,9 @@ owns the permit lifecycle.
 
 The application engine becomes the owner of the graded execution state and no
 longer depends on mutable request properties. The presentation response
-boundary must keep the completion signal after successful metering; omitting it
-would retain the permit until the limiter's lease expires. Engine failure and
+boundary must keep the completion signal after successful metering. With
+[ADR-0209](0209-renew-concurrency-permits-during-execution.md), omitting it
+leaves the permit counted while the process keeps renewing it. Engine failure and
 background paths still release or retain the permit according to the existing
 one-shot lifecycle rules. The AIHUB owner approved this decision on 2026-11-03
 in [#1514](https://github.com/AiHub-Ecosystem/aihub-be/issues/1514). ADR-0058

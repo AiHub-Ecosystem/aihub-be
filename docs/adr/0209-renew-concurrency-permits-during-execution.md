@@ -4,7 +4,7 @@
 - Approval: User approved the recommended options for Q1–Q5 in the local #423 design discussion.
 - Related issue: [#423](https://github.com/AiHub-Ecosystem/aihub-be/issues/423)
 - Amends: [ADR-0208](0208-concurrency-permit-ownership.md) for permit lifetime
-- Builds on: [ADR-0147](0147-graded-pipeline-engine-owns-execution-lifecycle.md)
+- Amends: [ADR-0147](0147-graded-pipeline-engine-owns-execution-lifecycle.md) for reclaim when a completion signal is missing
 
 A Concurrency permit counts against the applicable limits from acquisition to
 settlement. This includes preparation, Writing completion after the AIHUB
@@ -15,7 +15,8 @@ settlement and release for their respective executions.
 Renew a held permit periodically while its lifecycle is active. At the design
 baseline, the stale window is 310 seconds. A Writing execution can use nearly
 125 seconds before starting its 250-second background work budget, with
-settlement following that work. The Speaking worker starts its dispatch deadline
+settlement following that work. The Writing response deadline bounds the
+preparation and claim interval for work that starts. The Speaking worker starts its dispatch deadline
 after preparing the audio and has no single deadline that bounds preparation,
 dispatch, and settlement together.
 

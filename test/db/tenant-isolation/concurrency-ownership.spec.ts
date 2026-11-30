@@ -139,9 +139,16 @@ it.each([0, 1] as const)(
       maxConcurrent: 2,
       requestId: 'req_other',
     };
+    const orgKey = `aihub:v1:inflight:${job.organizationId}`;
     try {
       await reading[0].promise;
       await advanceTo(60_000);
+      const [preparingMember] = await clients.raw.zrange(orgKey, 0, '0');
+      if (preparingMember === undefined)
+        throw new Error('Speaking preparation permit missing');
+      expect(
+        Number(await clients.raw.zscore(orgKey, preparingMember)),
+      ).toBeGreaterThan(clockStart);
       now = new Date(
         now.getTime() + SPEAKING_GRADING_JOB_POLICY.claimLeaseMs + 1,
       );
@@ -176,7 +183,19 @@ it.each([0, 1] as const)(
         await advanceTo(360_000);
         settleDispatch.resolve();
         await finalizing.promise;
+        const members = await clients.raw.zrange(orgKey, 0, '-1');
+        const finalizingMember = members.find((member) =>
+          member.includes(job.jobId),
+        );
+        if (finalizingMember === undefined)
+          throw new Error('Speaking finalization permit missing');
+        const previousScore = Number(
+          await clients.raw.zscore(orgKey, finalizingMember),
+        );
         await advanceTo(390_000);
+        expect(
+          Number(await clients.raw.zscore(orgKey, finalizingMember)),
+        ).toBeGreaterThan(previousScore);
         await expect(
           timedLimiter.acquire({ ...request, requestId: 'req_over_cap' }),
         ).resolves.toMatchObject({ allowed: false });

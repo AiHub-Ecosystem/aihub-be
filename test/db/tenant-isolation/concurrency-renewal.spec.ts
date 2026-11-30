@@ -7,6 +7,7 @@ import { GradedPipelineEngine } from '@/modules/gateway/application/graded-reque
 import { GradingOrchestrator } from '@/modules/gateway/application/graded-request/grading-orchestrator';
 import {
   ACQUIRE_CONCURRENCY_SCRIPT,
+  CONCURRENCY_RENEWAL_INTERVAL_MS,
   CONCURRENCY_STALE_LEASE_MS,
 } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
@@ -18,7 +19,9 @@ const clients = createTenantIsolationRedisClients();
 const start = 2_000_000_000_000;
 
 beforeAll(async () => {
-  await clients.gateway.waitUntilReady(AbortSignal.timeout(5_000));
+  if (!(await clients.gateway.waitUntilReady(AbortSignal.timeout(5_000)))) {
+    throw new Error('Redis did not become ready for concurrency renewal tests');
+  }
 });
 
 beforeEach(() => {
@@ -40,7 +43,15 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
   );
   const operation = 'writing.v2.task2.grade';
   const timeout = OPERATION_CATALOG[operation].timeoutMs;
-  const preparationMs = 100_000;
+  // Keep this fixture on a longest keyed operation if the catalog changes.
+  expect(timeout).toBe(
+    Math.max(
+      ...Object.values(OPERATION_CATALOG)
+        .filter(({ idempotency }) => idempotency !== 'none')
+        .map(({ timeoutMs }) => timeoutMs),
+    ),
+  );
+  const preparationMs = timeout - 1_000;
   const hardDeadline = preparationMs + backgroundHardDeadlineMs(timeout);
   const organizationId = `org_${randomUUID()}`;
   const key = `aihub:v1:inflight:${organizationId}`;
@@ -136,12 +147,17 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
   try {
     await preparing.promise;
     await advanceTo(preparationMs);
+    const [member] = await clients.raw.zrange(key, 0, '0');
+    if (member === undefined) throw new Error('preparation permit missing');
+    expect(Number(await clients.raw.zscore(key, member))).toBeGreaterThan(
+      start,
+    );
     prepared.resolve();
     expect(await dispatched.promise).toBe(hardDeadline);
     await advanceTo(timeout);
     expect(await response).toMatchObject({ httpStatus: 504 });
 
-    await advanceTo(135_000);
+    await advanceTo(Math.max(timeout + 1, 135_001));
     // The pre-renewal acquire path uses the same pruning rule and sorted set.
     expect(
       await evalAtClock(
@@ -162,6 +178,11 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
     });
     await advanceTo(hardDeadline);
     await settling.promise;
+    const scoreAtHardDeadline = Number(await clients.raw.zscore(key, member));
+    await advanceTo(hardDeadline + CONCURRENCY_RENEWAL_INTERVAL_MS);
+    expect(Number(await clients.raw.zscore(key, member))).toBeGreaterThan(
+      scoreAtHardDeadline,
+    );
     await expect(limiter.acquire(competing)).resolves.toMatchObject({
       allowed: false,
     });
@@ -170,6 +191,7 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
     finishWork.resolve();
     finishSettlement.resolve();
     await response;
+    jest.useRealTimers();
     await waitForBackgroundWork(5_000);
   }
 
@@ -218,7 +240,9 @@ it('refreshes both Sandbox sets and makes an abandoned hold reclaimable after it
     // Jump without running timers, then let the late renewal reach Redis
     // exactly at expiry while the real owner-key TTL is still positive.
     jest.setSystemTime(expiry - 30_000);
-    await jest.advanceTimersByTimeAsync(30_000);
+    expect(await advanceTo(expiry - start)).toEqual([
+      { status: 'fulfilled', value: 0 },
+    ]);
     expect(await clients.raw.zscore(orgKey, member)).toBe(
       String(start + 60_000),
     );
@@ -253,7 +277,9 @@ it('ignores a renewal from the previous owner after a synchronous refresh', asyn
     await advanceTo(15_000);
     latest = await limiter.acquire(request);
     if (!latest.allowed) throw new Error('refresh refused');
-    await advanceTo(30_000);
+    expect(await advanceTo(30_000)).toEqual([
+      { status: 'fulfilled', value: 0 },
+    ]);
     const [member] = await clients.raw.zrange(key, 0, '0');
     if (member === undefined) throw new Error('permit missing');
     expect(await clients.raw.zscore(key, member)).toBe(String(start + 15_000));
@@ -262,3 +288,53 @@ it('ignores a renewal from the previous owner after a synchronous refresh', asyn
     if (latest?.allowed) await latest.lease.release();
   }
 });
+
+it.each([true, false])(
+  'keeps release final if the renewal write reaches Redis first: %s',
+  async (renewalWritesFirst) => {
+    const { limiter } = concurrencyClock(clients.gateway, start);
+    const request = {
+      organizationId: `org_${randomUUID()}`,
+      requestId: 'req_race',
+      maxConcurrent: 1,
+    };
+    const key = `aihub:v1:inflight:${request.organizationId}`;
+    const permit = await limiter.acquire(request);
+    if (!permit.allowed) throw new Error('permit refused');
+
+    const send = clients.gateway.eval.bind(clients.gateway);
+    const intercepted = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let renewal: Promise<number> | undefined;
+    const spy = jest
+      .spyOn(clients.gateway, 'eval')
+      .mockImplementationOnce((...args) => {
+        renewal = (async () => {
+          if (renewalWritesFirst) {
+            const result = await send(...args);
+            intercepted.resolve();
+            await resume.promise;
+            return result;
+          }
+          intercepted.resolve();
+          await resume.promise;
+          return send(...args);
+        })();
+        return renewal;
+      });
+
+    try {
+      await jest.advanceTimersByTimeAsync(CONCURRENCY_RENEWAL_INTERVAL_MS);
+      if (renewal === undefined) throw new Error('renewal never attempted');
+      await Promise.race([intercepted.promise, renewal]);
+      await permit.lease.release();
+      resume.resolve();
+      await expect(renewal).resolves.toBe(renewalWritesFirst ? 1 : 0);
+      expect(await clients.raw.zcard(key)).toBe(0);
+    } finally {
+      spy.mockRestore();
+      resume.resolve();
+      await Promise.allSettled([renewal, permit.lease.release()]);
+    }
+  },
+);

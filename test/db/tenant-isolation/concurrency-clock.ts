@@ -1,5 +1,4 @@
 import {
-  CONCURRENCY_RENEWAL_INTERVAL_MS,
   type RedisConcurrencyClient,
   RedisConcurrencyLimiter,
 } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
@@ -10,10 +9,9 @@ export function concurrencyClock(
 ): {
   limiter: RedisConcurrencyLimiter;
   evalAtClock: RedisConcurrencyClient['eval'];
-  advanceTo: (elapsed: number) => Promise<void>;
+  advanceTo: (elapsed: number) => Promise<PromiseSettledResult<number>[]>;
 } {
   const pending: Promise<number>[] = [];
-  let nextRenewal = start + CONCURRENCY_RENEWAL_INTERVAL_MS;
   const evalAtClock: RedisConcurrencyClient['eval'] = (
     script,
     count,
@@ -41,16 +39,15 @@ export function concurrencyClock(
     evalAtClock,
     async advanceTo(elapsed: number) {
       const target = start + elapsed;
+      const replies: PromiseSettledResult<number>[] = [];
+      await Promise.allSettled(pending.splice(0));
       while (Date.now() < target) {
-        // Stop at the renewal tick so real Redis I/O can finish before the
-        // fake clock advances past its command timeout. Acquires used across
-        // multiple ticks start on this same clock grid.
-        const next = Math.min(nextRenewal, target);
-        await jest.advanceTimersByTimeAsync(next - Date.now());
-        await Promise.allSettled(pending.splice(0));
-        if (next === nextRenewal)
-          nextRenewal += CONCURRENCY_RENEWAL_INTERVAL_MS;
+        // Flush real I/O before a clock step can cross the fixture client's
+        // 1s command timeout, including leases acquired off the renewal grid.
+        await jest.advanceTimersByTimeAsync(Math.min(500, target - Date.now()));
+        replies.push(...(await Promise.allSettled(pending.splice(0))));
       }
+      return replies;
     },
   };
 }

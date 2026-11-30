@@ -457,13 +457,18 @@ describe('RedisConcurrencyLimiter', () => {
     expect(JSON.stringify(logger.warnings[0])).not.toContain('req_secret');
 
     current = healthy;
-    await limiter.acquire({
+    const recovered = await limiter.acquire({
       organizationId: 'org_secret',
       maxConcurrent: 1,
       requestId: 'req_secret_3',
     });
-    expect(logger.logs).toHaveLength(1);
-    await limiter.onModuleDestroy();
+    if (!recovered.allowed) throw new Error('permit refused after recovery');
+    try {
+      expect(logger.logs).toHaveLength(1);
+    } finally {
+      await recovered.lease.release();
+      await limiter.onModuleDestroy();
+    }
   });
 
   it('keeps retrying a refused release through the stale window, then stops', async () => {
