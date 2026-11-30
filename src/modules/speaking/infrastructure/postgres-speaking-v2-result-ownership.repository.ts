@@ -1,4 +1,5 @@
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type {
   SpeakingV2ResultKind,
   SpeakingV2ResultOwner,
@@ -10,6 +11,30 @@ export class PostgresSpeakingV2ResultOwnershipRepository
   implements SpeakingV2ResultOwnershipPort
 {
   constructor(private readonly client: PrismaClient) {}
+
+  async eraseByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    try {
+      return await organizationTransaction(
+        this.client,
+        input.organizationId,
+        (transaction) =>
+          transaction.$executeRawUnsafe(
+            `DELETE FROM speaking_v2_result_ownership
+         WHERE organization_id = $1 AND end_user_id = $2`,
+            input.organizationId,
+            input.endUserId,
+          ),
+      );
+    } catch (error) {
+      throw databaseUnavailableError(
+        error,
+        'Speaking result ownership unavailable',
+      );
+    }
+  }
 
   async record(
     owner: SpeakingV2ResultOwner,

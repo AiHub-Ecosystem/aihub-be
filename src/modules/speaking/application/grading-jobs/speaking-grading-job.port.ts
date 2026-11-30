@@ -114,7 +114,7 @@ export interface SpeakingGradingJobRepositoryPort {
   /** Records that the AI Service call is about to start; only on a `running` job not yet marked. */
   markDispatchStarted(jobId: string, now: Date): Promise<boolean>;
 
-  /** `running` -> `succeeded` with the result; quota reservation remains active. */
+  /** Atomically settles `running` with its result and response/optional Part ownership; otherwise writes nothing. Quota reservation remains active. */
   succeed(input: {
     readonly jobId: string;
     readonly result: SpeakingV2QuestionResult;

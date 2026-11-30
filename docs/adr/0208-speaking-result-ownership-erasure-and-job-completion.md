@@ -1,6 +1,6 @@
 # ADR-0208: Coordinate Speaking result ownership erasure with job completion
 
-- Status: Accepted; implementation pending
+- Status: Accepted; local ownership erasure and atomic async completion implemented
 - Date: 2026-11-30
 - Related issues: [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407)
 - Amends: [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md), decision 5, for atomic job success and ownership persistence
@@ -61,9 +61,8 @@ its response/optional Part ownership in one short PostgreSQL transaction:
    writes; any insert failure rolls back the success update and all inserts.
 
 The conditional update locks the same job row as subject-scoped job deletion
-and terminal failure. Reuse the existing ownership insert with a transaction
-client; its current direct `PrismaClient` call cannot join this transaction as
-written. Keep transaction plumbing inside infrastructure. Remove the worker's
+and terminal failure. Keep the conditional update and ownership inserts inside
+one infrastructure-owned atomic database operation. Remove the worker's
 separate ownership writes and dependency, update the port's success contract,
 composition wiring, fakes, and direct repository callers accordingly.
 
@@ -102,6 +101,14 @@ erasure while provider or other required store deletion remains unconfirmed.
 
 ## Implementation and verification consequences
 
+The implementation uses one data-modifying CTE statement for the conditional
+job update and ownership inserts. PostgreSQL commits or rolls back the whole
+statement atomically, preserving the decision above without an additional
+interactive transaction or a transaction-client API on the ownership repository.
+The existing synchronous ownership insert remains separate. The erasure use
+case is exported through the Speaking public facade; its repository uses the
+Organization-scoped transaction seam.
+
 No schema migration is required for these two repository changes. Older workers
 can still insert ownership outside the new transaction: activate erasure only
 after every writer capable of doing so has been upgraded or confirmed settled.
@@ -123,4 +130,4 @@ Implementation acceptance requires:
 Parent-workflow acceptance separately requires cross-instance admission/drain
 evidence, both database targets, and failure/resume tests proving that an
 unconfirmed store prevents a complete-erasure result. This decision records
-the design; none of the pending runtime guarantees is implemented by this ADR.
+the local implementation; the parent-workflow guarantees remain pending.
