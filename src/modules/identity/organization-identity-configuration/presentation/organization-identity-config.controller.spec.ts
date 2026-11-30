@@ -213,8 +213,7 @@ describe('Organization identity configuration HTTP flow', () => {
         retry_after_ms: 900_000,
       });
       expect(validateRemote).not.toHaveBeenCalled();
-      const saveCallCount = configs.saveForOwner.mock.calls.length;
-      expect(saveCallCount).toBe(0);
+      expect(configs['saveForOwner']).not.toHaveBeenCalled();
     },
   );
 

@@ -16,6 +16,7 @@ import { Pool } from 'pg';
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
 import type { VerifiedUserAccessToken } from '@/modules/auth/web-sessions/application/user-access-token.port';
 
@@ -256,10 +257,8 @@ async function startProbeServer(prisma: PrismaClient) {
     mode: 'off' as const,
     verifier: { verify: async () => undefined },
   };
-  const rateLimiter = {
-    check: async () => ({ allowed: true }),
-    consume: async () => ({ allowed: true }),
-  };
+  // This no-op keeps limiter cost out of the benchmark measurements.
+  const rateLimiter = ALLOW_ALL_AUTH_RATE_LIMITER;
   const baselineGuard = new UserAccessJwtGuard(
     verifier,
     userAccounts,

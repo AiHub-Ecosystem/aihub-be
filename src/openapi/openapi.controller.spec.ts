@@ -10,6 +10,7 @@ import {
 } from '@/catalog/public-api-majors';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -36,10 +37,7 @@ describe('OpenApiController', () => {
         UserAccessJwtGuard,
         {
           provide: AUTH_RATE_LIMITER,
-          useValue: {
-            check: async () => ({ allowed: true }),
-            consume: async () => ({ allowed: true }),
-          },
+          useValue: ALLOW_ALL_AUTH_RATE_LIMITER,
         },
         {
           provide: USER_ACCESS_TOKEN_VERIFIER,
