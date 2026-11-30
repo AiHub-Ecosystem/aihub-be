@@ -1,4 +1,3 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
 import {
   beginShutdown,
@@ -9,10 +8,12 @@ import {
   largestRequestTimeoutMs,
 } from '@/common/http/runtime/shutdown-budget';
 import {
+  CONCURRENCY_RENEWAL_INTERVAL_MS,
   CONCURRENCY_STALE_LEASE_MS,
   type RedisConcurrencyClient,
   RedisConcurrencyLimiter,
 } from './redis-concurrency-limiter';
+import { REDIS_COMMAND_TIMEOUT_MS } from './redis-gateway.client';
 
 // What ioredis rejects with when the socket is not writable and the offline
 // queue is off: the command never reached Redis, so no lease can exist.
@@ -34,6 +35,14 @@ class FakeRedis implements RedisConcurrencyClient {
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
+    if (!script.includes('ZADD')) {
+      const member = String(args[numberOfKeys]);
+      return Promise.all(
+        args
+          .slice(0, numberOfKeys - 1)
+          .map((key) => this.zrem(String(key), member)),
+      ).then(() => 1);
+    }
     this.evaluations.push({ script, numberOfKeys, args });
     return Promise.resolve(this.nextEvaluation);
   }
@@ -76,13 +85,13 @@ class FakeLogger {
 }
 
 describe('RedisConcurrencyLimiter', () => {
-  it('keeps a lease live for longer than any operation response deadline, so a request still being graded never frees its own slot', () => {
-    const longest = Math.max(
-      ...Object.values(OPERATION_CATALOG).map(({ timeoutMs }) => timeoutMs),
-    );
-
-    expect(CONCURRENCY_STALE_LEASE_MS).toBeGreaterThan(longest);
-    expect(longest).toBeGreaterThanOrEqual(300_000);
+  it('allows a timed-out renewal and the next attempt before either stale cutoff', () => {
+    // Renewal runs through settlement irrespective of the operation budget.
+    // Include the command timeout because attempts are serialized.
+    const twoAttempts =
+      2 * (CONCURRENCY_RENEWAL_INTERVAL_MS + REDIS_COMMAND_TIMEOUT_MS);
+    expect(twoAttempts).toBeLessThan(CONCURRENCY_STALE_LEASE_MS);
+    expect(twoAttempts).toBeLessThan(135_000);
   });
 
   it('does not close its injected Redis client during module teardown', async () => {
@@ -95,7 +104,7 @@ describe('RedisConcurrencyLimiter', () => {
     expect(quit).not.toHaveBeenCalled();
   });
 
-  it('atomically acquires an organization lease and releases its request member', async () => {
+  it('atomically acquires an organization lease and releases its execution member once', async () => {
     const redis = new FakeRedis();
     const limiter = new RedisConcurrencyLimiter(redis);
 
@@ -114,12 +123,14 @@ describe('RedisConcurrencyLimiter', () => {
     expect(evaluation?.script).toMatch(/ZREMRANGEBYSCORE[\s\S]*EXPIRE/);
     expect(evaluation).toEqual({
       script: evaluation?.script,
-      numberOfKeys: 1,
+      numberOfKeys: 2,
       args: [
         'aihub:v1:inflight:org_acme',
+        'aihub:v1:inflight-owner:permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
         '20',
-        'req_01JCONCURRENCYLEASE0000000000',
+        'permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
         String(CONCURRENCY_STALE_LEASE_MS),
+        expect.any(String),
       ],
     });
 
@@ -129,7 +140,7 @@ describe('RedisConcurrencyLimiter', () => {
     expect(redis.removals).toEqual([
       {
         key: 'aihub:v1:inflight:org_acme',
-        member: 'req_01JCONCURRENCYLEASE0000000000',
+        member: 'permit:["org_acme","req_01JCONCURRENCYLEASE0000000000",null]',
       },
     ]);
   });
@@ -186,14 +197,16 @@ describe('RedisConcurrencyLimiter', () => {
     expect(evaluation?.script).toContain("ZCARD', KEYS[2]");
     expect(evaluation).toEqual({
       script: evaluation?.script,
-      numberOfKeys: 2,
+      numberOfKeys: 3,
       args: [
         'aihub:v1:inflight:org_customer',
         'aihub:v1:inflight:sandbox',
+        'aihub:v1:inflight-owner:permit:["org_customer","req_sandbox",null]',
         '1',
         '10',
-        'req_sandbox',
+        'permit:["org_customer","req_sandbox",null]',
         String(CONCURRENCY_STALE_LEASE_MS),
+        expect.any(String),
       ],
     });
     if (!decision.allowed) {
@@ -201,8 +214,14 @@ describe('RedisConcurrencyLimiter', () => {
     }
     await decision.lease.release();
     expect(redis.removals).toEqual([
-      { key: 'aihub:v1:inflight:org_customer', member: 'req_sandbox' },
-      { key: 'aihub:v1:inflight:sandbox', member: 'req_sandbox' },
+      {
+        key: 'aihub:v1:inflight:org_customer',
+        member: 'permit:["org_customer","req_sandbox",null]',
+      },
+      {
+        key: 'aihub:v1:inflight:sandbox',
+        member: 'permit:["org_customer","req_sandbox",null]',
+      },
     ]);
   });
 
@@ -415,7 +434,6 @@ describe('RedisConcurrencyLimiter', () => {
           numberOfKeys: number,
           ...args: readonly (string | number)[]
         ) => current.eval(script, numberOfKeys, ...args),
-        zrem: (key: string, member: string) => current.zrem(key, member),
       },
       logger,
     );
@@ -439,13 +457,18 @@ describe('RedisConcurrencyLimiter', () => {
     expect(JSON.stringify(logger.warnings[0])).not.toContain('req_secret');
 
     current = healthy;
-    await limiter.acquire({
+    const recovered = await limiter.acquire({
       organizationId: 'org_secret',
       maxConcurrent: 1,
       requestId: 'req_secret_3',
     });
-    expect(logger.logs).toHaveLength(1);
-    await limiter.onModuleDestroy();
+    if (!recovered.allowed) throw new Error('permit refused after recovery');
+    try {
+      expect(logger.logs).toHaveLength(1);
+    } finally {
+      await recovered.lease.release();
+      await limiter.onModuleDestroy();
+    }
   });
 
   it('keeps retrying a refused release through the stale window, then stops', async () => {

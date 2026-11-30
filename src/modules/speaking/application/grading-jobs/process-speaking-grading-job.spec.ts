@@ -247,6 +247,7 @@ describe('ProcessSpeakingGradingJob', () => {
       organizationId: job.organizationId,
       maxConcurrent: job.maxConcurrent,
       requestId: job.jobId,
+      executionId: expect.any(String) as string,
       environment: job.environment,
     });
     expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);

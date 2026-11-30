@@ -40,7 +40,10 @@ import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis
 import { RedisQuotaSeeder } from '@/modules/metering/infrastructure/quota/redis-quota-seed';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 
-import { createTenantIsolationRedis } from '../fixtures';
+import {
+  createTenantIsolationRedis,
+  createTenantIsolationRedisClients,
+} from '../fixtures';
 
 import type {
   FaultMode,
@@ -371,6 +374,79 @@ it('frees a permit after Redis returns beyond the bounded retry attempts', async
   if (recovered.allowed) await recovered.lease.release();
   expect(await inflight(raw, organization)).toBe(0);
 }, 20_000);
+
+it.each([
+  ['production', 'acquire'],
+  ['sandbox', 'acquire'],
+  ['production', 'release'],
+  ['sandbox', 'release'],
+] as const)(
+  'keeps a newer %s permit when cleanup recovers after a failed %s',
+  async (environment, failedOperation) => {
+    const limiter = new RedisConcurrencyLimiter(client, NOOP_LOGGER);
+    const direct = createTenantIsolationRedisClients();
+    const replacementLimiter = new RedisConcurrencyLimiter(
+      direct.gateway,
+      NOOP_LOGGER,
+    );
+    const organization = organizationId();
+    const request = concurrencyRequest(organization, environment);
+    try {
+      await direct.gateway.waitUntilReady(new AbortController().signal);
+      let failure;
+      if (failedOperation === 'acquire') {
+        await proxy.setMode('slow');
+        const pending = timed(() => limiter.acquire(request));
+        await eventually(async () => (await inflight(raw, organization)) === 1);
+        await proxy.setMode('refuse');
+        failure = (await pending).result;
+      } else {
+        const held = await limiter.acquire(request);
+        if (!held.allowed) throw new Error('initial permit refused');
+        await proxy.setMode('refuse');
+        failure = (await timed(() => held.lease.release())).result;
+      }
+      expect(rejection(failure)).toMatchObject(REDIS_UNAVAILABLE);
+
+      if (environment === 'sandbox') {
+        // Reclaim the first hold at capacity; its owner key is still live.
+        const members = await raw.zrange(
+          `aihub:v1:inflight:${organization}`,
+          0,
+          '-1',
+        );
+        const member = members[0];
+        if (member === undefined) throw new Error('lost-reply hold missing');
+        await raw.zadd(`aihub:v1:inflight:${organization}`, 0, member);
+        await raw.zadd('aihub:v1:inflight:sandbox', 0, member);
+      }
+      const replacement = await replacementLimiter.acquire(request);
+      if (!replacement.allowed) throw new Error('replacement permit refused');
+      try {
+        await proxy.setMode('normal');
+        await redisAnswers(client);
+        await waitForBackgroundWork(LEASE_REMOVAL_RETRY_MS * 3);
+        await expect(
+          replacementLimiter.acquire({
+            ...request,
+            maxConcurrent: 1,
+            requestId: 'req_over_cap',
+          }),
+        ).resolves.toMatchObject({ allowed: false });
+        expect(await inflight(raw, organization)).toBe(1);
+        expect(await sandboxInflight(raw)).toBe(
+          environment === 'sandbox' ? 1 : 0,
+        );
+      } finally {
+        await replacement.lease.release();
+      }
+    } finally {
+      await limiter.onModuleDestroy();
+      await replacementLimiter.onModuleDestroy();
+      await direct.raw.quit();
+    }
+  },
+);
 
 it('does not replay a rate-limit mutation when reconnect follows a lost reply', async () => {
   const now = 61_234;

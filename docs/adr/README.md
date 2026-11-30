@@ -53,3 +53,5 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0208](0208-speaking-result-ownership-erasure-and-job-completion.md) | Coordinate Speaking result ownership erasure with job completion        | Accepted; local implementation complete; amends ADR-0159 |
 | [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted; amended by ADR-0210; amends ADR-0158           |
 | [0210](0210-account-closure-releases-memberships.md)                 | Account closure releases memberships in its own transaction             | Accepted; amends ADR-0209                                |
+| [0211](0211-concurrency-permit-ownership.md)                         | Concurrency permits distinguish overlapping Speaking job claims         | Accepted; amended by ADR-0212                            |
+| [0212](0212-renew-concurrency-permits-during-execution.md)           | Renew concurrency permits during graded execution                       | Accepted                                                 |

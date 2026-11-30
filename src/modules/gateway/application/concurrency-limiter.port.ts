@@ -2,6 +2,8 @@ export interface ConcurrencyRequest {
   readonly organizationId: string;
   readonly maxConcurrent: number;
   readonly requestId: string;
+  /** Distinct overlapping executions of one request; omitted for synchronous refresh. */
+  readonly executionId?: string;
   readonly environment?: string;
 }
 

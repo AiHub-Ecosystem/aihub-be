@@ -163,32 +163,39 @@ describe('tenant isolation for Redis counters', () => {
       maxConcurrent: 1,
       requestId: 'req_concurrency_a_1',
     });
-    const firstB = await limiter.acquire({
-      organizationId: ORGANIZATION_B,
-      maxConcurrent: 1,
-      requestId: 'req_concurrency_b_1',
-    });
-    const secondA = await limiter.acquire({
-      organizationId: ORGANIZATION_A,
-      maxConcurrent: 1,
-      requestId: 'req_concurrency_a_2',
-    });
-
-    expect(firstA.allowed).toBe(true);
-    expect(firstB.allowed).toBe(true);
-    if (secondA.allowed) {
-      throw new Error('expected the second request to be refused');
-    }
-    expect(secondA.retryAfterMs).toBeGreaterThan(0);
-    if (firstA.allowed) {
+    if (!firstA.allowed) throw new Error('first Organization permit refused');
+    try {
+      const firstB = await limiter.acquire({
+        organizationId: ORGANIZATION_B,
+        maxConcurrent: 1,
+        requestId: 'req_concurrency_b_1',
+      });
+      if (!firstB.allowed)
+        throw new Error('second Organization permit refused');
+      try {
+        const secondA = await limiter.acquire({
+          organizationId: ORGANIZATION_A,
+          maxConcurrent: 1,
+          requestId: 'req_concurrency_a_2',
+        });
+        if (secondA.allowed) {
+          await secondA.lease.release();
+          throw new Error('expected the second request to be refused');
+        }
+        expect(secondA.retryAfterMs).toBeGreaterThan(0);
+        await firstA.lease.release();
+        await expect(
+          redisClients.raw.zcard(`aihub:v1:inflight:${ORGANIZATION_A}`),
+        ).resolves.toBe(0);
+        await expect(
+          redisClients.raw.zcard(`aihub:v1:inflight:${ORGANIZATION_B}`),
+        ).resolves.toBe(1);
+      } finally {
+        await firstB.lease.release();
+      }
+    } finally {
       await firstA.lease.release();
     }
-    await expect(
-      redisClients.raw.zcard(`aihub:v1:inflight:${ORGANIZATION_A}`),
-    ).resolves.toBe(0);
-    await expect(
-      redisClients.raw.zcard(`aihub:v1:inflight:${ORGANIZATION_B}`),
-    ).resolves.toBe(1);
   });
 
   it('bounds a five-times same-key retry storm across two Redis clients', async () => {

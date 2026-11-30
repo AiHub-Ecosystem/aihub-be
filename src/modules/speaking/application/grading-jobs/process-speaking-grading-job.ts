@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { AppError } from '@/common/errors/app-error';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
@@ -118,6 +120,8 @@ export class ProcessSpeakingGradingJob {
       organizationId: job.organizationId,
       maxConcurrent: job.maxConcurrent,
       requestId: job.jobId,
+      // A recovered claim can overlap this worker before the dispatch CAS.
+      executionId: randomUUID(),
       environment: job.environment,
     });
     if (!permit.allowed) {

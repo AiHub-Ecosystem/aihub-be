@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Logger } from '@nestjs/common';
 
 import {
@@ -23,7 +25,7 @@ import type {
 } from '@/modules/gateway/application/concurrency-limiter.port';
 import type { RedisGatewayClient } from './redis-gateway.client';
 
-export type RedisConcurrencyClient = Pick<RedisGatewayClient, 'eval' | 'zrem'>;
+export type RedisConcurrencyClient = Pick<RedisGatewayClient, 'eval'>;
 
 // ioredis rejects with this before writing when the socket is not writable and
 // the offline queue is off (createRedisClient), so no lease can exist yet.
@@ -36,15 +38,19 @@ function isCommandNotSent(error: unknown): boolean {
 
 /** A refused permit is told to wait this long, plus up to as long again. */
 export const CONCURRENCY_RETRY_AFTER_MS = 500;
-// A lease older than this no longer counts toward the cap, so it must outlast
-// the longest response deadline by the finalization margin.
-export const CONCURRENCY_STALE_LEASE_MS = largestRequestTimeoutMs() + 10_000;
+// ADR-0212: reclaim after this window without an acquire or renewal. Renewal
+// covers the entire execution, including preparation and the background deadline.
+export const CONCURRENCY_STALE_LEASE_MS = 310_000;
+export const CONCURRENCY_RENEWAL_INTERVAL_MS = 30_000;
 export const LEASE_REMOVAL_RETRY_MS = 1_000;
 // Retry for as long as the background drain waits, keeping 15 seconds of it for
 // event-loop delay. Derived, so a longer route timeout widens both together.
 const LEASE_REMOVAL_SHUTDOWN_BUDGET_MS =
   backgroundDrainMs(largestRequestTimeoutMs()) - 15_000;
 
+// ADR-0211: namespaced execution members share the legacy age-scored zsets.
+// A per-execution owner key expires with the hold; only the latest accepted
+// acquire token may release it. Denial never changes the prior owner.
 export const ACQUIRE_CONCURRENCY_SCRIPT = `
 local server_time = redis.call('TIME')
 local now_ms = tonumber(server_time[1]) * 1000 + math.floor(tonumber(server_time[2]) / 1000)
@@ -56,6 +62,7 @@ if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
   return 0
 end
 redis.call('ZADD', KEYS[1], now_ms, ARGV[2])
+redis.call('SET', KEYS[2], ARGV[4], 'PX', stale_ms)
 redis.call('EXPIRE', KEYS[1], ttl_seconds)
 return 1
 `;
@@ -78,6 +85,33 @@ for i = 1, 2 do
   redis.call('ZADD', KEYS[i], now_ms, ARGV[3])
   redis.call('EXPIRE', KEYS[i], ttl_seconds)
 end
+redis.call('SET', KEYS[3], ARGV[5], 'PX', stale_ms)
+return 1
+`;
+
+const RENEW_CONCURRENCY_SCRIPT = `
+if redis.call('GET', KEYS[#KEYS]) ~= ARGV[2] then return 0 end
+local server_time = redis.call('TIME')
+local now_ms = tonumber(server_time[1]) * 1000 + math.floor(tonumber(server_time[2]) / 1000)
+local stale_ms = tonumber(ARGV[3])
+for i = 1, #KEYS - 1 do
+  local score = redis.call('ZSCORE', KEYS[i], ARGV[1])
+  if not score or tonumber(score) <= now_ms - stale_ms then return 0 end
+end
+for i = 1, #KEYS - 1 do
+  redis.call('ZADD', KEYS[i], now_ms, ARGV[1])
+  redis.call('PEXPIRE', KEYS[i], stale_ms)
+end
+redis.call('PEXPIRE', KEYS[#KEYS], stale_ms)
+return 1
+`;
+
+const RELEASE_CONCURRENCY_SCRIPT = `
+if redis.call('GET', KEYS[#KEYS]) ~= ARGV[2] then return 0 end
+for i = 1, #KEYS - 1 do
+  redis.call('ZREM', KEYS[i], ARGV[1])
+end
+redis.call('DEL', KEYS[#KEYS])
 return 1
 `;
 
@@ -97,7 +131,9 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
 
   constructor(
     private readonly client: RedisConcurrencyClient | undefined,
-    logger: LoggerLike = new Logger(RedisConcurrencyLimiter.name),
+    private readonly logger: LoggerLike = new Logger(
+      RedisConcurrencyLimiter.name,
+    ),
     private readonly random: () => number = Math.random,
   ) {
     this.health = new RedisHealthReporter(
@@ -125,7 +161,13 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     const sandbox = request.environment === 'sandbox';
     const organizationKey = `aihub:v1:inflight:${request.organizationId}`;
     const sandboxKey = 'aihub:v1:inflight:sandbox';
-    const keys = sandbox ? [organizationKey, sandboxKey] : [organizationKey];
+    const member = `permit:${JSON.stringify([request.organizationId, request.requestId, request.executionId ?? null])}`;
+    const ownerKey = `aihub:v1:inflight-owner:${member}`;
+    const keys = sandbox
+      ? [organizationKey, sandboxKey, ownerKey]
+      : [organizationKey, ownerKey];
+    // Known before EVAL: a lost reply must still leave cleanup its own token.
+    const owner = randomUUID();
     try {
       const result = await client.eval(
         sandbox
@@ -134,11 +176,12 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
         keys.length,
         ...keys,
         ...(sandbox
-          ? ['1', '10', request.requestId, String(CONCURRENCY_STALE_LEASE_MS)]
+          ? ['1', '10', member, String(CONCURRENCY_STALE_LEASE_MS), owner]
           : [
               String(request.maxConcurrent),
-              request.requestId,
+              member,
               String(CONCURRENCY_STALE_LEASE_MS),
+              owner,
             ]),
       );
       if (result === 0) {
@@ -152,14 +195,14 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
       this.health.reportRecovered();
       return {
         allowed: true,
-        lease: this.remoteLease(client, keys, request.requestId),
+        lease: this.remoteLease(client, keys, member, owner),
       };
     } catch (error) {
       // Only a timeout or lost reply may have added the lease. A command the
       // socket refused to write cannot have, so cleanup would retry for the
       // whole stale window with nothing to remove.
       if (!isCommandNotSent(error)) {
-        this.removeLater(client, keys, request.requestId);
+        this.removeLater(client, keys, member, owner);
       }
       this.health.reportDegraded(error);
       throw this.unavailableError(error);
@@ -174,18 +217,63 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
   private remoteLease(
     client: RedisConcurrencyClient,
     keys: readonly string[],
-    requestId: string,
+    member: string,
+    owner: string,
   ): ConcurrencyLease {
     let releaseAttempt: Promise<void> | undefined;
+    // Speaking can still be draining after module destruction.
+    let renewalTimer: ReturnType<typeof setTimeout>;
+    const scheduleRenewal = (): void => {
+      renewalTimer = setTimeout(() => {
+        void renew();
+      }, CONCURRENCY_RENEWAL_INTERVAL_MS);
+      renewalTimer.unref();
+    };
+    const renew = async (): Promise<void> => {
+      if (releaseAttempt !== undefined) return;
+      try {
+        const result = await client.eval(
+          RENEW_CONCURRENCY_SCRIPT,
+          keys.length,
+          ...keys,
+          member,
+          owner,
+          CONCURRENCY_STALE_LEASE_MS,
+        );
+        if (result !== 0 && result !== 1) {
+          throw internalError('Redis concurrency renewal response is invalid');
+        }
+        this.health.reportRecovered();
+        if (result === 0) {
+          if (releaseAttempt === undefined) {
+            this.logger.warn({ event: 'concurrency_permit_lost' });
+          }
+          return;
+        }
+      } catch (error) {
+        this.health.reportDegraded(error);
+      }
+      if (releaseAttempt === undefined) {
+        scheduleRenewal();
+      }
+    };
+    scheduleRenewal();
     return {
       release: () => {
+        clearTimeout(renewalTimer);
         releaseAttempt ??= Promise.resolve().then(async () => {
           try {
-            await Promise.all(keys.map((key) => client.zrem(key, requestId)));
+            await client.eval(
+              RELEASE_CONCURRENCY_SCRIPT,
+              keys.length,
+              ...keys,
+              member,
+              owner,
+            );
             this.health.reportRecovered();
             return undefined;
           } catch (error) {
-            this.removeLater(client, keys, requestId);
+            this.removeLater(client, keys, member, owner);
             this.health.reportDegraded(error);
             throw this.unavailableError(error);
           }
@@ -195,12 +283,13 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     };
   }
 
-  // Retries run until the stale window, however fast each ZREM fails; a
+  // Retries run until the stale window, however fast each removal fails; a
   // permit still held then is pruned on the next acquire.
   private removeLater(
     client: RedisConcurrencyClient,
     keys: readonly string[],
-    requestId: string,
+    member: string,
+    owner: string,
     startedAt = Date.now(),
     settle?: () => void,
   ): void {
@@ -217,7 +306,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
         backgroundWorkSettled();
       };
       this.pendingRemovals.add(finish);
-      this.removeLater(client, keys, requestId, startedAt, finish);
+      this.removeLater(client, keys, member, owner, startedAt, finish);
       return;
     }
     // Measured from shutdown itself: a release deferred until background work
@@ -235,7 +324,15 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     const timer = setTimeout(() => {
       this.removalTimers.delete(settle);
       void Promise.resolve()
-        .then(() => Promise.all(keys.map((key) => client.zrem(key, requestId))))
+        .then(() =>
+          client.eval(
+            RELEASE_CONCURRENCY_SCRIPT,
+            keys.length,
+            ...keys,
+            member,
+            owner,
+          ),
+        )
         .then(
           () => {
             this.health.reportRecovered();
@@ -249,7 +346,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
                 CONCURRENCY_STALE_LEASE_MS &&
               !this.stopping
             ) {
-              this.removeLater(client, keys, requestId, startedAt, settle);
+              this.removeLater(client, keys, member, owner, startedAt, settle);
             } else {
               settle();
             }
