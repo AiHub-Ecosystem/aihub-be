@@ -173,6 +173,18 @@
       "path": "scripts/ci/dast/dast-seed.ts",
       "fingerprint": "91dc67e457337f78:1",
       "reason": "Test seed script generates random characters for synthetic test accounts."
+    },
+    {
+      "ruleId": "js/clear-text-logging",
+      "path": "src/cli/commands/user-account-closure.ts",
+      "fingerprint": "2ba55128e154372a:1",
+      "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
+    },
+    {
+      "ruleId": "js/clear-text-logging",
+      "path": "src/cli/commands/user-account-closure.ts",
+      "fingerprint": "3b912e441cb02b55:1",
+      "reason": "Operator CLI prints how many password reset tokens Account closure revoked, a count; no token value, hash, or row is ever logged."
     }
   ]
 }
