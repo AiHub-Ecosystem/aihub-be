@@ -38,7 +38,7 @@ function isCommandNotSent(error: unknown): boolean {
 
 /** A refused permit is told to wait this long, plus up to as long again. */
 export const CONCURRENCY_RETRY_AFTER_MS = 500;
-// ADR-0210: reclaim after this window without an acquire or renewal. Renewal
+// ADR-0211: reclaim after this window without an acquire or renewal. Renewal
 // covers the entire execution, including preparation and the background deadline.
 export const CONCURRENCY_STALE_LEASE_MS = 310_000;
 export const CONCURRENCY_RENEWAL_INTERVAL_MS = 30_000;
@@ -48,7 +48,7 @@ export const LEASE_REMOVAL_RETRY_MS = 1_000;
 const LEASE_REMOVAL_SHUTDOWN_BUDGET_MS =
   backgroundDrainMs(largestRequestTimeoutMs()) - 15_000;
 
-// ADR-0209: namespaced execution members share the legacy age-scored zsets.
+// ADR-0210: namespaced execution members share the legacy age-scored zsets.
 // A per-execution owner key expires with the hold; only the latest accepted
 // acquire token may release it. Denial never changes the prior owner.
 export const ACQUIRE_CONCURRENCY_SCRIPT = `

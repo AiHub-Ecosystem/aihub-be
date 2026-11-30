@@ -1,9 +1,9 @@
-# ADR-0210: Renew concurrency permits during graded execution
+# ADR-0211: Renew concurrency permits during graded execution
 
 - Status: Accepted
 - Approval: User approved the recommended options for Q1–Q5 in the local #423 design discussion.
 - Related issue: [#423](https://github.com/AiHub-Ecosystem/aihub-be/issues/423)
-- Amends: [ADR-0209](0209-concurrency-permit-ownership.md) for permit lifetime
+- Amends: [ADR-0210](0210-concurrency-permit-ownership.md) for permit lifetime
 - Amends: [ADR-0147](0147-graded-pipeline-engine-owns-execution-lifecycle.md) for reclaim when a completion signal is missing
 
 A Concurrency permit counts against the applicable limits from acquisition to

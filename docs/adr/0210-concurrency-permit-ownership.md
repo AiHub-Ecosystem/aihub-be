@@ -1,6 +1,6 @@
-# ADR-0209: Concurrency permits distinguish overlapping Speaking job claims
+# ADR-0210: Concurrency permits distinguish overlapping Speaking job claims
 
-- Status: Accepted; amended by [ADR-0210](0210-renew-concurrency-permits-during-execution.md) for permit lifetime
+- Status: Accepted; amended by [ADR-0211](0211-renew-concurrency-permits-during-execution.md) for permit lifetime
 - Date: 2026-11-30
 - Approval: User approval of the recommended options for Q1–Q5 in the local issue #2018 design discussion.
 - Related issue: [#2018](https://github.com/AiHub-Ecosystem/aihub-be/issues/2018)
