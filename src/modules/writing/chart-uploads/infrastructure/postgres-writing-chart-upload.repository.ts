@@ -1,14 +1,20 @@
 import { AppError, internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import {
   WRITING_CHART_ORG_HOURLY_LIMIT,
   WRITING_CHART_PUBLICATION_LEASE_MS,
   WRITING_CHART_RATE_WINDOW_MS,
   WRITING_CHART_RETENTION_MS,
+  hasWritingChartErasureStateChanged,
+  isWritingChartErasurePending,
 } from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
 import type {
   WritingChartCleanupCandidate,
+  WritingChartErasureCandidate,
+  WritingChartErasureRepositoryPort,
+  WritingChartErasureSubject,
   WritingChartUploadLookup,
   WritingChartUploadOwner,
   WritingChartUploadRepositoryPort,
@@ -80,6 +86,32 @@ function mapAsset(row: WritingChartUploadModel): WritingChartAsset | undefined {
   };
 }
 
+function mapErasureCandidate(
+  row: WritingChartUploadModel,
+): WritingChartErasureCandidate {
+  if (
+    !isWritingChartEnvironment(row.environment) ||
+    (row.status !== 'published' && !isWritingChartUploadStatus(row.status))
+  )
+    throw storeUnavailable(
+      'INTERNAL_ERROR',
+      'Writing chart store is unavailable',
+      false,
+      internalError('Writing chart upload is invalid'),
+    );
+  return {
+    assetId: row.id,
+    organizationId: row.organizationId,
+    endUserId: row.endUserId,
+    environment: row.environment,
+    stagingKey: row.stagingKey,
+    publishedKey: row.publishedKey,
+    status: row.status,
+    expiresAt: row.expiresAt,
+    publicationStartedAt: row.publicationStartedAt,
+  };
+}
+
 function ownerWhere(owner: WritingChartUploadOwner) {
   return {
     id: owner.assetId,
@@ -121,7 +153,7 @@ async function isRevoked(
 }
 
 export class PostgresWritingChartUploadRepository
-  implements WritingChartUploadRepositoryPort
+  implements WritingChartUploadRepositoryPort, WritingChartErasureRepositoryPort
 {
   constructor(private readonly client: PrismaClient) {}
 
@@ -405,6 +437,66 @@ export class PostgresWritingChartUploadRepository
       }),
     );
     return result.count === 1;
+  }
+
+  async erasureCandidates(
+    subject: WritingChartErasureSubject,
+  ): Promise<readonly WritingChartErasureCandidate[]> {
+    // ponytail: one read per pair; uploads are capped at 5 an hour per
+    // Organization and live about 48 hours. Page on (created_at, id) if
+    // either limit grows.
+    const rows = await this.erasureTransaction(
+      subject.organizationId,
+      (client) =>
+        client.writingChartUpload.findMany({
+          where: {
+            organizationId: subject.organizationId,
+            endUserId: subject.endUserId,
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+    );
+    return rows.map(mapErasureCandidate);
+  }
+
+  async removeErasedUpload(
+    candidate: WritingChartErasureCandidate,
+    now: Date,
+  ): Promise<'deleted' | 'pending' | 'absent'> {
+    return this.erasureTransaction(candidate.organizationId, async (client) => {
+      await this.lock(
+        client,
+        writingChartPublicationLockKey(candidate.organizationId),
+      );
+      const where = {
+        id: candidate.assetId,
+        organizationId: candidate.organizationId,
+        endUserId: candidate.endUserId,
+      };
+      const row = await client.writingChartUpload.findFirst({ where });
+      if (row === null) return 'absent';
+      const current = mapErasureCandidate(row);
+      if (
+        hasWritingChartErasureStateChanged(candidate, current) ||
+        isWritingChartErasurePending(current, now)
+      )
+        return 'pending';
+      await client.writingChartUpload.deleteMany({ where });
+      return 'deleted';
+    });
+  }
+
+  /** The erasure workflow retries a database outage, so it reads as one. */
+  private async erasureTransaction<T>(
+    organizationId: string,
+    run: (client: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await organizationTransaction(this.client, organizationId, run);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw databaseUnavailableError(error, 'Writing chart store unavailable');
+    }
   }
 
   private async lock(

@@ -322,12 +322,23 @@ const groups: readonly Group[] = [
           chartOwner,
           NOW,
         ),
+      erasureCandidates: (client) =>
+        new PostgresWritingChartUploadRepository(client).erasureCandidates({
+          organizationId: ORG,
+          endUserId: chartIntent.endUserId,
+        }),
+      removeErasedUpload: (client) =>
+        new PostgresWritingChartUploadRepository(client).removeErasedUpload(
+          { ...chartIntent, publicationStartedAt: null },
+          NOW,
+        ),
     },
     unscoped: {
       cleanupCandidates: SWEEP,
       removeCleanupCandidate: SWEEP,
       lock: HELPER,
       transaction: HELPER,
+      erasureTransaction: HELPER,
       run: HELPER,
     },
   },

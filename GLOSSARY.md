@@ -227,6 +227,13 @@ Removal of **Speaking result ownership** for one **Organization** and
 the provider's result content or other stores' copies.
 _Avoid_: complete end-user erasure
 
+**Writing chart erasure**:
+Removal of every **Writing Task 1 chart asset** and its upload record for one
+**Organization** and **End-User ID** pair from AIHUB's origin storage. It does
+not establish removal from public caches or from copies an AI Service fetched.
+_Avoid_: chart revocation (an operator takedown of one reported asset),
+complete end-user erasure
+
 **AIHUB User Account**:
 The person-level account AIHUB manages for user-facing access; it is distinct
 from an Organization and its API keys, and may belong to zero or more

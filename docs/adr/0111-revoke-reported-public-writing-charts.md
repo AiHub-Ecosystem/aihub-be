@@ -5,6 +5,7 @@
 - Related issue: [#816](https://github.com/AiHub-Ecosystem/aihub-be/issues/816)
 - Amends: [ADR-0100](0100-writing-task1-chart-image-uploads.md), specifically its abuse-report response target and operator response
 - Follows: [ADR-0101](0101-writing-charts-use-shared-seaweedfs-host.md) for the public host and environment buckets
+- Related: [#1550](https://github.com/AiHub-Ecosystem/aihub-be/issues/1550) erases an end user's charts under the same publication lock and lease, and keeps the revocation audit
 
 ## Context
 

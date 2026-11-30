@@ -73,6 +73,33 @@ retention prune. The audit and its prune are implemented but not deployed.
 Public cache behavior for existing chart objects is still unverified; the
 configured `max-age=300` is not an observed stale-serving bound.
 
+Reviewed 2026-11-30 for [#1550](https://github.com/AiHub-Ecosystem/aihub-be/issues/1550).
+The Writing-local `EraseWritingChartUploads` step performs Writing chart
+erasure for one `(organization_id, end_user_id)` pair across every `environment`
+value in its connected runtime database. It deletes each upload's staging and
+published objects from origin storage before the row, and treats an object that
+is already absent as deleted. It reports how many uploads it erased and how
+many remain pending; a later call retries the pending ones, and a repeated call
+after completion erases nothing. An upload stays pending, whatever its status,
+until five minutes after its intent expires, because the last upload URL can
+write the staging object until then. It also stays pending while its
+publication is inside the 30-second publication lease, while a reservation from
+before migration 0055 has no start time, when a publication changed the row
+while its objects were being deleted, or when an object delete failed: erasing
+it then could leave an object no sweep can find. A database outage is reported
+as retryable. Production and Sandbox
+are physically separate databases, so the parent workflow must invoke the step
+in each. Authorization, blocking new uploads for the subject, retry/resume, and
+per-store completion remain with #288 / #407; that parent workflow is not
+implemented yet.
+
+The step erases origin objects only. It does not establish removal from public
+caches, nor from any copy an AI Service fetched from the chart URL; downstream
+erasure remains with #72 / #288. Revocation audit events are kept: they hold
+the asset ID, operator account, and time but no End-User ID, and once the
+upload row is gone the asset ID links to no end user. They keep their 24-month
+audit retention.
+
 ### Speaking result ownership (A5)
 
 Reviewed 2026-11-30 for [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510).
