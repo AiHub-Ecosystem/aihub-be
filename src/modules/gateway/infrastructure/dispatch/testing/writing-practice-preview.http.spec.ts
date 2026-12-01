@@ -106,7 +106,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         const config = useTestRuntimeConfiguration({
           AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
           AIHUB_SANDBOX_HOST: 'sandbox.test',
-          AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: organizationId,
+          AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: 'org_previous_pilot',
+          AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS: `org_partner_qa,${organizationId}`,
           AIHUB_SANDBOX_WRITING_PRACTICE_URL: devOrigin,
           AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: credentialFile,
           AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN:

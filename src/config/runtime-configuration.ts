@@ -234,6 +234,10 @@ const fields = {
     kind: 'string',
     pattern: '^org_[A-Za-z0-9][A-Za-z0-9_-]*$',
   },
+  AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS: {
+    kind: 'string',
+    pattern: '^org_[A-Za-z0-9][A-Za-z0-9_-]*(,org_[A-Za-z0-9][A-Za-z0-9_-]*)*$',
+  },
   AIHUB_SANDBOX_WRITING_PRACTICE_URL: {
     kind: 'string',
     format: 'url',
@@ -447,6 +451,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_EMAIL_SEND_RATE_DURATION_MS',
     'AIHUB_EMAIL_DAILY_SEND_BUDGET',
     'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS',
     'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
     'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
     'AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN',
@@ -984,8 +989,13 @@ function validateWritingPracticePreview(
   config: RuntimeConfiguration,
   problems: string[],
 ): void {
+  const organizationField =
+    config.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS === undefined &&
+    config.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID !== undefined
+      ? 'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID'
+      : 'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS';
   const fields = [
-    'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
+    organizationField,
     'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
     'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
   ] as const;

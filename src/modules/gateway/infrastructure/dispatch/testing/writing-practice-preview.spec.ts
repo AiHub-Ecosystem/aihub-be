@@ -15,6 +15,7 @@ import { HttpOperationTransport } from '@/modules/gateway/infrastructure/dispatc
 const production = 'https://writing.test';
 const dev = 'https://writing-dev.test';
 const previewOrganization = 'org_wispace_qa';
+const secondPreviewOrganization = 'org_partner_qa';
 const practice = createPracticeSessionExerciseAdapter.operation;
 const standalone = createMicroExerciseAdapter.operation;
 
@@ -31,7 +32,22 @@ function fixture(name: string): string {
 
 describe('Writing practice session preview upstream', () => {
   it.each([
-    ['pilot', 'sandbox', previewOrganization, practice, true, dev],
+    [
+      'first pilot Organization',
+      'sandbox',
+      previewOrganization,
+      practice,
+      true,
+      dev,
+    ],
+    [
+      'second pilot Organization',
+      'sandbox',
+      secondPreviewOrganization,
+      practice,
+      true,
+      dev,
+    ],
     ['disabled', 'sandbox', previewOrganization, practice, false, production],
     ['other Organization', 'sandbox', 'org_other', practice, true, production],
     [
@@ -69,7 +85,10 @@ describe('Writing practice session preview upstream', () => {
           undefined,
           enabled
             ? {
-                organizationId: previewOrganization,
+                organizationIds: new Set([
+                  previewOrganization,
+                  secondPreviewOrganization,
+                ]),
                 tokenIssuer: { mint: async () => 'preview-fixture' },
               }
             : undefined,

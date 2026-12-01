@@ -42,7 +42,8 @@ describe('runtime configuration', () => {
       NODE_ENV: 'production',
       AIHUB_SANDBOX_HOST: 'sandbox.test.invalid',
       AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
-      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: 'org_wispace_qa',
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS:
+        'org_wispace_qa,org_partner_qa',
       AIHUB_SANDBOX_WRITING_PRACTICE_URL: 'https://writing-dev.test.invalid',
       AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: join(
         tmpdir(),
@@ -51,8 +52,8 @@ describe('runtime configuration', () => {
     } as const;
 
     expect(loadRuntimeConfiguration(settings)).toMatchObject({
-      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:
-        settings.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID,
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS:
+        settings.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS,
       AIHUB_SANDBOX_WRITING_PRACTICE_URL:
         settings.AIHUB_SANDBOX_WRITING_PRACTICE_URL,
       AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE:
@@ -63,7 +64,13 @@ describe('runtime configuration', () => {
         ...settings,
         AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
       }),
-    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID');
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS');
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS: 'org_wispace_qa,*',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS');
     expect(() =>
       loadRuntimeConfiguration({
         ...settings,
