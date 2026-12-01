@@ -88,13 +88,21 @@ async function account(status: 'active' | 'closed') {
 function erase(
   userAccountId: string,
   keyring: EmailOutboxRuntimeSecrets = secrets,
+  eraseAvatar: () => Promise<
+    'erased' | 'already absent' | 'failed'
+  > = async () => 'already absent',
 ) {
-  return createOperatorUserAccountErasure(client, () => keyring, {
-    lockInvitationRecipient,
-    findInvitationCredentials,
-    redactAccountAuditLabels,
-    eraseAccountInvitations,
-  }).erase(userAccountId);
+  return createOperatorUserAccountErasure(
+    client,
+    () => keyring,
+    {
+      lockInvitationRecipient,
+      findInvitationCredentials,
+      redactAccountAuditLabels,
+      eraseAccountInvitations,
+    },
+    eraseAvatar,
+  ).erase(userAccountId);
 }
 
 async function owner() {
@@ -404,6 +412,7 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
   await expect(erase(userAccountId)).resolves.toEqual({
     kind: 'erased',
     stores: {
+      avatar: 'already absent',
       user_accounts: 'erased',
       auth_identities: 'erased',
       user_mfa_factors: 'erased',
@@ -530,9 +539,11 @@ it('keeps the identifiers for retry when a key is unavailable or a matching requ
     ...secrets,
     keys: { ...secrets.keys, ...retiredKeyring.keys },
   };
-  await expect(erase(userAccountId, bothKeys)).resolves.toMatchObject({
+  await expect(
+    erase(userAccountId, bothKeys, async () => 'erased'),
+  ).resolves.toMatchObject({
     kind: 'incomplete',
-    stores: { email_delivery_requests: 'in progress' },
+    stores: { avatar: 'erased', email_delivery_requests: 'in progress' },
   });
   await expect(
     client.authIdentity.findFirst({ where: { userAccountId } }),

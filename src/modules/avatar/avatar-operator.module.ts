@@ -2,6 +2,10 @@ import type { S3Client } from '@aws-sdk/client-s3';
 
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 
+import {
+  AvatarErasure,
+  type AvatarErasureStatus,
+} from './application/avatar-erasure';
 import type { AvatarRepositoryPort } from './application/avatar-repository.port';
 import type { AvatarStoragePort } from './application/avatar-storage.port';
 import { PostgresAvatarRepository } from './infrastructure/postgres-avatar.repository';
@@ -15,6 +19,13 @@ export function createOperatorAvatarRepository(
   prisma: PrismaClientHolder['prisma'],
 ): AvatarRepositoryPort {
   return new PostgresAvatarRepository(prisma);
+}
+
+export function createOperatorAvatarErasure(
+  prisma: PrismaClientHolder['prisma'],
+  storage: AvatarStoragePort,
+): { erase(userId: string): Promise<AvatarErasureStatus> } {
+  return new AvatarErasure(new PostgresAvatarRepository(prisma), storage);
 }
 
 /** Builds the Avatar storage an Operator sweep uses on the shared S3 client. */

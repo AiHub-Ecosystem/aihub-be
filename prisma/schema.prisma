@@ -886,6 +886,15 @@ model UserAvatar {
   @@map("user_avatars")
 }
 
+/// A public write whose origin outcome has yet to be acknowledged.
+/// @owner avatar
+model AvatarPendingPublication {
+  objectKey String   @id @map("object_key")
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(6)
+
+  @@map("avatar_pending_publications")
+}
+
 /// One presigned Avatar upload URL an account holds and has not consumed yet.
 ///
 /// Bounds how many URLs one account can have open at once and how many it is

@@ -12,6 +12,7 @@ const NOW = new Date('2026-11-30T12:00:00.000Z');
 
 function storeResults(emailStatus: ErasureStoreStatus) {
   return {
+    avatar: 'already absent',
     user_mfa_factors: 'already absent',
     user_mfa_recovery_codes: 'already absent',
     refresh_tokens: 'already absent',

@@ -19,7 +19,6 @@ import type {
 import type { AvatarStoragePort } from './avatar-storage.port';
 import {
   AvatarCoreRepositoryAdapter,
-  AvatarCoreStorageAdapter,
   avatarChanged,
 } from './avatar-upload-session.adapters';
 import {
@@ -27,6 +26,7 @@ import {
   avatarUploadSessionVerification,
   storageUnavailable,
 } from './avatar-upload-session.policy';
+import { AvatarCoreStorageAdapter } from './avatar-upload-session.storage-adapter';
 import { AVATAR_COMPLETION_DEADLINE_MS } from './avatar-upload.policy';
 
 export interface AvatarUpload {

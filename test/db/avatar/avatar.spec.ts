@@ -2,6 +2,8 @@ import type { Pool } from 'pg';
 import sharp from 'sharp';
 import { ulid } from 'ulid';
 
+import { createOperatorUserAccountClosureRepository } from '@/modules/auth/public/user-account-status';
+import { AvatarErasure } from '@/modules/avatar/application/avatar-erasure';
 import type { AvatarAuditEvent } from '@/modules/avatar/application/avatar-repository.port';
 import type {
   AvatarStoragePort,
@@ -12,8 +14,13 @@ import type {
 import { AvatarUploadService } from '@/modules/avatar/application/avatar-upload.service';
 import { type Avatar, avatarObjectKey } from '@/modules/avatar/domain/avatar';
 import { PostgresAvatarRepository } from '@/modules/avatar/infrastructure/postgres-avatar.repository';
+import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import {
+  createTestPool,
+  resetIdentityTables,
+  waitForBlockedBy,
+} from '../shared/database';
 import { createAvatarQueryClient } from '../shared/postgres-avatar.fixture-client';
 
 let pool: Pool;
@@ -70,7 +77,12 @@ class DeferredStorage implements AvatarStoragePort {
     this.staging.delete(key);
     this.stagingBytes.delete(key);
   }
-  async *listObjects(): AsyncIterable<ListedAvatarObject> {}
+  async *listObjects(prefix: string): AsyncIterable<ListedAvatarObject> {
+    for (const [objectKey, object] of this.final) {
+      if (objectKey.startsWith(prefix))
+        yield { objectKey, lastModified: object.lastModified };
+    }
+  }
   async *listStagingObjects(): AsyncIterable<ListedAvatarObject> {}
 }
 
@@ -149,6 +161,148 @@ beforeEach(async () => {
 });
 
 describe('Avatar records against PostgreSQL', () => {
+  async function closeAccount() {
+    const actor = await seedAccount();
+    return createOperatorUserAccountClosureRepository(
+      client,
+      releaseClosingAccountMemberships,
+    ).closeUserAccount({
+      user: userId,
+      actorUsername: `user-${actor.slice(-8).toLowerCase()}`,
+      reason: 'subject_request',
+      requestId: `req_${ulid()}`,
+      occurredAt: new Date(),
+      dryRun: false,
+    });
+  }
+
+  async function stagedUpload() {
+    const assetId = `ava_${ulid()}`;
+    const objectKey = avatarObjectKey(userId, assetId);
+    const storage = new DeferredStorage();
+    const service = new AvatarUploadService(repository, storage, () => assetId);
+    const bytes = await pngBytes();
+    storage.staging.set(objectKey, {
+      contentType: 'image/png',
+      byteSize: bytes.byteLength,
+      lastModified: new Date(),
+    });
+    storage.stagingBytes.set(objectKey, bytes);
+    const complete = () =>
+      service.completeUpload({ userId, assetId, requestId: `req_${ulid()}` });
+    return { service, storage, objectKey, complete };
+  }
+
+  it('refuses publication and grants when closure wins the race with a previously admitted upload', async () => {
+    const { service, storage, objectKey, complete } = await stagedUpload();
+    await service.requestUpload({
+      userId,
+      contentType: 'image/png',
+      byteSize: 1,
+    });
+    const blocker = await pool.connect();
+    const published = jest.fn();
+    storage.copyStarted = published;
+    try {
+      await blocker.query('BEGIN');
+      const {
+        rows: [backend],
+      } = await blocker.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      await blocker.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`avatar:${userId}`],
+      );
+      const completion = complete().catch((error: unknown) => error);
+      await waitForBlockedBy(pool, backend?.pid);
+      await expect(closeAccount()).resolves.toMatchObject({ kind: 'closed' });
+      await blocker.query('COMMIT');
+      await expect(completion).resolves.toMatchObject({ code: 'NOT_FOUND' });
+      expect(published).not.toHaveBeenCalled();
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+    }
+    await expect(
+      new AvatarErasure(repository, storage).erase(userId),
+    ).resolves.toBe('erased');
+    await expect(
+      service.requestUpload({ userId, contentType: 'image/png', byteSize: 1 }),
+    ).rejects.toBeDefined();
+    await expect(
+      client.userAvatarUploadGrant.count({ where: { userAccountId: userId } }),
+    ).resolves.toBe(0);
+    expect(storage.staging.has(objectKey)).toBe(true);
+    expect(storage.final.has(objectKey)).toBe(false);
+  });
+
+  it('waits for a public write that won the race before closing and erasing its Avatar', async () => {
+    const { storage, objectKey, complete } = await stagedUpload();
+    const publish = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    storage.copyStarted = publish.resolve;
+    storage.copyWait = finish.promise;
+    const upload = complete();
+    await publish.promise;
+    const {
+      rows: [holder],
+    } = await pool.query<{ pid: number }>(
+      `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted
+       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+    );
+    const closure = closeAccount();
+    try {
+      await waitForBlockedBy(pool, holder?.pid);
+    } finally {
+      finish.resolve();
+    }
+    await expect(upload).resolves.toMatchObject({ created: true });
+    await expect(closure).resolves.toMatchObject({ kind: 'closed' });
+    await expect(
+      new AvatarErasure(repository, storage).erase(userId),
+    ).resolves.toBe('erased');
+    expect(storage.final.has(objectKey)).toBe(false);
+    await expect(repository.findByUser(userId)).resolves.toBeUndefined();
+    await expect(
+      client.userAvatarAudit.count({ where: { userAccountId: userId } }),
+    ).resolves.toBe(1);
+  });
+
+  it('releases the pending marker when publication fails before PUT', async () => {
+    const { storage, complete } = await stagedUpload();
+    jest.spyOn(storage, 'publicUrl').mockImplementationOnce(() => {
+      throw new Error('public URL unavailable');
+    });
+    const put = jest.spyOn(storage, 'putFinalObject');
+    await expect(complete()).rejects.toThrow('public URL unavailable');
+    expect(put).not.toHaveBeenCalled();
+    await expect(closeAccount()).resolves.toMatchObject({ kind: 'closed' });
+    await expect(
+      new AvatarErasure(repository, storage).erase(userId),
+    ).resolves.toBe('already absent');
+  });
+
+  it('keeps erasure incomplete when the origin could still commit a rejected PUT', async () => {
+    const { storage, objectKey, complete } = await stagedUpload();
+    jest
+      .spyOn(storage, 'putFinalObject')
+      .mockRejectedValueOnce(new Error('connection lost'));
+    await expect(complete()).rejects.toThrow('connection lost');
+    await expect(closeAccount()).resolves.toMatchObject({ kind: 'closed' });
+    const erasure = new AvatarErasure(repository, storage);
+    await expect(erasure.erase(userId)).resolves.toBe('in progress');
+    storage.final.set(objectKey, {
+      contentType: 'image/png',
+      byteSize: 8,
+      lastModified: new Date(),
+    });
+    await expect(erasure.erase(userId)).resolves.toBe('in progress');
+    await repository.settlePublicWrite(objectKey);
+    await expect(erasure.erase(userId)).resolves.toBe('erased');
+    expect(storage.final.has(objectKey)).toBe(false);
+  });
+
   it('serializes concurrent same-asset completions across a replayed staging PUT', async () => {
     const assetId = `ava_${ulid()}`;
     const objectKey = avatarObjectKey(userId, assetId);

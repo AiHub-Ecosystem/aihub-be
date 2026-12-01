@@ -44,6 +44,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UsageRecord                         | metering    | 21      |
 | UserAccount                         | auth        | 24      |
 | UserAvatar                          | avatar      | 7       |
+| AvatarPendingPublication            | avatar      | 2       |
 | UserAvatarUploadGrant               | avatar      | 7       |
 | UserAvatarAudit                     | avatar      | 8       |
 | UserMfaFactor                       | auth        | 10      |
@@ -700,6 +701,15 @@ Owner: `avatar`
 | byteSize      | Int         | @map("byte_size")                                                        |
 | acceptedAt    | DateTime    | @map("accepted_at") @db.Timestamptz(6)                                   |
 | userAccount   | UserAccount | @relation(fields: [userAccountId], references: [id], onUpdate: NoAction) |
+
+## AvatarPendingPublication
+
+Owner: `avatar`
+
+| Column    | Type     | Attributes                                            |
+| --------- | -------- | ----------------------------------------------------- |
+| objectKey | String   | @id @map("object_key")                                |
+| startedAt | DateTime | @default(now()) @map("started_at") @db.Timestamptz(6) |
 
 ## UserAvatarUploadGrant
 

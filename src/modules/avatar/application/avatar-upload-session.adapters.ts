@@ -1,14 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
-import { invalidRequest } from '@/common/errors/invalid-request';
-import { uploadNotFound } from '@/common/errors/upload-errors';
 import {
   AVATAR_COMPLETION_WINDOW_MS,
-  AVATAR_MAX_BYTES,
   AVATAR_UPLOAD_URL_TTL_SECONDS,
   type Avatar,
   type AvatarContentType,
   avatarObjectKey,
-  isAvatarContentType,
 } from '@/modules/avatar/domain/avatar';
 import type {
   UploadSessionCleanupCandidate as CleanupBase,
@@ -17,7 +13,6 @@ import type {
   UploadSessionOwner as OwnerBase,
   PublishedUploadSession as PubBase,
   UploadSessionRepositoryPort,
-  UploadSessionStoragePort,
 } from '@/modules/uploads/public';
 
 type CorePublished = PubBase<AvatarContentType, 'production'>;
@@ -29,7 +24,8 @@ import type {
   AvatarAuditEvent,
   AvatarRepositoryPort,
 } from './avatar-repository.port';
-import type { AvatarStoragePort } from './avatar-storage.port';
+import { storageUnavailable } from './avatar-upload-session.policy';
+import type { AvatarCoreStorageAdapter } from './avatar-upload-session.storage-adapter';
 import {
   AVATAR_OPEN_UPLOAD_MAX,
   AVATAR_UPLOAD_ISSUANCE_MAX,
@@ -40,14 +36,6 @@ export function avatarChanged(): AppError {
   return new AppError({
     code: 'AVATAR_CHANGED',
     message: 'The Avatar was changed by another request',
-    retryable: false,
-  });
-}
-
-function storedTooLarge(): AppError {
-  return new AppError({
-    code: 'PAYLOAD_TOO_LARGE',
-    message: 'Avatar image is larger than 2 MiB',
     retryable: false,
   });
 }
@@ -85,15 +73,11 @@ type Gate =
       readonly avatar: Avatar;
       readonly requestId: string | undefined;
     }
-  | { readonly kind: 'refused'; readonly refusal: AppError };
+  | { readonly kind: 'refused' };
 
 type GateResult =
-  | {
-      readonly kind: 'recorded';
-      readonly avatar: Avatar;
-      readonly created: boolean;
-    }
-  | { readonly kind: 'rejected' };
+  | { readonly avatar: Avatar; readonly created: boolean }
+  | undefined;
 
 export class AvatarCoreRepositoryAdapter
   implements UploadSessionRepositoryPort<AvatarContentType, 'production'>
@@ -188,18 +172,23 @@ export class AvatarCoreRepositoryAdapter
     if (found.kind === 'asset') return 'published';
     if (found.kind !== 'intent') return 'missing';
 
-    let decide!: (result: Gate) => void;
-    const gate = new Promise<Gate>((resolve) => {
-      decide = resolve;
-    });
     const userId = input.owner.endUserId;
+    const key = avatarObjectKey(userId, input.owner.assetId);
+    if (this.gates.has(key)) return 'in_progress';
+    if (!(await this.repository.reservePublicWrite(key)))
+      throw storageUnavailable();
+    const gate = Promise.withResolvers<Gate>();
+    const ready = Promise.withResolvers<'started'>();
     const result = this.repository.withUserLock(userId, async (avatars) => {
-      const prepared = await gate;
-      if (prepared.kind === 'refused') return { kind: 'rejected' as const };
+      if ((await avatars.lockAccountStatus(userId)) !== 'active')
+        return undefined;
       const previous = await avatars.findByUser(userId);
-      if (previous?.assetId === prepared.avatar.assetId) {
-        return { kind: 'recorded' as const, avatar: previous, created: false };
+      if (previous?.assetId === input.owner.assetId) {
+        return { avatar: previous, created: false };
       }
+      ready.resolve('started');
+      const prepared = await gate.promise;
+      if (prepared.kind === 'refused') return undefined;
       if (previous === undefined) {
         const recorded = await avatars.record(
           prepared.avatar,
@@ -215,13 +204,11 @@ export class AvatarCoreRepositoryAdapter
           if (current?.assetId !== prepared.avatar.assetId)
             throw avatarChanged();
           return {
-            kind: 'recorded' as const,
             avatar: current ?? prepared.avatar,
             created: false,
           };
         }
         return {
-          kind: 'recorded' as const,
           avatar: recorded.avatar,
           created: true,
         };
@@ -240,19 +227,31 @@ export class AvatarCoreRepositoryAdapter
         const current = await avatars.findByUser(userId);
         if (current?.assetId !== prepared.avatar.assetId) throw avatarChanged();
         return {
-          kind: 'recorded' as const,
           avatar: current ?? previous,
           created: false,
         };
       }
       return {
-        kind: 'recorded' as const,
         avatar: prepared.avatar,
         created: true,
       };
     });
-    this.gates.set(input.owner.assetId, { decide, result });
-    return 'started';
+    this.gates.set(key, { decide: gate.resolve, result });
+    let outcome: 'started' | 'published' | 'missing' | undefined;
+    try {
+      outcome = await Promise.race([
+        ready.promise,
+        result.then((settled) =>
+          settled === undefined ? ('missing' as const) : ('published' as const),
+        ),
+      ]);
+      return outcome;
+    } finally {
+      if (outcome !== 'started') {
+        this.gates.delete(key);
+        await this.repository.settlePublicWrite(key);
+      }
+    }
   }
 
   async markPublished(input: {
@@ -264,12 +263,12 @@ export class AvatarCoreRepositoryAdapter
     readonly contentType?: AvatarContentType;
     readonly byteSize?: number;
   }): Promise<CorePublished | 'revoked' | undefined> {
-    const gate = this.gates.get(input.owner.assetId);
-    if (gate === undefined) return undefined;
     const objectKey = avatarObjectKey(
       input.owner.endUserId,
       input.owner.assetId,
     );
+    const gate = this.gates.get(objectKey);
+    if (gate === undefined) return undefined;
     const landed = this.storage?.publishedDescriptor(objectKey);
     // The core always supplies a content type; the placeholder matches the
     // one `findUpload` declares for an Avatar intent.
@@ -284,22 +283,45 @@ export class AvatarCoreRepositoryAdapter
       acceptedAt: input.now,
     };
     gate.decide({ kind: 'accepted', avatar, requestId: input.requestId });
-    const result = await gate.result;
-    this.gates.delete(input.owner.assetId);
+    let result: GateResult;
+    try {
+      result = await gate.result;
+    } finally {
+      await this.finishPublication(objectKey);
+    }
     await this.repository.consumeUploadGrant(
       input.owner.endUserId,
       input.owner.assetId,
     );
-    if (result.kind === 'rejected') return undefined;
+    if (result === undefined) return undefined;
     return coreAsset(result.avatar, result.created);
   }
 
-  async releasePublication(owner: CoreOwner): Promise<void> {
-    const gate = this.gates.get(owner.assetId);
+  async releasePublication(
+    owner: CoreOwner,
+    _publicationStartedAt: Date,
+    _reservationId?: string,
+    beforeStorageWrite = false,
+  ): Promise<void> {
+    const key = avatarObjectKey(owner.endUserId, owner.assetId);
+    const gate = this.gates.get(key);
     if (gate === undefined) return;
-    gate.decide({ kind: 'refused', refusal: invalidRequest() });
-    await gate.result;
-    this.gates.delete(owner.assetId);
+    gate.decide({ kind: 'refused' });
+    try {
+      await gate.result;
+    } finally {
+      await this.finishPublication(key, beforeStorageWrite);
+    }
+  }
+
+  private async finishPublication(
+    key: string,
+    beforeStorageWrite = false,
+  ): Promise<void> {
+    this.gates.delete(key);
+    const settled = this.storage?.takeSettledWrite(key);
+    if (settled || beforeStorageWrite)
+      await this.repository.settlePublicWrite(key);
   }
 
   async cleanupCandidates(): Promise<readonly CoreCandidate[]> {
@@ -308,201 +330,5 @@ export class AvatarCoreRepositoryAdapter
 
   async removeCleanupCandidate(): Promise<boolean> {
     return true;
-  }
-}
-
-export class AvatarCoreStorageAdapter
-  implements UploadSessionStoragePort<AvatarContentType, 'production'>
-{
-  private readonly publishedDescriptors = new Map<
-    string,
-    { readonly contentType: AvatarContentType; readonly byteSize: number }
-  >();
-
-  constructor(
-    private readonly storage: AvatarStoragePort,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
-
-  publishedDescriptor(
-    publishedKey: string,
-  ):
-    | { readonly contentType: AvatarContentType; readonly byteSize: number }
-    | undefined {
-    return this.publishedDescriptors.get(publishedKey);
-  }
-
-  async createUploadUrl(input: {
-    readonly environment: 'production';
-    readonly stagingKey: string;
-    readonly contentType: AvatarContentType;
-    readonly byteSize: number;
-  }): Promise<{
-    readonly url: string;
-    readonly fields: Readonly<Record<string, string>>;
-    readonly expiresAt: Date;
-  }> {
-    const signed = await this.storage.createUploadUrl({
-      objectKey: input.stagingKey,
-      contentType: input.contentType,
-    });
-    return { ...signed, fields: {} };
-  }
-
-  async inspectObject(
-    input: {
-      readonly environment: 'production';
-      readonly stagingKey: string;
-      readonly contentType?: AvatarContentType;
-      readonly byteSize: number;
-    },
-    signal?: AbortSignal,
-  ): Promise<
-    | {
-        readonly contentType: AvatarContentType | undefined;
-        readonly byteSize: number | undefined;
-        readonly bytes: Uint8Array;
-        readonly lastModified?: Date;
-        readonly etag?: string;
-      }
-    | undefined
-  > {
-    // Storage inspection runs on the completion deadline, not the request
-    // signal: a requester disconnect must not abort an in-flight re-encode.
-    const processing =
-      signal === undefined ? undefined : AbortSignal.any([signal]);
-    const described = await this.storage.describeStagingObject(
-      input.stagingKey,
-      processing,
-    );
-    if (described === undefined) return undefined;
-    const age =
-      described.lastModified === undefined
-        ? undefined
-        : this.now().getTime() - described.lastModified.getTime();
-    if (age === undefined || age > AVATAR_COMPLETION_WINDOW_MS) {
-      await this.discardStaging(input.stagingKey, signal);
-      return undefined;
-    }
-    const { contentType, byteSize } = described;
-    if (byteSize !== undefined && byteSize > AVATAR_MAX_BYTES) {
-      await this.discardStaging(input.stagingKey, signal);
-      throw storedTooLarge();
-    }
-    if (
-      !isAvatarContentType(contentType) ||
-      byteSize === undefined ||
-      byteSize < 1
-    ) {
-      await this.discardStaging(input.stagingKey, signal);
-      throw invalidRequest();
-    }
-    const staged = await this.storage.readStagingObject(
-      input.stagingKey,
-      described.etag,
-      processing,
-    );
-    if (staged === undefined) {
-      await this.discardStaging(input.stagingKey, signal);
-      return undefined;
-    }
-    if (staged.contentType !== contentType) {
-      await this.discardStaging(input.stagingKey, signal);
-      throw invalidRequest();
-    }
-    return {
-      contentType,
-      byteSize,
-      bytes: staged.bytes,
-      ...(described.lastModified === undefined
-        ? {}
-        : { lastModified: described.lastModified }),
-      ...(described.etag === undefined ? {} : { etag: described.etag }),
-    };
-  }
-
-  async publishObject(
-    input: {
-      readonly environment: 'production';
-      readonly stagingKey: string;
-      readonly publishedKey: string;
-      readonly contentType: AvatarContentType;
-      readonly bytes: Uint8Array;
-      readonly byteSize?: number;
-    },
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.storage.putFinalObject({
-      objectKey: input.publishedKey,
-      contentType: input.contentType,
-      bytes: input.bytes,
-      ...(signal === undefined ? {} : { signal }),
-    });
-    const published = await this.storage.describeFinalObject(
-      input.publishedKey,
-      signal,
-    );
-    if (
-      published === undefined ||
-      !isAvatarContentType(published.contentType) ||
-      published.byteSize === undefined ||
-      published.byteSize < 1 ||
-      published.byteSize > AVATAR_MAX_BYTES
-    ) {
-      await this.storage
-        .deleteObject(input.publishedKey)
-        .catch(() => undefined);
-      await this.discardStaging(input.stagingKey, signal);
-      if (published === undefined) {
-        throw uploadNotFound('NOT_FOUND', 'Avatar upload was not found');
-      }
-      if (
-        published.byteSize !== undefined &&
-        published.byteSize > AVATAR_MAX_BYTES
-      ) {
-        throw storedTooLarge();
-      }
-      throw invalidRequest();
-    }
-    this.publishedDescriptors.set(input.publishedKey, {
-      contentType: published.contentType,
-      byteSize: published.byteSize,
-    });
-  }
-
-  private async discardStaging(
-    objectKey: string,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.storage
-      .deleteStagingObject(objectKey, signal)
-      .catch(() => undefined);
-  }
-
-  publicUrl(input: {
-    readonly environment: 'production';
-    readonly publishedKey: string;
-  }): string {
-    return this.storage.publicUrl(input.publishedKey);
-  }
-
-  async deleteStagingObject(
-    input: {
-      readonly environment: 'production';
-      readonly stagingKey: string;
-    },
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.storage.deleteStagingObject(input.stagingKey, signal);
-  }
-
-  async deletePublishedObject(
-    input: {
-      readonly environment: 'production';
-      readonly publishedKey: string;
-    },
-    signal?: AbortSignal,
-  ): Promise<void> {
-    await this.storage.deleteObject(input.publishedKey, signal);
   }
 }

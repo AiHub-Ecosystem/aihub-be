@@ -29,15 +29,13 @@ import {
   AVATAR_STORAGE,
   type AvatarStoragePort,
 } from './application/avatar-storage.port';
-import {
-  AvatarCoreRepositoryAdapter,
-  AvatarCoreStorageAdapter,
-} from './application/avatar-upload-session.adapters';
+import { AvatarCoreRepositoryAdapter } from './application/avatar-upload-session.adapters';
 import { AvatarCoreCandidateSource } from './application/avatar-upload-session.candidates';
 import {
   avatarUploadSessionPolicy,
   avatarUploadSessionVerification,
 } from './application/avatar-upload-session.policy';
+import { AvatarCoreStorageAdapter } from './application/avatar-upload-session.storage-adapter';
 import { AvatarUploadService } from './application/avatar-upload.service';
 import { type AvatarContentType } from './domain/avatar';
 import { PostgresAvatarRepository } from './infrastructure/postgres-avatar.repository';

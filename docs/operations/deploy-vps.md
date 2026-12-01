@@ -1105,18 +1105,30 @@ canonical email stays reserved until the cleanup that depends on it is confirmed
 
 #### Avatar erasure (#652)
 
-The Avatar step is pending under #652. After rollout, drain older Avatar
-upload handlers before using this step so admitted requests are serialized with
-closure and erasure. The step reports `avatar` independently from identity
-erasure. Retry with the same account ID on `in progress` or `failed`.
+After rollout, drain older Avatar upload handlers before using this step so
+admitted requests serialize with closure and erasure. Run it from the active
+Production service with its own Avatar bucket credentials. The step reports
+`avatar` independently from identity erasure. It checks up to 20 objects and
+uses a 20-second storage deadline per pass. Retry with the same account ID on
+`in progress` or `failed`.
 
-Avatar erasure confirms the live public objects are absent at the origin before
-removing the current Avatar record. A fresh GET for a synthetic Avatar's public
-URL should stop returning the image after origin deletion. The response policy
-is `Cache-Control: public, max-age=3600`, so a compliant cache can keep an image
-fresh for up to one hour from its last successful response. The authenticated
-storage check establishes absence. Keep the origin check and the cache result
-separate when recording rollout evidence.
+An interrupted public PUT can leave an `avatar_pending_publications` row.
+If retries stay `in progress`, check the retained markers for the account's
+exact Avatar prefix. Before clearing a marker, coordinate with the storage
+operator to drain or terminate the outstanding origin write and verify it can
+no longer write the exact key. After that confirmation, remove only the
+settled marker in the same environment and run `user:erase` again. A timeout
+or a single HEAD returning 404 does not establish that an outstanding write
+has settled.
+
+For rollout evidence, publish a synthetic test account's Avatar and record the
+public GET result and its `Cache-Control` header. Close and erase that account.
+Use an authenticated S3 `HeadObject` against the Production origin to confirm
+the recorded key returns `NotFound` or HTTP 404. Also GET the original public
+URL from a fresh client without a cached copy and confirm it no longer returns
+the image. The response policy is `Cache-Control: public, max-age=3600`, so a
+compliant cache can keep an image fresh for up to one hour from its last
+successful response.
 
 ### Scheduled operator jobs
 

@@ -54,6 +54,17 @@ export interface AvatarRepositoryPort {
     operation: (repository: AvatarRepositoryPort) => Promise<T>,
   ): Promise<T>;
   findByUser(userId: string): Promise<Avatar | undefined>;
+  /** Holds the account row shared until the caller's Avatar transaction ends. */
+  lockAccountStatus(userId: string): Promise<string | undefined>;
+  /** Commits independently of the lock transaction before a public PUT can start. */
+  reservePublicWrite(objectKey: string): Promise<boolean>;
+  settlePublicWrite(objectKey: string): Promise<void>;
+  hasPendingPublicWrite(prefix: string): Promise<boolean>;
+  /** Deletes closed-account records without attributing an Avatar action to its former user. */
+  eraseClosedAvatarRecords(
+    userId: string,
+    assetId: string | undefined,
+  ): Promise<boolean>;
   /**
    * The account's grants that are still uncompleted and unexpired at `now`.
    * A grant past its URL lifetime cannot be used, so it holds no slot.

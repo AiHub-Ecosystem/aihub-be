@@ -82,6 +82,7 @@ export interface AvatarStoragePort {
   listObjects(
     prefix: string,
     startAfter?: string,
+    signal?: AbortSignal,
   ): AsyncIterable<ListedAvatarObject>;
   listStagingObjects(
     prefix: string,

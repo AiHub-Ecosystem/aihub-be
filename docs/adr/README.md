@@ -57,4 +57,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0211](0211-concurrency-permit-ownership.md)                         | Concurrency permits distinguish overlapping Speaking job claims         | Accepted; amended by ADR-0212                            |
 | [0212](0212-renew-concurrency-permits-during-execution.md)           | Renew concurrency permits during graded execution                       | Accepted                                                 |
 | [0213](0213-resumable-user-account-erasure.md)                       | Confirm User Account erasure before releasing the email                 | Accepted. Amends ADR-0209.                               |
-| [0214](0214-erase-closed-account-avatars-at-origin.md)               | Erase closed-account Avatars at the origin before removing their record | Accepted. Implementation pending.                        |
+| [0214](0214-erase-closed-account-avatars-at-origin.md)               | Erase closed-account Avatars at the origin before removing their record | Accepted. Origin rollout check pending.                  |

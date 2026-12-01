@@ -13,6 +13,8 @@ import type { Avatar } from '@/modules/avatar/domain/avatar';
  */
 export class InMemoryAvatarRepository implements AvatarRepositoryPort {
   readonly avatars = new Map<string, Avatar>();
+  readonly accountStatuses = new Map<string, string>();
+  private readonly pendingPublicWrites = new Set<string>();
   /** Every recorded change, in the order it was applied (#429). */
   readonly audits: (AvatarAuditEvent & { readonly userId: string })[] = [];
   readonly grants = new Map<
@@ -50,6 +52,43 @@ export class InMemoryAvatarRepository implements AvatarRepositoryPort {
 
   async findByUser(userId: string): Promise<Avatar | undefined> {
     return this.avatars.get(userId);
+  }
+
+  async lockAccountStatus(userId: string): Promise<string> {
+    return this.accountStatuses.get(userId) ?? 'active';
+  }
+
+  async reservePublicWrite(objectKey: string): Promise<boolean> {
+    if (this.pendingPublicWrites.has(objectKey)) return false;
+    this.pendingPublicWrites.add(objectKey);
+    return true;
+  }
+
+  async settlePublicWrite(objectKey: string): Promise<void> {
+    this.pendingPublicWrites.delete(objectKey);
+  }
+
+  async hasPendingPublicWrite(prefix: string): Promise<boolean> {
+    for (const key of this.pendingPublicWrites) {
+      if (key.startsWith(prefix)) return true;
+    }
+    return false;
+  }
+
+  async eraseClosedAvatarRecords(
+    userId: string,
+    assetId: string | undefined,
+  ): Promise<boolean> {
+    this.runConcurrentChange();
+    const current = this.avatars.get(userId);
+    if (
+      this.accountStatuses.get(userId) !== 'closed' ||
+      current?.assetId !== assetId
+    ) {
+      throw new Error('Avatar erasure lost its account or record');
+    }
+    const grants = this.grants.delete(userId);
+    return this.avatars.delete(userId) || grants;
   }
 
   async recordedObjectKeys(
@@ -90,6 +129,8 @@ export class InMemoryAvatarRepository implements AvatarRepositoryPort {
     },
   ): Promise<boolean> {
     return this.withUserLock(grant.userId, async () => {
+      if ((await this.lockAccountStatus(grant.userId)) !== 'active')
+        return false;
       const held = this.grants.get(grant.userId) ?? [];
       const now = grant.createdAt.getTime();
       const open = held.filter(

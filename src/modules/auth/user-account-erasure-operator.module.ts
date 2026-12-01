@@ -5,6 +5,7 @@ import { createEmailPayloadCipher } from './email-delivery/infrastructure/payloa
 import { EraseUserAccount } from './shared/application/user-account-erasure';
 import type {
   AccountInvitationErasure,
+  EraseAccountAvatar,
   EraseUserAccountPort,
 } from './shared/application/user-account-erasure.port';
 import type { AuthTransactionClient } from './shared/infrastructure/auth-prisma';
@@ -14,6 +15,7 @@ export function createOperatorUserAccountErasure(
   prisma: PrismaClientHolder['prisma'],
   emailOutboxSecrets: () => EmailOutboxRuntimeSecrets,
   invitations: AccountInvitationErasure<AuthTransactionClient>,
+  eraseAvatar: EraseAccountAvatar,
 ): EraseUserAccountPort {
   return new EraseUserAccount(
     new PostgresUserAccountErasureRepository(
@@ -27,5 +29,6 @@ export function createOperatorUserAccountErasure(
         ),
       invitations,
     ),
+    eraseAvatar,
   );
 }

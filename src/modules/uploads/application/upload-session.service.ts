@@ -244,12 +244,13 @@ export class UploadSessionService<
           typeof reservation === 'object'
             ? reservation.publishedKey
             : found.intent.publishedKey;
-        const imageUrl = this.storage.publicUrl({
-          environment: found.intent.environment,
-          publishedKey,
-        });
-
+        let imageUrl: string | undefined;
         try {
+          if (signal.aborted) throw policy.storageUnavailable();
+          imageUrl = this.storage.publicUrl({
+            environment: found.intent.environment,
+            publishedKey,
+          });
           await this.storage.publishObject(
             {
               environment: found.intent.environment,
@@ -273,6 +274,7 @@ export class UploadSessionService<
             owner,
             publicationStartedAt,
             reservationId,
+            imageUrl === undefined,
           );
           if (error instanceof UploadSessionVerificationRefusal) {
             await this.rejectRefused(found.intent, signal);

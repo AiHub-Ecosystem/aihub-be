@@ -519,16 +519,36 @@ describe('S3AvatarStorage', () => {
       ).resolves.toEqual([]);
     });
 
-    it('stops at a truncated page that names no continuation token', async () => {
+    it('rejects a truncated page that names no continuation token', async () => {
       const { client, send } = clientAnswering(async () => ({
         Contents: [{ Key: 'users/a' }],
         IsTruncated: true,
       }));
 
-      const listed = await collect(storage({ client }).listObjects('users/'));
-
-      expect(listed).toEqual([{ objectKey: 'users/a' }]);
+      await expect(
+        collect(storage({ client }).listObjects('users/')),
+      ).rejects.toMatchObject({ code: 'AVATAR_STORAGE_UNAVAILABLE' });
       expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects malformed pages during an erasure listing', async () => {
+      for (const response of [
+        { IsTruncated: false, Contents: [{}] },
+        { NextContinuationToken: 'more' },
+        { Contents: [{ Key: 'users/a' }] },
+        { IsTruncated: true, NextContinuationToken: 'repeated' },
+      ]) {
+        const { client } = clientAnswering(async () => response);
+        await expect(
+          collect(
+            storage({ client }).listObjects(
+              'users/',
+              undefined,
+              new AbortController().signal,
+            ),
+          ),
+        ).rejects.toMatchObject({ code: 'AVATAR_STORAGE_UNAVAILABLE' });
+      }
     });
 
     it('maps a failed page to storage unavailable', async () => {

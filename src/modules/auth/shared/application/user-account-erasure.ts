@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type {
+  EraseAccountAvatar,
   EraseUserAccountPort,
   ErasureStoreStatus,
   UserAccountErasureResult,
@@ -29,7 +30,10 @@ export function confirmedErasure(status: ErasureStoreStatus): boolean {
 }
 
 export class EraseUserAccount implements EraseUserAccountPort {
-  constructor(private readonly persistence: UserAccountErasureStore) {}
+  constructor(
+    private readonly persistence: UserAccountErasureStore,
+    private readonly eraseAvatar: EraseAccountAvatar,
+  ) {}
 
   async erase(userAccountId: string): Promise<UserAccountErasureResult> {
     const status = await this.persistence.accountStatus(userAccountId);
@@ -37,6 +41,9 @@ export class EraseUserAccount implements EraseUserAccountPort {
     if (status !== 'closed') return { kind: 'not_closed' };
 
     const stores = {
+      avatar: await this.eraseAvatar(userAccountId).catch(
+        () => 'failed' as const,
+      ),
       ...(await this.persistence.eraseCredentials(userAccountId)),
       ...(await this.persistence.eraseIdentity(userAccountId)),
     };

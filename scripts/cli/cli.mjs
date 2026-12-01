@@ -1252,10 +1252,13 @@ async function userAccountClosureCommand(options) {
   const reason = requiredOption(options, 'reason');
   if (!CLOSURE_REASONS.has(reason)) usageError();
   const dryRun = booleanOption(options, 'dry-run');
-  requireOperatorSafety(await prepareOperatorMutation('user:close', options));
+  const safety = requireOperatorSafety(
+    await prepareOperatorMutation('user:close', options),
+  );
 
   const outcome = await runCliCommand(closeUserAccountDescriptor, {
     databaseUrl: controlPlaneDatabaseUrl(),
+    productionStorage: safety.target.deployment === 'production',
     user,
     actorUsername,
     reason: /** @type {'subject_request' | 'operator_decision'} */ (reason),
@@ -1284,6 +1287,7 @@ async function userAccountErasureCommand(options) {
   if (safety.previewed) return;
   const outcome = await runCliCommand(eraseUserAccountDescriptor, {
     databaseUrl: controlPlaneDatabaseUrl(),
+    productionStorage: safety.target.deployment === 'production',
     userAccountId,
   });
   if (outcome !== 'erased') throw new Error('user:erase did not complete');

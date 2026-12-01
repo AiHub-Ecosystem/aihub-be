@@ -345,6 +345,7 @@ export class S3AvatarStorage implements AvatarStoragePort {
   async *listObjects(
     prefix: string,
     startAfter?: string,
+    signal?: AbortSignal,
   ): AsyncIterable<ListedAvatarObject> {
     if (this.configured === undefined) {
       throw objectStorageUnavailable(
@@ -353,7 +354,7 @@ export class S3AvatarStorage implements AvatarStoragePort {
       );
     }
     const { client, bucket } = this.configured;
-    yield* this.listBucket(client, bucket, prefix, startAfter);
+    yield* this.listBucket(client, bucket, prefix, startAfter, signal);
   }
 
   async *listStagingObjects(
@@ -375,10 +376,12 @@ export class S3AvatarStorage implements AvatarStoragePort {
     bucket: string,
     prefix: string,
     startAfter?: string,
+    deadline?: AbortSignal,
   ): AsyncIterable<ListedAvatarObject> {
     let continuationToken: string | undefined;
+    const seen = new Set<string>();
     do {
-      const signal = objectStorageSignal();
+      const signal = deadline ?? objectStorageSignal();
       let page: ListObjectsV2CommandOutput;
       try {
         page = await client.send(
@@ -400,14 +403,26 @@ export class S3AvatarStorage implements AvatarStoragePort {
           signal,
         );
       }
-      for (const object of page.Contents ?? []) {
-        if (object.Key !== undefined) {
-          yield { objectKey: object.Key, lastModified: object.LastModified };
-        }
+      const next = page.NextContinuationToken;
+      if (
+        (page.IsTruncated === true
+          ? !next || seen.has(next)
+          : next !== undefined) ||
+        (deadline !== undefined && typeof page.IsTruncated !== 'boolean') ||
+        (page.Contents ?? []).some((object) => !object.Key)
+      ) {
+        throw objectStorageUnavailable(
+          'AVATAR_STORAGE_UNAVAILABLE',
+          'Avatar storage returned an incomplete listing',
+        );
       }
-      continuationToken = page.IsTruncated
-        ? page.NextContinuationToken
-        : undefined;
+      for (const object of page.Contents ?? []) {
+        if (object.Key !== undefined)
+          yield { objectKey: object.Key, lastModified: object.LastModified };
+      }
+      if (next === undefined) return;
+      seen.add(next);
+      continuationToken = next;
     } while (continuationToken !== undefined);
   }
 

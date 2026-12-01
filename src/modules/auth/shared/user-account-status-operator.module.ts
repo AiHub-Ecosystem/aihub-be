@@ -9,6 +9,16 @@ import type { AuthTransactionClient } from './infrastructure/auth-prisma';
 import { PostgresUserAccountClosureRepository } from './infrastructure/postgres-user-account-closure.repository';
 import { PostgresUserAccountStatusRepository } from './infrastructure/postgres-user-account-status.repository';
 
+export async function lockUserAccountStatus(
+  transaction: AuthTransactionClient,
+  userId: string,
+): Promise<string | undefined> {
+  const [account] = await transaction.$queryRaw<readonly { status: string }[]>`
+    SELECT status FROM user_accounts WHERE id = ${userId} FOR SHARE
+  `;
+  return account?.status;
+}
+
 /** Binds user-account status persistence for Operator commands. */
 export function createOperatorUserAccountStatusRepository(
   prisma: PrismaClientHolder['prisma'],

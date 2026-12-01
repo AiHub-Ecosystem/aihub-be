@@ -2,4 +2,5 @@ export { createOperatorUserAccountErasure } from '@/modules/auth/user-account-er
 export {
   createOperatorUserAccountClosureRepository,
   createOperatorUserAccountStatusRepository,
+  lockUserAccountStatus,
 } from '@/modules/auth/shared/user-account-status-operator.module';

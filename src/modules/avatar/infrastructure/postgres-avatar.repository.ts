@@ -2,6 +2,7 @@ import { AppError, internalError } from '@/common/errors/app-error';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { lockUserAccountStatus } from '@/modules/auth/public/user-account-status';
 import type {
   AvatarAuditEvent,
   AvatarRepositoryPort,
@@ -151,6 +152,59 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     );
   }
 
+  async lockAccountStatus(userId: string): Promise<string | undefined> {
+    return this.run(() => lockUserAccountStatus(this.client, userId));
+  }
+
+  async reservePublicWrite(objectKey: string): Promise<boolean> {
+    const result = await this.run(() =>
+      this.client.avatarPendingPublication.createMany({
+        data: { objectKey },
+        skipDuplicates: true,
+      }),
+    );
+    return result.count === 1;
+  }
+
+  async settlePublicWrite(objectKey: string): Promise<void> {
+    await this.run(() =>
+      this.client.avatarPendingPublication.deleteMany({ where: { objectKey } }),
+    );
+  }
+
+  async hasPendingPublicWrite(prefix: string): Promise<boolean> {
+    const row = await this.run(() =>
+      this.client.avatarPendingPublication.findFirst({
+        where: { objectKey: { startsWith: prefix } },
+        select: { objectKey: true },
+      }),
+    );
+    return row !== null;
+  }
+
+  async eraseClosedAvatarRecords(
+    userId: string,
+    assetId: string | undefined,
+  ): Promise<boolean> {
+    return this.transaction(async (client) => {
+      const owner = {
+        userAccountId: userId,
+        userAccount: { status: 'closed' },
+      };
+      if (assetId !== undefined) {
+        const deleted = await client.userAvatar.deleteMany({
+          where: { ...owner, id: assetId },
+        });
+        if (deleted.count !== 1)
+          throw internalError('Avatar record changed during erasure');
+      }
+      const grants = await client.userAvatarUploadGrant.deleteMany({
+        where: owner,
+      });
+      return assetId !== undefined || grants.count !== 0;
+    });
+  }
+
   async recordedObjectKeys(
     objectKeys: readonly string[],
   ): Promise<ReadonlySet<string>> {
@@ -204,6 +258,8 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
         AVATAR_USER_LOCK_SQL,
         grantLockKey(grant.userId),
       );
+      if ((await lockUserAccountStatus(client, grant.userId)) !== 'active')
+        return false;
       const [open] = await client.$queryRawUnsafe<readonly CountRow[]>(
         COUNT_OPEN_GRANTS_SQL,
         grant.userId,

@@ -61,7 +61,12 @@ export type IdentityErasureStores = Readonly<
   >
 >;
 
-type ErasureStores = CredentialErasureStores & IdentityErasureStores;
+type ErasureStores = CredentialErasureStores &
+  IdentityErasureStores & { readonly avatar: ErasureStoreStatus };
+
+export type EraseAccountAvatar = (
+  userAccountId: string,
+) => Promise<ErasureStoreStatus>;
 
 export type UserAccountErasureResult =
   | { readonly kind: 'not_found' | 'not_closed' }

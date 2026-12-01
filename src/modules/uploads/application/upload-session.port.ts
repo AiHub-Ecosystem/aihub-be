@@ -71,6 +71,7 @@ export interface UploadSessionRepositoryPort<
     owner: UploadSessionOwner<E>,
     publicationStartedAt: Date,
     reservationId?: string,
+    beforeStorageWrite?: boolean,
   ): Promise<void>;
   cleanupCandidates(input: {
     readonly now: Date;
