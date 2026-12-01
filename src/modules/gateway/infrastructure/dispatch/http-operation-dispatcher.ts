@@ -205,7 +205,7 @@ export class HttpOperationTransport implements OperationTransportPort {
     private readonly circuitBreakers: DownstreamCircuitBreakers,
     private readonly now: () => Date = () => new Date(),
     private readonly writingPracticePreview?: {
-      readonly organizationId: string;
+      readonly organizationIds: ReadonlySet<string>;
       readonly tokenIssuer: InternalTokenIssuerPort;
     },
   ) {
@@ -247,7 +247,8 @@ export class HttpOperationTransport implements OperationTransportPort {
     const preview =
       operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
       context.environment === 'sandbox' &&
-      context.organizationId === this.writingPracticePreview?.organizationId
+      context.organizationId !== undefined &&
+      this.writingPracticePreview?.organizationIds.has(context.organizationId)
         ? this.writingPracticePreview
         : undefined;
     const downstream =

@@ -314,7 +314,8 @@ export const PRODUCTION_ADAPTERS = [
           throw internalError('Sandbox trial authorization is not configured');
         const logger = new Logger(DISPATCHER_LOG_CONTEXT);
         const warn = (event: string): void => logger.warn({ event });
-        const previewOrganization =
+        const previewOrganizations =
+          configuration.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS ??
           configuration.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID;
         const secrets = secretProvider.getSnapshot();
         const previewCredential =
@@ -322,7 +323,7 @@ export const PRODUCTION_ADAPTERS = [
             ? secrets.aiWriting.token
             : secrets.writingPracticePreviewToken;
         if (
-          previewOrganization !== undefined &&
+          previewOrganizations !== undefined &&
           previewCredential === undefined
         ) {
           throw internalError('Writing practice preview credential is missing');
@@ -333,10 +334,10 @@ export const PRODUCTION_ADAPTERS = [
           PRODUCTION_ADAPTERS,
           circuitBreakers,
           undefined,
-          previewOrganization === undefined
+          previewOrganizations === undefined
             ? undefined
             : {
-                organizationId: previewOrganization,
+                organizationIds: new Set(previewOrganizations.split(',')),
                 tokenIssuer: new ConfiguredTokenIssuer(previewCredential ?? ''),
               },
         );
