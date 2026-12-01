@@ -1371,7 +1371,7 @@ describe('buildOpenApiDocument', () => {
     });
     expect(route?.responses['409']).toHaveProperty(
       'description',
-      'IDEMPOTENCY_CONFLICT | WRITING_SESSION_CONFLICT',
+      'IDEMPOTENCY_CONFLICT | WRITING_SESSION_CONFLICT | WRITING_SESSION_RESTART_REQUIRED',
     );
     expect(JSON.stringify(doc.components.responses['Error409'])).not.toContain(
       'WRITING_SESSION_CONFLICT',

@@ -20,6 +20,7 @@ import { REFRESH_COOKIE_NAME } from '@/modules/auth/public/web-sessions';
 import {
   RETRY_AFTER_HEADER,
   buildErrorResponses,
+  errorsByStatus,
 } from './openapi-error-responses';
 import { localAuthPathItems } from './openapi-local-auth-path-items';
 import { extendPublicResponseSchemas } from './openapi-response-schemas';
@@ -32,7 +33,6 @@ import {
   CORRELATION_ID_PARAMETER,
   OPTIONAL_USER_IDENTITY_PARAMETER,
   USER_IDENTITY_PARAMETER,
-  errorsByStatus,
   operationToPathItem,
   publicRouteToPathItem,
   routePathOf,

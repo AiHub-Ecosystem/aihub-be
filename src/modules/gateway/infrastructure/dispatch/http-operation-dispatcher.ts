@@ -21,6 +21,7 @@ import type {
   OperationTransportPort,
   PreparedDispatch,
 } from '@/modules/gateway/application/dispatch/operation-transport.port';
+import type { WritingPracticeRoutingPort } from '@/modules/gateway/application/dispatch/writing-practice-routing.port';
 import { extractDownstreamTelemetry } from '@/modules/metering/public/telemetry';
 import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
 import {
@@ -28,6 +29,7 @@ import {
   type DownstreamTarget,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure as isRetryablePreSendConnectionError,
+  markNotDispatched,
 } from './downstream-http.client';
 
 function mapDownstreamStatus(status: number, retryAfterMs?: number): AppError {
@@ -204,9 +206,10 @@ export class HttpOperationTransport implements OperationTransportPort {
     adapters: readonly DownstreamAdapter<unknown, unknown>[],
     private readonly circuitBreakers: DownstreamCircuitBreakers,
     private readonly now: () => Date = () => new Date(),
-    private readonly writingPracticePreview?: {
+    private readonly writingPractice?: {
       readonly organizationIds: ReadonlySet<string>;
-      readonly tokenIssuer: InternalTokenIssuerPort;
+      readonly previewTokenIssuer?: InternalTokenIssuerPort;
+      readonly routing: WritingPracticeRoutingPort;
     },
   ) {
     const registry = new Map(
@@ -244,21 +247,12 @@ export class HttpOperationTransport implements OperationTransportPort {
             path: resolvePathParameters(builtRequest.path, input),
           }
         : builtRequest;
-    const preview =
+    const sandboxPractice =
       operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
-      context.environment === 'sandbox' &&
-      context.organizationId !== undefined &&
-      this.writingPracticePreview?.organizationIds.has(context.organizationId)
-        ? this.writingPracticePreview
-        : undefined;
-    const downstream =
-      preview === undefined
-        ? adapter.downstream
-        : 'ai-writing-practice-preview';
-    const tokenIssuer = preview?.tokenIssuer ?? this.tokenIssuer;
-    const authorization =
-      adapter.downstream === 'ai-writing'
-        ? `Bearer ${await tokenIssuer.mint(context, operation)}`
+      context.environment === 'sandbox';
+    const standardAuthorization =
+      adapter.downstream === 'ai-writing' && !sandboxPractice
+        ? `Bearer ${await this.tokenIssuer.mint(context, operation)}`
         : undefined;
 
     // An operation whose adapter is registered before its catalog entry reads
@@ -267,18 +261,58 @@ export class HttpOperationTransport implements OperationTransportPort {
       ? OPERATION_CATALOG[operation].maxResponseBytes
       : undefined;
 
+    let useDev: boolean | undefined;
     return {
       send: async (call) => {
-        const startedAt = performance.now();
+        let startedAt = performance.now();
         let attemptStartedAt: number | undefined;
         let succeeded = false;
         let response: InternalAIServiceResponse<unknown> | undefined;
         let responseStatus: number | undefined;
+        let devAttempt: string | undefined;
+        let downstream: DownstreamTarget = adapter.downstream;
+        let authorization = standardAuthorization;
+        let requestStarted = false;
         try {
+          if (sandboxPractice) {
+            useDev ??= await this.resolveWritingUpstream(
+              downstreamRequest.body,
+              context,
+            );
+            const issuer = useDev
+              ? this.writingPractice?.previewTokenIssuer
+              : this.tokenIssuer;
+            authorization =
+              issuer === undefined
+                ? undefined
+                : `Bearer ${await issuer.mint(context, operation)}`;
+            if (useDev) {
+              downstream = 'ai-writing-practice-preview';
+              await call.onAttemptAdmitted?.();
+              devAttempt = await this.admitWritingDevAttempt();
+              if (authorization === undefined) {
+                throw new AppError({
+                  code: 'AI_SERVICE_UNAVAILABLE',
+                  message: 'Writing Dev is temporarily unavailable',
+                  retryable: true,
+                });
+              }
+            }
+          }
           response = await this.circuitBreakers.execute(
             operation,
             async () => {
-              await call.onAttemptAdmitted?.();
+              if (!useDev) await call.onAttemptAdmitted?.();
+              const deadlineMs = sandboxPractice
+                ? Math.max(
+                    1,
+                    Math.floor(
+                      call.deadlineMs - (performance.now() - startedAt),
+                    ),
+                  )
+                : call.deadlineMs;
+              if (sandboxPractice) startedAt = performance.now();
+              requestStarted = true;
               if (
                 call.onAiServiceAttemptSettled !== undefined &&
                 !call.signal.aborted
@@ -291,7 +325,7 @@ export class HttpOperationTransport implements OperationTransportPort {
                   ...(authorization === undefined ? {} : { authorization }),
                   downstream,
                   requestId: context.requestId,
-                  deadlineMs: call.deadlineMs,
+                  deadlineMs,
                   ...(responseLimit === undefined
                     ? {}
                     : { maxResponseBytes: responseLimit }),
@@ -352,7 +386,9 @@ export class HttpOperationTransport implements OperationTransportPort {
             status: response?.status ?? responseStatus ?? null,
             elapsedMs: performance.now() - startedAt,
           });
-          throw error;
+          throw sandboxPractice && !requestStarted && error instanceof AppError
+            ? markNotDispatched(error)
+            : error;
         } finally {
           if (attemptStartedAt !== undefined) {
             try {
@@ -365,9 +401,54 @@ export class HttpOperationTransport implements OperationTransportPort {
               // An observer failure cannot replace the dispatch result.
             }
           }
+          if (devAttempt !== undefined) {
+            try {
+              await this.writingPractice?.routing.finishDevAttempt(devAttempt);
+            } catch {
+              this.logger.warn({ event: 'writing_dev_attempt_not_settled' });
+            }
+          }
         }
       },
     };
+  }
+
+  private async resolveWritingUpstream(
+    body: unknown,
+    context: RequestContext,
+  ): Promise<boolean> {
+    const { organizationId, userId } = context;
+    const sessionKey = isRecord(body) ? body['session_id'] : undefined;
+    if (
+      this.writingPractice === undefined ||
+      typeof sessionKey !== 'string' ||
+      organizationId === undefined ||
+      userId === undefined
+    ) {
+      throw internalError('Writing practice session routing is not configured');
+    }
+    const eligibleForDev =
+      this.writingPractice.organizationIds.has(organizationId);
+    return this.writingPractice.routing.resolve(
+      { sessionKey, organizationId, endUserId: userId },
+      (paused) => eligibleForDev && !paused,
+    );
+  }
+
+  private async admitWritingDevAttempt(): Promise<string> {
+    const routing = this.writingPractice?.routing;
+    if (routing === undefined)
+      throw internalError('Writing practice session routing is not configured');
+    const attempt = await routing.admitDevAttempt();
+    if (attempt === null) {
+      throw new AppError({
+        code: 'WRITING_SESSION_RESTART_REQUIRED',
+        message:
+          'Writing Dev is paused. Start a new session with a new session UUID and Idempotency-Key.',
+        retryable: false,
+      });
+    }
+    return attempt;
   }
 
   private logDownstreamFailure(

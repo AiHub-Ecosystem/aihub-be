@@ -98,7 +98,7 @@ export function isRetryablePreSendConnectionFailure(error: unknown): boolean {
   );
 }
 
-function markNotDispatched(error: AppError): AppError {
+export function markNotDispatched(error: AppError): AppError {
   definitelyNotDispatched.add(error);
   return error;
 }

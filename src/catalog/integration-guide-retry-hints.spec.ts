@@ -32,6 +32,7 @@ const NAMED_FOR_STATUS_WITHOUT_HINT = new Set([
   'AI_SERVICE_TIMEOUT',
   'INVALID_REQUEST',
   'WRITING_SESSION_CONFLICT',
+  'WRITING_SESSION_RESTART_REQUIRED',
 ]);
 
 function sourceFiles(directory: string): string[] {

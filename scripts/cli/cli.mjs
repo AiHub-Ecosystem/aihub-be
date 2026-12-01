@@ -164,6 +164,13 @@ const writingChartRevokeDescriptor = cliRunnerDescriptor(
   'runWritingChartRevokeCommand',
   'Writing chart revocation command is unavailable',
 );
+
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-practice-dev-control').runWritingPracticeDevControlCommand>} */
+const writingPracticeDevControlDescriptor = cliRunnerDescriptor(
+  'commands/writing-practice-dev-control',
+  'runWritingPracticeDevControlCommand',
+  'Writing Dev control command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage-report').runUsageReportCommand>} */
 const usageReportDescriptor = cliRunnerDescriptor(
   'commands/usage-report',
@@ -1747,6 +1754,25 @@ async function main() {
   }
   if (command === 'writing:chart-revoke') {
     await revokeWritingChartCommand(options);
+    return;
+  }
+  if (
+    command === 'writing:practice-dev-pause' ||
+    command === 'writing:practice-dev-resume'
+  ) {
+    if (options.get('target') !== 'sandbox') usageError();
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation(command, options),
+    );
+    if (safety.previewed) return;
+    const pause = command === 'writing:practice-dev-pause';
+    await runCliCommand(writingPracticeDevControlDescriptor, {
+      databaseUrl: process.env.DATABASE_URL ?? '',
+      pause,
+    });
+    console.log(
+      pause ? 'Writing Dev is paused.' : 'Writing Dev is authorized.',
+    );
     return;
   }
   if (command === 'usage:prune') {

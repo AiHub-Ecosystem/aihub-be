@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.15.0"
+    "version": "2.16.0"
   },
   "servers": [
     {
@@ -4374,7 +4374,7 @@
             "$ref": "#/components/responses/Error404"
           },
           "409": {
-            "description": "IDEMPOTENCY_CONFLICT | WRITING_SESSION_CONFLICT",
+            "description": "IDEMPOTENCY_CONFLICT | WRITING_SESSION_CONFLICT | WRITING_SESSION_RESTART_REQUIRED",
             "headers": {
               "Retry-After": {
                 "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
@@ -4404,7 +4404,8 @@
                         "code": {
                           "x-extensible-enum": [
                             "IDEMPOTENCY_CONFLICT",
-                            "WRITING_SESSION_CONFLICT"
+                            "WRITING_SESSION_CONFLICT",
+                            "WRITING_SESSION_RESTART_REQUIRED"
                           ],
                           "type": "string"
                         },

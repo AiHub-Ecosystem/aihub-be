@@ -21,6 +21,7 @@ import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
+import { WRITING_PRACTICE_ROUTING } from '@/modules/gateway/application/dispatch/writing-practice-routing.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
 import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
@@ -36,6 +37,7 @@ import {
 } from '../../../../../../test/support/cross-module-identity';
 import { fixtureJson } from '../../../../../../test/support/json-fixtures';
 import { useTestRuntimeConfiguration } from '../../../../../../test/support/test-runtime-configuration';
+import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
 const session = '11111111-1111-4111-8111-111111111111';
 const operation = 'writing.v2.practice-sessions.micro-exercises.create';
@@ -126,6 +128,7 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           metricsBefore?.slice(metricLabel.length) ?? 0,
         );
         const reserve = jest.fn(async () => true);
+        const routing = fakeWritingPracticeRouting();
         const moduleRef = await Test.createTestingModule({
           imports: [AppModule],
         })
@@ -148,6 +151,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           .useValue(noOpDispatchAttemptRecord)
           .overrideProvider(IDEMPOTENCY_REPOSITORY)
           .useValue(new InMemoryIdempotencyRepository())
+          .overrideProvider(WRITING_PRACTICE_ROUTING)
+          .useValue(routing)
           .overrideProvider(DownstreamHttpClient)
           .useValue(
             new DownstreamHttpClient(
@@ -274,6 +279,50 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         expect((await getMetrics()).split('\n')).toContain(
           metricLabel + String(countBefore + 1),
         );
+
+        routing.paused = true;
+        const reopen = {
+          ...request,
+          headers: {
+            ...request.headers,
+            'x-api-key': sandboxKey,
+            'idempotency-key': 'wispace-qa-3',
+          },
+          payload: { ...payload, exercise_index: 2 },
+        };
+        const replay = await app.inject(reopen);
+        expect(replay.statusCode).toBe(200);
+        expect(replay.headers['idempotent-replay']).toBe('true');
+        expect(replay.json<{ data: unknown }>().data).toEqual(data[3]);
+
+        const paused = await app.inject({
+          ...reopen,
+          headers: {
+            ...reopen.headers,
+            'idempotency-key': 'wispace-qa-paused',
+          },
+        });
+        expect(paused.statusCode).toBe(409);
+        expect(paused.json()).toMatchObject({
+          error: { code: 'WRITING_SESSION_RESTART_REQUIRED', retryable: false },
+        });
+
+        agent
+          .get('https://writing.test')
+          .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+          .reply(200, captured);
+        const restarted = await app.inject({
+          ...reopen,
+          url: request.url.replace(
+            session,
+            '11111111-1111-4111-8111-111111111112',
+          ),
+          headers: {
+            ...reopen.headers,
+            'idempotency-key': 'wispace-qa-restarted',
+          },
+        });
+        expect(restarted.statusCode).toBe(200);
         agent.assertNoPendingInterceptors();
       } finally {
         try {

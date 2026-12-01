@@ -60,6 +60,7 @@ const EXPECTED_STATUSES = {
   AI_SERVICE_ERROR: 502,
   INTERNAL_ERROR: 500,
   WRITING_SESSION_CONFLICT: 409,
+  WRITING_SESSION_RESTART_REQUIRED: 409,
 } as const satisfies Record<ErrorCode, HttpStatus>;
 
 describe('error registry', () => {

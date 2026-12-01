@@ -75,6 +75,8 @@ describe('COMMAND_OPTIONS', () => {
       'notifications:sweep',
       'writing:chart-upload-sweep',
       'writing:chart-revoke',
+      'writing:practice-dev-pause',
+      'writing:practice-dev-resume',
       'usage:prune',
       'usage:report',
       'usage:major-report',
@@ -589,6 +591,8 @@ describe('operator CLI safety', () => {
         'user:restore',
         'writing:chart-revoke',
         'writing:chart-upload-sweep',
+        'writing:practice-dev-pause',
+        'writing:practice-dev-resume',
       ].sort(),
     );
     expect(

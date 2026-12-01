@@ -9,6 +9,14 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.16.0] - 2026-12-01
+
+### Added
+
+- A Sandbox Writing practice session keeps its assigned Writing upstream.
+  `WRITING_SESSION_RESTART_REQUIRED` (HTTP `409`) asks the caller to start a new session
+  when the session's Writing Dev upstream is paused.
+
 ## [2.15.0] - 2026-11-30
 
 ### Added

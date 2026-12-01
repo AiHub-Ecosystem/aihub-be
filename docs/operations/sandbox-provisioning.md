@@ -384,3 +384,56 @@ Sandbox rotation is self-contained: it touches no production signing material an
 Between steps 2 and 5 the key set holds two keys. Every assertion must then carry a `kid` in its header, because key selection requires exactly one match and two candidates without a `kid` resolve to none. The mint endpoint always sets one; a hand-rolled signer must too.
 
 If the private key is believed to be exposed, do steps 1–3 immediately and step 5 straight after, accepting that assertions minted in the last hour stop working. Nothing outside the sandbox is affected.
+
+## Writing practice session routing
+
+### Cutover from allowlist-only routing
+
+1. Pause client traffic to the Sandbox practice-session route and verify that
+   both slots have finished their outstanding work. Freeze the pilot allowlist
+   during the cutover. Ask the Writing team and pilot owners to account for
+   existing sessions. The previous AIHUB idempotency rows cannot identify their
+   upstream.
+2. Apply migration `0083_writing_practice_session_routing` through the normal
+   Sandbox release process. For any session to preserve, verify the stored
+   exercise and its upstream with Writing before inserting its assignment. Use
+   the provider `session_id` from that evidence as `session_key`, the resolved
+   `organization_id` and `end_user_id`, and `use_dev = true` for Writing Dev.
+   An existing assignment must agree with that evidence. Resolve or hold the
+   cutover for affected non-QA callers whose upstream is still unknown.
+3. For QA sessions with unknown upstream, have QA confirm that the old UUIDs
+   have been discarded and queued retries have stopped. When every serving
+   Sandbox slot honors assignments, let QA start a new session with a fresh
+   UUID and `Idempotency-Key`. Reopen the same exercise with another key and
+   verify it returns the same exercise. If a verified legacy session was
+   preserved, reopen it with a fresh key and verify its stored exercise too.
+   Reopen general traffic after these checks pass.
+
+Keep `AIHUB_SANDBOX_WRITING_PRACTICE_URL` and the authorized Dev credential
+configured when removing the final Organization from the pilot allowlist if
+existing Dev sessions should remain usable. To roll back to an image that does
+not honor assignments, block `POST /v2/ielts/writing/practice-sessions/*/micro-exercises`
+on the Sandbox edge before traffic reaches the older image. Restore the route
+only after a compatible release is serving. Apply the edge change through the
+[managed nginx procedure](deploy-vps.md#managed-nginx-configuration).
+
+### Pause and resume Writing Dev
+
+From the operator environment for the active Sandbox release, run these
+commands with the direct Sandbox runtime `DATABASE_URL`. The CLI checks the
+database target. Run control actions one at a time.
+
+```bash
+bun run cli writing:practice-dev-pause --target sandbox
+bun run cli writing:practice-dev-resume --target sandbox
+```
+
+Pause closes admission immediately and reports success after admitted HTTP
+attempts settle. If the command times out, the pause remains set. Retry the
+pause after outstanding work settles. A crash or lost cleanup can leave an
+attempt record behind. If a repeated pause still times out, stop every
+Sandbox app process that could have admitted Dev work and confirm they have
+exited before removing stale rows from `writing_practice_dev_attempts` in the
+Sandbox database. Keep the control row paused. Restart the compatible slots,
+run pause again, and verify that a previously Dev-assigned UUID with a fresh
+key receives `409 WRITING_SESSION_RESTART_REQUIRED` without a Dev call.

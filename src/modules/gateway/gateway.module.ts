@@ -79,6 +79,10 @@ import {
   type OperationDispatcherPort,
 } from './application/dispatch/operation-dispatcher.port';
 import {
+  WRITING_PRACTICE_ROUTING,
+  type WritingPracticeRoutingPort,
+} from './application/dispatch/writing-practice-routing.port';
+import {
   GRADED_ADMISSION,
   type GradedAdmissionPort,
 } from './application/graded-admission.port';
@@ -114,6 +118,7 @@ import {
   HttpOperationTransport,
 } from './infrastructure/dispatch/http-operation-dispatcher';
 import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispatch-observer';
+import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
 import {
   PostgresSandboxDispatchBudget,
   releaseSandboxDispatchReservations,
@@ -295,6 +300,12 @@ export const PRODUCTION_ADAPTERS = [
         new DownstreamCircuitBreakers(),
     },
     {
+      provide: WRITING_PRACTICE_ROUTING,
+      useFactory: (runtime: PrismaClientHolder): WritingPracticeRoutingPort =>
+        new PostgresWritingPracticeRouting(runtime.prisma),
+      inject: [RUNTIME_PRISMA_CLIENT],
+    },
+    {
       provide: OPERATION_DISPATCHER,
       useFactory: (
         httpClient: DownstreamHttpClient,
@@ -305,6 +316,7 @@ export const PRODUCTION_ADAPTERS = [
         circuitBreakers: DownstreamCircuitBreakers,
         configuration: ConfigType<typeof appConfig>,
         secretProvider: RuntimeSecretProvider,
+        writingPracticeRouting: WritingPracticeRoutingPort,
         authorizeTrial?: TrialDispatchAuthorization,
       ): OperationDispatcherPort => {
         if (
@@ -323,7 +335,7 @@ export const PRODUCTION_ADAPTERS = [
             ? secrets.aiWriting.token
             : secrets.writingPracticePreviewToken;
         if (
-          previewOrganizations !== undefined &&
+          configuration.AIHUB_SANDBOX_WRITING_PRACTICE_URL !== undefined &&
           previewCredential === undefined
         ) {
           throw internalError('Writing practice preview credential is missing');
@@ -334,12 +346,18 @@ export const PRODUCTION_ADAPTERS = [
           PRODUCTION_ADAPTERS,
           circuitBreakers,
           undefined,
-          previewOrganizations === undefined
-            ? undefined
-            : {
-                organizationIds: new Set(previewOrganizations.split(',')),
-                tokenIssuer: new ConfiguredTokenIssuer(previewCredential ?? ''),
-              },
+          {
+            organizationIds: new Set(previewOrganizations?.split(',')),
+            routing: writingPracticeRouting,
+            ...(configuration.AIHUB_SANDBOX_WRITING_PRACTICE_URL !==
+              undefined && previewCredential !== undefined
+              ? {
+                  previewTokenIssuer: new ConfiguredTokenIssuer(
+                    previewCredential,
+                  ),
+                }
+              : {}),
+          },
         );
         const policy = new DispatchAttemptPolicy(
           retryBudget,
@@ -367,6 +385,7 @@ export const PRODUCTION_ADAPTERS = [
         DownstreamCircuitBreakers,
         appConfig.KEY,
         RUNTIME_SECRET_PROVIDER,
+        WRITING_PRACTICE_ROUTING,
         { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
       ],
     },

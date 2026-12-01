@@ -1006,8 +1006,9 @@ function validateWritingPracticePreview(
 
   for (const field of fields) {
     if (
-      useStandardToken &&
-      field === 'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE'
+      (field === organizationField && config[field] === undefined) ||
+      (useStandardToken &&
+        field === 'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE')
     )
       continue;
     if (

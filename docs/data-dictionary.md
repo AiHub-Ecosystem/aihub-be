@@ -39,6 +39,9 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SpeakingGradingJob                  | speaking    | 27      |
 | SpeakingV2ResultOwnership           | speaking    | 7       |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
+| WritingPracticeSessionAssignment    | gateway     | 4       |
+| WritingPracticeDevControl           | gateway     | 2       |
+| WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | UsageRecord                         | metering    | 21      |
@@ -589,6 +592,35 @@ Owner: `speaking`
 | expiresAt             | DateTime  | @map("expires_at") @db.Timestamptz(6)                                           |
 | cleanupClaimId        | String?   | @map("cleanup_claim_id")                                                        |
 | cleanupClaimExpiresAt | DateTime? | @map("cleanup_claim_expires_at") @db.Timestamptz(6)                             |
+
+## WritingPracticeSessionAssignment
+
+Owner: `gateway`
+
+| Column         | Type    | Attributes              |
+| -------------- | ------- | ----------------------- |
+| sessionKey     | String  | @id @map("session_key") |
+| organizationId | String  | @map("organization_id") |
+| endUserId      | String  | @map("end_user_id")     |
+| useDev         | Boolean | @map("use_dev")         |
+
+## WritingPracticeDevControl
+
+Owner: `gateway`
+
+| Column | Type    | Attributes |
+| ------ | ------- | ---------- |
+| id     | BigInt  | @id        |
+| paused | Boolean |            |
+
+## WritingPracticeDevAttempt
+
+Owner: `gateway`
+
+| Column    | Type     | Attributes                                            |
+| --------- | -------- | ----------------------------------------------------- |
+| id        | String   | @id @db.Uuid                                          |
+| createdAt | DateTime | @default(now()) @map("created_at") @db.Timestamptz(6) |
 
 ## WritingChartUpload
 

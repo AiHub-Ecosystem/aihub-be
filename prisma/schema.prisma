@@ -749,6 +749,36 @@ model SpeakingAudioUploadIntent {
   @@map("speaking_audio_upload_intents")
 }
 
+/// The selected upstream for one Sandbox Writing practice session.
+/// @owner gateway
+model WritingPracticeSessionAssignment {
+  sessionKey     String  @id @map("session_key")
+  organizationId String  @map("organization_id")
+  endUserId      String  @map("end_user_id")
+  useDev         Boolean @map("use_dev")
+
+  @@index([organizationId, endUserId], map: "writing_practice_assignment_subject_idx")
+  @@map("writing_practice_session_assignments")
+}
+
+/// The shared Sandbox Writing Dev pause state.
+/// @owner gateway
+model WritingPracticeDevControl {
+  id     BigInt  @id
+  paused Boolean
+
+  @@map("writing_practice_dev_control")
+}
+
+/// A Writing Dev send that must settle before pause can report success.
+/// @owner gateway
+model WritingPracticeDevAttempt {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("writing_practice_dev_attempts")
+}
+
 /// An owner-bound Writing Task 1 chart upload and its published URL.
 ///
 /// Status and image constraints are owned by migration 0040.

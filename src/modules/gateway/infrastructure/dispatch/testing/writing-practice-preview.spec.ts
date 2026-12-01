@@ -11,6 +11,7 @@ import {
 import { DownstreamCircuitBreakers } from '@/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
 import { HttpOperationTransport } from '@/modules/gateway/infrastructure/dispatch/http-operation-dispatcher';
+import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
 const production = 'https://writing.test';
 const dev = 'https://writing-dev.test';
@@ -83,15 +84,13 @@ describe('Writing practice session preview upstream', () => {
           [createPracticeSessionExerciseAdapter, createMicroExerciseAdapter],
           breakers,
           undefined,
-          enabled
-            ? {
-                organizationIds: new Set([
-                  previewOrganization,
-                  secondPreviewOrganization,
-                ]),
-                tokenIssuer: { mint: async () => 'preview-fixture' },
-              }
-            : undefined,
+          {
+            organizationIds: new Set(
+              enabled ? [previewOrganization, secondPreviewOrganization] : [],
+            ),
+            previewTokenIssuer: { mint: async () => 'preview-fixture' },
+            routing: fakeWritingPracticeRouting(),
+          },
         );
 
         const path =

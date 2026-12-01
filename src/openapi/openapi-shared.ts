@@ -12,13 +12,13 @@ import {
   type PublicRouteDef,
   type PublicRouteId,
 } from '@/catalog/public-routes';
-import { ERROR_CODES, type ErrorCode } from '@/common/errors/error-code';
-import {
-  type HttpStatus,
-  httpStatusForErrorCode,
-} from '@/common/errors/error-registry';
+import type { ErrorCode } from '@/common/errors/error-code';
+import type { HttpStatus } from '@/common/errors/error-registry';
 import { isRecord } from '@/common/is-record';
-import { buildStatusErrorResponse } from './openapi-error-responses';
+import {
+  WRITING_SESSION_CONFLICT_CODES,
+  buildStatusErrorResponse,
+} from './openapi-error-responses';
 import { toOpenApiPath } from './openapi-path';
 
 /**
@@ -224,38 +224,6 @@ export function routeReplayHeaderOf(
   };
 }
 
-/**
- * The error registry is the source of truth for status/code groupings. A
- * 409 response remains operation-specific because only idempotent operations
- * can reach an idempotency conflict.
- */
-export function errorsByStatus(): ReadonlyMap<
-  HttpStatus,
-  readonly ErrorCode[]
-> {
-  const grouped = new Map<HttpStatus, ErrorCode[]>();
-
-  for (const code of ERROR_CODES) {
-    // Only a retired major answers with it, and a retired major has no
-    // document; the Integration Guide describes it instead.
-    if (code === 'API_VERSION_RETIRED') continue;
-    // Documented on the regeneration route, which is only available in v1.
-    if (code === 'AUTH_RECOVERY_CODES_STALE') continue;
-    if (code === 'WRITING_SESSION_CONFLICT') continue;
-    const status = httpStatusForErrorCode(code);
-    const codes = grouped.get(status);
-    if (codes === undefined) {
-      grouped.set(status, [code]);
-    } else {
-      codes.push(code);
-    }
-  }
-
-  return new Map(
-    [...grouped.entries()].sort(([left], [right]) => left - right),
-  );
-}
-
 const NAMED_DOWNSTREAM_ERRORS: ReadonlySet<ErrorCode> = new Set(
   Object.values(OPERATION_CATALOG).flatMap(
     (operation: OperationDef) => operation.namedDownstreamErrors ?? [],
@@ -450,7 +418,7 @@ export function operationToPathItem(
       operation.namedDownstreamErrors?.includes('WRITING_SESSION_CONFLICT')
         ? buildStatusErrorResponse(409, [
             'IDEMPOTENCY_CONFLICT',
-            'WRITING_SESSION_CONFLICT',
+            ...WRITING_SESSION_CONFLICT_CODES,
           ])
         : { $ref: `#/components/responses/Error${status}` };
   }

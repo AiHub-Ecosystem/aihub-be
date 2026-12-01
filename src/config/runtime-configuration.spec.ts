@@ -59,6 +59,16 @@ describe('runtime configuration', () => {
       AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE:
         settings.AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE,
     });
+    expect(
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS: '',
+      }),
+    ).toMatchObject({
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_IDS: undefined,
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL:
+        settings.AIHUB_SANDBOX_WRITING_PRACTICE_URL,
+    });
     expect(() =>
       loadRuntimeConfiguration({
         ...settings,

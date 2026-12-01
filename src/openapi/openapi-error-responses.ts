@@ -1,7 +1,36 @@
 import { type TSchema, Type } from '@sinclair/typebox';
 
-import type { ErrorCode } from '@/common/errors/error-code';
-import type { HttpStatus } from '@/common/errors/error-registry';
+import { ERROR_CODES, type ErrorCode } from '@/common/errors/error-code';
+import {
+  type HttpStatus,
+  httpStatusForErrorCode,
+} from '@/common/errors/error-registry';
+
+export const WRITING_SESSION_CONFLICT_CODES: readonly ErrorCode[] = [
+  'WRITING_SESSION_CONFLICT',
+  'WRITING_SESSION_RESTART_REQUIRED',
+];
+
+/** Group shared codes by status. Writing session conflicts are route-specific. */
+export function errorsByStatus(): ReadonlyMap<
+  HttpStatus,
+  readonly ErrorCode[]
+> {
+  const grouped = new Map<HttpStatus, ErrorCode[]>();
+  for (const code of ERROR_CODES) {
+    // Retired majors have no document. Recovery-code staleness is v1-only.
+    if (code === 'API_VERSION_RETIRED' || code === 'AUTH_RECOVERY_CODES_STALE')
+      continue;
+    if (WRITING_SESSION_CONFLICT_CODES.includes(code)) continue;
+    const status = httpStatusForErrorCode(code);
+    const codes = grouped.get(status);
+    if (codes === undefined) grouped.set(status, [code]);
+    else codes.push(code);
+  }
+  return new Map(
+    [...grouped.entries()].sort(([left], [right]) => left - right),
+  );
+}
 
 export function errorResponseSchema(codes: readonly ErrorCode[]): TSchema {
   return Type.Object(
