@@ -108,6 +108,24 @@ AI Speaking success and latency use
 identity explicit; the operation-to-provider mapping is owned by
 `src/catalog/operation-catalog.ts`.
 
+### Speaking v2 worker dispatch baseline
+
+Use these queries for the Production worker's observed success ratio and
+downstream wait distribution. The attempt counter includes timeouts after an
+attempt starts. The histogram filters to `transport="worker"` because
+synchronous question grading shares the operation label.
+
+```promql
+sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading",outcome="success"}[30d]))
+  / sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading"}[30d]))
+
+sum by (le) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.v2.question-grading",transport="worker"}[30d]))
+```
+
+Collect a baseline before setting a v2 objective and burn alerts. The existing
+30-second target was chosen for a 60-second downstream deadline. AIHUB allows
+300 seconds for v2 question grading. [ADR-0159](../adr/0159-async-speaking-grading-job-on-v2-with-bullmq.md)
+
 ## Burn-rate alerts
 
 Gateway availability and latency, and each provider's success and latency,

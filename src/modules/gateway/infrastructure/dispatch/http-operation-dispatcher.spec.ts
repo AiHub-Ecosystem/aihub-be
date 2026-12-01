@@ -225,6 +225,21 @@ function downstreamMs(payload: Record<string, unknown>): number {
   return downstreamMs;
 }
 
+function rejectWhenAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    const rejectTimeout = (): void =>
+      reject(
+        new AppError({
+          code: 'AI_SERVICE_TIMEOUT',
+          message: 'AI service request timed out',
+          retryable: true,
+        }),
+      );
+    signal.addEventListener('abort', rejectTimeout, { once: true });
+    if (signal.aborted) rejectTimeout();
+  });
+}
+
 async function metricCount(name: string): Promise<number> {
   const prefix = `${name}{operation="writing.task1.grade"} `;
   const line = (await getMetrics())
@@ -775,13 +790,20 @@ describe('HttpOperationDispatcher', () => {
       () => 0,
       circuitBreakers,
     );
+    const observeAttempt = jest.fn();
 
     await expect(
-      dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
+      dispatcher.dispatch(
+        'writing.task1.grade',
+        gradeInput,
+        context(),
+        observeAttempt,
+      ),
     ).rejects.toMatchObject({
       code: 'AI_SERVICE_UNAVAILABLE',
     });
 
+    expect(observeAttempt).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(1);
     expect(await getMetrics()).toContain(
       'aihub_breaker_state{operation="writing.task1.grade"} 1',
@@ -1133,23 +1155,11 @@ describe('HttpOperationDispatcher', () => {
       'https://ai-writing.test',
       mockAgent,
     );
-    jest.spyOn(httpClient, 'request').mockImplementation(
-      (_request, options) =>
-        new Promise((_, reject) => {
-          const rejectOnAbort = () =>
-            reject(
-              new AppError({
-                code: 'AI_SERVICE_TIMEOUT',
-                message: 'AI service request timed out',
-                retryable: true,
-              }),
-            );
-          options.signal.addEventListener('abort', rejectOnAbort, {
-            once: true,
-          });
-          if (options.signal.aborted) rejectOnAbort();
-        }),
-    );
+    jest
+      .spyOn(httpClient, 'request')
+      .mockImplementation((_request, options) =>
+        rejectWhenAborted(options.signal),
+      );
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
       new FakeTokenIssuer(),
@@ -1159,11 +1169,23 @@ describe('HttpOperationDispatcher', () => {
     const before = await metricCount(
       'aihub_dispatch_cancelled_by_deadline_total',
     );
+    const observeAttempt = jest.fn();
 
     await expect(
-      dispatcher.dispatch('writing.task1.grade', gradeInput, context(100)),
+      dispatcher.dispatch(
+        'writing.task1.grade',
+        gradeInput,
+        context(100),
+        observeAttempt,
+      ),
     ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
 
+    expect(observeAttempt).toHaveBeenCalledTimes(1);
+    expect(observeAttempt).toHaveBeenCalledWith({
+      operation: 'writing.task1.grade',
+      outcome: 'downstream_error',
+      downstreamMs: expect.any(Number) as number,
+    });
     expect(
       await metricCount('aihub_dispatch_cancelled_by_deadline_total'),
     ).toBe(before + 1);
@@ -1183,24 +1205,12 @@ describe('HttpOperationDispatcher', () => {
       'https://ai-writing.test',
       mockAgent,
     );
-    jest.spyOn(httpClient, 'request').mockImplementation(
-      (_request, options) =>
-        new Promise((_, reject) => {
-          const rejectOnAbort = () =>
-            reject(
-              new AppError({
-                code: 'AI_SERVICE_TIMEOUT',
-                message: 'AI service request timed out',
-                retryable: true,
-              }),
-            );
-          options.signal.addEventListener('abort', rejectOnAbort, {
-            once: true,
-          });
-          startedRequest();
-          if (options.signal.aborted) rejectOnAbort();
-        }),
-    );
+    jest
+      .spyOn(httpClient, 'request')
+      .mockImplementation((_request, options) => {
+        startedRequest();
+        return rejectWhenAborted(options.signal);
+      });
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
       new FakeTokenIssuer(),
@@ -1231,24 +1241,12 @@ describe('HttpOperationDispatcher', () => {
       'https://ai-writing.test',
       mockAgent,
     );
-    jest.spyOn(httpClient, 'request').mockImplementation(
-      (_request, options) =>
-        new Promise((_, reject) => {
-          options.onResponseReceived?.(503);
-          const rejectOnAbort = () =>
-            reject(
-              new AppError({
-                code: 'AI_SERVICE_TIMEOUT',
-                message: 'AI service request timed out',
-                retryable: true,
-              }),
-            );
-          options.signal.addEventListener('abort', rejectOnAbort, {
-            once: true,
-          });
-          if (options.signal.aborted) rejectOnAbort();
-        }),
-    );
+    jest
+      .spyOn(httpClient, 'request')
+      .mockImplementation((_request, options) => {
+        options.onResponseReceived?.(503);
+        return rejectWhenAborted(options.signal);
+      });
     const dispatcher = createHttpOperationDispatcher(
       httpClient,
       new FakeTokenIssuer(),

@@ -14,6 +14,21 @@ import { Value } from '@sinclair/typebox/value';
 
 import { jobColumns } from './speaking-grading-job-columns';
 
+export async function selectOldestQueuedCreatedAt(
+  client: PrismaClient,
+): Promise<Readonly<Record<SpeakingAudioEnvironment, Date | undefined>>> {
+  const rows = await client.$queryRaw<
+    readonly { environment: SpeakingAudioEnvironment; createdAt: Date }[]
+  >`SELECT environment, min(created_at) AS "createdAt"
+    FROM speaking_grading_jobs
+    WHERE status = 'queued'
+    GROUP BY environment`;
+  return {
+    production: rows.find((row) => row.environment === 'production')?.createdAt,
+    sandbox: rows.find((row) => row.environment === 'sandbox')?.createdAt,
+  };
+}
+
 const StoredSpeakingV2QuestionResultSchema = Type.Object(
   {
     ...SpeakingV2QuestionResultSchema.properties,

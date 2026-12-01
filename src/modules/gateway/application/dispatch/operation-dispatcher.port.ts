@@ -32,6 +32,12 @@ import type {
   MeteringModel,
   MeteringUsage,
 } from '@/modules/metering/application/usage-recording/metering-finalizer.port';
+import type { AiServiceDispatchAttempt } from '@/modules/metering/application/usage-recording/metering-telemetry.port';
+
+/** Observes transport settlement without affecting the dispatch result. */
+export type ObserveAiServiceAttempt = (
+  attempt: AiServiceDispatchAttempt,
+) => void;
 
 export interface DispatchResult<TOutput> {
   readonly operation: OperationId;
@@ -108,6 +114,7 @@ export interface OperationDispatcherPort {
     operation: O,
     input: RequestFor<O>,
     context: RequestContext,
+    onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
   ): Promise<DispatchResult<ResponseFor<O>>>;
 }
 

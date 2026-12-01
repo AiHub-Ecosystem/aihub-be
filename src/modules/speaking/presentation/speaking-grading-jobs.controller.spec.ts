@@ -7,6 +7,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { ulid } from 'ulid';
 
+import type { OperationId } from '@/catalog/operation-id';
 import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
@@ -15,7 +16,10 @@ import type { ConcurrencyLimiterPort } from '@/modules/gateway/application/concu
 import { DispatchAttemptPolicy } from '@/modules/gateway/application/dispatch/dispatch-attempt-policy';
 import type { DispatchObserverPort } from '@/modules/gateway/application/dispatch/dispatch-observer.port';
 import { GuardedOperationDispatcher } from '@/modules/gateway/application/dispatch/guarded-operation-dispatcher';
-import type { OperationTransportPort } from '@/modules/gateway/application/dispatch/operation-transport.port';
+import type {
+  OperationTransportPort,
+  TransportCall,
+} from '@/modules/gateway/application/dispatch/operation-transport.port';
 import {
   GRADED_ADMISSION,
   type GradedAdmissionDecision,
@@ -536,14 +540,18 @@ describe('Speaking grading jobs HTTP flow', () => {
     const response = await submit();
     const accepted = json(response) as { data: { job_id: string } };
     const operationCalls: string[] = [];
+    const recordWorkerDispatch = jest.fn();
     const result = seededJob('succeeded').result!;
     const transport = {
-      prepare: async (operation: string) => ({
-        send: async (call: {
-          readonly onResponseReceived: (statusCode: number) => void;
-        }) => {
+      prepare: async (operation: OperationId) => ({
+        send: async (call: TransportCall) => {
           operationCalls.push(operation);
           call.onResponseReceived(200);
+          call.onAiServiceAttemptSettled?.({
+            operation,
+            outcome: 'success',
+            downstreamMs: 1,
+          });
           return {
             operation,
             data: result,
@@ -590,6 +598,8 @@ describe('Speaking grading jobs HTTP flow', () => {
       } satisfies ConcurrencyLimiterPort,
       orchestrator: new GradingOrchestrator(dispatcher, idempotency),
       finalizer: { finalize: async () => undefined },
+      meteringTelemetry: { recordWorkerDispatch },
+      recordOutcome: () => undefined,
       sandboxBudget: { release: async () => undefined },
     });
     const sweep = new SpeakingGradingJobSweep(repository, queue, {
@@ -620,5 +630,11 @@ describe('Speaking grading jobs HTTP flow', () => {
       },
     });
     expect(operationCalls).toEqual(['speaking.v2.question-grading']);
+    expect(recordWorkerDispatch).toHaveBeenCalledTimes(1);
+    expect(recordWorkerDispatch).toHaveBeenCalledWith({
+      operation: 'speaking.v2.question-grading',
+      outcome: 'success',
+      downstreamMs: 1,
+    });
   });
 });

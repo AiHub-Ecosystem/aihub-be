@@ -2,6 +2,7 @@ import type { OperationId } from '@/catalog/operation-id';
 import type { UserIdentityMode } from '@/common/request-context/request-context';
 import {
   type DispatchResult,
+  type ObserveAiServiceAttempt,
   type RequestFor,
   type ResponseFor,
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
@@ -16,6 +17,7 @@ export interface GradingRequestMetadata {
   readonly onDispatchStart?: () => void;
   /** Called when the AI Service result is available, before persistence and metering. */
   readonly onAiServiceResultAvailable?: () => void;
+  readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
   readonly organizationId: string;
   readonly apiKeyId: string;
   readonly environment: string;

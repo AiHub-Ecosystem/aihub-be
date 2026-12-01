@@ -1,6 +1,21 @@
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
 import { criticalJourneyForRequest } from './critical-journey';
+
+describe('public route families', () => {
+  it('groups the two Speaking grading-job routes outside graded requests', () => {
+    for (const id of [
+      'speaking.gradingJobs.create',
+      'speaking.gradingJobs.get',
+    ] as const) {
+      const { method, path } = PUBLIC_ROUTES[id];
+      expect(publicRouteFamily(id)).toBe('speaking.gradingJobs');
+      expect(
+        criticalJourneyForRequest(method, path, undefined),
+      ).toBeUndefined();
+    }
+  });
+});
 
 describe('criticalJourneyForRequest', () => {
   it('identifies graded, authentication, organization, and API-key journeys', () => {

@@ -5,9 +5,11 @@ import {
   type SpeakingGradingJobError,
 } from './speaking-grading-job';
 import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
-import type {
-  SpeakingGradingJobQueuePort,
-  SpeakingGradingJobRepositoryPort,
+import {
+  type RecordSpeakingGradingJobOutcome,
+  type SpeakingGradingJobQueuePort,
+  type SpeakingGradingJobRepositoryPort,
+  observeSpeakingGradingJobOutcome,
 } from './speaking-grading-job.port';
 
 const DISPATCH_INTERRUPTED: SpeakingGradingJobError = {
@@ -46,6 +48,7 @@ export class SpeakingGradingJobSweep {
     >,
     private readonly queue: Pick<SpeakingGradingJobQueuePort, 'enqueue'>,
     private readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>,
+    private readonly recordOutcome?: RecordSpeakingGradingJobOutcome,
   ) {}
 
   async run(now: Date): Promise<SpeakingGradingJobSweepSummary> {
@@ -91,6 +94,11 @@ export class SpeakingGradingJobSweep {
         completedAt: now,
       });
       interrupted = jobs.length;
+      observeSpeakingGradingJobOutcome(
+        this.recordOutcome,
+        'failed',
+        interrupted,
+      );
     });
 
     await this.step(failedSteps, 'expireQueued', async () => {
@@ -102,6 +110,7 @@ export class SpeakingGradingJobSweep {
         completedAt: now,
       });
       expired = jobs.length;
+      observeSpeakingGradingJobOutcome(this.recordOutcome, 'failed', expired);
       for (const job of jobs) {
         if (job.environment !== 'sandbox') continue;
         try {

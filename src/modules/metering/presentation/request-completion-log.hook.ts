@@ -34,7 +34,10 @@ import {
   requestGradedCompletionMs,
   requestGradedDimensions,
 } from '@/modules/metering/public/graded-request-timing';
-import { criticalJourneyForRequest } from './critical-journey';
+import {
+  criticalJourneyForRequest,
+  gradingJobRouteForRequest,
+} from './critical-journey';
 import { recordCriticalJourneyMetrics } from './critical-journey-metrics';
 
 const COMPLETION_EVENT = 'request_completed';
@@ -161,10 +164,9 @@ function completionEvent(
  * The same completion, as counters. Reads the same evidence as the log line,
  * so a metric and a log line can never disagree about one request.
  *
- * Authenticated requests use Metering evidence. A pre-auth refusal can still
- * use a bounded label when its matched method and route exactly name a catalog
- * operation. All other requests use the fixed unmatched route sentinel. Never
- * derive labels from the caller's raw URL.
+ * Authenticated graded requests use Metering evidence. A matched catalog
+ * operation or grading-job route supplies a bounded label even before auth.
+ * All other requests use the fixed sentinel. Labels never use the raw URL.
  */
 function recordRequestMetrics(
   request: FastifyRequest,
@@ -172,10 +174,13 @@ function recordRequestMetrics(
   totalMs: number,
 ): void {
   const evidence = getMeteringEvidence(request);
+  const template = routeTemplate(request);
   const catalogOperation =
-    evidence?.operation ??
-    operationForRoute(request.method, routeTemplate(request));
-  const operation = catalogOperation ?? UNMATCHED_ROUTE;
+    evidence?.operation ?? operationForRoute(request.method, template);
+  const operation =
+    catalogOperation ??
+    gradingJobRouteForRequest(request.method, template) ??
+    UNMATCHED_ROUTE;
 
   const outcome = requestOutcome(reply.statusCode, request.aihubFailureCode);
   const tokens = evidence === undefined ? undefined : tokensOf(evidence);
@@ -183,7 +188,7 @@ function recordRequestMetrics(
   const dimensions = requestGradedDimensions(request);
   const criticalJourney = criticalJourneyForRequest(
     request.method,
-    routeTemplate(request),
+    template,
     catalogOperation,
   );
 

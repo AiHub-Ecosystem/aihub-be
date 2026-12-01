@@ -102,7 +102,7 @@ const requestDuration = new Histogram({
 const downstreamDuration = new Histogram({
   name: 'aihub_downstream_duration_seconds',
   help: 'Time spent waiting on the downstream AI service, in seconds.',
-  labelNames: ['operation'],
+  labelNames: ['operation', 'transport'],
   buckets: [
     0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 90, 120, 180, 300,
   ],
@@ -427,8 +427,8 @@ export function setDispatchAttemptUnresolvedSource(
 }
 
 /**
- * Only called from the Request Completion hook, where the operation is either
- * a catalog identifier or its fixed unmatched sentinel. Label values are
+ * Only called from the Request Completion hook with a catalog or public route
+ * identifier, or the fixed unmatched sentinel. Label values are
  * bounded by code rather than whatever a caller put in the URL.
  */
 export interface CompletedRequestMetrics {
@@ -443,6 +443,20 @@ export interface CompletedRequestMetrics {
   readonly meteringStatus?: string;
 }
 
+export function recordDownstreamDuration(
+  operation: string,
+  downstreamMs: number,
+  transport?: 'worker',
+): void {
+  const seconds = secondsOf(downstreamMs);
+  if (seconds !== undefined) {
+    downstreamDuration.observe(
+      { operation, ...(transport === undefined ? {} : { transport }) },
+      seconds,
+    );
+  }
+}
+
 export function recordCompletedRequest(request: CompletedRequestMetrics): void {
   const { operation, statusCode, outcome } = request;
   requestsTotal.inc({ operation, status: String(statusCode), outcome });
@@ -452,9 +466,8 @@ export function recordCompletedRequest(request: CompletedRequestMetrics): void {
     requestDuration.observe({ operation }, totalSeconds);
   }
 
-  const downstreamSeconds = secondsOf(request.downstreamMs ?? Number.NaN);
-  if (downstreamSeconds !== undefined) {
-    downstreamDuration.observe({ operation }, downstreamSeconds);
+  if (request.downstreamMs !== undefined) {
+    recordDownstreamDuration(operation, request.downstreamMs);
   }
 
   if (

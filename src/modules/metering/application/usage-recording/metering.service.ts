@@ -39,6 +39,7 @@ const NOOP_QUOTA_COUNTER: Pick<QuotaCounterPort, 'increment'> = {
   increment: async () => undefined,
 };
 const NOOP_TELEMETRY: MeteringTelemetryPort = {
+  recordWorkerDispatch: () => undefined,
   writeDurationSeconds: () => undefined,
   writeFailed: () => undefined,
 };

@@ -2,6 +2,7 @@ import type { OperationId } from '@/catalog/operation-id';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   DispatchResult,
+  ObserveAiServiceAttempt,
   RequestFor,
   ResponseFor,
 } from './operation-dispatcher.port';
@@ -14,6 +15,7 @@ export interface TransportCall {
   readonly onResponseReceived: (statusCode: number) => void;
   /** Called only when the circuit breaker admits the one HTTP action. */
   readonly onAttemptAdmitted?: () => Promise<void>;
+  readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
 }
 
 export interface PreparedDispatch<O extends OperationId> {

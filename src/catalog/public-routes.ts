@@ -23,7 +23,11 @@ import {
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
 import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
-import { SPEAKING_PUBLIC_ROUTES } from './public-routes/speaking';
+import {
+  SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
+  SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+  SPEAKING_PUBLIC_ROUTES,
+} from './public-routes/speaking';
 import { WRITING_PUBLIC_ROUTES } from './public-routes/writing';
 
 /**
@@ -175,6 +179,30 @@ export const PUBLIC_ROUTES = {
 } as const satisfies Record<string, PublicRouteDef>;
 
 export type PublicRouteId = keyof typeof PUBLIC_ROUTES;
+
+const NON_DISPATCH_ROUTE_FAMILIES = {
+  reference: REFERENCE_PUBLIC_ROUTES,
+  'speaking.gradingJobs': SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+  'speaking.audioUploads': SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
+  'writing.chartUploads': WRITING_PUBLIC_ROUTES,
+  'me.avatar': AVATAR_PUBLIC_ROUTES,
+  'organizations.members': ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
+  'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
+  auth: AUTH_PUBLIC_ROUTES,
+  'me.profile': ME_PUBLIC_ROUTES,
+  'auth.webSessions': WEB_SESSION_PUBLIC_ROUTES,
+  sandbox: SANDBOX_PUBLIC_ROUTES,
+};
+
+const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
+  Object.entries(NON_DISPATCH_ROUTE_FAMILIES).flatMap(([family, routes]) =>
+    Object.keys(routes).map((id) => [id, family] as const),
+  ),
+);
+
+export function publicRouteFamily(routeId: string): string | undefined {
+  return PUBLIC_ROUTE_FAMILY_BY_ID.get(routeId);
+}
 
 /**
  * Tells a declared non-dispatch route id apart from an `OperationId`. The two

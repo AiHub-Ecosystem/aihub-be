@@ -262,7 +262,20 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "374f1841b10e3d914bbbc55d3b7bb25842e61343f53252e5a5f615a1b8342152"
+          rules_sha256: "6a3d5d735910fc26d7914c9f89c8a4022ee837fdb92f11014f60ed8eb6a1c688"
+
+  - name: aihub-speaking-grading-jobs
+    rules:
+      - alert: AIHUBSpeakingGradingJobQueueAgeAboveBound
+        expr: max by (job, queue_environment) (aihub_speaking_grading_job_oldest_queued_age_seconds{job="aihub-production-app",queue_environment="production"}) > 300
+        for: 2m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "A Production Speaking grading job has waited more than five minutes"
+          description: "Check the Speaking grading worker, BullMQ, and PostgreSQL for a stalled queue."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-queue
 
   - name: aihub-email-outbox
     rules:

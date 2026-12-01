@@ -75,7 +75,15 @@ describe('SpeakingGradingJobSweep', () => {
       SandboxDispatchBudgetPort,
       'release'
     >;
-    const sweep = new SpeakingGradingJobSweep(repository, queue, sandboxBudget);
+    const recordOutcome = jest.fn(() => {
+      throw new Error('metrics unavailable');
+    });
+    const sweep = new SpeakingGradingJobSweep(
+      repository,
+      queue,
+      sandboxBudget,
+      recordOutcome,
+    );
 
     await expect(sweep.run(NOW)).resolves.toEqual({
       staleQueuedEnqueued: 1,
@@ -94,6 +102,9 @@ describe('SpeakingGradingJobSweep', () => {
       limit: SPEAKING_GRADING_JOB_POLICY.sweepBatchSize,
     });
     expect(queue.enqueue).toHaveBeenCalledTimes(2);
+    expect(recordOutcome).toHaveBeenCalledTimes(2);
+    expect(recordOutcome).toHaveBeenCalledWith('failed', 1);
+    expect(recordOutcome).toHaveBeenCalledWith('failed', 2);
     expect(repository.releaseExpiredLeases).toHaveBeenCalledWith(NOW);
     expect(repository.interruptStaleDispatches).toHaveBeenCalledWith(
       expect.objectContaining({

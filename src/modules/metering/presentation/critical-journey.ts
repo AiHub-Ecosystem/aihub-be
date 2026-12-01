@@ -1,5 +1,5 @@
 import type { OperationId } from '@/catalog/operation-id';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
 
 export type CriticalJourney =
   | 'graded_request'
@@ -13,6 +13,16 @@ const PUBLIC_ROUTE_ID_BY_SIGNATURE = new Map(
     id,
   ]),
 );
+
+export function gradingJobRouteForRequest(
+  method: string,
+  route: string,
+): string | undefined {
+  const id = PUBLIC_ROUTE_ID_BY_SIGNATURE.get(`${method} ${route}`);
+  return id !== undefined && publicRouteFamily(id) === 'speaking.gradingJobs'
+    ? id
+    : undefined;
+}
 
 export function criticalJourneyForRequest(
   method: string,

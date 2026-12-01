@@ -138,6 +138,11 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly environment: SpeakingAudioEnvironment;
   }): Promise<number>;
 
+  /** Oldest queued creation time in each Environment, or undefined for an empty queue. */
+  oldestQueuedCreatedAt(): Promise<
+    Readonly<Record<SpeakingAudioEnvironment, Date | undefined>>
+  >;
+
   // Sweep steps (ADR-0159 decision 6). Each is one conditional statement.
 
   /** Ids of jobs still `queued` that were created before `createdBefore`, oldest first. */
@@ -176,6 +181,23 @@ export interface SpeakingGradingJobRepositoryPort {
   deleteCreatedBefore(createdBefore: Date): Promise<number>;
 }
 
+export type RecordSpeakingGradingJobOutcome = (
+  outcome: 'succeeded' | 'failed',
+  count: number,
+) => void;
+
+export function observeSpeakingGradingJobOutcome(
+  record: RecordSpeakingGradingJobOutcome | undefined,
+  outcome: Parameters<RecordSpeakingGradingJobOutcome>[0],
+  count = 1,
+): void {
+  try {
+    record?.(outcome, count);
+  } catch {
+    // A metrics failure cannot interrupt settlement or sweep recovery.
+  }
+}
+
 /**
  * The BullMQ execution queue: a wake-up signal carrying only the job id. The
  * adapter sets BullMQ's job id to `jobId`, one attempt, no stalled re-runs, and
@@ -194,3 +216,6 @@ export const SPEAKING_GRADING_JOB_REPOSITORY = Symbol(
   'SPEAKING_GRADING_JOB_REPOSITORY',
 );
 export const SPEAKING_GRADING_JOB_QUEUE = Symbol('SPEAKING_GRADING_JOB_QUEUE');
+export const SPEAKING_GRADING_JOB_OUTCOME_RECORDER = Symbol(
+  'SPEAKING_GRADING_JOB_OUTCOME_RECORDER',
+);

@@ -163,6 +163,7 @@ export class GradingOrchestrator implements GradingOrchestratorPort {
           work === undefined
             ? context
             : { ...context, signal: work.signal, deadlineAt: work.deadlineAt },
+          command.onAiServiceAttemptSettled,
         )) as DispatchResult<ResponseForCommand<C>>;
         command.onAiServiceResultAvailable?.();
         return result;
