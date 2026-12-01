@@ -1,7 +1,4 @@
-import {
-  EMAIL_KIND_POLICIES,
-  type EmailDeliveryKind,
-} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   EmailPayloadCipherPort,
   EmailPayloadContext,
@@ -9,9 +6,12 @@ import type {
 import {
   ACCOUNT_CLOSURE_CONFIRMATION_KIND,
   accountEmailErasureAction,
+  isEmailDeliveryKind,
+  isEmailErasureCandidate,
 } from '@/modules/auth/email-delivery/application/outbox/account-email-erasure';
 import type {
   AccountErasureSubject,
+  AccountInvitationErasure,
   ErasureStoreStatus,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { Prisma } from '@prisma-client/client';
@@ -58,14 +58,11 @@ async function unrelatedAuthCredentials(
   return new Set([...verificationRows, ...resetRows].map(({ id }) => id));
 }
 
-function isEmailDeliveryKind(kind: string): kind is EmailDeliveryKind {
-  return Object.hasOwn(EMAIL_KIND_POLICIES, kind);
-}
-
 export async function eraseQueuedAccountEmail(
   transaction: Prisma.TransactionClient,
   createCipher: () => EmailPayloadCipherPort,
   subject: AccountErasureSubject,
+  findInvitationCredentials: AccountInvitationErasure<Prisma.TransactionClient>['findInvitationCredentials'],
 ): Promise<ErasureStoreStatus> {
   let cursor = '';
   let changed = false;
@@ -107,10 +104,7 @@ export async function eraseQueuedAccountEmail(
     const invitations =
       invitationIds.length === 0
         ? []
-        : await transaction.organizationInvitation.findMany({
-            where: { id: { in: invitationIds } },
-            select: { id: true, email: true, invitedBy: true },
-          });
+        : await findInvitationCredentials(transaction, invitationIds);
     const invitationsById = new Map(
       invitations.map((invitation) => [invitation.id, invitation]),
     );
@@ -122,22 +116,22 @@ export async function eraseQueuedAccountEmail(
       credentialId,
       payloadCiphertext,
     } of rows) {
-      if (
-        (kind === 'verification_email' || kind === 'password_reset_email') &&
-        credentialId !== null &&
-        unrelated.has(credentialId)
-      )
-        continue;
       const invitation =
         kind === 'organization_invite_email' && credentialId !== null
           ? invitationsById.get(credentialId)
           : undefined;
       // The invitation and its outbox credential reference commit together.
+      const unrelatedAuthCredential =
+        (kind === 'verification_email' || kind === 'password_reset_email') &&
+        credentialId !== null &&
+        unrelated.has(credentialId);
       if (
-        invitation !== undefined &&
-        inviterId !== subject.id &&
-        invitation.invitedBy !== subject.id &&
-        !subject.canonicalEmails.includes(invitation.email)
+        !isEmailErasureCandidate(
+          subject,
+          unrelatedAuthCredential,
+          invitation,
+          inviterId,
+        )
       )
         continue;
       if (!isEmailDeliveryKind(kind) || payloadCiphertext === null)
@@ -179,6 +173,8 @@ export async function eraseQueuedAccountEmail(
             : {
                 status: 'cancelled',
                 payloadCiphertext: null,
+                organizationId: null,
+                inviterId: null,
                 completedAt: clock.now,
                 cancelReason: 'not_actionable',
                 leaseOwner: null,

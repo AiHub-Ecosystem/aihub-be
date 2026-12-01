@@ -107,7 +107,7 @@ export interface OrganizationAuditEvent {
   readonly outcome: OrganizationAuditOutcome;
   readonly targetType: OrganizationAuditTargetType;
   readonly targetId: string;
-  readonly targetLabel: string;
+  readonly targetLabel: string | null;
   readonly detail: Readonly<Record<string, unknown>>;
   readonly requestId: string;
   readonly occurredAt: Date;
@@ -195,7 +195,7 @@ interface InvitationRevokedDraft {
   readonly action: 'invitation.revoked';
   readonly invitationId: string;
   /** The normalized email, kept plaintext and removable by Audit redaction. */
-  readonly email: string;
+  readonly email: string | null;
   readonly role: OrganizationAuditRole;
   readonly denial?: OrganizationAuditDenial;
 }
@@ -289,7 +289,7 @@ export type OrganizationAuditDraft =
 interface Shape {
   readonly targetType: OrganizationAuditTargetType;
   readonly targetId: string;
-  readonly targetLabel: string;
+  readonly targetLabel: string | null;
   readonly detail: Readonly<Record<string, unknown>>;
   readonly outcome: OrganizationAuditOutcome;
 }

@@ -23,7 +23,10 @@ Organization can invite the same address while the closed account still holds it
    or `failed`.
 2. Keep the canonical email and original username until the work that depends on
    them is confirmed. Clear identifying audit labels under #653 before deleting
-   the invitation rows needed to find those labels. Erasure covers incoming
+   the invitation rows needed to find those labels. Clear membership target
+   labels by the stable account ID. The audit outcome reports label redaction.
+   Historical ownership-transfer detail is covered by #653 and remains
+   addressable by the audit actor ID. Erasure covers incoming
    invitations in every state. The final cleanup and release of the canonical
    email serialize with creation of invitations for that address. An invitation
    committed before release is in scope. An invitation created after release is

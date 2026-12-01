@@ -35,6 +35,7 @@ import {
   LOCK_MEMBERSHIP_AUTHORITY_SQL,
   membershipAuthority,
 } from './organization-invitation-membership-authority';
+import { lockInvitationRecipient } from './postgres-invitation-erasure';
 
 const LOCK_ORGANIZATION_FOR_REVOKE_SQL = `
   SELECT id, status
@@ -76,7 +77,11 @@ export class PostgresOrganizationInvitationRevokeRepository
     }
 
     const stamp = auditStamp(input, input.actorUserId, input.now);
-    let refused: OrganizationAuditDraft | undefined;
+    let refused:
+      | (Extract<OrganizationAuditDraft, { action: 'invitation.revoked' }> & {
+          email: string;
+        })
+      | undefined;
 
     try {
       return await identityTransaction(
@@ -208,8 +213,25 @@ export class PostgresOrganizationInvitationRevokeRepository
         },
       );
     } catch (error) {
-      if (refused !== undefined) {
-        await recordOrganizationAuditDenial(this.client, stamp, refused);
+      const denial = refused;
+      if (denial !== undefined) {
+        await recordOrganizationAuditDenial(
+          this.client,
+          stamp,
+          denial,
+          async (transaction) => {
+            await lockInvitationRecipient(transaction, denial.email);
+            const invitation =
+              await transaction.organizationInvitation.findFirst({
+                where: {
+                  id: denial.invitationId,
+                  organizationId: input.organizationId,
+                },
+                select: { id: true },
+              });
+            return invitation === null ? { ...denial, email: null } : denial;
+          },
+        );
       }
       if (error instanceof AppError) {
         throw error;

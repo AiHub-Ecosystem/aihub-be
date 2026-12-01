@@ -9,8 +9,9 @@ import {
 import type {
   AccountErasureSubject,
   AccountInvitationErasure,
+  CredentialErasureStores,
   ErasureStoreStatus,
-  ErasureStores,
+  IdentityErasureStores,
   UserAccountErasureStore,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import {
@@ -34,6 +35,17 @@ class UnconfirmedOutbox extends Error {
   }
 }
 
+async function eraseCredentialStore(
+  erase: () => Promise<{ count: number }>,
+): Promise<ErasureStoreStatus> {
+  try {
+    const { count } = await erase();
+    return erasureStatusFor(count);
+  } catch {
+    return 'failed';
+  }
+}
+
 export class PostgresUserAccountErasureRepository
   implements UserAccountErasureStore
 {
@@ -51,39 +63,40 @@ export class PostgresUserAccountErasureRepository
     return account?.status;
   }
 
-  async eraseCredentials(userAccountId: string): Promise<ErasureStores> {
+  async eraseCredentials(
+    userAccountId: string,
+  ): Promise<CredentialErasureStores> {
     const where = { userAccountId };
-    const credentialStores = {
-      user_mfa_factors: () => this.client.userMfaFactor.deleteMany({ where }),
-      user_mfa_recovery_codes: () =>
+    return {
+      user_mfa_factors: await eraseCredentialStore(() =>
+        this.client.userMfaFactor.deleteMany({ where }),
+      ),
+      user_mfa_recovery_codes: await eraseCredentialStore(() =>
         this.client.userMfaRecoveryCode.deleteMany({ where }),
-      refresh_tokens: () => this.client.refreshToken.deleteMany({ where }),
-      web_sessions: () => this.client.webSession.deleteMany({ where }),
-      email_verification_tokens: () =>
+      ),
+      refresh_tokens: await eraseCredentialStore(() =>
+        this.client.refreshToken.deleteMany({ where }),
+      ),
+      web_sessions: await eraseCredentialStore(() =>
+        this.client.webSession.deleteMany({ where }),
+      ),
+      email_verification_tokens: await eraseCredentialStore(() =>
         this.client.emailVerificationToken.deleteMany({ where }),
-      password_reset_tokens: () =>
+      ),
+      password_reset_tokens: await eraseCredentialStore(() =>
         this.client.passwordResetToken.deleteMany({ where }),
+      ),
     };
-    const stores: Record<string, ErasureStoreStatus> = {};
-    for (const [store, erase] of Object.entries(credentialStores)) {
-      try {
-        const { count } = await erase();
-        stores[store] = erasureStatusFor(count);
-      } catch {
-        stores[store] = 'failed';
-      }
-    }
-    return stores;
   }
 
-  async eraseIdentity(userAccountId: string): Promise<ErasureStores> {
+  async eraseIdentity(userAccountId: string): Promise<IdentityErasureStores> {
     const pending = {
       email_delivery_requests: 'in progress',
-      organization_audit_events: 'in progress',
+      organization_audit_labels: 'in progress',
       organization_invitations: 'in progress',
       auth_identities: 'in progress',
       user_accounts: 'in progress',
-    } satisfies Record<string, ErasureStoreStatus>;
+    } satisfies IdentityErasureStores;
     let stage: keyof typeof pending = 'user_accounts';
     try {
       return await authTransaction(
@@ -107,7 +120,7 @@ export class PostgresUserAccountErasureRepository
           if (identityAlreadyErased(account.username, canonicalEmails.length)) {
             return {
               email_delivery_requests: 'already absent',
-              organization_audit_events: 'already absent',
+              organization_audit_labels: 'already absent',
               organization_invitations: 'already absent',
               auth_identities: 'already absent',
               user_accounts: 'already absent',
@@ -127,12 +140,12 @@ export class PostgresUserAccountErasureRepository
           });
           if (!confirmedErasure(emailStatus))
             throw new UnconfirmedOutbox(emailStatus);
-          stage = 'organization_audit_events';
-          const auditLabels =
-            await this.invitations.redactInvitationAuditLabels(
-              transaction,
-              canonicalEmails,
-            );
+          stage = 'organization_audit_labels';
+          const auditLabels = await this.invitations.redactAccountAuditLabels(
+            transaction,
+            canonicalEmails,
+            userAccountId,
+          );
           stage = 'organization_invitations';
           const invitations = await this.invitations.eraseAccountInvitations(
             transaction,
@@ -149,7 +162,7 @@ export class PostgresUserAccountErasureRepository
           });
           return {
             email_delivery_requests: emailStatus,
-            organization_audit_events: erasureStatusFor(auditLabels),
+            organization_audit_labels: erasureStatusFor(auditLabels),
             organization_invitations: erasureStatusFor(invitations),
             auth_identities: erasureStatusFor(count),
             user_accounts: 'erased',

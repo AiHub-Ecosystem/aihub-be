@@ -123,12 +123,22 @@ export async function recordOrganizationAuditDenial(
   client: IdentityRepositoryClient,
   stamp: Omit<OrganizationAuditStamp, 'id'>,
   draft: OrganizationAuditDraft,
+  resolveDraft?: (
+    transaction: Prisma.TransactionClient,
+  ) => Promise<OrganizationAuditDraft>,
 ): Promise<void> {
   try {
     // Its own transaction, declared to the Organization seam (#785): the
     // transaction that refused the attempt has already rolled back.
-    await identityTransaction(client, stamp.organizationId, (transaction) =>
-      recordOrganizationAuditEvent(transaction, stamp, draft),
+    await identityTransaction(
+      client,
+      stamp.organizationId,
+      async (transaction) =>
+        recordOrganizationAuditEvent(
+          transaction,
+          stamp,
+          resolveDraft === undefined ? draft : await resolveDraft(transaction),
+        ),
     );
   } catch {
     logger.error({

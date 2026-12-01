@@ -116,6 +116,8 @@ const CLAIM_SQL = `
     SELECT request.id
     FROM email_delivery_requests request
     JOIN claim_candidates candidate ON candidate.id = request.id
+    WHERE request.status = 'queued'
+      AND (request.lease_expires_at IS NULL OR request.lease_expires_at <= $1)
     ORDER BY candidate.priority, candidate.candidate_tier,
              candidate.created_at, candidate.id
     LIMIT $2

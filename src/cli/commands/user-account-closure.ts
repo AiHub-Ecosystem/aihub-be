@@ -17,8 +17,9 @@ import type {
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import {
   eraseAccountInvitations,
+  findInvitationCredentials,
   lockInvitationRecipient,
-  redactInvitationAuditLabels,
+  redactAccountAuditLabels,
 } from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 
@@ -56,7 +57,8 @@ export async function runEraseUserAccountCommand(
       () => createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
       {
         lockInvitationRecipient,
-        redactInvitationAuditLabels,
+        findInvitationCredentials,
+        redactAccountAuditLabels,
         eraseAccountInvitations,
       },
     );
@@ -119,11 +121,16 @@ export async function runCloseUserAccountCommand(
       emit(
         `Closed User Account ${result.username} (${result.userId}): revoked ${sessions(result.revokedSessions)}, and disabled ${result.disabledMemberships} memberships; recorded as ${context.requestId}.`,
       );
-      const erased = await runEraseUserAccountCommand({
-        ...input,
-        userAccountId: result.userId,
-      });
-      return erased === 'erased' ? 'closed' : 'erasure_incomplete';
+      try {
+        const erased = await runEraseUserAccountCommand({
+          ...input,
+          userAccountId: result.userId,
+        });
+        return erased === 'erased' ? 'closed' : 'erasure_incomplete';
+      } catch {
+        emit(`Account erasure for ${result.userId} could not be confirmed.`);
+        return 'erasure_incomplete';
+      }
     }
     case 'would_close':
       emit(

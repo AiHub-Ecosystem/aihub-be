@@ -1054,6 +1054,11 @@ Both commands append an immutable audit record to `user_account_status_audits` n
 
 ### Closing a User Account
 
+Before running identity erasure, finish the rollout and drain older API
+processes and notification jobs. Invitation creation and notice enqueue must
+use the locking protocol shipped with erasure. Apply the same requirement
+after a rollback before resuming erasure.
+
 Account closure is terminal ([ADR-0209](../adr/0209-user-account-closure.md),
 [ADR-0210](../adr/0210-account-closure-releases-memberships.md)). In one
 transaction it sets the account `closed`, ends every session and open token,
@@ -1071,7 +1076,8 @@ revoke and which Organizations block it.
 bun run cli user:close --user <id-or-username> \
   --actor <active-operator-username> --reason subject_request \
   --target production --dry-run true
-bun run cli user:close --user <id-or-username> \
+docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.mjs \
+  --timeout-seconds 180 scripts/cli/cli.mjs user:close --user <id-or-username> \
   --actor <active-operator-username> --reason subject_request \
   --target production
 ```
@@ -1084,10 +1090,14 @@ already closed account reports it and records nothing.
 
 If erasure is incomplete, the account stays closed and the command reports the
 account ID and the status of each store. Once the failed store is available or
-the dispatch lease ends, resume using that ID.
+the dispatch lease ends, resume using that ID. Run the real close and erasure
+from the active Production service on the host so the CLI has the outbox
+keyring rendered by Vault Agent, including the retained key versions.
 
 ```sh
-bun run cli user:erase --user <account-id> --target production
+docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.mjs \
+  --timeout-seconds 180 scripts/cli/cli.mjs user:erase --user <account-id> \
+  --target production
 ```
 
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
@@ -1348,7 +1358,9 @@ list the `closed` account IDs in the newest dump you can still read. Before
 admitting traffic, the restore operator runs `user:erase --user <account-id>`
 for each ID that is closed in the restored database. If the restored account
 predates its closure, replay `user:close` by ID with the recorded reason, then
-confirm erasure. Resolve sole-owner refusals and incomplete erasure before
+confirm erasure. Use the [Production operator commands](#closing-a-user-account)
+with an environment configured for the restored database and its retained
+outbox keys. Resolve sole-owner refusals and incomplete erasure before
 admitting traffic.
 
 When an account to be closed is the only owner of a suspended Organization,

@@ -58,8 +58,11 @@ amended by [ADR-0210](../adr/0210-account-closure-releases-memberships.md) and
 `user:close` (#650) sets `closed`, ends sessions, and disables memberships.
 It then starts identity erasure (#651). The closed account keeps its canonical
 email until the stores that need it have been checked. After erasure, the account
-row remains as an opaque reference for retained records. Avatar cleanup (#652)
-and the remaining Organization audit redaction (#653) are tracked separately.
+row remains as an opaque reference for retained records. Erasure clears
+invitation and membership target labels. Historical ownership-transfer audit
+details can still carry the previous owner's username. #653 tracks their
+redaction and can identify those records by the retained audit actor ID.
+Avatar cleanup is tracked in #652.
 
 | ID     | Outcome at Account closure                                                                                                                                                                                                                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

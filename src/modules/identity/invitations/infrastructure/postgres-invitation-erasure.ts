@@ -1,6 +1,16 @@
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
 import type { Prisma } from '@prisma-client/client';
 
+export function findInvitationCredentials(
+  transaction: Prisma.TransactionClient,
+  invitationIds: readonly string[],
+): Promise<readonly { id: string; email: string; invitedBy: string }[]> {
+  return transaction.organizationInvitation.findMany({
+    where: { id: { in: [...invitationIds] } },
+    select: { id: true, email: true, invitedBy: true },
+  });
+}
+
 export async function lockInvitationRecipient(
   transaction: Prisma.TransactionClient,
   canonicalEmail: string,
@@ -13,9 +23,10 @@ export async function lockInvitationRecipient(
   );
 }
 
-export async function redactInvitationAuditLabels(
+export async function redactAccountAuditLabels(
   transaction: Prisma.TransactionClient,
   emails: readonly string[],
+  userAccountId: string,
 ): Promise<number> {
   // Revoke and acceptance can append audit events while holding an invitation lock.
   await identityRows(
@@ -26,12 +37,16 @@ export async function redactInvitationAuditLabels(
   );
   return transaction.$executeRawUnsafe(
     `UPDATE organization_audit_events AS event SET target_label = NULL
-     FROM organization_invitations AS invitation
-     WHERE invitation.email = ANY($1::text[])
-       AND event.organization_id = invitation.organization_id
-       AND event.target_type = 'invitation' AND event.target_id = invitation.id
-       AND event.target_label IS NOT NULL`,
+     WHERE event.target_label IS NOT NULL
+       AND ((event.target_type = 'membership' AND event.target_id = $2)
+         OR (event.target_type = 'invitation' AND EXISTS (
+           SELECT 1 FROM organization_invitations AS invitation
+           WHERE invitation.email = ANY($1::text[])
+             AND invitation.organization_id = event.organization_id
+             AND invitation.id = event.target_id
+         )))`,
     emails,
+    userAccountId,
   );
 }
 

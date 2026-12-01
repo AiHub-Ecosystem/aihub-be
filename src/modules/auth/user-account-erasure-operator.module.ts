@@ -23,6 +23,7 @@ export function createOperatorUserAccountErasure(
           transaction,
           () => createEmailPayloadCipher(emailOutboxSecrets()),
           subject,
+          invitations.findInvitationCredentials,
         ),
       invitations,
     ),

@@ -12,13 +12,19 @@ export interface AccountErasureSubject {
 }
 
 export interface AccountInvitationErasure<Transaction> {
+  findInvitationCredentials(
+    this: void,
+    transaction: Transaction,
+    invitationIds: readonly string[],
+  ): Promise<readonly InvitationErasureCredential[]>;
   lockInvitationRecipient(
     transaction: Transaction,
     email: string,
   ): Promise<void>;
-  redactInvitationAuditLabels(
+  redactAccountAuditLabels(
     transaction: Transaction,
     emails: readonly string[],
+    userAccountId: string,
   ): Promise<number>;
   eraseAccountInvitations(
     transaction: Transaction,
@@ -26,7 +32,36 @@ export interface AccountInvitationErasure<Transaction> {
   ): Promise<number>;
 }
 
-export type ErasureStores = Readonly<Record<string, ErasureStoreStatus>>;
+export interface InvitationErasureCredential {
+  readonly id: string;
+  readonly email: string;
+  readonly invitedBy: string;
+}
+
+export type CredentialErasureStores = Readonly<
+  Record<
+    | 'user_mfa_factors'
+    | 'user_mfa_recovery_codes'
+    | 'refresh_tokens'
+    | 'web_sessions'
+    | 'email_verification_tokens'
+    | 'password_reset_tokens',
+    ErasureStoreStatus
+  >
+>;
+
+export type IdentityErasureStores = Readonly<
+  Record<
+    | 'email_delivery_requests'
+    | 'organization_audit_labels'
+    | 'organization_invitations'
+    | 'auth_identities'
+    | 'user_accounts',
+    ErasureStoreStatus
+  >
+>;
+
+type ErasureStores = CredentialErasureStores & IdentityErasureStores;
 
 export type UserAccountErasureResult =
   | { readonly kind: 'not_found' | 'not_closed' }
@@ -42,7 +77,7 @@ export interface EraseUserAccountPort {
 
 export interface UserAccountErasureStore {
   accountStatus(userAccountId: string): Promise<string | undefined>;
-  eraseCredentials(userAccountId: string): Promise<ErasureStores>;
-  eraseIdentity(userAccountId: string): Promise<ErasureStores>;
+  eraseCredentials(userAccountId: string): Promise<CredentialErasureStores>;
+  eraseIdentity(userAccountId: string): Promise<IdentityErasureStores>;
   close(): Promise<void>;
 }

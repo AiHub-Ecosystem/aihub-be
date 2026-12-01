@@ -2,10 +2,29 @@ import type {
   CloseUserAccountInput,
   CloseUserAccountResult,
 } from '@/modules/auth/shared/application/user-account-closure.port';
-import type { UserAccountErasureResult } from '@/modules/auth/shared/application/user-account-erasure.port';
+import type {
+  ErasureStoreStatus,
+  UserAccountErasureResult,
+} from '@/modules/auth/shared/application/user-account-erasure.port';
 import { runCloseUserAccountCommand } from './user-account-closure';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
+
+function storeResults(emailStatus: ErasureStoreStatus) {
+  return {
+    user_mfa_factors: 'already absent',
+    user_mfa_recovery_codes: 'already absent',
+    refresh_tokens: 'already absent',
+    web_sessions: 'already absent',
+    email_verification_tokens: 'already absent',
+    password_reset_tokens: 'already absent',
+    email_delivery_requests: emailStatus,
+    organization_audit_labels: 'already absent',
+    organization_invitations: 'already absent',
+    auth_identities: 'erased',
+    user_accounts: 'erased',
+  } as const;
+}
 
 function closing(result: CloseUserAccountResult) {
   const calls: CloseUserAccountInput[] = [];
@@ -27,9 +46,9 @@ function closing(result: CloseUserAccountResult) {
 async function run(
   result: CloseUserAccountResult,
   dryRun = false,
-  erasure: UserAccountErasureResult = {
+  erasure: UserAccountErasureResult | Error = {
     kind: 'erased',
-    stores: { auth_identities: 'erased' },
+    stores: storeResults('already absent'),
   },
 ) {
   const { repository, calls } = closing(result);
@@ -45,6 +64,7 @@ async function run(
     erasureRepository: {
       async erase(userAccountId) {
         erasedIds.push(userAccountId);
+        if (erasure instanceof Error) throw erasure;
         return erasure;
       },
       async close() {},
@@ -109,11 +129,23 @@ describe('runCloseUserAccountCommand', () => {
   it('returns an incomplete outcome and the account ID when erasure must finish later', async () => {
     const { outcome, lines } = await run({ kind: 'closed', ...CLOSED }, false, {
       kind: 'incomplete',
-      stores: { email_delivery_requests: 'in progress' },
+      stores: storeResults('in progress'),
     });
     expect(outcome).toBe('erasure_incomplete');
     expect(lines).toContain('Account erasure for usr_target:');
     expect(lines).toContain('email_delivery_requests: in progress');
+  });
+
+  it('reports an incomplete erasure with the closed account ID after a connection exception', async () => {
+    const { outcome, lines } = await run(
+      { kind: 'closed', ...CLOSED },
+      false,
+      new Error('database unavailable'),
+    );
+    expect(outcome).toBe('erasure_incomplete');
+    expect(lines).toContain(
+      'Account erasure for usr_target could not be confirmed.',
+    );
   });
 
   it('names every Organization the account alone owns', async () => {

@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -14,10 +16,12 @@ import {
 } from '@/modules/auth/public/user-account-status';
 import {
   eraseAccountInvitations,
+  findInvitationCredentials,
   lockInvitationRecipient,
-  redactInvitationAuditLabels,
+  redactAccountAuditLabels,
 } from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { PostgresOrganizationInvitationCreateRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository';
+import { PostgresOrganizationInvitationRevokeRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-revoke.repository';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
@@ -87,7 +91,8 @@ function erase(
 ) {
   return createOperatorUserAccountErasure(client, () => keyring, {
     lockInvitationRecipient,
-    redactInvitationAuditLabels,
+    findInvitationCredentials,
+    redactAccountAuditLabels,
     eraseAccountInvitations,
   }).erase(userAccountId);
 }
@@ -172,6 +177,18 @@ async function queue(
 
 it('refuses an active account and releases the identifiers of a closed account once', async () => {
   const userAccountId = await account('active');
+  const command = promisify(execFile)(
+    process.execPath,
+    ['scripts/cli/cli.mjs', 'user:erase', '--user', userAccountId],
+    {
+      env: { ...process.env, CONTROL_PLANE_DATABASE_URL: testDatabaseUrl() },
+    },
+  );
+  await expect(command).rejects.toHaveProperty('code', 1);
+  await expect(command).rejects.toHaveProperty(
+    'stdout',
+    expect.stringContaining('must be closed before erasure'),
+  );
   await expect(erase(userAccountId)).resolves.toEqual({ kind: 'not_closed' });
   await expect(
     client.authIdentity.count({ where: { userAccountId } }),
@@ -231,6 +248,62 @@ it('refuses an active account and releases the identifiers of a closed account o
   await expect(
     client.emailDeliveryRequest.findFirst({ where: { credentialId: tokenId } }),
   ).resolves.toMatchObject({ status: 'queued' });
+});
+
+it('keeps the denial event without restoring a redacted invitation email', async () => {
+  const accountId = await account('closed');
+  const actorId = await owner();
+  const invitationId = `oiv_${ulid()}`;
+  await invite(actorId, invitationId);
+  await client.organizationMembership.updateMany({
+    where: { userAccountId: actorId },
+    data: { role: 'member' },
+  });
+  const revoked = await client.$transaction(async (transaction) => {
+    await lockInvitationRecipient(transaction, EMAIL);
+    const [backend] = await transaction.$queryRaw<
+      readonly { pid: number }[]
+    >`SELECT pg_backend_pid() AS pid`;
+    const now = new Date();
+    const revocation = new PostgresOrganizationInvitationRevokeRepository(
+      client,
+    )
+      .revokeInvitation({
+        context: createRequestContext({
+          requestId: `req_${ulid()}`,
+          receivedAt: now,
+          deadlineMs: 5_000,
+          organizationId: ORGANIZATION_ID,
+          userId: actorId,
+          scopes: [],
+        }),
+        actorUserId: actorId,
+        organizationId: ORGANIZATION_ID,
+        invitationId,
+        now,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    await waitForBlockedBy(pool, backend?.pid);
+    await redactAccountAuditLabels(transaction, [EMAIL], accountId);
+    await eraseAccountInvitations(transaction, [EMAIL]);
+    return { revocation };
+  });
+  await expect(revoked.revocation).resolves.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await expect(
+    client.organizationAuditEvent.findFirst({
+      where: { action: 'invitation.revoked', targetId: invitationId },
+      select: { outcome: true, targetLabel: true, actorUserAccountId: true },
+    }),
+  ).resolves.toEqual({
+    outcome: 'denied',
+    targetLabel: null,
+    actorUserAccountId: actorId,
+  });
 });
 
 it('erases a populated account and keeps its memberships, sent invitations, and audit references', async () => {
@@ -339,7 +412,7 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
       web_sessions: 'erased',
       email_verification_tokens: 'erased',
       password_reset_tokens: 'erased',
-      organization_audit_events: 'erased',
+      organization_audit_labels: 'erased',
       organization_invitations: 'erased',
       email_delivery_requests: 'erased',
     },
@@ -389,6 +462,12 @@ it('erases a populated account and keeps its memberships, sent invitations, and 
       (row) => row.actorUserAccountId === actorId && row.targetLabel === null,
     ),
   ).toBe(true);
+  await expect(
+    client.organizationAuditEvent.findFirst({
+      where: { action: 'membership.disabled', targetId: userAccountId },
+      select: { actorUserAccountId: true, targetLabel: true },
+    }),
+  ).resolves.toEqual({ actorUserAccountId: actorId, targetLabel: null });
   await expect(
     client.emailDeliveryRequest.count({
       where: { status: 'cancelled', payloadCiphertext: null },
