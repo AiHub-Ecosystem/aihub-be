@@ -87,6 +87,35 @@ describe('ConfiguredRuntimeSecretProvider', () => {
     });
   });
 
+  it('loads the Writing preview credential from its separate file', () => {
+    const provider = new ConfiguredRuntimeSecretProvider(
+      options({
+        writingPracticePreviewTokenFile: 'preview-token',
+        readFile: () => 'writing-dev-token\n',
+      }),
+    );
+
+    expect(provider.getSnapshot()).toMatchObject({
+      aiWriting: { token: writingToken },
+      writingPracticePreviewToken: 'writing-dev-token',
+    });
+  });
+
+  it.each(['', writingToken])(
+    'rejects an empty or reused Writing preview credential (%#)',
+    (fileContents) => {
+      expect(
+        () =>
+          new ConfiguredRuntimeSecretProvider(
+            options({
+              writingPracticePreviewTokenFile: 'preview-token',
+              readFile: () => fileContents,
+            }),
+          ),
+      ).toThrow('Writing practice preview credential is invalid');
+    },
+  );
+
   it('loads an Agent-rendered JSON snapshot and keeps it stable after startup', () => {
     let fileContents = JSON.stringify({
       'ai-speaking': {

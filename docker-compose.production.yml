@@ -167,6 +167,7 @@ services:
       - ${VAULT_CA_CERT_FILE:?VAULT_CA_CERT_FILE is required}:/etc/aihub/vault/ca.pem:ro
       - ./ops/vault/agent/aihub-runtime.hcl:/etc/aihub/vault/agent.hcl:ro
       - ./ops/vault/templates/runtime-secrets.json.ctmpl:/etc/aihub/vault/runtime-secrets.json.ctmpl:ro
+      - ./ops/vault/templates/writing-practice-preview-token.ctmpl:/etc/aihub/vault/writing-practice-preview-token.ctmpl:ro
       - ./ops/vault/templates/auth-mfa-secrets.json.ctmpl:/etc/aihub/vault/auth-mfa-secrets.json.ctmpl:ro
       - ./ops/vault/templates/connection-secrets.json.ctmpl:/etc/aihub/vault/connection-secrets.json.ctmpl:ro
       - ./ops/vault/templates/email-wal-secrets.json.ctmpl:/etc/aihub/vault/email-wal-secrets.json.ctmpl:ro
@@ -378,6 +379,9 @@ services:
       # Sandbox only: the route is available only on the Sandbox host and
       # runtime; its assertions are rejected by Production.
       AIHUB_SANDBOX_ORG_IDS: ${AIHUB_SANDBOX_ORG_IDS:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: ${AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL: ${AIHUB_SANDBOX_WRITING_PRACTICE_URL:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: ${AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:+/run/secrets/aihub/writing-practice-preview-token}
       CUSTOMER_WEB_BASE_URL: ${CUSTOMER_WEB_SANDBOX_BASE_URL:-}
       # Its own Avatar bucket: the records live in the Sandbox database, so a
       # shared bucket would make each deployment's sweep delete the other's
@@ -403,6 +407,9 @@ services:
       AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
       AIHUB_LISTEN_SOCKET: ${AIHUB_SOCKET_DIR:+/run/aihub-sock/app-sandbox-slot-b.sock}
       AIHUB_SANDBOX_ORG_IDS: ${AIHUB_SANDBOX_ORG_IDS:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: ${AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL: ${AIHUB_SANDBOX_WRITING_PRACTICE_URL:-}
+      AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: ${AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:+/run/secrets/aihub/writing-practice-preview-token}
       CUSTOMER_WEB_BASE_URL: ${CUSTOMER_WEB_SANDBOX_BASE_URL:-}
       SEAWEEDFS_USER_ASSET_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_BUCKET:-}
       SEAWEEDFS_USER_ASSET_STAGING_BUCKET: ${SEAWEEDFS_SANDBOX_USER_ASSET_STAGING_BUCKET:-}

@@ -9,7 +9,11 @@ import {
   jitteredRetryAfterMs,
 } from '@/common/errors/retry-jitter';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
-import { setDownstreamBreakerState } from './downstream-breaker-metrics';
+import {
+  WRITING_PRACTICE_PREVIEW_BREAKER,
+  setDownstreamBreakerState,
+} from './downstream-breaker-metrics';
+import type { DownstreamTarget } from './downstream-http.client';
 
 const WINDOW_MS = 10_000;
 const RESET_TIMEOUT_MS = 30_000;
@@ -41,8 +45,8 @@ function isOpenBreakerError(error: unknown): boolean {
 }
 
 export class DownstreamCircuitBreakers implements OnModuleDestroy {
-  private readonly breakers: Map<OperationId, OperationBreaker>;
-  private readonly openedAt = new Map<OperationId, number>();
+  private readonly breakers: Map<string, OperationBreaker>;
+  private readonly openedAt = new Map<string, number>();
 
   constructor(private readonly random: () => number = Math.random) {
     this.breakers = new Map(
@@ -55,18 +59,23 @@ export class DownstreamCircuitBreakers implements OnModuleDestroy {
   async execute(
     operation: OperationId,
     action: DownstreamAction,
+    downstream?: DownstreamTarget,
   ): Promise<InternalAIServiceResponse<unknown>> {
-    let breaker = this.breakers.get(operation);
+    const key =
+      downstream === 'ai-writing-practice-preview'
+        ? WRITING_PRACTICE_PREVIEW_BREAKER
+        : operation;
+    let breaker = this.breakers.get(key);
     if (breaker === undefined) {
-      breaker = this.createBreaker(operation);
-      this.breakers.set(operation, breaker);
+      breaker = this.createBreaker(operation, key);
+      this.breakers.set(key, breaker);
     }
 
     try {
       return await breaker.fire(action);
     } catch (error) {
       if (!isOpenBreakerError(error)) throw error;
-      const openedAt = this.openedAt.get(operation);
+      const openedAt = this.openedAt.get(key);
       // The cooldown has expired once the probe can run, even if it finishes before this catch.
       const baseWait =
         openedAt === undefined
@@ -90,7 +99,10 @@ export class DownstreamCircuitBreakers implements OnModuleDestroy {
     this.openedAt.clear();
   }
 
-  private createBreaker(operation: OperationId): OperationBreaker {
+  private createBreaker(
+    operation: OperationId,
+    key: string = operation,
+  ): OperationBreaker {
     const breaker = new CircuitBreaker<
       [action: DownstreamAction],
       InternalAIServiceResponse<unknown>
@@ -101,21 +113,21 @@ export class DownstreamCircuitBreakers implements OnModuleDestroy {
       rollingCountTimeout: WINDOW_MS,
       timeout: false,
       errorFilter: (error) => !isCircuitFailure(error, operation),
-      name: operation,
+      name: key,
     });
     breaker.on('open', () => {
-      this.openedAt.set(operation, Date.now());
-      setDownstreamBreakerState(operation, 1);
+      this.openedAt.set(key, Date.now());
+      setDownstreamBreakerState(key, 1);
     });
     breaker.on('halfOpen', () => {
-      this.openedAt.delete(operation);
-      setDownstreamBreakerState(operation, 2);
+      this.openedAt.delete(key);
+      setDownstreamBreakerState(key, 2);
     });
     breaker.on('close', () => {
-      this.openedAt.delete(operation);
-      setDownstreamBreakerState(operation, 0);
+      this.openedAt.delete(key);
+      setDownstreamBreakerState(key, 0);
     });
-    setDownstreamBreakerState(operation, 0);
+    setDownstreamBreakerState(key, 0);
     return breaker;
   }
 }

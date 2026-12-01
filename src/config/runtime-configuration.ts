@@ -230,6 +230,18 @@ const fields = {
     maxValue: 2_147_483_647,
     requiredIn: PROD_MODES,
   },
+  AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: {
+    kind: 'string',
+    pattern: '^org_[A-Za-z0-9][A-Za-z0-9_-]*$',
+  },
+  AIHUB_SANDBOX_WRITING_PRACTICE_URL: {
+    kind: 'string',
+    format: 'url',
+  },
+  AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: {
+    kind: 'string',
+    format: 'absolute-path',
+  },
   DOWNSTREAM_AI_WRITING_URL: {
     kind: 'string',
     requiredIn: PROD_MODES,
@@ -430,6 +442,9 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_EMAIL_SEND_RATE_LIMIT',
     'AIHUB_EMAIL_SEND_RATE_DURATION_MS',
     'AIHUB_EMAIL_DAILY_SEND_BUDGET',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
     'DOWNSTREAM_AI_WRITING_URL',
     'DOWNSTREAM_AI_SPEAKING_URL',
     'AIHUB_LEGACY_BACKEND_URL',
@@ -845,6 +860,7 @@ export function loadRuntimeConfiguration(
   validateCustomerWebUrl(configuration, problems);
   validateHostBindings(configuration, problems);
   validateTraceEndpoint(configuration, problems);
+  validateWritingPracticePreview(configuration, problems);
   if (problems.length > 0) throw new RuntimeConfigurationError(problems);
   return Object.freeze(configuration);
 }
@@ -957,6 +973,43 @@ function validHostname(value: string): boolean {
   return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i.test(
     value.trim().replace(/\.$/, ''),
   );
+}
+
+function validateWritingPracticePreview(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  const fields = [
+    'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
+  ] as const;
+  if (fields.every((field) => config[field] === undefined)) return;
+
+  for (const field of fields) {
+    if (
+      config.AIHUB_RUNTIME_DATABASE_SCOPE !== 'sandbox' ||
+      config[field] === undefined
+    ) {
+      problems.push(field);
+    }
+  }
+
+  const previewUrl = config.AIHUB_SANDBOX_WRITING_PRACTICE_URL;
+  if (previewUrl === undefined) return;
+  const preview = URL.parse(previewUrl);
+  const standardOrigin =
+    config.DOWNSTREAM_AI_WRITING_URL === undefined
+      ? undefined
+      : URL.parse(config.DOWNSTREAM_AI_WRITING_URL)?.origin;
+  if (
+    preview === null ||
+    preview.protocol !== 'https:' ||
+    preview.href !== `${preview.origin}/` ||
+    preview.origin === standardOrigin
+  ) {
+    problems.push('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
+  }
 }
 
 function validateCustomerWebUrl(

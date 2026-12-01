@@ -35,6 +35,7 @@ export interface RuntimeSecretProviderOptions {
   readonly source: string | undefined;
   readonly secretsFile: string | undefined;
   readonly values: SecretValues;
+  readonly writingPracticePreviewTokenFile?: string | undefined;
   readonly readFile?: ReadFile;
 }
 
@@ -56,16 +57,46 @@ export class ConfiguredRuntimeSecretProvider implements RuntimeSecretProvider {
 
   constructor(options: RuntimeSecretProviderOptions) {
     const source = resolveSource(options);
-    this.snapshot = Object.freeze(
+    const snapshot =
       source === 'env'
         ? loadFromEnvironment(options)
-        : loadFromAgentFile(options),
-    );
+        : loadFromAgentFile(options);
+    const path = options.writingPracticePreviewTokenFile;
+    this.snapshot =
+      path === undefined
+        ? snapshot
+        : Object.freeze({
+            ...snapshot,
+            writingPracticePreviewToken: readWritingPracticePreviewToken(
+              path,
+              options.readFile ?? readUtf8File,
+              snapshot.aiWriting.token,
+            ),
+          });
   }
 
   getSnapshot(): RuntimeSecretSnapshot {
     return this.snapshot;
   }
+}
+
+function readWritingPracticePreviewToken(
+  path: string,
+  read: ReadFile,
+  standardToken: string,
+): string {
+  let token: string;
+  try {
+    token = read(path).trim();
+  } catch {
+    throw configurationError(
+      'Writing practice preview credential file is unreadable',
+    );
+  }
+  if (token === standardToken.trim() || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
+    throw configurationError('Writing practice preview credential is invalid');
+  }
+  return token;
 }
 
 function resolveSource(

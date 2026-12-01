@@ -64,6 +64,13 @@ $env:AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE = 'C:\secure\aihub-vault\staging\secre
 bun run vault:provision
 ```
 
+`ai-writing.json` requires `token` and accepts a separate dev-only bearer as
+`practice_preview_token` for the [Wispace Sandbox pilot](../../docs/adr/0202-writing-practice-sessions.md#wispace-sandbox-pilot).
+Provisioning replaces the Writing KV record. Include the preview field in each
+replacement while the pilot is enabled, even when rotating only the standard
+credential. Remove it from the bundle once pilot traffic has stopped and the
+disabled Sandbox slot is serving.
+
 `web-session.json` is required by the helper for the selected environment. It
 contains only `client_secret`, shared with the Customer Web BFF. It must be at
 least 32 random bytes — 43 or more characters of base64, base64url, or hex —
