@@ -240,17 +240,21 @@ Organizations through Organization Membership.
 _Avoid_: customer account (ambiguous between a person and an Organization)
 
 **Account closure**:
-The one-way act that ends an **AIHUB User Account**: sign-in stops, every
-session ends, and the account's personal data is erased or anonymized. The
-account itself remains as an identifier that no longer leads to a person, so
-records of what it did stay readable. It cannot be undone.
+The one-way act that ends an **AIHUB User Account**, stops sign-in, and ends
+every session. It begins **Account erasure**, which can finish after the account
+becomes closed.
 _Avoid_: account deletion (the account remains), deactivation (sounds
 reversible, like disabling)
 
 **Closed User Account**:
-An **AIHUB User Account** after **Account closure**. Unlike a disabled account,
-it can never be restored.
+An **AIHUB User Account** that has permanently lost access through **Account
+closure**. Its personal data can still be present while **Account erasure** is
+incomplete.
 _Avoid_: deleted account, inactive account
+
+**Account erasure**:
+The removal or anonymization of personal data belonging to a **Closed User
+Account**. The account remains as an opaque reference for retained records.
 
 **User Access JWT revocation**:
 Invalidating one issued User Access JWT before its normal expiry. It leaves

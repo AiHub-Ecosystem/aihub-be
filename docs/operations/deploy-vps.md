@@ -1059,8 +1059,8 @@ Account closure is terminal ([ADR-0209](../adr/0209-user-account-closure.md),
 transaction it sets the account `closed`, ends every session and open token,
 and disables every membership, writing a `membership.disabled` event with
 `cause: account_closure` in each Organization's trail. `user:disable` and
-`user:restore` refuse a closed account. Erasing the account's data is a
-separate step (#651).
+`user:restore` refuse a closed account. After the closure transaction commits,
+`user:close` starts identity erasure ([ADR-0213](../adr/0213-resumable-user-account-erasure.md)).
 
 Use `--reason subject_request` when the person asked, through any channel,
 and `--reason operator_decision` otherwise. Always preview first: the dry run
@@ -1081,6 +1081,17 @@ the only owner of an Organization (it names each one) or is the operator's
 own. The person transfers ownership first; for a suspended Organization, see
 [Restore rehearsal and restore](#restore-rehearsal-and-restore). Closing an
 already closed account reports it and records nothing.
+
+If erasure is incomplete, the account stays closed and the command reports the
+account ID and the status of each store. Once the failed store is available or
+the dispatch lease ends, resume using that ID.
+
+```sh
+bun run cli user:erase --user <account-id> --target production
+```
+
+The CLI exits nonzero while any store reports `in progress` or `failed`. The
+canonical email stays reserved until the cleanup that depends on it is confirmed.
 
 ### Scheduled operator jobs
 
@@ -1333,10 +1344,12 @@ counters match the restored `usage_records`.
 A restore must not make a closed User Account identifiable again
 ([ADR-0209](../adr/0209-user-account-closure.md)). Restoring the newest hourly
 dump loses at most the last hour's closures. Before restoring any older dump,
-list the `closed` accounts in the newest dump you can still read; after the
-restore, and before traffic is admitted, run `user:erase` for each of them.
-The operator performing the restore owns this step. `user:erase` ships with
-#651; until then no account can be closed, so there is nothing to re-erase.
+list the `closed` account IDs in the newest dump you can still read. Before
+admitting traffic, the restore operator runs `user:erase --user <account-id>`
+for each ID that is closed in the restored database. If the restored account
+predates its closure, replay `user:close` by ID with the recorded reason, then
+confirm erasure. Resolve sole-owner refusals and incomplete erasure before
+admitting traffic.
 
 When an account to be closed is the only owner of a suspended Organization,
 closure is refused because ownership transfer is refused while suspended.

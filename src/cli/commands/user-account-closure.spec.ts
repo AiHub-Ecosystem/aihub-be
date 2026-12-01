@@ -2,6 +2,7 @@ import type {
   CloseUserAccountInput,
   CloseUserAccountResult,
 } from '@/modules/auth/shared/application/user-account-closure.port';
+import type { UserAccountErasureResult } from '@/modules/auth/shared/application/user-account-erasure.port';
 import { runCloseUserAccountCommand } from './user-account-closure';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
@@ -23,9 +24,17 @@ function closing(result: CloseUserAccountResult) {
   return { repository, calls };
 }
 
-async function run(result: CloseUserAccountResult, dryRun = false) {
+async function run(
+  result: CloseUserAccountResult,
+  dryRun = false,
+  erasure: UserAccountErasureResult = {
+    kind: 'erased',
+    stores: { auth_identities: 'erased' },
+  },
+) {
   const { repository, calls } = closing(result);
   const lines: string[] = [];
+  const erasedIds: string[] = [];
   const outcome = await runCloseUserAccountCommand({
     databaseUrl: 'postgres://unused',
     user: 'targetuser',
@@ -33,10 +42,17 @@ async function run(result: CloseUserAccountResult, dryRun = false) {
     reason: 'subject_request',
     dryRun,
     repository,
+    erasureRepository: {
+      async erase(userAccountId) {
+        erasedIds.push(userAccountId);
+        return erasure;
+      },
+      async close() {},
+    },
     emit: (line) => lines.push(line),
     now: () => NOW,
   });
-  return { outcome, lines, calls, repository };
+  return { outcome, lines, calls, repository, erasedIds };
 }
 
 const CLOSED = {
@@ -53,7 +69,7 @@ const CLOSED = {
 
 describe('runCloseUserAccountCommand', () => {
   it('closes the account with the given reason and reports what ended', async () => {
-    const { outcome, lines, calls, repository } = await run({
+    const { outcome, lines, calls, repository, erasedIds } = await run({
       kind: 'closed',
       ...CLOSED,
     });
@@ -69,22 +85,35 @@ describe('runCloseUserAccountCommand', () => {
       }),
     ]);
     expect(repository.closed).toBe(true);
+    expect(erasedIds).toEqual(['usr_target']);
+    expect(lines).toContain('auth_identities: erased');
     expect(lines[0]).toMatch(
       /^Closed User Account targetuser \(usr_target\): revoked 2 refresh sessions, 1 web sessions, 0 verification tokens, and 1 password reset tokens, and disabled 3 memberships; recorded as req_/,
     );
   });
 
   it('reports a dry run as a preview that changed nothing', async () => {
-    const { outcome, lines, calls } = await run(
+    const { outcome, lines, calls, erasedIds } = await run(
       { kind: 'would_close', ...CLOSED },
       true,
     );
 
     expect(outcome).toBe('would_close');
     expect(calls[0]?.dryRun).toBe(true);
+    expect(erasedIds).toEqual([]);
     expect(lines[0]).toBe(
       'Dry run: would close User Account targetuser (usr_target), revoking 2 refresh sessions, 1 web sessions, 0 verification tokens, and 1 password reset tokens, and disabling 3 memberships; nothing was changed.',
     );
+  });
+
+  it('returns an incomplete outcome and the account ID when erasure must finish later', async () => {
+    const { outcome, lines } = await run({ kind: 'closed', ...CLOSED }, false, {
+      kind: 'incomplete',
+      stores: { email_delivery_requests: 'in progress' },
+    });
+    expect(outcome).toBe('erasure_incomplete');
+    expect(lines).toContain('Account erasure for usr_target:');
+    expect(lines).toContain('email_delivery_requests: in progress');
   });
 
   it('names every Organization the account alone owns', async () => {

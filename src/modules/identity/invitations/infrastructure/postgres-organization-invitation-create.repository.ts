@@ -33,6 +33,7 @@ import {
   LOCK_MEMBERSHIP_AUTHORITY_SQL,
   membershipAuthority,
 } from './organization-invitation-membership-authority';
+import { lockInvitationRecipient } from './postgres-invitation-erasure';
 
 /**
  * Locking the organization row serializes concurrent invitations for the same
@@ -83,6 +84,7 @@ export class PostgresOrganizationInvitationCreateRepository
         this.client,
         input.organizationId,
         async (transaction) => {
+          await lockInvitationRecipient(transaction, input.email);
           const organizationRows = await identityRows(
             transaction,
             LOCK_ORGANIZATION_SQL,

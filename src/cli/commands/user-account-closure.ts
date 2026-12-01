@@ -1,12 +1,25 @@
 import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
-import { createOperatorUserAccountClosureRepository } from '@/modules/auth/public/user-account-status';
+import {
+  createOperatorUserAccountClosureRepository,
+  createOperatorUserAccountErasure,
+} from '@/modules/auth/public/user-account-status';
 import type {
   CloseUserAccountResult,
   UserAccountClosurePort,
   UserAccountClosureReason,
 } from '@/modules/auth/shared/application/user-account-closure.port';
+import type {
+  EraseUserAccountPort,
+  UserAccountErasureResult,
+} from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
+import {
+  eraseAccountInvitations,
+  lockInvitationRecipient,
+  redactInvitationAuditLabels,
+} from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 
 export interface CloseUserAccountCliInput {
@@ -16,11 +29,58 @@ export interface CloseUserAccountCliInput {
   readonly reason: UserAccountClosureReason;
   readonly dryRun: boolean;
   readonly repository?: UserAccountClosurePort;
+  readonly erasureRepository?: EraseUserAccountPort;
   readonly emit?: (line: string) => void;
   readonly now?: () => Date;
 }
 
-export type CloseUserAccountCliOutcome = CloseUserAccountResult['kind'];
+export type CloseUserAccountCliOutcome =
+  | CloseUserAccountResult['kind']
+  | 'erasure_incomplete';
+
+interface EraseUserAccountCliInput {
+  readonly databaseUrl: string;
+  readonly userAccountId: string;
+  readonly erasureRepository?: EraseUserAccountPort;
+  readonly emit?: (line: string) => void;
+}
+
+export async function runEraseUserAccountCommand(
+  input: EraseUserAccountCliInput,
+): Promise<UserAccountErasureResult['kind']> {
+  const emit = input.emit ?? console.log;
+  const repository =
+    input.erasureRepository ??
+    createOperatorUserAccountErasure(
+      await createOperatorAuthClient(input.databaseUrl),
+      () => createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
+      {
+        lockInvitationRecipient,
+        redactInvitationAuditLabels,
+        eraseAccountInvitations,
+      },
+    );
+  const { result } = await runOperatorCommand(repository, undefined, () =>
+    repository.erase(input.userAccountId),
+  );
+  switch (result.kind) {
+    case 'not_found':
+      emit(`User Account ${input.userAccountId} was not found.`);
+      break;
+    case 'not_closed':
+      emit(
+        `User Account ${input.userAccountId} must be closed before erasure.`,
+      );
+      break;
+    case 'erased':
+    case 'incomplete':
+      emit(`Account erasure for ${input.userAccountId}:`);
+      for (const [store, status] of Object.entries(result.stores))
+        emit(`${store}: ${status}`);
+      break;
+  }
+  return result.kind;
+}
 
 function sessions(counts: RevokedSessionsCount): string {
   return `${counts.refreshTokens} refresh sessions, ${counts.webSessions} web sessions, ${counts.verificationTokens} verification tokens, and ${counts.passwordResetTokens} password reset tokens`;
@@ -55,11 +115,16 @@ export async function runCloseUserAccountCommand(
   );
 
   switch (result.kind) {
-    case 'closed':
+    case 'closed': {
       emit(
         `Closed User Account ${result.username} (${result.userId}): revoked ${sessions(result.revokedSessions)}, and disabled ${result.disabledMemberships} memberships; recorded as ${context.requestId}.`,
       );
-      break;
+      const erased = await runEraseUserAccountCommand({
+        ...input,
+        userAccountId: result.userId,
+      });
+      return erased === 'erased' ? 'closed' : 'erasure_incomplete';
+    }
     case 'would_close':
       emit(
         `Dry run: would close User Account ${result.username} (${result.userId}), revoking ${sessions(result.revokedSessions)}, and disabling ${result.disabledMemberships} memberships; nothing was changed.`,

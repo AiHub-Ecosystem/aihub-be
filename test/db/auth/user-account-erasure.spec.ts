@@ -1,0 +1,535 @@
+import { randomBytes } from 'node:crypto';
+import type { Pool } from 'pg';
+import { ulid } from 'ulid';
+
+import { createRequestContext } from '@/common/request-context/request-context.factory';
+import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
+import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
+import { createOperatorEmailOutbox } from '@/modules/auth/public/email-outbox';
+import {
+  createOperatorUserAccountClosureRepository,
+  createOperatorUserAccountErasure,
+} from '@/modules/auth/public/user-account-status';
+import {
+  eraseAccountInvitations,
+  lockInvitationRecipient,
+  redactInvitationAuditLabels,
+} from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
+import { PostgresOrganizationInvitationCreateRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository';
+import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
+import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
+import {
+  createTestPool,
+  resetIdentityTables,
+  testDatabaseUrl,
+  waitForBlockedBy,
+} from '../shared/database';
+import {
+  type PostgresAuthClient,
+  createPostgresAuthClient,
+} from './postgres-auth.client';
+
+const EMAIL = 'alice@example.test';
+const USERNAME = 'alice';
+const ORGANIZATION_ID = 'org_erasure';
+const secrets = {
+  currentKeyId: 'test',
+  keys: { test: Buffer.alloc(32, 1).toString('base64') },
+};
+const cipher = createEmailPayloadCipher(secrets);
+
+let pool: Pool;
+let client: PostgresAuthClient;
+
+beforeAll(() => {
+  pool = createTestPool();
+  client = createPostgresAuthClient(testDatabaseUrl());
+});
+
+afterAll(async () => {
+  await client.close();
+  await pool.end();
+});
+
+beforeEach(async () => {
+  await resetIdentityTables(pool);
+});
+
+async function account(status: 'active' | 'closed') {
+  const userAccountId = `usr_${ulid()}`;
+  await client.userAccount.create({
+    data: {
+      id: userAccountId,
+      status,
+      username: USERNAME,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      authIdentities: {
+        create: {
+          id: `auth_${ulid()}`,
+          provider: 'password',
+          canonicalEmail: EMAIL,
+          passwordHash: ARGON2ID_DUMMY_HASH,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    },
+  });
+  return userAccountId;
+}
+
+function erase(
+  userAccountId: string,
+  keyring: EmailOutboxRuntimeSecrets = secrets,
+) {
+  return createOperatorUserAccountErasure(client, () => keyring, {
+    lockInvitationRecipient,
+    redactInvitationAuditLabels,
+    eraseAccountInvitations,
+  }).erase(userAccountId);
+}
+
+async function owner() {
+  const id = `usr_${ulid()}`;
+  const now = new Date();
+  await client.userAccount.create({
+    data: {
+      id,
+      status: 'active',
+      username: 'operator_bob',
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  await client.organization.create({
+    data: { id: ORGANIZATION_ID, name: 'Erasure test', status: 'active' },
+  });
+  await client.organizationMembership.create({
+    data: { organizationId: ORGANIZATION_ID, userAccountId: id, role: 'owner' },
+  });
+  return id;
+}
+
+function tokenHash() {
+  return randomBytes(32).toString('hex');
+}
+
+function invite(invitedBy: string, invitationId: string, email = EMAIL) {
+  const now = new Date();
+  const repository = new PostgresOrganizationInvitationCreateRepository(
+    client,
+    createOperatorEmailOutbox(client, secrets),
+  );
+  return repository.createInvitation({
+    context: createRequestContext({
+      requestId: `req_${ulid()}`,
+      receivedAt: now,
+      deadlineMs: 5_000,
+      organizationId: ORGANIZATION_ID,
+      userId: invitedBy,
+      scopes: [],
+    }),
+    invitationId,
+    organizationId: ORGANIZATION_ID,
+    email,
+    role: 'member',
+    invitedBy,
+    tokenHash: tokenHash(),
+    expiresAt: new Date(now.getTime() + 3_600_000),
+    emailDelivery: { token: 'invitation-token', createdAt: now },
+    now,
+  });
+}
+
+async function queue(
+  kind: EmailDeliveryKind,
+  payload: object,
+  options: { lease?: boolean; keyring?: EmailOutboxRuntimeSecrets } = {},
+) {
+  const id = `edr_${ulid()}`;
+  await client.emailDeliveryRequest.create({
+    data: {
+      id,
+      kind,
+      payloadCiphertext: (options.keyring
+        ? createEmailPayloadCipher(options.keyring)
+        : cipher
+      ).encrypt(JSON.stringify(payload), { id, kind }),
+      createdAt: new Date(),
+      ...(options.lease
+        ? {
+            leaseOwner: 'test-worker',
+            leaseExpiresAt: new Date(Date.now() + 60_000),
+          }
+        : {}),
+    },
+  });
+  return id;
+}
+
+it('refuses an active account and releases the identifiers of a closed account once', async () => {
+  const userAccountId = await account('active');
+  await expect(erase(userAccountId)).resolves.toEqual({ kind: 'not_closed' });
+  await expect(
+    client.authIdentity.count({ where: { userAccountId } }),
+  ).resolves.toBe(1);
+  await client.userAccount.update({
+    where: { id: userAccountId },
+    data: { status: 'closed' },
+  });
+
+  await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
+  const erased = await client.userAccount.findUniqueOrThrow({
+    where: { id: userAccountId },
+  });
+  expect(erased.username).toMatch(/^closed~[a-z2-7]{24}$/);
+
+  const accounts = new PostgresUserAccountRepository(
+    client,
+    createOperatorEmailOutbox(client, secrets),
+  );
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 3_600_000);
+  const tokenId = `evt_${ulid()}`;
+  await expect(
+    accounts.register({
+      email: EMAIL,
+      username: USERNAME,
+      passwordHash: ARGON2ID_DUMMY_HASH,
+      tokenId,
+      tokenHash: tokenHash(),
+      tokenExpiresAt: expiresAt,
+      now,
+      requiresPassword: false,
+      emailDelivery: {
+        kind: 'verification_email',
+        credentialId: tokenId,
+        createdAt: now,
+        payload: {
+          email: EMAIL,
+          token: 'new-registration-token',
+          expiresAt: expiresAt.toISOString(),
+        },
+      },
+    }),
+  ).resolves.toBe('queued');
+  await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
+  await expect(
+    client.userAccount.findUnique({ where: { id: userAccountId } }),
+  ).resolves.toMatchObject({ username: erased.username });
+  await expect(
+    client.authIdentity.findFirst({
+      where: { canonicalEmail: EMAIL },
+      select: { userAccount: { select: { username: true, status: true } } },
+    }),
+  ).resolves.toEqual({
+    userAccount: { username: USERNAME, status: 'pending_verification' },
+  });
+  await expect(
+    client.emailDeliveryRequest.findFirst({ where: { credentialId: tokenId } }),
+  ).resolves.toMatchObject({ status: 'queued' });
+});
+
+it('erases a populated account and keeps its memberships, sent invitations, and audit references', async () => {
+  const userAccountId = await account('active');
+  const actorId = await owner();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 3_600_000);
+  const liveCredentials = { userAccountId, expiresAt };
+  const token = () => ({
+    ...liveCredentials,
+    tokenHash: tokenHash(),
+    createdAt: now,
+  });
+  const incoming = [`oiv_${ulid()}`, `oiv_${ulid()}`, `oiv_${ulid()}`] as const;
+  for (const id of incoming) {
+    await expect(invite(actorId, id)).resolves.toEqual({ kind: 'created' });
+  }
+  // A historical invitation with no consumption marker can be past expiry.
+  await client.organizationInvitation.update({
+    where: { id: incoming[0] },
+    data: { createdAt: new Date(now.getTime() - 3_600_000), expiresAt: now },
+  });
+  const sentId = `oiv_${ulid()}`;
+  const sentEmail = 'carol@example.test';
+  await client.organizationInvitation.create({
+    data: {
+      id: sentId,
+      organizationId: ORGANIZATION_ID,
+      email: sentEmail,
+      role: 'member',
+      invitedBy: userAccountId,
+      tokenHash: tokenHash(),
+      expiresAt,
+      createdAt: now,
+    },
+  });
+  const sentRequest = await queue('organization_invite_email', {
+    email: sentEmail,
+    token: 'legacy-invite-token',
+    expiresAt: expiresAt.toISOString(),
+    organizationName: 'Erasure test',
+    role: 'member',
+    inviterUsername: USERNAME,
+    futureField: 'retained',
+  });
+  await Promise.all([
+    client.organizationMembership.create({
+      data: { organizationId: ORGANIZATION_ID, userAccountId, role: 'member' },
+    }),
+    client.userMfaFactor.create({
+      data: {
+        userAccountId,
+        factorId: `mfa_${ulid()}`,
+        status: 'enabled',
+        secretKeyId: 'test-key',
+        secretCiphertext: 'ciphertext',
+        createdAt: now,
+        updatedAt: now,
+      },
+    }),
+    client.userMfaRecoveryCode.create({
+      data: { userAccountId, codeHash: tokenHash(), createdAt: now },
+    }),
+    client.refreshToken.create({
+      data: {
+        ...liveCredentials,
+        id: `rft_${ulid()}`,
+        familyId: `rfs_${ulid()}`,
+        tokenHash: tokenHash(),
+        issuedAt: now,
+      },
+    }),
+    client.webSession.create({
+      data: { ...token(), id: `wbs_${ulid()}`, lastRenewedAt: now },
+    }),
+    client.emailVerificationToken.create({
+      data: { ...token(), id: `evt_${ulid()}` },
+    }),
+    client.passwordResetToken.create({
+      data: { ...token(), id: `prt_${ulid()}` },
+    }),
+  ]);
+  const closure = createOperatorUserAccountClosureRepository(
+    client,
+    releaseClosingAccountMemberships,
+  );
+  await expect(
+    closure.closeUserAccount({
+      user: userAccountId,
+      actorUsername: 'operator_bob',
+      reason: 'subject_request',
+      requestId: `req_${ulid()}`,
+      occurredAt: now,
+      dryRun: false,
+    }),
+  ).resolves.toMatchObject({ kind: 'closed' });
+
+  await expect(erase(userAccountId)).resolves.toEqual({
+    kind: 'erased',
+    stores: {
+      user_accounts: 'erased',
+      auth_identities: 'erased',
+      user_mfa_factors: 'erased',
+      user_mfa_recovery_codes: 'erased',
+      refresh_tokens: 'erased',
+      web_sessions: 'erased',
+      email_verification_tokens: 'erased',
+      password_reset_tokens: 'erased',
+      organization_audit_events: 'erased',
+      organization_invitations: 'erased',
+      email_delivery_requests: 'erased',
+    },
+  });
+  const retained = await client.userAccount.findUniqueOrThrow({
+    where: { id: userAccountId },
+    include: {
+      _count: {
+        select: {
+          authIdentities: true,
+          mfaRecoveryCodes: true,
+          refreshTokens: true,
+          webSessions: true,
+        },
+      },
+      mfaFactor: true,
+      emailVerificationTokens: true,
+      passwordResetTokens: true,
+      memberships: true,
+    },
+  });
+  expect(retained).toMatchObject({
+    status: 'closed',
+    mfaFactor: null,
+    emailVerificationTokens: null,
+    passwordResetTokens: null,
+    _count: {
+      authIdentities: 0,
+      mfaRecoveryCodes: 0,
+      refreshTokens: 0,
+      webSessions: 0,
+    },
+    memberships: [{ status: 'disabled' }],
+  });
+  await expect(
+    client.organizationInvitation.findMany({
+      select: { id: true, invitedBy: true },
+    }),
+  ).resolves.toEqual([{ id: sentId, invitedBy: userAccountId }]);
+  const audits = await client.organizationAuditEvent.findMany({
+    where: { targetId: { in: [...incoming] } },
+    select: { actorUserAccountId: true, targetLabel: true },
+  });
+  expect(audits).toHaveLength(incoming.length);
+  expect(
+    audits.every(
+      (row) => row.actorUserAccountId === actorId && row.targetLabel === null,
+    ),
+  ).toBe(true);
+  await expect(
+    client.emailDeliveryRequest.count({
+      where: { status: 'cancelled', payloadCiphertext: null },
+    }),
+  ).resolves.toBe(incoming.length);
+  const queued = await client.emailDeliveryRequest.findUniqueOrThrow({
+    where: { id: sentRequest },
+  });
+  expect(queued.status).toBe('queued');
+  expect(
+    JSON.parse(
+      cipher.decrypt(queued.payloadCiphertext ?? '', {
+        id: sentRequest,
+        kind: 'organization_invite_email',
+      }),
+    ),
+  ).toMatchObject({
+    email: sentEmail,
+    token: 'legacy-invite-token',
+    inviterUsername: retained.username,
+    futureField: 'retained',
+  });
+});
+
+it('keeps the identifiers for retry when a key is unavailable or a matching request is leased', async () => {
+  const userAccountId = await account('closed');
+  const retiredKeyring = {
+    currentKeyId: 'old',
+    keys: { old: Buffer.alloc(32, 2).toString('base64') },
+  };
+  const actorId = await owner();
+  const unrelatedEmail = 'unrelated@example.test';
+  const unrelatedId = `oiv_${ulid()}`;
+  await expect(invite(actorId, unrelatedId, unrelatedEmail)).resolves.toEqual({
+    kind: 'created',
+  });
+  await client.emailDeliveryRequest.updateMany({
+    where: { credentialId: unrelatedId },
+    data: { payloadCiphertext: 'unreadable unrelated payload' },
+  });
+  const incoming = await queue(
+    'password_changed_notification',
+    { email: EMAIL },
+    { keyring: retiredKeyring },
+  );
+  const referenced = await queue(
+    'api_key_near_expiry_notification',
+    {
+      userAccountId,
+      organizationId: ORGANIZATION_ID,
+      apiKeyIds: ['key-id'],
+    },
+    { lease: true },
+  );
+  await expect(erase(userAccountId)).resolves.toMatchObject({
+    kind: 'incomplete',
+    stores: { email_delivery_requests: 'failed' },
+  });
+  const bothKeys = {
+    ...secrets,
+    keys: { ...secrets.keys, ...retiredKeyring.keys },
+  };
+  await expect(erase(userAccountId, bothKeys)).resolves.toMatchObject({
+    kind: 'incomplete',
+    stores: { email_delivery_requests: 'in progress' },
+  });
+  await expect(
+    client.authIdentity.findFirst({ where: { userAccountId } }),
+  ).resolves.toMatchObject({ canonicalEmail: EMAIL });
+  await expect(
+    client.userAccount.findUnique({ where: { id: userAccountId } }),
+  ).resolves.toMatchObject({ username: USERNAME });
+  await client.emailDeliveryRequest.update({
+    where: { id: referenced },
+    data: { leaseOwner: null },
+  });
+  await expect(erase(userAccountId, bothKeys)).resolves.toMatchObject({
+    kind: 'erased',
+  });
+  await expect(
+    client.emailDeliveryRequest.count({
+      where: {
+        id: { in: [incoming, referenced] },
+        status: 'cancelled',
+        payloadCiphertext: null,
+      },
+    }),
+  ).resolves.toBe(2);
+  await expect(
+    client.emailDeliveryRequest.findFirst({
+      where: { credentialId: unrelatedId },
+    }),
+  ).resolves.toMatchObject({ status: 'queued' });
+});
+
+it('includes a concurrent invitation that commits before release and preserves later invitations', async () => {
+  const userAccountId = await account('closed');
+  const actorId = await owner();
+  const blocker = await pool.connect();
+  const beforeReleaseId = `oiv_${ulid()}`;
+  try {
+    await blocker.query('BEGIN');
+    const {
+      rows: [backend],
+    } = await blocker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    await blocker.query(
+      'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+      [ORGANIZATION_ID],
+    );
+    const writing = invite(actorId, beforeReleaseId);
+    const writerPid = await waitForBlockedBy(pool, backend?.pid);
+    const erasing = erase(userAccountId);
+    await waitForBlockedBy(pool, writerPid);
+    await blocker.query('COMMIT');
+    await expect(writing).resolves.toEqual({ kind: 'created' });
+    await expect(erasing).resolves.toMatchObject({ kind: 'erased' });
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+  await expect(
+    client.organizationInvitation.findUnique({
+      where: { id: beforeReleaseId },
+    }),
+  ).resolves.toBeNull();
+  await expect(
+    client.organizationAuditEvent.findFirst({
+      where: { targetId: beforeReleaseId },
+    }),
+  ).resolves.toMatchObject({ targetLabel: null });
+  await expect(
+    client.emailDeliveryRequest.findFirst({
+      where: { credentialId: beforeReleaseId },
+    }),
+  ).resolves.toMatchObject({ status: 'cancelled', payloadCiphertext: null });
+  const afterReleaseId = `oiv_${ulid()}`;
+  await expect(invite(actorId, afterReleaseId)).resolves.toEqual({
+    kind: 'created',
+  });
+  await expect(erase(userAccountId)).resolves.toMatchObject({ kind: 'erased' });
+  await expect(
+    client.organizationInvitation.findUnique({ where: { id: afterReleaseId } }),
+  ).resolves.toMatchObject({ email: EMAIL });
+});

@@ -74,7 +74,8 @@ const RECIPIENTS_SQL = `
   WHERE member.organization_id = ANY($1::text[])
     AND member.status = 'active'
     AND member.role IN ('owner', 'admin')
-  ORDER BY member.organization_id, member.user_account_id
+  ORDER BY account.id, member.organization_id
+  FOR SHARE OF account
 `;
 
 const RECIPIENT_SQL = `
@@ -207,6 +208,14 @@ export class PostgresApiKeyNearExpiryNotices
           return { eventsRecorded: 0, emailsQueued: 0, keysSkipped: 0 };
         }
 
+        const recipients = (
+          await identityRows(transaction, RECIPIENTS_SQL, [
+            [...new Set(due.map((key) => key.organizationId))],
+          ])
+        ).map((row) => ({
+          organizationId: requiredString(row, 'organization_id'),
+          userAccountId: requiredString(row, 'user_account_id'),
+        }));
         const recorded = (
           await identityRows(transaction, RECORD_EVENTS_SQL, [
             due.map(() => input.newEventId(input.now)),
@@ -219,14 +228,6 @@ export class PostgresApiKeyNearExpiryNotices
         ).map((row) => ({
           organizationId: requiredString(row, 'organization_id'),
           apiKeyId: requiredString(row, 'api_key_id'),
-        }));
-        const recipients = (
-          await identityRows(transaction, RECIPIENTS_SQL, [
-            [...new Set(recorded.map((event) => event.organizationId))],
-          ])
-        ).map((row) => ({
-          organizationId: requiredString(row, 'organization_id'),
-          userAccountId: requiredString(row, 'user_account_id'),
         }));
         const notices = planApiKeyNearExpiryNotices(recorded, recipients);
         const emailTransaction = emailDeliveryTransactionOver(transaction);

@@ -38,9 +38,10 @@ const MUTATION_ACTIONS = {
   'user:disable': ['disable a user account and end all its sessions', 'user'],
   'user:restore': ['restore a user account to active', 'user'],
   'user:close': [
-    'close a user account for good, ending its sessions and memberships',
+    'close a user account and begin personal data erasure',
     'user',
   ],
+  'user:erase': ['erase personal data from a closed user account', 'user'],
   'session:revoke-all-refresh': [
     'revoke all refresh sessions for all accounts',
   ],
@@ -95,6 +96,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:close': ['user', 'actor', 'reason'],
+  'user:erase': ['user'],
   'session:revoke-all-refresh': ['actor'],
 };
 /**
@@ -157,6 +159,7 @@ const COMMAND_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:close': ['user', 'actor', 'reason'],
+  'user:erase': ['user'],
   'session:revoke-all-refresh': ['actor'],
 };
 const MUTATING_COMMANDS = new Set(Object.keys(MUTATION_ACTIONS));
@@ -173,6 +176,7 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'user:disable',
   'user:restore',
   'user:close',
+  'user:erase',
   'session:revoke-all-refresh',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([

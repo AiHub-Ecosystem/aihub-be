@@ -242,6 +242,12 @@ const closeUserAccountDescriptor = cliRunnerDescriptor(
   'runCloseUserAccountCommand',
   'close user account command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').runEraseUserAccountCommand>} */
+const eraseUserAccountDescriptor = cliRunnerDescriptor(
+  'commands/user-account-closure',
+  'runEraseUserAccountCommand',
+  'erase user account command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-status').runRestoreUserAccountCommand>} */
 const restoreUserAccountDescriptor = cliRunnerDescriptor(
   'commands/user-account-status',
@@ -1261,6 +1267,26 @@ async function userAccountClosureCommand(options) {
   if (outcome === 'sole_owner' || outcome === 'actor_is_target') {
     throw new Error('user:close refused; nothing was changed');
   }
+  if (outcome === 'erasure_incomplete') {
+    throw new Error(
+      'Account remains closed; resume erasure with user:erase and the account ID above',
+    );
+  }
+}
+
+/** @param {CliOptions} options */
+async function userAccountErasureCommand(options) {
+  const userAccountId = requiredOption(options, 'user');
+  if (!/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(userAccountId)) usageError();
+  const safety = requireOperatorSafety(
+    await prepareOperatorMutation('user:erase', options),
+  );
+  if (safety.previewed) return;
+  const outcome = await runCliCommand(eraseUserAccountDescriptor, {
+    databaseUrl: controlPlaneDatabaseUrl(),
+    userAccountId,
+  });
+  if (outcome !== 'erased') throw new Error('user:erase did not complete');
 }
 
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
@@ -1681,6 +1707,10 @@ async function main() {
   }
   if (command === 'user:close') {
     await userAccountClosureCommand(options);
+    return;
+  }
+  if (command === 'user:erase') {
+    await userAccountErasureCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {

@@ -52,6 +52,10 @@ export function isUniqueViolation(error: unknown): boolean {
 export function authTransaction<T>(
   client: AuthRepositoryClient,
   callback: (transaction: AuthTransactionClient) => Promise<T>,
+  options: {
+    readonly maxWait: number;
+    readonly timeout: number;
+  } = CONTROL_PLANE_TRANSACTION_OPTIONS,
 ): Promise<T> {
   // A model operation that violates a constraint is reported by Prisma's code;
   // callers branch on the SQLSTATE a raw statement would have thrown.
@@ -62,7 +66,7 @@ export function authTransaction<T>(
           expired: () => internalError('Auth transaction is no longer active'),
           mapFailure: postgresError,
         }),
-      CONTROL_PLANE_TRANSACTION_OPTIONS,
+      options,
     )
     .catch((error) => {
       throw postgresError(error);
