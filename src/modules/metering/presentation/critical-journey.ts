@@ -18,7 +18,8 @@ export function gradingJobRouteForRequest(
   method: string,
   route: string,
 ): string | undefined {
-  const id = PUBLIC_ROUTE_ID_BY_SIGNATURE.get(`${method} ${route}`);
+  const routeMethod = method === 'HEAD' ? 'GET' : method;
+  const id = PUBLIC_ROUTE_ID_BY_SIGNATURE.get(`${routeMethod} ${route}`);
   return id !== undefined && publicRouteFamily(id) === 'speaking.gradingJobs'
     ? id
     : undefined;

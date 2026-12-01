@@ -803,7 +803,12 @@ describe('HttpOperationDispatcher', () => {
       code: 'AI_SERVICE_UNAVAILABLE',
     });
 
-    expect(observeAttempt).not.toHaveBeenCalled();
+    expect(observeAttempt).toHaveBeenCalledTimes(1);
+    expect(observeAttempt).toHaveBeenCalledWith({
+      operation: 'writing.task1.grade',
+      outcome: 'downstream_error',
+      downstreamMs: expect.any(Number) as number,
+    });
     expect(request).toHaveBeenCalledTimes(1);
     expect(await getMetrics()).toContain(
       'aihub_breaker_state{operation="writing.task1.grade"} 1',

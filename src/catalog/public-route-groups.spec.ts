@@ -18,12 +18,16 @@ import {
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
 import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
-import { SPEAKING_PUBLIC_ROUTES } from './public-routes/speaking';
+import {
+  SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
+  SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+} from './public-routes/speaking';
 import { WRITING_PUBLIC_ROUTES } from './public-routes/writing';
 
 const GROUP_ROUTES = [
   REFERENCE_PUBLIC_ROUTES,
-  SPEAKING_PUBLIC_ROUTES,
+  SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+  SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
   AVATAR_PUBLIC_ROUTES,
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,

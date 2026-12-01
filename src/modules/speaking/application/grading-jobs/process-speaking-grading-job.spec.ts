@@ -264,13 +264,16 @@ async function dispatchMetrics(outcome: 'success' | 'downstream_error') {
 }
 
 describe('ProcessSpeakingGradingJob', () => {
-  it('exports both worker dispatch outcomes at zero before a job runs', async () => {
+  it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
     const metrics = await getMetrics();
     for (const outcome of ['success', 'downstream_error']) {
       expect(metrics).toContain(
         `aihub_worker_dispatch_attempts_total{operation="speaking.v2.question-grading",outcome="${outcome}"} 0\n`,
       );
     }
+    expect(metrics).toContain(
+      'aihub_downstream_duration_seconds_count{operation="speaking.v2.question-grading",transport="worker"} 0\n',
+    );
   });
 
   it.each([

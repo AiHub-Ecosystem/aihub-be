@@ -443,6 +443,12 @@ export interface CompletedRequestMetrics {
   readonly meteringStatus?: string;
 }
 
+export function initializeWorkerDownstreamDuration(
+  operation: OperationId,
+): void {
+  downstreamDuration.zero({ operation, transport: 'worker' });
+}
+
 export function recordDownstreamDuration(
   operation: string,
   downstreamMs: number,

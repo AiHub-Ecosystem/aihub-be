@@ -26,7 +26,6 @@ import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
 import {
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
-  SPEAKING_PUBLIC_ROUTES,
 } from './public-routes/speaking';
 import { WRITING_PUBLIC_ROUTES } from './public-routes/writing';
 
@@ -144,6 +143,20 @@ export interface PublicRouteDef {
   readonly errorStatuses: ErrorStatuses;
 }
 
+const NON_DISPATCH_ROUTE_FAMILIES = {
+  reference: REFERENCE_PUBLIC_ROUTES,
+  'speaking.gradingJobs': SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+  'speaking.audioUploads': SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
+  'writing.chartUploads': WRITING_PUBLIC_ROUTES,
+  'me.avatar': AVATAR_PUBLIC_ROUTES,
+  'organizations.members': ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
+  'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
+  auth: AUTH_PUBLIC_ROUTES,
+  'me.profile': ME_PUBLIC_ROUTES,
+  'auth.webSessions': WEB_SESSION_PUBLIC_ROUTES,
+  sandbox: SANDBOX_PUBLIC_ROUTES,
+};
+
 /**
  * Every Public API Route that does not dispatch to an AI Service.
  *
@@ -166,33 +179,20 @@ export interface PublicRouteDef {
  * an entry reorders the OpenAPI document and the Postman collection.
  */
 export const PUBLIC_ROUTES = {
-  ...REFERENCE_PUBLIC_ROUTES,
-  ...SPEAKING_PUBLIC_ROUTES,
-  ...WRITING_PUBLIC_ROUTES,
-  ...AVATAR_PUBLIC_ROUTES,
-  ...ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
-  ...ORGANIZATION_CONTROL_PUBLIC_ROUTES,
-  ...AUTH_PUBLIC_ROUTES,
-  ...ME_PUBLIC_ROUTES,
-  ...WEB_SESSION_PUBLIC_ROUTES,
-  ...SANDBOX_PUBLIC_ROUTES,
+  ...NON_DISPATCH_ROUTE_FAMILIES.reference,
+  ...NON_DISPATCH_ROUTE_FAMILIES['speaking.gradingJobs'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['speaking.audioUploads'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['writing.chartUploads'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['me.avatar'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['organizations.members'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['organizations.control'],
+  ...NON_DISPATCH_ROUTE_FAMILIES.auth,
+  ...NON_DISPATCH_ROUTE_FAMILIES['me.profile'],
+  ...NON_DISPATCH_ROUTE_FAMILIES['auth.webSessions'],
+  ...NON_DISPATCH_ROUTE_FAMILIES.sandbox,
 } as const satisfies Record<string, PublicRouteDef>;
 
 export type PublicRouteId = keyof typeof PUBLIC_ROUTES;
-
-const NON_DISPATCH_ROUTE_FAMILIES = {
-  reference: REFERENCE_PUBLIC_ROUTES,
-  'speaking.gradingJobs': SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
-  'speaking.audioUploads': SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
-  'writing.chartUploads': WRITING_PUBLIC_ROUTES,
-  'me.avatar': AVATAR_PUBLIC_ROUTES,
-  'organizations.members': ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
-  'organizations.control': ORGANIZATION_CONTROL_PUBLIC_ROUTES,
-  auth: AUTH_PUBLIC_ROUTES,
-  'me.profile': ME_PUBLIC_ROUTES,
-  'auth.webSessions': WEB_SESSION_PUBLIC_ROUTES,
-  sandbox: SANDBOX_PUBLIC_ROUTES,
-};
 
 const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
   Object.entries(NON_DISPATCH_ROUTE_FAMILIES).flatMap(([family, routes]) =>

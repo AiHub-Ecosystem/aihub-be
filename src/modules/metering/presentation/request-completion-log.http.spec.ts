@@ -938,13 +938,21 @@ describe('request completion log over the HTTP boundary', () => {
       '/v2/ielts/speaking/grading-jobs/sgj_01J8QK3M7XW2P5NRTVA9BCDEFG',
       'speaking.gradingJobs.get',
     ],
+    [
+      'HEAD',
+      '/v2/ielts/speaking/grading-jobs/sgj_01J8QK3M7XW2P5NRTVA9BCDEFG',
+      'speaking.gradingJobs.get',
+    ],
   ] as const)(
     'labels %s grading-job responses by their declared route',
     async (method, url, operation) => {
+      const labels = { operation, status: '401', outcome: 'client_error' };
+      const before = await metricValue(app, 'aihub_requests_total', labels);
       const response = await app.inject({ method, url });
 
-      expect(await getMetrics()).toContain(
-        `aihub_requests_total{operation="${operation}",status="${response.statusCode}",`,
+      expect(response.statusCode).toBe(401);
+      expect(await metricValue(app, 'aihub_requests_total', labels)).toBe(
+        before + 1,
       );
     },
   );

@@ -337,7 +337,11 @@ export class HttpOperationTransport implements OperationTransportPort {
               : { aiProcessingMs: telemetry.aiProcessingMs }),
           } as DispatchResult<ResponseFor<O>>;
         } catch (error) {
-          if (responseStatus === undefined && this.isUndelivered(error)) {
+          if (
+            responseStatus === undefined &&
+            this.isUndelivered(error) &&
+            !this.isRetryablePreSendConnectionFailure(error)
+          ) {
             attemptStartedAt = undefined;
           }
           this.logDownstreamFailure(error, {

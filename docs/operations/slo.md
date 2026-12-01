@@ -110,16 +110,19 @@ identity explicit; the operation-to-provider mapping is owned by
 
 ### Speaking v2 worker dispatch baseline
 
-Use these queries for the Production worker's observed success ratio and
-downstream wait distribution. The attempt counter includes timeouts after an
-attempt starts. The histogram filters to `transport="worker"` because
-synchronous question grading shares the operation label.
+Use these queries for a preliminary seven-day baseline of the Production
+worker's observed success ratio and downstream wait distribution. Verify
+sample coverage before interpreting the results. The AIHUB Prometheus
+14-day and 512 MB retention limits can leave less than seven days of data.
+The attempt counter includes connection failures and in-flight timeouts.
+The histogram filters to `transport="worker"` because synchronous question
+grading shares the operation label.
 
 ```promql
-sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading",outcome="success"}[30d]))
-  / sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading"}[30d]))
+sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading",outcome="success"}[7d]))
+  / sum(rate(aihub_worker_dispatch_attempts_total{job="aihub-production-app",operation="speaking.v2.question-grading"}[7d]))
 
-sum by (le) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.v2.question-grading",transport="worker"}[30d]))
+sum by (le) (rate(aihub_downstream_duration_seconds_bucket{job="aihub-production-app",operation="speaking.v2.question-grading",transport="worker"}[7d]))
 ```
 
 Collect a baseline before setting a v2 objective and burn alerts. The existing

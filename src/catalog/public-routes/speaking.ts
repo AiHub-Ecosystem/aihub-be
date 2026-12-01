@@ -178,8 +178,3 @@ export const SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES = {
     errorStatuses: [400, 401, 403, 404, 413, 429, 500, 503],
   },
 } as const;
-
-export const SPEAKING_PUBLIC_ROUTES = {
-  ...SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
-  ...SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
-} as const;

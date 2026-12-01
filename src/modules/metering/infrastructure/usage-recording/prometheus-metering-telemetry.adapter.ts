@@ -1,6 +1,7 @@
 import { Counter, Histogram } from '@prometheus-io/client';
 
 import {
+  initializeWorkerDownstreamDuration,
   recordDownstreamDuration,
   registry,
 } from '@/common/observability/metrics/metrics';
@@ -32,12 +33,11 @@ const workerDispatchAttempts = new Counter({
   registers: [registry],
 });
 
+const workerOperation = 'speaking.v2.question-grading';
 for (const outcome of ['success', 'downstream_error'] as const) {
-  workerDispatchAttempts.inc(
-    { operation: 'speaking.v2.question-grading', outcome },
-    0,
-  );
+  workerDispatchAttempts.inc({ operation: workerOperation, outcome }, 0);
 }
+initializeWorkerDownstreamDuration(workerOperation);
 
 export class PrometheusMeteringTelemetryAdapter
   implements MeteringTelemetryPort
