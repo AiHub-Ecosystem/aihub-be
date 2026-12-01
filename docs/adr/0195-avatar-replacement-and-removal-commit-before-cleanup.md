@@ -1,6 +1,6 @@
 # ADR-0195: Avatar replacement and removal commit before object cleanup
 
-- Status: Accepted
+- Status: Accepted. [ADR-0214](0214-erase-closed-account-avatars-at-origin.md) sets a separate removal order for closed accounts.
 - Date: 2026-11-16
 - Related issue: [#509](https://github.com/AiHub-Ecosystem/aihub-be/issues/509)
 - Amends: [ADR-0068](0068-avatar-is-a-user-account-owned-asset.md), decision 6

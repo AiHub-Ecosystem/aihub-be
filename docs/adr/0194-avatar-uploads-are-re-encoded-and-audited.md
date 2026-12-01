@@ -1,6 +1,6 @@
 # ADR-0194: Avatar bytes are re-encoded before publication and every change is audited
 
-- Status: Accepted
+- Status: Accepted. [ADR-0214](0214-erase-closed-account-avatars-at-origin.md) amends audit for closed-account Avatar erasure.
 - Date: 2026-11-16
 - Related issue: [#429](https://github.com/AiHub-Ecosystem/aihub-be/issues/429)
 - Related: [ADR-0069](0069-avatar-is-published-not-signed.md), [ADR-0068](0068-avatar-is-a-user-account-owned-asset.md), [ADR-0035](0035-organization-audit-trail-boundary.md), [ADR-0196](0196-one-upload-session-core-serves-avatar-speaking-and-writing.md)

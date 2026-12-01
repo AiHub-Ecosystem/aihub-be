@@ -62,7 +62,10 @@ row remains as an opaque reference for retained records. Erasure clears
 invitation and membership target labels. Historical ownership-transfer audit
 details can still carry the previous owner's username. #653 tracks their
 redaction and can identify those records by the retained audit actor ID.
-Avatar cleanup is tracked in #652.
+Avatar erasure is pending under #652. [ADR-0214](../adr/0214-erase-closed-account-avatars-at-origin.md)
+covers current and historical public Avatar objects, the current Avatar record,
+and upload grant rows. The existing sweep removes abandoned private staging
+objects. Avatar audit records are retained.
 
 | ID     | Outcome at Account closure                                                                                                                                                                                                                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

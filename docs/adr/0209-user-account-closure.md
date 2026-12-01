@@ -1,6 +1,6 @@
 # ADR-0209: User Account closure
 
-- Status: Accepted. [ADR-0210](0210-account-closure-releases-memberships.md) amends membership release and closure reasons. [ADR-0213](0213-resumable-user-account-erasure.md) amends erasure sequencing and the outbox guarantee. Follow-up implementation tracked under #652–#656.
+- Status: Accepted. [ADR-0210](0210-account-closure-releases-memberships.md) amends membership release and closure reasons. [ADR-0213](0213-resumable-user-account-erasure.md) amends identity erasure sequencing and the outbox guarantee. [ADR-0214](0214-erase-closed-account-avatars-at-origin.md) amends Avatar erasure. Follow-up implementation is tracked under #652–#656.
 - Date: 2026-11-30
 - Related issues: [#649](https://github.com/AiHub-Ecosystem/aihub-be/issues/649), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#281](https://github.com/AiHub-Ecosystem/aihub-be/issues/281), [#380](https://github.com/AiHub-Ecosystem/aihub-be/issues/380), [#1034](https://github.com/AiHub-Ecosystem/aihub-be/issues/1034)
 - Amends: [ADR-0158](0158-operator-user-account-disable-and-session-revocation.md), for the `closed` status, `user:restore`, and the status audit

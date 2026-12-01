@@ -256,6 +256,10 @@ _Avoid_: deleted account, inactive account
 The removal or anonymization of personal data belonging to a **Closed User
 Account**. The account remains as an opaque reference for retained records.
 
+**Avatar erasure**:
+The part of **Account erasure** that removes a closed account's public Avatar
+images from AIHUB's origin storage and removes its current Avatar record.
+
 **User Access JWT revocation**:
 Invalidating one issued User Access JWT before its normal expiry. It leaves
 sibling JWTs and the account's login sessions active.

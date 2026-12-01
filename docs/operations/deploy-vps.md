@@ -1103,6 +1103,21 @@ docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
 
+#### Avatar erasure (#652)
+
+The Avatar step is pending under #652. After rollout, drain older Avatar
+upload handlers before using this step so admitted requests are serialized with
+closure and erasure. The step reports `avatar` independently from identity
+erasure. Retry with the same account ID on `in progress` or `failed`.
+
+Avatar erasure confirms the live public objects are absent at the origin before
+removing the current Avatar record. A fresh GET for a synthetic Avatar's public
+URL should stop returning the image after origin deletion. The response policy
+is `Cache-Control: public, max-age=3600`, so a compliant cache can keep an image
+fresh for up to one hour from its last successful response. The authenticated
+storage check establishes absence. Keep the origin check and the cache result
+separate when recording rollout evidence.
+
 ### Scheduled operator jobs
 
 Each mutating CLI preflights its actual database and reports the connected
