@@ -76,6 +76,16 @@ describe('process-local OpenAPI representations (#696)', () => {
 });
 
 describe('OpenAPI If-None-Match weak comparison', () => {
+  it.each(['*', '"current"'])(
+    'handles long optional whitespace around %j',
+    (tag) => {
+      const whitespace = ' \t'.repeat(8192);
+      const header = `${whitespace}${tag}${whitespace}`;
+      expect(matchesOpenApiEtag(header, 'W/"current"')).toBe(true);
+      expect(matchesOpenApiEtag(`${header}invalid`, 'W/"current"')).toBe(false);
+    },
+  );
+
   it.each([
     '*',
     ' \t* ',

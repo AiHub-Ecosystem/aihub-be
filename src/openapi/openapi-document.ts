@@ -40,8 +40,8 @@ export function matchesOpenApiEtag(
   etag: string,
 ): boolean {
   if (header === undefined) return false;
-  const condition = header.replace(/^[\t ]+|[\t ]+$/gu, '');
-  if (condition === '*') return true;
+  const condition = header.replace(/^[\t ]+/u, '');
+  if (/^\*[\t ]*$/u.test(condition)) return true;
   // Commas are legal inside opaque tags, so splitting on commas is incorrect.
   let remaining = condition;
   let matched = false;
