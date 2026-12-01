@@ -1,0 +1,78 @@
+import type { FactoryProvider } from '@nestjs/common';
+
+import {
+  CONCURRENCY_LIMITER,
+  type ConcurrencyLimiterPort,
+} from '@/modules/gateway/application/concurrency-limiter.port';
+import {
+  GRADING_ORCHESTRATOR,
+  type GradingOrchestratorPort,
+} from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+import {
+  SANDBOX_DISPATCH_BUDGET,
+  type SandboxDispatchBudgetPort,
+} from '@/modules/gateway/public/sandbox-dispatch-budget';
+import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from '@/modules/metering/application/usage-recording/metering-finalizer.port';
+import {
+  METERING_TELEMETRY,
+  type MeteringTelemetryPort,
+} from '@/modules/metering/application/usage-recording/metering-telemetry.port';
+import {
+  SPEAKING_AUDIO_ASSET_STORAGE,
+  SPEAKING_AUDIO_UPLOAD_REPOSITORY,
+  type SpeakingAudioAssetStoragePort,
+  type SpeakingAudioUploadRepositoryPort,
+} from './application/audio/speaking-audio-upload.port';
+import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
+import {
+  type RecordSpeakingGradingJobOutcome,
+  SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
+  SPEAKING_GRADING_JOB_QUEUE,
+  SPEAKING_GRADING_JOB_REPOSITORY,
+  type SpeakingGradingJobQueuePort,
+  type SpeakingGradingJobRepositoryPort,
+} from './application/grading-jobs/speaking-grading-job.port';
+
+export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGradingJob> =
+  {
+    provide: ProcessSpeakingGradingJob,
+    inject: [
+      SPEAKING_GRADING_JOB_REPOSITORY,
+      SPEAKING_GRADING_JOB_QUEUE,
+      SPEAKING_AUDIO_UPLOAD_REPOSITORY,
+      SPEAKING_AUDIO_ASSET_STORAGE,
+      CONCURRENCY_LIMITER,
+      GRADING_ORCHESTRATOR,
+      METERING_FINALIZER,
+      METERING_TELEMETRY,
+      SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
+      SANDBOX_DISPATCH_BUDGET,
+    ],
+    useFactory: (
+      repository: SpeakingGradingJobRepositoryPort,
+      queue: SpeakingGradingJobQueuePort,
+      audioRepository: SpeakingAudioUploadRepositoryPort,
+      audioStorage: SpeakingAudioAssetStoragePort,
+      concurrencyLimiter: ConcurrencyLimiterPort,
+      orchestrator: GradingOrchestratorPort,
+      finalizer: MeteringFinalizerPort,
+      meteringTelemetry: MeteringTelemetryPort,
+      recordOutcome: RecordSpeakingGradingJobOutcome,
+      sandboxBudget: SandboxDispatchBudgetPort,
+    ) =>
+      new ProcessSpeakingGradingJob({
+        repository,
+        queue,
+        audioRepository,
+        audioStorage,
+        concurrencyLimiter,
+        orchestrator,
+        finalizer,
+        meteringTelemetry,
+        recordOutcome,
+        sandboxBudget,
+      }),
+  };

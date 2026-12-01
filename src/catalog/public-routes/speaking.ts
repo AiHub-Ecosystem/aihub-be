@@ -9,7 +9,7 @@ import {
   SpeakingGradingJobSubmitResponseSchema,
 } from '@/contracts/speaking/v2/grading-job';
 
-export const SPEAKING_PUBLIC_ROUTES = {
+export const SPEAKING_GRADING_JOB_PUBLIC_ROUTES = {
   'speaking.gradingJobs.create': {
     cacheControl: {
       value: 'no-store',
@@ -70,6 +70,9 @@ export const SPEAKING_PUBLIC_ROUTES = {
     responseSchema: SpeakingGradingJobPollResponseSchema,
     errorStatuses: [400, 401, 403, 404, 429, 500, 503],
   },
+} as const;
+
+export const SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES = {
   'speaking.audioUploads.create': {
     cacheControl: {
       value: 'no-store',

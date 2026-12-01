@@ -28,6 +28,7 @@ import {
   mapJob,
   requiredJob,
   selectKeyedJob,
+  selectOldestQueuedCreatedAt,
 } from './speaking-grading-job-row';
 
 import { jobColumns } from './speaking-grading-job-columns';
@@ -438,6 +439,10 @@ export class PostgresSpeakingGradingJobRepository
     return this.scoped(input.organizationId, (transaction) =>
       countInFlight(transaction, input),
     );
+  }
+
+  oldestQueuedCreatedAt(): ReturnType<typeof selectOldestQueuedCreatedAt> {
+    return this.run(() => selectOldestQueuedCreatedAt(this.client));
   }
 
   async listStaleQueued(input: {

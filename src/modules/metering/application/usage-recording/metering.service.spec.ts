@@ -66,6 +66,7 @@ class FakeQuotaCounter implements QuotaCounterPort {
 }
 
 class FakeTelemetry implements MeteringTelemetryPort {
+  recordWorkerDispatch(): void {}
   readonly durations: Array<{
     outcome: MeteringWriteOutcome;
     seconds: number;

@@ -172,7 +172,10 @@ aihub_request_duration_seconds{operation}          histogram
 aihub_gateway_overhead_duration_seconds{journey}    histogram
 aihub_admission_duration_seconds{operation,identity_mode,retry_budget} histogram
 aihub_graded_completion_duration_seconds{operation,identity_mode,retry_budget} histogram
-aihub_downstream_duration_seconds{operation}       histogram
+aihub_downstream_duration_seconds{operation[,transport]} histogram
+aihub_worker_dispatch_attempts_total{operation,outcome} counter
+aihub_speaking_grading_job_outcomes_total{outcome} counter
+aihub_speaking_grading_job_oldest_queued_age_seconds{queue_environment} gauge
 aihub_tokens_total{operation}                       counter
 aihub_argon2_queue_waits_total                      counter
 aihub_argon2_queue_refusals_total                   counter
@@ -262,16 +265,29 @@ PostgreSQL exporter as the same metric family on `job="aihub-postgres"`.
 Request-path samples remain process-local on the app targets; queries combining
 both sources aggregate by `seam` across jobs.
 
-The `operation` label comes from the bounded operation catalog. A response
-without a catalog operation uses the fixed value `unmatched`, the same sentinel
-as the Request Completion Event's `route` field. This includes unmatched paths
-and responses before a route can be resolved; the label never contains a
-request path or URL. `/health` probes and `/metrics` scrapes are operational
+The HTTP completion `operation` label uses a catalog operation or the
+declared Speaking grading-job route ID. The poll route's `HEAD` twin uses
+`speaking.gradingJobs.get`. The remaining responses use the fixed label
+`unmatched`. Labels never contain a request path or URL.
+`/health` probes and `/metrics` scrapes are operational
 responses and count once in `aihub_requests_total`, but are omitted from the
 Request Completion Event log. A scrape's own increment is visible on the next
 scrape because its response is counted after the current metrics body is sent.
 A rejection may increment `aihub_rejected_total` once as a separate metric
 family; it still increments `aihub_requests_total` only once.
+
+Speaking worker attempts use the catalog operation `speaking.v2.question-grading`
+with a fixed `success` or `downstream_error` outcome. They include connection
+failures and in-flight timeouts. AIHUB refusals before transport admission
+produce no attempt sample. The shared downstream histogram adds
+`transport="worker"` for worker observations. HTTP observations keep their
+operation-only labels.
+
+The job outcome counter records committed `succeeded` and `failed` transitions
+from the worker and sweep. The queue age gauge reads the oldest durable queued
+job at scrape time for each fixed `queue_environment` value, `production` or
+`sandbox`. A successfully read empty queue reports zero. A failed read omits
+the series.
 
 `gateway_overhead` **requires no dedicated metric** — it is derived directly
 from total and downstream durations; `admission_ms` exposes the time before

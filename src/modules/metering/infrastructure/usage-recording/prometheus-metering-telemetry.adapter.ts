@@ -1,7 +1,12 @@
 import { Counter, Histogram } from '@prometheus-io/client';
 
-import { registry } from '@/common/observability/metrics/metrics';
+import {
+  initializeWorkerDownstreamDuration,
+  recordDownstreamDuration,
+  registry,
+} from '@/common/observability/metrics/metrics';
 import type {
+  AiServiceDispatchAttempt,
   MeteringTelemetryPort,
   MeteringWriteOutcome,
 } from '@/modules/metering/application/usage-recording/metering-telemetry.port';
@@ -21,9 +26,32 @@ const writeFailures = new Counter({
   registers: [registry],
 });
 
+const workerDispatchAttempts = new Counter({
+  name: 'aihub_worker_dispatch_attempts_total',
+  help: 'AI Service dispatch attempts by workers, as observed by AIHUB.',
+  labelNames: ['operation', 'outcome'],
+  registers: [registry],
+});
+
+const workerOperation = 'speaking.v2.question-grading';
+for (const outcome of ['success', 'downstream_error'] as const) {
+  workerDispatchAttempts.inc({ operation: workerOperation, outcome }, 0);
+}
+initializeWorkerDownstreamDuration(workerOperation);
+
 export class PrometheusMeteringTelemetryAdapter
   implements MeteringTelemetryPort
 {
+  recordWorkerDispatch(attempt: AiServiceDispatchAttempt): void {
+    const { operation, outcome, downstreamMs } = attempt;
+    try {
+      workerDispatchAttempts.inc({ operation, outcome });
+      recordDownstreamDuration(operation, downstreamMs, 'worker');
+    } catch {
+      // Metrics must never affect dispatch or job settlement.
+    }
+  }
+
   writeDurationSeconds(outcome: MeteringWriteOutcome, seconds: number): void {
     try {
       writeDuration.observe({ outcome }, seconds);

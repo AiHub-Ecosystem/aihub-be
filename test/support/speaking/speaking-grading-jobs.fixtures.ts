@@ -2,6 +2,7 @@ import { type AppError, internalError } from '@/common/errors/app-error';
 
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
+import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/infrastructure/usage-recording/prometheus-metering-telemetry.adapter';
 import type {
   SpeakingAudioUploadLookup,
   SpeakingAudioUploadOwner,
@@ -25,6 +26,9 @@ import type {
 } from '@/modules/speaking/domain/speaking-audio-asset';
 
 import { fixtureJson } from '../json-fixtures';
+
+export const speakingJobMeteringTelemetry =
+  new PrometheusMeteringTelemetryAdapter();
 
 export const JOB_ID = 'sgj_01J00000000000000000000001';
 export const ASSET_ID = 'aud_01J00000000000000000000001';
@@ -251,6 +255,21 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
         job.environment === input.environment &&
         this.quotaReservations.has(job.jobId),
     ).length;
+  }
+
+  async oldestQueuedCreatedAt(): Promise<
+    Readonly<Record<SpeakingAudioEnvironment, Date | undefined>>
+  > {
+    const queued = [...this.jobs.values()]
+      .filter((job) => job.status === 'queued')
+      .sort(
+        (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),
+      );
+    return {
+      production: queued.find((job) => job.environment === 'production')
+        ?.createdAt,
+      sandbox: queued.find((job) => job.environment === 'sandbox')?.createdAt,
+    };
   }
 
   async listStaleQueued(

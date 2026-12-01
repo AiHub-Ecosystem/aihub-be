@@ -1,7 +1,11 @@
 import { servedRouteShapes } from '../../test/support/route-handler-statuses';
 import { OPERATION_CATALOG } from './operation-catalog';
 import { OPERATION_IDS, isOperationId } from './operation-id';
-import { PUBLIC_ROUTES, isPublicRouteId } from './public-routes';
+import {
+  PUBLIC_ROUTES,
+  isPublicRouteId,
+  publicRouteFamily,
+} from './public-routes';
 import {
   AUTH_PUBLIC_ROUTES,
   WEB_SESSION_PUBLIC_ROUTES,
@@ -14,12 +18,16 @@ import {
 import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
 import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
 import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
-import { SPEAKING_PUBLIC_ROUTES } from './public-routes/speaking';
+import {
+  SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
+  SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+} from './public-routes/speaking';
 import { WRITING_PUBLIC_ROUTES } from './public-routes/writing';
 
 const GROUP_ROUTES = [
   REFERENCE_PUBLIC_ROUTES,
-  SPEAKING_PUBLIC_ROUTES,
+  SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
+  SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
   AVATAR_PUBLIC_ROUTES,
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
@@ -103,6 +111,17 @@ describe('public route registry groups', () => {
 
   it('keeps every declared public route in the exported registry, in order', () => {
     expect(Object.keys(PUBLIC_ROUTES)).toEqual(EXPECTED_PUBLIC_ROUTE_IDS);
+  });
+
+  it('requires an explicit family for every non-dispatch public route', () => {
+    const unclassified = (ids: readonly string[]): string[] =>
+      ids.filter((id) => publicRouteFamily(id) === undefined);
+    const declared = Object.keys(PUBLIC_ROUTES);
+
+    expect(unclassified(declared)).toEqual([]);
+    expect(
+      unclassified([...declared, 'speaking.gradingJobs.undeclared']),
+    ).toEqual(['speaking.gradingJobs.undeclared']);
   });
 
   it('rejects an id declared in both the Operation Catalog and the public registry', () => {

@@ -407,6 +407,38 @@ tests:
         alertname: AIHUBEmailCredentialExpiredBeforeDispatch
         exp_alerts: []
 
+  # #1961: waiting jobs warn before expiry, even when no worker is claiming.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_speaking_grading_job_oldest_queued_age_seconds{job="aihub-production-app",queue_environment="production"}'
+        values: "300 301x2 0 320x2 stale _"
+      - series: 'aihub_speaking_grading_job_oldest_queued_age_seconds{job="aihub-production-app",queue_environment="sandbox"}'
+        values: "900x9"
+      - series: 'aihub_speaking_grading_job_oldest_queued_age_seconds{job="aihub-sandbox-app",queue_environment="production"}'
+        values: "900x9"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-production-app
+              queue_environment: production
+            exp_annotations:
+              summary: "A Production Speaking grading job has waited more than five minutes"
+              description: "Check the Speaking grading worker, BullMQ, and PostgreSQL for a stalled queue."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-queue
+      - eval_time: 4m
+        alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
+        exp_alerts: []
+
   # #902: a terminal email failure fires per job and kind for the 15-minute
   # window, summing the instances of one job. The counter is exposed at 0
   # before any failure, so the first failure of a kind is an increase.

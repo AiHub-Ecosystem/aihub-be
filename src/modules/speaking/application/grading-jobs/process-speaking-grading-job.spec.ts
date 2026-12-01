@@ -2,10 +2,14 @@ import { Blob } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 
 import { AppError } from '@/common/errors/app-error';
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/application/concurrency-limiter.port';
-import type { GradingOrchestratorPort } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+import type {
+  BaseGradingCommand,
+  GradingOrchestratorPort,
+} from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type {
   MeteringFinalizeInput,
@@ -16,6 +20,7 @@ import type {
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
 import type { SpeakingAudioAsset } from '@/modules/speaking/domain/speaking-audio-asset';
+import { speakingJobMeteringTelemetry } from '../../../../../test/support/speaking/speaking-grading-jobs.fixtures';
 import { ProcessSpeakingGradingJob } from './process-speaking-grading-job';
 import type {
   SpeakingGradingJob,
@@ -82,6 +87,10 @@ function harness(
     readonly readError?: unknown;
     readonly advanceReadClockMs?: number;
     readonly dispatchError?: unknown;
+    readonly attempt?: {
+      outcome: 'success' | 'downstream_error';
+      downstreamMs: number;
+    };
     readonly succeedError?: unknown;
     readonly permit?: 'allowed' | 'denied';
     readonly acquireError?: unknown;
@@ -153,7 +162,13 @@ function harness(
         : { allowed: true as const, lease: { release } };
     }),
   } satisfies ConcurrencyLimiterPort;
-  const execute = jest.fn(async () => {
+  const execute = jest.fn(async (command: BaseGradingCommand) => {
+    if (options.attempt !== undefined) {
+      command.onAiServiceAttemptSettled?.({
+        operation: command.operation,
+        ...options.attempt,
+      });
+    }
     if (options.dispatchError !== undefined) throw options.dispatchError;
     clock = new Date(clock.getTime() + (options.advanceClockMs ?? 0));
     return {
@@ -173,6 +188,7 @@ function harness(
     SandboxDispatchBudgetPort,
     'release'
   >;
+  const recordOutcome = jest.fn();
   const processor = new ProcessSpeakingGradingJob({
     repository,
     queue,
@@ -181,6 +197,8 @@ function harness(
     concurrencyLimiter,
     orchestrator,
     finalizer,
+    meteringTelemetry: speakingJobMeteringTelemetry,
+    recordOutcome,
     sandboxBudget,
     now: () => new Date(clock),
   });
@@ -195,6 +213,7 @@ function harness(
     finalize,
     release,
     sandboxRelease,
+    recordOutcome,
   };
 }
 
@@ -221,7 +240,97 @@ function expectExpiredAssetCleanup(
   expect(subject.release).toHaveBeenCalledTimes(1);
 }
 
+async function dispatchMetrics(outcome: 'success' | 'downstream_error') {
+  const samples = (await getMetrics()).split('\n');
+  const operation = 'operation="speaking.v2.question-grading"';
+  const value = (sample: string): number =>
+    Number(
+      samples
+        .find((line) => line.startsWith(`${sample} `))
+        ?.split(' ')
+        .at(-1) ?? 0,
+    );
+  return {
+    attempts: value(
+      `aihub_worker_dispatch_attempts_total{${operation},outcome="${outcome}"}`,
+    ),
+    observations: value(
+      `aihub_downstream_duration_seconds_count{${operation},transport="worker"}`,
+    ),
+    seconds: value(
+      `aihub_downstream_duration_seconds_sum{${operation},transport="worker"}`,
+    ),
+  };
+}
+
 describe('ProcessSpeakingGradingJob', () => {
+  it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
+    const metrics = await getMetrics();
+    for (const outcome of ['success', 'downstream_error']) {
+      expect(metrics).toContain(
+        `aihub_worker_dispatch_attempts_total{operation="speaking.v2.question-grading",outcome="${outcome}"} 0\n`,
+      );
+    }
+    expect(metrics).toContain(
+      'aihub_downstream_duration_seconds_count{operation="speaking.v2.question-grading",transport="worker"} 0\n',
+    );
+  });
+
+  it.each([
+    [undefined, 'success', 123],
+    ['AI_SERVICE_ERROR', 'downstream_error', 456],
+    ['AI_SERVICE_TIMEOUT', 'downstream_error', 300_000],
+  ] as const)(
+    'exports dispatch telemetry for %s even if job settlement is lost',
+    async (code, outcome, downstreamMs) => {
+      const before = await dispatchMetrics(outcome);
+      const subject = harness({
+        attempt: { outcome, downstreamMs },
+        succeed: false,
+        jobAfterSucceed: null,
+        ...(code === undefined
+          ? {}
+          : {
+              dispatchError: new AppError({
+                code,
+                message: 'AI Service failed',
+                retryable: true,
+              }),
+            }),
+      });
+      if (code !== undefined)
+        subject.repository.fail.mockResolvedValueOnce(false);
+
+      await subject.processor.execute({
+        jobId: job.jobId,
+        environment: job.environment,
+      });
+
+      const after = await dispatchMetrics(outcome);
+      expect(after.attempts).toBe(before.attempts + 1);
+      expect(subject.recordOutcome).not.toHaveBeenCalled();
+      expect(after.observations).toBe(before.observations + 1);
+      expect(after.seconds - before.seconds).toBeCloseTo(downstreamMs / 1_000);
+    },
+  );
+
+  it('exports no dispatch telemetry for a pre-dispatch refusal', async () => {
+    const before = await dispatchMetrics('downstream_error');
+    const subject = harness({
+      dispatchError: new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'Circuit breaker open',
+        retryable: true,
+      }),
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(await dispatchMetrics('downstream_error')).toEqual(before);
+  });
   it('skips a duplicate delivery when the conditional claim loses', async () => {
     const subject = harness({ claimed: null });
 
@@ -409,6 +518,8 @@ describe('ProcessSpeakingGradingJob', () => {
       job.jobId,
     );
     expect(subject.release).toHaveBeenCalledTimes(1);
+    expect(subject.recordOutcome).toHaveBeenCalledTimes(1);
+    expect(subject.recordOutcome).toHaveBeenCalledWith('succeeded', 1);
   });
 
   it('finalizes a dispatched success when erasure removed the job before completion', async () => {
@@ -529,6 +640,8 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     expect(subject.repository.succeed).toHaveBeenCalledTimes(1);
+    expect(subject.recordOutcome).toHaveBeenCalledTimes(1);
+    expect(subject.recordOutcome).toHaveBeenCalledWith('failed', 1);
     expect(subject.finalize).not.toHaveBeenCalled();
     expect(subject.repository.fail).toHaveBeenCalledWith(
       expect.objectContaining({

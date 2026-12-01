@@ -7,6 +7,7 @@ import type { ConcurrencyLimiterPort } from '@/modules/gateway/application/concu
 import type { GradingOrchestratorPort } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type { MeteringFinalizerPort } from '@/modules/metering/application/usage-recording/metering-finalizer.port';
+import type { MeteringTelemetryPort } from '@/modules/metering/application/usage-recording/metering-telemetry.port';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
@@ -18,9 +19,11 @@ import {
   type SpeakingGradingJobError,
 } from './speaking-grading-job';
 import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
-import type {
-  SpeakingGradingJobQueuePort,
-  SpeakingGradingJobRepositoryPort,
+import {
+  type RecordSpeakingGradingJobOutcome,
+  type SpeakingGradingJobQueuePort,
+  type SpeakingGradingJobRepositoryPort,
+  observeSpeakingGradingJobOutcome,
 } from './speaking-grading-job.port';
 
 const QUESTION_GRADING = 'speaking.v2.question-grading' as const;
@@ -50,6 +53,11 @@ export interface ProcessSpeakingGradingJobDependencies {
   readonly concurrencyLimiter: ConcurrencyLimiterPort;
   readonly orchestrator: GradingOrchestratorPort;
   readonly finalizer: MeteringFinalizerPort;
+  readonly meteringTelemetry: Pick<
+    MeteringTelemetryPort,
+    'recordWorkerDispatch'
+  >;
+  readonly recordOutcome: RecordSpeakingGradingJobOutcome;
   readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>;
   readonly now?: () => Date;
 }
@@ -198,10 +206,9 @@ export class ProcessSpeakingGradingJob {
     job: SpeakingGradingJob,
     error: SpeakingGradingJobError,
   ): Promise<void> {
-    const failed = await this.dependencies.repository.fail({
+    const failed = await this.fail({
       jobId: job.jobId,
       error,
-      completedAt: this.now(),
       onlyBeforeDispatch: true,
     });
     if (failed && job.environment === 'sandbox') {
@@ -209,6 +216,25 @@ export class ProcessSpeakingGradingJob {
         .release(job.organizationId, job.jobId)
         .catch(() => undefined);
     }
+  }
+
+  private async fail(
+    input: Omit<
+      Parameters<SpeakingGradingJobRepositoryPort['fail']>[0],
+      'completedAt'
+    >,
+  ): Promise<boolean> {
+    const failed = await this.dependencies.repository.fail({
+      ...input,
+      completedAt: this.now(),
+    });
+    if (failed) {
+      observeSpeakingGradingJobOutcome(
+        this.dependencies.recordOutcome,
+        'failed',
+      );
+    }
+    return failed;
   }
 
   private async dispatch(
@@ -259,6 +285,9 @@ export class ProcessSpeakingGradingJob {
         userId: job.endUserId,
         identityMode: job.identityMode,
         scopes: ['speaking.grade'],
+        onAiServiceAttemptSettled: (attempt) => {
+          this.dependencies.meteringTelemetry.recordWorkerDispatch(attempt);
+        },
       });
     } catch (error) {
       const failure = jobError(error);
@@ -268,11 +297,7 @@ export class ProcessSpeakingGradingJob {
         errorCode: failure.code,
         modelCalled: true,
       });
-      await this.dependencies.repository.fail({
-        jobId: job.jobId,
-        error: failure,
-        completedAt: this.now(),
-      });
+      await this.fail({ jobId: job.jobId, error: failure });
       return;
     }
 
@@ -287,20 +312,19 @@ export class ProcessSpeakingGradingJob {
         result: result.data,
         completedAt: this.now(),
       });
-      if (
-        !succeeded &&
+      if (succeeded) {
+        observeSpeakingGradingJobOutcome(
+          this.dependencies.recordOutcome,
+          'succeeded',
+        );
+      } else if (
         (await this.dependencies.repository.findOwned(owner, job.jobId)) !==
-          undefined
+        undefined
       ) {
         return;
       }
     } catch (error) {
-      const failure = jobError(error);
-      await this.dependencies.repository.fail({
-        jobId: job.jobId,
-        error: failure,
-        completedAt: this.now(),
-      });
+      await this.fail({ jobId: job.jobId, error: jobError(error) });
       return;
     }
 

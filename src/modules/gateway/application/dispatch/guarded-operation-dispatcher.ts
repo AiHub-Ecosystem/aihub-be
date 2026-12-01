@@ -20,6 +20,7 @@ import { requireTimeLeft } from './dispatch-deadline';
 import type { DispatchObserverPort } from './dispatch-observer.port';
 import type {
   DispatchResult,
+  ObserveAiServiceAttempt,
   OperationDispatcherPort,
   RequestFor,
   ResponseFor,
@@ -37,6 +38,7 @@ interface DispatchRun<O extends OperationId = OperationId> {
   readonly operation: O;
   readonly context: RequestContext;
   readonly reservation: SandboxReservation;
+  readonly onAiServiceAttemptSettled: ObserveAiServiceAttempt | undefined;
   attemptId?: string;
   callStarted: boolean;
   callInFlight: boolean;
@@ -98,6 +100,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     operation: O,
     input: RequestFor<O>,
     context: RequestContext,
+    onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
   ): Promise<DispatchResult<ResponseFor<O>>> {
     const prepared = await this.transport.prepare(operation, input, context);
     const reservation = await this.sandbox.admit(context);
@@ -106,6 +109,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
       operation,
       context,
       reservation,
+      onAiServiceAttemptSettled,
       callStarted: false,
       callInFlight: false,
       deadlineAbortedCall: false,
@@ -178,6 +182,9 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
         run.context.requestId,
         {
           ...window,
+          ...(run.onAiServiceAttemptSettled === undefined
+            ? {}
+            : { onAiServiceAttemptSettled: run.onAiServiceAttemptSettled }),
           onResponseReceived: (statusCode) => {
             run.responseStatus = statusCode;
           },

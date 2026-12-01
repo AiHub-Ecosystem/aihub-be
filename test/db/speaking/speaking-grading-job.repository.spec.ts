@@ -220,6 +220,41 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     Promise.all([client.close(), workerClient.close(), observerPool.end()]),
   );
 
+  it('reads the oldest queued creation time in each Environment', async () => {
+    const production = makeJob();
+    const sandbox = makeJob({
+      organizationId: production.organizationId,
+      environment: 'sandbox',
+      createdAt: new Date(NOW.getTime() - 300_000),
+    });
+    const running = makeJob({
+      organizationId: production.organizationId,
+      createdAt: new Date(NOW.getTime() - 600_000),
+    });
+    const newer = makeJob({
+      organizationId: production.organizationId,
+      createdAt: new Date(NOW.getTime() + 60_000),
+    });
+
+    await createOrganization(production.organizationId);
+    try {
+      for (const job of [production, sandbox, running, newer]) {
+        await repository.create(job);
+      }
+      await claimJobForWorker(running);
+
+      await expect(repository.oldestQueuedCreatedAt()).resolves.toEqual({
+        production: production.createdAt,
+        sandbox: sandbox.createdAt,
+      });
+    } finally {
+      await repository.eraseByEndUser({
+        organizationId: production.organizationId,
+        endUserId: production.endUserId,
+      });
+    }
+  });
+
   it('commits the result with response and requested Part ownership only once', async () => {
     const job = makeJob();
     await createOrganization(job.organizationId);

@@ -119,6 +119,8 @@ it.each([0, 1] as const)(
           },
         },
         orchestrator: { execute: dispatch },
+        meteringTelemetry: { recordWorkerDispatch: () => undefined },
+        recordOutcome: () => undefined,
         finalizer: {
           finalize: async () => {
             finalizing.resolve();

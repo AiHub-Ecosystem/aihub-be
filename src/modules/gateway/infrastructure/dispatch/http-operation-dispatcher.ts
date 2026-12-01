@@ -270,6 +270,8 @@ export class HttpOperationTransport implements OperationTransportPort {
     return {
       send: async (call) => {
         const startedAt = performance.now();
+        let attemptStartedAt: number | undefined;
+        let succeeded = false;
         let response: InternalAIServiceResponse<unknown> | undefined;
         let responseStatus: number | undefined;
         try {
@@ -277,6 +279,12 @@ export class HttpOperationTransport implements OperationTransportPort {
             operation,
             async () => {
               await call.onAttemptAdmitted?.();
+              if (
+                call.onAiServiceAttemptSettled !== undefined &&
+                !call.signal.aborted
+              ) {
+                attemptStartedAt = performance.now();
+              }
               const received = await this.httpClient.request(
                 downstreamRequest,
                 {
@@ -312,9 +320,11 @@ export class HttpOperationTransport implements OperationTransportPort {
           // The one place the dispatch table's type erasure surfaces as a
           // cast: the adapter registered for this operation literal produced
           // `data`, so its shape matches `ResponseFor<O>` by construction.
+          const data = adapter.parseResponse(response);
+          succeeded = true;
           return {
             operation,
-            data: adapter.parseResponse(response),
+            data,
             downstreamMs: Math.round(performance.now() - startedAt),
             ...(telemetry?.usage === undefined
               ? {}
@@ -327,6 +337,13 @@ export class HttpOperationTransport implements OperationTransportPort {
               : { aiProcessingMs: telemetry.aiProcessingMs }),
           } as DispatchResult<ResponseFor<O>>;
         } catch (error) {
+          if (
+            responseStatus === undefined &&
+            this.isUndelivered(error) &&
+            !this.isRetryablePreSendConnectionFailure(error)
+          ) {
+            attemptStartedAt = undefined;
+          }
           this.logDownstreamFailure(error, {
             requestId: context.requestId,
             operation,
@@ -336,6 +353,18 @@ export class HttpOperationTransport implements OperationTransportPort {
             elapsedMs: performance.now() - startedAt,
           });
           throw error;
+        } finally {
+          if (attemptStartedAt !== undefined) {
+            try {
+              call.onAiServiceAttemptSettled?.({
+                operation,
+                outcome: succeeded ? 'success' : 'downstream_error',
+                downstreamMs: performance.now() - attemptStartedAt,
+              });
+            } catch {
+              // An observer failure cannot replace the dispatch result.
+            }
+          }
         }
       },
     };

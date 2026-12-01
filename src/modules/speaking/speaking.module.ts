@@ -79,17 +79,9 @@ import { SpeakingV2Controller } from './presentation/speaking-v2.controller';
 import { FastifySpeakingMultipartParser } from './public/fastify-speaking-multipart.parser';
 
 import {
-  CONCURRENCY_LIMITER,
-  type ConcurrencyLimiterPort,
-} from '@/modules/gateway/application/concurrency-limiter.port';
-import {
   GRADED_ADMISSION,
   type GradedAdmissionPort,
 } from '@/modules/gateway/application/graded-admission.port';
-import {
-  GRADING_ORCHESTRATOR,
-  type GradingOrchestratorPort,
-} from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import {
   SANDBOX_DISPATCH_BUDGET,
   type SandboxDispatchBudgetPort,
@@ -107,10 +99,6 @@ import {
   type IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import {
-  METERING_FINALIZER,
-  type MeteringFinalizerPort,
-} from '@/modules/metering/application/usage-recording/metering-finalizer.port';
-import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
 } from '@/modules/secrets/application/runtime-connection-configuration.port';
@@ -118,6 +106,8 @@ import {
 import { GetSpeakingGradingJob } from './application/grading-jobs/get-speaking-grading-job';
 import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
 import {
+  type RecordSpeakingGradingJobOutcome,
+  SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
   SPEAKING_GRADING_JOB_QUEUE,
   SPEAKING_GRADING_JOB_REPOSITORY,
   type SpeakingGradingJobQueuePort,
@@ -128,10 +118,15 @@ import { SubmitSpeakingGradingJob } from './application/grading-jobs/submit-spea
 import { BullmqSpeakingGradingJobConsumer } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.consumer';
 import { BullmqSpeakingGradingJobQueue } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.queue';
 import { PostgresSpeakingGradingJobRepository } from './infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
+import {
+  SpeakingGradingJobQueueAgeRegistrar,
+  recordSpeakingGradingJobOutcome,
+} from './infrastructure/grading-jobs/speaking-grading-job-metrics';
 import { SpeakingGradingJobSweepScheduler } from './infrastructure/grading-jobs/speaking-grading-job-sweep-scheduler';
 import { SpeakingQuotaReservationRegistration } from './infrastructure/grading-jobs/speaking-quota-reservation-registration';
 import { EraseSpeakingGradingJobs } from './public/speaking-grading-job-erasure';
 import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership-erasure';
+import { speakingGradingJobWorkerProvider } from './speaking-grading-job-worker.provider';
 
 /**
  * Jobs a worker grades at once in this process, per Environment queue. The
@@ -170,6 +165,12 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
         runtime.prisma,
         releaseSandboxDispatchReservations,
       ),
+  },
+  {
+    provide: SpeakingGradingJobQueueAgeRegistrar,
+    inject: [SPEAKING_GRADING_JOB_REPOSITORY],
+    useFactory: (repository: SpeakingGradingJobRepositoryPort) =>
+      new SpeakingGradingJobQueueAgeRegistrar(repository),
   },
   {
     provide: EraseSpeakingGradingJobs,
@@ -239,50 +240,30 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       new GetSpeakingGradingJob(repository),
   },
   {
-    provide: ProcessSpeakingGradingJob,
-    inject: [
-      SPEAKING_GRADING_JOB_REPOSITORY,
-      SPEAKING_GRADING_JOB_QUEUE,
-      SPEAKING_AUDIO_UPLOAD_REPOSITORY,
-      SPEAKING_AUDIO_ASSET_STORAGE,
-      CONCURRENCY_LIMITER,
-      GRADING_ORCHESTRATOR,
-      METERING_FINALIZER,
-      SANDBOX_DISPATCH_BUDGET,
-    ],
-    useFactory: (
-      repository: SpeakingGradingJobRepositoryPort,
-      queue: SpeakingGradingJobQueuePort,
-      audioRepository: SpeakingAudioUploadRepositoryPort,
-      audioStorage: SpeakingAudioAssetStoragePort,
-      concurrencyLimiter: ConcurrencyLimiterPort,
-      orchestrator: GradingOrchestratorPort,
-      finalizer: MeteringFinalizerPort,
-      sandboxBudget: SandboxDispatchBudgetPort,
-    ) =>
-      new ProcessSpeakingGradingJob({
-        repository,
-        queue,
-        audioRepository,
-        audioStorage,
-        concurrencyLimiter,
-        orchestrator,
-        finalizer,
-        sandboxBudget,
-      }),
+    provide: SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
+    useValue: recordSpeakingGradingJobOutcome,
   },
+  speakingGradingJobWorkerProvider,
   {
     provide: SpeakingGradingJobSweep,
     inject: [
       SPEAKING_GRADING_JOB_REPOSITORY,
       SPEAKING_GRADING_JOB_QUEUE,
       SANDBOX_DISPATCH_BUDGET,
+      SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
     ],
     useFactory: (
       repository: SpeakingGradingJobRepositoryPort,
       queue: SpeakingGradingJobQueuePort,
       sandboxBudget: SandboxDispatchBudgetPort,
-    ) => new SpeakingGradingJobSweep(repository, queue, sandboxBudget),
+      recordOutcome: RecordSpeakingGradingJobOutcome,
+    ) =>
+      new SpeakingGradingJobSweep(
+        repository,
+        queue,
+        sandboxBudget,
+        recordOutcome,
+      ),
   },
   {
     provide: SpeakingGradingJobSweepScheduler,

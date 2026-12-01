@@ -526,6 +526,25 @@ The `aihub-edge-health` job (#291) asks the monitoring host's blackbox exporter 
 
 `AIHUBEdgeProbeFailed` fires after two minutes without a 2xx. `/health` is liveness only, so a process that answers but cannot reach Postgres or Redis still passes; the [authenticated Sandbox probe](#authenticated-sandbox-probe) covers that case. Read `probe_http_status_code` and `probe_duration_seconds` for the instance, then check the host with `ops/status.sh` ([deploy-vps.md](deploy-vps.md#checking-deployed-state)). The probe runs on the monitoring host, so that host being down silences it; the watchdog for that is #412's.
 
+### Speaking grading job queue
+
+`AIHUBSpeakingGradingJobQueueAgeAboveBound` warns when the oldest Production
+job stays queued for more than five minutes for two minutes. The gauge
+`aihub_speaking_grading_job_oldest_queued_age_seconds{queue_environment}` reads
+Postgres at scrape time. An empty queue reports zero. If the series is
+missing while the target is up, check the app's database connectivity.
+
+1. Check the Production app and Redis health. Confirm the Speaking worker and
+   sweep are running and BullMQ is delivering wake-ups.
+2. Watch the queue age and `aihub_speaking_grading_job_outcomes_total`. The
+   sweep re-enqueues eligible jobs and settles interruptions and expiries.
+   Allow the sweep to recover queued jobs. The worker only dispatches jobs
+   that win the durable claim and dispatch mark.
+3. If the oldest age recovers but failed outcomes keep rising, inspect the
+   [worker dispatch measurements](slo.md#speaking-v2-worker-dispatch-baseline)
+   and the worker's bounded error codes to distinguish AI Service failures
+   from job settlement or expiry.
+
 ### SLO alerts
 
 The [SLO declaration](slo.md) defines the 30-day objectives, exact queries,

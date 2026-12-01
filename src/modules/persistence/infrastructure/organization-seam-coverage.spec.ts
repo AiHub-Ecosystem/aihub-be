@@ -380,6 +380,8 @@ const groups: readonly Group[] = [
       succeed: SWEEP,
       releaseQuotaReservation: SWEEP,
       fail: SWEEP,
+      oldestQueuedCreatedAt:
+        'operator scrape aggregates queued timestamps across Organizations',
       listStaleQueued: SWEEP,
       releaseExpiredLeases: SWEEP,
       interruptStaleDispatches: SWEEP,

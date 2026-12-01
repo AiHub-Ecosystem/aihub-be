@@ -103,6 +103,9 @@ describe('HttpOperationDispatcher telemetry', () => {
       [adapter],
       noOpDispatchAttemptRecord,
     );
+    const observeAttempt = jest.fn(() => {
+      throw new Error('observer unavailable');
+    });
     const result = await dispatcher.dispatch(
       'writing.task1.grade',
       gradeInput,
@@ -113,6 +116,7 @@ describe('HttpOperationDispatcher telemetry', () => {
         organizationId: 'org_test',
         scopes: [],
       }),
+      observeAttempt,
     );
 
     expect(result.data).toEqual(gradeResponse);
@@ -125,5 +129,11 @@ describe('HttpOperationDispatcher telemetry', () => {
       { provider: 'provider-y', name: 'model-x' },
     ]);
     expect(result.aiProcessingMs).toBe(70);
+    expect(observeAttempt).toHaveBeenCalledTimes(1);
+    expect(observeAttempt).toHaveBeenCalledWith({
+      operation: 'writing.task1.grade',
+      outcome: 'success',
+      downstreamMs: expect.any(Number) as number,
+    });
   });
 });
