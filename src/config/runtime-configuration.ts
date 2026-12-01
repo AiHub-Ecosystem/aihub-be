@@ -238,6 +238,10 @@ const fields = {
     kind: 'string',
     format: 'url',
   },
+  AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN: {
+    kind: 'boolean',
+    defaultValue: false,
+  },
   AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: {
     kind: 'string',
     format: 'absolute-path',
@@ -445,6 +449,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID',
     'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
     'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
+    'AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN',
     'DOWNSTREAM_AI_WRITING_URL',
     'DOWNSTREAM_AI_SPEAKING_URL',
     'AIHUB_LEGACY_BACKEND_URL',
@@ -984,9 +989,17 @@ function validateWritingPracticePreview(
     'AIHUB_SANDBOX_WRITING_PRACTICE_URL',
     'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE',
   ] as const;
-  if (fields.every((field) => config[field] === undefined)) return;
+  const useStandardToken =
+    config.AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN;
+  if (!useStandardToken && fields.every((field) => config[field] === undefined))
+    return;
 
   for (const field of fields) {
+    if (
+      useStandardToken &&
+      field === 'AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE'
+    )
+      continue;
     if (
       config.AIHUB_RUNTIME_DATABASE_SCOPE !== 'sandbox' ||
       config[field] === undefined
@@ -1006,7 +1019,9 @@ function validateWritingPracticePreview(
     preview === null ||
     preview.protocol !== 'https:' ||
     preview.href !== `${preview.origin}/` ||
-    preview.origin === standardOrigin
+    preview.origin === standardOrigin ||
+    (useStandardToken &&
+      preview.origin !== 'https://dev-api-ielts-writing.aihubproduction.com')
   ) {
     problems.push('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
   }
