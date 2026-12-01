@@ -8,10 +8,8 @@
  * takes 1,1 s, which is essentially the package manager plus Node starting up. The set is
  * 20,6 s run one after another.
  *
- * The ceiling is derived from free memory and never exceeds three because every
- * member is its own Node process: the batch trades wall clock for resident
- * memory on exactly the machines this loop already struggles on. It never runs
- * zero children, so a machine reporting nothing usable still finishes.
+ * Keep memory available for the host and run the architecture check alone:
+ * its dependency graph can exceed twice the allowance for a light gate.
  *
  * Output is buffered per member and printed in declared order, never
  * interleaved. A failure is reported under a single `$ bun run <gate>` marker for
@@ -27,6 +25,7 @@ const { spawn } = childProcess;
 const os = require('node:os');
 
 const BYTES_PER_CHILD = 256 * 1024 * 1024;
+const HOST_HEADROOM = 2 * BYTES_PER_CHILD;
 const MAX_CONCURRENCY = 3;
 
 /** @typedef {{code: number, output: string}} GateResult */
@@ -75,7 +74,7 @@ function concurrencyFor({ freeBytes } = {}) {
   if (!Number.isFinite(freeBytes) || freeBytes <= 0) return 1;
   return Math.min(
     MAX_CONCURRENCY,
-    Math.max(1, Math.floor(freeBytes / BYTES_PER_CHILD)),
+    Math.max(1, Math.floor((freeBytes - HOST_HEADROOM) / BYTES_PER_CHILD)),
   );
 }
 
@@ -123,47 +122,54 @@ async function runBatch({
   let inFlight = 0;
   let peakInFlight = 0;
 
-  // A pool of workers pulling from one shared cursor, so the ceiling holds
-  // whether a gate is slow or the machine is fast.
-  const worker = async () => {
-    for (;;) {
-      const index = next++;
-      if (index >= gates.length) return;
-      inFlight += 1;
-      peakInFlight = Math.max(peakInFlight, inFlight);
-      try {
-        const result = await run(gates[index]);
-        completed.push({
-          index,
-          gate: gates[index],
-          code: result?.code ?? 1,
-          output: result?.output ?? '',
-        });
-      } catch (cause) {
-        completed.push({
-          index,
-          gate: gates[index],
-          code: 1,
-          output: `${gates[index]}: ${
-            cause instanceof Error
-              ? cause.message
-              : typeof cause === 'string'
-                ? cause
-                : typeof cause === 'number' ||
-                    typeof cause === 'boolean' ||
-                    typeof cause === 'bigint' ||
-                    typeof cause === 'symbol'
-                  ? String(cause)
-                  : ''
-          }\n`,
-        });
-      } finally {
-        inFlight -= 1;
-      }
+  /** @param {number} index */
+  const execute = async (index) => {
+    inFlight += 1;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    try {
+      const result = await run(gates[index]);
+      completed.push({
+        index,
+        gate: gates[index],
+        code: result?.code ?? 1,
+        output: result?.output ?? '',
+      });
+    } catch (cause) {
+      completed.push({
+        index,
+        gate: gates[index],
+        code: 1,
+        output: `${gates[index]}: ${
+          cause instanceof Error
+            ? cause.message
+            : typeof cause === 'string'
+              ? cause
+              : typeof cause === 'number' ||
+                  typeof cause === 'boolean' ||
+                  typeof cause === 'bigint' ||
+                  typeof cause === 'symbol'
+                ? String(cause)
+                : ''
+        }\n`,
+      });
+    } finally {
+      inFlight -= 1;
     }
   };
+
+  /** @type {number[]} */
+  const parallel = [];
+  for (const [index, gate] of gates.entries()) {
+    if (gate === 'arch-check') await execute(index);
+    else parallel.push(index);
+  }
+  const worker = async () => {
+    while (next < parallel.length) await execute(parallel[next++]);
+  };
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, gates.length) }, () => worker()),
+    Array.from({ length: Math.min(concurrency, parallel.length) }, () =>
+      worker(),
+    ),
   );
 
   const finished = completed.sort((left, right) => left.index - right.index);

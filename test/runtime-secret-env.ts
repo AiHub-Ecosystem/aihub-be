@@ -1,8 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
-
-const { privateKey: userAccessPrivateKey } = generateKeyPairSync('rsa', {
-  modulusLength: 2048,
-});
+import { createTestSigningKey } from '../scripts/checks/jest/test-signing-key.cjs';
 
 process.env['NODE_ENV'] = 'test';
 process.env['AIHUB_RUNTIME_SECRET_SOURCE'] = 'env';
@@ -11,9 +7,10 @@ process.env['DOWNSTREAM_AI_SPEAKING_CLIENT_ID'] = 'jest-speaking-client';
 process.env['DOWNSTREAM_AI_SPEAKING_SECRET_KEY'] = 'jest-speaking-secret';
 process.env['DOWNSTREAM_AI_WRITING_TOKEN'] = 'jest-writing-token';
 process.env['RESEND_API_KEY'] = 'jest-resend-api-key';
-process.env['AIHUB_USER_ACCESS_JWT_PRIVATE_KEY'] = userAccessPrivateKey
-  .export({ type: 'pkcs8', format: 'pem' })
-  .toString();
+// The runner supplies one disposable key. Standalone preloads still work.
+process.env['AIHUB_USER_ACCESS_JWT_PRIVATE_KEY'] =
+  process.env['AIHUB_TEST_USER_ACCESS_JWT_PRIVATE_KEY'] ??
+  createTestSigningKey();
 process.env['AIHUB_USER_ACCESS_JWT_KID'] = 'jest-user-access-2026';
 process.env['AIHUB_WEB_SESSION_CLIENT_SECRET'] =
   'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';

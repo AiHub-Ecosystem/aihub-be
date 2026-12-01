@@ -637,6 +637,7 @@ export function planChangedFiles(files) {
     return { fullVerify: true, reason: 'no gate can break the changed files' };
   }
 
+  if (gates.has('test')) gates.delete('test:related');
   return { gates: sorted(gates) };
 }
 

@@ -3,6 +3,11 @@ const {
   REQUEST_VARIABLE,
   resolveUnitLaneWorkers,
 } = require('./scripts/checks/jest/jest-worker-cap.cjs');
+const {
+  createTestSigningKey,
+} = require('./scripts/checks/jest/test-signing-key.cjs');
+
+process.env.AIHUB_TEST_USER_ACCESS_JWT_PRIVATE_KEY = createTestSigningKey();
 
 const unitLane = resolveUnitLaneWorkers({});
 if (unitLane.capped) {

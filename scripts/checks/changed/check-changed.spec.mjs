@@ -697,6 +697,17 @@ await test('a mixed diff keeps the full union of gates (#1634)', () => {
   ]);
 });
 
+await test('the full Bun gate replaces related Bun tests and keeps focused Jest (#2099)', () => {
+  const { gates } = planChangedFiles([
+    'prisma/schema.prisma',
+    'src/common/is-record.spec.ts',
+  ]);
+  assert.deepEqual(
+    gates?.filter((gate) => gate.startsWith('test')),
+    ['test', 'test:jest-specs'],
+  );
+});
+
 await test('the Jest gate gets the changed specs that still exist, normalized and sorted (#1631)', () => {
   const files = [
     'src/b.spec.ts',
@@ -1199,7 +1210,7 @@ await test('buffers concurrent gate output in declared order and names the failu
   const lines = [];
   const outcome = await runBatch({
     gates: ['check:file-size', 'check:imports', 'check:deprecation'],
-    freeBytes: 3 * 256 * 1024 ** 2,
+    freeBytes: 5 * 256 * 1024 ** 2,
     run: async (/** @type {string} */ gate) => {
       await new Promise((resolve) =>
         setTimeout(resolve, gate === 'check:file-size' ? 20 : 1),

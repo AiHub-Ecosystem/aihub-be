@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +56,10 @@ if (!html.includes('href="{{url}}"')) {
   );
 }
 
-await writeFile(
-  outputPath,
-  `// Generated from transactional-email.mjml by compile-auth-email-template.mjs.\n// biome-ignore format: generated from MJML by the build.\nexport const AUTH_TRANSACTIONAL_EMAIL_TEMPLATE = ${JSON.stringify(html)};\n`,
-);
+const output = `// Generated from transactional-email.mjml by compile-auth-email-template.mjs.\n// biome-ignore format: generated from MJML by the build.\nexport const AUTH_TRANSACTIONAL_EMAIL_TEMPLATE = ${JSON.stringify(html)};\n`;
+if (
+  !existsSync(outputPath) ||
+  (await readFile(outputPath, 'utf8')) !== output
+) {
+  await writeFile(outputPath, output);
+}

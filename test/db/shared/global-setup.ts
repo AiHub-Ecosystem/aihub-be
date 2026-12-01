@@ -5,6 +5,7 @@ import { Client } from 'pg';
 
 import { databaseUrlsForLane } from '../../../scripts/checks/db-lane/database-targets';
 import { withOwnedPostgresDatabase } from '../../../scripts/checks/db-lane/ownership';
+import { createTestSigningKey } from '../../../scripts/checks/jest/test-signing-key.cjs';
 import {
   DATABASE_LANE_POSTGRES_TIMEOUTS,
   TEST_DATABASE_NAME,
@@ -61,6 +62,8 @@ async function dropTestDatabases(admin: Client): Promise<void> {
  * database it created.
  */
 export default async function globalSetup(): Promise<void> {
+  process.env['AIHUB_TEST_USER_ACCESS_JWT_PRIVATE_KEY'] =
+    createTestSigningKey();
   const admin = new Client({
     connectionString: adminDatabaseUrl(),
     ...DATABASE_LANE_POSTGRES_TIMEOUTS,

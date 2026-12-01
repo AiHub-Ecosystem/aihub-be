@@ -53,7 +53,8 @@ describe('check batch', () => {
     expect(concurrencyFor({ freeBytes: Number.NaN })).toBe(1);
     expect(concurrencyFor({ freeBytes: 0 })).toBe(1);
     expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD })).toBe(1);
-    expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD * 2 })).toBe(2);
+    expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD * 3 })).toBe(1);
+    expect(concurrencyFor({ freeBytes: BYTES_PER_CHILD * 4 })).toBe(2);
     expect(concurrencyFor({ freeBytes: 64 * 1024 ** 3 })).toBe(MAX_CONCURRENCY);
   });
 
@@ -77,7 +78,7 @@ describe('check batch', () => {
   it('holds the ceiling even when every gate finishes instantly', async () => {
     const outcome = await runBatch({
       gates: ['a', 'b', 'c', 'd', 'e', 'f'],
-      freeBytes: BYTES_PER_CHILD * 3,
+      freeBytes: BYTES_PER_CHILD * 5,
       run: fakeRun(
         Object.fromEntries(
           ['a', 'b', 'c', 'd', 'e', 'f'].map((g) => [g, { delay: 0, code: 0 }]),
@@ -88,6 +89,25 @@ describe('check batch', () => {
     });
     expect(outcome.peakInFlight).toBeLessThanOrEqual(3);
     expect(outcome.exitCode).toBe(0);
+  });
+
+  it('does not overlap the architecture check with light gates', async () => {
+    const active = new Set<string>();
+    const overlaps: string[] = [];
+    const outcome = await runBatch({
+      gates: ['format:check', 'arch-check', 'check:imports'],
+      freeBytes: BYTES_PER_CHILD * 5,
+      run: async (gate) => {
+        active.add(gate);
+        await Promise.resolve();
+        if (active.has('arch-check') && active.size > 1) overlaps.push(gate);
+        active.delete(gate);
+        return { code: 0, output: '' };
+      },
+      ...collect(),
+    });
+    expect(overlaps).toEqual([]);
+    expect(outcome.peakInFlight).toBe(2);
   });
 
   it('prints gates in declared order when they complete in another order', async () => {
@@ -104,7 +124,7 @@ describe('check batch', () => {
     }
     const batch = runBatch({
       gates: ['slow', 'middle', 'fast'],
-      freeBytes: BYTES_PER_CHILD * 3,
+      freeBytes: BYTES_PER_CHILD * 5,
       run: (gate) =>
         new Promise((resolve) => {
           markStarted.get(gate)?.();
@@ -147,7 +167,7 @@ describe('check batch', () => {
     }
     const outcome = runBatch({
       gates: ['early-fail', 'late-fail', 'passing'],
-      freeBytes: BYTES_PER_CHILD * 3,
+      freeBytes: BYTES_PER_CHILD * 5,
       run: (gate) =>
         new Promise((resolve) => {
           markStarted.get(gate)?.();

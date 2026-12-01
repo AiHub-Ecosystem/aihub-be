@@ -1,8 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
-import { buildBunTestArgs } from '../../cli/run-bun-test.mjs';
+import { runBunTests } from '../../cli/run-bun-test.mjs';
 import flakyTests from './flaky-tests.cjs';
 
 const {
@@ -109,9 +108,11 @@ const attempts = runWithRetries(({ attempt, files }) => {
   const junitPath = resolve(outputDir, `attempt-${attempt}.xml`);
   mkdirSync(outputDir, { recursive: true });
   rmSync(junitPath, { force: true });
-  const testArgs = buildBunTestArgs(files ?? originalArgs);
-  testArgs.push('--reporter=junit', `--reporter-outfile=${junitPath}`);
-  const result = spawnSync('bun', testArgs, { stdio: 'inherit' });
+  const result = runBunTests([
+    ...(files ?? originalArgs),
+    '--reporter=junit',
+    `--reporter-outfile=${junitPath}`,
+  ]);
   /** @type {ReturnType<typeof parseJUnitReport>} */
   let parsed = { cases: [], failedFiles: [] };
   /** @type {string | undefined} */

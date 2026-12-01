@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { createTestSigningKey } from '../checks/jest/test-signing-key.cjs';
 
 const TEST_FILE = /\.(?:spec|test)\.tsx?$/;
 const BASE_ARGS = [
@@ -39,13 +40,22 @@ export function buildBunTestArgs(args) {
   ];
 }
 
+/** @param {string[]} args */
+export function runBunTests(args) {
+  return spawnSync('bun', buildBunTestArgs(args), {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      AIHUB_TEST_USER_ACCESS_JWT_PRIVATE_KEY: createTestSigningKey(),
+    },
+  });
+}
+
 if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === resolve(process.argv[1])
 ) {
-  const result = spawnSync('bun', buildBunTestArgs(process.argv.slice(2)), {
-    stdio: 'inherit',
-  });
+  const result = runBunTests(process.argv.slice(2));
   if (result.error) console.error(result.error.message);
   process.exitCode = result.status ?? 1;
 }
