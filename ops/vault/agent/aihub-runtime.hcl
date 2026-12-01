@@ -34,6 +34,12 @@ template {
 }
 
 template {
+  source      = "/etc/aihub/vault/writing-practice-preview-token.ctmpl"
+  destination = "/run/secrets/aihub/writing-practice-preview-token"
+  perms       = "0600"
+}
+
+template {
   source      = "/etc/aihub/vault/auth-mfa-secrets.json.ctmpl"
   destination = "/run/secrets/aihub/auth-mfa-secrets.json"
   perms       = "0600"

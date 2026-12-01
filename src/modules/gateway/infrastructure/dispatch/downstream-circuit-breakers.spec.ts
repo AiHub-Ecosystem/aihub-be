@@ -2,7 +2,6 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { MockAgent } from 'undici/index.js';
 
-import type { OperationId } from '@/catalog/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
@@ -74,7 +73,7 @@ describe('DownstreamCircuitBreakers', () => {
   });
 
   it('does not export metric labels for operations outside the catalog', async () => {
-    setDownstreamBreakerState('unregistered.operation' as OperationId, 1);
+    setDownstreamBreakerState('unregistered.operation', 1);
 
     expect(await getMetrics()).not.toContain(
       'operation="unregistered.operation"',
@@ -102,6 +101,47 @@ describe('DownstreamCircuitBreakers', () => {
 
     expect(await breakerState('writing.task1.grade')).toBe('1');
     expect(await breakerState('writing.task2.grade')).toBe('0');
+  });
+
+  it('isolates practice preview failures from the standard upstream', async () => {
+    const instance = (breakers = new DownstreamCircuitBreakers());
+    const operation = 'writing.v2.practice-sessions.micro-exercises.create';
+    const failure = new AppError({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      message: 'Writing dev is unavailable',
+      retryable: true,
+    });
+
+    const previewFailures = Array.from({ length: 20 }, () =>
+      expect(
+        instance.execute(
+          operation,
+          async () => {
+            throw failure;
+          },
+          'ai-writing-practice-preview',
+        ),
+      ).rejects.toBe(failure),
+    );
+    await Promise.all(previewFailures);
+
+    await expect(
+      instance.execute(
+        operation,
+        async () => OK,
+        'ai-writing-practice-preview',
+      ),
+    ).rejects.toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      retryable: true,
+    });
+    await expect(instance.execute(operation, async () => OK)).resolves.toBe(OK);
+    expect(await breakerState(operation)).toBe('0');
+    expect(
+      await breakerState(
+        'writing.v2.practice-sessions.micro-exercises.create:preview',
+      ),
+    ).toBe('1');
   });
 
   it('spreads retry hints for simultaneous open-breaker refusals', async () => {

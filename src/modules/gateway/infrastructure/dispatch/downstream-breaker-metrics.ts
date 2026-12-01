@@ -1,7 +1,10 @@
 import { Gauge } from '@prometheus-io/client';
 
-import { type OperationId, isOperationId } from '@/catalog/operation-id';
+import { isOperationId } from '@/catalog/operation-id';
 import { registry } from '@/common/observability/metrics/metrics';
+
+export const WRITING_PRACTICE_PREVIEW_BREAKER =
+  'writing.v2.practice-sessions.micro-exercises.create:preview';
 
 const breakerState = new Gauge({
   name: 'aihub_breaker_state',
@@ -11,9 +14,13 @@ const breakerState = new Gauge({
 });
 
 export function setDownstreamBreakerState(
-  operation: OperationId,
+  operation: string,
   state: 0 | 1 | 2,
 ): void {
-  if (!isOperationId(operation)) return;
+  if (
+    !isOperationId(operation) &&
+    operation !== WRITING_PRACTICE_PREVIEW_BREAKER
+  )
+    return;
   breakerState.set({ operation }, state);
 }

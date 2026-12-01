@@ -433,6 +433,7 @@ jobs:
             "$target:$VPS_APP_DIR/ops/vault/agent/"
           scp "${scp_opts[@]}" \
             ops/vault/templates/runtime-secrets.json.ctmpl \
+            ops/vault/templates/writing-practice-preview-token.ctmpl \
             ops/vault/templates/auth-mfa-secrets.json.ctmpl \
             ops/vault/templates/connection-secrets.json.ctmpl \
             ops/vault/templates/email-wal-secrets.json.ctmpl \
@@ -467,6 +468,7 @@ jobs:
           test -s "$APP_DIR/ops/vault/agent/aihub-runtime.hcl"
           test -s "$APP_DIR/ops/vault/agent/aihub-pgbouncer.hcl"
           test -s "$APP_DIR/ops/vault/templates/runtime-secrets.json.ctmpl"
+          test -s "$APP_DIR/ops/vault/templates/writing-practice-preview-token.ctmpl"
           test -s "$APP_DIR/ops/vault/templates/auth-mfa-secrets.json.ctmpl"
           test -s "$APP_DIR/ops/vault/templates/connection-secrets.json.ctmpl"
           test -s "$APP_DIR/ops/vault/templates/email-wal-secrets.json.ctmpl"

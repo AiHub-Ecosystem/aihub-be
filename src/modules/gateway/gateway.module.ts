@@ -195,6 +195,8 @@ export const PRODUCTION_ADAPTERS = [
         return new DownstreamHttpClient(
           {
             'ai-writing': configuration.DOWNSTREAM_AI_WRITING_URL ?? '',
+            'ai-writing-practice-preview':
+              configuration.AIHUB_SANDBOX_WRITING_PRACTICE_URL ?? '',
             'ai-speaking': configuration.DOWNSTREAM_AI_SPEAKING_URL ?? '',
           },
           undefined,
@@ -302,6 +304,7 @@ export const PRODUCTION_ADAPTERS = [
         retryBudget: DownstreamRetryBudgetPort,
         circuitBreakers: DownstreamCircuitBreakers,
         configuration: ConfigType<typeof appConfig>,
+        secretProvider: RuntimeSecretProvider,
         authorizeTrial?: TrialDispatchAuthorization,
       ): OperationDispatcherPort => {
         if (
@@ -311,11 +314,28 @@ export const PRODUCTION_ADAPTERS = [
           throw internalError('Sandbox trial authorization is not configured');
         const logger = new Logger(DISPATCHER_LOG_CONTEXT);
         const warn = (event: string): void => logger.warn({ event });
+        const previewOrganization =
+          configuration.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID;
+        const previewCredential =
+          secretProvider.getSnapshot().writingPracticePreviewToken;
+        if (
+          previewOrganization !== undefined &&
+          previewCredential === undefined
+        ) {
+          throw internalError('Writing practice preview credential is missing');
+        }
         const transport = new HttpOperationTransport(
           httpClient,
           tokenIssuer,
           PRODUCTION_ADAPTERS,
           circuitBreakers,
+          undefined,
+          previewOrganization === undefined
+            ? undefined
+            : {
+                organizationId: previewOrganization,
+                tokenIssuer: new ConfiguredTokenIssuer(previewCredential ?? ''),
+              },
         );
         const policy = new DispatchAttemptPolicy(
           retryBudget,
@@ -342,6 +362,7 @@ export const PRODUCTION_ADAPTERS = [
         DOWNSTREAM_RETRY_BUDGET,
         DownstreamCircuitBreakers,
         appConfig.KEY,
+        RUNTIME_SECRET_PROVIDER,
         { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
       ],
     },

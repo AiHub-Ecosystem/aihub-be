@@ -38,6 +38,7 @@ export interface WebSessionRuntimeSecrets {
 export interface RuntimeSecretSnapshot {
   readonly aiSpeaking: AiSpeakingRuntimeSecrets;
   readonly aiWriting: AiWritingRuntimeSecrets;
+  readonly writingPracticePreviewToken?: string;
   readonly resend: ResendRuntimeSecrets;
   readonly userAccessJwt: UserAccessJwtRuntimeSecrets;
   readonly seaweedfs?: SeaweedFsRuntimeSecrets;

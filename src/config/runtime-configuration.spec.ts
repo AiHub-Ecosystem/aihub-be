@@ -36,6 +36,48 @@ describe('runtime configuration', () => {
     CUSTOMER_WEB_BASE_URL: 'https://customer.test.invalid',
   } as const;
 
+  it('enables the Writing practice preview only with complete Sandbox configuration', () => {
+    const settings = {
+      ...deployedEnvironment,
+      NODE_ENV: 'production',
+      AIHUB_SANDBOX_HOST: 'sandbox.test.invalid',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: 'org_wispace_qa',
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL: 'https://writing-dev.test.invalid',
+      AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: join(
+        tmpdir(),
+        'preview-token',
+      ),
+    } as const;
+
+    expect(loadRuntimeConfiguration(settings)).toMatchObject({
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID:
+        settings.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID,
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL:
+        settings.AIHUB_SANDBOX_WRITING_PRACTICE_URL,
+      AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE:
+        settings.AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE,
+    });
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID');
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: '',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE');
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_SANDBOX_WRITING_PRACTICE_URL: 'http://writing-dev.test.invalid',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
+  });
+
   it('applies declared defaults and parses scalar values', () => {
     const config = loadRuntimeConfiguration({
       NODE_ENV: 'test',

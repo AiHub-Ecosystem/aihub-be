@@ -1,6 +1,6 @@
 /**
- * Test-only seam for Gateway specs that compose Identity guards and
- * decorators. Runtime Gateway source declares its own shapes and never imports
+ * Test-only seam for Gateway specs that compose Identity guards,
+ * decorators, and test doubles for Identity ports. Runtime Gateway source declares its own shapes and never imports
  * Identity (#2056); these composition fixtures are outside the module tree.
  */
 export { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/api-key-user-identity.guard';
@@ -18,3 +18,11 @@ export {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   REQUIRED_OPERATION_METADATA,
 } from '@/modules/identity/shared/presentation/require-operation.decorator';
+export {
+  API_KEY_AUTHENTICATOR,
+  type ApiKeyAuthenticatorPort,
+} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+export {
+  USER_IDENTITY_RESOLVER,
+  type UserIdentityResolverPort,
+} from '@/modules/identity/user-assertions/application/user-identity-resolver.port';

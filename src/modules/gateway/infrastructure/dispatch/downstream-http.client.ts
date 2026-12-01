@@ -34,9 +34,11 @@ import {
   type Gradient2Config,
 } from './gradient2-concurrency-limiter';
 
+export type DownstreamTarget = DownstreamId | 'ai-writing-practice-preview';
+
 export interface DownstreamHttpRequestOptions {
   readonly authorization?: string;
-  readonly downstream?: DownstreamId;
+  readonly downstream?: DownstreamTarget;
   readonly requestId: string;
   readonly deadlineMs: number;
   readonly signal: AbortSignal;
@@ -52,9 +54,9 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
 
 type DownstreamBaseUrls =
   | string
-  | Readonly<Partial<Record<DownstreamId, string>>>;
+  | Readonly<Partial<Record<DownstreamTarget, string>>>;
 type DownstreamHeaders = Readonly<
-  Partial<Record<DownstreamId, Readonly<Record<string, string>>>>
+  Partial<Record<DownstreamTarget, Readonly<Record<string, string>>>>
 >;
 
 // The undici Pool cap stays a hard socket/stream ceiling; the per-origin
@@ -471,7 +473,7 @@ export class DownstreamHttpClient {
     return dispatcher;
   }
 
-  private parseBaseUrl(downstream: DownstreamId): URL {
+  private parseBaseUrl(downstream: DownstreamTarget): URL {
     const baseUrl =
       typeof this.baseUrls === 'string'
         ? this.baseUrls

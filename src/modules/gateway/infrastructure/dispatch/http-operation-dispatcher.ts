@@ -25,6 +25,7 @@ import { extractDownstreamTelemetry } from '@/modules/metering/public/telemetry'
 import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
 import {
   type DownstreamHttpClient,
+  type DownstreamTarget,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure as isRetryablePreSendConnectionError,
 } from './downstream-http.client';
@@ -150,7 +151,7 @@ function boundedRetryAfterMs(
 interface DownstreamFailure {
   readonly requestId: string;
   readonly operation: OperationId;
-  readonly downstream: string;
+  readonly downstream: DownstreamTarget;
   readonly path: string;
   readonly status: number | null;
   readonly elapsedMs: number;
@@ -203,6 +204,10 @@ export class HttpOperationTransport implements OperationTransportPort {
     adapters: readonly DownstreamAdapter<unknown, unknown>[],
     private readonly circuitBreakers: DownstreamCircuitBreakers,
     private readonly now: () => Date = () => new Date(),
+    private readonly writingPracticePreview?: {
+      readonly organizationId: string;
+      readonly tokenIssuer: InternalTokenIssuerPort;
+    },
   ) {
     const registry = new Map(
       adapters.map((adapter) => [adapter.operation, adapter]),
@@ -239,9 +244,20 @@ export class HttpOperationTransport implements OperationTransportPort {
             path: resolvePathParameters(builtRequest.path, input),
           }
         : builtRequest;
+    const preview =
+      operation === 'writing.v2.practice-sessions.micro-exercises.create' &&
+      context.environment === 'sandbox' &&
+      context.organizationId === this.writingPracticePreview?.organizationId
+        ? this.writingPracticePreview
+        : undefined;
+    const downstream =
+      preview === undefined
+        ? adapter.downstream
+        : 'ai-writing-practice-preview';
+    const tokenIssuer = preview?.tokenIssuer ?? this.tokenIssuer;
     const authorization =
       adapter.downstream === 'ai-writing'
-        ? `Bearer ${await this.tokenIssuer.mint(context, operation)}`
+        ? `Bearer ${await tokenIssuer.mint(context, operation)}`
         : undefined;
 
     // An operation whose adapter is registered before its catalog entry reads
@@ -256,30 +272,37 @@ export class HttpOperationTransport implements OperationTransportPort {
         let response: InternalAIServiceResponse<unknown> | undefined;
         let responseStatus: number | undefined;
         try {
-          response = await this.circuitBreakers.execute(operation, async () => {
-            await call.onAttemptAdmitted?.();
-            const received = await this.httpClient.request(downstreamRequest, {
-              ...(authorization === undefined ? {} : { authorization }),
-              downstream: adapter.downstream,
-              requestId: context.requestId,
-              deadlineMs: call.deadlineMs,
-              ...(responseLimit === undefined
-                ? {}
-                : { maxResponseBytes: responseLimit }),
-              signal: call.signal,
-              onResponseReceived: (statusCode) => {
-                responseStatus = statusCode;
-                call.onResponseReceived(statusCode);
-              },
-            });
-            const responseError = downstreamResponseError(
-              adapter,
-              received,
-              this.now(),
-            );
-            if (responseError !== undefined) throw responseError;
-            return received;
-          });
+          response = await this.circuitBreakers.execute(
+            operation,
+            async () => {
+              await call.onAttemptAdmitted?.();
+              const received = await this.httpClient.request(
+                downstreamRequest,
+                {
+                  ...(authorization === undefined ? {} : { authorization }),
+                  downstream,
+                  requestId: context.requestId,
+                  deadlineMs: call.deadlineMs,
+                  ...(responseLimit === undefined
+                    ? {}
+                    : { maxResponseBytes: responseLimit }),
+                  signal: call.signal,
+                  onResponseReceived: (statusCode) => {
+                    responseStatus = statusCode;
+                    call.onResponseReceived(statusCode);
+                  },
+                },
+              );
+              const responseError = downstreamResponseError(
+                adapter,
+                received,
+                this.now(),
+              );
+              if (responseError !== undefined) throw responseError;
+              return received;
+            },
+            downstream,
+          );
           // The client reports a response through the callback; repeating it
           // here means a returned response is never classified as unknown.
           call.onResponseReceived(response.status);
@@ -306,7 +329,7 @@ export class HttpOperationTransport implements OperationTransportPort {
           this.logDownstreamFailure(error, {
             requestId: context.requestId,
             operation,
-            downstream: adapter.downstream,
+            downstream,
             path: downstreamRequest.path,
             status: response?.status ?? responseStatus ?? null,
             elapsedMs: performance.now() - startedAt,
