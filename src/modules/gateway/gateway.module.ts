@@ -316,8 +316,11 @@ export const PRODUCTION_ADAPTERS = [
         const warn = (event: string): void => logger.warn({ event });
         const previewOrganization =
           configuration.AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID;
+        const secrets = secretProvider.getSnapshot();
         const previewCredential =
-          secretProvider.getSnapshot().writingPracticePreviewToken;
+          configuration.AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN
+            ? secrets.aiWriting.token
+            : secrets.writingPracticePreviewToken;
         if (
           previewOrganization !== undefined &&
           previewCredential === undefined

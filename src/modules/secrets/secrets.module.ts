@@ -28,7 +28,9 @@ import { createSeaweedFsS3Client } from './infrastructure/seaweedfs-s3-client.fa
           source: configuration.AIHUB_RUNTIME_SECRET_SOURCE,
           secretsFile: configuration.AIHUB_RUNTIME_SECRETS_FILE,
           writingPracticePreviewTokenFile:
-            configuration.AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE,
+            configuration.AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN
+              ? undefined
+              : configuration.AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE,
           values: getRuntimeSecretEnvironment(),
         }),
     },

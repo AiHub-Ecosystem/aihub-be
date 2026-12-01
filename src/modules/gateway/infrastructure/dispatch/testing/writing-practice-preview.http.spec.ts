@@ -40,9 +40,7 @@ import { useTestRuntimeConfiguration } from '../../../../../../test/support/test
 const session = '11111111-1111-4111-8111-111111111111';
 const operation = 'writing.v2.practice-sessions.micro-exercises.create';
 const organizationId = 'org_wispace_qa';
-const devOrigin = 'https://writing-dev.test';
 const sandboxKey = 'aihub_sandbox_wispace_fixture';
-const devCredential = 'writing-preview-http-fixture';
 
 const authenticator: ApiKeyAuthenticatorPort = {
   async authenticate({ environment, value }) {
@@ -79,181 +77,212 @@ const identities: UserIdentityResolverPort = {
 };
 
 describe('Wispace Sandbox practice session HTTP pilot', () => {
-  it('generates out of order and reopens the same exercise through Writing dev', async () => {
-    const agent = new MockAgent();
-    agent.disableNetConnect();
-    const temp = resolve('temp');
-    mkdirSync(temp, { recursive: true });
-    const directory = mkdtempSync(join(temp, 'writing-preview-http-'));
-    const credentialFile = join(directory, 'credential');
-    writeFileSync(credentialFile, devCredential);
-    let app: NestFastifyApplication | undefined;
+  it.each([
+    [
+      'dedicated',
+      'https://writing-dev.test',
+      'writing-preview-http-fixture',
+      false,
+    ],
+    [
+      'shared',
+      'https://dev-api-ielts-writing.aihubproduction.com',
+      'writing-standard-http-fixture',
+      true,
+    ],
+  ] as const)(
+    'reopens a Writing dev exercise with the %s credential',
+    async (_mode, devOrigin, devCredential, useStandardToken) => {
+      const agent = new MockAgent();
+      agent.disableNetConnect();
+      const temp = resolve('temp');
+      mkdirSync(temp, { recursive: true });
+      const directory = mkdtempSync(join(temp, 'writing-preview-http-'));
+      const credentialFile = join(directory, 'credential');
+      if (!useStandardToken) writeFileSync(credentialFile, devCredential);
+      let app: NestFastifyApplication | undefined;
 
-    try {
-      const config = useTestRuntimeConfiguration({
-        AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
-        AIHUB_SANDBOX_HOST: 'sandbox.test',
-        AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: organizationId,
-        AIHUB_SANDBOX_WRITING_PRACTICE_URL: devOrigin,
-        AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: credentialFile,
-        DOWNSTREAM_AI_WRITING_URL: 'https://writing.test',
-      });
-      const reserve = jest.fn(async () => true);
-      const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-        .overrideProvider(API_KEY_AUTHENTICATOR)
-        .useValue(authenticator)
-        .overrideProvider(USER_IDENTITY_RESOLVER)
-        .useValue(identities)
-        .overrideProvider(GRADED_ADMISSION)
-        .useValue({ consume: async () => ({ stage: 'admitted' }) })
-        .overrideProvider(CONCURRENCY_LIMITER)
-        .useValue({
-          acquire: async () => ({
-            allowed: true,
-            lease: { release: async () => undefined },
-          }),
+      try {
+        const config = useTestRuntimeConfiguration({
+          AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+          AIHUB_SANDBOX_HOST: 'sandbox.test',
+          AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: organizationId,
+          AIHUB_SANDBOX_WRITING_PRACTICE_URL: devOrigin,
+          AIHUB_SANDBOX_WRITING_PRACTICE_TOKEN_FILE: credentialFile,
+          AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN:
+            String(useStandardToken),
+          DOWNSTREAM_AI_WRITING_TOKEN: 'writing-standard-http-fixture',
+          DOWNSTREAM_AI_WRITING_URL: 'https://writing.test',
+        });
+        const metricLabel =
+          'aihub_downstream_credential_failures_total{operation="' +
+          operation +
+          '",downstream="ai-writing-practice-preview"} ';
+        const metricsBefore = (await getMetrics())
+          .split('\n')
+          .find((line) => line.startsWith(metricLabel));
+        const countBefore = Number(
+          metricsBefore?.slice(metricLabel.length) ?? 0,
+        );
+        const reserve = jest.fn(async () => true);
+        const moduleRef = await Test.createTestingModule({
+          imports: [AppModule],
         })
-        .overrideProvider(SANDBOX_DISPATCH_BUDGET)
-        .useValue({ reserve, release: async () => undefined })
-        .overrideProvider(DISPATCH_ATTEMPT_RECORD)
-        .useValue(noOpDispatchAttemptRecord)
-        .overrideProvider(IDEMPOTENCY_REPOSITORY)
-        .useValue(new InMemoryIdempotencyRepository())
-        .overrideProvider(DownstreamHttpClient)
-        .useValue(
-          new DownstreamHttpClient(
-            {
-              'ai-writing': config.DOWNSTREAM_AI_WRITING_URL ?? '',
-              'ai-writing-practice-preview':
-                config.AIHUB_SANDBOX_WRITING_PRACTICE_URL ?? '',
+          .overrideProvider(API_KEY_AUTHENTICATOR)
+          .useValue(authenticator)
+          .overrideProvider(USER_IDENTITY_RESOLVER)
+          .useValue(identities)
+          .overrideProvider(GRADED_ADMISSION)
+          .useValue({ consume: async () => ({ stage: 'admitted' }) })
+          .overrideProvider(CONCURRENCY_LIMITER)
+          .useValue({
+            acquire: async () => ({
+              allowed: true,
+              lease: { release: async () => undefined },
+            }),
+          })
+          .overrideProvider(SANDBOX_DISPATCH_BUDGET)
+          .useValue({ reserve, release: async () => undefined })
+          .overrideProvider(DISPATCH_ATTEMPT_RECORD)
+          .useValue(noOpDispatchAttemptRecord)
+          .overrideProvider(IDEMPOTENCY_REPOSITORY)
+          .useValue(new InMemoryIdempotencyRepository())
+          .overrideProvider(DownstreamHttpClient)
+          .useValue(
+            new DownstreamHttpClient(
+              {
+                'ai-writing': config.DOWNSTREAM_AI_WRITING_URL ?? '',
+                'ai-writing-practice-preview':
+                  config.AIHUB_SANDBOX_WRITING_PRACTICE_URL ?? '',
+              },
+              agent,
+            ),
+          )
+          .compile();
+
+        app = moduleRef.createNestApplication<NestFastifyApplication>(
+          new FastifyAdapter({ genReqId: () => generateRequestId() }),
+        );
+        const fastify = app.getHttpAdapter().getInstance();
+        registerRequestLifecycle(fastify);
+        await app.init();
+        await fastify.ready();
+
+        const request = {
+          method: 'POST',
+          url:
+            '/v2/ielts/writing/practice-sessions/' +
+            session +
+            '/micro-exercises',
+          headers: {
+            host: 'sandbox.test',
+            'x-user-identity': 'qa_learner',
+          },
+        } as const;
+        const payload = {
+          topic: 'Environment',
+          writing_task: 2,
+          criterion: 'coherence_cohesion',
+          error_code: 'CC03',
+        };
+        const noKey = await app.inject({
+          ...request,
+          payload: { ...payload, exercise_index: 1 },
+        });
+        expect(noKey.statusCode).toBe(401);
+
+        const captured = fixtureJson(
+          'ai-writing',
+          'micro-session-v3-gap-filling.response.json',
+        );
+        if (!isRecord(captured)) throw new Error('Missing Writing v3 fixture');
+        const targets = [
+          [1, 'choose_from_list', 'micro-choose_from_list.response.json'],
+          [3, 'short_writing', 'micro-short_writing.response.json'],
+          [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
+          [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
+        ] as const;
+        const providerSessions = new Set<string>();
+        const data: unknown[] = [];
+        const upstream = agent.get(devOrigin);
+        for (const [attempt, [index, type, file]] of targets.entries()) {
+          const exercise = fixtureJson('ai-writing', file);
+          if (!isRecord(exercise))
+            throw new Error('Missing Writing exercise fixture');
+
+          upstream
+            .intercept({
+              method: 'POST',
+              path: '/v3/create-micro-exercise',
+              headers: { authorization: 'Bearer ' + devCredential },
+              body: (body) => {
+                const input: unknown = JSON.parse(body);
+                if (!isRecord(input) || input['exercise_index'] !== index)
+                  return false;
+                const providerSession = input['session_id'];
+                if (
+                  typeof providerSession !== 'string' ||
+                  providerSession === session
+                )
+                  return false;
+                providerSessions.add(providerSession);
+                return true;
+              },
+            })
+            .reply(200, { ...captured, data: exercise['data'] });
+
+          const response = await app.inject({
+            ...request,
+            headers: {
+              ...request.headers,
+              'x-api-key': sandboxKey,
+              'idempotency-key': 'wispace-qa-' + attempt,
             },
-            agent,
-          ),
-        )
-        .compile();
-
-      app = moduleRef.createNestApplication<NestFastifyApplication>(
-        new FastifyAdapter({ genReqId: () => generateRequestId() }),
-      );
-      const fastify = app.getHttpAdapter().getInstance();
-      registerRequestLifecycle(fastify);
-      await app.init();
-      await fastify.ready();
-
-      const request = {
-        method: 'POST',
-        url:
-          '/v2/ielts/writing/practice-sessions/' + session + '/micro-exercises',
-        headers: {
-          host: 'sandbox.test',
-          'x-user-identity': 'qa_learner',
-        },
-      } as const;
-      const payload = {
-        topic: 'Environment',
-        writing_task: 2,
-        criterion: 'coherence_cohesion',
-        error_code: 'CC03',
-      };
-      const noKey = await app.inject({
-        ...request,
-        payload: { ...payload, exercise_index: 1 },
-      });
-      expect(noKey.statusCode).toBe(401);
-
-      const captured = fixtureJson(
-        'ai-writing',
-        'micro-session-v3-gap-filling.response.json',
-      );
-      if (!isRecord(captured)) throw new Error('Missing Writing v3 fixture');
-      const targets = [
-        [1, 'choose_from_list', 'micro-choose_from_list.response.json'],
-        [3, 'short_writing', 'micro-short_writing.response.json'],
-        [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
-        [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
-      ] as const;
-      const providerSessions = new Set<string>();
-      const data: unknown[] = [];
-      const upstream = agent.get(devOrigin);
-      for (const [attempt, [index, type, file]] of targets.entries()) {
-        const exercise = fixtureJson('ai-writing', file);
-        if (!isRecord(exercise))
-          throw new Error('Missing Writing exercise fixture');
+            payload: { ...payload, exercise_index: index },
+          });
+          expect(response.statusCode).toBe(200);
+          expect(response.headers['idempotent-replay']).toBeUndefined();
+          const result = response.json<{ data: unknown }>().data;
+          expect(result).toMatchObject({
+            meta: { type },
+            planned_types: captured['planned_types'],
+          });
+          data.push(result);
+        }
+        expect(data[3]).toEqual(data[2]);
+        expect(providerSessions.size).toBe(1);
+        expect(reserve).toHaveBeenCalledTimes(4);
 
         upstream
           .intercept({
             method: 'POST',
             path: '/v3/create-micro-exercise',
             headers: { authorization: 'Bearer ' + devCredential },
-            body: (body) => {
-              const input: unknown = JSON.parse(body);
-              if (!isRecord(input) || input['exercise_index'] !== index)
-                return false;
-              const providerSession = input['session_id'];
-              if (
-                typeof providerSession !== 'string' ||
-                providerSession === session
-              )
-                return false;
-              providerSessions.add(providerSession);
-              return true;
-            },
           })
-          .reply(200, { ...captured, data: exercise['data'] });
-
-        const response = await app.inject({
+          .reply(401, {});
+        const refusal = await app.inject({
           ...request,
           headers: {
             ...request.headers,
             'x-api-key': sandboxKey,
-            'idempotency-key': 'wispace-qa-' + attempt,
+            'idempotency-key': 'wispace-qa-provider-refusal',
           },
-          payload: { ...payload, exercise_index: index },
+          payload: { ...payload, exercise_index: 4 },
         });
-        expect(response.statusCode).toBe(200);
-        expect(response.headers['idempotent-replay']).toBeUndefined();
-        const result = response.json<{ data: unknown }>().data;
-        expect(result).toMatchObject({
-          meta: { type },
-          planned_types: captured['planned_types'],
-        });
-        data.push(result);
-      }
-      expect(data[3]).toEqual(data[2]);
-      expect(providerSessions.size).toBe(1);
-      expect(reserve).toHaveBeenCalledTimes(4);
-
-      upstream
-        .intercept({
-          method: 'POST',
-          path: '/v3/create-micro-exercise',
-          headers: { authorization: 'Bearer ' + devCredential },
-        })
-        .reply(401, {});
-      const refusal = await app.inject({
-        ...request,
-        headers: {
-          ...request.headers,
-          'x-api-key': sandboxKey,
-          'idempotency-key': 'wispace-qa-provider-refusal',
-        },
-        payload: { ...payload, exercise_index: 4 },
-      });
-      expect(refusal.statusCode).toBe(503);
-      expect(await getMetrics()).toContain(
-        'aihub_downstream_credential_failures_total{operation="' +
-          operation +
-          '",downstream="ai-writing-practice-preview"} 1',
-      );
-      agent.assertNoPendingInterceptors();
-    } finally {
-      try {
-        if (app === undefined) await agent.close();
-        else await app.close();
+        expect(refusal.statusCode).toBe(503);
+        expect((await getMetrics()).split('\n')).toContain(
+          metricLabel + String(countBefore + 1),
+        );
+        agent.assertNoPendingInterceptors();
       } finally {
-        unlinkSync(credentialFile);
-        rmdirSync(directory);
+        try {
+          if (app === undefined) await agent.close();
+          else await app.close();
+        } finally {
+          if (!useStandardToken) unlinkSync(credentialFile);
+          rmdirSync(directory);
+        }
       }
-    }
-  });
+    },
+  );
 });

@@ -78,6 +78,34 @@ describe('runtime configuration', () => {
     ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
   });
 
+  it('allows explicit standard credential reuse only for the Writing dev origin in Sandbox', () => {
+    const settings = {
+      ...deployedEnvironment,
+      NODE_ENV: 'production',
+      AIHUB_SANDBOX_HOST: 'sandbox.test.invalid',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID: 'org_wispace_qa',
+      AIHUB_SANDBOX_WRITING_PRACTICE_URL:
+        'https://dev-api-ielts-writing.aihubproduction.com',
+      AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN: 'true',
+    } as const;
+    expect(loadRuntimeConfiguration(settings)).toMatchObject({
+      AIHUB_SANDBOX_WRITING_PRACTICE_USE_STANDARD_TOKEN: true,
+    });
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_SANDBOX_WRITING_PRACTICE_URL: 'https://writing-dev.test.invalid',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_URL');
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...settings,
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+      }),
+    ).toThrow('AIHUB_SANDBOX_WRITING_PRACTICE_ORGANIZATION_ID');
+  });
+
   it('applies declared defaults and parses scalar values', () => {
     const config = loadRuntimeConfiguration({
       NODE_ENV: 'test',
