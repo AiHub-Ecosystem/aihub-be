@@ -170,17 +170,24 @@ export const AREAS = [
     checks: ['check:doc-drift'],
   },
   {
+    // The unit lane reads the documented Vault ACL and Agent configuration.
+    area: 'the Vault runbook read by unit specs',
+    pattern: /^ops\/vault\/README\.md$/,
+    jobs: ['static', 'test', 'image'],
+    checks: ['check:doc-drift'],
+  },
+  {
     area: 'ops',
     pattern: /^ops\//,
     jobs: ['static', 'image'],
     checks: ['check:doc-drift'],
   },
   {
-    // #2019: the unit lane's proof-map spec parses this matrix, so a row added,
-    // renamed, or removed here must run the spec that catches a missing proof.
-    area: 'the degraded-mode matrix the proof-map spec reads',
+    // These files are read by the catalog, configuration, and operations specs,
+    // including the degraded-mode proof-map spec (#2019).
+    area: 'documentation read by unit specs',
     pattern:
-      /^docs\/superpowers\/specs\/2026-09-07-aihub\/14-degraded-mode-matrix\.md$/,
+      /^docs\/(?:adr\/0060-writing-task1-sample-image-is-published-not-signed|history\/aihub-deliverable-1-historical-contract|integration-guide|local-demo|operations\/(?:ci-boot-check|deploy-vps|image-sbom-provenance|image-vulnerability-scanning)|superpowers\/specs\/2026-09-07-aihub\/14-degraded-mode-matrix)\.md$/,
     jobs: ['static', 'test'],
     checks: ['check:doc-drift'],
   },

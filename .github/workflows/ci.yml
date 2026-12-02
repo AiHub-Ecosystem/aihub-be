@@ -8,9 +8,8 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
 
-  # Markdown is skipped unless a tracked spec or the Public API release gate
-  # reads it. The CI path-filter spec compares this allowlist with Markdown
-  # paths found in test sources plus the release gate's CHANGELOG.md.
+  # Markdown is skipped unless a CI check reads it. The path-filter and
+  # affected-jobs specs check this allowlist and the lanes it selects.
   push:
     branches: [main]
     paths:
@@ -247,6 +246,9 @@ jobs:
 
       - name: Check documentation drift
         run: bun run check:doc-drift
+
+      - name: Test the affected-job planner and CI aggregate
+        run: bun run test:affected-jobs
 
       # #1786: these suites ran only inside the local check:batch loop, so a
       # regression in the checkers they pin stayed invisible in CI.
