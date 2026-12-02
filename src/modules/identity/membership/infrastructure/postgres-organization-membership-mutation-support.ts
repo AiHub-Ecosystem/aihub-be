@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { tryLockNonClosedUserAccount } from '@/modules/auth/public/user-account-status';
 import {
   auditStamp,
   recordOrganizationAuditDenial,
@@ -443,15 +444,11 @@ async function rethrowMutationFailure(
       refused,
       async (transaction) => {
         // If a concurrent writer holds the row, append evidence without its label.
-        const [account] = await identityRows(
+        const targetAvailable = await tryLockNonClosedUserAccount(
           transaction,
-          'SELECT status FROM user_accounts WHERE id = $1 FOR SHARE SKIP LOCKED',
-          [refused.targetUserAccountId],
+          refused.targetUserAccountId,
         );
-        return redactUnavailableMembershipAuditTarget(
-          refused,
-          account?.['status'],
-        );
+        return redactUnavailableMembershipAuditTarget(refused, targetAvailable);
       },
     );
   }

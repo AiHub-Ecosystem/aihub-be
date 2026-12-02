@@ -240,15 +240,18 @@ describe('organization audit events against PostgreSQL', () => {
       'scripts/ops/account-audit-redaction/backfill.sql',
       'utf8',
     );
-    const remaining = () =>
-      pool.query(
-        `SELECT count(*)::int AS count FROM organization_audit_events
-         WHERE actor_user_account_id = $1 AND detail ? 'previousOwnerUsername'`,
-        [closedActorId],
-      );
-    for (const count of [2, 0, 0]) {
+    const verify = readFileSync(
+      'scripts/ops/account-audit-redaction/verify.sql',
+      'utf8',
+    );
+    await expect(pool.query(verify)).resolves.toMatchObject({
+      rows: [{ remaining: '252' }],
+    });
+    for (const remaining of ['3', '0', '0']) {
       await pool.query(script);
-      await expect(remaining()).resolves.toMatchObject({ rows: [{ count }] });
+      await expect(pool.query(verify)).resolves.toMatchObject({
+        rows: [{ remaining }],
+      });
     }
     await expect(
       pool.query(

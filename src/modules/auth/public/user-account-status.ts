@@ -3,4 +3,5 @@ export {
   createOperatorUserAccountClosureRepository,
   createOperatorUserAccountStatusRepository,
   lockUserAccountStatus,
+  tryLockNonClosedUserAccount,
 } from '@/modules/auth/shared/user-account-status-operator.module';

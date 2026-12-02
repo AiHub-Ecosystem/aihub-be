@@ -1130,17 +1130,9 @@ by another transaction. If a batch updates zero but the count is positive,
 wait for those transactions to finish and rerun. Record the deployed SHA,
 database, and aggregate counts as rollout evidence.
 
-```sql
-SELECT count(*) AS remaining
-FROM organization_audit_events AS event
-JOIN user_accounts AS actor ON actor.id = event.actor_user_account_id
-LEFT JOIN user_accounts AS target
-  ON event.target_type = 'membership' AND target.id = event.target_id
-WHERE (target.status = 'closed' AND event.target_label IS NOT NULL)
-   OR (actor.status = 'closed'
-    AND event.action = 'membership.owner_transferred'
-    AND jsonb_typeof(event.detail) = 'object'
-    AND event.detail ? 'previousOwnerUsername');
+```bash
+ssh "$vps" "sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d $db -v ON_ERROR_STOP=1" \
+  < scripts/ops/account-audit-redaction/verify.sql
 ```
 
 An older image can write the legacy key after rollback. After redeploying the

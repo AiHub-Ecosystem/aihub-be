@@ -291,13 +291,9 @@ export type MembershipMutationAuditDraft =
 
 export function redactUnavailableMembershipAuditTarget(
   draft: MembershipMutationAuditDraft,
-  accountStatus: unknown,
+  targetAvailable: boolean,
 ): MembershipMutationAuditDraft {
-  return accountStatus === 'active' ||
-    accountStatus === 'disabled' ||
-    accountStatus === 'pending_verification'
-    ? draft
-    : { ...draft, username: null };
+  return targetAvailable ? draft : { ...draft, username: null };
 }
 
 interface Shape {

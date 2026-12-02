@@ -91,6 +91,7 @@ function erase(
   eraseAvatar: () => Promise<
     'erased' | 'already absent' | 'failed'
   > = async () => 'already absent',
+  redactAudit = redactAccountAudit,
 ) {
   return createOperatorUserAccountErasure(
     client,
@@ -98,7 +99,7 @@ function erase(
     {
       lockInvitationRecipient,
       findInvitationCredentials,
-      redactAccountAudit,
+      redactAccountAudit: redactAudit,
       eraseAccountInvitations,
     },
     eraseAvatar,
@@ -314,7 +315,7 @@ it('keeps the denial event without restoring a redacted invitation email', async
   });
 });
 
-it('redacts historical transfer detail on retry after the username is reused', async () => {
+it('retries failed historical audit redaction after the username is reused', async () => {
   const closedActor = await account('closed');
   const recipient = await owner();
   await expect(erase(closedActor)).resolves.toMatchObject({ kind: 'erased' });
@@ -340,22 +341,42 @@ it('redacts historical transfer detail on retry after the username is reused', a
       },
     });
   }
+  await expect(
+    erase(closedActor, undefined, undefined, async (...args) => {
+      await redactAccountAudit(...args);
+      throw new Error('Audit redaction interrupted before commit');
+    }),
+  ).resolves.toMatchObject({
+    kind: 'incomplete',
+    stores: { organization_audit_labels: 'failed' },
+  });
+  const legacyTransfers = () =>
+    client.organizationAuditEvent.findMany({
+      where: { actorUserAccountId: closedActor },
+      select: { actorUserAccountId: true, targetLabel: true, detail: true },
+    });
+  const retainedTransfer = {
+    actorUserAccountId: closedActor,
+    targetLabel: 'operator_bob',
+  };
+  await expect(legacyTransfers()).resolves.toEqual([
+    {
+      ...retainedTransfer,
+      detail: { fromRole: 'member', previousOwnerUsername: USERNAME },
+    },
+    {
+      ...retainedTransfer,
+      detail: { fromRole: 'member', previousOwnerUsername: USERNAME },
+    },
+  ]);
   await expect(erase(closedActor)).resolves.toMatchObject({
     kind: 'erased',
     stores: { organization_audit_labels: 'erased' },
   });
-  await expect(
-    client.organizationAuditEvent.findMany({
-      where: { actorUserAccountId: closedActor },
-      select: { actorUserAccountId: true, targetLabel: true, detail: true },
-    }),
-  ).resolves.toEqual(
-    Array.from({ length: 2 }, () => ({
-      actorUserAccountId: closedActor,
-      targetLabel: 'operator_bob',
-      detail: { fromRole: 'member' },
-    })),
-  );
+  await expect(legacyTransfers()).resolves.toEqual([
+    { ...retainedTransfer, detail: { fromRole: 'member' } },
+    { ...retainedTransfer, detail: { fromRole: 'member' } },
+  ]);
   await expect(
     client.organizationAuditEvent.findFirst({
       where: { actorUserAccountId: activeActor },
