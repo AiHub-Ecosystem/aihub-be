@@ -77,6 +77,10 @@ deadline)` or when its request is aborted. One Organization may have at most
 
 The undici Pool hard ceiling of 20 and the per-Organization Concurrency
 permit are unchanged. Waiters do not count as in-flight work for shedding.
+While dispatches wait at an origin, the adaptive limit treats each completed
+request as load at the limit. The demand is held back by the fair share, not
+absent, so a limit that fell to its minimum can still recover when only one
+capped Organization is sending.
 
 ## Considered options
 

@@ -660,6 +660,47 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
     }
   });
 
+  it('lets the adaptive limit recover while one Organization is held to its share', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{}');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // The origin sits at the adaptive minimum, where the share allows one slot.
+    // A huge RTT tolerance pins the gradient at 1, so only the treatment of
+    // queued demand decides whether the limit grows, not machine latency.
+    const client = new DownstreamHttpClient(
+      origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: 2,
+        rttTolerance: 1_000,
+      },
+    );
+    try {
+      for (let round = 0; round < 40; round += 1) {
+        await Promise.allSettled(
+          Array.from({ length: 6 }, (_, index) =>
+            send(client, `A${round}_${index}`, 'org_a'),
+          ),
+        );
+      }
+      // A healthy provider with queued demand must earn capacity back.
+      expect(client.concurrencySnapshot()[0]?.limit).toBeGreaterThan(2);
+    } finally {
+      server.closeAllConnections();
+      await client.close();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
   it('removes an aborted waiter from its queue', async () => {
     const server = await heldServer();
     const client = new DownstreamHttpClient(server.origin);

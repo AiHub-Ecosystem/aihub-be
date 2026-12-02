@@ -166,7 +166,7 @@ describe('multi-instance prioritized load shedding', () => {
   const redis = createSandboxTestRedis();
   let provider: Server | undefined;
   let workers: TestWorker[] = [];
-  let organization: GradingOrganization | undefined;
+  let organizations: GradingOrganization[] = [];
 
   beforeAll(async () => {
     // The client refuses commands until it is connected, and this suite's first
@@ -183,10 +183,10 @@ describe('multi-instance prioritized load shedding', () => {
       provider = undefined;
     }
     await redis.del(SHEDDING_LEVEL_KEY);
-    if (organization !== undefined) {
-      await deleteGradingOrganization(pool, organization.organizationId);
-      organization = undefined;
+    for (const seeded of organizations) {
+      await deleteGradingOrganization(pool, seeded.organizationId);
     }
+    organizations = [];
   });
 
   afterAll(async () => {
@@ -201,13 +201,22 @@ describe('multi-instance prioritized load shedding', () => {
       downstreamUrl: await listen(provider),
     });
     workers = [saturated, peer];
+    // One Organization alone stays below the shedding entry under its AI
+    // Service Dispatch Fair Share (ADR-0218); filling the origin takes two.
     const seeded = await seedGradingOrganization(pool, {
       label: 'multi_instance_shedding',
       maxConcurrent: FLOOD * 2,
       monthlyQuota: 200,
       hardStop: true,
     });
-    organization = seeded;
+    organizations.push(seeded);
+    const second = await seedGradingOrganization(pool, {
+      label: 'multi_instance_shedding_second',
+      maxConcurrent: FLOOD * 2,
+      monthlyQuota: 200,
+      hardStop: true,
+    });
+    organizations.push(second);
 
     // The stalled provider never answers, so no grading call can return 200.
     // What must hold before the flood is that the gate is quiet: level 0, and
@@ -217,7 +226,9 @@ describe('multi-instance prioritized load shedding', () => {
     expect(before).toContain('aihub_shed_level 0');
     expect(shedCount(before, 'best-effort')).toBe(0);
 
-    const flood = Array.from({ length: FLOOD }, () => grade(saturated, seeded));
+    const flood = Array.from({ length: FLOOD }, (_, index) =>
+      grade(saturated, index % 2 === 0 ? seeded : second),
+    );
     flood.forEach((call) => void call.catch(() => undefined));
 
     await expect(

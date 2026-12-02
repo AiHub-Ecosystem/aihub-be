@@ -170,6 +170,11 @@ export class DispatchFairShare {
     this.drain(share);
   }
 
+  /** Whether any dispatch is waiting for a slot at `origin`. */
+  hasWaiters(origin: string): boolean {
+    return (this.origins.get(origin)?.queues.size ?? 0) > 0;
+  }
+
   /** Queued dispatches per origin and Environment, for the depth gauge. */
   depth(): readonly FairQueueDepthSample[] {
     const samples = new Map<

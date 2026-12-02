@@ -417,6 +417,7 @@ export class DownstreamHttpClient {
       this.concurrencyLimiter.release(
         base.origin,
         Math.max(0, performance.now() - startedAt),
+        this.fairShare.hasWaiters(base.origin),
       );
       const remaining = (this.inFlightByOrigin.get(base.origin) ?? 1) - 1;
       if (remaining === 0) {
