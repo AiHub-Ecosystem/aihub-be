@@ -23,6 +23,10 @@ jobs:
     name: Scan deployed production image
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GRYPE_DB_VALIDATE_AGE: "true"
+      GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 120h
+      GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
 
     steps:
       - name: Check out repository
@@ -35,19 +39,28 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Grype 0.87.0
+      # #2123: Grype >= 0.88.0 reads the maintained v6 database schema. The job
+      # env fails this step and every scan on a database older than 120h or a
+      # feed that cannot be checked, instead of scanning stale data quietly.
+      - name: Install Grype 0.122.1 and update its vulnerability database
         shell: bash
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
           curl --fail --silent --show-error --location \
             --output "$archive" \
-            https://github.com/anchore/grype/releases/download/v0.87.0/grype_0.87.0_linux_amd64.tar.gz
+            https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
-            'be710d15f5477e5c77ce03d14e480263415d7ab135e04b8483663f688823087d' \
+            'f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538' \
             "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" grype
           "$RUNNER_TEMP/grype" version
+          "$RUNNER_TEMP/grype" db update
+          {
+            printf '### Grype vulnerability database\n\n```text\n'
+            "$RUNNER_TEMP/grype" db status
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Resolve deployed production image digest

@@ -1205,6 +1205,10 @@ jobs:
       contents: read
       actions: read
       packages: read
+    env:
+      GRYPE_DB_VALIDATE_AGE: "true"
+      GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 120h
+      GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
     services:
       postgres:
         image: postgres:16.10-alpine
@@ -1325,19 +1329,28 @@ jobs:
 
       # #331: scan the booted image and operational support images with Grype
       # before allowing the image to be published or deployed.
-      - name: Install Grype 0.87.0
+      # #2123: Grype >= 0.88.0 reads the maintained v6 database schema. The job
+      # env fails this step and every scan on a database older than 120h or a
+      # feed that cannot be checked, instead of scanning stale data quietly.
+      - name: Install Grype 0.122.1 and update its vulnerability database
         shell: bash
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
           curl --fail --silent --show-error --location \
             --output "$archive" \
-            https://github.com/anchore/grype/releases/download/v0.87.0/grype_0.87.0_linux_amd64.tar.gz
+            https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
-            'be710d15f5477e5c77ce03d14e480263415d7ab135e04b8483663f688823087d' \
+            'f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538' \
             "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" grype
           "$RUNNER_TEMP/grype" version
+          "$RUNNER_TEMP/grype" db update
+          {
+            printf '### Grype vulnerability database\n\n```text\n'
+            "$RUNNER_TEMP/grype" db status
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Scan booted production image for fixable CVEs (Grype)
@@ -1545,6 +1558,10 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    env:
+      GRYPE_DB_VALIDATE_AGE: "true"
+      GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 120h
+      GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
 
     steps:
       - name: Download booted image
@@ -1593,16 +1610,16 @@ jobs:
       # Syft SBOMs for the pushed digest — bound to the digest, not the tag,
       # so the "which image contains CVE X" question (#1814) has one answer.
       # Pinned by SHA256 per repo selected-actions policy.
-      - name: Install Syft 1.18.1
+      - name: Install Syft 1.57.2
         shell: bash
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/syft.tar.gz"
           curl --fail --silent --show-error --location \
             --output "$archive" \
-            https://github.com/anchore/syft/releases/download/v1.18.1/syft_1.18.1_linux_amd64.tar.gz
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
           printf '%s  %s\n' \
-            '066c251652221e4d44fcc4d115ce3df33a91769da38c830a8533199db2f65aab' \
+            'ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b' \
             "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" syft
           "$RUNNER_TEMP/syft" version
@@ -1672,19 +1689,28 @@ jobs:
       # Native Grype scan of the attached SBOM. Fails the release if a vulnerability
       # at or above high is found (threshold recorded in docs/operations/image-sbom-provenance.md).
       # The SBOM attestation is already in the registry above so findings are inspectable.
-      - name: Install Grype 0.87.0
+      # #2123: Grype >= 0.88.0 reads the maintained v6 database schema. The job
+      # env fails this step and every scan on a database older than 120h or a
+      # feed that cannot be checked, instead of scanning stale data quietly.
+      - name: Install Grype 0.122.1 and update its vulnerability database
         shell: bash
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/grype.tar.gz"
           curl --fail --silent --show-error --location \
             --output "$archive" \
-            https://github.com/anchore/grype/releases/download/v0.87.0/grype_0.87.0_linux_amd64.tar.gz
+            https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz
           printf '%s  %s\n' \
-            'be710d15f5477e5c77ce03d14e480263415d7ab135e04b8483663f688823087d' \
+            'f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538' \
             "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" grype
           "$RUNNER_TEMP/grype" version
+          "$RUNNER_TEMP/grype" db update
+          {
+            printf '### Grype vulnerability database\n\n```text\n'
+            "$RUNNER_TEMP/grype" db status
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Scan SBOM for vulnerabilities (Grype)
