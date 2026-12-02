@@ -46,5 +46,25 @@ Organization can invite the same address while the closed account still holds it
    or handles the remaining payload once the lease ends. This guarantee is tied
    to outbox cancellation because the closure transaction and provider handoff
    cannot commit atomically. The distinct closure confirmation in #654 may
-   remain queued while the rest of erasure completes. Its terminal delivery or
-   failure clears the payload.
+   remain queued while the rest of erasure completes. Provider acceptance or
+   terminal failure clears the payload.
+
+## Customer Web response for self-closure
+
+Accepted on 2026-12-02. Implementation is tracked in
+[#654](https://github.com/AiHub-Ecosystem/aihub-be/issues/654).
+
+After the closure transaction commits and every session is revoked, the route
+attempts the shared Account erasure operation, including Avatar erasure under
+[ADR-0214](0214-erase-closed-account-avatars-at-origin.md). It returns `204`
+when those steps confirm completion and `202` when closure has committed and
+erasure is incomplete. A queued closure confirmation may outlive either
+response.
+
+Customer Web signs the person out on either response. With `202`, it confirms
+that the User Account is closed and says that erasure is incomplete. The
+closure is permanent even when a store is temporarily unavailable, so the
+person receives a successful closure response and Operations owns recovery.
+Report the stable account ID and available per-store outcomes to Operations
+for `user:erase`. If the process stops before reporting, the committed
+`user_account.closed` audit event identifies the account for an idempotent retry.
