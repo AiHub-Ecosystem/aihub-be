@@ -235,6 +235,13 @@ describe('container image vulnerability scanning (#331)', () => {
       }
     });
 
+    it.each([
+      'ops/firewall/guard.Dockerfile',
+      'ops/monitoring/ssh-tunnel.Dockerfile',
+    ])('upgrades the Alpine base packages in %s', (path) => {
+      expect(readFileSync(path, 'utf8')).toContain('apk upgrade --no-cache');
+    });
+
     it('gives every accepted CVE a reason with an expiry date', () => {
       const grype = readFileSync('.grype.yaml', 'utf8');
       const entries = grype.match(/^\s*- vulnerability: \S+/gm) ?? [];
