@@ -47,7 +47,6 @@ describe('EmailDeliveryPoller account closure confirmations', () => {
           now = new Date(NOW.getTime() + 1);
           return { reserved: true };
         },
-        usage: async () => ({ used: 0, limit: 1 }),
       },
     });
     store.claimResult = [

@@ -20,11 +20,11 @@ import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/app
 import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
+  EMAIL_WAL_ADMISSION_KINDS,
+  type EmailWalAdmissionClass,
   MAX_PENDING_EMAIL_REQUESTS,
-  PROTECTED_EMAIL_KINDS,
-  ROUTINE_EMAIL_KINDS,
+  emailWalAdmissionClass,
   freeEmailWalPositions,
-  isProtectedEmailKind,
 } from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
@@ -186,7 +186,7 @@ export class EmailOutboxWalConsumer
           const entries = this.requestCheckpoints.get(id) ?? [];
           entries.push(checkpoint);
           this.requestCheckpoints.set(id, entries);
-          if (!(await this.admit(id, isProtectedEmailKind(kinds.get(id)))))
+          if (!(await this.admit(id, emailWalAdmissionClass(kinds.get(id)))))
             return;
         }
         ids = [];
@@ -221,19 +221,19 @@ export class EmailOutboxWalConsumer
    */
   private async reconcileQueuedRequests(protectedOnly = false): Promise<void> {
     if (!protectedOnly) this.reconciliationPending = false;
-    for (const kinds of protectedOnly
-      ? [PROTECTED_EMAIL_KINDS]
-      : [PROTECTED_EMAIL_KINDS, ROUTINE_EMAIL_KINDS]) {
-      const protectedKind = kinds === PROTECTED_EMAIL_KINDS;
+    const admissionClasses: readonly EmailWalAdmissionClass[] = protectedOnly
+      ? ['password_reset', 'protected']
+      : ['password_reset', 'protected', 'routine'];
+    for (const admissionClass of admissionClasses) {
       while (!this.stopped) {
-        const capacity = this.freePositions(protectedKind);
+        const capacity = this.freePositions(admissionClass);
         if (capacity <= 0) {
           if (!protectedOnly) this.reconciliationPending = true;
           break;
         }
         const limit = Math.min(RECONCILE_PAGE_SIZE, capacity);
         const ids = await this.options.store.queuedIds({
-          kinds,
+          kinds: EMAIL_WAL_ADMISSION_KINDS[admissionClass],
           excludeIds: [
             ...new Set([
               ...this.pendingDispatchIds,
@@ -244,7 +244,7 @@ export class EmailOutboxWalConsumer
           limit,
         });
         for (const id of ids) {
-          if (!this.tryAdmit(id, protectedKind)) {
+          if (!this.tryAdmit(id, admissionClass)) {
             this.reconciliationPending = true;
             return;
           }
@@ -281,34 +281,36 @@ export class EmailOutboxWalConsumer
     return false;
   }
 
-  private async admit(id: string, protectedKind: boolean): Promise<boolean> {
-    while (!this.stopped && !this.tryAdmit(id, protectedKind)) {
+  private async admit(
+    id: string,
+    admissionClass: EmailWalAdmissionClass,
+  ): Promise<boolean> {
+    while (!this.stopped && !this.tryAdmit(id, admissionClass)) {
       await this.reconcileQueuedRequests(true);
       await wait(RECONNECT_DELAY_MS);
     }
     return !this.stopped;
   }
 
-  private tryAdmit(id: string, protectedKind: boolean): boolean {
+  private tryAdmit(
+    id: string,
+    admissionClass: EmailWalAdmissionClass,
+  ): boolean {
     if (this.stopped) return false;
     if (this.isTracked(id)) return true;
-    if (!this.hasCapacity(protectedKind)) return false;
-    if (!protectedKind) this.routineRequests.add(id);
+    if (this.freePositions(admissionClass) <= 0) return false;
+    if (admissionClass === 'routine') this.routineRequests.add(id);
     this.enqueue(id);
     return true;
   }
 
-  private hasCapacity(protectedKind: boolean): boolean {
-    return this.freePositions(protectedKind) > 0;
-  }
-
-  private freePositions(protectedKind: boolean): number {
+  private freePositions(admissionClass: EmailWalAdmissionClass): number {
     return freeEmailWalPositions(
       {
         pending: this.pendingRequestCount(),
         routine: this.routineRequests.size,
       },
-      protectedKind,
+      admissionClass,
     );
   }
 

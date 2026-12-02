@@ -18,7 +18,7 @@ export interface EmailDeliveryPollerOptions
     readonly status: 401 | 403;
   }) => void;
   /** Runtime dispatch supplies the shared durable account budget. */
-  readonly dailySendBudget?: EmailDailySendBudgetPort;
+  readonly dailySendBudget?: Pick<EmailDailySendBudgetPort, 'reserve'>;
   /** One bounded signal per pass for a request only a newer release can open. */
   readonly onUnrecognisedPayload?: (request: {
     readonly kind: EmailDeliveryRequestRecord['kind'];

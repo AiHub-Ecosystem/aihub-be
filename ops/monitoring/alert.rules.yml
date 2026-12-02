@@ -262,7 +262,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "6a3d5d735910fc26d7914c9f89c8a4022ee837fdb92f11014f60ed8eb6a1c688"
+          rules_sha256: "d6d2e689600e5971253e0ca5371c6053229538d857fcde1a9ffacfd7de62d02e"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -380,7 +380,7 @@ groups:
           description: "The send-rate limiter on {{ $labels.job }} has failed to get a send permit, a rate reservation or a recorded provider failure from Redis for 10 minutes, so email is handed back instead of sent. Check the counter, the Redis access list and the command timeout."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#send-rate-limiter-redis-unavailable
 
-      # Invitations stop at 80% to reserve recovery capacity; alert at cutoff.
+      # The total budget warning approximates the rounded invitation cutoff.
       - alert: AIHUBEmailDailySendBudgetNearLimit
         expr: aihub_email_daily_send_budget{measurement="used"} / ignoring(measurement) aihub_email_daily_send_budget{measurement="limit"} >= 0.8
         for: 0m
@@ -389,7 +389,22 @@ groups:
           owner: aihub-operations
         annotations:
           summary: "AIHUB has used 80% of its daily email budget"
-          description: "The shared UTC-day Resend budget has reached the invitation cutoff; protected recovery capacity remains."
+          description: "The UTC-day Resend budget is at or above 80%."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#daily-email-budget
+
+      - alert: AIHUBEmailDailySharedBudgetExhaustedEarly
+        expr: >-
+          (
+            aihub_email_daily_send_budget_share{share="shared",measurement="used"}
+            >= ignoring(measurement)
+            aihub_email_daily_send_budget_share{share="shared",measurement="limit"}
+          ) and on() (hour() < 12)
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "AIHUB used its shared email budget before 12:00 UTC"
+          description: "Verification email is held in the outbox when the shared budget is exhausted."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#daily-email-budget
 
       # A refusal means the outbox cannot get mail out within its credential's

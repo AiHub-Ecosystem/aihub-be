@@ -267,7 +267,7 @@ describe('EmailDeliveryPoller', () => {
       retryAfterMs: 12 * 60 * 60 * 1000,
     });
     const { poller, store, sender } = harness({
-      dailySendBudget: { reserve, usage: async () => ({ used: 8, limit: 10 }) },
+      dailySendBudget: { reserve },
     });
     store.claimResult = [claimed()];
 

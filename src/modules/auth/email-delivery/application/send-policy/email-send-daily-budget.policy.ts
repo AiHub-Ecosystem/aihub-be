@@ -1,6 +1,12 @@
 import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import { EMAIL_KIND_POLICIES } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
-import type { EmailDailySendBudgetLimits } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+import type {
+  EmailDailySendBudgetCategory,
+  EmailDailySendBudgetLimits,
+  EmailDailySendBudgetUsage,
+} from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+
+export const PASSWORD_RESET_RESERVE_DIVISOR = 2;
 
 export function emailDailySendBudgetLimits(
   dailyBudget: number,
@@ -11,9 +17,26 @@ export function emailDailySendBudgetLimits(
   };
 }
 
-/** A notice shares the invitation cap, so recovery mail keeps its fifth (ADR-0120). */
 export function emailDailySendBudgetCategory(
   kind: EmailDeliveryKind,
-): 'invitation' | 'priority' {
+): EmailDailySendBudgetCategory {
   return EMAIL_KIND_POLICIES[kind].dailyBudgetBucket;
+}
+
+export function emailDailySendBudgetUsage(
+  limits: EmailDailySendBudgetLimits,
+  used: number,
+  resetSends: number,
+): EmailDailySendBudgetUsage {
+  const resetLimit = Math.ceil(
+    (limits.dailyBudget - limits.invitationBudget) /
+      PASSWORD_RESET_RESERVE_DIVISOR,
+  );
+  const resetUsed = Math.min(resetSends, resetLimit);
+  return {
+    used,
+    limit: limits.dailyBudget,
+    shared: { used: used - resetUsed, limit: limits.dailyBudget - resetLimit },
+    passwordResetReserve: { used: resetUsed, limit: resetLimit },
+  };
 }

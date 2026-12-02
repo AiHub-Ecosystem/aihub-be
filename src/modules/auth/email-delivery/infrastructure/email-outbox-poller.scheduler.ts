@@ -15,6 +15,7 @@ import { isShuttingDown } from '@/common/http/runtime/background-work-drain';
 import { JitteredTimer, jitteredDelayMs } from '@/common/jittered-timer';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { isPostgresUnavailable } from '@/common/postgres/postgres-unavailable-error';
+import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import { RetiredKeyVersionLiveError } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
@@ -55,10 +56,7 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly cancellations?: () => Promise<
     readonly EmailOutboxCancellationSample[]
   >;
-  readonly dailyBudget?: () => Promise<{
-    readonly used: number;
-    readonly limit: number;
-  }>;
+  readonly dailyBudget?: () => Promise<EmailDailySendBudgetUsage>;
   readonly providerOutageDuration?: () => Promise<number>;
   readonly verifyRecipientKeyVersions?: () => Promise<void>;
   readonly readMissingQueuedKeyVersions?: () => Promise<readonly string[]>;
@@ -99,7 +97,7 @@ export class EmailOutboxPollerScheduler
     | (() => Promise<readonly EmailOutboxCancellationSample[]>)
     | undefined;
   private readonly dailyBudget?:
-    | (() => Promise<{ readonly used: number; readonly limit: number }>)
+    | EmailOutboxPollerSchedulerOptions['dailyBudget']
     | undefined;
   private readonly providerOutageDuration?: (() => Promise<number>) | undefined;
   private readonly verifyRecipientKeyVersions?:

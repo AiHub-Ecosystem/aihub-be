@@ -49,7 +49,7 @@ Auth remains the only writer and dispatcher of the outbox, and its per-kind hand
 
 Immediately before an attempt, the handler rechecks that the Organization is active, the recipient still holds an active `owner` or `admin` membership with an active User Account, and each listed key is still active. The email lists only keys that remain active. When no key remains, or the recipient or Organization no longer qualifies, the request is cancelled with the existing `not_actionable` reason. The one-day stale cutoff does not apply to a notice: it is stale, and cancelled as `not_actionable` without being opened, once it is older than the 14-day notice window, by which time every key it lists has expired.
 
-The notice does not reserve from the authentication recipient budget (`reserveAuthenticationEmailRecipient`), which protects authentication mail from abuse. The shared daily budget of [ADR-0119](0119-shared-durable-email-daily-budget.md) counts the notice in its invitation share, so recovery and verification mail keep the fifth reserved for them.
+The notice does not reserve from the authentication recipient budget (`reserveAuthenticationEmailRecipient`), which protects authentication mail from abuse. The shared daily budget of [ADR-0119](0119-shared-durable-email-daily-budget.md) counts the notice under the invitation cutoff.
 
 ### Withdrawal when the Organization is not active at dispatch (added by #996)
 

@@ -3,13 +3,14 @@ import {
   EMAIL_DELIVERY_KINDS,
   EMAIL_KIND_POLICIES,
 } from './email-kind-handler.registry';
+import type { EmailDailySendBudgetCategory } from './email-send-daily-budget.port';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const EXPECTED_POLICIES: readonly {
   readonly kind: EmailDeliveryKind;
   readonly priorityTier: number;
-  readonly dailyBudgetBucket: 'invitation' | 'priority';
+  readonly dailyBudgetBucket: EmailDailySendBudgetCategory;
   readonly staleCutoffMs: number;
   readonly staleOutcome:
     | {
@@ -33,7 +34,7 @@ const EXPECTED_POLICIES: readonly {
   {
     kind: 'password_reset_email',
     priorityTier: 0,
-    dailyBudgetBucket: 'priority',
+    dailyBudgetBucket: 'password_reset',
     staleCutoffMs: DAY_MS,
     staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: 60 * 60 * 1000,

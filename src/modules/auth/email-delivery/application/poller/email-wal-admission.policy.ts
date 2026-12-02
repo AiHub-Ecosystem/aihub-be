@@ -19,17 +19,33 @@ export const MAX_ROUTINE_PENDING_EMAIL_REQUESTS = 450;
 /** Tiers 0-2 of ADR-0117/ADR-0120: reset, verification, account security notices. */
 const LOWEST_PROTECTED_PRIORITY_TIER = 2;
 
-export const PROTECTED_EMAIL_KINDS: readonly EmailDeliveryKind[] =
-  EMAIL_DELIVERY_KINDS.filter(
+export type EmailWalAdmissionClass = 'password_reset' | 'protected' | 'routine';
+
+export const EMAIL_WAL_ADMISSION_KINDS = {
+  password_reset: ['password_reset_email'],
+  protected: EMAIL_DELIVERY_KINDS.filter(
     (kind) =>
+      kind !== 'password_reset_email' &&
       EMAIL_KIND_POLICIES[kind].priorityTier <= LOWEST_PROTECTED_PRIORITY_TIER,
-  );
+  ),
+  routine: EMAIL_DELIVERY_KINDS.filter(
+    (kind) =>
+      EMAIL_KIND_POLICIES[kind].priorityTier > LOWEST_PROTECTED_PRIORITY_TIER,
+  ),
+} as const satisfies Record<
+  EmailWalAdmissionClass,
+  readonly EmailDeliveryKind[]
+>;
 
-export const ROUTINE_EMAIL_KINDS: readonly EmailDeliveryKind[] =
-  EMAIL_DELIVERY_KINDS.filter((kind) => !PROTECTED_EMAIL_KINDS.includes(kind));
-
-export function isProtectedEmailKind(kind: string | undefined): boolean {
-  return PROTECTED_EMAIL_KINDS.some((protectedKind) => protectedKind === kind);
+export function emailWalAdmissionClass(
+  kind: string | undefined,
+): EmailWalAdmissionClass {
+  if (kind === 'password_reset_email') return 'password_reset';
+  return EMAIL_WAL_ADMISSION_KINDS.protected.some(
+    (protectedKind) => protectedKind === kind,
+  )
+    ? 'protected'
+    : 'routine';
 }
 
 export interface EmailWalPendingCounts {
@@ -41,15 +57,20 @@ export interface EmailWalPendingCounts {
 
 /**
  * How many more requests of one class may be admitted; zero or less means
- * wait. A protected request may take any free position; a routine one never
- * takes the 50 reserved positions.
+ * wait. Keep the last position for password reset when other kinds fill their
+ * positions with retries. Routine work also keeps its own lower ceiling.
  */
 export function freeEmailWalPositions(
   counts: EmailWalPendingCounts,
-  protectedKind: boolean,
+  admissionClass: EmailWalAdmissionClass,
 ): number {
   const free = MAX_PENDING_EMAIL_REQUESTS - counts.pending;
-  return protectedKind
-    ? free
-    : Math.min(free, MAX_ROUTINE_PENDING_EMAIL_REQUESTS - counts.routine);
+  if (admissionClass === 'password_reset') return free;
+  const nonResetFree = free - 1;
+  return admissionClass === 'routine'
+    ? Math.min(
+        nonResetFree,
+        MAX_ROUTINE_PENDING_EMAIL_REQUESTS - counts.routine,
+      )
+    : nonResetFree;
 }

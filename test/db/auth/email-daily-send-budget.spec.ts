@@ -36,12 +36,12 @@ describe('shared durable Resend daily budget', () => {
     const reserved = reservedInvitations.length + reservedPriority.length;
 
     // How many of the thirteen win depends on the order they reach the row: the
-    // invitations stop at eight, and priority mail takes what is left of ten. So
+    // invitations stop at eight, and priority mail can reserve up to nine. So
     // the split is not asserted, only what holds in every order.
-    expect(reserved).toBeLessThanOrEqual(10);
+    expect(reserved).toBeLessThanOrEqual(9);
     expect(reserved).toBeGreaterThanOrEqual(8);
     expect(reservedInvitations.length).toBeLessThanOrEqual(8);
-    await expect(secondDeployment.usage()).resolves.toEqual({
+    await expect(secondDeployment.usage()).resolves.toMatchObject({
       used: reserved,
       limit: 10,
     });
@@ -59,7 +59,7 @@ describe('shared durable Resend daily budget', () => {
     expect(
       invitations.filter((reservation) => reservation.reserved),
     ).toHaveLength(3);
-    await expect(firstDeployment.usage()).resolves.toEqual({
+    await expect(firstDeployment.usage()).resolves.toMatchObject({
       used: 8,
       limit: 10,
     });
@@ -73,9 +73,9 @@ describe('shared durable Resend daily budget', () => {
     expect(invitations.filter((result) => result.reserved)).toHaveLength(8);
 
     const recovery = [
-      await secondDeployment.reserve('priority'),
-      await secondDeployment.reserve('priority'),
-      await secondDeployment.reserve('priority'),
+      await secondDeployment.reserve('password_reset'),
+      await secondDeployment.reserve('password_reset'),
+      await secondDeployment.reserve('password_reset'),
     ];
 
     expect(recovery.map((result) => result.reserved)).toEqual([
@@ -87,6 +87,8 @@ describe('shared durable Resend daily budget', () => {
     await expect(firstDeployment.usage()).resolves.toEqual({
       used: 10,
       limit: 10,
+      shared: { used: 9, limit: 9 },
+      passwordResetReserve: { used: 1, limit: 1 },
     });
   });
 
@@ -103,7 +105,7 @@ describe('shared durable Resend daily budget', () => {
     );
 
     expect(invitations.filter((result) => result.reserved)).toHaveLength(3);
-    expect(await firstDeployment.usage()).toEqual({ used: 5, limit: 7 });
+    expect(await firstDeployment.usage()).toMatchObject({ used: 5, limit: 7 });
   });
 
   it('reports an immediately lowered effective limit after reservations exceed it', async () => {
@@ -118,7 +120,7 @@ describe('shared durable Resend daily budget', () => {
     await expect(lowerBudgetDeployment.reserve('priority')).resolves.toEqual(
       expect.objectContaining({ reserved: false }),
     );
-    await expect(lowerBudgetDeployment.usage()).resolves.toEqual({
+    await expect(lowerBudgetDeployment.usage()).resolves.toMatchObject({
       used: 8,
       limit: 5,
     });
@@ -133,14 +135,14 @@ describe('shared durable Resend daily budget', () => {
 
     await higherBudgetDeployment.reserve('priority');
 
-    await expect(higherBudgetDeployment.usage()).resolves.toEqual({
+    await expect(higherBudgetDeployment.usage()).resolves.toMatchObject({
       used: 2,
       limit: 10,
     });
   });
 
   it('starts a new UTC-day budget after midnight', async () => {
-    await firstDeployment.reserve('priority');
+    await firstDeployment.reserve('password_reset');
     await firstPool.query(
       'UPDATE email_daily_send_budgets SET budget_date = budget_date - 1 WHERE id = 1',
     );
@@ -151,6 +153,30 @@ describe('shared durable Resend daily budget', () => {
     await expect(firstDeployment.usage()).resolves.toEqual({
       used: 1,
       limit: 10,
+      shared: { used: 1, limit: 9 },
+      passwordResetReserve: { used: 0, limit: 1 },
+    });
+  });
+
+  it('ignores the previous day reset counter after a legacy writer advances the shared date', async () => {
+    // The previous release updates the global date and count without the reset columns.
+    await firstPool.query(`
+      INSERT INTO email_daily_send_budgets
+        (id, budget_date, daily_budget, invitation_budget, reserved_sends,
+         password_reset_budget_date, password_reset_reserved_sends)
+      VALUES (1, (statement_timestamp() AT TIME ZONE 'UTC')::date, 10, 8, 9,
+        (statement_timestamp() AT TIME ZONE 'UTC')::date - 1, 1)
+    `);
+
+    await expect(firstDeployment.usage()).resolves.toMatchObject({
+      shared: { used: 9, limit: 9 },
+      passwordResetReserve: { used: 0, limit: 1 },
+    });
+    await expect(firstDeployment.reserve('priority')).resolves.toMatchObject({
+      reserved: false,
+    });
+    await expect(secondDeployment.reserve('password_reset')).resolves.toEqual({
+      reserved: true,
     });
   });
 });

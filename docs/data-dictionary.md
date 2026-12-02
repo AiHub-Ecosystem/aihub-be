@@ -13,7 +13,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | EmailDeliveryRequest                | auth        | 18      |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
 | AuthRegistrationAttemptCounter      | auth        | 5       |
-| EmailDailySendBudget                | auth        | 5       |
+| EmailDailySendBudget                | auth        | 7       |
 | EmailVerificationToken              | auth        | 12      |
 | IdempotencyRecord                   | idempotency | 12      |
 | OrganizationAuditEvent              | identity    | 14      |
@@ -176,13 +176,15 @@ Owner: `auth`
 
 Owner: `auth`
 
-| Column           | Type     | Attributes                   |
-| ---------------- | -------- | ---------------------------- |
-| id               | BigInt   | @id @default(1)              |
-| budgetDate       | DateTime | @map("budget_date") @db.Date |
-| dailyBudget      | BigInt   | @map("daily_budget")         |
-| invitationBudget | BigInt   | @map("invitation_budget")    |
-| reservedSends    | BigInt   | @map("reserved_sends")       |
+| Column                     | Type      | Attributes                                        |
+| -------------------------- | --------- | ------------------------------------------------- |
+| id                         | BigInt    | @id @default(1)                                   |
+| budgetDate                 | DateTime  | @map("budget_date") @db.Date                      |
+| dailyBudget                | BigInt    | @map("daily_budget")                              |
+| invitationBudget           | BigInt    | @map("invitation_budget")                         |
+| reservedSends              | BigInt    | @map("reserved_sends")                            |
+| passwordResetBudgetDate    | DateTime? | @map("password_reset_budget_date") @db.Date       |
+| passwordResetReservedSends | BigInt    | @default(0) @map("password_reset_reserved_sends") |
 
 ## EmailVerificationToken
 

@@ -414,7 +414,7 @@ export function harness(
     };
     rateLimiter?: FakeEmailSendRateLimiter;
     outageCircuit?: FakeEmailProviderOutageCircuit;
-    dailySendBudget?: EmailDailySendBudgetPort;
+    dailySendBudget?: Pick<EmailDailySendBudgetPort, 'reserve'>;
     invitationEmailRateLimiter?: AuthRateLimiterPort;
     now?: () => Date;
     notices?: EmailNoticeResolvers;

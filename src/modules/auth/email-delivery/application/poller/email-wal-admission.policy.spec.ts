@@ -1,10 +1,9 @@
 import {
+  EMAIL_WAL_ADMISSION_KINDS,
   MAX_PENDING_EMAIL_REQUESTS,
   MAX_ROUTINE_PENDING_EMAIL_REQUESTS,
-  PROTECTED_EMAIL_KINDS,
-  ROUTINE_EMAIL_KINDS,
+  emailWalAdmissionClass,
   freeEmailWalPositions,
-  isProtectedEmailKind,
 } from './email-wal-admission.policy';
 
 describe('email WAL admission policy', () => {
@@ -13,48 +12,65 @@ describe('email WAL admission policy', () => {
     expect(MAX_ROUTINE_PENDING_EMAIL_REQUESTS).toBe(450);
   });
 
-  it('keeps 50 positions for protected kinds once routine work holds 450', () => {
+  it('keeps 50 positions for protected mail, with the final one only for reset', () => {
     const counts = { pending: 450, routine: 450 };
 
-    expect(freeEmailWalPositions(counts, false)).toBe(0);
-    expect(freeEmailWalPositions(counts, true)).toBe(50);
+    expect(freeEmailWalPositions(counts, 'routine')).toBe(0);
+    expect(freeEmailWalPositions(counts, 'protected')).toBe(49);
+    expect(freeEmailWalPositions(counts, 'password_reset')).toBe(50);
+  });
+
+  it('leaves the final pending position available for password reset', () => {
+    const counts = { pending: 499, routine: 0 };
+
+    expect(freeEmailWalPositions(counts, 'routine')).toBe(0);
+    expect(freeEmailWalPositions(counts, 'protected')).toBe(0);
+    expect(freeEmailWalPositions(counts, 'password_reset')).toBe(1);
   });
 
   it('does not let routine work borrow a reserved position', () => {
-    expect(freeEmailWalPositions({ pending: 449, routine: 449 }, false)).toBe(
-      1,
-    );
-    expect(freeEmailWalPositions({ pending: 480, routine: 440 }, false)).toBe(
-      10,
-    );
-    expect(freeEmailWalPositions({ pending: 495, routine: 400 }, false)).toBe(
-      5,
-    );
+    expect(
+      freeEmailWalPositions({ pending: 449, routine: 449 }, 'routine'),
+    ).toBe(1);
+    expect(
+      freeEmailWalPositions({ pending: 480, routine: 440 }, 'routine'),
+    ).toBe(10);
+    expect(
+      freeEmailWalPositions({ pending: 495, routine: 400 }, 'routine'),
+    ).toBe(4);
   });
 
-  it('lets protected kinds use any free position, never past 500', () => {
-    expect(freeEmailWalPositions({ pending: 10, routine: 0 }, true)).toBe(490);
-    expect(freeEmailWalPositions({ pending: 500, routine: 0 }, true)).toBe(0);
-    expect(freeEmailWalPositions({ pending: 500, routine: 0 }, false)).toBe(0);
+  it('lets reset use any free position, never past 500', () => {
+    expect(
+      freeEmailWalPositions({ pending: 10, routine: 0 }, 'password_reset'),
+    ).toBe(490);
+    expect(
+      freeEmailWalPositions({ pending: 500, routine: 0 }, 'password_reset'),
+    ).toBe(0);
   });
 
   it('protects reset, verification and account security notices only', () => {
-    expect([...PROTECTED_EMAIL_KINDS].sort()).toEqual([
+    expect(EMAIL_WAL_ADMISSION_KINDS.password_reset).toEqual([
+      'password_reset_email',
+    ]);
+    expect([...EMAIL_WAL_ADMISSION_KINDS.protected].sort()).toEqual([
       'account_closure_confirmation_email',
       'mfa_enabled_notification',
       'mfa_recovery_codes_regenerated_notification',
       'mfa_removed_notification',
       'password_changed_notification',
-      'password_reset_email',
       'verification_email',
     ]);
-    expect([...ROUTINE_EMAIL_KINDS].sort()).toEqual([
+    expect([...EMAIL_WAL_ADMISSION_KINDS.routine].sort()).toEqual([
       'api_key_near_expiry_notification',
       'organization_invite_email',
     ]);
-    expect(isProtectedEmailKind('password_reset_email')).toBe(true);
-    expect(isProtectedEmailKind('organization_invite_email')).toBe(false);
-    expect(isProtectedEmailKind('future_notice_kind')).toBe(false);
-    expect(isProtectedEmailKind(undefined)).toBe(false);
+    expect(emailWalAdmissionClass('password_reset_email')).toBe(
+      'password_reset',
+    );
+    expect(emailWalAdmissionClass('verification_email')).toBe('protected');
+    expect(emailWalAdmissionClass('organization_invite_email')).toBe('routine');
+    expect(emailWalAdmissionClass('future_notice_kind')).toBe('routine');
+    expect(emailWalAdmissionClass(undefined)).toBe('routine');
   });
 });

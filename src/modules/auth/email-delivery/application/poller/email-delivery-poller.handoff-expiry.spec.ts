@@ -44,7 +44,6 @@ async function dispatchWaiting(wait: PreflightWait, elapsedMs: number) {
               await advance();
               return { reserved: true as const };
             },
-            usage: async () => ({ used: 0, limit: 10 }),
           },
         }
       : {}),

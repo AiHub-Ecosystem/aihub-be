@@ -171,7 +171,7 @@ export const EMAIL_KIND_POLICIES = {
   },
   password_reset_email: {
     priorityTier: 0,
-    dailyBudgetBucket: 'priority',
+    dailyBudgetBucket: 'password_reset',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
     staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: OPAQUE_TOKEN_BINDINGS.passwordReset.ttlMs,

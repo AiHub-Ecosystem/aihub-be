@@ -5,79 +5,80 @@ import type {
   EmailDailySendBudgetCategory,
   EmailDailySendBudgetLimits,
   EmailDailySendBudgetPort,
+  EmailDailySendBudgetUsage,
 } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+import {
+  PASSWORD_RESET_RESERVE_DIVISOR,
+  emailDailySendBudgetUsage,
+} from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import type { PrismaPool } from '@/modules/persistence/persistence.module';
+
+// Apply the policy to effective limits while the upsert holds the row lock.
+const PASSWORD_RESET_RESERVE_SQL =
+  '(daily_budget - invitation_budget + $4::bigint - 1) / $4::bigint';
+
+// The previous release advances budget_date independently of the reset counter.
+const CURRENT_RESET_RESERVATIONS_SQL = `
+  CASE WHEN budget.budget_date = EXCLUDED.budget_date
+        AND budget.password_reset_budget_date = EXCLUDED.budget_date
+    THEN budget.password_reset_reserved_sends
+    ELSE 0
+  END`;
 
 export const EMAIL_DAILY_SEND_BUDGET_SQL = `
 WITH today AS (
-  SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS budget_date
+  SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS budget_date,
+    $2::bigint AS daily_budget, $3::bigint AS invitation_budget
 ), reservation AS (
-  INSERT INTO email_daily_send_budgets (
-    id, budget_date, daily_budget, invitation_budget, reserved_sends
+  INSERT INTO email_daily_send_budgets AS budget (
+    id, budget_date, daily_budget, invitation_budget, reserved_sends,
+    password_reset_budget_date, password_reset_reserved_sends
   )
-  SELECT 1, today.budget_date, $2::bigint, $3::bigint, 1 FROM today
-  WHERE CASE WHEN $1::text = 'invitation' THEN $3::bigint ELSE $2::bigint END > 0
+  SELECT 1, budget_date, daily_budget, invitation_budget, 1,
+    budget_date, ($1::text = 'password_reset')::integer
+  FROM today
+  WHERE CASE $1::text
+    WHEN 'invitation' THEN invitation_budget
+    WHEN 'password_reset' THEN daily_budget
+    ELSE daily_budget - (${PASSWORD_RESET_RESERVE_SQL})
+  END > 0
   ON CONFLICT (id) DO UPDATE SET
     budget_date = EXCLUDED.budget_date,
     daily_budget = CASE
-      WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-        THEN LEAST(email_daily_send_budgets.daily_budget, EXCLUDED.daily_budget)
+      WHEN budget.budget_date = EXCLUDED.budget_date
+        THEN LEAST(budget.daily_budget, EXCLUDED.daily_budget)
       ELSE EXCLUDED.daily_budget
     END,
     invitation_budget = CASE
-      WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-        THEN LEAST(
-          email_daily_send_budgets.invitation_budget,
-          EXCLUDED.invitation_budget
-        )
+      WHEN budget.budget_date = EXCLUDED.budget_date
+        THEN LEAST(budget.invitation_budget, EXCLUDED.invitation_budget)
       ELSE EXCLUDED.invitation_budget
     END,
     reserved_sends = CASE
-      WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-        THEN email_daily_send_budgets.reserved_sends + 1
+      WHEN budget.budget_date = EXCLUDED.budget_date THEN budget.reserved_sends + 1
       ELSE 1
-    END
-  WHERE
-    CASE
-      WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-        THEN email_daily_send_budgets.reserved_sends
-      ELSE 0
-    END
-    < CASE
-      WHEN $1::text = 'invitation' THEN
-        CASE
-          WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-            THEN LEAST(
-              email_daily_send_budgets.invitation_budget,
-              EXCLUDED.invitation_budget
-            )
-          ELSE EXCLUDED.invitation_budget
-        END
-      ELSE
-        CASE
-          WHEN email_daily_send_budgets.budget_date = EXCLUDED.budget_date
-            THEN LEAST(
-              email_daily_send_budgets.daily_budget,
-              EXCLUDED.daily_budget
-            )
-          ELSE EXCLUDED.daily_budget
-        END
-    END
-  RETURNING reserved_sends, daily_budget
+    END,
+    password_reset_budget_date = EXCLUDED.budget_date,
+    password_reset_reserved_sends = EXCLUDED.password_reset_reserved_sends
+      + (${CURRENT_RESET_RESERVATIONS_SQL})
+  WHERE budget.budget_date < EXCLUDED.budget_date OR (
+    budget.budget_date = EXCLUDED.budget_date AND (
+      SELECT budget.reserved_sends < daily_budget AND CASE $1::text
+        WHEN 'invitation' THEN budget.reserved_sends < invitation_budget
+        WHEN 'password_reset' THEN true
+        ELSE budget.reserved_sends + GREATEST(
+          (${PASSWORD_RESET_RESERVE_SQL}) - (${CURRENT_RESET_RESERVATIONS_SQL}), 0
+        ) < daily_budget
+      END
+      FROM (
+        SELECT LEAST(budget.daily_budget, EXCLUDED.daily_budget) AS daily_budget,
+          LEAST(budget.invitation_budget, EXCLUDED.invitation_budget) AS invitation_budget
+      ) AS limits
+    )
+  )
+  RETURNING 1
 )
 SELECT EXISTS(SELECT 1 FROM reservation) AS reserved,
-  COALESCE(
-    (SELECT reserved_sends FROM reservation),
-    (SELECT reserved_sends FROM email_daily_send_budgets
-      WHERE id = 1 AND budget_date = (SELECT budget_date FROM today)),
-    0
-  ) AS used,
-  COALESCE(
-    (SELECT daily_budget FROM reservation),
-    (SELECT daily_budget FROM email_daily_send_budgets
-      WHERE id = 1 AND budget_date = (SELECT budget_date FROM today)),
-    $2::bigint
-  ) AS "limit",
   GREATEST(
     1,
     CEIL(EXTRACT(EPOCH FROM (
@@ -106,35 +107,42 @@ function safeNonnegativeInteger(value: unknown): number | undefined {
 function mapReservationRow(value: unknown):
   | {
       readonly reserved: boolean;
-      readonly used: number;
-      readonly limit: number;
       readonly retryAfterMs: number;
     }
   | undefined {
   const reserved = rowProperty(value, 'reserved');
-  const used = safeNonnegativeInteger(rowProperty(value, 'used'));
-  const limit = safeNonnegativeInteger(rowProperty(value, 'limit'));
   const retryAfterMs = safeNonnegativeInteger(
     rowProperty(value, 'retry_after_ms'),
   );
-  if (
-    typeof reserved !== 'boolean' ||
-    used === undefined ||
-    limit === undefined ||
-    retryAfterMs === undefined
-  ) {
+  if (typeof reserved !== 'boolean' || retryAfterMs === undefined) {
     return undefined;
   }
-  return { reserved, used, limit, retryAfterMs };
+  return { reserved, retryAfterMs };
 }
 
-function mapUsageRow(
-  value: unknown,
-): { readonly used: number; readonly limit: number } | undefined {
+function mapUsageRow(value: unknown): EmailDailySendBudgetUsage | undefined {
   const used = safeNonnegativeInteger(rowProperty(value, 'used'));
-  const limit = safeNonnegativeInteger(rowProperty(value, 'limit'));
-  if (used === undefined || limit === undefined) return undefined;
-  return { used, limit };
+  const dailyBudget = safeNonnegativeInteger(
+    rowProperty(value, 'daily_budget'),
+  );
+  const invitationBudget = safeNonnegativeInteger(
+    rowProperty(value, 'invitation_budget'),
+  );
+  const resetSends = safeNonnegativeInteger(rowProperty(value, 'reset_sends'));
+  if (
+    used === undefined ||
+    dailyBudget === undefined ||
+    invitationBudget === undefined ||
+    resetSends === undefined ||
+    resetSends > used ||
+    invitationBudget > dailyBudget
+  )
+    return undefined;
+  return emailDailySendBudgetUsage(
+    { dailyBudget, invitationBudget },
+    used,
+    resetSends,
+  );
 }
 
 export class PostgresEmailDailySendBudget implements EmailDailySendBudgetPort {
@@ -148,7 +156,12 @@ export class PostgresEmailDailySendBudget implements EmailDailySendBudgetPort {
   ): Promise<EmailDailyBudgetReservation> {
     const result = await this.getPool().query({
       text: EMAIL_DAILY_SEND_BUDGET_SQL,
-      values: [category, this.limits.dailyBudget, this.limits.invitationBudget],
+      values: [
+        category,
+        this.limits.dailyBudget,
+        this.limits.invitationBudget,
+        PASSWORD_RESET_RESERVE_DIVISOR,
+      ],
     });
     const row = mapReservationRow(result.rows[0]);
     if (row === undefined) {
@@ -159,22 +172,21 @@ export class PostgresEmailDailySendBudget implements EmailDailySendBudgetPort {
       : { reserved: false, retryAfterMs: row.retryAfterMs };
   }
 
-  async usage(): Promise<{ readonly used: number; readonly limit: number }> {
+  async usage(): Promise<EmailDailySendBudgetUsage> {
     const result = await this.getPool().query({
       text: `
-        SELECT COALESCE((
-          SELECT reserved_sends
-          FROM email_daily_send_budgets
-          WHERE id = 1
-            AND budget_date = (statement_timestamp() AT TIME ZONE 'UTC')::date
-        ), 0) AS used,
-        COALESCE((
-          SELECT LEAST(daily_budget, $1::bigint)
-          FROM email_daily_send_budgets
-          WHERE id = 1
-            AND budget_date = (statement_timestamp() AT TIME ZONE 'UTC')::date
-        ), $1) AS "limit"`,
-      values: [this.limits.dailyBudget],
+        WITH today AS (
+          SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date AS budget_date
+        )
+        SELECT COALESCE(budget.reserved_sends, 0) AS used,
+          LEAST(budget.daily_budget, $1::bigint) AS daily_budget,
+          LEAST(budget.invitation_budget, $2::bigint) AS invitation_budget,
+          CASE WHEN budget.password_reset_budget_date = today.budget_date
+            THEN budget.password_reset_reserved_sends ELSE 0 END AS reset_sends
+        FROM today
+        LEFT JOIN email_daily_send_budgets AS budget
+          ON budget.id = 1 AND budget.budget_date = today.budget_date`,
+      values: [this.limits.dailyBudget, this.limits.invitationBudget],
     });
     const row = mapUsageRow(result.rows[0]);
     if (row === undefined)

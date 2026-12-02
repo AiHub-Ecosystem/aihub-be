@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005) (see below)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
@@ -73,6 +73,13 @@ for password-reset, verification, and MFA or password-change notices, which can
 also use any free routine position. Startup reconciliation admits the reserved
 kinds before routine kinds, so a reconnect cannot fill the ceiling with routine
 rows first.
+
+[#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150) reserves the
+final position for password reset in both live WAL admission and
+reconciliation. A verification backlog can keep other work at the ceiling
+while its retries wait for the daily budget to reopen. When a WAL message is
+blocked on capacity or acknowledgement, reconciliation checks for password resets
+first so a later commit can use the available position.
 
 A WAL message whose kind this release does not know is skipped. Its row stays
 queued and unattempted, and it does not count toward its commit. A commit is

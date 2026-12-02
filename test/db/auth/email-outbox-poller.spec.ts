@@ -12,6 +12,7 @@ import {
   type EmailPayloadCipherPort,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
@@ -22,10 +23,12 @@ import {
   DEFER_RETRY_MS,
   EmailDeliveryPoller,
 } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import { emailDailySendBudgetLimits } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { reportTerminalEmailDeliveryFailure } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
+import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres-email-daily-send-budget';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {
   allowInvitationEmailRateLimit,
@@ -296,6 +299,7 @@ function poller(
   owner: string,
   sender: EmailSenderPort,
   now: () => Date = (): Date => NOW,
+  dailySendBudget?: EmailDailySendBudgetPort,
 ): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     store,
@@ -308,6 +312,7 @@ function poller(
     { hash },
     {
       owner,
+      ...(dailySendBudget === undefined ? {} : { dailySendBudget }),
       invitationEmailRateLimiter: allowInvitationEmailRateLimit,
       onTerminalFailure: reportTerminalEmailDeliveryFailure,
     },
@@ -399,6 +404,50 @@ async function setAttemptEvidence(
 }
 
 describe('email outbox dispatch poller', () => {
+  it('still hands off a password reset after verification mail fills the shared daily budget', async () => {
+    const budget = new PostgresEmailDailySendBudget(
+      () => pool,
+      emailDailySendBudgetLimits(5),
+    );
+    const sender = new RecordingSender();
+    let now = NOW;
+    const worker = poller(OWNER_A, sender, () => now, budget);
+    for (let index = 0; index < 4; index += 1) {
+      await seedRequest({ createdAt: new Date(NOW.getTime() - 1) });
+    }
+    const deferred = await seedRequest();
+
+    expect((await worker.runOnce()).providerAccepted).toBe(4);
+    expect(await rowOf(deferred.id)).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+    });
+
+    const reset = await seedRequest({ kind: 'password_reset_email' });
+    expect((await worker.runOnce()).providerAccepted).toBe(1);
+    expect(sender.sends).toHaveLength(5);
+    expect(sender.sends.at(-1)?.message.recipient).toBe(reset.email);
+    expect(await rowOf(reset.id)).toMatchObject({
+      status: 'provider_accepted',
+      attempts: 1,
+    });
+    expect(await budget.usage()).toEqual({
+      used: 5,
+      limit: 5,
+      shared: { used: 4, limit: 4 },
+      passwordResetReserve: { used: 1, limit: 1 },
+    });
+
+    now = new Date(NOW.getTime() + HOUR);
+    expect((await worker.runOnce()).cancelled).toBe(1);
+    expect(await rowOf(deferred.id)).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'credential_expired',
+      attempts: 0,
+    });
+    expect(sender.sends).toHaveLength(5);
+  });
+
   describe('claims', () => {
     it('claims a newer password reset before an older invitation backlog', async () => {
       const old = new Date(NOW.getTime() - MINUTE);

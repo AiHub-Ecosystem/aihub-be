@@ -459,39 +459,46 @@ describe('email outbox WAL consumer', () => {
     expect(new Set(sender.idempotencyKeys).size).toBe(452);
   }, 240_000);
 
-  it('does not strand a reset behind routine overflow in startup reconciliation or WAL', async () => {
-    const routineIds: string[] = [];
-    await commit(async (connection) => {
-      for (let index = 0; index < 451; index += 1) {
-        routineIds.push(
-          await insertRequest(connection, {
-            kind: 'organization_invite_email',
-            payload: 'retry-backlog',
-            attempts: 1,
-            lastAttemptAt: new Date(),
-          }),
-        );
-      }
-      return routineIds;
-    });
-    await startConsumer();
-    let resetId = '';
-    await commit(async (connection) => {
-      resetId = await passwordReset(connection);
-      return [resetId];
-    });
-    expect(await waitFor(() => sender.received.has(resetId), 12_000)).toBe(
-      true,
-    );
-    expect(
-      (sender.received.get(resetId) ?? 0) - (await createdAtMs(resetId)),
-    ).toBeLessThanOrEqual(12_000);
-    expect(
-      (await rows(routineIds)).every(
-        (row) => row.status === 'queued' && row.attempts === 1,
-      ),
-    ).toBe(true);
-  }, 30_000);
+  it.each([
+    ['organization_invite_email', 451],
+    ['verification_email', 500],
+  ] as const)(
+    'does not strand a reset behind %s overflow in startup reconciliation or WAL',
+    async (kind, count) => {
+      const backlogIds: string[] = [];
+      await commit(async (connection) => {
+        for (let index = 0; index < count; index += 1) {
+          backlogIds.push(
+            await insertRequest(connection, {
+              kind,
+              payload: 'retry-backlog',
+              attempts: 1,
+              lastAttemptAt: new Date(),
+            }),
+          );
+        }
+        return backlogIds;
+      });
+      await startConsumer();
+      let resetId = '';
+      await commit(async (connection) => {
+        resetId = await passwordReset(connection);
+        return [resetId];
+      });
+      expect(await waitFor(() => sender.received.has(resetId), 12_000)).toBe(
+        true,
+      );
+      expect(
+        (sender.received.get(resetId) ?? 0) - (await createdAtMs(resetId)),
+      ).toBeLessThanOrEqual(12_000);
+      expect(
+        (await rows(backlogIds)).every(
+          (row) => row.status === 'queued' && row.attempts === 1,
+        ),
+      ).toBe(true);
+    },
+    30_000,
+  );
 
   it('acknowledges supported work while preserving an unknown kind, and dispatches it after roll-forward', async () => {
     await pool.query(

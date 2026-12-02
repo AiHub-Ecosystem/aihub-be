@@ -393,7 +393,12 @@ describe('EmailOutboxPollerScheduler', () => {
     const subject = new EmailOutboxPollerScheduler({
       poller: new ControllablePoller() as unknown as EmailDeliveryPoller,
       intervalMs: INTERVAL_MS,
-      dailyBudget: async () => ({ used: 8, limit: 10 }),
+      dailyBudget: async () => ({
+        used: 8,
+        limit: 10,
+        shared: { used: 7, limit: 9 },
+        passwordResetReserve: { used: 1, limit: 1 },
+      }),
     });
     subjects.push(subject);
 
@@ -405,10 +410,19 @@ describe('EmailOutboxPollerScheduler', () => {
     expect(await getMetrics()).toContain(
       'aihub_email_daily_send_budget{measurement="limit"} 10',
     );
+    expect(await getMetrics()).toContain(
+      'aihub_email_daily_send_budget_share{share="shared",measurement="used"} 7',
+    );
+    expect(await getMetrics()).toContain(
+      'aihub_email_daily_send_budget_share{share="password_reset_reserve",measurement="limit"} 1',
+    );
 
     subject.onApplicationShutdown();
 
     expect(await getMetrics()).not.toContain('aihub_email_daily_send_budget{');
+    expect(await getMetrics()).not.toContain(
+      'aihub_email_daily_send_budget_share{',
+    );
   });
 
   it('reports the shared provider outage duration through metrics and removes the source on shutdown', async () => {

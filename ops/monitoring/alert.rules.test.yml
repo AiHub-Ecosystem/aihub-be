@@ -334,8 +334,33 @@ tests:
               owner: aihub-operations
             exp_annotations:
               summary: "AIHUB has used 80% of its daily email budget"
-              description: "The shared UTC-day Resend budget has reached the invitation cutoff; protected recovery capacity remains."
+              description: "The UTC-day Resend budget is at or above 80%."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#daily-email-budget
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_daily_send_budget_share{share="shared",measurement="used"}'
+        values: "71 72+0x719"
+      - series: 'aihub_email_daily_send_budget_share{share="shared",measurement="limit"}'
+        values: "72+0x720"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBEmailDailySharedBudgetExhaustedEarly
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: AIHUBEmailDailySharedBudgetExhaustedEarly
+        exp_alerts:
+          - exp_labels:
+              share: shared
+              severity: warning
+              owner: aihub-operations
+            exp_annotations:
+              summary: "AIHUB used its shared email budget before 12:00 UTC"
+              description: "Verification email is held in the outbox when the shared budget is exhausted."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#daily-email-budget
+      - eval_time: 12h
+        alertname: AIHUBEmailDailySharedBudgetExhaustedEarly
+        exp_alerts: []
 
   # #410: provider outages alert after five minutes only while email is queued.
   - interval: 1m

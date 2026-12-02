@@ -623,11 +623,14 @@ database URL. The migration creates the table in both app databases, but only
 the shared Production database receives reservations.
 
 The reservation count resets at midnight UTC. Each provider attempt reserves
-one slot before handoff and failures count conservatively. Invitations may use
-at most 80% of the configured budget, reserving the remainder for verification,
-password reset, and MFA email. Over-budget requests stay queued until reset; an
-actionable credential is retried at its expiry so the normal cancellation path
-can erase it.
+one slot before handoff and failures count conservatively. With a budget of 80,
+invitations and Organization notices stop at 64 total reservations, the shared
+budget is 72, and eight slots are reserved for password reset. Reset mail can
+also use available shared slots. Over-budget requests stay queued until the
+daily reset or until their credential expires and the poller cancels them.
+The reserve is guaranteed starting the first full UTC day after both
+deployments run the new poller. A rollback to an older poller can spend the
+reserve until the deployments align again and a new UTC day starts.
 
 Resend's [published Free plan](https://resend.com/pricing) currently lists
 100 emails per day and 3,000 per month. On 2026-10-22, the authenticated
@@ -644,11 +647,13 @@ account check.
 | -------------------------- | ---------------------------- | ------------------------------------ | ---------- |
 | 100                        | 3,000                        | 80 (at most 2,480 in a 31-day month) | 2026-10-22 |
 
-The AIHUBEmailDailySendBudgetNearLimit alert fires at 80% of the configured
-budget. That matches the invitation cutoff, so an operator is alerted when
-protected recovery capacity is first held back. The daily metric reports both
-the shared day's reserved sends and its configured cap. The rule is in
-ops/monitoring/alert.rules.yml and follows the #369 alert receiver routes.
+`AIHUBEmailDailySendBudgetNearLimit` warns at 80% of the total daily budget.
+`AIHUBEmailDailySharedBudgetExhaustedEarly` warns when the shared budget is
+full before 12:00 UTC, when verification email must wait for new capacity.
+`aihub_email_daily_send_budget` reports the day's total reservations and cap.
+`aihub_email_daily_send_budget_share` reports the same measures for `shared`
+and `password_reset_reserve`. Once the reserve fills, any further reset
+reservations count toward the shared budget.
 
 ## Logical WAL consumer
 
@@ -665,15 +670,17 @@ provider idempotency limit above and ADR-0122.
 ### Scheduling bound and password-reset handoff latency
 
 The consumer keeps at most 500 requests pending. Invitations and API-key
-notices hold at most 450 of those positions; the other 50 are reserved for
-password-reset, verification, and MFA or password-change notices. Each batch
+notices hold at most 450 of those positions. The last position is reserved
+for password reset when verification or security notice retries fill the other
+positions. Each batch
 is claimed from every pending ID, ranked by kind priority, FIFO, and
 invitation fair share (ADR-0153 amendment for #2005). Startup reconciliation
 fills free positions in the same priority order and lets invitation groups take
 turns, so one Organization's backlog does not crowd out another's. If 450 routine requests
 are pending, a routine WAL message waits for a free routine position. Queued
-reset, verification, and MFA rows still take the reserved positions while it
-waits; only the acknowledgement of later commits waits for it.
+reset, verification, and MFA rows can still take their available positions
+while it waits. When verification fills its positions, reconciliation can
+dispatch a reset committed behind the blocked WAL message.
 
 A WAL message whose kind only a newer release knows is skipped. It stays queued
 and unattempted, and it does not hold its commit's acknowledgement.

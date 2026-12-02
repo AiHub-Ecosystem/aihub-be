@@ -196,14 +196,16 @@ model AuthRegistrationAttemptCounter {
   @@map("auth_registration_attempt_counters")
 }
 
-/// One durable daily reservation count shared by every deployment on the Resend account.
+/// Daily reservation counts shared by every deployment on the Resend account.
 /// @owner auth
 model EmailDailySendBudget {
-  id             BigInt   @id @default(1)
-  budgetDate     DateTime @map("budget_date") @db.Date
-  dailyBudget    BigInt   @map("daily_budget")
-  invitationBudget BigInt @map("invitation_budget")
-  reservedSends  BigInt   @map("reserved_sends")
+  id                         BigInt    @id @default(1)
+  budgetDate                 DateTime  @map("budget_date") @db.Date
+  dailyBudget                BigInt    @map("daily_budget")
+  invitationBudget           BigInt    @map("invitation_budget")
+  reservedSends              BigInt    @map("reserved_sends")
+  passwordResetBudgetDate    DateTime? @map("password_reset_budget_date") @db.Date
+  passwordResetReservedSends BigInt    @default(0) @map("password_reset_reserved_sends")
 
   @@map("email_daily_send_budgets")
 }
