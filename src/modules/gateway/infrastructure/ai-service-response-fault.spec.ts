@@ -4,6 +4,7 @@ import { type Server, createServer } from 'node:http';
 
 import type { GradeTask2Request } from '@/contracts/writing/grading';
 import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
+import { DISPATCH_FAIR_SHARE_POLICY } from '@/modules/gateway/application/dispatch/dispatch-fair-share';
 import type { OperationDispatcherPort } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
@@ -23,6 +24,7 @@ const OPERATION = 'writing.task2.grade' as const;
 const DEADLINE_MS = 600;
 // A refusal is decided before any downstream call, so it is fast.
 const REFUSAL_BOUND_MS = 300;
+const FAIR_SHARE_WAIT_MS = DISPATCH_FAIR_SHARE_POLICY.maxWaitMs;
 // opossum's volume threshold in downstream-circuit-breakers.ts.
 const BREAKER_VOLUME = 20;
 
@@ -48,12 +50,12 @@ let httpClient: DownstreamHttpClient;
 let breakers: DownstreamCircuitBreakers;
 let dispatcher: OperationDispatcherPort;
 
-function grade(): Promise<unknown> {
+function grade(deadlineMs = DEADLINE_MS): Promise<unknown> {
   return dispatcher.dispatch(OPERATION, GRADING_INPUT, {
     requestId: `req_${randomUUID()}`,
     receivedAt: new Date(),
-    deadlineAt: new Date(Date.now() + DEADLINE_MS),
-    operationTimeoutMs: DEADLINE_MS,
+    deadlineAt: new Date(Date.now() + deadlineMs),
+    operationTimeoutMs: deadlineMs,
     organizationId: `org_ai_response_${randomUUID().replaceAll('-', '')}`,
     scopes: [],
     signal: new AbortController().signal,
@@ -232,24 +234,30 @@ describe('AI Service breaker and bulkhead refusals', () => {
     ).toBe(0);
   });
 
-  it('refuses past the per-origin bulkhead at once with a retryable 503 and counts the drop', async () => {
+  it('refuses past the per-origin bulkhead after the fair-share wait with a retryable 503 and counts the drop', async () => {
     const limit = GRADIENT2_DEFAULT_CONFIG.initialLimit;
     const droppedBefore = await metricValue(
       'aihub_downstream_limit_dropped_total',
       { origin: stubUrl },
     );
     const requestsBefore = stubRequests;
-    const held = Array.from({ length: limit }, () => timed(grade));
+    // Each held call belongs to its own Organization, so together they fill
+    // the origin, and they outlast the refused call's fair-share wait.
+    const held = Array.from({ length: limit }, () =>
+      timed(() => grade(FAIR_SHARE_WAIT_MS + 1_000)),
+    );
     await eventually(async () => stubRequests === requestsBefore + limit);
 
-    const refused = await timed(grade);
+    const refused = await timed(() => grade(FAIR_SHARE_WAIT_MS + 3_000));
 
     expect(rejection(refused.result)).toMatchObject({
       code: 'AI_SERVICE_UNAVAILABLE',
       httpStatus: 503,
       retryable: true,
     });
-    expect(refused.ms).toBeLessThan(REFUSAL_BOUND_MS);
+    // It waits for a slot the whole bound, then is refused without dispatch.
+    expect(refused.ms).toBeGreaterThanOrEqual(FAIR_SHARE_WAIT_MS - 50);
+    expect(refused.ms).toBeLessThan(FAIR_SHARE_WAIT_MS + REFUSAL_BOUND_MS);
     expect(stubRequests).toBe(requestsBefore + limit);
     expect(
       await metricValue('aihub_downstream_limit_dropped_total', {

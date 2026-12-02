@@ -279,23 +279,28 @@ describe('DownstreamCircuitBreakers', () => {
       const actionsReleased = new Promise<void>((resolve) => {
         releaseActions = resolve;
       });
-      const request = () =>
+      // One Organization per call fills the origin to its limit. A refused
+      // call's short deadline bounds its fair-share wait; it never dispatches,
+      // so that deadline never reaches the wire.
+      const request = (index: number) =>
         client.request(
           { method: 'POST', path: '/grade', body: {} },
           {
             downstream: 'ai-writing',
             requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
-            deadlineMs: 30_000,
+            deadlineMs: index < admittedLimit ? 30_000 : 20,
             signal: AbortSignal.timeout(30_000),
+            organizationId: `org_${index}`,
           },
         );
       const calls = Array.from({ length: requestCount }, () =>
         circuitBreakers
           .execute('writing.task1.grade', async () => {
+            const index = actionsStarted;
             actionsStarted += 1;
             if (actionsStarted === requestCount) resolveActionsStarted();
             await actionsReleased;
-            return request();
+            return request(index);
           })
           .catch((error: unknown) => {
             if (error instanceof AppError) {
@@ -331,7 +336,7 @@ describe('DownstreamCircuitBreakers', () => {
         releaseResponses();
         await Promise.all(calls);
         await expect(
-          circuitBreakers.execute('writing.task1.grade', request),
+          circuitBreakers.execute('writing.task1.grade', () => request(0)),
         ).resolves.toMatchObject({ status: 200 });
         expect(serverRequestCount).toBe(admittedLimit + 1);
         expect(await breakerState('writing.task1.grade')).toBe('0');

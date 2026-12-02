@@ -486,8 +486,24 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
             'answers %s as a retryable 503 AI_SERVICE_UNAVAILABLE and counts a credential failure',
             'answers 429 as a retryable 503 AI_SERVICE_THROTTLED that keeps the provider retry hint',
             'opens the breaker after the failure threshold and refuses at once without calling the service',
-            'refuses past the per-origin bulkhead at once with a retryable 503 and counts the drop',
+            'refuses past the per-origin bulkhead after the fair-share wait with a retryable 503 and counts the drop',
           ],
+        },
+      ],
+    },
+  'AI Services and legacy content backend / One Organization exceeds its AI Service Dispatch Fair Share at an origin':
+    {
+      tests: [
+        {
+          file: 'src/modules/gateway/infrastructure/dispatch/downstream-http.client.spec.ts',
+          titles: [
+            'refuses a full Organization queue with 429 without affecting another Organization',
+            'ends a wait at the dispatch deadline, as 429 at the ceiling and 503 below it',
+          ],
+        },
+        {
+          file: 'src/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers.spec.ts',
+          titles: ['keeps %s refusals out of the breaker failure count'],
         },
       ],
     },

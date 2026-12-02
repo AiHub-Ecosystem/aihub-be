@@ -1,3 +1,6 @@
+/** A refused permit is told to wait this long, plus up to as long again. */
+export const CONCURRENCY_RETRY_AFTER_MS = 500;
+
 export interface ConcurrencyRequest {
   readonly organizationId: string;
   readonly maxConcurrent: number;

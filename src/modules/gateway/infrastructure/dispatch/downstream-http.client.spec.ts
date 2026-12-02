@@ -3,11 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { MockAgent } from 'undici/index.js';
 
 import type { AppError } from '@/common/errors/app-error';
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
   DownstreamHttpClient,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure,
 } from './downstream-http.client';
+import { GRADIENT2_DEFAULT_CONFIG } from './gradient2-concurrency-limiter';
 import { resolvePathParameters } from './http-operation-dispatcher';
 
 describe('DownstreamHttpClient', () => {
@@ -280,24 +282,35 @@ describe('DownstreamHttpClient', () => {
       'ai-speaking': speakingOrigin,
       'ai-writing': writingOrigin,
     });
-    const request = (downstream: 'ai-speaking' | 'ai-writing') =>
+    // Each stalled request belongs to its own Organization, so the fair share
+    // lets all ten fill the origin's initial adaptive limit.
+    const request = (
+      downstream: 'ai-speaking' | 'ai-writing',
+      organizationId = 'org_late',
+      deadlineMs = 30_000,
+    ) =>
       client.request(
         { method: 'POST', path: '/grade', body: {} },
         {
           downstream,
           requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
-          deadlineMs: 30_000,
+          deadlineMs,
           signal: AbortSignal.timeout(30_000),
+          organizationId,
         },
       );
-    const stalled = Array.from({ length: 10 }, () => request('ai-speaking'));
+    const stalled = Array.from({ length: 10 }, (_, index) =>
+      request('ai-speaking', `org_${index}`),
+    );
     const settled = Promise.allSettled(stalled);
 
     try {
       await request('ai-writing');
       await tenSpeakingRequests;
       const rejectedAt = performance.now();
-      const bulkheadError = await request('ai-speaking').then(
+      // A full origin makes the request wait for its fair share; a 5ms
+      // deadline bounds that wait, so the refusal still arrives at once.
+      const bulkheadError = await request('ai-speaking', 'org_late', 5).then(
         () => undefined,
         (error: unknown) => error,
       );
@@ -308,10 +321,9 @@ describe('DownstreamHttpClient', () => {
       } satisfies Partial<AppError>);
       expect(isDefinitelyNotDispatched(bulkheadError)).toBe(true);
       expect(isRetryablePreSendConnectionFailure(bulkheadError)).toBe(false);
-      // A refused request never reaches the wire, so it settles without waiting
-      // on anything. This bound is about the bulkhead, not the clock: it holds
-      // on a loaded machine because nothing is awaited in between.
-      expect(performance.now() - rejectedAt).toBeLessThan(20);
+      // A refused request never reaches the wire, so it settles once its
+      // bounded wait ends, well before any provider could answer.
+      expect(performance.now() - rejectedAt).toBeLessThan(200);
 
       // The other origin must stay usable while speaking is saturated. An
       // earlier version bounded this at 20ms, which measured the machine: under
@@ -354,13 +366,16 @@ describe('DownstreamHttpClient', () => {
     );
     const origin = `http://127.0.0.1:${(serving.address() as AddressInfo).port}`;
     const client = new DownstreamHttpClient(origin, undefined, {});
-    const request = () =>
+    // Distinct Organizations, so the fair share never caps the slow burst
+    // below the adaptive limit this test is about.
+    const request = (organizationId = 'org_fast', deadlineMs = 30_000) =>
       client.request(
         { method: 'POST', path: '/grade', body: {} },
         {
           requestId: 'req_adaptive_backoff',
-          deadlineMs: 30_000,
+          deadlineMs,
           signal: AbortSignal.timeout(30_000),
+          organizationId,
         },
       );
     try {
@@ -368,9 +383,11 @@ describe('DownstreamHttpClient', () => {
         await request();
       }
       fast = false;
-      const slow = Array.from({ length: 20 }, () => request());
+      const slow = Array.from({ length: 20 }, (_, index) =>
+        request(`org_slow_${index}`),
+      );
       const rejectedAt = performance.now();
-      const error = await request().then(
+      const error = await request('org_late', 5).then(
         () => undefined,
         (value: unknown) => value,
       );
@@ -387,6 +404,369 @@ describe('DownstreamHttpClient', () => {
       await new Promise<void>((resolve, reject) =>
         serving.close((error) => (error ? reject(error) : resolve())),
       );
+    }
+  });
+});
+
+describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
+  interface HeldServer {
+    readonly origin: string;
+    readonly arrivals: string[];
+    answerNext(): void;
+    /** Resolves once `count` requests have reached the server. */
+    arrived(count: number): Promise<void>;
+    stop(): Promise<void>;
+  }
+
+  /** A server that answers only when told, recording which caller arrived. */
+  async function heldServer(): Promise<HeldServer> {
+    const arrivals: string[] = [];
+    const held: import('node:http').ServerResponse[] = [];
+    const waiters: (() => void)[] = [];
+    const server = createServer((request, response) => {
+      arrivals.push(
+        new URL(request.url ?? '/', 'http://x').searchParams.get('who') ?? '',
+      );
+      held.push(response);
+      waiters.splice(0).forEach((wake) => wake());
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    return {
+      origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      arrivals,
+      answerNext() {
+        const response = held.shift();
+        response?.writeHead(200, { 'content-type': 'application/json' });
+        response?.end('{}');
+      },
+      async arrived(count) {
+        while (arrivals.length < count) {
+          await new Promise<void>((wake) => waiters.push(wake));
+        }
+      },
+      async stop() {
+        server.closeAllConnections();
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      },
+    };
+  }
+
+  function arrived(server: HeldServer, count: number): Promise<void> {
+    return server.arrived(count);
+  }
+
+  /** Only elapsed time shows that no further request was admitted. */
+  function quietPeriod(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 20)); // real-timer-ok: a request that was not admitted leaves no event to await
+  }
+
+  function send(
+    client: DownstreamHttpClient,
+    who: string,
+    organizationId: string | undefined,
+    deadlineMs = 30_000,
+    signal: AbortSignal = AbortSignal.timeout(30_000),
+  ) {
+    const sent = client.request(
+      { method: 'POST', path: `/grade?who=${who}`, body: {} },
+      {
+        requestId: `req_${who}`,
+        deadlineMs,
+        signal,
+        ...(organizationId === undefined ? {} : { organizationId }),
+        environment: 'production',
+      },
+    );
+    // Refusals settle before a test awaits them; they are asserted, not lost.
+    sent.catch(() => undefined);
+    return sent;
+  }
+
+  it('dispatches another Organization at once while one Organization bursts', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const burst = Array.from({ length: 100 }, (_, index) =>
+      send(client, `A${index}`, 'org_a'),
+    );
+    const settled = Promise.allSettled(burst);
+    try {
+      // The initial adaptive limit is 10, so one Organization holds at most 8.
+      await arrived(server, 8);
+      burst.push(send(client, 'B', 'org_b'));
+      await arrived(server, 9);
+      expect(
+        server.arrivals.slice(0, 8).every((who) => who.startsWith('A')),
+      ).toBe(true);
+      expect(server.arrivals[8]).toBe('B');
+    } finally {
+      await server.stop();
+      await Promise.allSettled(burst);
+      await settled;
+      await client.close();
+    }
+  });
+
+  it("serves a waiting Organization before a bursting Organization's backlog", async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = Array.from({ length: 20 }, (_, index) =>
+      send(client, `A${index}`, 'org_a'),
+    );
+    try {
+      await arrived(server, 8);
+      pending.push(send(client, 'C0', 'org_c'), send(client, 'C1', 'org_c'));
+      await arrived(server, 10);
+      // The origin is full: B waits behind A's queued backlog.
+      pending.push(send(client, 'B', 'org_b'));
+      // real-timer-ok: only elapsed time shows no further request was admitted
+      await quietPeriod();
+      expect(server.arrivals).toHaveLength(10);
+
+      server.answerNext();
+      await arrived(server, 11);
+      expect(server.arrivals[10]).toBe('B');
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  async function settle(promise: Promise<unknown>): Promise<unknown> {
+    return promise.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  }
+
+  it.each([
+    [20, 17],
+    [10, 8],
+    [2, 1],
+  ])(
+    'caps one Organization at an adaptive limit of %i to %i slots',
+    async (limit, ceiling) => {
+      const server = await heldServer();
+      const client = new DownstreamHttpClient(
+        server.origin,
+        undefined,
+        {},
+        {
+          ...GRADIENT2_DEFAULT_CONFIG,
+          initialLimit: limit,
+          minLimit: limit,
+          maxLimit: limit,
+        },
+      );
+      const pending = Array.from({ length: 30 }, (_, index) =>
+        send(client, `A${index}`, 'org_a'),
+      );
+      try {
+        await arrived(server, ceiling);
+        // real-timer-ok: only elapsed time shows no further request was admitted
+        await quietPeriod();
+        expect(server.arrivals).toHaveLength(ceiling);
+      } finally {
+        await server.stop();
+        await Promise.allSettled(pending);
+        await client.close();
+      }
+    },
+  );
+
+  it('refuses a full Organization queue with 429 without affecting another Organization', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    // Eight hold slots and ten wait; the nineteenth finds its queue full.
+    const pending = Array.from({ length: 18 }, (_, index) =>
+      send(client, `A${index}`, 'org_a'),
+    );
+    try {
+      await arrived(server, 8);
+      const refused = await settle(send(client, 'A18', 'org_a'));
+      expect(refused).toMatchObject({
+        code: 'CONCURRENCY_LIMIT',
+        httpStatus: 429,
+        retryable: true,
+        diagnostic: 'dispatch:fair_share_exceeded',
+      } satisfies Partial<AppError>);
+      expect((refused as AppError).retryAfterMs).toBeGreaterThanOrEqual(500);
+      expect(isDefinitelyNotDispatched(refused)).toBe(true);
+
+      pending.push(send(client, 'B', 'org_b'));
+      await arrived(server, 9);
+      expect(server.arrivals[8]).toBe('B');
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('ends a wait at the dispatch deadline, as 429 at the ceiling and 503 below it', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = [
+      ...Array.from({ length: 8 }, (_, index) =>
+        send(client, `A${index}`, 'org_a'),
+      ),
+      send(client, 'C0', 'org_c'),
+      send(client, 'C1', 'org_c'),
+    ];
+    try {
+      await arrived(server, 10);
+      const overShare = await settle(send(client, 'A8', 'org_a', 30));
+      expect(overShare).toMatchObject({
+        code: 'CONCURRENCY_LIMIT',
+        diagnostic: 'dispatch:fair_share_exceeded',
+      });
+      const saturated = await settle(send(client, 'B', 'org_b', 30));
+      expect(saturated).toMatchObject({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        httpStatus: 503,
+        diagnostic: 'ai_service:bulkhead_exhausted',
+      });
+      expect(isDefinitelyNotDispatched(saturated)).toBe(true);
+      expect(server.arrivals).toHaveLength(10);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('ends a wait after 2 s when the dispatch deadline is longer', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = Array.from({ length: 10 }, (_, index) =>
+      send(client, `X${index}`, `org_${index}`),
+    );
+    try {
+      await arrived(server, 10);
+      const startedAt = performance.now();
+      const refused = await settle(send(client, 'B', 'org_b'));
+      const waitedMs = performance.now() - startedAt;
+      expect(refused).toMatchObject({ code: 'AI_SERVICE_UNAVAILABLE' });
+      expect(waitedMs).toBeGreaterThanOrEqual(1_950);
+      expect(waitedMs).toBeLessThan(3_000);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('lets the adaptive limit recover while one Organization is held to its share', async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{}');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // The origin sits at the adaptive minimum, where the share allows one slot.
+    // A huge RTT tolerance pins the gradient at 1, so only the treatment of
+    // queued demand decides whether the limit grows, not machine latency.
+    const client = new DownstreamHttpClient(
+      origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: 2,
+        rttTolerance: 1_000,
+      },
+    );
+    try {
+      for (let round = 0; round < 40; round += 1) {
+        await Promise.allSettled(
+          Array.from({ length: 6 }, (_, index) =>
+            send(client, `A${round}_${index}`, 'org_a'),
+          ),
+        );
+      }
+      // A healthy provider with queued demand must earn capacity back.
+      expect(client.concurrencySnapshot()[0]?.limit).toBeGreaterThan(2);
+    } finally {
+      server.closeAllConnections();
+      await client.close();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('removes an aborted waiter from its queue', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = Array.from({ length: 8 }, (_, index) =>
+      send(client, `A${index}`, 'org_a'),
+    );
+    try {
+      await arrived(server, 8);
+      const caller = new AbortController();
+      const abandoned = send(client, 'A8', 'org_a', 30_000, caller.signal);
+      pending.push(send(client, 'A9', 'org_a'));
+      caller.abort();
+      // An abort ends the wait as its bound would: A sits at its ceiling.
+      const error = await settle(abandoned);
+      expect(error).toMatchObject({
+        code: 'CONCURRENCY_LIMIT',
+        diagnostic: 'dispatch:fair_share_exceeded',
+      });
+      expect(isDefinitelyNotDispatched(error)).toBe(true);
+
+      server.answerNext();
+      await arrived(server, 9);
+      expect(server.arrivals[8]).toBe('A9');
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('counts every dispatch without an Organization in one shared bucket', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = Array.from({ length: 10 }, (_, index) =>
+      send(client, `trial${index}`, undefined),
+    );
+    try {
+      await arrived(server, 8);
+      // real-timer-ok: only elapsed time shows no further request was admitted
+      await quietPeriod();
+      expect(server.arrivals).toHaveLength(8);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('reports queue depth and wait time by origin and Environment', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(server.origin);
+    const pending = Array.from({ length: 11 }, (_, index) =>
+      send(client, `A${index}`, 'org_a'),
+    );
+    try {
+      await arrived(server, 8);
+      const labels = `origin="${server.origin}",environment="production"`;
+      const payload = await getMetrics();
+      expect(payload).toContain(`aihub_dispatch_fair_queue_depth{${labels}} 3`);
+      expect(payload).toContain(
+        `aihub_dispatch_fair_queue_wait_seconds_count{${labels}} 8`,
+      );
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
     }
   });
 });

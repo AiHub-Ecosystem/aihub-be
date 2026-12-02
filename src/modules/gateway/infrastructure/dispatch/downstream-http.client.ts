@@ -26,8 +26,16 @@ import type {
   InternalAIServiceResponse,
 } from '@/downstream/downstream.types';
 import {
+  DISPATCH_FAIR_SHARE_POLICY,
+  DispatchFairShare,
+  type DispatchSlots,
+  fairShareRefusal,
+} from '@/modules/gateway/application/dispatch/dispatch-fair-share';
+import {
   type DownstreamConcurrencySample,
   recordDownstreamLimitDropped,
+  recordFairQueueWait,
+  setFairQueueDepthSource,
 } from './downstream-concurrency-metrics';
 import {
   Gradient2ConcurrencyLimiter,
@@ -42,6 +50,9 @@ export interface DownstreamHttpRequestOptions {
   readonly requestId: string;
   readonly deadlineMs: number;
   readonly signal: AbortSignal;
+  /** Whose AI Service Dispatch Fair Share the dispatch draws on; none shares one bucket. */
+  readonly organizationId?: string;
+  readonly environment?: string;
   /**
    * The most response body to read. The dispatcher passes the operation's own
    * limit; a caller that names none gets the default, so no read is unbounded.
@@ -271,6 +282,7 @@ export class DownstreamHttpClient {
   private readonly dispatchers = new Map<string, Dispatcher>();
   private readonly inFlightByOrigin = new Map<string, number>();
   private readonly concurrencyLimiter: Gradient2ConcurrencyLimiter;
+  private readonly fairShare = new DispatchFairShare();
 
   constructor(
     private readonly baseUrls: DownstreamBaseUrls,
@@ -281,6 +293,7 @@ export class DownstreamHttpClient {
     this.concurrencyLimiter = new Gradient2ConcurrencyLimiter(
       concurrencyConfig,
     );
+    setFairQueueDepthSource(() => this.fairShare.depth());
   }
 
   async request(
@@ -313,29 +326,31 @@ export class DownstreamHttpClient {
       }
     }
 
-    const startedAt = performance.now();
-    const inFlight = this.inFlightByOrigin.get(base.origin) ?? 0;
-    if (
-      inFlight >= MAX_CONCURRENT_REQUESTS_PER_ORIGIN ||
-      !this.concurrencyLimiter.tryAcquire(base.origin)
-    ) {
-      // Hard-ceiling refusals bypass tryAcquire(), so the drop counter the
-      // acceptance criteria name would go silent exactly when a healthy
-      // provider hits the default maximum of 20. Count the drop here too.
-      if (inFlight >= MAX_CONCURRENT_REQUESTS_PER_ORIGIN) {
-        recordDownstreamLimitDropped(base.origin);
-      }
-      throw markNotDispatched(
-        new AppError({
-          code: 'AI_SERVICE_UNAVAILABLE',
-          message: 'AI service is temporarily unavailable',
-          retryable: true,
-          diagnostic: 'ai_service:bulkhead_exhausted',
-        }),
-      );
+    const environment = options.environment ?? 'unknown';
+    const waitStartedAt = performance.now();
+    const acquired = this.fairShare.acquire({
+      origin: base.origin,
+      organizationId: options.organizationId,
+      environment,
+      maxWaitMs: Math.min(
+        DISPATCH_FAIR_SHARE_POLICY.maxWaitMs,
+        options.deadlineMs,
+      ),
+      signal: options.signal,
+      slots: this.slotsFor(base.origin),
+    });
+    const outcome = typeof acquired === 'string' ? acquired : await acquired;
+    const waitedMs =
+      typeof acquired === 'string' ? 0 : performance.now() - waitStartedAt;
+    recordFairQueueWait(base.origin, environment, waitedMs / 1000);
+    if (outcome !== 'admitted') {
+      if (outcome === 'saturated') recordDownstreamLimitDropped(base.origin);
+      throw markNotDispatched(fairShareRefusal(outcome));
     }
-    this.inFlightByOrigin.set(base.origin, inFlight + 1);
+    // The AI service is told only the time the wait left over.
+    const deadlineMs = Math.max(1, Math.ceil(options.deadlineMs - waitedMs));
 
+    const startedAt = performance.now();
     try {
       let response: Dispatcher.ResponseData;
       try {
@@ -346,7 +361,7 @@ export class DownstreamHttpClient {
             ? undefined
             : (request.contentType ?? 'application/json'),
           options.requestId,
-          options.deadlineMs,
+          deadlineMs,
           this.configuredHeaders[downstream],
         );
         const requestOptions: Dispatcher.RequestOptions = {
@@ -355,8 +370,8 @@ export class DownstreamHttpClient {
           method: request.method,
           headers,
           signal: options.signal,
-          headersTimeout: options.deadlineMs,
-          bodyTimeout: options.deadlineMs,
+          headersTimeout: deadlineMs,
+          bodyTimeout: deadlineMs,
         };
         if (body !== undefined) {
           requestOptions.body = body;
@@ -402,6 +417,7 @@ export class DownstreamHttpClient {
       this.concurrencyLimiter.release(
         base.origin,
         Math.max(0, performance.now() - startedAt),
+        this.fairShare.hasWaiters(base.origin),
       );
       const remaining = (this.inFlightByOrigin.get(base.origin) ?? 1) - 1;
       if (remaining === 0) {
@@ -409,7 +425,30 @@ export class DownstreamHttpClient {
       } else {
         this.inFlightByOrigin.set(base.origin, remaining);
       }
+      // After the slot is back, so freed capacity reaches the next waiter.
+      this.fairShare.release(base.origin, options.organizationId);
     }
+  }
+
+  /**
+   * The hard ceiling is checked here as well as the adaptive limit, and the
+   * slot is counted at once, so waiters admitted together cannot overshoot it.
+   */
+  private slotsFor(origin: string): DispatchSlots {
+    return {
+      limit: () => this.concurrencyLimiter.limitOf(origin),
+      tryTake: () => {
+        const inFlight = this.inFlightByOrigin.get(origin) ?? 0;
+        if (
+          inFlight >= MAX_CONCURRENT_REQUESTS_PER_ORIGIN ||
+          !this.concurrencyLimiter.tryAcquire(origin, false)
+        ) {
+          return false;
+        }
+        this.inFlightByOrigin.set(origin, inFlight + 1);
+        return true;
+      },
+    };
   }
 
   /**

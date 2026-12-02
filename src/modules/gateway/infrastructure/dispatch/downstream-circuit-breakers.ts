@@ -27,6 +27,8 @@ type OperationBreaker = CircuitBreaker<
 function isCircuitFailure(error: unknown, operation: OperationId): boolean {
   if (!(error instanceof AppError)) return false;
   if (error.diagnostic === 'ai_service:bulkhead_exhausted') return false;
+  // A dispatch refused for its fair share never reached the provider.
+  if (error.diagnostic === 'dispatch:fair_share_exceeded') return false;
   if (operation === 'speaking.grading' && error.code === 'AUDIO_UNREADABLE') {
     return false;
   }

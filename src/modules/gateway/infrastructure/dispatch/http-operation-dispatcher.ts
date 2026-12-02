@@ -326,6 +326,12 @@ export class HttpOperationTransport implements OperationTransportPort {
                   downstream,
                   requestId: context.requestId,
                   deadlineMs,
+                  ...(context.organizationId === undefined
+                    ? {}
+                    : { organizationId: context.organizationId }),
+                  ...(context.environment === undefined
+                    ? {}
+                    : { environment: context.environment }),
                   ...(responseLimit === undefined
                     ? {}
                     : { maxResponseBytes: responseLimit }),

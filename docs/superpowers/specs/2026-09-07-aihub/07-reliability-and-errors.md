@@ -79,7 +79,7 @@ new CircuitBreaker(call, {
 
 **Only 5xx / timeouts / transport connection faults, and downstream `401` / `403`, count as failures.** Other `4xx` responses from downstream **never** count — the service is healthy; the client simply submitted invalid parameters. Counting those would allow a single client sending invalid payloads to trip the circuit breaker and knock out service for **all other customers**. `401` and `403` are the exception: they mean the service rejected AIHUB's own credential, not the customer's input, so every request fails and the breaker opens (`isDownstreamFault`, #845). `408` and `425` do not count.
 
-Local admission refusals marked `ai_service:bulkhead_exhausted` do not count toward the circuit breaker: they were never sent to the provider. Pre-send transport faults such as connection refusal still count as provider failures.
+Local admission refusals marked `ai_service:bulkhead_exhausted`, and dispatches refused for their AI Service Dispatch Fair Share (`dispatch:fair_share_exceeded`, ADR-0218), do not count toward the circuit breaker: they were never sent to the provider. Pre-send transport faults such as connection refusal still count as provider failures.
 
 A breaker refusal returns `503 AI_SERVICE_UNAVAILABLE`. The `retry_after_ms` hint adds 0–999 ms of jitter to the remaining open-state cooldown, or to a 1 s base while the half-open probe is in flight (#1473).
 

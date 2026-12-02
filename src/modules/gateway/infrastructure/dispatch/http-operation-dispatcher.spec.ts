@@ -28,7 +28,10 @@ import type {
 } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
-import { DownstreamHttpClient } from './downstream-http.client';
+import {
+  DownstreamHttpClient,
+  markNotDispatched,
+} from './downstream-http.client';
 import { MAX_RETRY_AFTER_MS } from './http-operation-dispatcher';
 
 function fakeGradeAdapter(
@@ -355,6 +358,69 @@ describe('HttpOperationDispatcher', () => {
     expect(
       await metricCount('aihub_dispatch_cancelled_by_deadline_total'),
     ).toBe(cancellationsBefore);
+  });
+
+  it('draws on the AI Service Dispatch Fair Share of the context Organization and Environment', async () => {
+    mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/task-one' })
+      .reply(503, {});
+    const httpClient = new DownstreamHttpClient(
+      'https://ai-writing.test',
+      mockAgent,
+    );
+    const request = jest.spyOn(httpClient, 'request');
+    const dispatcher = createHttpOperationDispatcher(
+      httpClient,
+      new FakeTokenIssuer(),
+      [fakeGradeAdapter('/task-one')],
+      fakeDispatchAttempts().recorder,
+    );
+
+    await dispatcher
+      .dispatch('writing.task1.grade', gradeInput, {
+        ...context(),
+        environment: 'production',
+      })
+      .catch(() => undefined);
+
+    expect(request).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: 'org_test',
+        environment: 'production',
+      }),
+    );
+  });
+
+  it('reports a fair-share refusal as never dispatched', async () => {
+    const attempts = fakeDispatchAttempts();
+    const httpClient = new DownstreamHttpClient(
+      'https://ai-writing.test',
+      mockAgent,
+    );
+    const refusal = markNotDispatched(
+      new AppError({
+        code: 'CONCURRENCY_LIMIT',
+        message: 'Concurrency limit exceeded',
+        retryable: true,
+        diagnostic: 'dispatch:fair_share_exceeded',
+      }),
+    );
+    jest.spyOn(httpClient, 'request').mockRejectedValue(refusal);
+    const dispatcher = createHttpOperationDispatcher(
+      httpClient,
+      new FakeTokenIssuer(),
+      [fakeGradeAdapter('/task-one')],
+      attempts.recorder,
+    );
+
+    await expect(
+      dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
+    ).rejects.toBe(refusal);
+    expect(attempts.outcomes).toEqual([
+      { attemptId: 'attempt-test', outcome: 'not_dispatched' },
+    ]);
   });
 
   it('retries a proven pre-send connection failure once and keeps one logical attempt record', async () => {

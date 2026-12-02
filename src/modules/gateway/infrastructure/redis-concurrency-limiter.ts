@@ -17,11 +17,12 @@ import {
   largestRequestTimeoutMs,
 } from '@/common/http/runtime/shutdown-budget';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
-import type {
-  ConcurrencyDecision,
-  ConcurrencyLease,
-  ConcurrencyLimiterPort,
-  ConcurrencyRequest,
+import {
+  CONCURRENCY_RETRY_AFTER_MS,
+  type ConcurrencyDecision,
+  type ConcurrencyLease,
+  type ConcurrencyLimiterPort,
+  type ConcurrencyRequest,
 } from '@/modules/gateway/application/concurrency-limiter.port';
 import type { RedisGatewayClient } from './redis-gateway.client';
 
@@ -36,8 +37,6 @@ function isCommandNotSent(error: unknown): boolean {
   return error instanceof Error && error.message === COMMAND_NOT_SENT_MESSAGE;
 }
 
-/** A refused permit is told to wait this long, plus up to as long again. */
-export const CONCURRENCY_RETRY_AFTER_MS = 500;
 // ADR-0212: reclaim after this window without an acquire or renewal. Renewal
 // covers the entire execution, including preparation and the background deadline.
 export const CONCURRENCY_STALE_LEASE_MS = 310_000;

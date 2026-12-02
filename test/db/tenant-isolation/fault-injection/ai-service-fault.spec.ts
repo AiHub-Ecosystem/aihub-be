@@ -7,12 +7,10 @@ import type Redis from 'ioredis';
 import { AppError } from '@/common/errors/app-error';
 import type { GradeTask2Request } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/application/concurrency-limiter.port';
 import type { OperationDispatcherPort } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
-import {
-  CONCURRENCY_RETRY_AFTER_MS,
-  RedisConcurrencyLimiter,
-} from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,

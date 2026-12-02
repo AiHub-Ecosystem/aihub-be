@@ -1,6 +1,12 @@
-import { Counter, Gauge, type Registry } from '@prometheus-io/client';
+import {
+  Counter,
+  Gauge,
+  Histogram,
+  type Registry,
+} from '@prometheus-io/client';
 
 import { registry as sharedRegistry } from '@/common/observability/metrics/metrics';
+import type { FairQueueDepthSample } from '@/modules/gateway/application/dispatch/dispatch-fair-share';
 
 export interface DownstreamConcurrencySample {
   readonly origin: string;
@@ -89,4 +95,50 @@ export { sharedRegistry as registry };
 
 export function recordDownstreamLimitDropped(origin: string): void {
   limitDropped.inc({ origin });
+}
+
+type FairQueueDepthSource = () => readonly FairQueueDepthSample[];
+
+let fairQueueDepthSource: FairQueueDepthSource | undefined;
+
+new Gauge({
+  name: 'aihub_dispatch_fair_queue_depth',
+  help: 'Dispatches waiting for their AI Service Dispatch Fair Share, by origin and Environment.',
+  labelNames: ['origin', 'environment'],
+  registers: [sharedRegistry],
+  collect() {
+    this.reset();
+    try {
+      for (const sample of fairQueueDepthSource?.() ?? []) {
+        this.set(
+          { origin: sample.origin, environment: sample.environment },
+          sample.queued,
+        );
+      }
+    } catch {
+      this.reset();
+    }
+  },
+});
+
+const fairQueueWait = new Histogram({
+  name: 'aihub_dispatch_fair_queue_wait_seconds',
+  help: 'Time a dispatch waited for its AI Service Dispatch Fair Share before admission or refusal, by origin and Environment.',
+  labelNames: ['origin', 'environment'],
+  buckets: [0.005, 0.025, 0.1, 0.25, 0.5, 1, 2],
+  registers: [sharedRegistry],
+});
+
+export function setFairQueueDepthSource(
+  source: FairQueueDepthSource | undefined,
+): void {
+  fairQueueDepthSource = source;
+}
+
+export function recordFairQueueWait(
+  origin: string,
+  environment: string,
+  seconds: number,
+): void {
+  fairQueueWait.observe({ origin, environment }, seconds);
 }
