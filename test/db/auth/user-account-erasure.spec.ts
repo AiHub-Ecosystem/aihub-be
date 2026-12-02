@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
+import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -18,7 +19,6 @@ import {
   eraseAccountInvitations,
   findInvitationCredentials,
   lockInvitationRecipient,
-  redactAccountAuditLabels,
 } from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { PostgresOrganizationInvitationCreateRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-revoke.repository';
@@ -98,7 +98,7 @@ function erase(
     {
       lockInvitationRecipient,
       findInvitationCredentials,
-      redactAccountAuditLabels,
+      redactAccountAudit,
       eraseAccountInvitations,
     },
     eraseAvatar,
@@ -295,7 +295,7 @@ it('keeps the denial event without restoring a redacted invitation email', async
         (error: unknown) => error,
       );
     await waitForBlockedBy(pool, backend?.pid);
-    await redactAccountAuditLabels(transaction, [EMAIL], accountId);
+    await redactAccountAudit(transaction, [EMAIL], accountId);
     await eraseAccountInvitations(transaction, [EMAIL]);
     return { revocation };
   });
@@ -311,6 +311,59 @@ it('keeps the denial event without restoring a redacted invitation email', async
     outcome: 'denied',
     targetLabel: null,
     actorUserAccountId: actorId,
+  });
+});
+
+it('redacts historical transfer detail on retry after the username is reused', async () => {
+  const closedActor = await account('closed');
+  const recipient = await owner();
+  await expect(erase(closedActor)).resolves.toMatchObject({ kind: 'erased' });
+  const activeActor = await account('active');
+  for (const [actor, outcome] of [
+    [closedActor, 'applied'],
+    [closedActor, 'denied'],
+    [activeActor, 'applied'],
+  ] as const) {
+    await client.organizationAuditEvent.create({
+      data: {
+        id: `oae_${ulid()}`,
+        organizationId: ORGANIZATION_ID,
+        actorUserAccountId: actor,
+        action: 'membership.owner_transferred',
+        outcome,
+        targetType: 'membership',
+        targetId: recipient,
+        targetLabel: 'operator_bob',
+        detail: { fromRole: 'member', previousOwnerUsername: USERNAME },
+        requestId: `req_${ulid()}`,
+        occurredAt: new Date(),
+      },
+    });
+  }
+  await expect(erase(closedActor)).resolves.toMatchObject({
+    kind: 'erased',
+    stores: { organization_audit_labels: 'erased' },
+  });
+  await expect(
+    client.organizationAuditEvent.findMany({
+      where: { actorUserAccountId: closedActor },
+      select: { actorUserAccountId: true, targetLabel: true, detail: true },
+    }),
+  ).resolves.toEqual(
+    Array.from({ length: 2 }, () => ({
+      actorUserAccountId: closedActor,
+      targetLabel: 'operator_bob',
+      detail: { fromRole: 'member' },
+    })),
+  );
+  await expect(
+    client.organizationAuditEvent.findFirst({
+      where: { actorUserAccountId: activeActor },
+    }),
+  ).resolves.toMatchObject({ detail: { previousOwnerUsername: USERNAME } });
+  await expect(erase(closedActor)).resolves.toMatchObject({
+    kind: 'erased',
+    stores: { organization_audit_labels: 'already absent' },
   });
 });
 

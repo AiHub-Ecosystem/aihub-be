@@ -11,7 +11,7 @@ import {
 } from '@/modules/auth/email-delivery/application/outbox/account-email-erasure';
 import type {
   AccountErasureSubject,
-  AccountInvitationErasure,
+  AccountOrganizationErasure,
   ErasureStoreStatus,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { Prisma } from '@prisma-client/client';
@@ -62,7 +62,7 @@ export async function eraseQueuedAccountEmail(
   transaction: Prisma.TransactionClient,
   createCipher: () => EmailPayloadCipherPort,
   subject: AccountErasureSubject,
-  findInvitationCredentials: AccountInvitationErasure<Prisma.TransactionClient>['findInvitationCredentials'],
+  findInvitationCredentials: AccountOrganizationErasure<Prisma.TransactionClient>['findInvitationCredentials'],
 ): Promise<ErasureStoreStatus> {
   let cursor = '';
   let changed = false;

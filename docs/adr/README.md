@@ -52,10 +52,11 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0206](0206-bearer-request-rate-limit-fails-open.md)                 | The Bearer Request Rate Limit fails open to process-local counters      | Accepted; amended by ADR-0207                            |
 | [0207](0207-identity-config-save-admission.md)                       | Count identity configuration save attempts before HTTP validation       | Accepted; amends ADR-0206                                |
 | [0208](0208-speaking-result-ownership-erasure-and-job-completion.md) | Coordinate Speaking result ownership erasure with job completion        | Accepted; local implementation complete; amends ADR-0159 |
-| [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted. Amended by ADR-0210, ADR-0213, and ADR-0214.   |
+| [0209](0209-user-account-closure.md)                                 | User Account closure                                                    | Accepted. Amendments listed in the record.               |
 | [0210](0210-account-closure-releases-memberships.md)                 | Account closure releases memberships in its own transaction             | Accepted; amends ADR-0209                                |
 | [0211](0211-concurrency-permit-ownership.md)                         | Concurrency permits distinguish overlapping Speaking job claims         | Accepted; amended by ADR-0212                            |
 | [0212](0212-renew-concurrency-permits-during-execution.md)           | Renew concurrency permits during graded execution                       | Accepted                                                 |
-| [0213](0213-resumable-user-account-erasure.md)                       | Confirm User Account erasure before releasing the email                 | Accepted. Amends ADR-0209.                               |
+| [0213](0213-resumable-user-account-erasure.md)                       | Confirm User Account erasure before releasing the email                 | Accepted. Amends ADR-0209. Amended by ADR-0216.          |
 | [0214](0214-erase-closed-account-avatars-at-origin.md)               | Erase closed-account Avatars at the origin before removing their record | Accepted. Origin rollout check pending.                  |
 | [0215](0215-sandbox-writing-practice-session-upstream-assignment.md) | Keep Sandbox Writing practice sessions on their assigned upstream       | Accepted. Sandbox cutover pending. Amends ADR-0202.      |
+| [0216](0216-redact-ownership-transfer-audit-detail.md)               | Redact closed-account ownership transfer audit detail                   | Accepted. Rollout verification pending.                  |

@@ -11,7 +11,7 @@ export interface AccountErasureSubject {
   readonly placeholder: string;
 }
 
-export interface AccountInvitationErasure<Transaction> {
+export interface AccountOrganizationErasure<Transaction> {
   findInvitationCredentials(
     this: void,
     transaction: Transaction,
@@ -21,7 +21,7 @@ export interface AccountInvitationErasure<Transaction> {
     transaction: Transaction,
     email: string,
   ): Promise<void>;
-  redactAccountAuditLabels(
+  redactAccountAudit(
     transaction: Transaction,
     emails: readonly string[],
     userAccountId: string,

@@ -256,6 +256,10 @@ _Avoid_: deleted account, inactive account
 The removal or anonymization of personal data belonging to a **Closed User
 Account**. The account remains as an opaque reference for retained records.
 
+**Audit redaction**:
+The removal of permitted identifying values from an Organization Audit Event.
+The event remains evidence of the action, its actor, and when it happened.
+
 **Avatar erasure**:
 The part of **Account erasure** that removes a closed account's public Avatar
 images from AIHUB's origin storage and removes its current Avatar record.

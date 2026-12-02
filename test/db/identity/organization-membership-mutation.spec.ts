@@ -648,7 +648,6 @@ describe('Membership mutation over HTTP and PostgreSQL', () => {
         detail: {
           fromRole: 'member',
           toRole: 'owner',
-          previousOwnerUsername: 'owner',
           previousOwnerRole: 'admin',
         },
       },

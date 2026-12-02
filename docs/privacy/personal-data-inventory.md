@@ -59,9 +59,10 @@ amended by [ADR-0210](../adr/0210-account-closure-releases-memberships.md) and
 It then starts identity erasure (#651). The closed account keeps its canonical
 email until the stores that need it have been checked. After erasure, the account
 row remains as an opaque reference for retained records. Erasure clears
-invitation and membership target labels. Historical ownership-transfer audit
-details can still carry the previous owner's username. #653 tracks their
-redaction and can identify those records by the retained audit actor ID.
+invitation and membership target labels. New ownership-transfer events omit
+the copied actor username. Account erasure removes that field from historical
+events by the retained audit actor ID. The #653 rollout backfills closed actors
+after the old writers drain. [ADR-0216](../adr/0216-redact-ownership-transfer-audit-detail.md)
 Avatar erasure in #652 covers current and historical public Avatar objects,
 the current Avatar record, and upload grant rows. The existing sweep removes
 abandoned private staging objects. Avatar audit records are retained.

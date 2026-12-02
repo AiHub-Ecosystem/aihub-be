@@ -194,15 +194,29 @@ describe('organizationAuditEvent', () => {
       targetUserAccountId: 'usr_01J00000000000000000000004',
       username: 'bob',
       fromRole: 'admin',
-      previousOwnerUsername: 'alice',
     });
 
     expect(event.action).toBe('membership.owner_transferred');
     expect(event.detail).toEqual({
       fromRole: 'admin',
       toRole: 'owner',
-      previousOwnerUsername: 'alice',
       previousOwnerRole: 'admin',
+    });
+  });
+
+  it('records a denied transfer without copying the actor username', () => {
+    const event = organizationAuditEvent(STAMP, {
+      action: 'membership.owner_transferred',
+      targetUserAccountId: 'usr_01J00000000000000000000004',
+      username: 'bob',
+      fromRole: 'admin',
+      denial: 'insufficient_authority',
+    });
+
+    expect(event.outcome).toBe('denied');
+    expect(event.detail).toEqual({
+      fromRole: 'admin',
+      denial: 'insufficient_authority',
     });
   });
 

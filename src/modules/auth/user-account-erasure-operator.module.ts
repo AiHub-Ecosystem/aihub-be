@@ -4,7 +4,7 @@ import { eraseQueuedAccountEmail } from './email-delivery/infrastructure/outbox-
 import { createEmailPayloadCipher } from './email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { EraseUserAccount } from './shared/application/user-account-erasure';
 import type {
-  AccountInvitationErasure,
+  AccountOrganizationErasure,
   EraseAccountAvatar,
   EraseUserAccountPort,
 } from './shared/application/user-account-erasure.port';
@@ -14,7 +14,7 @@ import { PostgresUserAccountErasureRepository } from './shared/infrastructure/po
 export function createOperatorUserAccountErasure(
   prisma: PrismaClientHolder['prisma'],
   emailOutboxSecrets: () => EmailOutboxRuntimeSecrets,
-  invitations: AccountInvitationErasure<AuthTransactionClient>,
+  organizations: AccountOrganizationErasure<AuthTransactionClient>,
   eraseAvatar: EraseAccountAvatar,
 ): EraseUserAccountPort {
   return new EraseUserAccount(
@@ -25,9 +25,9 @@ export function createOperatorUserAccountErasure(
           transaction,
           () => createEmailPayloadCipher(emailOutboxSecrets()),
           subject,
-          invitations.findInvitationCredentials,
+          organizations.findInvitationCredentials,
         ),
-      invitations,
+      organizations,
     ),
     eraseAvatar,
   );
