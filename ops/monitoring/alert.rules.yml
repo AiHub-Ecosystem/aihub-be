@@ -45,6 +45,24 @@ groups:
           description: "Candidate rule: verify the deployed cAdvisor labels and restart behavior before enabling."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#containers
 
+  - name: aihub-sandbox
+    rules:
+      - alert: AIHUBSandboxDispatchBudgetHalfUsed
+        expr: |
+          day_of_month() <= 15
+          and on (job, instance)
+          (aihub_sandbox_dispatch_reservations{pool="environment"}
+            / aihub_sandbox_dispatch_limit{pool="environment"}) >= 0.5
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "Sandbox dispatch budget is at least half used before mid-month"
+          description: "The Sandbox environment has used {{ $value | humanizePercentage }} of its configured monthly dispatch budget before the middle of the UTC month."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#sandbox-dispatch-budget
+
   - name: aihub-process
     rules:
       - alert: AIHUBProcessCpuNearLimit
@@ -262,7 +280,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "72e71d4b0f262b7303001eb246fdb663116ed9c5f4366600403b10202741e2f0"
+          rules_sha256: "f4ebdcdd0e27b28422b1ef15edb5f3eaecc205de1b1e00ae739ab7acf28864fe"
 
   - name: aihub-speaking-grading-jobs
     rules:

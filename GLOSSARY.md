@@ -349,6 +349,37 @@ while completed successful Writing replays consume none.
 A month-specific total Sandbox dispatch allowance for one Organization that
 replaces the default for that month; it is not an additive bonus.
 
+**Creating User Account**:
+The AIHUB User Account recorded as the creator of an Organization. It remains
+the Organization's creation attribution when membership or current ownership
+changes.
+_Avoid_: current owner, Organization member
+
+**Sandbox account dispatch cap**:
+The maximum number of Sandbox grading dispatches attributed to one Creating
+User Account across its Organizations in one UTC calendar month. It is an
+outer protection boundary for self-serve Organizations and is separate from
+each Organization's own Sandbox dispatch allowance.
+_Avoid_: account quota, owner quota
+
+**Sandbox standing pool**:
+A reserved portion of the shared Sandbox dispatch ceiling that only an
+Organization with an operator grant may use. Self-serve Organizations cannot
+consume this portion.
+_Avoid_: priority quota, hidden allowance
+
+**Sandbox operator grant**:
+An explicit operator authorization that lets an Organization consume the
+Sandbox standing pool. It is separate from Organization membership and API-key
+scope.
+_Avoid_: owner privilege, Production access
+
+**Reservation month**:
+The UTC calendar month in which a Sandbox dispatch reservation is created. A
+reservation keeps this month for its entire lifecycle, including release and
+dispatch after the month changes.
+_Avoid_: dispatch month, completion month
+
 **User identity mode**:
 The `user_identity_mode` signal a successful demo key validation reports:
 `signed_assertion` when the Organization has an active Identity Configuration,

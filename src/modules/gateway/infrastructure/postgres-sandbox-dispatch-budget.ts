@@ -1,9 +1,12 @@
-import { Counter } from '@prometheus-io/client';
+import { Counter, Gauge } from '@prometheus-io/client';
 
 import { internalError } from '@/common/errors/app-error';
 import { registry } from '@/common/observability/metrics/metrics';
 import {
+  SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
+  SANDBOX_STANDING_ENTITLEMENT,
+  SANDBOX_STANDING_MONTHLY_RESERVE,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
@@ -25,6 +28,18 @@ const trialReservations = new Counter({
   labelNames: ['outcome'],
   registers: [registry],
 });
+const sandboxReservations = new Gauge({
+  name: 'aihub_sandbox_dispatch_reservations',
+  help: 'Reserved Sandbox dispatches by pool.',
+  labelNames: ['pool'],
+  registers: [registry],
+});
+const sandboxLimits = new Gauge({
+  name: 'aihub_sandbox_dispatch_limit',
+  help: 'Configured Sandbox dispatch limit by pool.',
+  labelNames: ['pool'],
+  registers: [registry],
+});
 
 function recordTrialReservation(outcome: SandboxReservationOutcome): void {
   try {
@@ -34,11 +49,42 @@ function recordTrialReservation(outcome: SandboxReservationOutcome): void {
   }
 }
 
+function recordUsage(
+  environmentCount: number,
+  customerCount: number,
+  standingCount: number,
+  environmentLimit: number,
+  standingReserve: number,
+): void {
+  try {
+    sandboxReservations.set({ pool: 'environment' }, environmentCount);
+    sandboxReservations.set({ pool: 'customer' }, customerCount);
+    sandboxReservations.set({ pool: 'standing' }, standingCount);
+    sandboxLimits.set({ pool: 'environment' }, environmentLimit);
+    sandboxLimits.set({ pool: 'customer' }, environmentLimit - standingReserve);
+    sandboxLimits.set({ pool: 'standing' }, standingReserve);
+  } catch {
+    // Monitoring cannot change a committed reservation decision.
+  }
+}
+
+export interface SandboxDispatchBudgetConfiguration {
+  readonly accountMonthlyLimit?: number;
+  readonly environmentMonthlyLimit?: number;
+  readonly standingMonthlyReserve?: number;
+  readonly controlPlaneRead?: PrismaClient;
+}
+
 type PersistenceClient = PrismaClient & { close?: () => Promise<void> };
 type AllowanceReader = Pick<
   PrismaClient,
   'sandboxAllowanceOverride' | 'sandboxAllowanceDefault'
 >;
+
+type OrganizationPolicy = {
+  readonly creatorId: string;
+  readonly standing: boolean;
+};
 
 /** Lets callers release reservations inside an existing Organization transaction. */
 export async function releaseSandboxDispatchReservations(
@@ -58,13 +104,6 @@ export async function releaseSandboxDispatchReservations(
   });
 }
 
-/**
- * A month-specific override replaces the persisted default for that month; a
- * month with no override falls back to the latest default at or before it.
- *
- * null means the policy is missing for this month, which is not the same as an
- * allowance of zero and is never treated as unlimited.
- */
 async function effectiveAllowance(
   reader: AllowanceReader,
   organizationId: string,
@@ -82,17 +121,53 @@ async function effectiveAllowance(
   return override?.allowance ?? persistedDefault?.allowance ?? null;
 }
 
+async function organizationPolicy(
+  reader: PrismaClient | undefined,
+  organizationId: string,
+): Promise<OrganizationPolicy> {
+  if (reader === undefined) {
+    throw internalError('Sandbox organization policy is unavailable');
+  }
+  const organization = await reader.organization.findUnique({
+    where: { id: organizationId },
+    select: { createdByUserAccountId: true, entitlements: true },
+  });
+  if (organization?.createdByUserAccountId === null || organization === null) {
+    throw internalError('Sandbox organization creator is unavailable');
+  }
+  return {
+    creatorId: organization.createdByUserAccountId,
+    standing: organization.entitlements.includes(SANDBOX_STANDING_ENTITLEMENT),
+  };
+}
+
 export class PostgresSandboxDispatchBudget
   implements SandboxDispatchBudgetPort
 {
   private readonly client: PersistenceClient;
+  private readonly accountMonthlyLimit: number;
+  private readonly environmentMonthlyLimit: number;
+  private readonly standingMonthlyReserve: number;
+  private readonly controlPlaneRead: PrismaClient | undefined;
 
   constructor(
     client: PersistenceClient,
     private readonly now: () => Date = () => new Date(),
     private readonly trial?: TrialDispatchConfiguration,
+    configuration?: SandboxDispatchBudgetConfiguration,
   ) {
     this.client = client;
+    this.accountMonthlyLimit =
+      configuration?.accountMonthlyLimit ?? SANDBOX_ACCOUNT_MONTHLY_LIMIT;
+    this.environmentMonthlyLimit =
+      configuration?.environmentMonthlyLimit ??
+      SANDBOX_ENVIRONMENT_MONTHLY_LIMIT;
+    this.standingMonthlyReserve =
+      configuration?.standingMonthlyReserve ?? SANDBOX_STANDING_MONTHLY_RESERVE;
+    this.controlPlaneRead = configuration?.controlPlaneRead;
+    if (this.standingMonthlyReserve >= this.environmentMonthlyLimit) {
+      throw internalError('Sandbox standing reserve exceeds environment limit');
+    }
   }
 
   async reserve(input: SandboxDispatchReservation): Promise<boolean> {
@@ -100,6 +175,7 @@ export class PostgresSandboxDispatchBudget
     const { monthNumber, start: monthStart, key: month } = quotaPeriod(now);
     const isTrial = input.organizationId === this.trial?.organizationId;
     const apiKeyId = isTrial ? input.apiKeyId : undefined;
+    const governed = this.controlPlaneRead !== undefined;
 
     const outcome = await organizationTransaction(
       this.client,
@@ -109,14 +185,12 @@ export class PostgresSandboxDispatchBudget
           if (apiKeyId === undefined || this.trial?.approvedMonth !== month) {
             return 'unavailable';
           }
-          // One key can own reservations on each side of UTC month rollover.
           await transaction.$executeRawUnsafe(
             'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
             apiKeyId,
           );
         }
 
-        // Async Speaking can reserve at submission and dispatch with the same id.
         const held = await transaction.sandboxDispatchReservation.findUnique({
           where: { requestId: input.requestId },
         });
@@ -133,7 +207,7 @@ export class PostgresSandboxDispatchBudget
             : 'reservation_conflict';
         }
 
-        // ponytail: one lock per UTC month serializes the 500/month admission check; split by Organization if dispatch volume makes this a bottleneck.
+        // ponytail: one lock per UTC month serializes the Sandbox admission check; split by Organization if dispatch volume makes this a bottleneck.
         await transaction.$executeRawUnsafe(
           'SELECT pg_advisory_xact_lock($1, $2)',
           182,
@@ -149,6 +223,13 @@ export class PostgresSandboxDispatchBudget
           throw internalError('Sandbox allowance policy is unavailable');
         }
 
+        const policy =
+          governed && !isTrial
+            ? await organizationPolicy(
+                this.controlPlaneRead,
+                input.organizationId,
+              )
+            : undefined;
         const reserved = { status: 'reserved', monthStart } as const;
         const organizationCount =
           await transaction.sandboxDispatchReservation.count({
@@ -158,6 +239,34 @@ export class PostgresSandboxDispatchBudget
           await transaction.sandboxDispatchReservation.count({
             where: reserved,
           });
+        const customerPoolCount = governed
+          ? await transaction.sandboxDispatchReservation.count({
+              where: { ...reserved, pool: 'customer' },
+            })
+          : 0;
+        const standingPoolCount = governed
+          ? await transaction.sandboxDispatchReservation.count({
+              where: { ...reserved, pool: 'standing' },
+            })
+          : 0;
+        let accountCount: number | undefined;
+        if (policy?.standing === false) {
+          const controlPlaneRead = this.controlPlaneRead;
+          if (controlPlaneRead === undefined) {
+            throw internalError('Sandbox organization policy is unavailable');
+          }
+          const organizations = await controlPlaneRead.organization.findMany({
+            where: { createdByUserAccountId: policy.creatorId },
+            select: { id: true },
+          });
+          accountCount = await transaction.sandboxDispatchReservation.count({
+            where: {
+              ...reserved,
+              pool: 'customer',
+              organizationId: { in: organizations.map(({ id }) => id) },
+            },
+          });
+        }
         let trial: { keyCount: number; monthlyCount: number } | undefined;
         if (apiKeyId !== undefined) {
           const [keyCount, monthlyCount] = await Promise.all([
@@ -168,20 +277,31 @@ export class PostgresSandboxDispatchBudget
                 status: 'reserved',
               },
             }),
-            // Only trial reservations store a key ID. Include previous trial Organizations.
             transaction.sandboxDispatchReservation.count({
               where: { ...reserved, apiKeyId: { not: null } },
             }),
           ]);
           trial = { keyCount, monthlyCount };
-          // The transaction can wait on another caller until the next UTC month.
           if (this.trial?.approvedMonth !== quotaPeriod(this.now()).key)
             return 'unavailable';
         }
         const refusal = sandboxDispatchRefusal({
           organizationCount,
           organizationLimit: monthlyLimit,
+          ...(accountCount === undefined
+            ? {}
+            : { accountCount, accountLimit: this.accountMonthlyLimit }),
           environmentCount,
+          environmentLimit: this.environmentMonthlyLimit,
+          ...(governed
+            ? {
+                customerPoolCount,
+                customerPoolLimit:
+                  this.environmentMonthlyLimit - this.standingMonthlyReserve,
+                standingPoolCount,
+                standingPoolLimit: this.standingMonthlyReserve,
+              }
+            : {}),
           ...(trial === undefined ? {} : { trial }),
         });
         if (refusal !== undefined) return refusal;
@@ -192,9 +312,19 @@ export class PostgresSandboxDispatchBudget
             organizationId: input.organizationId,
             monthStart,
             createdAt: now,
+            ...(governed
+              ? { pool: policy?.standing ? 'standing' : 'customer' }
+              : {}),
             ...(apiKeyId === undefined ? {} : { apiKeyId }),
           },
         });
+        recordUsage(
+          environmentCount + 1,
+          customerPoolCount + (policy?.standing ? 0 : 1),
+          standingPoolCount + (policy?.standing ? 1 : 0),
+          this.environmentMonthlyLimit,
+          this.standingMonthlyReserve,
+        );
         return 'reserved';
       },
     ).catch((error: unknown) => {
@@ -250,6 +380,10 @@ export class PostgresSandboxDispatchBudget
                 },
               })
             : 0;
+          const sharedReserved =
+            await transaction.sandboxDispatchReservation.count({
+              where: reservation,
+            });
           return {
             monthlyLimit: isTrial
               ? trialOrganizationDispatchLimit(
@@ -258,13 +392,8 @@ export class PostgresSandboxDispatchBudget
                 )
               : monthlyLimit,
             reserved,
-            sharedMonthlyLimit: SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
-            // Counts every Organization on purpose: the shared ceiling is
-            // environment-wide. #80 must give this count a named cross-
-            // Organization path before a policy covers this table (ADR-0109).
-            sharedReserved: await transaction.sandboxDispatchReservation.count({
-              where: reservation,
-            }),
+            sharedMonthlyLimit: this.environmentMonthlyLimit,
+            sharedReserved,
           };
         },
       );

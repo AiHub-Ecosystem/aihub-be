@@ -11,6 +11,8 @@ import type {
 import { PostgresOrganizationEntitlementRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-entitlement.repository';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
 
+const SANDBOX_STANDING_ENTITLEMENT = 'sandbox_standing';
+
 export interface GrantOrganizationEntitlementCliInput {
   readonly databaseUrl: string;
   readonly redisUrl?: string;
@@ -32,9 +34,13 @@ export async function runGrantOrganizationEntitlementCommand(
   input: GrantOrganizationEntitlementCliInput,
 ): Promise<GrantOrganizationEntitlementCliOutcome> {
   const emit = input.emit ?? console.log;
-  if (!publishedEntitlements().includes(input.entitlement)) {
+  const supportedEntitlements = [
+    ...publishedEntitlements(),
+    SANDBOX_STANDING_ENTITLEMENT,
+  ];
+  if (!supportedEntitlements.includes(input.entitlement)) {
     emit(
-      `Unknown entitlement ${input.entitlement}; supported: ${publishedEntitlements().join(', ')}.`,
+      `Unknown entitlement ${input.entitlement}; supported: ${supportedEntitlements.join(', ')}.`,
     );
     return 'entitlement_invalid';
   }

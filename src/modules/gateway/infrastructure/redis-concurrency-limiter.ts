@@ -119,6 +119,11 @@ interface LoggerLike {
   log(fields: Record<string, unknown>): void;
 }
 
+interface SandboxConcurrencyConfiguration {
+  readonly organizationLimit: number;
+  readonly environmentLimit: number;
+}
+
 export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
   private readonly health: RedisHealthReporter;
   private stopping = false;
@@ -134,6 +139,10 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
       RedisConcurrencyLimiter.name,
     ),
     private readonly random: () => number = Math.random,
+    private readonly sandboxLimits: SandboxConcurrencyConfiguration = {
+      organizationLimit: 1,
+      environmentLimit: 10,
+    },
   ) {
     this.health = new RedisHealthReporter(
       'concurrency',
@@ -175,7 +184,13 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
         keys.length,
         ...keys,
         ...(sandbox
-          ? ['1', '10', member, String(CONCURRENCY_STALE_LEASE_MS), owner]
+          ? [
+              String(this.sandboxLimits.organizationLimit),
+              String(this.sandboxLimits.environmentLimit),
+              member,
+              String(CONCURRENCY_STALE_LEASE_MS),
+              owner,
+            ]
           : [
               String(request.maxConcurrent),
               member,

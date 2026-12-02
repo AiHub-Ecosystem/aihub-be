@@ -1,6 +1,9 @@
 import { AppError } from '@/common/errors/app-error';
 
 export const SANDBOX_ENVIRONMENT_MONTHLY_LIMIT = 500;
+export const SANDBOX_ACCOUNT_MONTHLY_LIMIT = 10;
+export const SANDBOX_STANDING_MONTHLY_RESERVE = 100;
+export const SANDBOX_STANDING_ENTITLEMENT = 'sandbox_standing';
 
 const SANDBOX_TRIAL_MONTHLY_LIMIT = 50;
 const SANDBOX_TRIAL_KEY_LIMIT = 2;
@@ -13,12 +16,22 @@ export interface TrialDispatchConfiguration {
 interface SandboxDispatchCounts {
   readonly organizationCount: number;
   readonly organizationLimit: number;
+  readonly accountCount?: number;
+  readonly accountLimit?: number;
   readonly environmentCount: number;
+  readonly environmentLimit?: number;
+  readonly customerPoolCount?: number;
+  readonly customerPoolLimit?: number;
+  readonly standingPoolCount?: number;
+  readonly standingPoolLimit?: number;
   readonly trial?: { readonly keyCount: number; readonly monthlyCount: number };
 }
 
 type SandboxDispatchRefusal =
   | 'organization_limit'
+  | 'account_limit'
+  | 'customer_pool_limit'
+  | 'standing_pool_limit'
   | 'shared_limit'
   | 'trial_limit'
   | 'key_limit';
@@ -37,9 +50,30 @@ export function sandboxDispatchRefusal(
     return 'key_limit';
   if (input.organizationCount >= input.organizationLimit)
     return 'organization_limit';
+  if (
+    input.accountCount !== undefined &&
+    input.accountLimit !== undefined &&
+    input.accountCount >= input.accountLimit
+  )
+    return 'account_limit';
   if (input.trial && input.trial.monthlyCount >= SANDBOX_TRIAL_MONTHLY_LIMIT)
     return 'trial_limit';
-  if (input.environmentCount >= SANDBOX_ENVIRONMENT_MONTHLY_LIMIT)
+  if (
+    input.customerPoolCount !== undefined &&
+    input.customerPoolLimit !== undefined &&
+    input.customerPoolCount >= input.customerPoolLimit
+  )
+    return 'customer_pool_limit';
+  if (
+    input.standingPoolCount !== undefined &&
+    input.standingPoolLimit !== undefined &&
+    input.standingPoolCount >= input.standingPoolLimit
+  )
+    return 'standing_pool_limit';
+  if (
+    input.environmentCount >=
+    (input.environmentLimit ?? SANDBOX_ENVIRONMENT_MONTHLY_LIMIT)
+  )
     return 'shared_limit';
   return undefined;
 }

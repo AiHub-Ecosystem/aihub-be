@@ -37,4 +37,38 @@ describe('Sandbox dispatch budget policy', () => {
       }),
     ).toBe('organization_limit');
   });
+  it('caps reservations aggregated across Organizations created by one account', () => {
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 5,
+        accountCount: 10,
+        accountLimit: 10,
+        environmentCount: 10,
+      }),
+    ).toBe('account_limit');
+  });
+
+  it('keeps customer and standing pools independent within the environment cap', () => {
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 5,
+        environmentCount: 99,
+        environmentLimit: 500,
+        customerPoolCount: 400,
+        customerPoolLimit: 400,
+      }),
+    ).toBe('customer_pool_limit');
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 5,
+        environmentCount: 100,
+        environmentLimit: 500,
+        standingPoolCount: 100,
+        standingPoolLimit: 100,
+      }),
+    ).toBe('standing_pool_limit');
+  });
 });

@@ -50,6 +50,7 @@ import {
   type QuotaCounterSeedPort,
 } from '@/modules/metering/public/quota-counter';
 import {
+  CONTROL_PLANE_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -121,6 +122,7 @@ import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispa
 import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
 import {
   PostgresSandboxDispatchBudget,
+  type SandboxDispatchBudgetConfiguration,
   releaseSandboxDispatchReservations,
 } from './infrastructure/postgres-sandbox-dispatch-budget';
 import { RedisConcurrencyLimiter } from './infrastructure/redis-concurrency-limiter';
@@ -275,20 +277,45 @@ export const PRODUCTION_ADAPTERS = [
       provide: CONCURRENCY_LIMITER,
       useFactory: (
         client: RedisGatewayClient | undefined,
-      ): ConcurrencyLimiterPort => new RedisConcurrencyLimiter(client),
-      inject: [REDIS_GATEWAY_CLIENT],
+        configuration: ConfigType<typeof appConfig>,
+      ): ConcurrencyLimiterPort =>
+        new RedisConcurrencyLimiter(client, undefined, Math.random, {
+          organizationLimit:
+            configuration.AIHUB_SANDBOX_ORGANIZATION_MAX_CONCURRENT,
+          environmentLimit:
+            configuration.AIHUB_SANDBOX_ENVIRONMENT_MAX_CONCURRENT,
+        }),
+      inject: [REDIS_GATEWAY_CLIENT, appConfig.KEY],
     },
     {
       provide: SANDBOX_DISPATCH_BUDGET,
-      inject: [RUNTIME_PRISMA_CLIENT, appConfig.KEY],
+      inject: [
+        RUNTIME_PRISMA_CLIENT,
+        CONTROL_PLANE_PRISMA_CLIENT,
+        appConfig.KEY,
+      ],
       useFactory: (
         runtime: PrismaClientHolder,
+        controlPlane: PrismaClientHolder,
         configuration: ConfigType<typeof appConfig>,
       ): SandboxDispatchBudgetPort =>
-        new PostgresSandboxDispatchBudget(runtime.prisma, undefined, {
-          organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
-          approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
-        }),
+        new PostgresSandboxDispatchBudget(
+          runtime.prisma,
+          undefined,
+          {
+            organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
+            approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+          },
+          {
+            accountMonthlyLimit:
+              configuration.AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT,
+            environmentMonthlyLimit:
+              configuration.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
+            standingMonthlyReserve:
+              configuration.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE,
+            controlPlaneRead: controlPlane.prisma,
+          } satisfies SandboxDispatchBudgetConfiguration,
+        ),
     },
     {
       provide: RELEASE_SANDBOX_DISPATCH_RESERVATIONS,

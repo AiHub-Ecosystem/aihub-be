@@ -482,6 +482,7 @@ model SandboxDispatchReservation {
   requestId      String   @id @map("request_id")
   apiKeyId       String?  @map("api_key_id")
   organizationId String   @map("organization_id")
+  pool           String   @default("customer")
   monthStart     DateTime @map("month_start") @db.Date
   status         String   @default("reserved")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
