@@ -1,5 +1,6 @@
 import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { createOperatorUserAccountStatusRepository } from '@/modules/auth/public/user-account-status';
 import type {
   DisableUserAccountResult,
@@ -172,11 +173,13 @@ export async function runRevokeAllRefreshSessionsCommand(
     repository,
     input.now,
     ({ requestId, occurredAt }) =>
-      repository.revokeAllRefreshSessions({
-        actorUsername: input.actorUsername,
-        requestId,
-        occurredAt,
-      }),
+      repository
+        .revokeAllRefreshSessions({
+          actorUsername: input.actorUsername,
+          requestId,
+          occurredAt,
+        })
+        .catch(explainRevocationTimeout),
   );
   const { result, context } = execution;
   const requestId = context.requestId;
@@ -190,4 +193,17 @@ export async function runRevokeAllRefreshSessionsCommand(
     `Revoked ${result.revokedCount} refresh sessions across all accounts; recorded as ${requestId}.`,
   );
   return result.kind;
+}
+
+/**
+ * A timeout aborts the revocation transaction, so nothing was revoked or
+ * audited; the operator reruns rather than trusting a partial pass (ADR-0217).
+ */
+function explainRevocationTimeout(error: unknown): never {
+  const timeout = postgresTimeoutKind(error);
+  if (timeout === undefined) throw error;
+  throw new Error(
+    `No refresh session was revoked and nothing was recorded: the database ${timeout} ended the command before it committed. Rerun session:revoke-all-refresh.`,
+    { cause: error },
+  ); // app-error-check: allow cli.mjs prints this operator message; no HTTP code applies.
 }

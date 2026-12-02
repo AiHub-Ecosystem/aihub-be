@@ -59,3 +59,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0213](0213-resumable-user-account-erasure.md)                       | Confirm User Account erasure before releasing the email                 | Accepted. Amends ADR-0209.                               |
 | [0214](0214-erase-closed-account-avatars-at-origin.md)               | Erase closed-account Avatars at the origin before removing their record | Accepted. Origin rollout check pending.                  |
 | [0215](0215-sandbox-writing-practice-session-upstream-assignment.md) | Keep Sandbox Writing practice sessions on their assigned upstream       | Accepted. Sandbox cutover pending. Amends ADR-0202.      |
+| [0217](0217-serialize-global-refresh-session-revocation.md)          | Serialize global Refresh Session revocation with token rotation         | Accepted. Amends ADR-0158.                               |

@@ -13,6 +13,7 @@ import type {
 } from '@/modules/auth/shared/application/user-account-status.port';
 import {
   type AuthRepositoryClient,
+  authQueryRows,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import {
@@ -22,6 +23,14 @@ import {
   rethrowDatabaseFailure,
   revokeAccountSessions,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
+
+/**
+ * The longest the command waits for refresh_tokens writers. It must end inside
+ * the transaction's own 5 s timeout so the wait fails as a lock timeout, and
+ * while it waits every Refresh Session write queues behind it (ADR-0217).
+ */
+const LIMIT_LOCK_WAIT_SQL = "SET LOCAL lock_timeout = '2s'";
+const LOCK_REFRESH_TOKENS_SQL = 'LOCK TABLE refresh_tokens IN EXCLUSIVE MODE';
 
 export class PostgresUserAccountStatusRepository
   implements UserAccountStatusPort
@@ -145,6 +154,13 @@ export class PostgresUserAccountStatusRepository
           return { kind: 'actor_invalid' };
         }
 
+        // Waits for every open writer of refresh_tokens and holds off new ones
+        // until commit, so the UPDATE's snapshot holds each successor a
+        // rotation committed while this waited (ADR-0217). EXCLUSIVE, not
+        // SHARE ROW EXCLUSIVE: that mode admits a rotation's FOR UPDATE and
+        // deadlocks against it.
+        await authQueryRows(transaction, LIMIT_LOCK_WAIT_SQL, []);
+        await authQueryRows(transaction, LOCK_REFRESH_TOKENS_SQL, []);
         const refreshResult = await transaction.refreshToken.updateMany({
           where: { revokedAt: null },
           data: { revokedAt: input.occurredAt },

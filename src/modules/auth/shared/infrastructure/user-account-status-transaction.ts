@@ -23,10 +23,16 @@ import { ulid } from 'ulid';
  * (ADR-0158, ADR-0209, ADR-0210).
  */
 
+/**
+ * Takes up front the key-share lock the status audit's actor reference would
+ * take at insert, so the actor's account is locked before any token rows, as
+ * every other writer orders them (ADR-0217).
+ */
 const FIND_ACTIVE_ACTOR_SQL = `
   SELECT id
   FROM user_accounts
   WHERE username = $1 AND status = 'active'
+  FOR KEY SHARE
 `;
 
 const LOCK_USER_ACCOUNT_SQL = `

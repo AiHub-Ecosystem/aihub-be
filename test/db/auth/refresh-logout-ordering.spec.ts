@@ -1,5 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
-
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
@@ -15,6 +13,7 @@ import {
   type PostgresAuthClient,
   createPostgresAuthClient,
 } from './postgres-auth.client';
+import { issueRefreshToken } from './refresh-token-fixture';
 
 const NOW = new Date('2026-10-01T00:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -38,15 +37,8 @@ beforeEach(async () => {
   await resetIdentityTables(pool);
 });
 
-function newRefreshToken(familyId = `rfs_${ulid()}`): IssuedRefreshToken {
-  const raw = randomBytes(32).toString('base64url');
-  return {
-    id: `rft_${ulid()}`,
-    familyId,
-    raw,
-    hash: createHash('sha256').update(raw, 'utf8').digest('hex'),
-    expiresAt: new Date(NOW.getTime() + 30 * DAY),
-  };
+function newRefreshToken(familyId?: string): IssuedRefreshToken {
+  return issueRefreshToken(new Date(NOW.getTime() + 30 * DAY), familyId);
 }
 
 async function seedFamily(): Promise<{

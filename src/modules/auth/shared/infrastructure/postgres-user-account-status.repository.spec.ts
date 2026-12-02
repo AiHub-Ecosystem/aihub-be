@@ -335,6 +335,8 @@ describe('PostgresUserAccountStatusRepository', () => {
       const script = new ScriptedPrisma();
       script.inside = [
         [{ id: ACTOR_ID }],
+        [], // SET LOCAL lock_timeout
+        [], // LOCK TABLE refresh_tokens
         { count: 42 }, // refreshToken.updateMany
         { id: 'uasa_789' }, // userAccountStatusAudit.create
       ];
