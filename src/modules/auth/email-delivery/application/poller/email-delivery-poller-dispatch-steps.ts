@@ -182,7 +182,6 @@ export class EmailDeliveryPollerDispatchSteps {
 
   async reserveProviderSend(input: {
     readonly request: EmailDeliveryRequestRecord;
-    readonly delivery: ValidatedEmailDelivery;
     readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
     readonly message: EmailMessage;
     readonly now: Date;
@@ -196,7 +195,7 @@ export class EmailDeliveryPollerDispatchSteps {
 
     const capacityOutcome = await this.reserveSendCapacity({
       request: input.request,
-      delivery: input.delivery,
+      credential: input.credential,
       permit,
     });
     if (capacityOutcome !== undefined) return capacityOutcome;
@@ -246,7 +245,7 @@ export class EmailDeliveryPollerDispatchSteps {
 
   private async reserveSendCapacity(input: {
     readonly request: EmailDeliveryRequestRecord;
-    readonly delivery: ValidatedEmailDelivery;
+    readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
     readonly permit: AllowedEmailProviderSendPermit;
   }): Promise<EmailDispatchOutcome | undefined> {
     let reservation;
@@ -289,7 +288,7 @@ export class EmailDeliveryPollerDispatchSteps {
       if (!budgetReservation.reserved) {
         await this.pause.releaseProbe(input.permit.probeToken);
         const deniedAt = this.now();
-        const expiresAt = input.delivery.credential()?.expiresAt;
+        const expiresAt = input.credential?.expiresAt;
         if (
           expiresAt !== undefined &&
           isCredentialExpired(expiresAt, deniedAt)

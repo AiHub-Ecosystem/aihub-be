@@ -231,7 +231,6 @@ export class EmailDeliveryPoller {
 
     const sendResult = await this.dispatchSteps.reserveProviderSend({
       request,
-      delivery,
       credential,
       message,
       now,

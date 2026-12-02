@@ -12,7 +12,7 @@ import {
   type EmailPayloadCipherPort,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
@@ -22,6 +22,7 @@ import type {
 import {
   DEFER_RETRY_MS,
   EmailDeliveryPoller,
+  type EmailDeliveryPollerOptions,
 } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import { emailDailySendBudgetLimits } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { reportTerminalEmailDeliveryFailure } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
@@ -299,7 +300,12 @@ function poller(
   owner: string,
   sender: EmailSenderPort,
   now: () => Date = (): Date => NOW,
-  dailySendBudget?: EmailDailySendBudgetPort,
+  {
+    dailySendBudget,
+    providerOutageCircuit = allowProviderOutagePermit,
+  }: Pick<EmailDeliveryPollerOptions, 'dailySendBudget'> & {
+    providerOutageCircuit?: EmailProviderOutageCircuitPort;
+  } = {},
 ): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     store,
@@ -307,7 +313,7 @@ function poller(
     cipher,
     sender,
     allowSendRateReservation,
-    allowProviderOutagePermit,
+    providerOutageCircuit,
     now,
     { hash },
     {
@@ -411,30 +417,41 @@ describe('email outbox dispatch poller', () => {
       kind: 'password_reset_email',
       expiresAt,
     });
-    const budget = new PostgresEmailDailySendBudget(
-      () => pool,
-      emailDailySendBudgetLimits(5),
-    );
-    jest.spyOn(budget, 'reserve').mockImplementation(async () => {
-      now = expiresAt;
-      return { reserved: false, retryAfterMs: 12 * HOUR };
-    });
+    const probeToken = 'budget-denial-probe';
+    const releaseProbe = jest.fn(async () => undefined);
     const sender = new RecordingSender();
-    const worker = poller(OWNER_A, sender, () => now, budget);
+    const worker = poller(OWNER_A, sender, () => now, {
+      dailySendBudget: {
+        reserve: async () => {
+          now = expiresAt;
+          return { reserved: false, retryAfterMs: 12 * HOUR };
+        },
+      },
+      providerOutageCircuit: {
+        ...allowProviderOutagePermit,
+        acquireSendPermit: async () => ({ allowed: true, probeToken }),
+        releaseProbe,
+      },
+    });
 
     await expect(store.backlog({ now })).resolves.toEqual([
       expect.objectContaining({ kind: 'password_reset_email', queued: 1 }),
     ]);
-    expect((await worker.runOnce()).cancelled).toBe(1);
+    await expect(worker.runOnce()).resolves.toMatchObject({
+      cancelled: 1,
+      deferred: 0,
+    });
     expect(await rowOf(reset.id)).toMatchObject({
       status: 'cancelled',
       cancel_reason: 'credential_expired',
       attempts: 0,
       payload_ciphertext: null,
+      completed_at: expiresAt,
       lease_owner: null,
       lease_expires_at: null,
     });
     expect(sender.sends).toHaveLength(0);
+    expect(releaseProbe).toHaveBeenCalledWith(probeToken);
     await expect(store.backlog({ now })).resolves.toEqual([]);
   });
 
@@ -445,7 +462,9 @@ describe('email outbox dispatch poller', () => {
     );
     const sender = new RecordingSender();
     let now = NOW;
-    const worker = poller(OWNER_A, sender, () => now, budget);
+    const worker = poller(OWNER_A, sender, () => now, {
+      dailySendBudget: budget,
+    });
     for (let index = 0; index < 4; index += 1) {
       await seedRequest({ createdAt: new Date(NOW.getTime() - 1) });
     }
