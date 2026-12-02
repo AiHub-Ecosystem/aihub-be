@@ -10,7 +10,7 @@ const { pathToFileURL } = require('node:url');
 /** @type {WeakMap<object, Promise<CliRunner>>} */
 const runnerPromises = new WeakMap();
 
-/** @type {import('tsx/esm/api').NamespacedUnregister | undefined} */
+/** @type {boolean} */
 let sourceLoader;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -74,18 +74,15 @@ async function loadRunnerModule(descriptor) {
     const cjsApi = /** @type {typeof import('tsx/cjs/api')} */ (
       require('tsx/cjs/api')
     );
-    const esmApi = /** @type {typeof import('tsx/esm/api')} */ (
+    const tsxApi = /** @type {typeof import('tsx/esm/api')} */ (
       require('tsx/esm/api')
     );
-    const namespace = 'aihub-cli-runner';
-    cjsApi.register({ namespace });
-    sourceLoader = esmApi.register({ namespace });
+    cjsApi.register();
+    tsxApi.register();
+    sourceLoader = true;
   }
   /** @type {unknown} */
-  const module = await sourceLoader.import(
-    pathToFileURL(descriptor.sourcePath).href,
-    __filename,
-  );
+  const module = await import(pathToFileURL(descriptor.sourcePath).href);
   return runnerExport(
     module,
     descriptor.exportName,
