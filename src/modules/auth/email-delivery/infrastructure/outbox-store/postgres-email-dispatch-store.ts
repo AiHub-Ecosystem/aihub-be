@@ -12,6 +12,7 @@ import {
   type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import type {
+  EmailAttemptReservation,
   EmailDispatchAttemptOutcomePort,
   EmailDispatchClaimPort,
   EmailDispatchFailureReportPort,
@@ -230,12 +231,13 @@ export class PostgresEmailDispatchStore
     await this.requests.recordFailedAttempt(this.client, input);
   }
 
-  async reserveAttempt(input: {
+  reserveAttempt(input: {
     readonly id: string;
     readonly attemptedAt: Date;
     readonly owner: string;
-  }): Promise<void> {
-    await this.requests.reserveAttempt(this.client, input);
+    readonly recipient: string;
+  }): Promise<EmailAttemptReservation> {
+    return this.requests.reserveAttempt(this.client, input);
   }
 
   async releaseUnspentAttempt(

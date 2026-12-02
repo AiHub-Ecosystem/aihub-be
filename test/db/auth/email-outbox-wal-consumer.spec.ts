@@ -21,6 +21,7 @@ import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastruc
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
+import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {
   createTestPool,
@@ -127,7 +128,13 @@ describe('email outbox WAL consumer', () => {
       walSlot,
       'pgoutput',
     ]);
-    store = new PostgresEmailDispatchStore(client, undefined, walSlot);
+    store = new PostgresEmailDispatchStore(
+      client,
+      new PostgresEmailDeliveryRequestRepository(
+        createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
+      ),
+      walSlot,
+    );
     sender = new RecordingSender();
   });
 

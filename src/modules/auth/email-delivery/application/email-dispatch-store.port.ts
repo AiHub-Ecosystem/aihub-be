@@ -13,6 +13,9 @@ import type { EmailDeliveryKind } from './email-kind-handler.registry';
 /** A kind as persisted; it may be one only a newer release knows (ADR-0128). */
 export type PersistedEmailDeliveryKind = string;
 
+/** Whether `reserveAttempt` spent an attempt or refused an Undeliverable Recipient. */
+export type EmailAttemptReservation = 'reserved' | 'recipient_undeliverable';
+
 export interface EmailDispatchClaimPort {
   claim(
     input: ClaimEmailDeliveryRequestsInput,
@@ -31,12 +34,19 @@ export interface EmailDispatchAttemptOutcomePort {
    * that has used its three. Counting it here rather than in the transition that
    * follows the call is what makes the cap a cap: a transition that fails leaves
    * the attempt spent, so no pass can reach the provider a fourth time.
+   *
+   * The same statement refuses a recipient on the Undeliverable Recipient List
+   * and spends nothing then. It is the point a listing and a send are ordered
+   * at: a listing committed before it stops the send, one committed after it
+   * leaves the call already under way to complete (#2237). A lookup that
+   * cannot run throws, so the request is never treated as sendable.
    */
   reserveAttempt(input: {
     readonly id: string;
     readonly attemptedAt: Date;
     readonly owner: string;
-  }): Promise<void>;
+    readonly recipient: string;
+  }): Promise<EmailAttemptReservation>;
   /**
    * Every transition below carries the claimer's identity. A batch can outlive its
    * lease under a database stall or a paused process, and a claim that lapsed and
