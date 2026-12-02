@@ -28,6 +28,9 @@ CREATE TABLE operation_suspension_audits (
   occurred_at timestamptz NOT NULL
 );
 
+CREATE INDEX operation_suspension_audits_actor_idx
+  ON operation_suspension_audits (actor_user_account_id);
+
 CREATE INDEX operation_suspension_audits_target_idx
   ON operation_suspension_audits (operation, environment, occurred_at);
 

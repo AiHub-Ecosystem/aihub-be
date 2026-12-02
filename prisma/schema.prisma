@@ -609,6 +609,7 @@ model DispatchAttempt {
 
   @@index([unknownAfter, operation], map: "dispatch_attempts_unresolved_idx", where: raw("(outcome IS NULL OR outcome = 'outcome_unknown'::text)"))
   @@index([createdAt, attemptId], map: "dispatch_attempts_retention_idx")
+  @@index([operation, environment, createdAt], map: "dispatch_attempts_suspension_drain_idx", where: raw("(outcome IS NULL OR outcome = 'outcome_unknown'::text)"))
   @@map("dispatch_attempts")
 }
 
@@ -640,7 +641,9 @@ model OperationSuspensionAudit {
   actorSource          String   @map("actor_source")
   requestId            String   @map("request_id")
   occurredAt           DateTime @map("occurred_at") @db.Timestamptz(6)
+  actor                UserAccount @relation(fields: [actorUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  @@index([actorUserAccountId], map: "operation_suspension_audits_actor_idx")
   @@index([operation, environment, occurredAt], map: "operation_suspension_audits_target_idx")
   @@map("operation_suspension_audits")
 }
@@ -928,6 +931,7 @@ model UserAccount {
   mfaRecoveryCodes  UserMfaRecoveryCode[]
   webSessions       WebSession[]
   writingChartRevocationAudits WritingChartRevocationAudit[]
+  operationSuspensionAuditsAsActor OperationSuspensionAudit[]
   statusAuditsAsTarget UserAccountStatusAudit[] @relation("target_status_audits")
   statusAuditsAsActor  UserAccountStatusAudit[] @relation("actor_status_audits")
   apiKeysCreated       ApiKey[]                    @relation("ApiKeyCreatedBy")

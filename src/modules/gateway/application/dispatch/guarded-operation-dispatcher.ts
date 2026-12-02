@@ -198,12 +198,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
         async (next) => {
           run.callInFlight = false;
           run.responseStatus = undefined;
-          const authorization = this.authorizeTrial?.(run.context);
           let deadlineMs = next.deadlineMs;
-          if (authorization) {
-            await authorization;
-            deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-          }
           let attemptId: string | undefined;
           let callStarted = false;
           let responseStatus: number | undefined;
@@ -222,6 +217,11 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             throw dispatchEvidenceUnavailable(error);
           }
           try {
+            const authorization = this.authorizeTrial?.(run.context);
+            if (authorization) {
+              await authorization;
+              deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
+            }
             deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
             if (OPERATION_CATALOG[run.operation]?.meteringMode === 'model') {
               const environment: OperationEnvironment =
