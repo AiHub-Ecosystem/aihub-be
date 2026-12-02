@@ -1,6 +1,6 @@
 # ADR-0213: Confirm User Account erasure before releasing the email
 
-- Status: Accepted. Implemented by #651. The confirmation producer is tracked in #654.
+- Status: Accepted. Implemented by #651. [ADR-0216](0216-redact-ownership-transfer-audit-detail.md) amends audit redaction. The confirmation producer is tracked in #654.
 - Date: 2026-12-01
 - Related issues: [#651](https://github.com/AiHub-Ecosystem/aihub-be/issues/651), [#653](https://github.com/AiHub-Ecosystem/aihub-be/issues/653), [#654](https://github.com/AiHub-Ecosystem/aihub-be/issues/654)
 - Amends: [ADR-0209](0209-user-account-closure.md), decisions 3, 5, 6, 9, and 11

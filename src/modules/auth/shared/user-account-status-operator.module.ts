@@ -5,7 +5,11 @@ import type {
   UserAccountClosurePort,
 } from './application/user-account-closure.port';
 import type { UserAccountStatusPort } from './application/user-account-status.port';
-import type { AuthTransactionClient } from './infrastructure/auth-prisma';
+import {
+  type AuthTransactionClient,
+  authQueryRows,
+} from './infrastructure/auth-prisma';
+import { isAccountStatus } from './infrastructure/auth-row';
 import { PostgresUserAccountClosureRepository } from './infrastructure/postgres-user-account-closure.repository';
 import { PostgresUserAccountStatusRepository } from './infrastructure/postgres-user-account-status.repository';
 
@@ -17,6 +21,19 @@ export async function lockUserAccountStatus(
     SELECT status FROM user_accounts WHERE id = ${userId} FOR SHARE
   `;
   return account?.status;
+}
+
+export async function tryLockNonClosedUserAccount(
+  transaction: AuthTransactionClient,
+  userId: string,
+): Promise<boolean> {
+  const [account] = await authQueryRows(
+    transaction,
+    'SELECT status FROM user_accounts WHERE id = $1 FOR SHARE SKIP LOCKED',
+    [userId],
+  );
+  const status = account?.['status'];
+  return isAccountStatus(status) && status !== 'closed';
 }
 
 /** Binds user-account status persistence for Operator commands. */

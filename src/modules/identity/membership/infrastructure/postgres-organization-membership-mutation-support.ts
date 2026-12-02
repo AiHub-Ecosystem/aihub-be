@@ -1,12 +1,14 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { tryLockNonClosedUserAccount } from '@/modules/auth/public/user-account-status';
 import {
   auditStamp,
   recordOrganizationAuditDenial,
 } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import type {
-  OrganizationAuditDenial,
-  OrganizationAuditDraft,
+import {
+  type MembershipMutationAuditDraft,
+  type OrganizationAuditDenial,
+  redactUnavailableMembershipAuditTarget,
 } from '@/modules/identity/domain/organization-audit-event';
 import {
   forbidden,
@@ -235,7 +237,7 @@ export function roleChangedAuditDraft(
   target: MutationMembershipRow,
   toRole: OrganizationMembershipRole,
   denial?: OrganizationAuditDenial,
-): OrganizationAuditDraft {
+): MembershipMutationAuditDraft {
   const refused = denial === undefined ? {} : { denial };
   return {
     action: 'membership.role_changed',
@@ -250,7 +252,7 @@ export function roleChangedAuditDraft(
 export function membershipDisabledAuditDraft(
   target: MutationMembershipRow,
   denial?: OrganizationAuditDenial,
-): OrganizationAuditDraft {
+): MembershipMutationAuditDraft {
   const refused = denial === undefined ? {} : { denial };
   return {
     action: 'membership.disabled',
@@ -263,16 +265,14 @@ export function membershipDisabledAuditDraft(
 
 export function ownerTransferredAuditDraft(
   target: MutationMembershipRow,
-  previousOwnerUsername: string,
   denial?: OrganizationAuditDenial,
-): OrganizationAuditDraft {
+): MembershipMutationAuditDraft {
   const refused = denial === undefined ? {} : { denial };
   return {
     action: 'membership.owner_transferred',
     targetUserAccountId: target.userId,
     username: target.username,
     fromRole: target.role,
-    previousOwnerUsername,
     ...refused,
   };
 }
@@ -433,12 +433,24 @@ export function mapUpdatedMembership(value: unknown): {
 async function rethrowMutationFailure(
   client: IdentityRepositoryClient,
   stamp: ReturnType<typeof auditStamp>,
-  refused: OrganizationAuditDraft | undefined,
+  refused: MembershipMutationAuditDraft | undefined,
   error: unknown,
 ): Promise<never> {
   // Denial audit follows rollback; a write failure cannot replace the refusal.
   if (refused !== undefined) {
-    await recordOrganizationAuditDenial(client, stamp, refused);
+    await recordOrganizationAuditDenial(
+      client,
+      stamp,
+      refused,
+      async (transaction) => {
+        // If a concurrent writer holds the row, append evidence without its label.
+        const targetAvailable = await tryLockNonClosedUserAccount(
+          transaction,
+          refused.targetUserAccountId,
+        );
+        return redactUnavailableMembershipAuditTarget(refused, targetAvailable);
+      },
+    );
   }
   if (error instanceof AppError) throw error;
   throw identityStoreUnavailable(error);
@@ -450,12 +462,12 @@ export function prepareMembershipMutation(
   organizationContextPolicy: OrganizationContextPolicy,
 ): {
   readonly stamp: ReturnType<typeof auditStamp>;
-  readonly refuse: (draft: OrganizationAuditDraft) => void;
+  readonly refuse: (draft: MembershipMutationAuditDraft) => void;
   readonly rethrow: (error: unknown) => Promise<never>;
 } {
   validateMutationInput(input, organizationContextPolicy);
   const stamp = auditStamp(input, input.userId, input.context.receivedAt);
-  let refused: OrganizationAuditDraft | undefined;
+  let refused: MembershipMutationAuditDraft | undefined;
 
   return {
     stamp,
@@ -471,7 +483,7 @@ interface AuthorizedMutation {
   readonly caller: MutationMembershipRow;
   readonly target: MutationMembershipRow;
   readonly stamp: ReturnType<typeof auditStamp>;
-  readonly refuse: (draft: OrganizationAuditDraft) => void;
+  readonly refuse: (draft: MembershipMutationAuditDraft) => void;
 }
 
 /**
@@ -486,8 +498,7 @@ export async function runAuthorizedMutation(
   action: OrganizationMembershipMutationAction,
   forbiddenDraft: (
     target: MutationMembershipRow,
-    caller: MutationMembershipRow,
-  ) => OrganizationAuditDraft,
+  ) => MembershipMutationAuditDraft,
   run: (
     context: AuthorizedMutation,
   ) => Promise<OrganizationMembershipMutationResult>,
@@ -508,7 +519,7 @@ export async function runAuthorizedMutation(
         );
         const decision = mutationDecision(action, caller, target);
         if (target !== undefined && decision?.kind === 'forbidden') {
-          mutation.refuse(forbiddenDraft(target, caller));
+          mutation.refuse(forbiddenDraft(target));
         }
         const authorizedTarget = requireAuthorizedMutationTarget(
           action,

@@ -203,7 +203,7 @@ interface InvitationRevokedDraft {
 interface RoleChangedDraft {
   readonly action: 'membership.role_changed';
   readonly targetUserAccountId: string;
-  readonly username: string;
+  readonly username: string | null;
   readonly fromRole: OrganizationAuditRole;
   readonly toRole: OrganizationAuditRole;
   readonly denial?: OrganizationAuditDenial;
@@ -212,7 +212,7 @@ interface RoleChangedDraft {
 interface DisabledDraft {
   readonly action: 'membership.disabled';
   readonly targetUserAccountId: string;
-  readonly username: string;
+  readonly username: string | null;
   readonly role: OrganizationAuditRole;
   readonly denial?: OrganizationAuditDenial;
   /** Set when Account closure ended the membership (ADR-0210). */
@@ -222,10 +222,8 @@ interface DisabledDraft {
 interface OwnerTransferredDraft {
   readonly action: 'membership.owner_transferred';
   readonly targetUserAccountId: string;
-  readonly username: string;
+  readonly username: string | null;
   readonly fromRole: OrganizationAuditRole;
-  /** The outgoing owner, who becomes an admin in the same durable act. */
-  readonly previousOwnerUsername: string;
   readonly denial?: OrganizationAuditDenial;
 }
 
@@ -285,6 +283,18 @@ export type OrganizationAuditDraft =
   | ApiKeyCreatedDraft
   | ApiKeyRotatedDraft
   | ApiKeyRevokedDraft;
+
+export type MembershipMutationAuditDraft =
+  | RoleChangedDraft
+  | DisabledDraft
+  | OwnerTransferredDraft;
+
+export function redactUnavailableMembershipAuditTarget(
+  draft: MembershipMutationAuditDraft,
+  targetAvailable: boolean,
+): MembershipMutationAuditDraft {
+  return targetAvailable ? draft : { ...draft, username: null };
+}
 
 interface Shape {
   readonly targetType: OrganizationAuditTargetType;
@@ -432,12 +442,10 @@ function shape(draft: OrganizationAuditDraft): Shape {
             ? {
                 fromRole: draft.fromRole,
                 toRole: 'owner',
-                previousOwnerUsername: draft.previousOwnerUsername,
                 previousOwnerRole: 'admin',
               }
             : {
                 fromRole: draft.fromRole,
-                previousOwnerUsername: draft.previousOwnerUsername,
                 denial,
               },
         outcome,

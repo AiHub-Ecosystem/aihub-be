@@ -18,11 +18,11 @@ import type {
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import { createOperatorAvatarErasure } from '@/modules/avatar/public/avatar-erasure';
+import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,
   findInvitationCredentials,
   lockInvitationRecipient,
-  redactAccountAuditLabels,
 } from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 
@@ -61,7 +61,7 @@ async function createErasure(
     {
       lockInvitationRecipient,
       findInvitationCredentials,
-      redactAccountAuditLabels,
+      redactAccountAudit,
       eraseAccountInvitations,
     },
     async (userId) => {

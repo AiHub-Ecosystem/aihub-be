@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
@@ -52,7 +53,9 @@ async function insertEvent(
     readonly action?: string;
     readonly outcome?: string;
     readonly targetType?: string;
+    readonly targetId?: string;
     readonly targetLabel?: string | null;
+    readonly detail?: object;
   } = {},
 ): Promise<string> {
   const {
@@ -60,7 +63,9 @@ async function insertEvent(
     action = 'membership.role_changed',
     outcome = 'applied',
     targetType = 'membership',
+    targetId = 'usr_target',
     targetLabel = 'bob',
+    detail = { fromRole: 'member', toRole: 'admin' },
   } = overrides;
 
   await pool.query(
@@ -75,9 +80,9 @@ async function insertEvent(
       action,
       outcome,
       targetType,
-      'usr_target',
+      targetId,
       targetLabel,
-      JSON.stringify({ fromRole: 'member', toRole: 'admin' }),
+      JSON.stringify(detail),
       `req_${ulid()}`,
       new Date('2026-09-21T10:00:00.000Z'),
     ],
@@ -162,6 +167,102 @@ describe('organization audit events against PostgreSQL', () => {
     expect(row.rows[0]?.target_label).toBeNull();
     expect(row.rows[0]?.action).toBe('membership.role_changed');
     expect(row.rows[0]?.actor_user_account_id).toBe(actorId);
+  });
+
+  it('lets a closed actor lose only the copied username on a transfer event', async () => {
+    const id = await insertEvent({
+      action: 'membership.owner_transferred',
+      detail: { previousOwnerUsername: 'alice', fromRole: 'member' },
+    });
+    const redact = () =>
+      pool.query(
+        "UPDATE organization_audit_events SET detail = detail - 'previousOwnerUsername' WHERE id = $1",
+        [id],
+      );
+
+    await expect(redact()).rejects.toThrow(/redaction/);
+    await pool.query(
+      "UPDATE user_accounts SET status = 'closed' WHERE id = $1",
+      [actorId],
+    );
+    const original = await pool.query(
+      'SELECT * FROM organization_audit_events WHERE id = $1',
+      [id],
+    );
+    for (const assignment of [
+      "detail = detail - 'fromRole'",
+      "detail = detail - 'previousOwnerUsername', target_label = NULL",
+      "detail = detail - 'previousOwnerUsername', outcome = 'denied'",
+    ]) {
+      await expect(
+        pool.query(
+          `UPDATE organization_audit_events SET ${assignment} WHERE id = $1`,
+          [id],
+        ),
+      ).rejects.toThrow(/redaction/);
+    }
+    await expect(redact()).resolves.toMatchObject({ rowCount: 1 });
+    const after = await pool.query(
+      'SELECT * FROM organization_audit_events WHERE id = $1',
+      [id],
+    );
+    expect(after.rows).toEqual([
+      { ...original.rows[0], detail: { fromRole: 'member' } },
+    ]);
+  });
+
+  it('backfills legacy transfer detail in batches and preserves active actors', async () => {
+    const closedActorId = `usr_${ulid()}`;
+    const activeEvent = await insertEvent({
+      action: 'membership.owner_transferred',
+      targetId: closedActorId,
+      detail: { previousOwnerUsername: 'alice' },
+    });
+    await pool.query(
+      `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+       VALUES ($1, 'closed-actor', 'closed', now(), now())`,
+      [closedActorId],
+    );
+    await pool.query(
+      `INSERT INTO organization_audit_events (
+         id, organization_id, actor_user_account_id, action, outcome,
+         target_type, target_id, target_label, detail, request_id, occurred_at
+       )
+       SELECT 'oae_' || lpad(n::text, 26, '0'), $1, $2,
+         'membership.owner_transferred', 'denied', 'membership',
+         CASE WHEN n = 1 THEN $2 ELSE $3 END, 'bob',
+         '{"previousOwnerUsername":"alice","denial":"insufficient_authority"}', $4, now()
+       FROM generate_series(1, 251) n`,
+      [ORGANIZATION_ID, closedActorId, actorId, `req_${ulid()}`],
+    );
+
+    const script = readFileSync(
+      'scripts/ops/account-audit-redaction/backfill.sql',
+      'utf8',
+    );
+    const verify = readFileSync(
+      'scripts/ops/account-audit-redaction/verify.sql',
+      'utf8',
+    );
+    await expect(pool.query(verify)).resolves.toMatchObject({
+      rows: [{ remaining: '252' }],
+    });
+    for (const remaining of ['3', '0', '0']) {
+      await pool.query(script);
+      await expect(pool.query(verify)).resolves.toMatchObject({
+        rows: [{ remaining }],
+      });
+    }
+    await expect(
+      pool.query(
+        'SELECT target_label, detail FROM organization_audit_events WHERE id = $1',
+        [activeEvent],
+      ),
+    ).resolves.toMatchObject({
+      rows: [
+        { target_label: null, detail: { previousOwnerUsername: 'alice' } },
+      ],
+    });
   });
 
   it('refuses an identifier that does not follow the audit event convention', async () => {
@@ -456,8 +557,25 @@ describe('organization audit trail read against PostgreSQL', () => {
     );
   });
 
-  it('returns a redacted event with its label absent', async () => {
-    const id = await insertAt(new Date('2026-09-21T10:00:00.000Z'));
+  it('returns retained transfer facts and the closed actor placeholder', async () => {
+    const placeholder = 'closed~abcdefghijklmnopqrstuvwx';
+    await pool.query(
+      "UPDATE user_accounts SET username = $1, status = 'closed' WHERE id = $2",
+      [placeholder, actorId],
+    );
+    const id = await insertEvent({
+      action: 'membership.owner_transferred',
+      outcome: 'denied',
+      detail: {
+        fromRole: 'member',
+        denial: 'insufficient_authority',
+        previousOwnerUsername: 'alice',
+      },
+    });
+    await pool.query(
+      "UPDATE organization_audit_events SET detail = detail - 'previousOwnerUsername' WHERE id = $1",
+      [id],
+    );
     await pool.query(
       'UPDATE organization_audit_events SET target_label = NULL WHERE id = $1',
       [id],
@@ -465,7 +583,13 @@ describe('organization audit trail read against PostgreSQL', () => {
 
     const events = await repository().listAuditEvents(listInput());
 
-    expect(events).toHaveLength(1);
-    expect(events[0]?.targetLabel).toBeNull();
+    expect(events).toEqual([
+      expect.objectContaining({
+        actorUsername: placeholder,
+        targetLabel: null,
+        outcome: 'denied',
+        detail: { fromRole: 'member', denial: 'insufficient_authority' },
+      }),
+    ]);
   });
 });

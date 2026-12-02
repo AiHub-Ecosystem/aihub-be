@@ -1103,6 +1103,41 @@ docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
 
+#### Organization Audit redaction (#653)
+
+After deployment, confirm the expected revision with
+[the deployed state check](#checking-deployed-state) and verify that the previous
+app slots have stopped. The updated writer records ownership transfers without
+copying the actor's username. The `organization_audit_labels` result from
+`user:erase` includes redaction of the historical transfer detail.
+
+From the deployed revision's checkout, run the backfill as the approved database
+operator. Use the Production writer (`db=aihub`) and the Sandbox writer
+(`db=aihub_sandbox`) if it has its own Organization Audit Events. Each invocation
+commits at most 250 redactions and reports only counts. It also clears any
+membership target labels left by an older writer after the target closed.
+
+```bash
+: "${vps:?set vps to the approved database host SSH target}"
+: "${db:?set db to aihub or aihub_sandbox}"
+case "$db" in aihub|aihub_sandbox) ;; *) exit 1 ;; esac
+ssh "$vps" "sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d $db -v ON_ERROR_STOP=1" \
+  < scripts/ops/account-audit-redaction/backfill.sql
+```
+
+Repeat until the remaining count below is zero. A batch can skip rows locked
+by another transaction. If a batch updates zero but the count is positive,
+wait for those transactions to finish and rerun. Record the deployed SHA,
+database, and aggregate counts as rollout evidence.
+
+```bash
+ssh "$vps" "sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d $db -v ON_ERROR_STOP=1" \
+  < scripts/ops/account-audit-redaction/verify.sql
+```
+
+An older image can write the legacy key after rollback. After redeploying the
+updated writer, drain the old slots again and repeat the backfill and count.
+
 #### Avatar erasure (#652)
 
 After rollout, drain older Avatar upload handlers before using this step so

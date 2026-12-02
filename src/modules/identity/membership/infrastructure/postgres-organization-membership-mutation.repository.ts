@@ -152,12 +152,7 @@ export class PostgresOrganizationMembershipMutationRepository
       this.client,
       input,
       'transfer',
-      (target, caller) =>
-        ownerTransferredAuditDraft(
-          target,
-          caller.username,
-          'insufficient_authority',
-        ),
+      (target) => ownerTransferredAuditDraft(target, 'insufficient_authority'),
       async ({ transaction, caller, target, stamp }) => {
         const promotedRows = await identityRows(
           transaction,
@@ -186,7 +181,7 @@ export class PostgresOrganizationMembershipMutationRepository
         await recordOrganizationAuditEvent(
           transaction,
           stamp,
-          ownerTransferredAuditDraft(target, caller.username),
+          ownerTransferredAuditDraft(target),
         );
         return mutationResult(target, promoted.role, promoted.status);
       },

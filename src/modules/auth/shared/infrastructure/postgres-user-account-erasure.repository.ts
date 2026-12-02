@@ -8,7 +8,7 @@ import {
 
 import type {
   AccountErasureSubject,
-  AccountInvitationErasure,
+  AccountOrganizationErasure,
   CredentialErasureStores,
   ErasureStoreStatus,
   IdentityErasureStores,
@@ -52,7 +52,7 @@ export class PostgresUserAccountErasureRepository
   constructor(
     private readonly client: AuthRepositoryClient & { close?(): Promise<void> },
     private readonly eraseEmail: EraseAccountEmail,
-    private readonly invitations: AccountInvitationErasure<AuthTransactionClient>,
+    private readonly organizations: AccountOrganizationErasure<AuthTransactionClient>,
   ) {}
 
   async accountStatus(userAccountId: string): Promise<string | undefined> {
@@ -118,9 +118,15 @@ export class PostgresUserAccountErasureRepository
             ...new Set(identities.map(({ canonicalEmail }) => canonicalEmail)),
           ].sort();
           if (identityAlreadyErased(account.username, canonicalEmails.length)) {
+            stage = 'organization_audit_labels';
+            const auditRows = await this.organizations.redactAccountAudit(
+              transaction,
+              canonicalEmails,
+              userAccountId,
+            );
             return {
               email_delivery_requests: 'already absent',
-              organization_audit_labels: 'already absent',
+              organization_audit_labels: erasureStatusFor(auditRows),
               organization_invitations: 'already absent',
               auth_identities: 'already absent',
               user_accounts: 'already absent',
@@ -129,7 +135,10 @@ export class PostgresUserAccountErasureRepository
           const placeholder = newErasurePlaceholder();
           stage = 'organization_invitations';
           for (const email of canonicalEmails) {
-            await this.invitations.lockInvitationRecipient(transaction, email);
+            await this.organizations.lockInvitationRecipient(
+              transaction,
+              email,
+            );
           }
           stage = 'email_delivery_requests';
           const emailStatus = await this.eraseEmail(transaction, {
@@ -141,13 +150,13 @@ export class PostgresUserAccountErasureRepository
           if (!confirmedErasure(emailStatus))
             throw new UnconfirmedOutbox(emailStatus);
           stage = 'organization_audit_labels';
-          const auditLabels = await this.invitations.redactAccountAuditLabels(
+          const auditRows = await this.organizations.redactAccountAudit(
             transaction,
             canonicalEmails,
             userAccountId,
           );
           stage = 'organization_invitations';
-          const invitations = await this.invitations.eraseAccountInvitations(
+          const invitations = await this.organizations.eraseAccountInvitations(
             transaction,
             canonicalEmails,
           );
@@ -162,7 +171,7 @@ export class PostgresUserAccountErasureRepository
           });
           return {
             email_delivery_requests: emailStatus,
-            organization_audit_labels: erasureStatusFor(auditLabels),
+            organization_audit_labels: erasureStatusFor(auditRows),
             organization_invitations: erasureStatusFor(invitations),
             auth_identities: erasureStatusFor(count),
             user_accounts: 'erased',
