@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { Value } from '@sinclair/typebox/value';
 
+import { waitForBackgroundWork } from '@/common/background-work-tracker';
 import { AccountClosureSoleOwnerErrorSchema } from '@/contracts/auth/account-closure';
 import type { CloseOwnAccountTransactionResult } from '@/modules/auth/accounts/application/close-own-account.port';
 import type { UserAccountErasureResult } from '@/modules/auth/shared/application/user-account-erasure.port';
@@ -14,12 +16,26 @@ import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-toke
 
 const SECRET = 'test-bff-client-secret';
 const ORGANIZATION = { id: 'org_blocking', name: 'Example Organization' };
+const ERASED_STORES = {
+  avatar: 'erased',
+  user_accounts: 'erased',
+  auth_identities: 'erased',
+  email_delivery_requests: 'already absent',
+  organization_audit_labels: 'already absent',
+  organization_invitations: 'already absent',
+  user_mfa_factors: 'already absent',
+  user_mfa_recovery_codes: 'already absent',
+  refresh_tokens: 'erased',
+  web_sessions: 'erased',
+  email_verification_tokens: 'already absent',
+  password_reset_tokens: 'already absent',
+} as const;
 
 describe('Account closure over HTTP', () => {
   let context: LocalAuthTestContext;
   let closure: CloseOwnAccountTransactionResult;
   let liveSession: boolean;
-  let erasure: UserAccountErasureResult;
+  let erase: () => Promise<UserAccountErasureResult>;
 
   beforeAll(async () => {
     context = await createLocalAuthTestContext(
@@ -45,7 +61,7 @@ describe('Account closure over HTTP', () => {
           hasLiveSession: async () => liveSession,
           close: async () => closure,
         },
-        erase: async () => erasure,
+        erase: () => erase(),
       },
     );
   });
@@ -62,7 +78,7 @@ describe('Account closure over HTTP', () => {
     });
     closure = { kind: 'closed' };
     liveSession = true;
-    erasure = { kind: 'not_found' };
+    erase = async () => ({ kind: 'not_found' });
   });
 
   function close(
@@ -203,33 +219,68 @@ describe('Account closure over HTTP', () => {
   });
 
   it('uses distinct success status codes for confirmed and incomplete erasure', async () => {
-    const complete = {
-      avatar: 'erased',
-      user_accounts: 'erased',
-      auth_identities: 'erased',
-      email_delivery_requests: 'already absent',
-      organization_audit_labels: 'already absent',
-      organization_invitations: 'already absent',
-      user_mfa_factors: 'already absent',
-      user_mfa_recovery_codes: 'already absent',
-      refresh_tokens: 'erased',
-      web_sessions: 'erased',
-      email_verification_tokens: 'already absent',
-      password_reset_tokens: 'already absent',
-    } as const;
-    erasure = { kind: 'erased', stores: complete };
+    erase = async () => ({ kind: 'erased', stores: ERASED_STORES });
     const done = await close();
     expect(done.statusCode).toBe(204);
     expect(done.body).toBe('');
     expect(done.headers['cache-control']).toBe('no-store');
 
-    erasure = {
+    erase = async () => ({
       kind: 'incomplete',
-      stores: { ...complete, avatar: 'in progress' },
-    };
+      stores: { ...ERASED_STORES, avatar: 'in progress' },
+    });
     const pending = await close();
     expect(pending.statusCode).toBe(202);
     expect(pending.body).toBe('');
     expect(pending.headers['cache-control']).toBe('no-store');
   });
+
+  it.each(['incomplete', 'rejected'] as const)(
+    'reports a late %s erasure after returning 202',
+    async (outcome) => {
+      const began = Promise.withResolvers<void>();
+      const deferred = Promise.withResolvers<UserAccountErasureResult>();
+      const stores = { ...ERASED_STORES, auth_identities: 'failed' } as const;
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      erase = () => {
+        began.resolve();
+        return deferred.promise;
+      };
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        const response = close();
+        await began.promise;
+        await jest.advanceTimersByTimeAsync(45_000);
+        expect((await response).statusCode).toBe(202);
+        expect(warn.mock.calls).toHaveLength(1);
+
+        if (outcome === 'incomplete')
+          deferred.resolve({ kind: outcome, stores });
+        else deferred.reject(new Error('private erasure error'));
+        await waitForBackgroundWork(1_000);
+
+        const [initial, final] = warn.mock.calls.map(
+          ([message]: unknown[]) => message,
+        );
+        const requestId: unknown = Reflect.get(Object(initial), 'request_id');
+        expect(typeof requestId).toBe('string');
+        expect(initial).toMatchObject({
+          user_account_id: USER_ID,
+          outcome: 'in_progress',
+        });
+        expect(final).toEqual({
+          event: 'account_erasure_incomplete',
+          user_account_id: USER_ID,
+          request_id: requestId,
+          ...(outcome === 'incomplete'
+            ? { outcome, stores }
+            : { outcome: 'unavailable' }),
+        });
+      } finally {
+        deferred.resolve({ kind: 'erased', stores: ERASED_STORES });
+        jest.useRealTimers();
+        warn.mockRestore();
+      }
+    },
+  );
 });

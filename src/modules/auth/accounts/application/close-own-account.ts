@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
@@ -115,26 +114,32 @@ export class CloseOwnAccount implements CloseOwnAccountPort {
       });
     }
 
-    const timer = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     backgroundWorkStarted();
     const erasure = this.erasure
       .erase(input.userId)
       .catch(() => undefined)
+      .then((outcome) => {
+        if (outcome?.kind === 'erased') return 'erased' as const;
+        this.reportIncomplete(input.userId, input.requestId, outcome);
+        return 'incomplete' as const;
+      })
       .finally(backgroundWorkSettled);
     try {
       const result = await Promise.race([
         erasure,
-        delay(ERASURE_RESPONSE_BUDGET_MS, 'in_progress' as const, {
-          signal: timer.signal,
-          ref: false,
+        new Promise<'in_progress'>((resolve) => {
+          timer = setTimeout(
+            () => resolve('in_progress'),
+            ERASURE_RESPONSE_BUDGET_MS,
+          );
         }),
       ]);
-      if (result !== 'in_progress' && result?.kind === 'erased')
-        return 'erased';
+      if (result !== 'in_progress') return result;
       this.reportIncomplete(input.userId, input.requestId, result);
       return 'incomplete';
     } finally {
-      timer.abort();
+      clearTimeout(timer);
     }
   }
 }
