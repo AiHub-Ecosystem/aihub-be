@@ -63,6 +63,7 @@ import {
   testDatabaseUrl,
 } from '../shared/database';
 import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { waitFor } from '../shared/wait-for';
 import {
   createTenantIdentity,
   signUserAssertion,
@@ -132,6 +133,20 @@ function redisQuotaKey(): string {
 
 let controlPlane: ReturnType<typeof createTestPool>;
 let sandbox: ReturnType<typeof createSandboxTestPool>;
+
+/**
+ * Metering bounds its insert at 100 ms and answers without it, so the usage
+ * row can commit just after the response (#2182).
+ */
+function usageRecorded(): Promise<boolean> {
+  return waitFor(async () => {
+    const result = await sandbox.query(
+      'SELECT 1 FROM usage_records WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }, 5_000);
+}
 let redis: ReturnType<typeof createSandboxTestRedis>;
 let app: NestFastifyApplication;
 let controlPlaneApp: NestFastifyApplication;
@@ -1132,6 +1147,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
         [ORGANIZATION_ID],
       ),
     ).resolves.toMatchObject({ rows: [{ count: 0 }] });
+    expect(await usageRecorded()).toBe(true);
     await expect(
       sandbox.query(
         `SELECT environment, billable_requests FROM usage_records
@@ -1192,6 +1208,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
 
     expect(response.statusCode).toBe(200);
     expect(downstreamCalls).toBe(1);
+    expect(await usageRecorded()).toBe(true);
     await expect(
       sandbox.query(
         'SELECT operation FROM sandbox_dispatch_reservations r JOIN usage_records u USING (request_id) WHERE u.organization_id = $1',

@@ -27,6 +27,7 @@ import {
   resetIdentityTables,
   testDatabaseUrl,
 } from '../shared/database';
+import { waitFor } from '../shared/wait-for';
 import {
   allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
@@ -64,18 +65,6 @@ async function resetHandoffSamples(): Promise<number> {
 const sleep = (ms: number): Promise<void> =>
   // real-timer-ok: the test observes asynchronous PostgreSQL and WAL work.
   new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitFor(
-  condition: () => Promise<boolean> | boolean,
-  timeoutMs: number,
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await condition()) return true;
-    await sleep(25);
-  }
-  return condition();
-}
 
 /** Records when the provider first receives each request. */
 class RecordingSender implements EmailSenderPort {
@@ -145,6 +134,13 @@ describe('email outbox WAL consumer', () => {
   afterEach(async () => {
     await consumer?.onApplicationShutdown();
     consumer = undefined;
+    // Shutdown ends the client socket; the walsender exits a moment later and
+    // holds the slot active until then (#2181).
+    if (!(await waitFor(async () => !(await slotActive()), 5_000))) {
+      throw new Error(
+        `replication slot ${walSlot} stayed active after shutdown`,
+      );
+    }
     await pool.query('SELECT pg_drop_replication_slot($1)', [walSlot]);
   });
 
