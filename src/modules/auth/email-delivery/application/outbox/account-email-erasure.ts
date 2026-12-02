@@ -8,10 +8,6 @@ import type {
   InvitationErasureCredential,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 
-// #654 owns producing this distinct kind and clearing its payload at terminal disposition.
-export const ACCOUNT_CLOSURE_CONFIRMATION_KIND =
-  'account_closure_confirmation_email';
-
 type EmailErasureAction =
   | 'keep'
   | 'cancel'

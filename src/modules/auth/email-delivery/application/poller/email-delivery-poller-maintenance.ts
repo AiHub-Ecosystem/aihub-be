@@ -113,8 +113,8 @@ export class EmailDeliveryPollerMaintenance {
     // Settled first: a row whose conflict outcome lands is no longer queued, so
     // the stale sweep cannot cancel it and lose the outcome (#441).
     await this.retryPendingConflictFailures();
-    const stale = await this.cancelStaleRequests();
-    for (const id of stale) {
+    const stale = await this.settleStaleRequests();
+    for (const { id } of stale) {
       this.pendingUnspentAttempts.delete(id);
       this.pendingConflictFailures.delete(id);
     }
@@ -122,7 +122,8 @@ export class EmailDeliveryPollerMaintenance {
     const failed = this.hasPendingAttemptReleases
       ? 0
       : await this.failExhaustedRequests();
-    return { cancelled: stale.length, failed };
+    const cancelled = stale.filter((row) => row.status === 'cancelled').length;
+    return { cancelled, failed: stale.length - cancelled + failed };
   }
 
   async reportUnreportedFailures(): Promise<void> {
@@ -243,22 +244,22 @@ export class EmailDeliveryPollerMaintenance {
     return 'cancelled';
   }
 
-  private async cancelStaleRequests(): Promise<string[]> {
+  private async settleStaleRequests(): Promise<EmailDeliveryRequestRecord[]> {
     const now = this.now();
-    const cancelledIds: string[] = [];
+    const settled: EmailDeliveryRequestRecord[] = [];
     for (const cutoff of STALE_CUTOFFS) {
       try {
-        const cancelled = await this.store.cancelStale({
+        const rows = await this.store.settleStale({
           at: now,
           createdAtOrBefore: new Date(now.getTime() - cutoff.ageMs),
           kinds: cutoff.kinds,
         });
-        cancelledIds.push(...cancelled.map(({ id }) => id));
+        settled.push(...rows);
       } catch {
         // The next pass retries; a stale row stays unsendable either way.
       }
     }
-    return cancelledIds;
+    return settled;
   }
 
   private async failExhaustedRequests(): Promise<number> {

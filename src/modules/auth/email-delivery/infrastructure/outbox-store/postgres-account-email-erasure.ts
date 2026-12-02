@@ -1,10 +1,12 @@
-import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import {
+  ACCOUNT_CLOSURE_CONFIRMATION_KIND,
+  type EmailDeliveryKind,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   EmailPayloadCipherPort,
   EmailPayloadContext,
 } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
 import {
-  ACCOUNT_CLOSURE_CONFIRMATION_KIND,
   accountEmailErasureAction,
   isEmailDeliveryKind,
   isEmailErasureCandidate,

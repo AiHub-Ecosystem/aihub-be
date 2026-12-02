@@ -668,7 +668,7 @@ describe('email outbox dispatch poller', () => {
         createdAt: staleAt,
       });
 
-      await store.cancelStale({
+      await store.settleStale({
         at: NOW,
         createdAtOrBefore: staleAt,
         kinds: EMAIL_DELIVERY_KINDS,
@@ -701,7 +701,7 @@ describe('email outbox dispatch poller', () => {
         ],
       );
 
-      await store.cancelStale({
+      await store.settleStale({
         at: NOW,
         createdAtOrBefore: staleAt,
         kinds: EMAIL_DELIVERY_KINDS,
@@ -741,7 +741,7 @@ describe('email outbox dispatch poller', () => {
         ],
       );
 
-      await store.cancelStale({
+      await store.settleStale({
         at: NOW,
         createdAtOrBefore: staleAt,
         kinds: ['api_key_near_expiry_notification'],
@@ -794,7 +794,7 @@ describe('email outbox dispatch poller', () => {
       const retryAt = new Date(NOW.getTime() + 6 * HOUR);
       await store.releaseDeferred({ id: seeded.id, owner: OWNER_A, retryAt });
 
-      const cancelled = await store.cancelStale({
+      const cancelled = await store.settleStale({
         at: NOW,
         createdAtOrBefore: new Date(NOW.getTime() - 24 * HOUR),
         kinds: EMAIL_DELIVERY_KINDS,
@@ -810,7 +810,7 @@ describe('email outbox dispatch poller', () => {
       const seeded = await seedRequest({ createdAt: staleAt });
       await claim(OWNER_A);
 
-      const cancelled = await store.cancelStale({
+      const cancelled = await store.settleStale({
         at: NOW,
         createdAtOrBefore: staleAt,
         kinds: EMAIL_DELIVERY_KINDS,
@@ -1042,6 +1042,48 @@ describe('email outbox dispatch poller', () => {
   });
 
   describe('dispatch', () => {
+    it('fails an expired closure confirmation only after its live lease ends', async () => {
+      const id = `edr_${ulid()}`;
+      const createdAt = new Date(NOW.getTime() - 24 * HOUR);
+      const kind = 'account_closure_confirmation_email';
+      const ciphertext = cipher.encrypt(
+        JSON.stringify({ email: 'closed@example.com' }),
+        { id, kind },
+      );
+      await pool.query(
+        `INSERT INTO email_delivery_requests (id, kind, payload_ciphertext, created_at)
+         VALUES ($1, $2, $3, $4)`,
+        [id, kind, ciphertext, createdAt],
+      );
+      const claimedAt = new Date(NOW.getTime() - 1);
+      expect(await claim(OWNER_A, { now: claimedAt, leaseMs: 2 })).toHaveLength(
+        1,
+      );
+      const sender = new RecordingSender();
+      let now = NOW;
+      const dispatcher = poller(OWNER_B, sender, () => now);
+
+      expect(await dispatcher.runOnce()).toMatchObject({ failed: 0 });
+      expect(await rowOf(id)).toMatchObject({
+        status: 'queued',
+        payload_ciphertext: ciphertext,
+        lease_owner: OWNER_A,
+      });
+
+      now = new Date(NOW.getTime() + 1);
+      expect(await dispatcher.runOnce()).toMatchObject({ failed: 1 });
+      expect(sender.sends).toEqual([]);
+      expect(await rowOf(id)).toMatchObject({
+        status: 'failed',
+        last_error_code: 'delivery_window_expired',
+        payload_ciphertext: null,
+        completed_at: now,
+        failure_reported_at: now,
+        lease_owner: null,
+        lease_expires_at: null,
+      });
+    });
+
     it('erases the payload once the provider accepts', async () => {
       const seeded = await seedRequest();
 
@@ -1318,7 +1360,7 @@ describe('email outbox dispatch poller', () => {
         },
         markCancelled: (input) => store.markCancelled(input),
         releaseDeferred: (input) => store.releaseDeferred(input),
-        cancelStale: (input) => store.cancelStale(input),
+        settleStale: (input) => store.settleStale(input),
         claimUnreportedFailures: (input) =>
           store.claimUnreportedFailures(input),
         markFailureReported: (input) => store.markFailureReported(input),

@@ -378,3 +378,11 @@ export function composePasswordChangedNotification(
     ].join('\n'),
   };
 }
+
+export function composeAccountClosureConfirmation(email: string): EmailMessage {
+  return {
+    recipient: email,
+    subject: 'Your AIHUB account was closed',
+    text: 'Your AIHUB User Account is closed and all sessions were ended.',
+  };
+}

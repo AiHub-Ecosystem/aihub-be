@@ -1,6 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
 import {
-  type CancelStaleEmailDeliveryRequestsInput,
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
   EMAIL_DELIVERY_CANCEL_REASONS,
@@ -14,6 +13,7 @@ import {
   type EmailDeliveryRequestWriterPort,
   type EmailDeliveryTransaction,
   type InsertEmailDeliveryRequestInput,
+  type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
@@ -39,7 +39,7 @@ import {
   stringValue,
 } from '@/modules/auth/shared/infrastructure/auth-row';
 import { claimEmailDeliveryRequests } from './outbox-store/email-delivery-claim';
-import { CANCEL_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from './outbox-store/email-delivery-stale-cancellation';
+import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from './outbox-store/email-delivery-stale-settlement';
 import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from './outbox-store/email-delivery-wal.constants';
 
 /**
@@ -468,13 +468,13 @@ export class PostgresEmailDeliveryRequestRepository
     );
   }
 
-  async cancelStale(
+  async settleStale(
     client: AuthSqlClient,
-    input: CancelStaleEmailDeliveryRequestsInput,
+    input: SettleStaleEmailDeliveryRequestsInput,
   ): Promise<readonly EmailDeliveryRequestRecord[]> {
     const rows = await authQueryRows(
       client,
-      CANCEL_STALE_EMAIL_DELIVERY_REQUESTS_SQL,
+      SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL,
       [input.at, input.createdAtOrBefore, input.kinds],
     );
     return toKnownRecords(rows);

@@ -1,6 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
 import {
-  type CancelStaleEmailDeliveryRequestsInput,
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
   EMAIL_DELIVERY_REQUEST_STATUSES,
@@ -10,6 +9,7 @@ import {
   type EmailDeliveryRequestRecord,
   type EmailOutboxWalSlotHealth,
   type ReleaseUnspentEmailAttemptInput,
+  type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import type {
   EmailDispatchAttemptOutcomePort,
@@ -313,10 +313,10 @@ export class PostgresEmailDispatchStore
     await this.requests.releaseDeferred(this.client, input);
   }
 
-  cancelStale(
-    input: CancelStaleEmailDeliveryRequestsInput,
+  settleStale(
+    input: SettleStaleEmailDeliveryRequestsInput,
   ): Promise<readonly EmailDeliveryRequestRecord[]> {
-    return this.requests.cancelStale(this.client, input);
+    return this.requests.settleStale(this.client, input);
   }
 
   /** Not part of the dispatch port: only the backlog metrics read it. */

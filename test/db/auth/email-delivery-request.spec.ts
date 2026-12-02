@@ -340,7 +340,7 @@ describe('email delivery request repository', () => {
       [leased, new Date(NOW.getTime() + 60_000)],
     );
 
-    const cancelled = await repository.cancelStale(authClient, {
+    const cancelled = await repository.settleStale(authClient, {
       at: NOW,
       createdAtOrBefore: cutoff,
       kinds: EMAIL_DELIVERY_KINDS,
@@ -399,7 +399,7 @@ describe('email delivery request repository', () => {
       createdAt: new Date(NOW.getTime() - 3_600_000),
     });
     // A terminal row is not waiting, however old it is.
-    await repository.cancelStale(authClient, {
+    await repository.settleStale(authClient, {
       at: NOW,
       createdAtOrBefore: new Date(NOW.getTime() - 3_000_000),
       kinds: EMAIL_DELIVERY_KINDS,

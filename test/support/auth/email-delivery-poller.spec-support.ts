@@ -195,7 +195,7 @@ export class FakeStore implements EmailDispatchPollerPort {
     this.deferredUntil.push(input.retryAt);
   }
 
-  async cancelStale(input: {
+  async settleStale(input: {
     createdAtOrBefore: Date;
     kinds: readonly EmailDeliveryKind[];
   }): Promise<readonly EmailDeliveryRequestRecord[]> {

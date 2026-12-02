@@ -19,6 +19,7 @@ export const EMAIL_DELIVERY_ERROR_CODES = [
   'provider_permanent_rejection',
   'outcome_unknown',
   'payload_unreadable',
+  'delivery_window_expired',
   // Deploy readers before the poller starts writing this value (#266).
   'key_unavailable',
 ] as const;
@@ -60,7 +61,7 @@ export interface ClaimedFailureReport extends EmailDeliveryRequestRecord {
 }
 
 /** Queued rows of `kinds` created at or before `createdAtOrBefore`. */
-export interface CancelStaleEmailDeliveryRequestsInput {
+export interface SettleStaleEmailDeliveryRequestsInput {
   readonly at: Date;
   readonly createdAtOrBefore: Date;
   readonly kinds: readonly EmailDeliveryKind[];

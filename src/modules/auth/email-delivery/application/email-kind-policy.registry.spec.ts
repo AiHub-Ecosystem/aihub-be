@@ -11,7 +11,15 @@ const EXPECTED_POLICIES: readonly {
   readonly priorityTier: number;
   readonly dailyBudgetBucket: 'invitation' | 'priority';
   readonly staleCutoffMs: number;
-  readonly staleCancellationReason: 'credential_expired' | 'not_actionable';
+  readonly staleOutcome:
+    | {
+        readonly status: 'cancelled';
+        readonly reason: 'credential_expired' | 'not_actionable';
+      }
+    | {
+        readonly status: 'failed';
+        readonly errorCode: 'delivery_window_expired';
+      };
   readonly backpressureLifetimeMs: number | null;
 }[] = [
   {
@@ -19,7 +27,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 1,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: DAY_MS,
   },
   {
@@ -27,7 +35,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 0,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: 60 * 60 * 1000,
   },
   {
@@ -35,7 +43,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 3,
     dailyBudgetBucket: 'invitation',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: DAY_MS,
   },
   {
@@ -43,7 +51,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
   },
   {
@@ -51,7 +59,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
   },
   {
@@ -59,7 +67,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
   },
   {
@@ -67,7 +75,15 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: DAY_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
+    backpressureLifetimeMs: null,
+  },
+  {
+    kind: 'account_closure_confirmation_email',
+    priorityTier: 2,
+    dailyBudgetBucket: 'priority',
+    staleCutoffMs: DAY_MS,
+    staleOutcome: { status: 'failed', errorCode: 'delivery_window_expired' },
     backpressureLifetimeMs: null,
   },
   {
@@ -75,7 +91,7 @@ const EXPECTED_POLICIES: readonly {
     priorityTier: 4,
     dailyBudgetBucket: 'invitation',
     staleCutoffMs: 14 * DAY_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
   },
 ];

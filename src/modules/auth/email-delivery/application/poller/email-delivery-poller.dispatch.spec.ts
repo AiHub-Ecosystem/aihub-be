@@ -436,7 +436,7 @@ describe('EmailDeliveryPoller', () => {
   it('continues stale and terminal reconciliation while shared sends are paused', async () => {
     const { poller, store, outageCircuit } = harness();
     outageCircuit.permit = { allowed: false, retryAfterMs: 12_000 };
-    store.stale = [claimed({ id: 'edr_stale' })];
+    store.stale = [claimed({ id: 'edr_stale', status: 'cancelled' })];
     store.exhausted = [
       claimed({
         id: 'edr_exhausted',
@@ -986,7 +986,7 @@ describe('EmailDeliveryPoller', () => {
 
   it('cancels requests older than every credential lifetime before claiming', async () => {
     const { poller, store } = harness();
-    store.stale = [claimed({ id: 'edr_stale' })];
+    store.stale = [claimed({ id: 'edr_stale', status: 'cancelled' })];
 
     const summary = await poller.runOnce();
 

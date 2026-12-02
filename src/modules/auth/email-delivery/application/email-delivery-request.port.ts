@@ -22,7 +22,7 @@ export {
   EMAIL_DELIVERY_CANCEL_REASONS,
   EMAIL_DELIVERY_ERROR_CODES,
   EMAIL_DELIVERY_REQUEST_STATUSES,
-  type CancelStaleEmailDeliveryRequestsInput,
+  type SettleStaleEmailDeliveryRequestsInput,
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
   type EmailDeliveryCancelReason,

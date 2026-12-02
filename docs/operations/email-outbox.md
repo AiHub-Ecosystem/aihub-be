@@ -174,7 +174,8 @@ increase.
 `password_reset_email`, `organization_invite_email`,
 `mfa_enabled_notification`, `mfa_removed_notification`,
 `mfa_recovery_codes_regenerated_notification`, `password_changed_notification`,
-`api_key_near_expiry_notification`). `job` says whether it was Production or
+`account_closure_confirmation_email`, `api_key_near_expiry_notification`).
+`job` says whether it was Production or
 Sandbox. A `kind`-specific rise points at that flow's recipient domain or its
 `from` address, which is the usual cause.
 
@@ -183,7 +184,7 @@ First steps:
 1. Read the failed rows with the query in
    [What an operator can read](#what-an-operator-can-read). Quote the `id`, never
    an address.
-2. Read `last_error_code`. It is one of six codes. `timeout` means the attempt
+2. Read `last_error_code`. `timeout` means the attempt
    ran past the five-second provider timeout; `provider_rejected` means the
    provider declined the API request; `provider_permanent_rejection` means a
    `400` or `422` response ended the request after one attempt;
@@ -194,7 +195,9 @@ First steps:
    an earlier attempt may have been delivered; `payload_unreadable` means the stored payload
    never reached the provider because it was corrupt or invalid;
    `key_unavailable` means its envelope named a key version the instance no
-   longer holds. Nothing else about the provider's answer survives to this
+   longer holds. `delivery_window_expired` means the Account closure
+   confirmation reached its deadline without recorded provider acceptance.
+   Nothing else about the provider's answer survives to this
    point, by design.
 3. If `EmailProviderOutage` is also firing, the provider is the cause; follow
    [Provider-wide outage backoff](#provider-wide-outage-backoff-adr-0122-410).
@@ -378,6 +381,20 @@ hours) is also cancelled as `credential_expired`, at the start of every pass
 and without being opened. MFA notices have no credential; an equally old MFA
 notice is cancelled as `not_actionable`. Both paths erase the queued payload
 without opening it.
+
+An Account closure confirmation can be sent after the canonical address has
+been erased from the User Account. The outbox retains the address in its
+encrypted payload until provider acceptance or terminal failure. After 24 hours
+from enqueue, the poller starts no new send. Once any live lease settles or
+expires, a still queued request fails with `delivery_window_expired` and its
+payload is erased. The existing terminal failure alert reports the request ID
+and kind.
+
+Deploy the schema and reader for `account_closure_confirmation_email` to all
+dispatchers before deploying the self-closure producer from a later release
+under ADR-0128. A predecessor skips rows of an unknown kind and leaves them
+queued. Once the producer runs, the reader release can still drain those rows
+after a rollback.
 
 ## Queue backlog: when dispatch stops
 

@@ -138,8 +138,8 @@ model AuthIdentity {
 ///
 /// `CHECK` constraints are owned by migrations 0027 (id, kind, status, attempts,
 /// error codes, payload and completion states), 0028 (lease owner), 0030 and
-/// 0031 (failure notification), and 0035 (MFA delivery kinds). Two fields carry
-/// database comments that this schema language does not yet read.
+/// 0031 (failure notification), and 0085 and 0086 (current kind check).
+/// Some fields carry database comments that this schema language does not read.
 /// @owner auth
 model EmailDeliveryRequest {
   id                              String   @id

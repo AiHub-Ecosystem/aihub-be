@@ -1,7 +1,10 @@
 import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
 import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { ValidatedEmailDelivery } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import {
+  EMAIL_KIND_POLICIES,
+  type ValidatedEmailDelivery,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
 import type {
   EmailProviderOutageCircuitPort,
@@ -334,6 +337,20 @@ export class EmailDeliveryPollerDispatchSteps {
     // The waits above can outlast the credential; this is the last check
     // before the provider call, not a promise about a concurrent revocation.
     const handoffAt = this.now();
+    const policy = EMAIL_KIND_POLICIES[request.kind];
+    if (
+      policy.staleOutcome.status === 'failed' &&
+      handoffAt.getTime() - request.createdAt.getTime() >= policy.staleCutoffMs
+    ) {
+      await this.pause.releaseProbe(permit.probeToken);
+      await this.store.markFailed({
+        id: request.id,
+        failedAt: handoffAt,
+        errorCode: policy.staleOutcome.errorCode,
+        owner: this.options.owner,
+      });
+      return 'failed';
+    }
     if (
       credential !== undefined &&
       isCredentialExpired(credential.expiresAt, handoffAt)
@@ -344,7 +361,7 @@ export class EmailDeliveryPollerDispatchSteps {
 
     let response: EmailProviderResponse;
     try {
-      response = await this.deliver(request, message);
+      response = await this.deliver(request, message, handoffAt);
     } catch (error) {
       if (error instanceof EmailProviderTransportError) {
         const failedAt = this.now();
@@ -482,11 +499,11 @@ export class EmailDeliveryPollerDispatchSteps {
   private async deliver(
     request: EmailDeliveryRequestRecord,
     message: EmailMessage,
+    handedOffAt: Date,
   ): Promise<EmailProviderResponse> {
     // The row's own id is the provider idempotency key: it is already unique,
     // already durable, and already what every attempt of this request has
     // used, so an uncertain handoff can be retried without a second email.
-    const handedOffAt = this.now();
     const response = await this.sender.send(message, {
       idempotencyKey: request.id,
     });

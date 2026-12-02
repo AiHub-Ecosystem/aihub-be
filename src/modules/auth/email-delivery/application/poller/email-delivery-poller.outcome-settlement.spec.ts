@@ -212,9 +212,9 @@ describe('EmailDeliveryPoller conflict whose terminal write is rejected (#441)',
       }
       if (status === 'queued') status = 'failed';
     };
-    const cancelStale = store.cancelStale.bind(store);
-    store.cancelStale = async (input) => {
-      const rows = await cancelStale(input);
+    const settleStale = store.settleStale.bind(store);
+    store.settleStale = async (input) => {
+      const rows = await settleStale(input);
       if (rows.length === 0 || status !== 'queued') return [];
       status = 'cancelled';
       return rows;

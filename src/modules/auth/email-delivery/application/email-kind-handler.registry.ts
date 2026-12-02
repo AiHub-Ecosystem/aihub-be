@@ -5,6 +5,7 @@ import { isRecord } from '@/common/is-record';
 import { OPAQUE_TOKEN_BINDINGS } from '@/common/security/opaque-token-issuer';
 import {
   type MfaSecurityNotificationInput,
+  composeAccountClosureConfirmation,
   composeApiKeyNearExpiryNotification,
   composeMfaSecurityNotification,
   composeOrganizationInviteEmail,
@@ -19,11 +20,11 @@ import {
   ApiKeyNearExpiryNotificationPayloadSchema,
   type AuthEmailDeliveryPayload,
   AuthEmailDeliveryPayloadSchema,
+  EmailAddressOnlyPayloadSchema,
   type EmailNoticeResolvers,
   INVITE_EMAIL_ROLES,
   MfaSecurityNotificationPayloadSchema,
   OrganizationInviteEmailDeliveryPayloadSchema,
-  PasswordChangedNotificationPayloadSchema,
 } from './payload/email-delivery-payload';
 
 type Credential = Pick<AuthEmailDeliveryPayload, 'token' | 'expiresAt'>;
@@ -129,13 +130,15 @@ export const MAX_CREDENTIAL_LIFETIME_MS = Math.max(
 );
 
 const API_KEY_NEAR_EXPIRY_KIND = 'api_key_near_expiry_notification';
+export const ACCOUNT_CLOSURE_CONFIRMATION_KIND =
+  'account_closure_confirmation_email';
 
 function mfaSecurityNotice(action: MfaSecurityNotificationInput['action']) {
   return {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
     handler: createEmailKindHandler(
       MfaSecurityNotificationPayloadSchema,
@@ -150,7 +153,7 @@ export const EMAIL_KIND_POLICIES = {
     priorityTier: 1,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: OPAQUE_TOKEN_BINDINGS.verification.ttlMs,
     handler: createEmailKindHandler(
       AuthEmailDeliveryPayloadSchema,
@@ -170,7 +173,7 @@ export const EMAIL_KIND_POLICIES = {
     priorityTier: 0,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: OPAQUE_TOKEN_BINDINGS.passwordReset.ttlMs,
     handler: createEmailKindHandler(
       AuthEmailDeliveryPayloadSchema,
@@ -190,7 +193,7 @@ export const EMAIL_KIND_POLICIES = {
     priorityTier: 3,
     dailyBudgetBucket: 'invitation',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'credential_expired',
+    staleOutcome: { status: 'cancelled', reason: 'credential_expired' },
     backpressureLifetimeMs: OPAQUE_TOKEN_BINDINGS.organizationInvite.ttlMs,
     handler: createEmailKindHandler(
       OrganizationInviteEmailDeliveryPayloadSchema,
@@ -221,19 +224,31 @@ export const EMAIL_KIND_POLICIES = {
     priorityTier: 2,
     dailyBudgetBucket: 'priority',
     staleCutoffMs: MAX_CREDENTIAL_LIFETIME_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
     handler: createEmailKindHandler(
-      PasswordChangedNotificationPayloadSchema,
+      EmailAddressOnlyPayloadSchema,
       () => undefined,
       (payload) => composePasswordChangedNotification(payload),
+    ),
+  },
+  [ACCOUNT_CLOSURE_CONFIRMATION_KIND]: {
+    priorityTier: 2,
+    dailyBudgetBucket: 'priority',
+    staleCutoffMs: 24 * 60 * 60 * 1_000,
+    staleOutcome: { status: 'failed', errorCode: 'delivery_window_expired' },
+    backpressureLifetimeMs: null,
+    handler: createEmailKindHandler(
+      EmailAddressOnlyPayloadSchema,
+      () => undefined,
+      ({ email }) => composeAccountClosureConfirmation(email),
     ),
   },
   [API_KEY_NEAR_EXPIRY_KIND]: {
     priorityTier: 4,
     dailyBudgetBucket: 'invitation',
     staleCutoffMs: API_KEY_NEAR_EXPIRY_WINDOW_MS,
-    staleCancellationReason: 'not_actionable',
+    staleOutcome: { status: 'cancelled', reason: 'not_actionable' },
     backpressureLifetimeMs: null,
     handler: createEmailKindHandler(
       ApiKeyNearExpiryNotificationPayloadSchema,

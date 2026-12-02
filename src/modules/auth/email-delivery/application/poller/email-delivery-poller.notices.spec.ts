@@ -4,12 +4,70 @@ import {
   type EmailNoticeResolvers,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import {
+  HOUR,
   NOW,
   ROW_ID,
   claimed,
   harness,
 } from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
 import { MAX_CREDENTIAL_LIFETIME_MS } from './email-delivery-poller';
+
+describe('EmailDeliveryPoller account closure confirmations', () => {
+  it('sends a confirmation without consulting the erased account credentials', async () => {
+    const { poller, store, sender, credentials } = harness({
+      payload: { email: 'closed@example.com' },
+      credential: 'closed',
+    });
+    store.claimResult = [
+      claimed({ kind: 'account_closure_confirmation_email' }),
+    ];
+
+    expect(await poller.runOnce()).toMatchObject({ providerAccepted: 1 });
+    expect(credentials.checked).toEqual([]);
+    expect(sender.sends).toMatchObject([
+      {
+        idempotencyKey: ROW_ID,
+        message: {
+          recipient: 'closed@example.com',
+          subject: 'Your AIHUB account was closed',
+        },
+      },
+    ]);
+  });
+
+  it('does not hand off a confirmation when its window ends during preflight', async () => {
+    let now = NOW;
+    const terminalFailures: unknown[] = [];
+    const { poller, store, sender } = harness({
+      payload: { email: 'closed@example.com' },
+      now: () => now,
+      onTerminalFailure: (failure) => terminalFailures.push(failure),
+      dailySendBudget: {
+        reserve: async () => {
+          now = new Date(NOW.getTime() + 1);
+          return { reserved: true };
+        },
+        usage: async () => ({ used: 0, limit: 1 }),
+      },
+    });
+    store.claimResult = [
+      claimed({
+        kind: 'account_closure_confirmation_email',
+        createdAt: new Date(NOW.getTime() - 24 * HOUR + 1),
+      }),
+    ];
+
+    expect(await poller.runOnce()).toMatchObject({ failed: 1 });
+    expect(sender.sends).toEqual([]);
+    expect(terminalFailures).toEqual([
+      {
+        id: ROW_ID,
+        kind: 'account_closure_confirmation_email',
+        errorCode: 'delivery_window_expired',
+      },
+    ]);
+  });
+});
 
 const PAYLOAD: ApiKeyNearExpiryNotificationPayload = {
   organizationId: 'org_123',
@@ -109,6 +167,7 @@ describe('EmailDeliveryPoller near-expiry notices', () => {
           'mfa_removed_notification',
           'mfa_recovery_codes_regenerated_notification',
           'password_changed_notification',
+          'account_closure_confirmation_email',
         ],
       },
       {

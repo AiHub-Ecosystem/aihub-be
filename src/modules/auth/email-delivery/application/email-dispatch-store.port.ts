@@ -1,5 +1,4 @@
 import type {
-  CancelStaleEmailDeliveryRequestsInput,
   ClaimEmailDeliveryRequestsInput,
   ClaimedFailureReport,
   EmailDeliveryCancelReason,
@@ -7,6 +6,7 @@ import type {
   EmailDeliveryErrorCode,
   EmailDeliveryRequestRecord,
   ReleaseUnspentEmailAttemptInput,
+  SettleStaleEmailDeliveryRequestsInput,
 } from './email-delivery-request.types';
 import type { EmailDeliveryKind } from './email-kind-handler.registry';
 
@@ -88,13 +88,12 @@ export interface EmailDispatchAttemptOutcomePort {
 
 export interface EmailDispatchSweepPort {
   /**
-   * Cancels queued requests created at or before `createdAtOrBefore` whose lease
-   * has lapsed, and erases their payload, without opening it. Every credential an
-   * Email Delivery Request carries has expired by then, so the request can never
-   * be sent; this is what erases a payload no instance can decrypt (ADR-0074).
+   * Settles queued requests past their kind's cutoff once no dispatch lease is
+   * live. Erases the payload without opening it and records a cancellation or
+   * terminal failure according to the kind.
    */
-  cancelStale(
-    input: CancelStaleEmailDeliveryRequestsInput,
+  settleStale(
+    input: SettleStaleEmailDeliveryRequestsInput,
   ): Promise<readonly EmailDeliveryRequestRecord[]>;
   /**
    * Requests that spent their last attempt without a recorded outcome, whose
