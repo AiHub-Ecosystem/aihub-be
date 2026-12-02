@@ -1,6 +1,6 @@
 # ADR-0218: AI Service Dispatch Fair Share
 
-- Status: Accepted. Implementation pending.
+- Status: Accepted
 - Date: 2026-12-02
 - Approval: User approval of the recommended options for Q1–Q16 in the local issue #1605 design discussion.
 - Related issue: [#1605](https://github.com/AiHub-Ecosystem/aihub-be/issues/1605)
@@ -42,10 +42,10 @@ run.
    other Organizations still reach dispatch. When two or more Organizations
    fill the origin, the load is real and shedding behaves as before.
 3. **Bounded wait.** A dispatch that cannot take a slot waits in its
-   Organization's FIFO queue for that origin. When a slot frees, the next
-   waiter is taken round-robin across Organizations that are below their
-   ceiling, with equal weights. `max_concurrent` is a ceiling, not a priority,
-   and is not used as a weight.
+   Organization's FIFO queue for that origin. When a slot frees, it goes to
+   the waiting Organization below its ceiling that holds the fewest slots;
+   ties go round-robin. All Organizations weigh the same: `max_concurrent` is
+   a ceiling, not a priority, and is not used as a weight.
 4. **Limits.** A waiter leaves the queue after `min(2 s, remaining dispatch
 deadline)` or when its request is aborted. One Organization may have at most
    10 waiters per origin. These are constants in a policy object beside the
@@ -59,7 +59,11 @@ deadline)` or when its request is aborted. One Organization may have at most
    - A wait that expires while the Organization is below its ceiling means the
      origin is saturated. It returns the existing `503 AI_SERVICE_UNAVAILABLE`
      with `ai_service:bulkhead_exhausted`.
-     No new public error code is added.
+   - An abort ends a wait exactly as its bound does, with the same 429 or 503.
+     The dispatch deadline usually fires at that bound too, so one rule keeps
+     the answer deterministic.
+     No new public error code is added. Refusals and abandoned waits never
+     reached the provider, so the circuit breaker does not count them.
 6. **Unattributed dispatch.** A dispatch without an Organization ID uses one
    shared bucket that is treated as a single Organization.
 7. **Process-local.** Queues and ceilings live in each process, because the
@@ -102,4 +106,5 @@ dispatch without waiting for the burst to drain and without being shed.
 
 Customers see no new error code; refusals are told apart only by diagnostic
 and metrics. The fairness guarantee is per instance. Specs verify the ordering
-deterministically with a fake clock rather than by measuring p99 latency.
+deterministically with held downstream responses rather than by measuring p99
+latency.

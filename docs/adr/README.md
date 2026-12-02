@@ -61,4 +61,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0215](0215-sandbox-writing-practice-session-upstream-assignment.md) | Keep Sandbox Writing practice sessions on their assigned upstream       | Accepted. Sandbox cutover pending. Amends ADR-0202.      |
 | [0216](0216-redact-ownership-transfer-audit-detail.md)               | Redact closed-account ownership transfer audit detail                   | Accepted. Rollout verification pending.                  |
 | [0217](0217-serialize-global-refresh-session-revocation.md)          | Serialize global Refresh Session revocation with token rotation         | Accepted. Amends ADR-0158.                               |
-| [0218](0218-ai-service-dispatch-fair-share.md)                       | AI Service Dispatch Fair Share                                          | Accepted. Implementation pending. Builds on ADR-0185.    |
+| [0218](0218-ai-service-dispatch-fair-share.md)                       | AI Service Dispatch Fair Share                                          | Accepted. Builds on ADR-0185.                            |

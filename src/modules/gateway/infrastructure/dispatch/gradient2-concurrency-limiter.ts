@@ -118,10 +118,14 @@ export class Gradient2ConcurrencyLimiter {
     }
   }
 
-  tryAcquire(origin: string): boolean {
+  /**
+   * `countDrop` is off for a waiter probing for room: only a refusal the
+   * caller actually receives counts as a dropped request.
+   */
+  tryAcquire(origin: string, countDrop = true): boolean {
     const state = this.state(origin);
     if (state.inFlight >= state.limit.getLimit()) {
-      recordDownstreamLimitDropped(origin);
+      if (countDrop) recordDownstreamLimitDropped(origin);
       return false;
     }
     state.inFlight += 1;
@@ -135,6 +139,10 @@ export class Gradient2ConcurrencyLimiter {
     state.inFlight -= 1;
     state.limit.onSample(rttMs, state.inFlight + 1, !state.saturated);
     if (state.inFlight === 0) state.saturated = false;
+  }
+
+  limitOf(origin: string): number {
+    return this.state(origin).limit.getLimit();
   }
 
   snapshot(): readonly DownstreamConcurrencySample[] {
