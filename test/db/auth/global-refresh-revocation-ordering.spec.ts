@@ -142,6 +142,24 @@ function revokeAll(repository: PostgresUserAccountStatusRepository) {
   });
 }
 
+/** Holds a rotation after it stores `successor`, then revokes behind it. */
+function revokeWhileRotating(
+  token: IssuedRefreshToken,
+  successor: IssuedRefreshToken,
+) {
+  return racePausedFirst(
+    pool,
+    client,
+    (pausedClient) =>
+      rotate(
+        new PostgresRefreshSessionRepository(pausedClient),
+        token,
+        successor,
+      ),
+    () => revokeAll(statuses),
+  );
+}
+
 async function openTokens(): Promise<number> {
   const result = await pool.query<{ open: string }>(
     'SELECT COUNT(*)::text AS open FROM refresh_tokens WHERE revoked_at IS NULL',
@@ -150,36 +168,32 @@ async function openTokens(): Promise<number> {
 }
 
 describe('global Refresh Session revocation and concurrent rotation (#2163)', () => {
-  it('revokes a successor whose rotation commits while the revocation waits', async () => {
-    const rotating = await seedFamily();
-    const bystander = await seedFamily();
-    const successor = newRefreshToken(rotating.token.familyId);
+  it.each(['another account', 'the same account'] as const)(
+    'revokes a successor whose rotation commits while the revocation waits, with another family on %s',
+    async (otherOwner) => {
+      const rotating = await seedFamily();
+      const other = await seedFamily(
+        otherOwner === 'the same account' ? rotating.userId : undefined,
+      );
+      const successor = newRefreshToken(rotating.token.familyId);
 
-    const [rotation, revocation] = await racePausedFirst(
-      pool,
-      client,
-      (pausedClient) =>
-        rotate(
-          new PostgresRefreshSessionRepository(pausedClient),
-          rotating.token,
-          successor,
-        ),
-      () => revokeAll(statuses),
-    );
+      const [rotation, revocation] = await revokeWhileRotating(
+        rotating.token,
+        successor,
+      );
 
-    expect(rotation).toEqual({ kind: 'rotated', userId: rotating.userId });
-    // The used predecessor, its successor, and the bystander's token.
-    expect(revocation).toEqual({ kind: 'revoked', revokedCount: 3 });
-    expect(await openTokens()).toBe(0);
-    await expect(rotate(refreshSessions, successor)).resolves.toEqual({
-      kind: 'invalid',
-      reason: 'revoked',
-    });
-    await expect(rotate(refreshSessions, bystander.token)).resolves.toEqual({
-      kind: 'invalid',
-      reason: 'revoked',
-    });
-  });
+      expect(rotation).toEqual({ kind: 'rotated', userId: rotating.userId });
+      // The used predecessor, its successor, and the other family's token.
+      expect(revocation).toEqual({ kind: 'revoked', revokedCount: 3 });
+      expect(await openTokens()).toBe(0);
+      for (const token of [successor, other.token]) {
+        await expect(rotate(refreshSessions, token)).resolves.toEqual({
+          kind: 'invalid',
+          reason: 'revoked',
+        });
+      }
+    },
+  );
 
   it('refuses a rotation that waits behind the revocation', async () => {
     const rotating = await seedFamily();
