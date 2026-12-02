@@ -290,20 +290,25 @@ export class EmailDeliveryPollerDispatchSteps {
         await this.pause.releaseProbe(input.permit.probeToken);
         const deniedAt = this.now();
         const expiresAt = input.delivery.credential()?.expiresAt;
-        const remainingCredentialLifetime =
-          expiresAt === undefined
-            ? Infinity
-            : Date.parse(expiresAt) - deniedAt.getTime();
+        if (
+          expiresAt !== undefined &&
+          isCredentialExpired(expiresAt, deniedAt)
+        ) {
+          return this.maintenance.cancel(
+            input.request,
+            'credential_expired',
+            deniedAt,
+          );
+        }
         return this.maintenance.defer(
           input.request,
           deniedAt,
-          Number.isFinite(remainingCredentialLifetime) &&
-            remainingCredentialLifetime > 0
-            ? Math.min(
+          expiresAt === undefined
+            ? budgetReservation.retryAfterMs
+            : Math.min(
                 budgetReservation.retryAfterMs,
-                remainingCredentialLifetime,
-              )
-            : budgetReservation.retryAfterMs,
+                Date.parse(expiresAt) - deniedAt.getTime(),
+              ),
         );
       }
     }

@@ -404,6 +404,40 @@ async function setAttemptEvidence(
 }
 
 describe('email outbox dispatch poller', () => {
+  it('cancels a password reset that expires during a denied budget reservation', async () => {
+    const expiresAt = new Date(NOW.getTime() + HOUR);
+    let now = new Date(expiresAt.getTime() - 1);
+    const reset = await seedRequest({
+      kind: 'password_reset_email',
+      expiresAt,
+    });
+    const budget = new PostgresEmailDailySendBudget(
+      () => pool,
+      emailDailySendBudgetLimits(5),
+    );
+    jest.spyOn(budget, 'reserve').mockImplementation(async () => {
+      now = expiresAt;
+      return { reserved: false, retryAfterMs: 12 * HOUR };
+    });
+    const sender = new RecordingSender();
+    const worker = poller(OWNER_A, sender, () => now, budget);
+
+    await expect(store.backlog({ now })).resolves.toEqual([
+      expect.objectContaining({ kind: 'password_reset_email', queued: 1 }),
+    ]);
+    expect((await worker.runOnce()).cancelled).toBe(1);
+    expect(await rowOf(reset.id)).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'credential_expired',
+      attempts: 0,
+      payload_ciphertext: null,
+      lease_owner: null,
+      lease_expires_at: null,
+    });
+    expect(sender.sends).toHaveLength(0);
+    await expect(store.backlog({ now })).resolves.toEqual([]);
+  });
+
   it('still hands off a password reset after verification mail fills the shared daily budget', async () => {
     const budget = new PostgresEmailDailySendBudget(
       () => pool,
