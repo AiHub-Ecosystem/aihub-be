@@ -281,4 +281,54 @@ describe('runRevokeAllRefreshSessionsCommand', () => {
     expect(outcome).toBe('actor_invalid');
     expect(lines[0]).toBe('bad_operator is not an active AIHUB User Account.');
   });
+
+  it.each([
+    ['lock_timeout', '55P03', 'canceling statement due to lock timeout'],
+    [
+      'statement_timeout',
+      '57014',
+      'canceling statement due to statement timeout',
+    ],
+  ])(
+    'fails explicitly on %s without claiming any revocation',
+    async (kind, code, message) => {
+      const repository = new UserAccountStatusFake();
+      repository.revokeAllRefreshSessions = async () => {
+        throw new Error('Auth transaction failed', {
+          cause: Object.assign(new Error(message), { code }),
+        });
+      };
+      const lines: string[] = [];
+
+      await expect(
+        runRevokeAllRefreshSessionsCommand({
+          databaseUrl: 'postgres://unused',
+          actorUsername: 'operator_alice',
+          repository,
+          emit: (l) => lines.push(l),
+        }),
+      ).rejects.toThrow(
+        `No refresh session was revoked and nothing was recorded: the database ${kind} ended the command before it committed. Rerun session:revoke-all-refresh.`,
+      );
+      expect(lines).toEqual([]);
+      expect(repository.closed).toBe(true);
+    },
+  );
+
+  it('passes any other failure through unchanged', async () => {
+    const repository = new UserAccountStatusFake();
+    const failure = new Error('connection refused');
+    repository.revokeAllRefreshSessions = async () => {
+      throw failure;
+    };
+
+    await expect(
+      runRevokeAllRefreshSessionsCommand({
+        databaseUrl: 'postgres://unused',
+        actorUsername: 'operator_alice',
+        repository,
+        emit: () => undefined,
+      }),
+    ).rejects.toBe(failure);
+  });
 });

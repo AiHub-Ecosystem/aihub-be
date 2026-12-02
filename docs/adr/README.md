@@ -60,3 +60,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0214](0214-erase-closed-account-avatars-at-origin.md)               | Erase closed-account Avatars at the origin before removing their record | Accepted. Origin rollout check pending.                  |
 | [0215](0215-sandbox-writing-practice-session-upstream-assignment.md) | Keep Sandbox Writing practice sessions on their assigned upstream       | Accepted. Sandbox cutover pending. Amends ADR-0202.      |
 | [0216](0216-redact-ownership-transfer-audit-detail.md)               | Redact closed-account ownership transfer audit detail                   | Accepted. Rollout verification pending.                  |
+| [0217](0217-serialize-global-refresh-session-revocation.md)          | Serialize global Refresh Session revocation with token rotation         | Accepted. Amends ADR-0158.                               |

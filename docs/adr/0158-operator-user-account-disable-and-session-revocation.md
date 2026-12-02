@@ -1,6 +1,6 @@
 # ADR-0158: Operator disable of User Accounts and session revocation boundary
 
-- Status: Accepted; amended by [ADR-0209](0209-user-account-closure.md), which adds the terminal `closed` status that `user:restore` refuses, and the `user_account.closed` status-audit action with its `reason`
+- Status: Accepted; amended by [ADR-0209](0209-user-account-closure.md), which adds the terminal `closed` status that `user:restore` refuses, and the `user_account.closed` status-audit action with its `reason`; amended by [ADR-0217](0217-serialize-global-refresh-session-revocation.md), which serializes `session:revoke-all-refresh` with token rotation
 - Date: 2026-11-08
 - Related: [#367](https://github.com/AiHub-Ecosystem/aihub-be/issues/367), [#302](https://github.com/AiHub-Ecosystem/aihub-be/issues/302), [#488](https://github.com/AiHub-Ecosystem/aihub-be/issues/488), [#518](https://github.com/AiHub-Ecosystem/aihub-be/issues/518), [#293](https://github.com/AiHub-Ecosystem/aihub-be/issues/293), [ADR-0022](0022-aihub-local-user-authentication.md), [ADR-0024](0024-rotating-refresh-session-boundary.md), [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md), [ADR-0150](0150-revoke-individual-user-access-jwts.md)
 
