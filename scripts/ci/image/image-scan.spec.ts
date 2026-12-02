@@ -210,6 +210,41 @@ describe('container image vulnerability scanning (#331)', () => {
     });
   });
 
+  describe('runtime image remediation (#2123)', () => {
+    const dockerfile = readFileSync('Dockerfile', 'utf8');
+    const runtime = dockerfile.slice(dockerfile.indexOf(' AS runtime'));
+
+    it('drops npm from the runtime stage, which runs only node', () => {
+      expect(runtime).toMatch(
+        /rm -rf[^\n]*(?:\\\n[^\n]*)*\/usr\/local\/lib\/node_modules\/npm/,
+      );
+      expect(runtime).toContain('/usr/local/bin/npm');
+      expect(runtime).toContain('/usr/local/bin/npx');
+    });
+
+    it('pins every Debian package the runtime stage upgrades', () => {
+      const install = runtime.match(/apt-get install[\s\S]*?(?=&&|\n\n)/)?.[0];
+      const packages = (install ?? '')
+        .split(/\s+/)
+        .filter((word) => /^[a-z0-9][a-z0-9.+-]*=/.test(word));
+
+      expect(install).toContain('--only-upgrade');
+      expect(packages.length).toBeGreaterThan(0);
+      for (const pinned of packages) {
+        expect(pinned).toMatch(/^[a-z0-9][a-z0-9.+-]*=[\w.:+~-]+$/);
+      }
+    });
+
+    it('gives every accepted CVE a reason with an expiry date', () => {
+      const grype = readFileSync('.grype.yaml', 'utf8');
+      const entries = grype.match(/^\s*- vulnerability: \S+/gm) ?? [];
+      const reasons =
+        grype.match(/^\s*reason: .*expires \d{4}-\d{2}-\d{2}/gm) ?? [];
+
+      expect(reasons).toHaveLength(entries.length);
+    });
+  });
+
   it('documents the base-image digest bump procedure and accepted CVE policy', () => {
     const docPath = 'docs/operations/image-vulnerability-scanning.md';
     expect(existsSync(docPath)).toBe(true);

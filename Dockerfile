@@ -1,7 +1,7 @@
 # Pinned by digest so two builds of one commit cannot differ by a base image
 # repoint. Bump when Node publishes a security patch for this version, or
 # monthly, whichever comes first (ADR-0064).
-FROM node:22.23.4-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d AS base
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 
 WORKDIR /app
 
@@ -24,7 +24,7 @@ RUN HUSKY=0 bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM node:22.23.4-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d AS runtime
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 
 # `revision` is the commit the running image came from. The deployed checkout
 # has no `.git`, so without this label `docker inspect` cannot tell an operator
@@ -39,6 +39,20 @@ ENV NODE_ENV=production \
     UV_THREADPOOL_SIZE=4
 
 WORKDIR /app
+
+# #2123: the base image still ships the bookworm zlib and PAM builds that
+# Debian LTS fixed (DLA-4951-1, DLA-4941-1); exact versions keep two builds of
+# one commit identical. The runtime runs only `node`, so it drops npm and npx,
+# whose bundled dependencies carry the image's other fixable advisories.
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends --only-upgrade \
+    zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    libpam0g=1.5.2-6+deb12u3 \
+    libpam-modules=1.5.2-6+deb12u3 \
+    libpam-modules-bin=1.5.2-6+deb12u3 \
+    libpam-runtime=1.5.2-6+deb12u3 \
+  && rm -rf /var/lib/apt/lists/* \
+    /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 RUN groupadd --system --gid 10001 aihub \
   && useradd --system --uid 10001 --gid 10001 --no-create-home aihub
