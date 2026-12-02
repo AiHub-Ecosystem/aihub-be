@@ -83,7 +83,7 @@ async function loadOrCreatePrivateKey() {
     `Created ${PRIVATE_KEY_FILE} and ${JWKS_FILE}. Register it once:`,
   );
   console.error(
-    `  bun run cli identity:set --org org_... --issuer ${issuer} --public-keys-file ./${JWKS_FILE}\n`,
+    `  bun run cli identity:set --org org_... --actor <your-username> --issuer ${issuer} --public-keys-file ./${JWKS_FILE}\n`,
   );
 
   return privateKey;

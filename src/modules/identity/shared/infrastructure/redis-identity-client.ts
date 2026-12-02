@@ -27,7 +27,7 @@ export interface RedisIdentityClient {
   quit(): Promise<unknown>;
 }
 
-class IoredisIdentityClient implements RedisIdentityClient {
+export class IoredisIdentityClient implements RedisIdentityClient {
   constructor(private readonly client: Redis) {}
 
   get(key: string): Promise<string | null> {

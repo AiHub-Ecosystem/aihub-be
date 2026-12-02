@@ -32,7 +32,7 @@ pnpm cli key:create --org org_01J8... --actor ops-alice --name "Prod backend" \
 
 pnpm cli key:revoke   --key ak_01J8... --actor ops-alice
 
-pnpm cli identity:set --org org_01J8... --issuer https://acme.edu \
+pnpm cli identity:set --org org_01J8... --actor <operator-username> --issuer https://acme.edu \
                       --jwks-url https://acme.edu/.well-known/jwks.json
 ```
 

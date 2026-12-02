@@ -39,6 +39,7 @@
     // surface.
     "src/cli/commands/avatar-recovery.ts",
     "src/cli/commands/billing-statement.ts",
+    "src/cli/commands/identity-config.ts",
     "src/cli/commands/organization-api-key.ts",
     "src/cli/commands/organization-create.ts",
     "src/cli/commands/organization-entitlement.ts",

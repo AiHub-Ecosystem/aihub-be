@@ -25,7 +25,7 @@ if (existsSync(ENV_FILE)) {
 const name = process.argv[2] ?? 'Demo Org';
 const issuer = process.env.DEMO_ASSERTION_ISSUER ?? 'https://demo.acme.edu';
 const environment = process.env.DEMO_ENVIRONMENT ?? 'development';
-// The operator's own active AIHUB User Account. `key:create` records it as the
+// The operator's own active AIHUB User Account. Identity and key writes record it as the
 // actor of the audit event, so it must exist before anything is created.
 const actor = process.env.DEMO_OPERATOR_USERNAME?.trim() ?? '';
 
@@ -88,6 +88,8 @@ cli(
   'identity:set',
   '--org',
   organizationId,
+  '--actor',
+  actor,
   '--issuer',
   issuer,
   '--public-keys-file',

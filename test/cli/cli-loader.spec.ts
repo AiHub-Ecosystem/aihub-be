@@ -100,6 +100,7 @@ describe('loadCliRunner', () => {
       ['commands/organization-api-key.ts', 'runCreateOperatorApiKeyCommand'],
       ['commands/organization-api-key.ts', 'runRevokeOperatorApiKeyCommand'],
       ['commands/organization-create.ts', 'runCreateOrganizationCommand'],
+      ['commands/identity-config.ts', 'runSetIdentityConfigCommand'],
       [
         'commands/organization-entitlement.ts',
         'runGrantOrganizationEntitlementCommand',

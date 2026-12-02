@@ -62,6 +62,8 @@ const MUTATION_PREVIEW_OPTIONS = {
   'key:revoke': ['key', 'actor'],
   'identity:set': [
     'org',
+    'actor',
+    'expect-revision',
     'issuer',
     'jwks-url',
     'allowed-algorithms',
@@ -122,6 +124,8 @@ const COMMAND_OPTIONS = {
   'key:revoke': ['key', 'actor'],
   'identity:set': [
     'org',
+    'actor',
+    'expect-revision',
     'status',
     'issuer',
     'jwks-url',

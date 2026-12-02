@@ -51,7 +51,7 @@ const ACTIVE_CONFIG_COLUMNS_SQL = `
   jwks_cache_version AS "jwksCacheVersion"
 `;
 
-const STORED_CONFIG_COLUMNS_SQL = `${ACTIVE_CONFIG_COLUMNS_SQL},
+export const STORED_CONFIG_COLUMNS_SQL = `${ACTIVE_CONFIG_COLUMNS_SQL},
   updated_at AS "updatedAt",
   revision
 `;
@@ -79,8 +79,8 @@ const STORED_CONFIG_SELECT = {
 const INSERT_CONFIG_SQL = `
   INSERT INTO organization_identity_configs (
     organization_id, issuer, jwks_url, public_keys_jwks,
-    allowed_algorithms, max_assertion_ttl_seconds, status
-  ) VALUES ($1, $2, $3, $4::jsonb, $5::text[], $6, 'active')
+    allowed_algorithms, max_assertion_ttl_seconds, status, issuer_claimed
+  ) VALUES ($1, $2, $3, $4::jsonb, $5::text[], $6, COALESCE($7::text, 'active'), $8::boolean)
 `;
 
 // A create-only write (`If-None-Match: *`) never updates: an existing row,
@@ -100,7 +100,7 @@ const SELECT_CONFIG_REVISION_FOR_UPDATE_SQL = `
 
 // The columns compared below are the ones trigger
 // `organization_identity_configs_bump_revision` (migration 0056) raises the
-// revision for; this one leaves out `status`, which the owner route preserves.
+// revision for. An omitted status preserves the operator's choice on owner saves.
 const INSERT_OR_UPDATE_CONFIG_SQL = `${INSERT_CONFIG_SQL}
   ON CONFLICT (organization_id) DO UPDATE SET
     issuer = EXCLUDED.issuer,
@@ -108,7 +108,8 @@ const INSERT_OR_UPDATE_CONFIG_SQL = `${INSERT_CONFIG_SQL}
     public_keys_jwks = EXCLUDED.public_keys_jwks,
     allowed_algorithms = EXCLUDED.allowed_algorithms,
     max_assertion_ttl_seconds = EXCLUDED.max_assertion_ttl_seconds,
-    issuer_claimed = true,
+    status = COALESCE($7::text, organization_identity_configs.status),
+    issuer_claimed = CASE WHEN $8::boolean THEN true ELSE organization_identity_configs.issuer_claimed END,
     jwks_cache_version = organization_identity_configs.jwks_cache_version + 1
   WHERE (
     organization_identity_configs.issuer,
@@ -116,6 +117,7 @@ const INSERT_OR_UPDATE_CONFIG_SQL = `${INSERT_CONFIG_SQL}
     organization_identity_configs.public_keys_jwks,
     organization_identity_configs.allowed_algorithms,
     organization_identity_configs.max_assertion_ttl_seconds,
+    organization_identity_configs.status,
     organization_identity_configs.issuer_claimed
   ) IS DISTINCT FROM (
     EXCLUDED.issuer,
@@ -123,7 +125,8 @@ const INSERT_OR_UPDATE_CONFIG_SQL = `${INSERT_CONFIG_SQL}
     EXCLUDED.public_keys_jwks,
     EXCLUDED.allowed_algorithms,
     EXCLUDED.max_assertion_ttl_seconds,
-    true
+    COALESCE($7::text, organization_identity_configs.status),
+    CASE WHEN $8::boolean THEN true ELSE organization_identity_configs.issuer_claimed END
   )
   RETURNING ${STORED_CONFIG_COLUMNS_SQL}
 `;
@@ -350,89 +353,11 @@ export class PostgresOrganizationIdentityConfigRepository
             return { kind: 'forbidden' as const };
           }
 
-          const precondition = input.precondition;
-          if (precondition !== undefined) {
-            const current = (
-              (await identityRows(
-                transaction,
-                SELECT_CONFIG_REVISION_FOR_UPDATE_SQL,
-                [input.organizationId],
-              )) as readonly IdentityConfigRow[]
-            )[0];
-            const currentRevision = isRecord(current)
-              ? bigintDigitsValue(current['revision'])
-              : undefined;
-            if (
-              !identityConfigPreconditionHolds(precondition, currentRevision)
-            ) {
-              return { kind: 'precondition_failed' as const };
-            }
-          }
-
-          const createOnly = precondition?.kind === 'absent';
-          const written = (await identityRows(
-            transaction,
-            createOnly
-              ? INSERT_CONFIG_IF_ABSENT_SQL
-              : INSERT_OR_UPDATE_CONFIG_SQL,
-            [
-              input.organizationId,
-              input.issuer,
-              input.jwksUrl,
-              input.publicKeysJwks === null
-                ? null
-                : JSON.stringify(input.publicKeysJwks),
-              [...input.allowedAlgorithms],
-              input.maxAssertionTtlSeconds,
-            ],
-          )) as readonly IdentityConfigRow[];
-          if (createOnly && written.length === 0) {
-            return { kind: 'precondition_failed' as const };
-          }
-
-          const changed = written.length > 0;
-          const row =
-            written[0] ??
-            (
-              (await identityRows(
-                transaction,
-                ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL,
-                [input.organizationId],
-              )) as readonly IdentityConfigRow[]
-            )[0];
-          const config = storedIdentityConfigFromRow(row);
-          if (config === undefined) {
-            throw invalidIdentityData();
-          }
-
-          if (changed) {
-            await recordOrganizationAuditEvent(transaction, stamp, {
-              action: 'organization.identity_config_set',
-              organizationId: input.organizationId,
-              issuer: input.issuer,
-              sourceKind: input.sourceKind,
-              keyThumbprints: input.keyThumbprints,
-            });
-          }
-
-          return {
-            kind: changed ? ('saved' as const) : ('unchanged' as const),
-            config,
-          };
+          return saveIdentityConfigChange(transaction, input, stamp);
         },
       );
     } catch (error) {
-      if (error instanceof AppError) {
-        throw error;
-      }
-      if (isIssuerConflict(error)) {
-        throw new AppError({
-          code: 'ORGANIZATION_IDENTITY_ISSUER_CONFLICT',
-          message: 'Identity configuration conflicts with existing state',
-          retryable: false,
-        });
-      }
-      throw identityStoreUnavailable(error);
+      return rethrowIdentityConfigWriteFailure(error);
     }
   }
 
@@ -462,6 +387,93 @@ export class PostgresOrganizationIdentityConfigRepository
       throw identityStoreUnavailable(error);
     }
   }
+}
+
+export async function saveIdentityConfigChange(
+  transaction: Parameters<typeof identityRows>[0],
+  input: Omit<SaveOrganizationIdentityConfigInput, 'context' | 'userId'> & {
+    readonly status?: IdentityConfigStatus;
+  },
+  stamp: ReturnType<typeof auditStamp>,
+  claimIssuer = true,
+): Promise<
+  Exclude<SaveOrganizationIdentityConfigResult, { kind: 'forbidden' }>
+> {
+  if (input.precondition !== undefined) {
+    const current = (
+      (await identityRows(transaction, SELECT_CONFIG_REVISION_FOR_UPDATE_SQL, [
+        input.organizationId,
+      ])) as readonly IdentityConfigRow[]
+    )[0];
+    const revision = isRecord(current)
+      ? bigintDigitsValue(current['revision'])
+      : undefined;
+    if (!identityConfigPreconditionHolds(input.precondition, revision)) {
+      return { kind: 'precondition_failed' };
+    }
+  }
+
+  const createOnly = input.precondition?.kind === 'absent';
+  const written = (await identityRows(
+    transaction,
+    createOnly ? INSERT_CONFIG_IF_ABSENT_SQL : INSERT_OR_UPDATE_CONFIG_SQL,
+    [
+      input.organizationId,
+      input.issuer,
+      input.jwksUrl,
+      input.publicKeysJwks === null
+        ? null
+        : JSON.stringify(input.publicKeysJwks),
+      [...input.allowedAlgorithms],
+      input.maxAssertionTtlSeconds,
+      input.status ?? null,
+      claimIssuer,
+    ],
+  )) as readonly IdentityConfigRow[];
+  if (createOnly && written.length === 0) {
+    return { kind: 'precondition_failed' };
+  }
+
+  const changed = written.length > 0;
+  const row =
+    written[0] ??
+    (
+      (await identityRows(
+        transaction,
+        ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL,
+        [input.organizationId],
+      )) as readonly IdentityConfigRow[]
+    )[0];
+  const config = storedIdentityConfigFromRow(row);
+  if (config === undefined) {
+    throw invalidIdentityData();
+  }
+
+  if (changed) {
+    await recordOrganizationAuditEvent(transaction, stamp, {
+      action: 'organization.identity_config_set',
+      organizationId: input.organizationId,
+      issuer: input.issuer,
+      sourceKind: input.sourceKind,
+      keyThumbprints: input.keyThumbprints,
+    });
+  }
+
+  return { kind: changed ? 'saved' : 'unchanged', config };
+}
+
+export function rethrowIdentityConfigWriteFailure(error: unknown): never {
+  if (error instanceof AppError) {
+    throw error;
+  }
+  if (isIssuerConflict(error)) {
+    throw new AppError({
+      code: 'ORGANIZATION_IDENTITY_ISSUER_CONFLICT',
+      message: 'Identity configuration conflicts with existing state',
+      retryable: false,
+    });
+  }
+  throw identityStoreUnavailable(error);
 }
 
 /**
