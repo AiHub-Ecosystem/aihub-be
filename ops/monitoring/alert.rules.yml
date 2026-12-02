@@ -262,7 +262,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "d6d2e689600e5971253e0ca5371c6053229538d857fcde1a9ffacfd7de62d02e"
+          rules_sha256: "72e71d4b0f262b7303001eb246fdb663116ed9c5f4366600403b10202741e2f0"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -398,6 +398,8 @@ groups:
             aihub_email_daily_send_budget_share{share="shared",measurement="used"}
             >= ignoring(measurement)
             aihub_email_daily_send_budget_share{share="shared",measurement="limit"}
+            and ignoring(measurement)
+            (aihub_email_daily_send_budget_share{share="shared",measurement="limit"} > 0)
           ) and on() (hour() < 12)
         labels:
           severity: warning

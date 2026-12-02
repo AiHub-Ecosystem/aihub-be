@@ -343,6 +343,10 @@ tests:
         values: "71 72+0x719"
       - series: 'aihub_email_daily_send_budget_share{share="shared",measurement="limit"}'
         values: "72+0x720"
+      - series: 'aihub_email_daily_send_budget_share{job="disabled",share="shared",measurement="used"}'
+        values: "0+0x720"
+      - series: 'aihub_email_daily_send_budget_share{job="disabled",share="shared",measurement="limit"}'
+        values: "0+0x720"
     alert_rule_test:
       - eval_time: 0m
         alertname: AIHUBEmailDailySharedBudgetExhaustedEarly
