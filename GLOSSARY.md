@@ -115,6 +115,13 @@ A permit controls admission; metering records usage, and a **Job quota
 reservation** reserves monthly quota.
 _Avoid_: job quota reservation, in-flight jobs
 
+**AI Service Dispatch Fair Share**:
+The portion of one AI service's dispatch capacity that a single Organization
+may occupy while other Organizations are waiting for it. It is separate from
+the Organization's own **Concurrency permit** ceiling, which applies whether or
+not anyone else is waiting.
+_Avoid_: ingress queue, tenant tier, Email Dispatch Fair Share
+
 **Organization retry budget**:
 The Organization-wide allowance for same-key repeats of operations that
 support idempotency, shared by its API keys and distinct from monthly quota. It
