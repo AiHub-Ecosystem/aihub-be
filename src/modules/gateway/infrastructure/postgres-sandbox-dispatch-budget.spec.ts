@@ -1,3 +1,5 @@
+import type { PrismaClient } from '@prisma-client/client';
+
 import { PostgresSandboxDispatchBudget } from './postgres-sandbox-dispatch-budget';
 
 type BudgetClient = ConstructorParameters<
@@ -20,6 +22,7 @@ interface FakePolicy {
   reservedByKey?: Record<string, number>;
   trialReserved?: number;
   reserved?: number;
+  reservedByPool?: Record<string, number>;
   failReads?: boolean;
   held?: readonly {
     requestId: string;
@@ -104,7 +107,8 @@ class FakeClient {
       where: {
         status: string;
         monthStart: Date;
-        organizationId?: string;
+        organizationId?: string | { in: string[] };
+        pool?: string;
         apiKeyId?: string | { not: null };
       };
     }) => {
@@ -114,9 +118,18 @@ class FakeClient {
         return this.policy.trialReserved ?? 0;
       if (typeof where.apiKeyId === 'string')
         return this.policy.reservedByKey?.[where.apiKeyId] ?? 0;
-      return where.organizationId === undefined
-        ? (this.policy.reserved ?? 0)
-        : (this.policy.reservedByOrganization?.[where.organizationId] ?? 0);
+      if (where.organizationId === undefined && where.pool !== undefined) {
+        return this.policy.reservedByPool?.[where.pool] ?? 0;
+      }
+      if (where.organizationId === undefined) return this.policy.reserved ?? 0;
+      if (typeof where.organizationId === 'object') {
+        return where.organizationId.in.reduce(
+          (total, organizationId) =>
+            total + (this.policy.reservedByOrganization?.[organizationId] ?? 0),
+          0,
+        );
+      }
+      return this.policy.reservedByOrganization?.[where.organizationId] ?? 0;
     };
     return {
       count,
@@ -155,6 +168,22 @@ class FakeClient {
 /** The fake implements only the delegates the adapter touches. */
 function asBudgetClient(client: FakeClient): BudgetClient {
   return client as unknown as BudgetClient;
+}
+
+function controlPlanePolicy(
+  creatorId: string | null,
+  entitlements: readonly string[] = [],
+  organizations: readonly string[] = [],
+): PrismaClient {
+  return {
+    organization: {
+      findUnique: async () => ({
+        createdByUserAccountId: creatorId,
+        entitlements: [...entitlements],
+      }),
+      findMany: async () => organizations.map((id) => ({ id })),
+    },
+  } as unknown as PrismaClient;
 }
 
 describe('PostgresSandboxDispatchBudget allowance policy', () => {
@@ -540,5 +569,94 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
     );
 
     await expect(instance.allowanceFor('org_acme')).resolves.toBeNull();
+  });
+});
+
+describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => {
+  it('refuses when Organizations created by one account reach the aggregate cap', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByOrganization: { org_other_a: 1, org_other_b: 1 },
+    });
+    const budget = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        accountMonthlyLimit: 2,
+        controlPlaneRead: controlPlanePolicy(
+          'usr_creator',
+          [],
+          ['org_other_a', 'org_other_b'],
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'req_account',
+      }),
+    ).resolves.toBe(false);
+    expect(client.created).toEqual([]);
+  });
+
+  it('keeps standing and customer pool exhaustion independent', async () => {
+    const standingClient = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByPool: { standing: 100 },
+    });
+    const standingBudget = new PostgresSandboxDispatchBudget(
+      asBudgetClient(standingClient),
+      () => OCTOBER,
+      undefined,
+      {
+        controlPlaneRead: controlPlanePolicy('usr_standing', [
+          'sandbox_standing',
+        ]),
+      },
+    );
+    await expect(
+      standingBudget.reserve({
+        organizationId: 'org_standing',
+        requestId: 'req_standing',
+      }),
+    ).resolves.toBe(false);
+
+    const customerClient = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByPool: { customer: 400 },
+    });
+    const customerBudget = new PostgresSandboxDispatchBudget(
+      asBudgetClient(customerClient),
+      () => OCTOBER,
+      undefined,
+      { controlPlaneRead: controlPlanePolicy('usr_customer') },
+    );
+    await expect(
+      customerBudget.reserve({
+        organizationId: 'org_customer',
+        requestId: 'req_customer',
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it('returns a retryable internal error when creator policy cannot be read', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    });
+    const budget = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      { controlPlaneRead: controlPlanePolicy(null) },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_missing_creator',
+        requestId: 'req_policy',
+      }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR', retryable: true });
   });
 });

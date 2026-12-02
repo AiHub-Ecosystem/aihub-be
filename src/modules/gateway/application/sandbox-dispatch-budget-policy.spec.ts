@@ -1,6 +1,7 @@
 import {
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   sandboxDispatchRefusal,
+  sandboxOrganizationPolicy,
 } from './sandbox-dispatch-budget-policy';
 
 describe('Sandbox dispatch budget policy', () => {
@@ -70,5 +71,16 @@ describe('Sandbox dispatch budget policy', () => {
         standingPoolLimit: 100,
       }),
     ).toBe('standing_pool_limit');
+  });
+  it('requires creator attribution and snapshots standing entitlement', () => {
+    expect(
+      sandboxOrganizationPolicy({
+        creatorId: 'usr_creator',
+        entitlements: ['sandbox_standing'],
+      }),
+    ).toEqual({ creatorId: 'usr_creator', standing: true });
+    expect(() =>
+      sandboxOrganizationPolicy({ creatorId: null, entitlements: [] }),
+    ).toThrow('Sandbox organization policy is unavailable');
   });
 });

@@ -3,6 +3,7 @@ import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
 import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
+import { SANDBOX_STANDING_ENTITLEMENT } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import {} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import type {
   GrantOrganizationEntitlementResult,
@@ -10,8 +11,6 @@ import type {
 } from '@/modules/identity/organizations/application/organization-entitlement.port';
 import { PostgresOrganizationEntitlementRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-entitlement.repository';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
-
-const SANDBOX_STANDING_ENTITLEMENT = 'sandbox_standing';
 
 export interface GrantOrganizationEntitlementCliInput {
   readonly databaseUrl: string;

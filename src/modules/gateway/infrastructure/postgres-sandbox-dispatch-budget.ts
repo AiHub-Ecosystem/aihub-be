@@ -5,11 +5,12 @@ import { registry } from '@/common/observability/metrics/metrics';
 import {
   SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
-  SANDBOX_STANDING_ENTITLEMENT,
   SANDBOX_STANDING_MONTHLY_RESERVE,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
+  sandboxOrganizationPolicy,
+  sandboxPolicyUnavailable,
   sandboxReservationAccepted,
   trialOrganizationDispatchLimit,
 } from '@/modules/gateway/application/sandbox-dispatch-budget-policy';
@@ -125,20 +126,21 @@ async function organizationPolicy(
   reader: PrismaClient | undefined,
   organizationId: string,
 ): Promise<OrganizationPolicy> {
-  if (reader === undefined) {
-    throw internalError('Sandbox organization policy is unavailable');
+  if (reader === undefined) throw sandboxPolicyUnavailable();
+  try {
+    const organization = await reader.organization.findUnique({
+      where: { id: organizationId },
+      select: { createdByUserAccountId: true, entitlements: true },
+    });
+    if (organization === null) throw sandboxPolicyUnavailable();
+    return sandboxOrganizationPolicy({
+      creatorId: organization.createdByUserAccountId,
+      entitlements: organization.entitlements,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AppError') throw error;
+    throw sandboxPolicyUnavailable();
   }
-  const organization = await reader.organization.findUnique({
-    where: { id: organizationId },
-    select: { createdByUserAccountId: true, entitlements: true },
-  });
-  if (organization?.createdByUserAccountId === null || organization === null) {
-    throw internalError('Sandbox organization creator is unavailable');
-  }
-  return {
-    creatorId: organization.createdByUserAccountId,
-    standing: organization.entitlements.includes(SANDBOX_STANDING_ENTITLEMENT),
-  };
 }
 
 export class PostgresSandboxDispatchBudget
@@ -253,12 +255,16 @@ export class PostgresSandboxDispatchBudget
         if (policy?.standing === false) {
           const controlPlaneRead = this.controlPlaneRead;
           if (controlPlaneRead === undefined) {
-            throw internalError('Sandbox organization policy is unavailable');
+            throw sandboxPolicyUnavailable();
           }
-          const organizations = await controlPlaneRead.organization.findMany({
-            where: { createdByUserAccountId: policy.creatorId },
-            select: { id: true },
-          });
+          const organizations = await controlPlaneRead.organization
+            .findMany({
+              where: { createdByUserAccountId: policy.creatorId },
+              select: { id: true },
+            })
+            .catch(() => {
+              throw sandboxPolicyUnavailable();
+            });
           accountCount = await transaction.sandboxDispatchReservation.count({
             where: {
               ...reserved,
@@ -336,14 +342,69 @@ export class PostgresSandboxDispatchBudget
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {
-    await organizationTransaction(this.client, organizationId, (transaction) =>
-      releaseSandboxDispatchReservations(
-        transaction,
-        organizationId,
-        requestId,
-        this.now(),
-      ),
+    await organizationTransaction(
+      this.client,
+      organizationId,
+      async (transaction) => {
+        const { start: monthStart } = quotaPeriod(this.now());
+        await releaseSandboxDispatchReservations(
+          transaction,
+          organizationId,
+          requestId,
+          this.now(),
+        );
+        const reservation = { status: 'reserved', monthStart } as const;
+        const [environmentCount, customerPoolCount, standingPoolCount] =
+          await Promise.all([
+            transaction.sandboxDispatchReservation.count({
+              where: reservation,
+            }),
+            transaction.sandboxDispatchReservation.count({
+              where: { ...reservation, pool: 'customer' },
+            }),
+            transaction.sandboxDispatchReservation.count({
+              where: { ...reservation, pool: 'standing' },
+            }),
+          ]);
+        recordUsage(
+          environmentCount,
+          customerPoolCount,
+          standingPoolCount,
+          this.environmentMonthlyLimit,
+          this.standingMonthlyReserve,
+        );
+      },
     );
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.refreshUsage();
+  }
+
+  private async refreshUsage(): Promise<void> {
+    const { start: monthStart } = quotaPeriod(this.now());
+    const reservation = { status: 'reserved', monthStart } as const;
+    try {
+      const [environmentCount, customerPoolCount, standingPoolCount] =
+        await Promise.all([
+          this.client.sandboxDispatchReservation.count({ where: reservation }),
+          this.client.sandboxDispatchReservation.count({
+            where: { ...reservation, pool: 'customer' },
+          }),
+          this.client.sandboxDispatchReservation.count({
+            where: { ...reservation, pool: 'standing' },
+          }),
+        ]);
+      recordUsage(
+        environmentCount,
+        customerPoolCount,
+        standingPoolCount,
+        this.environmentMonthlyLimit,
+        this.standingMonthlyReserve,
+      );
+    } catch {
+      // Monitoring cannot change admission or release decisions.
+    }
   }
 
   async allowanceFor(

@@ -5,6 +5,37 @@ export const SANDBOX_ACCOUNT_MONTHLY_LIMIT = 10;
 export const SANDBOX_STANDING_MONTHLY_RESERVE = 100;
 export const SANDBOX_STANDING_ENTITLEMENT = 'sandbox_standing';
 
+export interface SandboxOrganizationPolicyInput {
+  readonly creatorId: string | null | undefined;
+  readonly entitlements: readonly string[];
+}
+
+export interface SandboxOrganizationPolicy {
+  readonly creatorId: string;
+  readonly standing: boolean;
+}
+
+export function sandboxPolicyUnavailable(): AppError {
+  return new AppError({
+    code: 'INTERNAL_ERROR',
+    message: 'Sandbox organization policy is unavailable',
+    publicMessage: 'Internal server error',
+    retryable: true,
+  });
+}
+
+export function sandboxOrganizationPolicy(
+  input: SandboxOrganizationPolicyInput,
+): SandboxOrganizationPolicy {
+  if (input.creatorId === undefined || input.creatorId === null) {
+    throw sandboxPolicyUnavailable();
+  }
+  return {
+    creatorId: input.creatorId,
+    standing: input.entitlements.includes(SANDBOX_STANDING_ENTITLEMENT),
+  };
+}
+
 const SANDBOX_TRIAL_MONTHLY_LIMIT = 50;
 const SANDBOX_TRIAL_KEY_LIMIT = 2;
 

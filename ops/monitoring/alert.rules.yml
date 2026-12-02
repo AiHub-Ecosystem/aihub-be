@@ -50,9 +50,9 @@ groups:
       - alert: AIHUBSandboxDispatchBudgetHalfUsed
         expr: |
           day_of_month() <= 15
-          and on (job, instance)
-          (aihub_sandbox_dispatch_reservations{pool="environment"}
-            / aihub_sandbox_dispatch_limit{pool="environment"}) >= 0.5
+          and on (job)
+          (max by (job) (aihub_sandbox_dispatch_reservations{pool="environment"})
+            / max by (job) (aihub_sandbox_dispatch_limit{pool="environment"})) >= 0.5
         for: 5m
         labels:
           severity: warning
@@ -280,7 +280,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "f4ebdcdd0e27b28422b1ef15edb5f3eaecc205de1b1e00ae739ab7acf28864fe"
+          rules_sha256: "e0e5ce2287cfeee5c78c7dbcb210f0ad7adff1f9eef86c957c4f81b6e894f013"
 
   - name: aihub-speaking-grading-jobs
     rules:

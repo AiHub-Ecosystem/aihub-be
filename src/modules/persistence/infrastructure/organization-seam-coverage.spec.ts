@@ -202,7 +202,11 @@ const groups: readonly Group[] = [
       allowanceFor: (client) =>
         new PostgresSandboxDispatchBudget(client as never).allowanceFor(ORG),
     },
-    unscoped: { onModuleDestroy: LIFECYCLE },
+    unscoped: {
+      onModuleDestroy: LIFECYCLE,
+      onModuleInit: LIFECYCLE,
+      refreshUsage: 'startup metrics refresh outside request scope',
+    },
   },
   {
     name: 'PostgresSpeakingAudioUploadRepository',

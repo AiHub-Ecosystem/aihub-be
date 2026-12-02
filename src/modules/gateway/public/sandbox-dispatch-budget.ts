@@ -1,6 +1,7 @@
 import type { OrganizationTransactionClient } from '@/modules/persistence/persistence.module';
 
 export { sandboxBudgetUnavailable } from '@/modules/gateway/application/sandbox-admission';
+export { SANDBOX_STANDING_ENTITLEMENT } from '@/modules/gateway/application/sandbox-dispatch-budget-policy';
 export {
   SANDBOX_DISPATCH_BUDGET,
   type SandboxAllowanceSnapshot,
