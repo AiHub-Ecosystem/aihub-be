@@ -279,6 +279,35 @@ describe('UserAssertionVerifier', () => {
     });
   });
 
+  it('revalidates configuration before reserving an assertion', async () => {
+    const fixture = await rsaFixture();
+    let reservations = 0;
+    const subject = new UserAssertionVerifier(
+      new FakeKeyProvider(fixture.jwks),
+      new TestUserAssertionCrypto(),
+      {
+        reserve: async () => {
+          reservations += 1;
+          return true;
+        },
+      },
+      () => NOW,
+    );
+    const assertion = await token(fixture.privateKey, {
+      jti: 'stale-configuration-1',
+    });
+
+    await expect(
+      subject.verify({
+        signedAssertion: assertion,
+        organizationId: 'org_acme',
+        config,
+        isConfigurationCurrent: async () => false,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+    expect(reservations).toBe(0);
+  });
+
   it.each([
     ['production', 'aihub', 'sandbox'],
     ['sandbox', 'aihub:sandbox', 'production'],
