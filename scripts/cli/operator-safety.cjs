@@ -34,6 +34,8 @@ const MUTATION_ACTIONS = {
   'writing:chart-revoke': ['revoke a published writing chart', 'url'],
   'writing:practice-dev-pause': ['pause Sandbox Writing Dev dispatch'],
   'writing:practice-dev-resume': ['resume Sandbox Writing Dev dispatch'],
+  'operation:suspend': ['suspend one model-metered Operation ID', 'operation'],
+  'operation:resume': ['resume one model-metered Operation ID', 'operation'],
   'usage:prune': ['delete usage and dispatch evidence past retention'],
   'billing:adjust': ['record a billing adjustment', 'id'],
   'billing:statement': ['close a billing month', 'month'],
@@ -84,6 +86,8 @@ const MUTATION_PREVIEW_OPTIONS = {
   'writing:chart-revoke': ['url', 'actor'],
   'writing:practice-dev-pause': [],
   'writing:practice-dev-resume': [],
+  'operation:suspend': ['operation', 'environment', 'actor'],
+  'operation:resume': ['operation', 'environment', 'actor'],
   'usage:prune': [],
   'billing:adjust': [
     'id',
@@ -146,6 +150,8 @@ const COMMAND_OPTIONS = {
   'writing:chart-revoke': ['url', 'actor'],
   'writing:practice-dev-pause': [],
   'writing:practice-dev-resume': [],
+  'operation:suspend': ['operation', 'environment', 'actor'],
+  'operation:resume': ['operation', 'environment', 'actor'],
   'usage:prune': [],
   'usage:report': ['from', 'to'],
   'usage:major-report': ['from', 'to'],
@@ -179,6 +185,8 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'org:restore',
   'org:grant-entitlement',
   'org:attach-owner',
+  'operation:suspend',
+  'operation:resume',
   'user:disable',
   'user:restore',
   'user:close',
@@ -316,6 +324,12 @@ function previewOperatorMutation(command, options) {
         : 'existing';
   }
   if (command === 'billing:adjust' && options.has('reason')) {
+    inputs.reason_supplied = 'true';
+  }
+  if (
+    (command === 'operation:suspend' || command === 'operation:resume') &&
+    options.has('reason')
+  ) {
     inputs.reason_supplied = 'true';
   }
   return {

@@ -11,6 +11,10 @@ import { SuccessEnvelopeInterceptor } from '@/modules/gateway/presentation/succe
 import {
   GRADED_PIPELINE_ENGINE,
   type GradedPipelineEnginePort,
+  OPERATION_SUSPENSION,
+  OPERATION_SUSPENSION_REFUSAL_RECORDER,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/public/graded-pipeline';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
@@ -215,6 +219,8 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       GRADED_ADMISSION,
       SANDBOX_DISPATCH_BUDGET,
       IDEMPOTENCY_SERVICE,
+      OPERATION_SUSPENSION,
+      OPERATION_SUSPENSION_REFUSAL_RECORDER,
     ],
     useFactory: (
       repository: SpeakingGradingJobRepositoryPort,
@@ -223,6 +229,8 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       admission: GradedAdmissionPort,
       sandboxBudget: SandboxDispatchBudgetPort,
       idempotency: IdempotencyServicePort,
+      operationSuspension: OperationSuspensionPort,
+      recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
     ) =>
       new SubmitSpeakingGradingJob(
         repository,
@@ -231,6 +239,8 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
         admission,
         sandboxBudget,
         idempotency,
+        operationSuspension,
+        recordSuspensionRefusal,
       ),
   },
   {

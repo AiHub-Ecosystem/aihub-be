@@ -58,5 +58,8 @@ export function createHttpOperationDispatcher(
     metricsDispatchObserver,
     warn,
     policy,
+    undefined,
+    { isSuspended: async () => false },
+    () => undefined,
   );
 }

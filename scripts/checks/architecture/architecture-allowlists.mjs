@@ -43,6 +43,10 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'fleet-wide usage pruning job',
   ],
   [
+    'src/modules/gateway/infrastructure/operation-suspension/postgres-operation-suspension.ts',
+    'Operator mutation of global control-plane state across Environments',
+  ],
+  [
     'src/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-revocation-audit.repository.ts',
     'Operator revocation that discovers the Organization from the asset',
   ],

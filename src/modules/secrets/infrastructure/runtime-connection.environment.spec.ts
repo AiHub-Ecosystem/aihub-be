@@ -189,6 +189,15 @@ describe('loadRuntimeConnectionEnvironment', () => {
     expect(operatorEnv['AIHUB_EMAIL_WAL_DATABASE_URL']).toBe(
       'postgresql://email-wal',
     );
+    expect(
+      operatorEnv['AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL'],
+    ).toBe('postgresql://production');
+    expect(operatorEnv['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
+      'postgresql://sandbox',
+    );
+    expect(runtimeEnv['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
+      undefined,
+    );
   });
 
   it('fails closed when PgBouncer is enabled but a role URL is missing', () => {

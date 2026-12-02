@@ -23,6 +23,7 @@ export interface AppErrorOptions {
    * logged, this is vetted by whoever sets it.
    */
   readonly diagnostic?: string;
+  readonly localRefusal?: boolean;
 }
 
 export class AppError extends Error {
@@ -34,6 +35,7 @@ export class AppError extends Error {
   readonly details?: Readonly<Record<string, unknown>>;
   readonly downstreamStatus?: number;
   readonly diagnostic?: string;
+  readonly localRefusal?: boolean;
 
   constructor(options: AppErrorOptions) {
     super(
@@ -58,6 +60,10 @@ export class AppError extends Error {
 
     if (options.diagnostic !== undefined) {
       this.diagnostic = options.diagnostic;
+    }
+
+    if (options.localRefusal === true) {
+      this.localRefusal = true;
     }
 
     if (options.details !== undefined) {

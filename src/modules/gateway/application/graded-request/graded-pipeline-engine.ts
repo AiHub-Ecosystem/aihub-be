@@ -21,6 +21,12 @@ import type {
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/application/graded-admission.port';
 import type {
+  OperationEnvironment,
+  OperationSuspensionPort,
+  OperationSuspensionRefusalRecorder,
+} from '@/modules/gateway/application/operation-suspension.port';
+import { requireOperationEnabled } from '@/modules/gateway/application/require-operation-enabled';
+import type {
   IdempotencyBackgroundLifecycle,
   IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
@@ -44,6 +50,11 @@ import {
 } from './graded-pipeline.port';
 import type { GradingOrchestratorPort } from './grading-orchestrator.port';
 import type { OutstandingQuotaReservationsPort } from './outstanding-quota-reservations';
+
+const OPERATION_ALWAYS_ENABLED: OperationSuspensionPort = {
+  isSuspended: async () => false,
+};
+const IGNORE_SUSPENSION_REFUSAL: OperationSuspensionRefusalRecorder = () => {};
 
 interface ConcurrencyPermitLifecycle extends IdempotencyBackgroundLifecycle {
   requestFinished(): Promise<void>;
@@ -134,6 +145,8 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
     private readonly concurrencyLimiter: ConcurrencyLimiterPort,
     private readonly idempotency: IdempotencyServicePort,
     private readonly reservations: OutstandingQuotaReservationsPort,
+    private readonly operationSuspension: OperationSuspensionPort = OPERATION_ALWAYS_ENABLED,
+    private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder = IGNORE_SUSPENSION_REFUSAL,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -156,6 +169,16 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       }
       if (!isEndUserId(userId)) {
         throw invalidDeclaredUserId();
+      }
+      if (OPERATION_CATALOG[operation].meteringMode === 'model') {
+        const environment: OperationEnvironment =
+          authenticated.environment === 'sandbox' ? 'sandbox' : 'production';
+        await requireOperationEnabled(
+          this.operationSuspension,
+          operation,
+          environment,
+          this.recordSuspensionRefusal,
+        );
       }
 
       const admissionIdempotencyKey = idempotencyKeyForAdmission(

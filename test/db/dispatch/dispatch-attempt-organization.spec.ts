@@ -34,6 +34,7 @@ describe('dispatch attempt identity against PostgreSQL', () => {
             requestId: `req_dispatch_${ulid()}`,
             organizationId,
             operation: 'writing.task1.grade',
+            environment: 'production',
             operationTimeoutMs: 60_000,
           }),
         );

@@ -27,6 +27,7 @@ import {
   type OperationDispatcherPort,
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
 import type {
   CompleteIdempotencyInput,
   IdempotencyAttemptInput,
@@ -245,6 +246,8 @@ describe('application shutdown drain', () => {
         .useValue(idempotency)
         .overrideProvider(OPERATION_DISPATCHER)
         .useValue(downstream.port)
+        .overrideProvider(OPERATION_SUSPENSION)
+        .useValue({ isSuspended: async () => false })
         .overrideProvider(CONCURRENCY_LIMITER)
         .useValue(concurrency)
         .overrideProvider(QUOTA_COUNTER)

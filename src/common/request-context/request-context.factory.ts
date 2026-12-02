@@ -16,6 +16,7 @@ export interface RequestContextInput {
   readonly identityMode?: UserIdentityMode;
   readonly scopes: readonly string[];
   readonly signal?: AbortSignal;
+  readonly onBeforeDownstreamSend?: () => Promise<void>;
 }
 
 export function createRequestContext(
@@ -60,5 +61,8 @@ export function createRequestContext(
     ...(input.identityMode === undefined
       ? {}
       : { identityMode: input.identityMode }),
+    ...(input.onBeforeDownstreamSend === undefined
+      ? {}
+      : { onBeforeDownstreamSend: input.onBeforeDownstreamSend }),
   };
 }

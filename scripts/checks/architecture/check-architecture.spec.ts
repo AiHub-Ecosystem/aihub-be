@@ -1433,8 +1433,8 @@ describe('cross-module table access', () => {
       'organizations: identity + metering',
       // #1950: Speaking's in-flight quota count skips a job the meter charged.
       'usage_records: metering + speaking',
-      // Writing records the active operator account for #816 revocations.
-      'user_accounts: auth + identity + writing',
+      // Gateway records the active operator account for operation suspension.
+      'user_accounts: auth + gateway + identity + writing',
     ]);
   });
 });

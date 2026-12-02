@@ -32,7 +32,9 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | PublicApiMajorUsageCoverage         | metering    | 7       |
 | PublicApiMajorUsageDroppedInterval  | metering    | 6       |
 | PublicApiMajorUnattributedUsage     | metering    | 6       |
-| DispatchAttempt                     | metering    | 7       |
+| DispatchAttempt                     | metering    | 8       |
+| OperationSuspension                 | gateway     | 5       |
+| OperationSuspensionAudit            | gateway     | 10      |
 | SpeakingAudioAsset                  | speaking    | 9       |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
@@ -480,9 +482,39 @@ Owner: `metering`
 | requestId      | String   | @map("request_id")                       |
 | organizationId | String   | @map("organization_id")                  |
 | operation      | String   |                                          |
+| environment    | String   | @default("production")                   |
 | createdAt      | DateTime | @map("created_at") @db.Timestamptz(6)    |
 | unknownAfter   | DateTime | @map("unknown_after") @db.Timestamptz(6) |
 | outcome        | String?  |                                          |
+
+## OperationSuspension
+
+Owner: `gateway`
+
+| Column      | Type     | Attributes                            |
+| ----------- | -------- | ------------------------------------- |
+| operation   | String   |                                       |
+| environment | String   |                                       |
+| suspended   | Boolean  | @default(false)                       |
+| revision    | BigInt   | @default(1)                           |
+| updatedAt   | DateTime | @map("updated_at") @db.Timestamptz(6) |
+
+## OperationSuspensionAudit
+
+Owner: `gateway`
+
+| Column             | Type     | Attributes                             |
+| ------------------ | -------- | -------------------------------------- |
+| id                 | String   | @id @db.Uuid                           |
+| operation          | String   |                                        |
+| environment        | String   |                                        |
+| previousState      | String   | @map("previous_state")                 |
+| newState           | String   | @map("new_state")                      |
+| reason             | String   |                                        |
+| actorUserAccountId | String   | @map("actor_user_account_id")          |
+| actorSource        | String   | @map("actor_source")                   |
+| requestId          | String   | @map("request_id")                     |
+| occurredAt         | DateTime | @map("occurred_at") @db.Timestamptz(6) |
 
 ## SpeakingAudioAsset
 
