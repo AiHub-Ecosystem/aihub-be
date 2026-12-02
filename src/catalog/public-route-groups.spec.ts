@@ -88,6 +88,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'auth.forgot_password',
   'auth.reset_password',
   'auth.change_password',
+  'auth.close_account',
   'auth.refresh',
   'auth.logout',
   'auth.user_access_tokens.revoke',

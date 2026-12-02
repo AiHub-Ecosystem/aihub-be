@@ -1,15 +1,25 @@
 import type {
+  CloseOwnAccountSession,
+  CloseOwnAccountTransactionInput,
+  CloseOwnAccountTransactionResult,
+} from '@/modules/auth/accounts/application/close-own-account.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type {
   CloseUserAccountInput,
   CloseUserAccountResult,
   ReleaseClosingAccountMemberships,
+  ReleaseClosingAccountMembershipsInput,
   UserAccountClosurePort,
+  UserAccountClosureReason,
 } from '@/modules/auth/shared/application/user-account-closure.port';
 import { closeDecision } from '@/modules/auth/shared/application/user-account-status.policy';
+import { authorizeMfaSession } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
+import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   lockActorAndTarget,
   recordStatusAudit,
@@ -21,6 +31,12 @@ import {
 class DryRunRollback extends Error {
   constructor(readonly result: CloseUserAccountResult) {
     super('dry run rolled back');
+  }
+}
+
+class SelfClosureRollback extends Error {
+  constructor(readonly result: CloseOwnAccountTransactionResult) {
+    super('self-closure refused');
   }
 }
 
@@ -63,55 +79,165 @@ export class PostgresUserAccountClosureRepository
           };
         }
 
-        const release = await this.releaseMemberships(transaction, {
-          userAccountId: target.id,
-          actorUserAccountId: actorId,
-          actorSource: 'self_declared_operator',
-          requestId: input.requestId,
-          occurredAt: input.occurredAt,
-        });
-        if (release.kind === 'sole_owner') {
+        const closed = await this.closeLockedAccount(
+          transaction,
+          {
+            userAccountId: target.id,
+            actorUserAccountId: actorId,
+            actorSource: 'self_declared_operator',
+            requestId: input.requestId,
+            occurredAt: input.occurredAt,
+          },
+          input.reason,
+        );
+        if (closed.kind === 'sole_owner') {
           return {
             kind: 'sole_owner',
             userId: target.id,
             username: target.username,
-            organizations: release.organizations,
+            organizations: closed.organizations,
           };
         }
 
-        await transaction.userAccount.update({
-          where: { id: target.id },
-          data: { status: 'closed', updatedAt: input.occurredAt },
-        });
-        const revokedSessions = await revokeAccountSessions(
-          transaction,
-          target.id,
-          input.occurredAt,
-        );
-        await recordStatusAudit(transaction, {
-          userAccountId: target.id,
-          actorUserAccountId: actorId,
-          action: 'user_account.closed',
-          reason: input.reason,
-          requestId: input.requestId,
-          occurredAt: input.occurredAt,
-        });
-
-        const closed = {
+        const details = {
           userId: target.id,
           username: target.username,
-          revokedSessions,
-          disabledMemberships: release.disabledMemberships,
+          revokedSessions: closed.revokedSessions,
+          disabledMemberships: closed.disabledMemberships,
         };
         if (input.dryRun) {
-          throw new DryRunRollback({ kind: 'would_close', ...closed });
+          throw new DryRunRollback({ kind: 'would_close', ...details });
         }
-        return { kind: 'closed', ...closed };
+        return { kind: 'closed', ...details };
       });
     } catch (error) {
       if (error instanceof DryRunRollback) return error.result;
       rethrowDatabaseFailure(error);
     }
+  }
+
+  async hasLiveSession(
+    input: CloseOwnAccountSession,
+    now: Date,
+  ): Promise<boolean> {
+    try {
+      const session = await this.client.webSession.findFirst({
+        where: {
+          id: input.sessionId,
+          userAccountId: input.userId,
+          proofKeyJkt: input.proofKeyJkt,
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { id: true },
+      });
+      return session !== null;
+    } catch (error) {
+      rethrowDatabaseFailure(error);
+    }
+  }
+
+  async closeOwnAccount(
+    input: CloseOwnAccountTransactionInput,
+    emailOutbox: EmailOutboxPort,
+  ): Promise<CloseOwnAccountTransactionResult> {
+    try {
+      return await authTransaction(this.client, async (transaction) => {
+        // ADR-0107 takes the User Account lock before credential or session rows.
+        const [account] = await transaction.$queryRaw<
+          readonly { status: string }[]
+        >`SELECT status FROM user_accounts WHERE id = ${input.userId} FOR UPDATE`;
+        if (account?.status !== 'active') return { kind: 'invalid_session' };
+
+        const [identity] = await transaction.$queryRaw<
+          readonly { email: string }[]
+        >`
+          SELECT canonical_email AS email
+          FROM auth_identities
+          WHERE user_account_id = ${input.userId}
+            AND provider = 'password'
+            AND password_hash = ${input.passwordHash}
+          FOR UPDATE
+        `;
+        if (identity === undefined) return { kind: 'invalid_proof' };
+        const proof = await authorizeMfaSession(
+          transaction,
+          input.userId,
+          input.mfaProof,
+          input.now(),
+        );
+        if (proof === undefined) return { kind: 'invalid_proof' };
+
+        const [session] = await transaction.$queryRaw<
+          readonly { expiresAt: Date }[]
+        >`
+          SELECT expires_at AS "expiresAt"
+          FROM web_sessions
+          WHERE id = ${input.sessionId}
+            AND user_account_id = ${input.userId}
+            AND proof_key_jkt = ${input.proofKeyJkt}
+            AND revoked_at IS NULL
+          FOR UPDATE
+        `;
+        const occurredAt = input.now();
+        if (session === undefined || session.expiresAt <= occurredAt) {
+          throw new SelfClosureRollback({ kind: 'invalid_session' });
+        }
+        const result = await this.closeLockedAccount(
+          transaction,
+          {
+            userAccountId: input.userId,
+            actorUserAccountId: input.userId,
+            actorSource: 'authenticated_user',
+            requestId: input.requestId,
+            occurredAt,
+          },
+          'subject_request',
+        );
+        if (result.kind === 'sole_owner') throw new SelfClosureRollback(result);
+
+        await insertEmailDelivery(transaction, emailOutbox, {
+          kind: 'account_closure_confirmation_email',
+          payload: { email: identity.email },
+          createdAt: occurredAt,
+        });
+        if (session.expiresAt <= input.now()) {
+          throw new SelfClosureRollback({ kind: 'invalid_session' });
+        }
+        return { kind: 'closed' };
+      });
+    } catch (error) {
+      if (error instanceof SelfClosureRollback) return error.result;
+      rethrowDatabaseFailure(error);
+    }
+  }
+
+  private async closeLockedAccount(
+    transaction: AuthTransactionClient,
+    input: ReleaseClosingAccountMembershipsInput,
+    reason: UserAccountClosureReason,
+  ) {
+    const release = await this.releaseMemberships(transaction, input);
+    if (release.kind === 'sole_owner') return release;
+    await transaction.userAccount.update({
+      where: { id: input.userAccountId },
+      data: { status: 'closed', updatedAt: input.occurredAt },
+    });
+    const revokedSessions = await revokeAccountSessions(
+      transaction,
+      input.userAccountId,
+      input.occurredAt,
+    );
+    await recordStatusAudit(transaction, {
+      ...input,
+      reason,
+      action: 'user_account.closed',
+    });
+    return {
+      kind: 'closed',
+      revokedSessions,
+      disabledMemberships: release.disabledMemberships,
+    } as const;
   }
 
   async close(): Promise<void> {

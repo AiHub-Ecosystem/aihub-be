@@ -66,6 +66,7 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'auth.forgot_password': 'critical',
   'auth.reset_password': 'critical',
   'auth.change_password': 'critical',
+  'auth.close_account': 'standard',
   'auth.refresh': 'critical',
   'auth.logout': 'critical',
   'auth.user_access_tokens.revoke': 'critical',

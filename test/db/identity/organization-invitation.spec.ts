@@ -926,6 +926,42 @@ describe('organization invitation acceptance against PostgreSQL', () => {
     }
   });
 
+  it('lets a closure that already locked the accepting account lock its Organization', async () => {
+    await invite({ inviterId, tokenHash: token });
+    const accepterId = await seedAccount({ email: INVITED_EMAIL });
+    const holder = await pool.connect();
+    let redemption: ReturnType<typeof accept> | undefined;
+    try {
+      await holder.query('BEGIN');
+      const { rows } = await holder.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      await holder.query(
+        'SELECT id FROM user_accounts WHERE id = $1 FOR UPDATE',
+        [accepterId],
+      );
+
+      redemption = accept({ accepterId, tokenHash: token });
+      await waitForBlockedBy(pool, rows[0]?.pid);
+      await holder.query(
+        'SELECT id FROM organizations WHERE id = $1 FOR UPDATE NOWAIT',
+        [ORGANIZATION_ID],
+      );
+      await holder.query(
+        "UPDATE user_accounts SET status = 'closed' WHERE id = $1",
+        [accepterId],
+      );
+      await holder.query('COMMIT');
+
+      await expect(redemption).resolves.toEqual({ kind: 'token_invalid' });
+      expect((await invitationByHash(token))?.consumed_at).toBeNull();
+      expect(await membershipRow(ORGANIZATION_ID, accepterId)).toBeUndefined();
+    } finally {
+      holder.release(true);
+      await redemption?.catch(() => undefined);
+    }
+  });
+
   it('grants exactly one redemption when four race for the same token', async () => {
     await invite({ inviterId, tokenHash: token });
     const accepterId = await seedAccount({ email: INVITED_EMAIL });

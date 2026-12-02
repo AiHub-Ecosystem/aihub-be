@@ -281,6 +281,34 @@ and Argon2 capacity limits apply as they do during login.
 Keep both passwords only in transient form memory; never place them in a URL,
 storage, telemetry, or logs.
 
+### Close the signed-in User Account
+
+Customer Web calls `POST /v1/auth/close-account` from its BFF with
+`X-AIHUB-Client-Secret`, the trusted `X-AIHUB-End-User-IP`, and
+`Authorization: DPoP <user-access-jwt>` plus a matching `DPoP` proof header.
+The JWT must come from a live Web Session. Send `current_password` in the JSON
+body. When MFA is enabled, also send a TOTP or unused Recovery Code in
+`mfa_code`. Keep these proofs in transient form memory.
+
+- `204` confirms Account closure, revocation of every session, and erasure
+  of identity data and public Avatar data at the origin.
+- `202` confirms Account closure and revocation of every session. Operations
+  handles unfinished Account erasure. Both success responses have empty
+  bodies and AIHUB queues a confirmation email.
+- `409 AUTH_ACCOUNT_CLOSURE_SOLE_OWNER` includes an
+  `error.details.organizations` array with a public `id` and `name` per
+  blocking Organization. Ownership must be transferred first. Contact
+  support if a blocking Organization is suspended.
+- Incorrect proof returns `401 AUTH_CREDENTIALS_INVALID`. Closure proof
+  failures are limited to five per account per 15 minutes and 20 per
+  trusted IP group per five minutes. The next attempt returns `429` with
+  `Retry-After`.
+
+Clear the Customer Web session cookie on either success response. If no
+response arrives, tell the person that closure could not be confirmed and
+check the Web Session. Clear the cookie if the session is invalid. An
+invalid session alone does not establish closure.
+
 ## AIHUB account registration and email verification
 
 `POST /v1/auth/register` creates an AIHUB User Account that stays pending until

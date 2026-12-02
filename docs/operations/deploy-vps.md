@@ -1103,6 +1103,18 @@ docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
 
+Customer Web self-closure returns `202` when the closure transaction committed
+and the shared erasure pass is incomplete. Look for `account_erasure_incomplete`
+with `user_account_id`, `request_id`, and any per-store outcomes. If the process
+stopped before logging the result, recover the same account ID from the
+`user_account.closed` status audit using the request ID or the incident time
+range. For a time-range lookup, filter for `actor_source = 'authenticated_user'`
+and `reason = 'subject_request'`. Run `user:erase` as
+above and retry any incomplete stores until the command confirms completion.
+Deploy the [closure confirmation reader](email-outbox.md#credential-expiry-alerts-other-cancellations-do-not)
+before releasing the route that queues the email. The writer also requires
+Customer Web DPoP to be active in `verify` or `enforce` mode (ADR-0176).
+
 #### Organization Audit redaction (#653)
 
 After deployment, confirm the expected revision with

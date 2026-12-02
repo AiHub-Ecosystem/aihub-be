@@ -7,6 +7,8 @@ export type AuthRateLimitScope =
   | 'web_session_verification_token'
   | 'login_ip'
   | 'login_email'
+  | 'account_closure_user'
+  | 'account_closure_ip'
   | 'reset_ip'
   | 'reset_token'
   | 'refresh_ip'

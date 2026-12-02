@@ -493,6 +493,7 @@ describe('buildOpenApiDocument', () => {
       'refresh-cookie': 'RefreshCookie',
       'bff-client-secret': 'BffClientSecret',
       'bff-api-key': 'ApiKeyAuth,BffClientSecret',
+      'bff-dpop': 'BffClientSecret,DpopAuth',
       none: '',
     };
 

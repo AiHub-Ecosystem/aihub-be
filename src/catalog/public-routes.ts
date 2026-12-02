@@ -48,6 +48,7 @@ export type CallerAuth =
   | 'api-key'
   | 'bff-client-secret'
   | 'bff-api-key'
+  | 'bff-dpop'
   | 'none';
 
 /**
@@ -141,6 +142,15 @@ export interface PublicRouteDef {
    */
   readonly responseSchema: TSchema | null;
   readonly errorStatuses: ErrorStatuses;
+  readonly errorResponses?: Partial<
+    Record<
+      HttpStatus,
+      {
+        readonly description: string;
+        readonly schema: TSchema;
+      }
+    >
+  >;
 }
 
 const NON_DISPATCH_ROUTE_FAMILIES = {

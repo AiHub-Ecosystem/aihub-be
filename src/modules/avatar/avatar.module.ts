@@ -20,6 +20,7 @@ import {
   type UploadSessionServicePort,
   UploadSessionSweep,
 } from '@/modules/uploads/public';
+import { AvatarErasure } from './application/avatar-erasure';
 import { AvatarOrphanSweep } from './application/avatar-orphan-sweep';
 import {
   AVATAR_REPOSITORY,
@@ -51,6 +52,12 @@ import { AvatarController } from './presentation/avatar.controller';
   ],
   controllers: [AvatarController],
   providers: [
+    {
+      provide: AvatarErasure,
+      inject: [AVATAR_REPOSITORY, AVATAR_STORAGE],
+      useFactory: (avatars: AvatarRepositoryPort, storage: AvatarStoragePort) =>
+        new AvatarErasure(avatars, storage),
+    },
     {
       provide: AVATAR_REPOSITORY,
       inject: [RUNTIME_PRISMA_CLIENT],
@@ -135,6 +142,6 @@ import { AvatarController } from './presentation/avatar.controller';
       ): AvatarUploadService => new AvatarUploadService(avatars, storage, core),
     },
   ],
-  exports: [AvatarOrphanSweep],
+  exports: [AvatarErasure, AvatarOrphanSweep],
 })
 export class AvatarModule {}

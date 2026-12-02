@@ -14,6 +14,10 @@ import {
   createRequestLogging,
 } from '@/common/observability/logging/request-logger';
 import { generateRequestId } from '@/common/request-context/request-id';
+import {
+  CLOSE_OWN_ACCOUNT_STORE,
+  type CloseOwnAccountStore,
+} from '@/modules/auth/accounts/application/close-own-account.port';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import type {
   BackpressureEmailKind,
@@ -52,6 +56,10 @@ import {
   type AuthSecurityEvent,
   type AuthSecurityEventRecorderPort,
 } from '@/modules/auth/shared/application/auth-security-event.port';
+import {
+  ERASE_USER_ACCOUNT,
+  type EraseUserAccountPort,
+} from '@/modules/auth/shared/application/user-account-erasure.port';
 import {
   type InMemoryAuthState,
   createInMemoryAuthState,
@@ -172,6 +180,7 @@ export class PasswordResetTokenFake implements PasswordResetTokenPort {
 export class LimiterFake implements AuthRateLimiterPort {
   allowed = true;
   calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
+  checks: Parameters<AuthRateLimiterPort['check']>[0][] = [];
   blockedKeys = new Set<string>();
   private readonly counters = new Map<
     string,
@@ -180,8 +189,22 @@ export class LimiterFake implements AuthRateLimiterPort {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  async check(): Promise<{ allowed: boolean }> {
-    return { allowed: this.allowed };
+  async check(input: Parameters<AuthRateLimiterPort['check']>[0]) {
+    this.checks.push(input);
+    const key = `${input.scope}:${input.key}`;
+    if (!this.allowed || this.blockedKeys.has(key)) {
+      return { allowed: false, retryAfterMs: 60_000 };
+    }
+    const counter = this.counters.get(key);
+    const now = this.now();
+    if (
+      counter !== undefined &&
+      counter.expiresAt > now &&
+      counter.count >= input.limit
+    ) {
+      return { allowed: false, retryAfterMs: counter.expiresAt - now };
+    }
+    return { allowed: true };
   }
 
   async consume(
@@ -211,6 +234,7 @@ export class LimiterFake implements AuthRateLimiterPort {
   reset(): void {
     this.allowed = true;
     this.calls = [];
+    this.checks = [];
     this.blockedKeys.clear();
     this.counters.clear();
   }
@@ -395,6 +419,10 @@ export async function createLocalAuthTestContext(
     mode: 'off',
     verifier: { verify: async () => undefined },
   },
+  closure?: {
+    readonly store: CloseOwnAccountStore;
+    readonly erase: EraseUserAccountPort['erase'];
+  },
 ): Promise<LocalAuthTestContext> {
   const state = createInMemoryAuthState();
   const userAccounts = new InMemoryUserAccountAdapter(state);
@@ -424,7 +452,7 @@ export async function createLocalAuthTestContext(
       throw new Error('invalid token');
     },
   };
-  const moduleRef = await Test.createTestingModule({
+  const moduleBuilder = Test.createTestingModule({
     imports: [AppModule],
   })
     .overrideProvider(REGISTRATION_ATTEMPT_COUNTER)
@@ -479,8 +507,16 @@ export async function createLocalAuthTestContext(
     .overrideProvider(WEB_SESSION_CLIENT_SECRET)
     .useValue({ resolve: () => clientSecret })
     .overrideProvider(USER_ACCESS_DPOP_POLICY)
-    .useValue(dpopPolicy)
-    .compile();
+    .useValue(dpopPolicy);
+  if (closure !== undefined) {
+    moduleBuilder
+      .overrideProvider(CLOSE_OWN_ACCOUNT_STORE)
+      .useValue(closure.store);
+    moduleBuilder
+      .overrideProvider(ERASE_USER_ACCOUNT)
+      .useValue({ erase: closure.erase });
+  }
+  const moduleRef = await moduleBuilder.compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter({

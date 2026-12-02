@@ -106,6 +106,8 @@ export function routeSecurityOf(
       return { security: [{ BffClientSecret: [] }] };
     case 'bff-api-key':
       return { security: [{ ApiKeyAuth: [], BffClientSecret: [] }] };
+    case 'bff-dpop':
+      return { security: [{ BffClientSecret: [], DpopAuth: [] }] };
     case 'none':
       return { security: [] };
   }
@@ -146,7 +148,9 @@ export function routeErrorResponsesOf(
   routeId: PublicRouteId,
   groupedErrors?: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
 ): Record<string, unknown> {
-  const { errorStatuses } = PUBLIC_ROUTES[routeId];
+  const { errorStatuses, errorResponses } = PUBLIC_ROUTES[
+    routeId
+  ] as PublicRouteDef;
 
   if (errorStatuses === 'all-except-idempotency-conflict') {
     if (groupedErrors === undefined) {
@@ -169,17 +173,25 @@ export function routeErrorResponsesOf(
   }
 
   return Object.fromEntries(
-    errorStatuses.map((status) => [
-      String(status),
-      {
-        $ref:
-          status === 429 && carriesRetryAfterHeader(routeId)
-            ? routeId.startsWith('auth.')
-              ? '#/components/responses/AuthRateLimited'
-              : '#/components/responses/ClientAddressRateLimited'
-            : `#/components/responses/Error${status}`,
-      },
-    ]),
+    errorStatuses.map((status) => {
+      const response = errorResponses?.[status];
+      return [
+        String(status),
+        response === undefined
+          ? {
+              $ref:
+                status === 429 && carriesRetryAfterHeader(routeId)
+                  ? routeId.startsWith('auth.')
+                    ? '#/components/responses/AuthRateLimited'
+                    : '#/components/responses/ClientAddressRateLimited'
+                  : `#/components/responses/Error${status}`,
+            }
+          : {
+              description: response.description,
+              content: { 'application/json': { schema: response.schema } },
+            },
+      ];
+    }),
   );
 }
 

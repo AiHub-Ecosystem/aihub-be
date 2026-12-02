@@ -80,6 +80,8 @@ export interface EraseUserAccountPort {
   close(): Promise<void>;
 }
 
+export const ERASE_USER_ACCOUNT = Symbol('ERASE_USER_ACCOUNT');
+
 export interface UserAccountErasureStore {
   accountStatus(userAccountId: string): Promise<string | undefined>;
   eraseCredentials(userAccountId: string): Promise<CredentialErasureStores>;

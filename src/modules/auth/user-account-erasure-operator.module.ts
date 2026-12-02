@@ -11,7 +11,7 @@ import type {
 import type { AuthTransactionClient } from './shared/infrastructure/auth-prisma';
 import { PostgresUserAccountErasureRepository } from './shared/infrastructure/postgres-user-account-erasure.repository';
 
-export function createOperatorUserAccountErasure(
+export function createUserAccountErasure(
   prisma: PrismaClientHolder['prisma'],
   emailOutboxSecrets: () => EmailOutboxRuntimeSecrets,
   organizations: AccountOrganizationErasure<AuthTransactionClient>,

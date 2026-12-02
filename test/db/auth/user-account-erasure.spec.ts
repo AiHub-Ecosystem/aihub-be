@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { createRequestContext } from '@/common/request-context/request-context.factory';
+import type { CloseOwnAccountTransactionInput } from '@/modules/auth/accounts/application/close-own-account.port';
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
 import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
@@ -13,8 +14,9 @@ import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/applicatio
 import { createOperatorEmailOutbox } from '@/modules/auth/public/email-outbox';
 import {
   createOperatorUserAccountClosureRepository,
-  createOperatorUserAccountErasure,
+  createUserAccountErasure,
 } from '@/modules/auth/public/user-account-status';
+import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-closure.repository';
 import {
   eraseAccountInvitations,
   findInvitationCredentials,
@@ -85,6 +87,223 @@ async function account(status: 'active' | 'closed') {
   return userAccountId;
 }
 
+async function selfClosureInput(
+  userId: string,
+): Promise<CloseOwnAccountTransactionInput> {
+  const now = new Date();
+  const sessionId = `wbs_${ulid()}`;
+  const proofKeyJkt = 'a'.repeat(43);
+  await client.webSession.create({
+    data: {
+      id: sessionId,
+      userAccountId: userId,
+      tokenHash: tokenHash(),
+      proofKeyJkt,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+      lastRenewedAt: now,
+    },
+  });
+  return {
+    userId,
+    sessionId,
+    proofKeyJkt,
+    passwordHash: ARGON2ID_DUMMY_HASH,
+    requestId: `req_${ulid()}`,
+    now: () => now,
+  };
+}
+
+describe('Self-closure transaction', () => {
+  it('closes only once, revokes every session and keeps one encrypted receipt through erasure', async () => {
+    const userId = await account('active');
+    const input = await selfClosureInput(userId);
+    await selfClosureInput(userId);
+    const now = input.now();
+    await client.refreshToken.create({
+      data: {
+        id: `rft_${ulid()}`,
+        familyId: `rfs_${ulid()}`,
+        userAccountId: userId,
+        tokenHash: tokenHash(),
+        issuedAt: now,
+        expiresAt: new Date(now.getTime() + 60_000),
+      },
+    });
+    const closure = new PostgresUserAccountClosureRepository(
+      client,
+      releaseClosingAccountMemberships,
+    );
+    const outbox = createOperatorEmailOutbox(client, secrets);
+
+    await expect(closure.hasLiveSession(input, now)).resolves.toBe(true);
+    const outcomes = await Promise.all([
+      closure.closeOwnAccount(input, outbox),
+      closure.closeOwnAccount({ ...input, requestId: `req_${ulid()}` }, outbox),
+    ]);
+
+    expect(outcomes.map(({ kind }) => kind).sort()).toEqual([
+      'closed',
+      'invalid_session',
+    ]);
+    await expect(closure.hasLiveSession(input, now)).resolves.toBe(false);
+    await expect(
+      client.webSession.count({
+        where: { userAccountId: userId, revokedAt: null },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      client.refreshToken.count({
+        where: { userAccountId: userId, revokedAt: null },
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      client.userAccountStatusAudit.findMany({
+        where: { userAccountId: userId },
+      }),
+    ).resolves.toMatchObject([
+      {
+        action: 'user_account.closed',
+        actorSource: 'authenticated_user',
+        actorUserAccountId: userId,
+        reason: 'subject_request',
+      },
+    ]);
+    await expect(erase(userId)).resolves.toMatchObject({ kind: 'erased' });
+    await expect(
+      client.authIdentity.count({ where: { userAccountId: userId } }),
+    ).resolves.toBe(0);
+
+    const kind = 'account_closure_confirmation_email';
+    const requests = await client.emailDeliveryRequest.findMany({
+      where: { kind },
+    });
+    expect(requests).toHaveLength(1);
+    const receipt = requests[0];
+    if (receipt?.payloadCiphertext == null)
+      throw new Error('closure confirmation has no payload');
+    expect(receipt.status).toBe('queued');
+    expect(
+      cipher.decrypt(receipt.payloadCiphertext, { id: receipt.id, kind }),
+    ).toBe(JSON.stringify({ email: EMAIL }));
+  });
+
+  it.each(['recovery', 'totp'] as const)(
+    'preserves %s proof on sole-owner refusal and when enqueue fails',
+    async (kind) => {
+      const userId = await account('active');
+      const input = await selfClosureInput(userId);
+      const now = input.now();
+      const codeHash = tokenHash();
+      const factorId = `mfa_${ulid()}`;
+      await client.userMfaFactor.create({
+        data: {
+          userAccountId: userId,
+          factorId,
+          status: 'enabled',
+          secretKeyId: 'test-key',
+          secretCiphertext: 'ciphertext',
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      await client.userMfaRecoveryCode.create({
+        data: { userAccountId: userId, codeHash, createdAt: now },
+      });
+      await client.organization.create({
+        data: {
+          id: ORGANIZATION_ID,
+          name: 'Suspended Organization',
+          status: 'suspended',
+        },
+      });
+      await client.organizationMembership.create({
+        data: {
+          organizationId: ORGANIZATION_ID,
+          userAccountId: userId,
+          role: 'owner',
+        },
+      });
+      const closure = new PostgresUserAccountClosureRepository(
+        client,
+        releaseClosingAccountMemberships,
+      );
+      const outbox = createOperatorEmailOutbox(client, secrets);
+      const withProof = {
+        ...input,
+        mfaProof:
+          kind === 'recovery'
+            ? { kind, codeHash }
+            : { kind, factorId, step: 42 },
+      } as const;
+
+      await expect(closure.closeOwnAccount(withProof, outbox)).resolves.toEqual(
+        {
+          kind: 'sole_owner',
+          organizations: [
+            { id: ORGANIZATION_ID, name: 'Suspended Organization' },
+          ],
+        },
+      );
+      await expect(
+        client.userMfaRecoveryCode.count({
+          where: { userAccountId: userId, consumedAt: null },
+        }),
+      ).resolves.toBe(1);
+
+      const otherId = `usr_${ulid()}`;
+      await client.userAccount.create({
+        data: {
+          id: otherId,
+          username: 'other_owner',
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      await client.organizationMembership.create({
+        data: {
+          organizationId: ORGANIZATION_ID,
+          userAccountId: otherId,
+          role: 'owner',
+        },
+      });
+      await expect(
+        closure.closeOwnAccount(withProof, {
+          ...outbox,
+          queue: async () => {
+            throw new Error('outbox unavailable');
+          },
+        }),
+      ).rejects.toThrow('outbox unavailable');
+      await expect(
+        client.userAccount.findUnique({ where: { id: userId } }),
+      ).resolves.toMatchObject({ status: 'active' });
+      await expect(
+        client.webSession.findUnique({ where: { id: input.sessionId } }),
+      ).resolves.toMatchObject({ revokedAt: null });
+      await expect(
+        client.organizationMembership.count({
+          where: { userAccountId: userId, status: 'active' },
+        }),
+      ).resolves.toBe(1);
+      await expect(
+        client.userAccountStatusAudit.count({
+          where: { userAccountId: userId },
+        }),
+      ).resolves.toBe(0);
+      await expect(
+        client.userMfaRecoveryCode.count({
+          where: { userAccountId: userId, consumedAt: null },
+        }),
+      ).resolves.toBe(1);
+      await expect(closure.closeOwnAccount(withProof, outbox)).resolves.toEqual(
+        { kind: 'closed' },
+      );
+    },
+  );
+});
+
 function erase(
   userAccountId: string,
   keyring: EmailOutboxRuntimeSecrets = secrets,
@@ -93,7 +312,7 @@ function erase(
   > = async () => 'already absent',
   redactAudit = redactAccountAudit,
 ) {
-  return createOperatorUserAccountErasure(
+  return createUserAccountErasure(
     client,
     () => keyring,
     {

@@ -204,11 +204,11 @@ describe('a suspended Organization closes every management surface', () => {
     });
 
     it('closes invitation acceptance at the organization lock', async () => {
-      // The new acceptance order: unlocked pre-read, shared Organization
-      // lock, locked invitation, accepting account — and the closure is
-      // decided at the locked status, before any write.
+      // After the invitation pre-read, acceptance locks the account before
+      // the Organization. The suspension decision uses the locked status.
       const db = scriptedLocks([
         [{ id: INVITATION_ID, organization_id: ORGANIZATION_ID }],
+        [{ canonical_email: INVITED_EMAIL }],
         [{ id: ORGANIZATION_ID, status: 'suspended' }],
         [
           {
@@ -222,7 +222,6 @@ describe('a suspended Organization closes every management surface', () => {
             expires_at: new Date(NOW.getTime() + 60_000),
           },
         ],
-        [{ canonical_email: INVITED_EMAIL }],
       ]);
       const repository = new PostgresOrganizationInvitationAcceptRepository(db);
 

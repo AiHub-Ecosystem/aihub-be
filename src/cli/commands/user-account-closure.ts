@@ -5,7 +5,7 @@ import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-pro
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import {
   createOperatorUserAccountClosureRepository,
-  createOperatorUserAccountErasure,
+  createUserAccountErasure,
 } from '@/modules/auth/public/user-account-status';
 import type {
   CloseUserAccountResult,
@@ -55,7 +55,7 @@ async function createErasure(
   input: EraseUserAccountCliInput,
 ): Promise<EraseUserAccountPort> {
   const client = await createOperatorAuthClient(input.databaseUrl);
-  return createOperatorUserAccountErasure(
+  return createUserAccountErasure(
     client,
     () => createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
     {

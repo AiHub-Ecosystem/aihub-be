@@ -1,4 +1,8 @@
 import {
+  AccountClosureSoleOwnerErrorSchema,
+  CloseOwnAccountRequestSchema,
+} from '@/contracts/auth/account-closure';
+import {
   ChangePasswordRequestSchema,
   EmptyAuthRequestSchema,
   ForgotPasswordRequestSchema,
@@ -208,6 +212,55 @@ export const AUTH_PUBLIC_ROUTES = {
     requestSchema: ChangePasswordRequestSchema,
     responseSchema: null,
     errorStatuses: [400, 401, 429, 500, 503],
+  },
+  'auth.close_account': {
+    cacheControl: { value: 'no-store' },
+    openApi: {
+      summary: 'Close the signed-in User Account',
+      description:
+        'Customer Web BFF only. Requires a DPoP-bound User Access JWT from a live Web Session, the current password, and a TOTP or unused Recovery Code when MFA is enabled.',
+      successDescription:
+        'The account is closed, all sessions are revoked, and identity and Avatar erasure are confirmed.',
+      parameters: [
+        {
+          name: 'DPoP',
+          in: 'header',
+          required: true,
+          schema: { type: 'string' },
+        },
+        {
+          name: 'X-AIHUB-End-User-IP',
+          in: 'header',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+    },
+    method: 'POST',
+    path: '/v1/auth/close-account',
+    callerAuth: 'bff-dpop',
+    organizationResolution: 'none',
+    successStatus: 204,
+    alternateSuccesses: [
+      {
+        status: 202,
+        description:
+          'The account is closed and all sessions are revoked. Account erasure is incomplete.',
+        responseSchema: null,
+      },
+    ],
+    publishedIdentityScope: 'none',
+    idempotency: 'none',
+    requestSchema: CloseOwnAccountRequestSchema,
+    responseSchema: null,
+    errorStatuses: [400, 401, 409, 429, 500, 503],
+    errorResponses: {
+      409: {
+        description:
+          'The User Account is the only active owner of one or more Organizations.',
+        schema: AccountClosureSoleOwnerErrorSchema,
+      },
+    },
   },
   'auth.refresh': {
     cacheControl: { value: 'no-store' },

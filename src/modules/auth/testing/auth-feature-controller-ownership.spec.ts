@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common/constants';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { AccountClosureModule } from '@/modules/auth/account-closure.module';
+import { AccountClosureController } from '@/modules/auth/accounts/presentation/account-closure.controller';
 import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
 import { LocalCredentialsModule } from '@/modules/auth/auth-local-credentials.module';
 import { AuthRuntimeModule } from '@/modules/auth/auth-runtime.module';
@@ -19,6 +21,7 @@ import { VerificationController } from '@/modules/auth/verification/presentation
 
 type Controller = new (...args: never[]) => object;
 type ControllerModule =
+  | typeof AccountClosureModule
   | typeof AuthRuntimeModule
   | typeof LocalCredentialsModule;
 
@@ -62,6 +65,11 @@ const FEATURE_ROUTE_OWNERS: readonly {
     controller: PasswordChangeController,
     module: LocalCredentialsModule,
     routeIds: ['auth.change_password'],
+  },
+  {
+    controller: AccountClosureController,
+    module: AccountClosureModule,
+    routeIds: ['auth.close_account'],
   },
 ];
 

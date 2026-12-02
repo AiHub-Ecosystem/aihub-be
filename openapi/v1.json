@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "1.24.0"
+    "version": "1.25.0"
   },
   "servers": [
     {
@@ -32,6 +32,11 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "User Access JWT for protected user-facing routes."
+      },
+      "DpopAuth": {
+        "type": "http",
+        "scheme": "DPoP",
+        "description": "DPoP-bound User Access JWT. Send a matching proof in the DPoP header."
       },
       "RefreshCookie": {
         "type": "apiKey",
@@ -9191,6 +9196,173 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/auth/close-account": {
+      "post": {
+        "operationId": "auth.close_account",
+        "summary": "Close the signed-in User Account",
+        "description": "Customer Web BFF only. Requires a DPoP-bound User Access JWT from a live Web Session, the current password, and a TOTP or unused Recovery Code when MFA is enabled.",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BffClientSecret": [],
+            "DpopAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "DPoP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AIHUB-End-User-IP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["current_password"],
+                "properties": {
+                  "current_password": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "The current password for the signed-in account.",
+                    "type": "string"
+                  },
+                  "mfa_code": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "TOTP code or one-time recovery code.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The account is closed and all sessions are revoked. Account erasure is incomplete.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The account is closed, all sessions are revoked, and identity and Avatar erasure are confirmed.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "description": "The User Account is the only active owner of one or more Organizations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable",
+                        "details"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "AUTH_ACCOUNT_CLOSURE_SOLE_OWNER",
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "const": false,
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "type": "object",
+                          "required": ["organizations"],
+                          "properties": {
+                            "organizations": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": ["id", "name"],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^org_[A-Za-z0-9][A-Za-z0-9_-]*$",
+                                    "description": "Case-sensitive Organization ID prefixed with org_; its suffix starts with an ASCII letter or digit and may contain ASCII letters, digits, underscores, and hyphens.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "additionalProperties": true
+                              }
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/AuthRateLimited"

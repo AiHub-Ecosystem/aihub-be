@@ -715,3 +715,10 @@ type IdentityTransactionClient = ReturnType<
   ],
 })
 export class IdentityModule {}
+export { redactAccountAudit } from './audit/infrastructure/postgres-account-audit-redaction';
+export {
+  eraseAccountInvitations,
+  findInvitationCredentials,
+  lockInvitationRecipient,
+} from './invitations/infrastructure/postgres-invitation-erasure';
+export { releaseClosingAccountMemberships } from './membership/infrastructure/postgres-account-closure-memberships';

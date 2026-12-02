@@ -9,11 +9,19 @@ import { createNestPinoOptions } from './common/observability/logging/request-lo
 import type { RuntimeConfiguration } from './config/runtime-configuration';
 import { RuntimeConfigurationModule } from './config/runtime-configuration.module';
 import { HealthModule } from './health/health.module';
-import { AuthModule } from './modules/auth/auth.module';
+import { AccountClosureModule, AuthModule } from './modules/auth/auth.module';
+import { AvatarErasure } from './modules/avatar/application/avatar-erasure';
 import { AvatarModule } from './modules/avatar/avatar.module';
 import { ContentProxyModule } from './modules/content-proxy/content-proxy.module';
 import { GatewayModule } from './modules/gateway/gateway.module';
-import { IdentityModule } from './modules/identity/identity.module';
+import {
+  IdentityModule,
+  eraseAccountInvitations,
+  findInvitationCredentials,
+  lockInvitationRecipient,
+  redactAccountAudit,
+  releaseClosingAccountMemberships,
+} from './modules/identity/identity.module';
 import { MeteringModule } from './modules/metering/metering.module';
 import { HttpExceptionFilter } from './modules/metering/public/http-exception-filter';
 import { PersistenceModule } from './modules/persistence/persistence.module';
@@ -33,6 +41,17 @@ import { OpenApiModule } from './openapi/openapi.module';
     PersistenceModule,
     HealthModule,
     AuthModule,
+    AccountClosureModule.register({
+      memberships: releaseClosingAccountMemberships,
+      organizations: {
+        lockInvitationRecipient,
+        findInvitationCredentials,
+        redactAccountAudit,
+        eraseAccountInvitations,
+      },
+      avatarModule: AvatarModule,
+      avatarErasure: AvatarErasure,
+    }),
     AvatarModule,
     IdentityModule,
     GatewayModule,

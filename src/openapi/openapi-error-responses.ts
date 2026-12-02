@@ -18,8 +18,12 @@ export function errorsByStatus(): ReadonlyMap<
 > {
   const grouped = new Map<HttpStatus, ErrorCode[]>();
   for (const code of ERROR_CODES) {
-    // Retired majors have no document. Recovery-code staleness is v1-only.
-    if (code === 'API_VERSION_RETIRED' || code === 'AUTH_RECOVERY_CODES_STALE')
+    // Retired majors have no document. The Auth conflicts have route-specific responses.
+    if (
+      code === 'API_VERSION_RETIRED' ||
+      code === 'AUTH_RECOVERY_CODES_STALE' ||
+      code === 'AUTH_ACCOUNT_CLOSURE_SOLE_OWNER'
+    )
       continue;
     if (WRITING_SESSION_CONFLICT_CODES.includes(code)) continue;
     const status = httpStatusForErrorCode(code);

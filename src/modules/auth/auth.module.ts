@@ -9,3 +9,5 @@ import { AuthRuntimeModule } from './auth-runtime.module';
   exports: [AuthRuntimeModule, LocalCredentialsModule],
 })
 export class AuthModule {}
+
+export { AccountClosureModule } from './account-closure.module';

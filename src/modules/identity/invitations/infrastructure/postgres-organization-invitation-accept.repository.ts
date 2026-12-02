@@ -84,8 +84,7 @@ export const LOCK_INVITATION_SQL = `
  * The row is held shared so an Account closure, which takes it `FOR UPDATE`,
  * either commits first and resolves no row here or waits for this grant and
  * then releases the membership it created (ADR-0210).
- * The Organization status is not joined here: this transaction already holds
- * that row shared and reads it from the lock.
+ * Take the account lock before locking the Organization, as closure does.
  */
 export const ACCEPTING_ACCOUNT_SQL = `
   SELECT identity.canonical_email
@@ -150,6 +149,11 @@ export class PostgresOrganizationInvitationAcceptRepository
           throw invalidIdentityData();
         }
 
+        const [account] = await identityRows(
+          transaction,
+          ACCEPTING_ACCOUNT_SQL,
+          [input.userId],
+        );
         const organizationRows = await identityRows(
           transaction,
           LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL,
@@ -209,13 +213,6 @@ export class PostgresOrganizationInvitationAcceptRepository
         ) {
           return { kind: 'token_invalid' };
         }
-
-        const accountRows = await identityRows(
-          transaction,
-          ACCEPTING_ACCOUNT_SQL,
-          [input.userId],
-        );
-        const account = accountRows[0];
 
         // A wrong-account attempt leaves the invitation untouched, so nobody
         // can burn someone else's invitation by trying it. A missing row is a

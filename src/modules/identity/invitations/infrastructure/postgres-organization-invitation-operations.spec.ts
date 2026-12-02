@@ -184,8 +184,8 @@ const OPEN_INVITATION_ROW = {
 
 /**
  * Scripts the reads acceptance makes before any grant: the unlocked
- * pre-read, the shared Organization lock, the locked invitation, the
- * accepting account, and the inviter's current Membership (ADR-0188).
+ * pre-read, the accepting account, the shared Organization lock, the locked
+ * invitation, and the inviter's current Membership (ADR-0188, ADR-0210).
  */
 function acceptScenario(
   prisma: ScriptedPrisma,
@@ -196,6 +196,9 @@ function acceptScenario(
     id: OPEN_INVITATION_ROW.id,
     organization_id: OPEN_INVITATION_ROW.organization_id,
   });
+  scriptRows(prisma, ACCEPTING_ACCOUNT_SQL, {
+    canonical_email: 'member@example.test',
+  });
   scriptRows(prisma, LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL, {
     id: 'org_acme',
     status: 'active',
@@ -203,9 +206,6 @@ function acceptScenario(
   scriptRows(prisma, LOCK_INVITATION_SQL, {
     ...OPEN_INVITATION_ROW,
     role: invitationRole,
-  });
-  scriptRows(prisma, ACCEPTING_ACCOUNT_SQL, {
-    canonical_email: 'member@example.test',
   });
   if (inviterMembership !== undefined) {
     scriptRows(prisma, SHARE_MEMBERSHIP_AUTHORITY_SQL, inviterMembership);
@@ -339,6 +339,9 @@ describe('Organization Invitation inviter-authority admission (ADR-0188)', () =>
       id: OPEN_INVITATION_ROW.id,
       organization_id: OPEN_INVITATION_ROW.organization_id,
     });
+    scriptRows(prisma, ACCEPTING_ACCOUNT_SQL, {
+      canonical_email: 'member@example.test',
+    });
     scriptRows(prisma, LOCK_ORGANIZATION_FOR_ACCEPTANCE_SQL, {
       id: 'org_acme',
       status: 'active',
@@ -352,6 +355,6 @@ describe('Organization Invitation inviter-authority admission (ADR-0188)', () =>
     await expect(accept(prisma, context())).resolves.toEqual({
       kind: 'token_invalid',
     });
-    expect(prisma.statements).toHaveLength(3);
+    expect(prisma.statements).toHaveLength(4);
   });
 });

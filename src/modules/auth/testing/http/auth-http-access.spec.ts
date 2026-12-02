@@ -81,7 +81,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     expect(blockedCaller.statusCode).toBe(429);
     expect(otherCaller.statusCode).toBe(401);
     expect(
-      c.limiter.calls
+      c.limiter.checks
         .filter((call) => call.scope === 'login_ip')
         .map((call) => call.key),
     ).toEqual(['198.51.100.10', '198.51.100.11']);

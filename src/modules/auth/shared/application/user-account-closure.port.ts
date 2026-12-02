@@ -28,7 +28,7 @@ export interface SoleOwnedOrganization {
 export interface ReleaseClosingAccountMembershipsInput {
   readonly userAccountId: string;
   readonly actorUserAccountId: string;
-  readonly actorSource: 'self_declared_operator';
+  readonly actorSource: 'authenticated_user' | 'self_declared_operator';
   readonly requestId: string;
   readonly occurredAt: Date;
 }

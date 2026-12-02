@@ -17,6 +17,15 @@ out.
   `WRITING_SESSION_RESTART_REQUIRED` (HTTP `409`) asks the caller to start a new session
   when the session's Writing Dev upstream is paused.
 
+## [1.25.0] - 2026-12-02
+
+### Added
+
+- `POST /v1/auth/close-account` lets Customer Web close the signed-in
+  User Account after re-authentication. `204` confirms erasure and `202`
+  confirms closure with erasure incomplete. `AUTH_ACCOUNT_CLOSURE_SOLE_OWNER`
+  (HTTP `409`) lists the Organizations that require an ownership transfer.
+
 ## [2.15.0] - 2026-11-30
 
 ### Added

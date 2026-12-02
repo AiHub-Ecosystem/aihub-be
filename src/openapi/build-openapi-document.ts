@@ -163,6 +163,16 @@ export function buildOpenApiDocument(
           bearerFormat: 'JWT',
           description: 'User Access JWT for protected user-facing routes.',
         },
+        ...(major.major === 1
+          ? {
+              DpopAuth: {
+                type: 'http',
+                scheme: 'DPoP',
+                description:
+                  'DPoP-bound User Access JWT. Send a matching proof in the DPoP header.',
+              },
+            }
+          : {}),
         RefreshCookie: {
           type: 'apiKey',
           in: 'cookie',

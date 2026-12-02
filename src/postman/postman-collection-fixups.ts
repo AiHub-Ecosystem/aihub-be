@@ -143,12 +143,17 @@ export function addOrganizationRosterCheck(items: unknown[]): void {
 
 /**
  * The converter publishes one scheme per request, so a route that needs the
- * API key and the BFF secret together gets the secret header added here. The
- * routes come from the catalog's `bff-api-key` caller auth, not from a path.
+ * API key and the BFF secret together gets the secret header here. DPoP routes
+ * publish both credentials as explicit headers, with a per-request proof.
  */
 const BFF_API_KEY_PATHS: ReadonlySet<string> = new Set(
   Object.values(PUBLIC_ROUTES)
     .filter((route) => route.callerAuth === 'bff-api-key')
+    .map((route) => route.path),
+);
+const BFF_DPOP_PATHS: ReadonlySet<string> = new Set(
+  Object.values(PUBLIC_ROUTES)
+    .filter((route) => route.callerAuth === 'bff-dpop')
     .map((route) => route.path),
 );
 
@@ -165,12 +170,15 @@ export function addBffClientSecret(items: unknown[]): void {
         Array.isArray(path) && path.every((part) => typeof part === 'string')
           ? `/${path.join('/')}`
           : undefined;
+      const requiresDpop =
+        requestPath !== undefined && BFF_DPOP_PATHS.has(requestPath);
       if (
         requestPath !== undefined &&
         (requestPath === SANDBOX_TRIAL_PATH ||
-          BFF_API_KEY_PATHS.has(requestPath))
+          BFF_API_KEY_PATHS.has(requestPath) ||
+          requiresDpop)
       ) {
-        if (requestPath === SANDBOX_TRIAL_PATH) {
+        if (requestPath === SANDBOX_TRIAL_PATH || requiresDpop) {
           item['request']['auth'] = { type: 'noauth' };
         }
         const headers = Array.isArray(item['request']['header'])
@@ -191,6 +199,12 @@ export function addBffClientSecret(items: unknown[]): void {
                 }
               : BFF_CLIENT_SECRET_HEADER,
           );
+        }
+        if (requiresDpop) {
+          headers.push({
+            key: 'Authorization',
+            value: 'DPoP <web-session-user-access-jwt>',
+          });
         }
         item['request']['header'] = headers;
       }

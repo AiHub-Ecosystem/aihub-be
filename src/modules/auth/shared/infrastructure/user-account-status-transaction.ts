@@ -115,6 +115,7 @@ export async function recordStatusAudit(
   input: {
     readonly userAccountId: string | null;
     readonly actorUserAccountId: string;
+    readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
     readonly action:
       | 'user_account.disabled'
       | 'user_account.restored'
@@ -131,7 +132,7 @@ export async function recordStatusAudit(
       id: auditId,
       userAccountId: input.userAccountId,
       actorUserAccountId: input.actorUserAccountId,
-      actorSource: 'self_declared_operator',
+      actorSource: input.actorSource ?? 'self_declared_operator',
       action: input.action,
       reason: input.reason ?? null,
       requestId: input.requestId,

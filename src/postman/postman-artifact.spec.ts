@@ -160,6 +160,26 @@ describe('committed aihub.postman_collection.json', () => {
     });
   });
 
+  it('publishes the BFF secret, DPoP authorization and proof for self-closure', () => {
+    const collection = committedCollection() as PostmanCollection;
+    const closure = findPostmanRequest(
+      collection.item ?? [],
+      'v1/auth/close-account',
+    );
+    expect(closure?.request?.auth?.type).toBe('noauth');
+    expect(closure?.request?.header).toContainEqual({
+      key: 'X-AIHUB-Client-Secret',
+      value: '{{webSessionClientSecret}}',
+    });
+    expect(closure?.request?.header).toContainEqual({
+      key: 'Authorization',
+      value: 'DPoP <web-session-user-access-jwt>',
+    });
+    expect(closure?.request?.header?.some(({ key }) => key === 'DPoP')).toBe(
+      true,
+    );
+  });
+
   it('uses the dedicated credential variable for trial issuance', () => {
     const collection = committedCollection() as PostmanCollection;
     const trial = findPostmanRequest(

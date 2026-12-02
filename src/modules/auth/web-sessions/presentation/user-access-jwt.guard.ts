@@ -44,6 +44,7 @@ declare module 'fastify' {
     aihubUser?: {
       readonly userId: string;
       readonly session?: UserAccessSession;
+      readonly proofKeyJkt?: string;
     };
   }
 }
@@ -212,6 +213,9 @@ export class UserAccessJwtGuard implements CanActivate {
     request.aihubUser = {
       userId: verified.userId,
       ...(verified.session === undefined ? {} : { session: verified.session }),
+      ...(dpopScheme && verified.jkt !== undefined
+        ? { proofKeyJkt: verified.jkt }
+        : {}),
     };
     await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
       { ...BEARER_REQUEST_RATE_LIMIT, key: verified.userId },
