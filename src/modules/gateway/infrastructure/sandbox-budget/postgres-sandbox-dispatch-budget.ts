@@ -237,97 +237,23 @@ export class PostgresSandboxDispatchBudget
           return refuse('policy_unavailable');
         }
 
-        let admissionPolicy: ReturnType<typeof sandboxReservationPolicy>;
-        try {
-          const policy = sandboxRequiresOrganizationPolicy(isTrial, held?.pool)
-            ? await organizationPolicy(
-                this.controlPlaneRead,
-                input.organizationId,
-              )
-            : undefined;
-          admissionPolicy = sandboxReservationPolicy({
+        const counts = await this.admissionCounts(
+          transaction,
+          input,
+          monthStart,
+          {
             isTrial,
             heldPool: held?.pool,
-            organization: policy,
-          });
-        } catch {
-          return refuse('organization_policy_unavailable');
-        }
-        const { pool, accountCreatorId } = admissionPolicy;
-        const reserved = { status: 'reserved', monthStart } as const;
-        const organizationCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: { ...reserved, organizationId: input.organizationId },
-          });
-        const environmentCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: reserved,
-          });
-        const customerPoolCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: { ...reserved, pool: 'customer' },
-          });
-        const standingPoolCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: { ...reserved, pool: 'standing' },
-          });
-        let accountCount: number | undefined;
-        if (accountCreatorId !== undefined) {
-          const controlPlaneRead = this.controlPlaneRead;
-          if (controlPlaneRead === undefined) {
-            return refuse('organization_policy_unavailable');
-          }
-          const organizations = await controlPlaneRead.organization
-            .findMany({
-              where: { createdByUserAccountId: accountCreatorId },
-              select: { id: true },
-            })
-            .catch(() => null);
-          if (organizations === null)
-            return refuse('organization_policy_unavailable');
-          accountCount = await transaction.sandboxDispatchReservation.count({
-            where: {
-              ...reserved,
-              pool: 'customer',
-              organizationId: { in: organizations.map(({ id }) => id) },
-            },
-          });
-        }
-        let trial: Parameters<typeof sandboxDispatchRefusal>[0]['trial'];
-        if (apiKeyId !== undefined) {
-          const [keyCount, monthlyCount] = await Promise.all([
-            transaction.sandboxDispatchReservation.count({
-              where: {
-                organizationId: input.organizationId,
-                apiKeyId,
-                status: 'reserved',
-              },
-            }),
-            transaction.sandboxDispatchReservation.count({
-              where: { ...reserved, apiKeyId: { not: null } },
-            }),
-          ]);
-          trial = {
-            keyCount,
-            monthlyCount,
+            apiKeyId,
             alreadyReserved: held !== null,
-          };
-        }
+          },
+        );
+        if (counts === null) return refuse('organization_policy_unavailable');
         if (quotaPeriod(this.now()).monthNumber !== monthNumber)
           return 'month_changed';
         const refusal = sandboxDispatchRefusal({
-          pool,
-          organizationCount,
+          ...counts,
           organizationLimit: monthlyLimit,
-          ...(accountCount === undefined
-            ? {}
-            : { accountCount, accountLimit: this.accountMonthlyLimit }),
-          environmentCount,
-          environmentLimit: this.environmentMonthlyLimit,
-          customerPoolCount,
-          standingPoolCount,
-          standingPoolLimit: this.standingMonthlyReserve,
-          ...(trial === undefined ? {} : { trial }),
         });
         if (refusal !== undefined) return refuse(refusal);
 
@@ -347,13 +273,122 @@ export class PostgresSandboxDispatchBudget
             organizationId: input.organizationId,
             monthStart,
             createdAt: now,
-            pool,
+            pool: counts.pool,
             ...(apiKeyId === undefined ? {} : { apiKeyId }),
           },
         });
         return 'reserved';
       },
     );
+  }
+
+  private async admissionCounts(
+    transaction: Prisma.TransactionClient,
+    input: SandboxDispatchReservation,
+    monthStart: Date,
+    state: {
+      readonly isTrial: boolean;
+      readonly heldPool: string | undefined;
+      readonly apiKeyId: string | undefined;
+      readonly alreadyReserved: boolean;
+    },
+  ): Promise<
+    | (Omit<
+        Parameters<typeof sandboxDispatchRefusal>[0],
+        'organizationLimit'
+      > & {
+        readonly pool: 'customer' | 'standing';
+      })
+    | null
+  > {
+    let admissionPolicy: ReturnType<typeof sandboxReservationPolicy>;
+    try {
+      const policy = sandboxRequiresOrganizationPolicy(
+        state.isTrial,
+        state.heldPool,
+      )
+        ? await organizationPolicy(this.controlPlaneRead, input.organizationId)
+        : undefined;
+      admissionPolicy = sandboxReservationPolicy({
+        isTrial: state.isTrial,
+        heldPool: state.heldPool,
+        organization: policy,
+      });
+    } catch {
+      return null;
+    }
+    const { pool, accountCreatorId } = admissionPolicy;
+    const reserved = { status: 'reserved', monthStart } as const;
+    const organizationCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, organizationId: input.organizationId },
+      });
+    const environmentCount = await transaction.sandboxDispatchReservation.count(
+      {
+        where: reserved,
+      },
+    );
+    const customerPoolCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, pool: 'customer' },
+      });
+    const standingPoolCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, pool: 'standing' },
+      });
+    let accountCount: number | undefined;
+    if (accountCreatorId !== undefined) {
+      const controlPlaneRead = this.controlPlaneRead;
+      if (controlPlaneRead === undefined) return null;
+      const organizations = await controlPlaneRead.organization
+        .findMany({
+          where: { createdByUserAccountId: accountCreatorId },
+          select: { id: true },
+        })
+        .catch(() => null);
+      if (organizations === null) return null;
+      accountCount = await transaction.sandboxDispatchReservation.count({
+        where: {
+          ...reserved,
+          pool: 'customer',
+          organizationId: { in: organizations.map(({ id }) => id) },
+        },
+      });
+    }
+    let trial: Parameters<typeof sandboxDispatchRefusal>[0]['trial'];
+    const { apiKeyId } = state;
+    if (apiKeyId !== undefined) {
+      const [keyCount, monthlyCount] = await Promise.all([
+        transaction.sandboxDispatchReservation.count({
+          where: {
+            organizationId: input.organizationId,
+            apiKeyId,
+            status: 'reserved',
+          },
+        }),
+        transaction.sandboxDispatchReservation.count({
+          where: { ...reserved, apiKeyId: { not: null } },
+        }),
+      ]);
+      trial = {
+        keyCount,
+        monthlyCount,
+        alreadyReserved: state.alreadyReserved,
+      };
+    }
+    return {
+      pool,
+      organizationCount,
+      environmentCount,
+      environmentLimit: this.environmentMonthlyLimit,
+      customerPoolCount,
+      standingPoolCount,
+      standingPoolLimit: this.standingMonthlyReserve,
+      ...(accountCount === undefined
+        ? {}
+        : { accountCount, accountLimit: this.accountMonthlyLimit }),
+      ...(trial === undefined ? {} : { trial }),
+    };
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {
