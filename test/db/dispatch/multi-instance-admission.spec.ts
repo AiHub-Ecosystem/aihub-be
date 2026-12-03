@@ -193,6 +193,10 @@ describe('multi-instance grading admission', () => {
     });
     organizations.push(organization);
     await pool.query(
+      "UPDATE organizations SET entitlements = array_append(entitlements, 'sandbox_standing') WHERE id = $1",
+      [organization.organizationId],
+    );
+    await pool.query(
       "UPDATE api_keys SET allowed_environments = ARRAY['sandbox'] WHERE id = $1",
       [organization.apiKey.id],
     );
@@ -249,6 +253,10 @@ describe('multi-instance grading admission', () => {
     });
     organizations.push(globalOrganization);
     await pool.query(
+      "UPDATE organizations SET entitlements = array_append(entitlements, 'sandbox_standing') WHERE id = $1",
+      [globalOrganization.organizationId],
+    );
+    await pool.query(
       "UPDATE api_keys SET allowed_environments = ARRAY['sandbox'] WHERE id = $1",
       [globalOrganization.apiKey.id],
     );
@@ -257,8 +265,13 @@ describe('multi-instance grading admission', () => {
        VALUES ($1, date_trunc('month', now() AT TIME ZONE 'UTC')::date, 10)`,
       [globalOrganization.organizationId],
     );
-    const reserved = await sandboxPool.query<{ count: number }>(
-      `SELECT count(*)::int AS count FROM sandbox_dispatch_reservations
+    const reserved = await sandboxPool.query<{
+      count: number;
+      customer_count: number;
+    }>(
+      `SELECT count(*)::int AS count,
+         count(*) FILTER (WHERE pool = 'customer')::int AS customer_count
+       FROM sandbox_dispatch_reservations
        WHERE month_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date
          AND status = 'reserved'`,
     );
@@ -266,15 +279,19 @@ describe('multi-instance grading admission', () => {
     if (reservedCount === undefined)
       throw new Error('Reservation count is missing');
     const seedCount = 499 - reservedCount.count;
+    const customerSeedCount = 400 - reservedCount.customer_count;
     expect(seedCount).toBeGreaterThanOrEqual(0);
+    expect(customerSeedCount).toBeGreaterThanOrEqual(0);
+    expect(seedCount).toBeGreaterThanOrEqual(customerSeedCount);
     sandboxSeedPrefix = `multi-seed-${ulid()}-`;
     await sandboxPool.query(
       `INSERT INTO sandbox_dispatch_reservations
-         (request_id, organization_id, month_start)
+         (request_id, organization_id, month_start, pool)
        SELECT $1 || n, 'org_multi_seed_' || n,
-         date_trunc('month', now() AT TIME ZONE 'UTC')::date
+         date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+         CASE WHEN n <= $3 THEN 'customer' ELSE 'standing' END
        FROM generate_series(1, $2) AS n`,
-      [sandboxSeedPrefix, seedCount],
+      [sandboxSeedPrefix, seedCount, customerSeedCount],
     );
 
     const globalResponses = await Promise.all(
