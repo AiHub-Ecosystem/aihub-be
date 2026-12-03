@@ -265,6 +265,11 @@ const fields = {
     defaultValue: 'https://backend.aihubproduction.com',
     format: 'url',
   },
+  // Local env-mode value only; agent-file mode reads the optional Vault bundle.
+  AIHUB_LEGACY_BACKEND_INTERNAL_KEY: {
+    kind: 'string',
+    secret: true,
+  },
   DOWNSTREAM_AI_WRITING_TOKEN: {
     kind: 'string',
     secret: true,
@@ -461,6 +466,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
   ],
   delivery: [
     'DOWNSTREAM_AI_WRITING_TOKEN',
+    'AIHUB_LEGACY_BACKEND_INTERNAL_KEY',
     'DOWNSTREAM_AI_SPEAKING_CLIENT_ID',
     'DOWNSTREAM_AI_SPEAKING_SECRET_KEY',
     'RESEND_API_KEY',
@@ -870,6 +876,7 @@ export function loadRuntimeConfiguration(
   validateCustomerWebUrl(configuration, problems);
   validateHostBindings(configuration, problems);
   validateTraceEndpoint(configuration, problems);
+  validateLegacyContentBackendUrl(configuration, problems);
   validateWritingPracticePreview(configuration, problems);
   if (problems.length > 0) throw new RuntimeConfigurationError(problems);
   return Object.freeze(configuration);
@@ -1072,6 +1079,19 @@ function validateTraceEndpoint(
     !value.startsWith('https:')
   ) {
     problems.push('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+  }
+}
+
+/** Requests to the Legacy Content Backend carry its internal key (#2250). */
+function validateLegacyContentBackendUrl(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  if (
+    isProductionLike(config.NODE_ENV) &&
+    URL.parse(config.AIHUB_LEGACY_BACKEND_URL)?.protocol !== 'https:'
+  ) {
+    problems.push('AIHUB_LEGACY_BACKEND_URL');
   }
 }
 

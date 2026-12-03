@@ -207,10 +207,18 @@ function paginateSlice<T>(
 export class HttpLegacyContentClient implements FetchLegacyContentPort {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof undiciFetch;
+  private readonly internalKeyHeader: Readonly<Record<string, string>>;
 
-  constructor(baseUrl: string, fetchFn: typeof undiciFetch = undiciFetch) {
+  /** Without `internalKey` the requests go upstream with no key (#2250). */
+  constructor(
+    baseUrl: string,
+    fetchFn: typeof undiciFetch = undiciFetch,
+    internalKey?: string,
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/u, '');
     this.fetchFn = fetchFn;
+    this.internalKeyHeader =
+      internalKey === undefined ? {} : { 'X-Internal-Key': internalKey };
   }
 
   async fetchWritingTask1Templates(
@@ -483,7 +491,11 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     try {
       const response = await this.fetchFn(url, {
         method: 'GET',
-        headers: { Accept: 'application/json', ...headers },
+        headers: {
+          Accept: 'application/json',
+          ...headers,
+          ...this.internalKeyHeader,
+        },
         signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       });
 
