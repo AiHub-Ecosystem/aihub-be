@@ -12,6 +12,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | AuthIdentity                        | auth        | 8       |
 | EmailDeliveryRequest                | auth        | 18      |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
+| UndeliverableRecipient              | auth        | 13      |
 | AuthRegistrationAttemptCounter      | auth        | 5       |
 | EmailDailySendBudget                | auth        | 7       |
 | EmailVerificationToken              | auth        | 12      |
@@ -159,6 +160,26 @@ Owner: `auth`
 | windowStartedAt | DateTime | @map("window_started_at") @db.Timestamptz(6) |
 | expiresAt       | DateTime | @map("expires_at") @db.Timestamptz(6)        |
 | requestCount    | Int      | @map("request_count")                        |
+
+## UndeliverableRecipient
+
+Owner: `auth`
+
+| Column             | Type      | Attributes                                |
+| ------------------ | --------- | ----------------------------------------- |
+| id                 | String    | @id                                       |
+| keyVersion         | String    | @map("key_version")                       |
+| addressHmac        | String    | @map("address_hmac")                      |
+| addressCiphertext  | String    | @map("address_ciphertext")                |
+| reason             | String    |                                           |
+| firstEventAt       | DateTime  | @map("first_event_at") @db.Timestamptz(6) |
+| lastEventAt        | DateTime  | @map("last_event_at") @db.Timestamptz(6)  |
+| eventCount         | BigInt    | @default(1) @map("event_count")           |
+| createdAt          | DateTime  | @map("created_at") @db.Timestamptz(6)     |
+| removedAt          | DateTime? | @map("removed_at") @db.Timestamptz(6)     |
+| removedReason      | String?   | @map("removed_reason")                    |
+| removedRequestId   | String?   | @map("removed_request_id")                |
+| removedActorSource | String?   | @map("removed_actor_source")              |
 
 ## AuthRegistrationAttemptCounter
 

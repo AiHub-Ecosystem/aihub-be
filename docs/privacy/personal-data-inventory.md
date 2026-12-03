@@ -211,6 +211,20 @@ ownership afterward. The parent must delete jobs before ownership and drain
 accepted synchronous work, as specified in
 [ADR-0159](../adr/0159-async-speaking-grading-job-on-v2-with-bullmq.md).
 
+### Undeliverable Recipient List (A1, A9)
+
+Postgres `undeliverable_recipients` stores an email address the provider reported
+as a permanent bounce or spam complaint, as a keyed HMAC fingerprint (A9) and as
+an Email Outbox keyring ciphertext of the address (A1), with the reason, event
+times and count. Its purpose is to stop further sends that would damage sender
+reputation ([ADR-0219](../adr/0219-undeliverable-recipient-list.md)). An entry
+stays open until an operator removes it; removal closes the row with the
+operator's reason, request ID and actor source, and a closed row is kept for one
+year as the removal's audit record. The one-year purge and the removal command
+ship with #2240. The list is deployment-wide and not tied to an AIHUB User
+Account. Whether User Account erasure must also remove a matching entry is open
+and tracked in #2240; until then only an operator removes one.
+
 ## Backup copies
 
 - Since [#281](https://github.com/AiHub-Ecosystem/aihub-be/issues/281), an

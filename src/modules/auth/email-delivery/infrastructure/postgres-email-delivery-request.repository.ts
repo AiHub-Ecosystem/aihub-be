@@ -15,6 +15,7 @@ import {
   type InsertEmailDeliveryRequestInput,
   type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { Logger } from '@nestjs/common';
@@ -23,6 +24,7 @@ import {
   CLAIM_UNREPORTED_FAILURES_SQL,
   withFailureClaims,
 } from './outbox-store/email-failure-report-claim';
+import { reserveAttemptUnlessUndeliverable } from './outbox-store/undeliverable-recipient-gate';
 
 import { isRecord } from '@/common/is-record';
 import {
@@ -343,26 +345,25 @@ export class PostgresEmailDeliveryRequestRepository
 
   async reserveAttempt(
     client: AuthSqlClient,
-    input: { id: string; attemptedAt: Date; owner: string },
-  ): Promise<EmailDeliveryRequestRecord> {
+    input: { id: string; attemptedAt: Date; owner: string; recipient: string },
+  ): Promise<EmailAttemptReservation> {
     // One attempt, taken before the provider is called. `attempts < 3` is what
     // makes the cap hard rather than advisory: once the third reservation has
     // committed no further claim can match this row. The lease is deliberately
     // left held; a process that dies here releases it by lapsing.
-    return this.apply(client, input.id, () =>
-      client.emailDeliveryRequest.updateMany({
-        where: {
-          id: input.id,
-          status: 'queued',
-          leaseOwner: input.owner,
-          attempts: { lt: 3 },
-        },
-        data: {
-          attempts: { increment: 1 },
-          lastAttemptAt: input.attemptedAt,
-        },
-      }),
+    const result = await reserveAttemptUnlessUndeliverable(
+      client,
+      this.emailOutboxSecrets,
+      input,
     );
+    if (result === 'not_reservable') {
+      throw new AppError({
+        code: 'INTERNAL_ERROR',
+        message: 'Email delivery request is not in a queued state',
+        retryable: false,
+      });
+    }
+    return result;
   }
 
   async markProviderAccepted(

@@ -209,6 +209,18 @@ while other Organizations or inviters have queued invitation sends.
 _Avoid_: the Organization Invitation Send Limit, which bounds invitation attempts
 when they are created.
 
+**Undeliverable Recipient**:
+An email address the provider has reported as a permanent bounce or a spam
+complaint, to which AIHUB sends no further email of any kind until an operator
+removes it from the **Undeliverable Recipient List**.
+_Avoid_: suppressed address, which names the registration response when the
+**Authentication email ceiling** is full; blocklisted, bounced address.
+
+**Undeliverable Recipient List**:
+The set of **Undeliverable Recipients** for one AIHUB deployment, shared by every
+Organization and Environment in it. Only an operator removes an entry.
+_Avoid_: suppression list, bounce list.
+
 **Personal-data classification**:
 An operational description of what personal data represents, such as a direct
 identifier, credential, user content, pseudonymous identifier, or metadata; it

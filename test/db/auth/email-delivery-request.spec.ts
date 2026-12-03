@@ -2,6 +2,7 @@ import { ulid } from 'ulid';
 
 import type { Pool } from 'pg';
 
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryTransaction,
@@ -52,7 +53,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetIdentityTables(pool);
-  repository = new PostgresEmailDeliveryRequestRepository();
+  repository = new PostgresEmailDeliveryRequestRepository(
+    createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
+  );
 });
 
 describe('email delivery request repository', () => {
@@ -134,7 +137,12 @@ describe('email delivery request repository', () => {
 
       const attemptedAt = new Date('2026-10-05T12:00:05.000Z');
       const owner = await claimAs(id, 'owner-a');
-      await repository.reserveAttempt(authClient, { id, attemptedAt, owner });
+      await repository.reserveAttempt(authClient, {
+        id,
+        attemptedAt,
+        owner,
+        recipient: 'person@example.com',
+      });
       const outcome = await repository.markProviderAccepted(authClient, {
         id,
         attemptedAt,
@@ -183,7 +191,12 @@ describe('email delivery request repository', () => {
 
     const attemptedAt = new Date('2026-10-05T12:01:00.000Z');
     const owner = await claimAs(id, 'owner-a');
-    await repository.reserveAttempt(authClient, { id, attemptedAt, owner });
+    await repository.reserveAttempt(authClient, {
+      id,
+      attemptedAt,
+      owner,
+      recipient: 'person@example.com',
+    });
     await repository.recordFailedAttempt(authClient, {
       id,
       attemptedAt,
@@ -275,6 +288,7 @@ describe('email delivery request repository', () => {
         id,
         attemptedAt: new Date(Date.UTC(2026, 9, 5, 12, attempt)),
         owner,
+        recipient: 'person@example.com',
       });
     }
 
@@ -283,6 +297,7 @@ describe('email delivery request repository', () => {
         id,
         attemptedAt: new Date(),
         owner,
+        recipient: 'person@example.com',
       }),
     ).rejects.toThrow(/queued state|attempts/i);
   });

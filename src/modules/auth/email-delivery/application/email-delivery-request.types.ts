@@ -32,6 +32,8 @@ export const EMAIL_DELIVERY_CANCEL_REASONS = [
   'credential_superseded',
   'credential_revoked',
   'not_actionable',
+  // Read before it is written (ADR-0128, ADR-0219).
+  'recipient_undeliverable',
 ] as const;
 
 export type EmailDeliveryCancelReason =
