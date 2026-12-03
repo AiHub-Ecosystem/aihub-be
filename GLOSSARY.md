@@ -389,6 +389,13 @@ republishes that content in its own contract; it is not an **AI Service**, so
 nothing read from it is graded or metered ([ADR-0168](docs/adr/0168-v2-ielts-practice-content-cursor-pagination.md)).
 _Avoid_: Wispace backend, wispace-app, legacy backend
 
+**Practice Content**:
+The IELTS prompts and tests that AIHUB republishes from the **Legacy Content
+Backend** for an **Organization** to practise against. Reading it is not an
+AI Service operation: it is neither graded nor metered.
+_Avoid_: exam content (ADR-0129 uses it for every `/ielts/` route), templates
+(one kind of Practice Content), legacy content
+
 **Grading behavior change**:
 A change to the model, prompt, or rubric and evaluation of an AI Service that can
 move the bands it returns for the same input, whether or not the response shape
