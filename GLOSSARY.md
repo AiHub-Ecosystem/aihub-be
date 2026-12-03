@@ -209,6 +209,14 @@ may use only a configured share, preserving capacity for verification,
 password-reset, and MFA email; every attempt counts, including provider failures.
 _Avoid_: Email Send Rate Cap, which limits attempts over a shorter time interval.
 
+**Provider Message ID**:
+An opaque identifier assigned by an external email provider to one accepted
+email message. AIHUB may retain it on the corresponding **Email Delivery
+Request** for operational correlation; it is not a customer-facing identifier
+and does not identify the recipient or expose message content.
+_Avoid_: delivery status, which describes whether the provider or recipient
+accepted the message.
+
 **Email Dispatch Fair Share**:
 A maximum share of invitation sends attributable to one Organization or inviter
 while other Organizations or inviters have queued invitation sends.
