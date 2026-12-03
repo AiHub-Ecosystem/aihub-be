@@ -8,6 +8,7 @@
 - Amended 2026-11-28: clarify the Audio asset retention check and protect jobs already marked as dispatched ([#2050](https://github.com/AiHub-Ecosystem/aihub-be/issues/2050)).
 - Amended 2026-11-30: [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510) implements atomic result-ownership persistence and the Speaking-local erasure step. Parent erasure orchestration remains with #288 / #407.
 - Amended by: [ADR-0211](0211-concurrency-permit-ownership.md) for per-claim concurrency accounting and permit release ownership in overlapping Speaking worker claims.
+- Clarified 2026-12-03 for #2110. Queued Sandbox jobs use the dispatch month's allowance under ADR-0095.
 
 ## Context
 
@@ -33,6 +34,31 @@ these operation budgets to 300 and 120 seconds respectively. A dispatched job
 is marked `DISPATCH_INTERRUPTED` after six minutes, allowing the 300-second
 dispatch deadline plus a 60-second persistence/finalization margin. The
 two-minute claim lease remains for work that has not reached the dispatch mark.
+
+### Sandbox reservation across UTC month rollover
+
+Submit reserves in its current UTC month. Before sending, Gateway reuses the
+same `job_id` reservation if it belongs to the dispatch month. An earlier
+month's reservation must pass the dispatch month's effective Organization
+allowance and shared ceiling under the month admission lock. Admission moves
+that row into the dispatch month in the same transaction, so the job holds
+exactly one unit and releases its hold on the submit month. Same-month reuse
+takes no additional unit. A UTC month change observed while admission waits
+or reads restarts the transaction under the new month's lock. Trial key lifetime counts include the existing unit
+once when a renewed trial moves it into a newly approved month.
+
+A rollover refusal releases the old unused unit in the admission transaction.
+This includes a zero override, exhausted allowance, missing policy, and an
+unavailable trial. A
+missing policy is reported as an internal error after the release commits.
+The worker fails the unmarked job without a provider call or model usage. A
+crash after this release cannot revive the reservation by replaying its job ID.
+If the admission transaction fails, its move or release rolls back. Existing
+pre-mark lease recovery can then revalidate the held reservation on retry.
+After a committed move and a pre-mark crash, recovery reuses the moved row.
+The worker's conditional dispatch mark remains the authority for sending.
+After that mark, recovery keeps the unit consumed and ends an interrupted job
+without automatic redispatch, as required by ADR-0095 and decision 6 above.
 
 **Amended 2026-11-28 (Audio asset retention).** The worker checks retention
 before reading the Audio asset. After a successful read, it takes a fresh

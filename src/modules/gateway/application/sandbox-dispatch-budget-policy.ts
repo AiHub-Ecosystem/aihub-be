@@ -1,4 +1,4 @@
-import { AppError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 
 export const SANDBOX_ENVIRONMENT_MONTHLY_LIMIT = 500;
 
@@ -14,7 +14,11 @@ interface SandboxDispatchCounts {
   readonly organizationCount: number;
   readonly organizationLimit: number;
   readonly environmentCount: number;
-  readonly trial?: { readonly keyCount: number; readonly monthlyCount: number };
+  readonly trial?: {
+    readonly keyCount: number;
+    readonly monthlyCount: number;
+    readonly alreadyReserved?: boolean;
+  };
 }
 
 type SandboxDispatchRefusal =
@@ -28,13 +32,16 @@ export type SandboxReservationOutcome =
   | 'reserved'
   | 'held'
   | 'reservation_conflict'
+  | 'policy_unavailable'
   | 'unavailable';
 
 export function sandboxDispatchRefusal(
   input: SandboxDispatchCounts,
 ): SandboxDispatchRefusal | undefined {
-  if (input.trial && input.trial.keyCount >= SANDBOX_TRIAL_KEY_LIMIT)
-    return 'key_limit';
+  const keyUnits = input.trial
+    ? input.trial.keyCount - (input.trial.alreadyReserved ? 1 : 0)
+    : 0;
+  if (input.trial && keyUnits >= SANDBOX_TRIAL_KEY_LIMIT) return 'key_limit';
   if (input.organizationCount >= input.organizationLimit)
     return 'organization_limit';
   if (input.trial && input.trial.monthlyCount >= SANDBOX_TRIAL_MONTHLY_LIMIT)
@@ -60,6 +67,9 @@ export function trialOrganizationDispatchLimit(
 export function sandboxReservationAccepted(
   outcome: SandboxReservationOutcome,
 ): boolean {
+  if (outcome === 'policy_unavailable') {
+    throw internalError('Sandbox allowance policy is unavailable');
+  }
   if (outcome === 'unavailable') {
     throw new AppError({
       code: 'FORBIDDEN',

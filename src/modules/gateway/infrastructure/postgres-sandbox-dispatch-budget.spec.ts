@@ -25,6 +25,7 @@ interface FakePolicy {
     requestId: string;
     organizationId: string;
     status: string;
+    monthStart: Date;
   }[];
 }
 
@@ -158,6 +159,42 @@ function asBudgetClient(client: FakeClient): BudgetClient {
 }
 
 describe('PostgresSandboxDispatchBudget allowance policy', () => {
+  it('rechecks the UTC month after waiting on admission locks before reusing a held unit', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      overrides: [
+        {
+          monthStart: NOVEMBER_START,
+          organizationId: 'org_acme',
+          allowance: 0,
+        },
+      ],
+      held: [
+        {
+          requestId: 'job',
+          organizationId: 'org_acme',
+          status: 'reserved',
+          monthStart: OCTOBER_START,
+        },
+      ],
+    });
+    let now = OCTOBER;
+    const execute = client.$executeRawUnsafe.bind(client);
+    client.$executeRawUnsafe = async (...parameters) => {
+      now = NOVEMBER_START;
+      return execute(...parameters);
+    };
+    const subject = new PostgresSandboxDispatchBudget(
+      asBudgetClient(client),
+      () => now,
+    );
+
+    await expect(
+      subject.reserve({ organizationId: 'org_acme', requestId: 'job' }),
+    ).resolves.toBe(false);
+    expect(client.released).toEqual(['job']);
+  });
+
   it('refuses if monthly trial approval expires while reservation locks are held', async () => {
     const client = new FakeClient({
       defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
@@ -328,7 +365,12 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
       defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
       reservedByOrganization: { org_acme: 5 },
       held: [
-        { requestId: 'sgj_1', organizationId: 'org_acme', status: 'reserved' },
+        {
+          requestId: 'sgj_1',
+          organizationId: 'org_acme',
+          status: 'reserved',
+          monthStart: OCTOBER_START,
+        },
       ],
     });
     const budget = new PostgresSandboxDispatchBudget(
@@ -346,8 +388,18 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
     const client = new FakeClient({
       defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
       held: [
-        { requestId: 'sgj_1', organizationId: 'org_acme', status: 'released' },
-        { requestId: 'sgj_2', organizationId: 'org_other', status: 'reserved' },
+        {
+          requestId: 'sgj_1',
+          organizationId: 'org_acme',
+          status: 'released',
+          monthStart: OCTOBER_START,
+        },
+        {
+          requestId: 'sgj_2',
+          organizationId: 'org_other',
+          status: 'reserved',
+          monthStart: OCTOBER_START,
+        },
       ],
     });
     const budget = new PostgresSandboxDispatchBudget(
