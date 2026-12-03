@@ -370,6 +370,13 @@ actions, a prefix that separates exam content from skill assets, one rule for
 what a delete answers, and a fixed place for `me`. Routes published before it
 stay as they are and are listed with the reason ([ADR-0129](docs/adr/0129-public-route-and-response-convention.md)).
 
+**Legacy Content Backend**:
+The Wispace-owned service that holds IELTS practice content: Writing templates,
+the Speaking library, and Listening and Reading tests. AIHUB reads it and
+republishes that content in its own contract; it is not an **AI Service**, so
+nothing read from it is graded or metered ([ADR-0168](docs/adr/0168-v2-ielts-practice-content-cursor-pagination.md)).
+_Avoid_: Wispace backend, wispace-app, legacy backend
+
 **Grading behavior change**:
 A change to the model, prompt, or rubric and evaluation of an AI Service that can
 move the bands it returns for the same input, whether or not the response shape
