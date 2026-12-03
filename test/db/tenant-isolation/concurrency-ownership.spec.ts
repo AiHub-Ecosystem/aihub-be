@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
+import type { BaseGradingCommand } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
 import {
   CONCURRENCY_STALE_LEASE_MS,
@@ -77,7 +78,8 @@ it.each([0, 1] as const)(
     const settleDispatch = deferred();
     const finalizing = deferred();
     const settleFinalization = deferred();
-    const dispatch = jest.fn(async () => {
+    const dispatch = jest.fn(async (command: BaseGradingCommand) => {
+      await command.onBeforeDownstreamSend?.();
       dispatching.resolve();
       await settleDispatch.promise;
       throw new AppError({
