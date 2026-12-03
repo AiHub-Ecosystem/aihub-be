@@ -11,40 +11,8 @@ cd "$repository_root"
 test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  exit 1
-}
-
-assert_equals() {
-  [[ "$1" == "$2" ]] || fail "$3: expected '$2', got '$1'"
-}
-
-assert_fails() {
-  if "$@" >/dev/null 2>&1; then
-    fail "expected failure: $*"
-  fi
-}
-
-assert_contains() {
-  grep -Fq -- "$2" "$1" || fail "$3: '$2' not found in $1"
-}
-
-assert_lacks() {
-  if grep -Fq -- "$2" "$1"; then
-    fail "$3: '$2' found in $1"
-  fi
-}
-
-# Prints one top-level function definition: from `name() {` to the first `}`
-# in column 0.
-extract() {
-  awk -v name="$1" '
-    $0 == name "() {" { printing = 1 }
-    printing { print }
-    printing && $0 == "}" { exit }
-  ' "$2"
-}
+# shellcheck source=test/ops/blue-green-spec-helpers.sh
+source test/ops/blue-green-spec-helpers.sh
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
   service_for_slot slot_target retarget_config config_source render_config \
@@ -93,6 +61,9 @@ printf 'AIHUB_HOST_CONFIG_VERSION=4\n'
 HELPER
 chmod +x "$NGINX_HELPER"
 sudo() { shift; "$@"; }
+# Every slot here serves an assignment-aware image; blue-green-practice-block.spec.sh
+# covers the practice-session block (#2208).
+render_practice_policy() { printf 'false\n'; }
 
 sha_one="$(printf '1%.0s' {1..40})"
 sha_two="$(printf '2%.0s' {1..40})"

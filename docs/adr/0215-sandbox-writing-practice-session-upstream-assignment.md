@@ -4,6 +4,7 @@
 - Date: 2026-12-01
 - Related issue: [#2137](https://github.com/AiHub-Ecosystem/aihub-be/issues/2137)
 - Amends: [ADR-0202](0202-writing-practice-sessions.md), Sandbox pilot routing and shutdown
+- Amended 2026-12-03: the blue-green script blocks the Sandbox practice-session route at the edge, in the same reload, whenever it serves an image without the assignment migration, and verifies the block on the public edge ([#2208](https://github.com/AiHub-Ecosystem/aihub-be/issues/2208)).
 
 ## Context
 
