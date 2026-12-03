@@ -584,6 +584,11 @@ jobs:
           AVATAR_UPLOAD_LIMIT_REQUIRE_RUNTIME: "1"
         run: bash test/ops/avatar-upload-limit.spec.sh
 
+      - name: Exercise the Sandbox practice-session block for pre-assignment rollbacks
+        env:
+          PRACTICE_BLOCK_REQUIRE_RUNTIME: "1"
+        run: bash test/ops/blue-green-practice-block.spec.sh
+
   dev-restart-budget:
     name: Dev restart budget
     runs-on: ubuntu-24.04

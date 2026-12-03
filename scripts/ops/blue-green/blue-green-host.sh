@@ -17,6 +17,8 @@ readonly GATE_FILE=$STATE_DIR/caller-ip-gate.tsv
 # Known-good Compose and nginx inputs, one directory per tier and release SHA.
 readonly CONFIG_DIR=$STATE_DIR/config
 readonly CONFIG_KEEP=3
+# Marks the Sandbox practice-session location the script blocks (ADR-0215, #2208).
+readonly PRACTICE_BLOCK_MARKER='# aihub-managed: writing-practice-session-block (#2208)'
 readonly DEPLOY_ENV=.aihub-deploy.env
 readonly LOCK_FILE=.aihub-deploy.lock
 RESOURCE_LOG=
@@ -768,9 +770,115 @@ render_config() {
   fi
 }
 
+# ADR-0215 (#2208): an image that predates stored Writing practice-session
+# assignments and the Dev pause ships no 0083 migration. While such an image
+# serves Sandbox, its practice-session route is blocked at the edge. An image
+# that cannot be inspected counts as one of those.
+practice_sessions_honored() {
+  local service id
+  service="$(service_for_slot sandbox "$1")" || return 1
+  id="$(container_id "$service")"
+  [[ -n "$id" ]] || return 1
+  sudo -n docker cp \
+    "$id:/app/prisma/migrations/0083_writing_practice_session_routing/migration.sql" - >/dev/null 2>&1
+}
+
+# Rewrites the practice-session location of a rendered Sandbox policy into the
+# managed block, or keeps the block it already is. Any other form is refused:
+# the route is never guessed open. The block repeats the server's HSTS header,
+# because a location's own add_header stops nginx inheriting the server's.
+block_practice_sessions() {
+  local config="$1" block status=0
+  block="$(printf '%s\n' \
+    'location ^~ /v2/ielts/writing/practice-sessions/ {' \
+    "    $PRACTICE_BLOCK_MARKER" \
+    '    # The serving image predates stored practice-session assignments (ADR-0215).' \
+    '    __AIHUB_SERVER_HSTS__' \
+    '    default_type application/json;' \
+    '    add_header X-AIHUB-Edge-Block writing-practice-session always;' \
+    '    add_header Retry-After 300 always;' \
+    "    return 503 '{\"error\":{\"code\":\"AI_SERVICE_UNAVAILABLE\",\"message\":\"Writing practice sessions are temporarily unavailable.\",\"request_id\":\"\$request_id\",\"retryable\":true,\"retry_after_ms\":300000}}';" \
+    '}')"
+  PRACTICE_BLOCK="$block" PRACTICE_BLOCK_MARKER="$PRACTICE_BLOCK_MARKER" awk '
+    BEGIN { lines = split(ENVIRON["PRACTICE_BLOCK"], block, "\n") }
+    state == 0 && hsts == "" && /^[[:space:]]*add_header[[:space:]]+Strict-Transport-Security[[:space:]]/ {
+      hsts = $0
+      sub(/^[[:space:]]+/, "", hsts)
+    }
+    state == 0 && /^[[:space:]]*location \^~ \/v2\/ielts\/writing\/practice-sessions\/ \{[[:space:]]*$/ {
+      indent = $0
+      sub(/location.*/, "", indent)
+      head = $0
+      body = ""
+      state = 1
+      found++
+      next
+    }
+    state == 1 && /^[[:space:]]*}[[:space:]]*$/ {
+      if (index(body, ENVIRON["PRACTICE_BLOCK_MARKER"]) > 0) {
+        printf "%s\n%s%s\n", head, body, $0
+      } else if (body ~ /proxy_pass[[:space:]]/) {
+        for (i = 1; i <= lines; i++) {
+          if (block[i] !~ /__AIHUB_SERVER_HSTS__/) print indent block[i]
+          else if (hsts != "") print indent "    " hsts
+        }
+      } else {
+        exit 3
+      }
+      state = 0
+      next
+    }
+    state == 1 { body = body $0 "\n"; next }
+    { print }
+    END {
+      if (state != 0) exit 3
+      if (found != 1) exit 2
+    }
+  ' "$config" >"$config.blocked" || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    rm -f "$config.blocked"
+    printf 'the Sandbox practice-session location is missing or not recognised, so a pre-assignment image cannot be exposed (ADR-0215). Restore it from ops/nginx/sandbox.conf or block it per docs/operations/sandbox-provisioning.md#writing-practice-session-routing\n' >&2
+    return 1
+  fi
+  mv -f "$config.blocked" "$config"
+}
+
+# Decides the practice-session route for the Sandbox slot a rendered policy will
+# serve. Prints `true` when that policy carries a block the edge has to prove.
+render_practice_policy() {
+  local slot="$1" config="$2"
+  if ! practice_sessions_honored "$slot"; then
+    block_practice_sessions "$config" || return 1
+    printf 'true\n'
+    return 0
+  fi
+  if grep -Fq "$PRACTICE_BLOCK_MARKER" "$config"; then
+    printf 'warning: Sandbox slot %s honors practice-session assignments, but its nginx policy keeps the practice-session block; restore the route per docs/operations/sandbox-provisioning.md#writing-practice-session-routing\n' \
+      "$slot" >&2
+  fi
+  printf 'false\n'
+}
+
+# Proves on the public edge that the reloaded policy answers the route itself.
+# nginx returns before proxying, so the probe reaches neither AIHUB nor Writing.
+verify_practice_block() {
+  local headers=""
+  if grep -Fq "$PRACTICE_BLOCK_MARKER" "$SANDBOX_CONFIG"; then
+    headers="$(curl --silent --max-time 4 --output /dev/null --dump-header - --request POST \
+      "https://${sandbox_host}/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises" \
+      2>/dev/null)" || headers=""
+  fi
+  if [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] &&
+    grep -qi '^x-aihub-edge-block: writing-practice-session' <<<"$headers"; then
+    return 0
+  fi
+  printf 'practice-session block not verified on sandbox: the practice-session route may reach a pre-assignment image. Block it per docs/operations/sandbox-provisioning.md#writing-practice-session-routing\n' >&2
+  return 1
+}
+
 apply_slots() {
   local api_slot="$1" sandbox_slot="$2" include_sandbox="${3:-$sandbox_routed}" api_tmp sandbox_tmp
-  local api_source sandbox_source helper_status
+  local api_source sandbox_source helper_status practice_block=false
   api_source="$(config_source production)"
   sandbox_source="$(config_source sandbox)"
   nginx_override_production=""
@@ -780,6 +888,17 @@ apply_slots() {
   render_config production "$api_slot" "$api_tmp" "$api_source"
   if [[ "$include_sandbox" == true ]]; then
     render_config sandbox "$sandbox_slot" "$sandbox_tmp" "$sandbox_source"
+    # Decided before the one reload that switches the slot, so the route never
+    # reaches a pre-assignment image unblocked.
+    practice_block="$(render_practice_policy "$sandbox_slot" "$sandbox_tmp")" || {
+      rm -f "$api_tmp" "$sandbox_tmp"
+      return 1
+    }
+    # A policy this reload leaves as it is was proven when it went live; a
+    # Production deploy must not hinge on probing it again.
+    if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG"; then
+      practice_block=false
+    fi
   fi
   install -o "$(id -u)" -g "$(id -g)" -m 0644 "$api_tmp" "$NGINX_STAGING/aihub-api.conf"
   if [[ "$include_sandbox" == true ]]; then
@@ -801,9 +920,10 @@ apply_slots() {
     printf 'The installed AIHUB host helper does not support the managed app-log sink.\n' >&2
     return 1
   fi
-  [[ "$(active_slot production "$API_CONFIG")" == "$api_slot" ]]
+  [[ "$(active_slot production "$API_CONFIG")" == "$api_slot" ]] || return 1
   if [[ "$include_sandbox" == true ]]; then
-    [[ "$(active_slot sandbox "$SANDBOX_CONFIG")" == "$sandbox_slot" ]]
+    [[ "$(active_slot sandbox "$SANDBOX_CONFIG")" == "$sandbox_slot" ]] || return 1
+    [[ "$practice_block" == false ]] || verify_practice_block
   fi
 }
 
@@ -1247,9 +1367,9 @@ deploy_tier() {
     sandbox_slot="$new_slot"
     nginx_override_sandbox=template
   fi
-  apply_slots "$api_slot" "$sandbox_slot"
-  new_id="$(container_id "$new_service")"
   failed=0
+  apply_slots "$api_slot" "$sandbox_slot" || failed=1
+  new_id="$(container_id "$new_service")"
   probe_window 15 "" "cutover-smoke-${tier}" || failed=1
   if [[ "$inject_failure" == true ]]; then
     printf 'rehearsal: injecting a failed post-cutover smoke for %s\n' "$tier" >&2

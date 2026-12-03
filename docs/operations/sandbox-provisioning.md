@@ -414,11 +414,29 @@ If the private key is believed to be exposed, do steps 1–3 immediately and ste
 
 Keep `AIHUB_SANDBOX_WRITING_PRACTICE_URL` and the authorized Dev credential
 configured when removing the final Organization from the pilot allowlist if
-existing Dev sessions should remain usable. To roll back to an image that does
-not honor assignments, block `POST /v2/ielts/writing/practice-sessions/*/micro-exercises`
-on the Sandbox edge before traffic reaches the older image. Restore the route
-only after a compatible release is serving. Apply the edge change through the
-[managed nginx procedure](deploy-vps.md#managed-nginx-configuration).
+existing Dev sessions should remain usable.
+
+The blue-green script enforces the rollback boundary (#2208). Whenever it
+points the Sandbox edge at a slot whose image lacks migration
+`0083_writing_practice_session_routing`, or whose image it cannot inspect, it
+rewrites the `/v2/ielts/writing/practice-sessions/` location into a managed
+block. The block goes into the same nginx reload that switches the slot. The
+route then answers `503 AI_SERVICE_UNAVAILABLE` with
+`X-AIHUB-Edge-Block: writing-practice-session` and never proxies. This applies
+to automatic recovery after a failed cutover or drain, and to manual rollback.
+The script changes only the nginx policy. Stored assignments and the Dev pause
+state stay in PostgreSQL across the rollback.
+After the reload the script probes the route on the public edge. If the block
+is not proven, an automatic recovery fails with
+`practice-session block not verified on sandbox`, and a manual rollback returns
+to the release that was serving. Either way, block the route through the
+[managed nginx procedure](deploy-vps.md#managed-nginx-configuration) before
+traffic reaches the older image.
+
+The route reopens when an assignment-aware release serves Sandbox again from
+the synced template or from its own retained policy. If the script warns that
+a compatible slot's policy still keeps the block, restore the location from
+`ops/nginx/sandbox.conf` through the same procedure.
 
 ### Pause and resume Writing Dev
 
