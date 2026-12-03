@@ -110,7 +110,7 @@ describe('HttpLegacyContentClient /v2', () => {
     const result = await client.fetchListeningTests(5, 1, REQ_ID);
 
     expect(calls[0]?.url).toBe(
-      `${BASE_URL}/v1/listening/tests?page=1&pageSize=5`,
+      `${BASE_URL}/v1/listening/tests?page=1&pageSize=5&unitMode=full`,
     );
     expect(result.data.tests.length).toBeGreaterThan(0);
     expect(result.data.next_cursor).toBeNull();
@@ -123,10 +123,10 @@ describe('HttpLegacyContentClient /v2', () => {
     const result = await client.fetchReadingTests(5, 1, REQ_ID);
 
     expect(calls[0]?.url).toBe(
-      `${BASE_URL}/v1/reading/tests?page=1&pageSize=5`,
+      `${BASE_URL}/v1/reading/tests?page=1&pageSize=5&unitMode=full`,
     );
     expect(result.data.tests.length).toBeGreaterThan(0);
-    expect(result.data.next_cursor).toBe(encodeCursor({ page: 2, limit: 5 }));
+    expect(result.data.next_cursor).toBeNull();
   });
 
   it('refuses malformed upstream payload shape as AI_SERVICE_CONTRACT_VIOLATION', async () => {
@@ -140,6 +140,44 @@ describe('HttpLegacyContentClient /v2', () => {
       retryable: false,
     });
   });
+
+  it.each([
+    [
+      'Listening',
+      (client: HttpLegacyContentClient) =>
+        client.fetchListeningTests(10, 1, REQ_ID),
+    ],
+    [
+      'Reading',
+      (client: HttpLegacyContentClient) =>
+        client.fetchReadingTests(10, 1, REQ_ID),
+    ],
+  ])(
+    'refuses a partial %s item as AI_SERVICE_CONTRACT_VIOLATION',
+    async (_name, fetchTests) => {
+      const body = JSON.stringify({
+        items: [
+          {
+            id: 1001,
+            card_id: '1-s1',
+            test_id: 1,
+            parts: [1],
+            title: 'Test',
+            source: 'Source',
+            total_questions: 10,
+          },
+        ],
+      });
+      const { fetchFn } = stubFetch(body);
+
+      await expect(
+        fetchTests(new HttpLegacyContentClient(BASE_URL, fetchFn)),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+    },
+  );
 
   it('refuses malformed upstream Writing payload as AI_SERVICE_CONTRACT_VIOLATION', async () => {
     const { fetchFn } = stubFetch(JSON.stringify({ notAnArray: true }));

@@ -139,6 +139,7 @@ function isLegacyPracticeTestsResponse(
         typeof item['id'] === 'number' &&
         typeof item['card_id'] === 'string' &&
         typeof item['test_id'] === 'number' &&
+        item['id'] === item['test_id'] &&
         Array.isArray(item['parts']) &&
         typeof item['title'] === 'string' &&
         typeof item['source'] === 'string' &&
@@ -364,7 +365,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     page: number,
     requestId: string,
   ): Promise<ListeningTestsResponse> {
-    const url = `${this.baseUrl}/v1/listening/tests?page=${page}&pageSize=${limit}`;
+    const url = `${this.baseUrl}/v1/listening/tests?page=${page}&pageSize=${limit}&unitMode=full`;
     const raw = await this.fetchJson<unknown>(url, 'ListeningTests');
 
     if (!isLegacyPracticeTestsResponse(raw)) {
@@ -416,7 +417,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     page: number,
     requestId: string,
   ): Promise<ReadingTestsResponse> {
-    const url = `${this.baseUrl}/v1/reading/tests?page=${page}&pageSize=${limit}`;
+    const url = `${this.baseUrl}/v1/reading/tests?page=${page}&pageSize=${limit}&unitMode=full`;
     const raw = await this.fetchJson<unknown>(url, 'ReadingTests');
 
     if (!isLegacyPracticeTestsResponse(raw)) {
