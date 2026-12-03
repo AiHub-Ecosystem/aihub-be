@@ -42,6 +42,32 @@ export function sandboxOrganizationPolicy(
   };
 }
 
+export function sandboxRequiresOrganizationPolicy(
+  isTrial: boolean,
+  heldPool: string | undefined,
+): boolean {
+  return !isTrial && heldPool !== 'standing';
+}
+
+export function sandboxReservationPolicy(input: {
+  readonly isTrial: boolean;
+  readonly heldPool: string | undefined;
+  readonly organization: SandboxOrganizationPolicy | undefined;
+}): {
+  readonly pool: 'customer' | 'standing';
+  readonly accountCreatorId: string | undefined;
+} {
+  const pool =
+    input.heldPool ?? (input.organization?.standing ? 'standing' : 'customer');
+  if (pool !== 'customer' && pool !== 'standing')
+    throw sandboxPolicyUnavailable();
+  const accountCapped = !input.isTrial && pool === 'customer';
+  const creatorId = input.organization?.creatorId ?? undefined;
+  if (accountCapped && creatorId === undefined)
+    throw sandboxPolicyUnavailable();
+  return { pool, accountCreatorId: accountCapped ? creatorId : undefined };
+}
+
 const SANDBOX_TRIAL_MONTHLY_LIMIT = 50;
 const SANDBOX_TRIAL_KEY_LIMIT = 2;
 
@@ -51,6 +77,7 @@ export interface TrialDispatchConfiguration {
 }
 
 interface SandboxDispatchCounts {
+  readonly pool?: 'customer' | 'standing';
   readonly organizationCount: number;
   readonly organizationLimit: number;
   readonly accountCount?: number;
@@ -58,7 +85,6 @@ interface SandboxDispatchCounts {
   readonly environmentCount: number;
   readonly environmentLimit?: number;
   readonly customerPoolCount?: number;
-  readonly customerPoolLimit?: number;
   readonly standingPoolCount?: number;
   readonly standingPoolLimit?: number;
   readonly trial?: {
@@ -89,6 +115,10 @@ export type SandboxReservationOutcome =
 export function sandboxDispatchRefusal(
   input: SandboxDispatchCounts,
 ): SandboxDispatchRefusal | undefined {
+  const environmentLimit =
+    input.environmentLimit ?? SANDBOX_ENVIRONMENT_MONTHLY_LIMIT;
+  const standingPoolLimit =
+    input.standingPoolLimit ?? SANDBOX_STANDING_MONTHLY_RESERVE;
   const keyUnits = input.trial
     ? input.trial.keyCount - (input.trial.alreadyReserved ? 1 : 0)
     : 0;
@@ -104,22 +134,18 @@ export function sandboxDispatchRefusal(
   if (input.trial && input.trial.monthlyCount >= SANDBOX_TRIAL_MONTHLY_LIMIT)
     return 'trial_limit';
   if (
+    input.pool !== 'standing' &&
     input.customerPoolCount !== undefined &&
-    input.customerPoolLimit !== undefined &&
-    input.customerPoolCount >= input.customerPoolLimit
+    input.customerPoolCount >= environmentLimit - standingPoolLimit
   )
     return 'customer_pool_limit';
   if (
+    input.pool === 'standing' &&
     input.standingPoolCount !== undefined &&
-    input.standingPoolLimit !== undefined &&
-    input.standingPoolCount >= input.standingPoolLimit
+    input.standingPoolCount >= standingPoolLimit
   )
     return 'standing_pool_limit';
-  if (
-    input.environmentCount >=
-    (input.environmentLimit ?? SANDBOX_ENVIRONMENT_MONTHLY_LIMIT)
-  )
-    return 'shared_limit';
+  if (input.environmentCount >= environmentLimit) return 'shared_limit';
   return undefined;
 }
 

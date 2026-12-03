@@ -393,10 +393,12 @@ scope.
 _Avoid_: owner privilege, Production access
 
 **Reservation month**:
-The UTC calendar month in which a Sandbox dispatch reservation is created. A
-reservation keeps this month for its entire lifecycle, including release and
-dispatch after the month changes.
-_Avoid_: dispatch month, completion month
+The UTC calendar month currently charged by a Sandbox dispatch reservation.
+Queued Speaking jobs revalidate the dispatch month's limits and atomically move
+the same reservation into that month. A refused move releases the unused unit
+from its previous month. The reservation retains its pool snapshot during the
+move.
+_Avoid_: fixed submission month, completion month
 
 **User identity mode**:
 The `user_identity_mode` signal a successful demo key validation reports:

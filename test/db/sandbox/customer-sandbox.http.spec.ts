@@ -1433,4 +1433,25 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
     });
     expect(downstreamCalls).toBe(0);
   });
+
+  it('returns a retryable internal error when creator policy cannot be read', async () => {
+    await controlPlane.query(
+      `REVOKE SELECT (created_by_user_account_id) ON organizations FROM ${controlPlaneReaderRole}`,
+    );
+
+    let response: LightMyRequestResponse;
+    try {
+      response = await grade('sandbox-http-creator-policy-down');
+    } finally {
+      await controlPlane.query(
+        `GRANT SELECT (created_by_user_account_id) ON organizations TO ${controlPlaneReaderRole}`,
+      );
+    }
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toMatchObject({
+      error: { code: 'INTERNAL_ERROR', retryable: true },
+    });
+    expect(downstreamCalls).toBe(0);
+  });
 });

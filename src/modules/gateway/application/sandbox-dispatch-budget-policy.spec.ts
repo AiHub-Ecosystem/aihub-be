@@ -3,7 +3,9 @@ import {
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   sandboxDispatchRefusal,
   sandboxOrganizationPolicy,
+  sandboxRequiresOrganizationPolicy,
   sandboxReservationAccepted,
+  sandboxReservationPolicy,
 } from './sandbox-dispatch-budget-policy';
 
 describe('Sandbox dispatch budget policy', () => {
@@ -92,27 +94,128 @@ describe('Sandbox dispatch budget policy', () => {
     ).toBe('account_limit');
   });
 
-  it('keeps customer and standing pools independent within the environment cap', () => {
+  it.each([
+    ['customer', 399, 100, undefined],
+    ['standing', 400, 99, undefined],
+    ['customer', 400, 0, 'customer_pool_limit'],
+    ['standing', 0, 100, 'standing_pool_limit'],
+  ] as const)(
+    'applies only the %s pool limit',
+    (pool, customer, standing, refusal) => {
+      expect(
+        sandboxDispatchRefusal({
+          pool,
+          organizationCount: 0,
+          organizationLimit: 5,
+          environmentCount: customer + standing,
+          environmentLimit: 500,
+          customerPoolCount: customer,
+          standingPoolCount: standing,
+          standingPoolLimit: 100,
+        }),
+      ).toBe(refusal);
+    },
+  );
+
+  it.each([
+    [false, undefined, true],
+    [false, 'customer', true],
+    [false, 'standing', false],
+    [true, undefined, false],
+  ] as const)(
+    'requires Organization policy for trial=%s and pool=%s',
+    (isTrial, pool, required) => {
+      expect(sandboxRequiresOrganizationPolicy(isTrial, pool)).toBe(required);
+    },
+  );
+
+  it.each([
+    {
+      isTrial: false,
+      heldPool: undefined,
+      standing: false,
+      pool: 'customer',
+      accountCreatorId: 'usr_creator',
+    },
+    {
+      isTrial: false,
+      heldPool: undefined,
+      standing: true,
+      pool: 'standing',
+      accountCreatorId: undefined,
+    },
+    {
+      isTrial: false,
+      heldPool: 'customer',
+      standing: true,
+      pool: 'customer',
+      accountCreatorId: 'usr_creator',
+    },
+    {
+      isTrial: false,
+      heldPool: 'standing',
+      standing: false,
+      pool: 'standing',
+      accountCreatorId: undefined,
+    },
+    {
+      isTrial: true,
+      heldPool: undefined,
+      standing: false,
+      pool: 'customer',
+      accountCreatorId: undefined,
+    },
+  ])(
+    'resolves pool and account applicability for trial=$isTrial, held=$heldPool, standing=$standing',
+    ({ isTrial, heldPool, standing, pool, accountCreatorId }) => {
+      expect(
+        sandboxReservationPolicy({
+          isTrial,
+          heldPool,
+          organization: { creatorId: 'usr_creator', standing },
+        }),
+      ).toEqual({ pool, accountCreatorId });
+    },
+  );
+
+  it('retains a standing snapshot without current Organization policy', () => {
     expect(
-      sandboxDispatchRefusal({
-        organizationCount: 0,
-        organizationLimit: 5,
-        environmentCount: 99,
-        environmentLimit: 500,
-        customerPoolCount: 400,
-        customerPoolLimit: 400,
+      sandboxReservationPolicy({
+        isTrial: false,
+        heldPool: 'standing',
+        organization: undefined,
       }),
-    ).toBe('customer_pool_limit');
+    ).toEqual({ pool: 'standing', accountCreatorId: undefined });
+  });
+
+  it('keeps trial reservations in the customer pool without creator policy', () => {
     expect(
-      sandboxDispatchRefusal({
-        organizationCount: 0,
-        organizationLimit: 5,
-        environmentCount: 100,
-        environmentLimit: 500,
-        standingPoolCount: 100,
-        standingPoolLimit: 100,
+      sandboxReservationPolicy({
+        isTrial: true,
+        heldPool: undefined,
+        organization: undefined,
       }),
-    ).toBe('standing_pool_limit');
+    ).toEqual({ pool: 'customer', accountCreatorId: undefined });
+  });
+
+  it('rejects an unknown persisted pool', () => {
+    expect(() =>
+      sandboxReservationPolicy({
+        isTrial: false,
+        heldPool: 'unknown',
+        organization: { creatorId: 'usr_creator', standing: false },
+      }),
+    ).toThrow('Sandbox organization policy is unavailable');
+  });
+
+  it('requires creator attribution for a customer snapshot after a grant', () => {
+    expect(() =>
+      sandboxReservationPolicy({
+        isTrial: false,
+        heldPool: 'customer',
+        organization: { creatorId: null, standing: true },
+      }),
+    ).toThrow('Sandbox organization policy is unavailable');
   });
   it('requires creator attribution and snapshots standing entitlement', () => {
     expect(

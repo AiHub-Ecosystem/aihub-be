@@ -12,7 +12,9 @@ import {
   sandboxDispatchRefusal,
   sandboxOrganizationPolicy,
   sandboxPolicyUnavailable,
+  sandboxRequiresOrganizationPolicy,
   sandboxReservationAccepted,
+  sandboxReservationPolicy,
   trialOrganizationDispatchLimit,
 } from '@/modules/gateway/application/sandbox-dispatch-budget-policy';
 import type {
@@ -235,17 +237,23 @@ export class PostgresSandboxDispatchBudget
           return refuse('policy_unavailable');
         }
 
-        let policy: SandboxOrganizationPolicy | undefined;
+        let admissionPolicy: ReturnType<typeof sandboxReservationPolicy>;
         try {
-          if (!isTrial && held?.pool !== 'standing')
-            policy = await organizationPolicy(
-              this.controlPlaneRead,
-              input.organizationId,
-            );
+          const policy = sandboxRequiresOrganizationPolicy(isTrial, held?.pool)
+            ? await organizationPolicy(
+                this.controlPlaneRead,
+                input.organizationId,
+              )
+            : undefined;
+          admissionPolicy = sandboxReservationPolicy({
+            isTrial,
+            heldPool: held?.pool,
+            organization: policy,
+          });
         } catch {
           return refuse('organization_policy_unavailable');
         }
-        const pool = held?.pool ?? (policy?.standing ? 'standing' : 'customer');
+        const { pool, accountCreatorId } = admissionPolicy;
         const reserved = { status: 'reserved', monthStart } as const;
         const organizationCount =
           await transaction.sandboxDispatchReservation.count({
@@ -264,14 +272,14 @@ export class PostgresSandboxDispatchBudget
             where: { ...reserved, pool: 'standing' },
           });
         let accountCount: number | undefined;
-        if (!isTrial && pool === 'customer') {
+        if (accountCreatorId !== undefined) {
           const controlPlaneRead = this.controlPlaneRead;
-          if (controlPlaneRead === undefined || policy?.creatorId == null) {
+          if (controlPlaneRead === undefined) {
             return refuse('organization_policy_unavailable');
           }
           const organizations = await controlPlaneRead.organization
             .findMany({
-              where: { createdByUserAccountId: policy.creatorId },
+              where: { createdByUserAccountId: accountCreatorId },
               select: { id: true },
             })
             .catch(() => null);
@@ -308,6 +316,7 @@ export class PostgresSandboxDispatchBudget
         if (quotaPeriod(this.now()).monthNumber !== monthNumber)
           return 'month_changed';
         const refusal = sandboxDispatchRefusal({
+          pool,
           organizationCount,
           organizationLimit: monthlyLimit,
           ...(accountCount === undefined
@@ -315,16 +324,9 @@ export class PostgresSandboxDispatchBudget
             : { accountCount, accountLimit: this.accountMonthlyLimit }),
           environmentCount,
           environmentLimit: this.environmentMonthlyLimit,
-          ...(pool === 'standing'
-            ? {
-                standingPoolCount,
-                standingPoolLimit: this.standingMonthlyReserve,
-              }
-            : {
-                customerPoolCount,
-                customerPoolLimit:
-                  this.environmentMonthlyLimit - this.standingMonthlyReserve,
-              }),
+          customerPoolCount,
+          standingPoolCount,
+          standingPoolLimit: this.standingMonthlyReserve,
           ...(trial === undefined ? {} : { trial }),
         });
         if (refusal !== undefined) return refuse(refusal);
