@@ -1,9 +1,11 @@
 export interface UserAssertionReplayMarkerPort {
+  /** The authority that also governs reserve's absolute marker expiry. */
+  currentTimeSeconds(): Promise<number>;
   reserve(input: {
     readonly organizationId: string;
     readonly environment: 'production' | 'sandbox';
     readonly jti: string;
-    readonly ttlSeconds: number;
+    readonly expiresAtSeconds: number;
   }): Promise<boolean>;
 }
 

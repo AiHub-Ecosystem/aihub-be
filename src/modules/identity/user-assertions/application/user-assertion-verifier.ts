@@ -255,11 +255,16 @@ export class UserAssertionVerifier {
       }
     }
 
-    const nowSeconds = this.now();
+    let nowSeconds: number;
+    try {
+      nowSeconds = await this.replayMarkers.currentTimeSeconds();
+    } catch (error) {
+      throw identityProviderUnavailable(error);
+    }
     const claims = validateClaims(
       verified,
       config,
-      this.now(),
+      nowSeconds,
       this.runtimeScope === 'sandbox' ? SANDBOX_ASSERTION_AUDIENCE : 'aihub',
     );
     if (input.isConfigurationCurrent !== undefined) {
@@ -279,8 +284,8 @@ export class UserAssertionVerifier {
         organizationId: input.organizationId,
         environment: this.runtimeScope,
         jti: claims.jti,
-        ttlSeconds:
-          claims.expirationSeconds + ASSERTION_CLOCK_SKEW_SECONDS - nowSeconds,
+        expiresAtSeconds:
+          claims.expirationSeconds + ASSERTION_CLOCK_SKEW_SECONDS,
       });
     } catch (error) {
       throw identityProviderUnavailable(error);

@@ -433,6 +433,7 @@ beforeAll(async () => {
     .useValue(appConnectionConfiguration)
     .overrideProvider(USER_ASSERTION_REPLAY_MARKER)
     .useValue({
+      currentTimeSeconds: () => replayStore.currentTimeSeconds(),
       reserve: (input: Parameters<RedisIdentityStore['reserve']>[0]) =>
         replayStore.reserve(input),
     })

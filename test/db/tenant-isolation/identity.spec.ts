@@ -128,7 +128,10 @@ describe('tenant isolation for identity boundaries', () => {
       environment: 'production',
       clientIp: '127.0.0.1',
     });
-    const assertion = await signUserAssertion(fixture.organizationB.identity);
+    const assertion = await signUserAssertion(
+      fixture.organizationB.identity,
+      new Date(),
+    );
     const verifier = new UserIdentityResolver(
       configRepository,
       new UserAssertionVerifier(
@@ -264,13 +267,13 @@ describe('tenant isolation for identity boundaries', () => {
     const sharedJti = 'same-jti-in-two-organizations';
     const assertionA = await signUserAssertion(
       fixture.organizationA.identity,
-      TEST_NOW,
+      new Date(),
       'aihub',
       sharedJti,
     );
     const assertionB = await signUserAssertion(
       fixture.organizationB.identity,
-      TEST_NOW,
+      new Date(),
       'aihub',
       sharedJti,
     );
@@ -307,7 +310,7 @@ describe('tenant isolation for identity boundaries', () => {
       verifier.resolve({
         value: await signUserAssertion(
           fixture.organizationB.identity,
-          TEST_NOW,
+          new Date(),
           'aihub',
           sharedJti,
         ),
@@ -320,7 +323,10 @@ describe('tenant isolation for identity boundaries', () => {
       mode: 'signed_assertion',
     });
     await verifier.resolve({
-      value: await signUserAssertion(fixture.organizationB.identity),
+      value: await signUserAssertion(
+        fixture.organizationB.identity,
+        new Date(),
+      ),
       organizationId: ORGANIZATION_B,
     });
 

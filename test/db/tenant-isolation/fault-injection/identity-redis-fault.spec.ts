@@ -220,7 +220,10 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
         await proxy.setMode(mode);
         const verified = await timed(async () =>
           resolver.resolve({
-            value: await signUserAssertion(fixture.organizationA.identity),
+            value: await signUserAssertion(
+              fixture.organizationA.identity,
+              new Date(),
+            ),
             organizationId: ORGANIZATION_A,
           }),
         );
@@ -237,7 +240,10 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
         // Another Organization's assertion is still refused for A.
         await expect(
           resolver.resolve({
-            value: await signUserAssertion(fixture.organizationB.identity),
+            value: await signUserAssertion(
+              fixture.organizationB.identity,
+              new Date(),
+            ),
             organizationId: ORGANIZATION_A,
           }),
         ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
@@ -504,6 +510,7 @@ describe.each<FaultMode>(['refuse', 'hang'])(
           provider,
           new JoseUserAssertionCrypto(),
           {
+            currentTimeSeconds: () => store.currentTimeSeconds(),
             reserve: (input) => {
               reservations += 1;
               return store.reserve(input);
@@ -518,7 +525,10 @@ describe.each<FaultMode>(['refuse', 'hang'])(
         await proxy.setMode(mode);
         const verified = await timed(async () =>
           resolver.resolve({
-            value: await signUserAssertion(fixture.organizationA.identity),
+            value: await signUserAssertion(
+              fixture.organizationA.identity,
+              new Date(),
+            ),
             organizationId: ORGANIZATION_A,
           }),
         );
