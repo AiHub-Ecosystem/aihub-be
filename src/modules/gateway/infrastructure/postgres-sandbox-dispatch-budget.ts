@@ -176,7 +176,10 @@ export class PostgresSandboxDispatchBudget
           (apiKeyId === undefined || this.trial?.approvedMonth !== month)
         )
           return refuse('unavailable');
-        if (held?.monthStart.getTime() === monthStart.getTime()) return 'held';
+        if (held?.monthStart.getTime() === monthStart.getTime())
+          return quotaPeriod(this.now()).monthNumber === monthNumber
+            ? 'held'
+            : 'month_changed';
 
         const monthlyLimit = await effectiveAllowance(
           transaction,

@@ -159,7 +159,10 @@ function asBudgetClient(client: FakeClient): BudgetClient {
 }
 
 describe('PostgresSandboxDispatchBudget allowance policy', () => {
-  it('rechecks the UTC month after waiting on admission locks before reusing a held unit', async () => {
+  it.each([
+    ['after waiting on admission locks', 1],
+    ['immediately before returning the held outcome', 2],
+  ])('rechecks the UTC month %s', async (_boundary, oldMonthReads) => {
     const client = new FakeClient({
       defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
       overrides: [
@@ -178,21 +181,17 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
         },
       ],
     });
-    let now = OCTOBER;
-    const execute = client.$executeRawUnsafe.bind(client);
-    client.$executeRawUnsafe = async (...parameters) => {
-      now = NOVEMBER_START;
-      return execute(...parameters);
-    };
+    let clockReads = 0;
     const subject = new PostgresSandboxDispatchBudget(
       asBudgetClient(client),
-      () => now,
+      () => (++clockReads <= oldMonthReads ? OCTOBER : NOVEMBER_START),
     );
 
     await expect(
       subject.reserve({ organizationId: 'org_acme', requestId: 'job' }),
     ).resolves.toBe(false);
     expect(client.released).toEqual(['job']);
+    expect(client.created).toEqual([]);
   });
 
   it('refuses if monthly trial approval expires while reservation locks are held', async () => {
