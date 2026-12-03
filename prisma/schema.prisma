@@ -199,6 +199,7 @@ model UndeliverableRecipient {
   removedRequestId   String?   @map("removed_request_id")
   removedActorSource String?   @map("removed_actor_source")
 
+  @@unique([keyVersion, addressHmac], map: "undeliverable_recipients_active_key", where: raw("(removed_at IS NULL)"))
   @@map("undeliverable_recipients")
 }
 
