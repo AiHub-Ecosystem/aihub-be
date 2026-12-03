@@ -69,6 +69,8 @@ interface LocalJwksEntry {
   readonly generation: string;
   readonly entry: JwksCacheEntry;
   readonly expiresAt: number;
+  // A keyset this process fetched but could not write; it outranks Redis (#2111).
+  readonly unpersisted: boolean;
 }
 
 interface ApiKeyCacheData {
@@ -329,11 +331,7 @@ export class RedisIdentityStore
     configVersion: string,
   ): Promise<JwksCacheSnapshot> {
     if (this.client === undefined) {
-      return (
-        this.readLocalJwks(organizationId, configVersion) ?? {
-          generation: '0',
-        }
-      );
+      return this.localJwksOrEmpty(organizationId, configVersion);
     }
 
     try {
@@ -341,23 +339,22 @@ export class RedisIdentityStore
         jwksGenerationKey(organizationId),
       );
       const generation = currentGeneration ?? '0';
+      const unpersisted = this.readLocalJwks(
+        organizationId,
+        configVersion,
+        generation,
+        true,
+      );
+      if (unpersisted !== undefined) return unpersisted;
       if (this.hmacKey === undefined) {
         // Generation is invalidation metadata, not an unsigned cached entry.
-        return (
-          this.readLocalJwks(organizationId, configVersion, generation) ?? {
-            generation,
-          }
-        );
+        return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
 
       const cacheKey = jwksKey(organizationId, configVersion, generation);
       const serialized = await this.client.get(cacheKey);
       if (serialized === null) {
-        return (
-          this.readLocalJwks(organizationId, configVersion, generation) ?? {
-            generation,
-          }
-        );
+        return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
 
       const verification = verifyIdentityCacheEntry({
@@ -369,22 +366,12 @@ export class RedisIdentityStore
       if (!verification.authenticated) {
         recordIdentityCacheIntegrityRejection('jwks');
         await this.client.del(cacheKey);
-        return (
-          this.readLocalJwks(organizationId, configVersion, generation) ?? {
-            generation,
-          }
-        );
+        return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
       const entry = parseJwksCacheEntry(verification.data);
       if (entry === undefined) {
         await this.client.del(cacheKey);
-      }
-      if (entry === undefined) {
-        return (
-          this.readLocalJwks(organizationId, configVersion, generation) ?? {
-            generation,
-          }
-        );
+        return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
       const lookupStartedAt = performance.now();
       const remainingMs = Math.min(
@@ -393,27 +380,20 @@ export class RedisIdentityStore
       );
       if (remainingMs <= 0) {
         await this.client.del(cacheKey);
-        return (
-          this.readLocalJwks(organizationId, configVersion, generation) ?? {
-            generation,
-          }
-        );
+        return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
       this.rememberJwks(
         organizationId,
         configVersion,
         generation,
         entry,
+        false,
         lookupStartedAt + remainingMs,
       );
       return { generation, entry };
     } catch {
       recordRedisUnavailable('jwks_cache');
-      return (
-        this.readLocalJwks(organizationId, configVersion) ?? {
-          generation: '0',
-        }
-      );
+      return this.localJwksOrEmpty(organizationId, configVersion);
     }
   }
 
@@ -423,7 +403,10 @@ export class RedisIdentityStore
     generation: string,
     entry: JwksCacheEntry,
   ): Promise<void> {
-    this.rememberJwks(organizationId, configVersion, generation, entry);
+    // ponytail: until it expires or a write lands, a newer keyset a peer wrote
+    // to Redis stays hidden here, and eviction from the bounded map loses this
+    // one; carry a fetch time in the entry if that bites (#2111).
+    this.rememberJwks(organizationId, configVersion, generation, entry, true);
     if (
       this.client === undefined ||
       this.hmacKey === undefined ||
@@ -437,14 +420,23 @@ export class RedisIdentityStore
       Math.ceil((entry.staleUntil - Date.now()) / 1_000),
     );
     const cacheKey = jwksKey(organizationId, configVersion, generation);
-    await this.client
-      .set(
+    try {
+      await this.client.set(
         cacheKey,
         signIdentityCacheEntry(this.hmacKey as Buffer, 'jwks', cacheKey, entry),
         'EX',
         ttlSeconds,
-      )
-      .catch(() => undefined);
+      );
+      this.rememberJwks(
+        organizationId,
+        configVersion,
+        generation,
+        entry,
+        false,
+      );
+    } catch {
+      recordRedisUnavailable('jwks_cache');
+    }
   }
 
   async deleteJwks(
@@ -505,6 +497,7 @@ export class RedisIdentityStore
     configVersion: string,
     generation: string,
     entry: JwksCacheEntry,
+    unpersisted: boolean,
     expiresAt = performance.now() + Math.max(0, entry.staleUntil - Date.now()),
   ): void {
     if (entry.staleUntil <= Date.now() || expiresAt <= performance.now())
@@ -512,8 +505,20 @@ export class RedisIdentityStore
     putBounded(
       this.localJwks,
       localJwksKey(organizationId, configVersion),
-      { generation, entry, expiresAt },
+      { generation, entry, expiresAt, unpersisted },
       MAX_LOCAL_JWKS_ENTRIES,
+    );
+  }
+
+  private localJwksOrEmpty(
+    organizationId: string,
+    configVersion: string,
+    generation?: string,
+  ): JwksCacheSnapshot {
+    return (
+      this.readLocalJwks(organizationId, configVersion, generation) ?? {
+        generation: generation ?? '0',
+      }
     );
   }
 
@@ -521,6 +526,7 @@ export class RedisIdentityStore
     organizationId: string,
     configVersion: string,
     generation?: string,
+    unpersistedOnly = false,
   ): JwksCacheSnapshot | undefined {
     const key = localJwksKey(organizationId, configVersion);
     const cached = this.localJwks.get(key);
@@ -536,6 +542,7 @@ export class RedisIdentityStore
       this.localJwks.delete(key);
       return undefined;
     }
+    if (unpersistedOnly && !cached.unpersisted) return undefined;
     return { generation: cached.generation, entry: cached.entry };
   }
 }

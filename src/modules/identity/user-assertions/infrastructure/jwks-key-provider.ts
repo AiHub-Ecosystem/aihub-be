@@ -3,10 +3,7 @@ import {
   recordJwksRefreshFailure,
 } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import {
-  putBounded,
-  shortenedTtl,
-} from '@/modules/identity/shared/infrastructure/local-cache-policy';
+import { shortenedTtl } from '@/modules/identity/shared/infrastructure/local-cache-policy';
 import type {
   JwksCacheEntry,
   JwksCachePort,
@@ -31,7 +28,6 @@ import {
   JWKS_COLD_FAILURE_TTL_MS,
   JWKS_MAX_CONCURRENT_ORGANIZATIONS,
   JwksCapacityError,
-  MAX_LOCAL_JWKS_COOLDOWNS,
   checkJwksCapacity,
   checkJwksCooldown,
   remainingCooldown,
@@ -81,7 +77,6 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     Promise<JwksRefreshLock>
   >();
   private readonly refreshReservations = new Map<string, string>();
-  private readonly unpersistedFetches = new Map<string, JwksCacheEntry>();
   private readonly flights = new Map<
     string,
     {
@@ -133,9 +128,7 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
       jwksUrl,
       flightKey,
       cooldownKey: JSON.stringify([input.organizationId, configVersion]),
-      // A keyset the cache refused to store still outranks the older entry:
-      // it came from the IdP after that entry did.
-      cached: this.unpersistedFetches.get(flightKey) ?? snapshot.entry,
+      cached: snapshot.entry,
       forceRefresh: input.forceRefresh,
       rejectOnRefreshFailure: input.rejectOnRefreshFailure,
       now,
@@ -294,23 +287,13 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
         ctx.jwksUrl,
         ctx.flightKey,
       );
-      const unpersisted = await this.cacheFetchedJwks(
+      await this.cacheFetchedJwks(
         ctx.organizationId,
         ctx.configVersion,
         ctx.cacheGeneration,
         ctx.cooldownKey,
         jwks,
       );
-      if (unpersisted === undefined) {
-        this.unpersistedFetches.delete(ctx.flightKey);
-      } else {
-        putBounded(
-          this.unpersistedFetches,
-          ctx.flightKey,
-          unpersisted,
-          MAX_LOCAL_JWKS_COOLDOWNS,
-        );
-      }
       return jwks;
     } catch (error) {
       this.recordFetchFailure(error, ctx.cooldownKey, ctx.cached, ctx.now);
@@ -328,21 +311,15 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     cacheGeneration: string,
     cooldownKey: string,
     jwks: PublicJsonWebKeySet,
-  ): Promise<JwksCacheEntry | undefined> {
+  ): Promise<void> {
     const refreshedAt = this.now();
-    const entry: JwksCacheEntry = {
+    await this.cache.setJwks(organizationId, configVersion, cacheGeneration, {
       jwks,
       freshUntil: refreshedAt + shortenedTtl(JWKS_FRESH_TTL_MS),
       staleUntil: refreshedAt + shortenedTtl(JWKS_STALE_TTL_MS),
-    };
-    const persisted = await this.cache
-      .setJwks(organizationId, configVersion, cacheGeneration, entry)
-      .then(() => true)
-      .catch(() => false);
+    });
     this.refreshFailureCooldown.delete(cooldownKey);
     this.coldFailureCooldown.delete(cooldownKey);
-    // The caller keeps it in memory so later requests can still verify.
-    return persisted ? undefined : entry;
   }
 
   private recordFetchFailure(

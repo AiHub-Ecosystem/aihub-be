@@ -865,6 +865,100 @@ describe('RedisIdentityStore', () => {
     });
   });
 
+  it('keeps a JWKS it could not write over the older Redis entry until a write succeeds', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const peer = createStore(redis);
+    const entryWith = (n: string) => ({
+      jwks: { keys: [{ kty: 'RSA', n, e: 'AQAB' }] },
+      freshUntil: Date.now() + 1_000,
+      staleUntil: Date.now() + 60_000,
+    });
+    const before = await redisUnavailableCount('jwks_cache');
+    await store.setJwks('org_rotate', '1', '0', entryWith('old'));
+
+    redis.failWrites = true;
+    const refreshed = entryWith('refreshed');
+    await expect(
+      store.setJwks('org_rotate', '1', '0', refreshed),
+    ).resolves.toBeUndefined();
+
+    await expect(store.getJwks('org_rotate', '1')).resolves.toEqual({
+      generation: '0',
+      entry: refreshed,
+    });
+    // A successful read of the older Redis entry must not clear it either.
+    await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'refreshed' }] } },
+    });
+    expect(await redisUnavailableCount('jwks_cache')).toBe(before + 1);
+    await expect(store.getJwks('org_other', '1')).resolves.toEqual({
+      generation: '0',
+    });
+    await expect(store.getJwks('org_rotate', '2')).resolves.toEqual({
+      generation: '0',
+    });
+    await expect(peer.getJwks('org_rotate', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'old' }] } },
+    });
+
+    // Once a write lands, Redis is authoritative again, including a peer's.
+    redis.failWrites = false;
+    await store.setJwks('org_rotate', '1', '0', entryWith('persisted'));
+    await peer.setJwks('org_rotate', '1', '0', entryWith('peer'));
+    await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'peer' }] } },
+    });
+  });
+
+  it('serves the newest JWKS while its Redis write is still in flight', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const entryWith = (n: string) => ({
+      jwks: { keys: [{ kty: 'RSA', n, e: 'AQAB' }] },
+      freshUntil: Date.now() + 1_000,
+      staleUntil: Date.now() + 60_000,
+    });
+    await store.setJwks('org_rotate', '1', '0', entryWith('old'));
+    redis.failWrites = true;
+    await store.setJwks('org_rotate', '1', '0', entryWith('first'));
+
+    let failWrite: (error: Error) => void = () => undefined;
+    jest.spyOn(redis, 'set').mockImplementationOnce(
+      () =>
+        new Promise((_settle, reject) => {
+          failWrite = reject;
+        }),
+    );
+    const write = store.setJwks('org_rotate', '1', '0', entryWith('second'));
+
+    await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'second' }] } },
+    });
+    failWrite(new Error('redis down'));
+    await write;
+    await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'second' }] } },
+    });
+  });
+
+  it('drops an unwritten JWKS once the generation advances', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const entry = {
+      jwks: { keys: [{ kty: 'RSA', n: 'refreshed', e: 'AQAB' }] },
+      freshUntil: Date.now() + 1_000,
+      staleUntil: Date.now() + 60_000,
+    };
+    redis.failWrites = true;
+    await store.setJwks('org_rotate', '1', '0', entry);
+    redis.values.set('aihub:v1:jwks-generation:org_rotate', '1');
+
+    await expect(store.getJwks('org_rotate', '1')).resolves.toEqual({
+      generation: '1',
+    });
+  });
+
   it('confirms JWKS cache deletion for an Organization', async () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
