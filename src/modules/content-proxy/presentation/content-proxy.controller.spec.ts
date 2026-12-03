@@ -35,6 +35,8 @@ describe('ContentProxyController /v2', () => {
       fetchSpeakingLibrary,
       fetchListeningTests,
       fetchReadingTests,
+      fetchListeningTest: jest.fn(),
+      fetchReadingTest: jest.fn(),
     };
 
     return {

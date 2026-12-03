@@ -1,6 +1,10 @@
 import { fetch as undiciFetch } from 'undici/index.js';
 
 import type {
+  ListeningTestResponse,
+  ReadingTestResponse,
+} from '@/contracts/practice/v2/test-detail';
+import type {
   ListeningTestsResponse,
   ReadingTestsResponse,
 } from '@/contracts/practice/v2/tests';
@@ -11,7 +15,9 @@ import type {
 } from '@/contracts/writing/v2/templates';
 import type { FetchLegacyContentPort } from '@/modules/content-proxy/application/legacy-content.port';
 import {
+  fetchListeningTest,
   fetchListeningTests,
+  fetchReadingTest,
   fetchReadingTests,
 } from './legacy-content-practice-tests';
 import { fetchSpeakingLibrary } from './legacy-content-speaking';
@@ -63,6 +69,20 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     requestId: string,
   ): Promise<ListeningTestsResponse> {
     return fetchListeningTests(this.transport, limit, page, requestId);
+  }
+
+  fetchListeningTest(
+    id: number,
+    requestId: string,
+  ): Promise<ListeningTestResponse> {
+    return fetchListeningTest(this.transport, id, requestId);
+  }
+
+  fetchReadingTest(
+    id: number,
+    requestId: string,
+  ): Promise<ReadingTestResponse> {
+    return fetchReadingTest(this.transport, id, requestId);
   }
 
   fetchReadingTests(

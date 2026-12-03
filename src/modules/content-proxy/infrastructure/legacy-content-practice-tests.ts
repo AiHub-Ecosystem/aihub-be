@@ -1,5 +1,13 @@
+import { Value } from '@sinclair/typebox/value';
+
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import {
+  type ListeningTestResponse,
+  ListeningTestSchema,
+  type ReadingTestResponse,
+  ReadingTestSchema,
+} from '@/contracts/practice/v2/test-detail';
 import {
   type ListeningTestsResponse,
   ListeningTestsResponseSchema,
@@ -146,4 +154,71 @@ export async function fetchReadingTests(
     'ReadingTestsResponse',
   );
   return response;
+}
+
+function contractViolation(): AppError {
+  return new AppError({
+    code: 'AI_SERVICE_CONTRACT_VIOLATION',
+    message: 'Legacy backend returned malformed test detail',
+    retryable: false,
+  });
+}
+
+async function fetchTestDetail(
+  transport: LegacyContentTransport,
+  path: string,
+): Promise<unknown> {
+  try {
+    return await transport.fetchJson<unknown>(
+      `${transport.baseUrl}${path}`,
+      'TestDetail',
+    );
+  } catch (error) {
+    if (error instanceof AppError && error.downstreamStatus === 404) {
+      throw new AppError({
+        code: 'NOT_FOUND',
+        message: 'Practice test not found',
+        retryable: false,
+      });
+    }
+    throw error;
+  }
+}
+
+export async function fetchListeningTest(
+  transport: LegacyContentTransport,
+  id: number,
+  requestId: string,
+): Promise<ListeningTestResponse> {
+  const raw = await fetchTestDetail(transport, `/v1/listening/tests/${id}`);
+  if (!isRecord(raw) || !isRecord(raw['audios'])) throw contractViolation();
+  // The closed schema is the recursive field allowlist, including nested content.
+  const test = Value.Clean(ListeningTestSchema, {
+    ...raw,
+    audios: Object.values(raw['audios']),
+  });
+  if (!Value.Check(ListeningTestSchema, test) || test.id !== id) {
+    throw contractViolation();
+  }
+  const audioIds = new Set(test.audios.map((audio) => audio.id));
+  if (test.parts.some((part) => !audioIds.has(part.audio_id))) {
+    throw contractViolation();
+  }
+  return { data: { test }, meta: { request_id: requestId } };
+}
+
+export async function fetchReadingTest(
+  transport: LegacyContentTransport,
+  id: number,
+  requestId: string,
+): Promise<ReadingTestResponse> {
+  const raw = await fetchTestDetail(
+    transport,
+    `/v1/reading/tests/${id}?includePassages=true`,
+  );
+  const test = Value.Clean(ReadingTestSchema, raw);
+  if (!Value.Check(ReadingTestSchema, test) || test.id !== id) {
+    throw contractViolation();
+  }
+  return { data: { test }, meta: { request_id: requestId } };
 }

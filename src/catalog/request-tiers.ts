@@ -24,6 +24,8 @@ export const PUBLIC_ROUTE_TIERS: Record<PublicRouteId, RequestTier> = {
   'speaking.v2.library': 'standard',
   'listening.v2.tests': 'standard',
   'reading.v2.tests': 'standard',
+  'listening.v2.tests.get': 'standard',
+  'reading.v2.tests.get': 'standard',
   'speaking.gradingJobs.create': 'standard',
   'speaking.gradingJobs.get': 'standard',
   'speaking.audioUploads.create': 'standard',

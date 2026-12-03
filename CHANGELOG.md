@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.18.0] - 2026-12-03
+
+### Added
+
+- `GET /v2/ielts/listening/tests/{id}` and
+  `GET /v2/ielts/reading/tests/{id}` open full tests from their list ids, with
+  Listening audio and Reading passages embedded where stored. They use the
+  Practice Content Organization API key and share the lists' rate-limit budget.
+  Question instructions, gap content, and passage HTML require consumer sanitization.
+
 ## [2.17.0] - 2026-12-03
 
 ### Changed

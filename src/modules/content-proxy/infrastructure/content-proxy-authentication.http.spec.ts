@@ -50,6 +50,8 @@ const ROUTES = [
   '/v2/ielts/speaking/library',
   '/v2/ielts/listening/tests',
   '/v2/ielts/reading/tests',
+  '/v2/ielts/listening/tests/4',
+  '/v2/ielts/reading/tests/32',
 ] as const;
 
 const baseRecord: ApiKeyRecord = {
@@ -96,6 +98,10 @@ const fixtures = new Map(
     ['/api/Speaking/library', 'speaking-library.200.json'],
     ['/v1/listening/tests', 'listening-tests.200.json'],
     ['/v1/reading/tests', 'reading-tests.200.json'],
+    ['/v1/listening/tests/4', 'listening-test-detail.200.json'],
+    ['/v1/reading/tests/32', 'reading-test-detail.200.json'],
+    ['/v1/listening/tests/5', 'listening-test-detail.200.json'],
+    ['/v1/reading/tests/33', 'reading-test-detail.200.json'],
   ].map(([key, filename]) => [
     key,
     readFileSync(
@@ -152,6 +158,12 @@ async function createApp(scope: 'production' | 'sandbox') {
     const headers = new Headers(init?.headers);
     expect(headers.has('x-api-key')).toBe(false);
     expect(headers.get('x-internal-key')).toBe('test-internal-key');
+    if (url.pathname.startsWith('/v1/reading/tests/')) {
+      expect(url.searchParams.get('includePassages')).toBe('true');
+    }
+    if (url.pathname.endsWith('/2147483647')) {
+      return new Response('{"message":"Sample message"}', { status: 404 });
+    }
     const fixture = fixtures.get(headers.get('x-task-type') ?? url.pathname);
     if (fixture === undefined)
       throw new Error('Unexpected upstream content route');
@@ -288,7 +300,10 @@ describe('Practice Content authentication HTTP behavior', () => {
         const body: unknown = response.json();
         if (!isRecord(body) || !isRecord(body['data']))
           throw new Error('Expected content envelope');
-        const items: unknown = Object.values(body['data']).find(Array.isArray);
+        const data = body['data'];
+        const items: unknown = isRecord(data['test'])
+          ? data['test']['parts']
+          : Object.values(data).find(Array.isArray);
         expect(Array.isArray(items) && items.length > 0).toBe(true);
         expect(response.body).not.toMatch(
           /"(type_id|source_id|book_id|test_id|original_id|card_id|test_ref|section_number|passage_id|userId|userName|attemptCount)"/,
@@ -348,6 +363,11 @@ describe('Practice Content authentication HTTP behavior', () => {
     expect(blocked.statusCode).toBe(429);
     expect(blocked.json()).toMatchObject({ error: { code: 'RATE_LIMITED' } });
     expect(blocked.headers['retry-after']).toBe('60');
+    for (const route of ROUTES.slice(-2)) {
+      expect((await production.request(route, KEYS.writing)).statusCode).toBe(
+        429,
+      );
+    }
     expect(
       (await production.request(ROUTES[4], KEYS.otherOrganization)).statusCode,
     ).toBe(200);
@@ -363,8 +383,71 @@ describe('Practice Content authentication HTTP behavior', () => {
       );
     }
     expect(production.state.evidence).toEqual(
-      Array.from({ length: 10 }, () => undefined),
+      Array.from({ length: ROUTES.length * 2 }, () => undefined),
     );
     expect(production.state.usage).toEqual([]);
   });
+
+  it.each(['listening', 'reading'])(
+    'rejects invalid %s detail ids without an upstream call',
+    async (skill) => {
+      for (const id of [
+        '0',
+        '-1',
+        '+1',
+        '01',
+        '1.5',
+        'abc',
+        '2147483648',
+        '99999999999',
+        '1%0A',
+        '1%0D',
+      ]) {
+        const response = await production.request(
+          `/v2/ielts/${skill}/tests/${id}`,
+          KEYS.writing,
+        );
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toMatchObject({
+          error: { code: 'INVALID_REQUEST' },
+        });
+      }
+      expect(production.state.upstreamCalls).toBe(0);
+    },
+  );
+
+  it.each(['listening', 'reading'])(
+    'accepts the maximum %s id and envelopes an upstream 404',
+    async (skill) => {
+      const response = await production.request(
+        `/v2/ielts/${skill}/tests/2147483647`,
+        KEYS.writing,
+      );
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({
+        error: { code: 'NOT_FOUND', retryable: false },
+      });
+      expect(
+        response.json<{ error: { request_id: string } }>().error.request_id,
+      ).toMatch(/^req_/);
+      expect(production.state.upstreamCalls).toBe(1);
+    },
+  );
+
+  it.each([
+    ['listening', 5],
+    ['reading', 33],
+  ])(
+    'envelopes a mismatched %s detail as a contract violation',
+    async (skill, id) => {
+      const response = await production.request(
+        `/v2/ielts/${skill}/tests/${id}`,
+        KEYS.writing,
+      );
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    },
+  );
 });

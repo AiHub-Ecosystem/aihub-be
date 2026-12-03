@@ -7,6 +7,7 @@ import {
   buildPostmanCollection,
   preservePostmanIds,
 } from './build-postman-collection';
+import { PRACTICE_V2_FOLDER_NAME } from './postman-practice-v2-requests';
 
 interface PostmanItemGroup {
   readonly name: string;
@@ -83,6 +84,44 @@ function findConcurrencyFolder(
 }
 
 describe('buildPostmanCollection', () => {
+  it('opens Practice Content details using authenticated list ids', async () => {
+    const collection = await build();
+    const folders = collection['item'] as readonly PostmanItemGroup[];
+    const requests = folders.find(
+      (folder) => folder.name === PRACTICE_V2_FOLDER_NAME,
+    )?.item;
+    if (requests === undefined)
+      throw new Error('Expected Practice Content requests');
+    for (const request of requests) {
+      expect(request.request?.header).toContainEqual({
+        key: 'X-API-Key',
+        value: '{{apiKey}}',
+      });
+    }
+    const variables = new Map<string, number>();
+    for (const [index, id, variable] of [
+      [0, 4, 'v2ListeningTestId'],
+      [1, 32, 'v2ReadingTestId'],
+    ] as const) {
+      const script = requests[index]?.event?.[0]?.script.exec.join('\n');
+      if (script === undefined)
+        throw new Error('Expected list response script');
+      for (const tests of [[{ id }], []]) {
+        runInNewContext(script, {
+          pm: {
+            test: () => undefined,
+            response: { json: () => ({ data: { tests } }) },
+            collectionVariables: {
+              set: (key: string, value: number) => variables.set(key, value),
+            },
+          },
+        });
+      }
+      expect(variables.get(variable)).toBe(id);
+      expect(requests[index + 2]?.request?.url).toContain(`{{${variable}}}`);
+    }
+  });
+
   it('parses as a well-formed Postman Collection v2.1, the same check Postman itself runs on import', async () => {
     const collection = await build();
 

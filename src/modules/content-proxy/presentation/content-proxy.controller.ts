@@ -1,8 +1,14 @@
-import { Controller, Get, Inject, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, Param, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
+import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { PracticeContentPaginationQuerySchema } from '@/contracts/practice/v2/pagination-query';
+import {
+  type ListeningTestResponse,
+  PracticeTestPathSchema,
+  type ReadingTestResponse,
+} from '@/contracts/practice/v2/test-detail';
 import type {
   ListeningTestsResponse,
   ReadingTestsResponse,
@@ -23,6 +29,13 @@ import {
 import { PracticeContentApiKeyGuard } from '@/modules/identity/public/practice-content-api-key-guard';
 import { ContentRateLimitGuard } from './content-rate-limit.guard';
 
+function parseTestId(params: unknown): number {
+  const { id } = parseRequestQuery(PracticeTestPathSchema, params);
+  const testId = Number(id);
+  if (testId > 2147483647) throw invalidRequest();
+  return testId;
+}
+
 @Controller()
 @UseGuards(PracticeContentApiKeyGuard, ContentRateLimitGuard)
 export class ContentProxyController {
@@ -30,6 +43,28 @@ export class ContentProxyController {
     @Inject(FETCH_LEGACY_CONTENT_PORT)
     private readonly client: FetchLegacyContentPort,
   ) {}
+
+  @Get('v2/ielts/listening/tests/:id')
+  async getListeningTest(
+    @Param() params: unknown,
+    @Req() request: FastifyRequest,
+  ): Promise<ListeningTestResponse> {
+    return this.client.fetchListeningTest(
+      parseTestId(params),
+      String(request.id),
+    );
+  }
+
+  @Get('v2/ielts/reading/tests/:id')
+  async getReadingTest(
+    @Param() params: unknown,
+    @Req() request: FastifyRequest,
+  ): Promise<ReadingTestResponse> {
+    return this.client.fetchReadingTest(
+      parseTestId(params),
+      String(request.id),
+    );
+  }
 
   @Get('v2/ielts/writing/task1/templates')
   async getWritingTask1Templates(

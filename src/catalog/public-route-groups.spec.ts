@@ -46,6 +46,8 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'speaking.v2.library',
   'listening.v2.tests',
   'reading.v2.tests',
+  'listening.v2.tests.get',
+  'reading.v2.tests.get',
   'speaking.gradingJobs.create',
   'speaking.gradingJobs.get',
   'speaking.audioUploads.create',
@@ -132,6 +134,8 @@ describe('public route registry groups', () => {
       'speaking.v2.library',
       'listening.v2.tests',
       'reading.v2.tests',
+      'listening.v2.tests.get',
+      'reading.v2.tests.get',
     ] as const;
 
     for (const routeId of practiceContentRoutes) {

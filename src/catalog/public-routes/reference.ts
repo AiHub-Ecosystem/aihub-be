@@ -1,5 +1,9 @@
 import type { OpenApiParameterMetadata } from '@/catalog/openapi-operation-metadata';
 import {
+  ListeningTestResponseSchema,
+  ReadingTestResponseSchema,
+} from '@/contracts/practice/v2/test-detail';
+import {
   ListeningTestsResponseSchema,
   ReadingTestsResponseSchema,
 } from '@/contracts/practice/v2/tests';
@@ -28,6 +32,17 @@ const PRACTICE_CONTENT_QUERY_PARAMETERS: readonly OpenApiParameterMetadata[] = [
     required: false,
     description: 'Opaque pagination cursor from a previous page.',
     schema: { type: 'string', minLength: 1 },
+  },
+];
+
+const PRACTICE_TEST_DETAIL_PARAMETERS: readonly OpenApiParameterMetadata[] = [
+  {
+    name: 'id',
+    in: 'path',
+    required: true,
+    description:
+      'Full-test id from the list: decimal 1..2147483647, without a sign or leading zeros.',
+    schema: { type: 'integer', minimum: 1, maximum: 2147483647 },
   },
 ];
 
@@ -184,5 +199,55 @@ export const REFERENCE_PUBLIC_ROUTES = {
     requestSchema: null,
     responseSchema: ReadingTestsResponseSchema,
     errorStatuses: [400, 401, 403, 429, 500, 502, 503, 504],
+  },
+  'listening.v2.tests.get': {
+    cacheControl: {
+      value: 'no-store',
+      description: 'This response must not be cached.',
+    },
+    openApi: {
+      summary: 'Get a full Listening test',
+      includeCorrelationId: false,
+      parameters: PRACTICE_TEST_DETAIL_PARAMETERS,
+      successDescription:
+        'Listening test with question groups and audio. Media URLs are served directly by the upstream; AIHUB does not proxy media.',
+    },
+    method: 'GET',
+    path: '/v2/ielts/listening/tests/:id',
+    callerAuth: 'api-key',
+    organizationResolution: 'caller',
+    requiredScope: 'practice.read',
+    acceptedScopes: ['writing.grade', 'speaking.grade', 'writing.exercise'],
+    successStatus: 200,
+    publishedIdentityScope: 'organization',
+    idempotency: 'none',
+    requestSchema: null,
+    responseSchema: ListeningTestResponseSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 502, 503, 504],
+  },
+  'reading.v2.tests.get': {
+    cacheControl: {
+      value: 'no-store',
+      description: 'This response must not be cached.',
+    },
+    openApi: {
+      summary: 'Get a full Reading test',
+      includeCorrelationId: false,
+      parameters: PRACTICE_TEST_DETAIL_PARAMETERS,
+      successDescription:
+        'Reading test with question groups and stored passages embedded per part. A part without a stored passage omits passage.',
+    },
+    method: 'GET',
+    path: '/v2/ielts/reading/tests/:id',
+    callerAuth: 'api-key',
+    organizationResolution: 'caller',
+    requiredScope: 'practice.read',
+    acceptedScopes: ['writing.grade', 'speaking.grade', 'writing.exercise'],
+    successStatus: 200,
+    publishedIdentityScope: 'organization',
+    idempotency: 'none',
+    requestSchema: null,
+    responseSchema: ReadingTestResponseSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 502, 503, 504],
   },
 } as const;
