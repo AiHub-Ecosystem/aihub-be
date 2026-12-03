@@ -51,7 +51,6 @@ import {
 } from '@/modules/metering/public/quota-counter';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
-  CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -202,23 +201,14 @@ export const PRODUCTION_ADAPTERS = [
     },
     {
       provide: OPERATION_SUSPENSION,
-      inject: [
-        appConfig.KEY,
-        CONTROL_PLANE_PRISMA_CLIENT,
-        CONTROL_PLANE_READ_PRISMA_CLIENT,
-      ],
+      inject: [appConfig.KEY, CONTROL_PLANE_PRISMA_CLIENT],
       useFactory: (
         configuration: ConfigType<typeof appConfig>,
         controlPlane: PrismaClientHolder,
-        controlPlaneRead: PrismaClientHolder,
       ): OperationSuspensionPort =>
         configuration.NODE_ENV === 'test'
           ? { isSuspended: async () => false }
-          : new PostgresOperationSuspension(
-              configuration.AIHUB_RUNTIME_DATABASE_SCOPE === 'sandbox'
-                ? controlPlaneRead.prisma
-                : controlPlane.prisma,
-            ),
+          : new PostgresOperationSuspension(controlPlane.prisma),
     },
     {
       provide: OPERATION_SUSPENSION_REFUSAL_RECORDER,
