@@ -11,7 +11,6 @@ import { LegacyContentTransport } from './legacy-content-transport';
 
 interface LegacyPracticeTestItem {
   readonly id: number;
-  readonly card_id: string;
   readonly test_id: number;
   readonly parts: number[];
   readonly title: string;
@@ -21,14 +20,11 @@ interface LegacyPracticeTestItem {
   readonly difficulty: string;
   readonly unit: string;
   readonly question_types: string[];
-  readonly test_ref?: string;
-  readonly section_number?: number;
   readonly topic?: string;
   readonly duration_seconds?: number;
   readonly thumbnail_url?: string;
   readonly audio_url?: string;
   readonly word_count?: number;
-  readonly passage_id?: number;
 }
 
 interface LegacyPracticeTestsResponse {
@@ -46,7 +42,6 @@ function isLegacyPracticeTestsResponse(
       (item) =>
         isRecord(item) &&
         typeof item['id'] === 'number' &&
-        typeof item['card_id'] === 'string' &&
         typeof item['test_id'] === 'number' &&
         item['id'] === item['test_id'] &&
         Array.isArray(item['parts']) &&
@@ -60,8 +55,6 @@ function isLegacyPracticeTestsResponse(
 function mapBasePracticeTest(item: LegacyPracticeTestItem) {
   return {
     id: item.id,
-    card_id: item.card_id,
-    test_id: item.test_id,
     parts: item.parts,
     title: item.title,
     source: item.source,
@@ -92,10 +85,6 @@ export async function fetchListeningTests(
   }
   const mapped = raw.items.map((item) => ({
     ...mapBasePracticeTest(item),
-    ...(item.test_ref !== undefined ? { test_ref: item.test_ref } : {}),
-    ...(item.section_number !== undefined
-      ? { section_number: item.section_number }
-      : {}),
     ...(item.topic !== undefined ? { topic: item.topic } : {}),
     ...(item.duration_seconds !== undefined
       ? { duration_seconds: item.duration_seconds }
@@ -143,7 +132,6 @@ export async function fetchReadingTests(
     ...(item.thumbnail_url !== undefined
       ? { thumbnail_url: item.thumbnail_url }
       : {}),
-    ...(item.passage_id !== undefined ? { passage_id: item.passage_id } : {}),
   }));
   const totalPages = raw.total_pages ?? 0;
   const nextCursor =

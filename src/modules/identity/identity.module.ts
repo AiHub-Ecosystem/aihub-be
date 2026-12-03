@@ -75,6 +75,7 @@ import {
   RevokeOrganizationApiKeyHandler,
   RotateOrganizationApiKeyHandler,
 } from './api-keys/presentation/organization-api-key.cqrs';
+import { PracticeContentApiKeyGuard } from './api-keys/presentation/practice-content-api-key.guard';
 import { SandboxApiKeyGuard } from './api-keys/presentation/sandbox-api-key.guard';
 import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/sandbox-demo-key-validation.guard';
 import {
@@ -697,6 +698,7 @@ type IdentityTransactionClient = ReturnType<
       ],
     },
     ApiKeyGuard,
+    PracticeContentApiKeyGuard,
     ApiKeyUserIdentityGuard,
     SandboxApiKeyGuard,
     SandboxDemoKeyValidationGuard,
@@ -707,6 +709,7 @@ type IdentityTransactionClient = ReturnType<
     IDENTITY_POSTGRES_READINESS,
     API_KEY_AUTHENTICATOR,
     ApiKeyGuard,
+    PracticeContentApiKeyGuard,
     ApiKeyUserIdentityGuard,
     UserIdentityGuard,
     ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,

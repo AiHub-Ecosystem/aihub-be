@@ -6,8 +6,6 @@ import { type Static, Type } from '@sinclair/typebox';
 
 const BasePracticeTestItemSchema = {
   id: Type.Integer(),
-  card_id: Type.String(),
-  test_id: Type.Integer(),
   parts: Type.Array(Type.Integer()),
   title: Type.String(),
   source: Type.String(),
@@ -21,8 +19,6 @@ const BasePracticeTestItemSchema = {
 export const ListeningTestItemSchema = Type.Object(
   {
     ...BasePracticeTestItemSchema,
-    test_ref: Type.Optional(Type.String()),
-    section_number: Type.Optional(Type.Integer()),
     topic: Type.Optional(Type.String()),
     duration_seconds: Type.Optional(Type.Integer()),
     thumbnail_url: Type.Optional(Type.String()),
@@ -50,7 +46,6 @@ export const ReadingTestItemSchema = Type.Object(
     ...BasePracticeTestItemSchema,
     word_count: Type.Optional(Type.Integer()),
     thumbnail_url: Type.Optional(Type.String()),
-    passage_id: Type.Optional(Type.Integer()),
   },
   { additionalProperties: false },
 );

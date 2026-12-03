@@ -9,6 +9,19 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.17.0] - 2026-12-03
+
+### Changed
+
+- The five `/v2/ielts/...` Practice Content list routes now require an
+  Organization API key. Existing `writing.grade`, `speaking.grade`, and
+  `writing.exercise` scopes are accepted, and the routes share a budget of 120
+  requests per minute per Organization.
+- Practice Content list responses no longer publish Wispace-specific
+  identifiers: Writing `type_id`, `source_id`, `book_id`, and `test_id`;
+  Speaking `original_id`; Listening `card_id`, `test_id`, `test_ref`, and
+  `section_number`; and Reading `card_id`, `test_id`, and `passage_id`.
+
 ## [2.16.0] - 2026-12-01
 
 ### Added

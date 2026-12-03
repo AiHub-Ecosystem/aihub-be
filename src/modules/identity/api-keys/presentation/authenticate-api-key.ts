@@ -19,6 +19,10 @@ import {
 } from '@/modules/identity/shared/presentation/request-environment';
 import { invalidUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
+export const PRACTICE_CONTENT_TRIAL_OPERATION =
+  'practice.content.read' as const;
+type TrialOperation = OperationId | typeof PRACTICE_CONTENT_TRIAL_OPERATION;
+
 export function forbidden(): AppError {
   recordRejected('auth');
   return new AppError({
@@ -43,10 +47,10 @@ export function forwardedVisitorIp(
 }
 
 export interface AuthenticateApiKeyOptions {
-  /** Use when the route must observe revocation and policy changes immediately. */
+  /** True observes changes immediately; false opts into cached reads on Sandbox too. */
   readonly forceFresh?: boolean;
   /** Only explicitly authorized operations accept trial credentials. */
-  readonly trialOperation?: OperationId;
+  readonly trialOperation?: TrialOperation;
   /** Trusted only after a server-to-server BFF guard has authenticated the caller. */
   readonly clientIp?: string;
 }
@@ -74,7 +78,9 @@ export async function authenticateApiKey(
     value,
     environment,
     clientIp: options.clientIp ?? (request.ip || 'unknown'),
-    ...(options.forceFresh === true ? { forceFresh: true } : {}),
+    ...(options.forceFresh === undefined
+      ? {}
+      : { forceFresh: options.forceFresh }),
   });
 
   authorizeSandboxTrial(
@@ -91,7 +97,7 @@ function authorizeSandboxTrial(
   request: AuthenticatedRequest,
   authorization: AuthenticatedApiKey,
   configuration: RequestEnvironmentConfig,
-  operation: OperationId | undefined,
+  operation: TrialOperation | undefined,
 ): void {
   const trialOrganization = configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID;
   if (authorization.trialUserId === undefined) {
@@ -100,7 +106,8 @@ function authorizeSandboxTrial(
   }
   if (
     authorization.environment !== 'sandbox' ||
-    operation !== 'writing.v2.task2.grade'
+    (operation !== 'writing.v2.task2.grade' &&
+      operation !== PRACTICE_CONTENT_TRIAL_OPERATION)
   ) {
     throw forbidden();
   }
@@ -113,6 +120,8 @@ function authorizeSandboxTrial(
   ) {
     throw sandboxTrialDenied();
   }
+  if (operation === PRACTICE_CONTENT_TRIAL_OPERATION) return;
+
   const identity = request.headers['x-user-identity'];
   if (identity === undefined) {
     recordRejected('auth');

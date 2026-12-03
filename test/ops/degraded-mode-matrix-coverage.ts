@@ -264,20 +264,20 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       },
     ],
   },
-  'Redis / IELTS practice content per-address rate limiter is down or slow': {
+  'Redis / IELTS practice content Organization rate limiter is down or slow': {
     tests: [
       {
         file: 'src/modules/content-proxy/infrastructure/redis-content-rate-limiter.spec.ts',
         titles: [
-          'uses a per-address local window when Redis is unavailable',
-          'refuses new addresses at local-map capacity until entries expire',
+          'uses a per-Organization local window when Redis is unavailable',
+          'refuses new Organizations at local-map capacity until entries expire',
           'returns to the shared Redis counter after a local fallback',
         ],
       },
       {
-        file: 'src/modules/content-proxy/presentation/content-rate-limit.guard.spec.ts',
+        file: 'src/modules/content-proxy/infrastructure/content-proxy-authentication.http.spec.ts',
         titles: [
-          'counts all five routes by the trusted client address before query validation',
+          'shares one Organization budget across routes and API keys without affecting another Organization',
         ],
       },
     ],

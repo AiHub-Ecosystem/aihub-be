@@ -4,7 +4,7 @@ export interface ApiKeyCredential {
   readonly value: string;
   readonly environment: string;
   readonly clientIp: string;
-  /** Always read current durable authorization instead of trusting a cache. */
+  /** True reads durable state; false uses the cache, overriding Sandbox's fresh default. */
   readonly forceFresh?: boolean;
 }
 

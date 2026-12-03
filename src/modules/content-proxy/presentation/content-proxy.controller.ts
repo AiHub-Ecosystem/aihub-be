@@ -20,10 +20,11 @@ import {
   FETCH_LEGACY_CONTENT_PORT,
   type FetchLegacyContentPort,
 } from '@/modules/content-proxy/application/legacy-content.port';
+import { PracticeContentApiKeyGuard } from '@/modules/identity/public/practice-content-api-key-guard';
 import { ContentRateLimitGuard } from './content-rate-limit.guard';
 
 @Controller()
-@UseGuards(ContentRateLimitGuard)
+@UseGuards(PracticeContentApiKeyGuard, ContentRateLimitGuard)
 export class ContentProxyController {
   constructor(
     @Inject(FETCH_LEGACY_CONTENT_PORT)

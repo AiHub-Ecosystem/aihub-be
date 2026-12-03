@@ -50,10 +50,9 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
       request,
       this.authenticator,
       this.configuration,
-      {
-        forceFresh:
-          requiredScope !== undefined && isAiServiceScope(requiredScope),
-      },
+      requiredScope !== undefined && isAiServiceScope(requiredScope)
+        ? { forceFresh: true }
+        : {},
     );
     if (
       requiredScope !== undefined &&

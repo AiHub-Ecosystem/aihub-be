@@ -3,6 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
+import { IdentityModule } from '@/modules/identity/identity.module';
 import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
@@ -20,7 +21,7 @@ import { ContentProxyController } from './presentation/content-proxy.controller'
 import { ContentRateLimitGuard } from './presentation/content-rate-limit.guard';
 
 @Module({
-  imports: [RuntimeConfigurationModule, SecretsModule],
+  imports: [RuntimeConfigurationModule, SecretsModule, IdentityModule],
   controllers: [ContentProxyController],
   providers: [
     ContentRateLimitGuard,

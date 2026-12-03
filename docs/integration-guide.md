@@ -104,9 +104,36 @@ user-scoped routes in Sandbox when your Organization uses Declared User IDs.
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Writing grading and exercises](#4-endpoints) and [chart uploads](#3d-writing-task-1-chart-uploads)                                                                                | Send the API key with the route's required scope. On [eligible Production start requests](#starting-a-flow-with-an-aihub-generated-id), AIHUB can assign the User ID. Keep that ID across chart upload and grading.               |
 | [Speaking grading and stored results](#moving-speaking-from-v1-to-v2), [grading jobs](#async-speaking-grading-jobs), and [audio upload endpoints](#retaining-a-speaking-recording) | Send the API key with `speaking.grade`. On [eligible Production start requests](#starting-a-flow-with-an-aihub-generated-id), AIHUB can assign the User ID. Keep the same Organization, User ID, and environment for later steps. |
-| Public question catalogs and practice content                                                                                                                                      | Call the route directly. These endpoints require neither an API key nor `X-User-Identity`.                                                                                                                                        |
+| Public question catalogs                                                                                                                                                           | Call the route directly. These endpoints require neither an API key nor `X-User-Identity`.                                                                                                                                        |
+| IELTS Practice Content lists                                                                                                                                                       | Send an Organization API key with `practice.read`, `writing.grade`, `speaking.grade`, or `writing.exercise`. No `X-User-Identity` is needed.                                                                                      |
 | Account, Organization, and Customer Web routes                                                                                                                                     | Follow the route's auth requirements, such as a Bearer token for Organization management. These routes do not consume `X-User-Identity`.                                                                                          |
 | Sandbox demo key validation and assertion minting                                                                                                                                  | Follow the endpoint-specific credentials in the API Reference. These endpoints do not consume `X-User-Identity`.                                                                                                                  |
+
+### IELTS Practice Content lists
+
+The following list routes use the Organization bound to `X-API-Key`:
+
+- `GET /v2/ielts/writing/task1/templates`
+- `GET /v2/ielts/writing/task2/templates`
+- `GET /v2/ielts/speaking/library`
+- `GET /v2/ielts/listening/tests`
+- `GET /v2/ielts/reading/tests`
+
+Use a key with `practice.read`, `writing.grade`, `speaking.grade`, or
+`writing.exercise`. The caller's key is consumed at AIHUB; the request to the
+Legacy Content Backend uses AIHUB's internal credential. Practice Content
+responses carry `Cache-Control: no-store`. The five routes share a budget of
+120 requests per 60 seconds per Organization. If an application needs to reuse
+these lists, fetch and cache them on its own server according to its own
+freshness policy; do not store the AIHUB response in a browser or shared HTTP
+cache.
+
+For example:
+
+```bash
+curl -sS 'https://api.aihubproduction.com/v2/ielts/speaking/library?limit=20' \
+  -H "X-API-Key: $AIHUB_API_KEY"
+```
 
 ## Compatibility promise
 

@@ -9,7 +9,6 @@ import { LegacyContentTransport } from './legacy-content-transport';
 
 interface LegacySpeakingItem {
   readonly id: number;
-  readonly originalId: number;
   readonly topic: string;
   readonly subtopic: string;
   readonly part: number;
@@ -39,7 +38,6 @@ function isLegacySpeakingResponse(
       (item) =>
         isRecord(item) &&
         typeof item['id'] === 'number' &&
-        typeof item['originalId'] === 'number' &&
         typeof item['topic'] === 'string' &&
         typeof item['part'] === 'number' &&
         Array.isArray(item['questions']),
@@ -66,7 +64,6 @@ export async function fetchSpeakingLibrary(
   }
   const mapped = raw.items.map((item) => ({
     id: item.id,
-    original_id: item.originalId,
     topic: item.topic,
     subtopic: item.subtopic,
     part: item.part,

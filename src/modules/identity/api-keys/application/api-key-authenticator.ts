@@ -119,25 +119,9 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
     }
 
     const hashHex = hashApiKey(credentials.value);
-    if (
-      credentials.environment === 'sandbox' &&
-      !(await this.failureCounter
-        .consumeSandboxKeyLookup(hashHex)
-        .catch(() => true))
-    ) {
-      recordRejected('rate_limit');
-      throw new AppError({
-        code: 'RATE_LIMITED',
-        message: 'Too many Sandbox API-key requests',
-        retryable: true,
-        retryAfterMs: 60_000,
-      });
-    }
-    // Sandbox and the callers that ask for it (every grade, key validation)
-    // read durable state, so revocation, suspension, and a scope change are
-    // observed at the next request instead of waiting out the cache ceiling.
+    // Sandbox defaults to fresh reads; Practice Content opts into its positive cache.
     const forceFresh =
-      credentials.environment === 'sandbox' || credentials.forceFresh === true;
+      credentials.forceFresh ?? credentials.environment === 'sandbox';
     let record = forceFresh ? undefined : await this.getCachedRecord(hashHex);
 
     if (record === undefined) {
@@ -159,6 +143,21 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
           recordRejected('auth');
           throw rateLimited();
         }
+      }
+
+      if (
+        credentials.environment === 'sandbox' &&
+        !(await this.failureCounter
+          .consumeSandboxKeyLookup(hashHex)
+          .catch(() => true))
+      ) {
+        recordRejected('rate_limit');
+        throw new AppError({
+          code: 'RATE_LIMITED',
+          message: 'Too many Sandbox API-key requests',
+          retryable: true,
+          retryAfterMs: 60_000,
+        });
       }
 
       if (forceFresh) {

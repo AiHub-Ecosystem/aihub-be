@@ -61,5 +61,19 @@
     "candidateVersion": "1.14.0",
     "decision": "docs/adr/0168-v2-ielts-practice-content-cursor-pagination.md",
     "changes": ["api path removed without deprecation"]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.16.0",
+    "candidateVersion": "2.17.0",
+    "decision": "docs/adr/0220-authenticate-practice-content-with-organization-api-keys.md",
+    "changes": [
+      "the endpoint no longer allows anonymous access and now only accepts `ApiKeyAuth`",
+      "removed the required property `data/tests/items/card_id` from the response with the `200` status",
+      "removed the required property `data/tests/items/test_id` from the response with the `200` status",
+      "removed the required property `data/topics/items/original_id` from the response with the `200` status",
+      "removed the required property `data/templates/items/source_id` from the response with the `200` status",
+      "removed the required property `data/templates/items/type_id` from the response with the `200` status"
+    ]
   }
 ]

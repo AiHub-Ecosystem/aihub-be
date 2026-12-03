@@ -60,7 +60,9 @@ describe('HttpLegacyContentClient /v2', () => {
     const first = result.data.templates[0];
     expect(first?.task_type).toBe('Task 1');
     expect(first?.image_url).toBeDefined();
-    expect(first?.type_id).toBeDefined();
+    expect(JSON.stringify(result)).not.toMatch(
+      /"(type_id|source_id|book_id|test_id)"/,
+    );
     expect(JSON.stringify(result)).not.toMatch(/"user(Id|Name)"/);
   });
 
@@ -98,10 +100,29 @@ describe('HttpLegacyContentClient /v2', () => {
     expect(result.data.next_cursor).toBe(encodeCursor({ page: 2, limit: 10 }));
 
     const first = result.data.topics[0];
-    expect(first?.original_id).toBeDefined();
+    expect(first).not.toHaveProperty('original_id');
     expect(first?.created_at).toBeDefined();
     expect(first?.permanent_topic).toBeDefined();
   });
+
+  it.each(['task1', 'task2'] as const)(
+    'preserves book and test names in Writing %s templates',
+    async (task) => {
+      const { fetchFn } = stubFetch(
+        fixture(`writing-template-${task}.200.json`),
+      );
+      const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+      const result =
+        task === 'task1'
+          ? await client.fetchWritingTask1Templates(50, 1, REQ_ID)
+          : await client.fetchWritingTask2Templates(50, 1, REQ_ID);
+
+      expect(JSON.stringify(result)).toContain(
+        '"book_name":"Cambridge IELTS 18"',
+      );
+      expect(JSON.stringify(result)).toContain('"test_name":"Test 1"');
+    },
+  );
 
   it('fetches Listening tests with cursor pagination', async () => {
     const { fetchFn, calls } = stubFetch(fixture('listening-tests.200.json'));
@@ -114,6 +135,9 @@ describe('HttpLegacyContentClient /v2', () => {
     );
     expect(result.data.tests.length).toBeGreaterThan(0);
     expect(result.data.next_cursor).toBeNull();
+    expect(JSON.stringify(result)).not.toMatch(
+      /"(card_id|test_id|test_ref|section_number)"/,
+    );
   });
 
   it('fetches Reading tests with cursor pagination', async () => {
@@ -127,7 +151,73 @@ describe('HttpLegacyContentClient /v2', () => {
     );
     expect(result.data.tests.length).toBeGreaterThan(0);
     expect(result.data.next_cursor).toBeNull();
+    expect(JSON.stringify(result)).not.toMatch(
+      /"(card_id|test_id|passage_id)"/,
+    );
   });
+
+  it.each([
+    [
+      'Writing foreign keys',
+      'writing-template-task1.200.json',
+      ['typeId', 'sourceId'],
+    ],
+    ['Speaking import id', 'speaking-library.200.json', ['originalId']],
+  ])('does not require %s from upstream', async (_name, filename, fields) => {
+    const payload: unknown = JSON.parse(fixture(filename));
+    const remove = (item: Record<string, unknown>) => {
+      for (const field of fields) delete item[field];
+    };
+    if (Array.isArray(payload)) {
+      for (const item of payload) remove(item as Record<string, unknown>);
+    } else if (payload !== null && typeof payload === 'object') {
+      const items = (payload as Record<string, unknown>)['items'];
+      if (Array.isArray(items)) {
+        for (const item of items) remove(item as Record<string, unknown>);
+      }
+    }
+    const { fetchFn } = stubFetch(JSON.stringify(payload));
+    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+    await expect(
+      filename.startsWith('writing')
+        ? client.fetchWritingTask1Templates(5, 1, REQ_ID)
+        : client.fetchSpeakingLibrary(5, 1, REQ_ID),
+    ).resolves.toBeDefined();
+  });
+
+  it.each([
+    [
+      'Listening',
+      'listening-tests.200.json',
+      (client: HttpLegacyContentClient) =>
+        client.fetchListeningTests(10, 1, REQ_ID),
+    ],
+    [
+      'Reading',
+      'reading-tests.200.json',
+      (client: HttpLegacyContentClient) =>
+        client.fetchReadingTests(10, 1, REQ_ID),
+    ],
+  ])(
+    'still requires upstream test_id for %s full-test validation',
+    async (_name, filename, fetchTests) => {
+      const payload = JSON.parse(fixture(filename)) as {
+        items: Record<string, unknown>[];
+      };
+      const first = payload.items[0];
+      if (first === undefined)
+        throw new Error('Fixture must contain a test item');
+      delete first['test_id'];
+      const { fetchFn } = stubFetch(JSON.stringify(payload));
+
+      await expect(
+        fetchTests(new HttpLegacyContentClient(BASE_URL, fetchFn)),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+    },
+  );
 
   it('refuses malformed upstream payload shape as AI_SERVICE_CONTRACT_VIOLATION', async () => {
     const { fetchFn } = stubFetch(JSON.stringify({ unexpected: true }));

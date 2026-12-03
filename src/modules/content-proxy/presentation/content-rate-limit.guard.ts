@@ -8,10 +8,12 @@ import type { FastifyRequest } from 'fastify';
 
 import { AppError } from '@/common/errors/app-error';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
+import { getAuthenticatedApiKey } from '@/common/security/authenticated-request';
 import {
   CONTENT_RATE_LIMITER,
   type ContentRateLimiterPort,
 } from '@/modules/content-proxy/application/content-rate-limiter.port';
+import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 
 @Injectable()
 export class ContentRateLimitGuard implements CanActivate {
@@ -22,7 +24,9 @@ export class ContentRateLimitGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<FastifyRequest>();
-    const decision = await this.limiter.consume(request.ip ?? 'unknown');
+    const { organizationId } =
+      getAuthenticatedApiKey<AuthenticatedApiKey>(request);
+    const decision = await this.limiter.consume(organizationId);
     if (!decision.allowed) {
       recordRejected('rate_limit');
       throw new AppError({

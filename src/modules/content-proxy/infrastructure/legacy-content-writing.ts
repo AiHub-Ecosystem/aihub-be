@@ -12,9 +12,7 @@ import { LegacyContentTransport } from './legacy-content-transport';
 interface LegacyWritingItem {
   readonly id: number;
   readonly question: string;
-  readonly typeId: number;
   readonly typeName: string;
-  readonly sourceId: number;
   readonly sourceName: string;
   readonly imageAnalysisStatus: boolean;
   readonly image?: string;
@@ -25,9 +23,7 @@ interface LegacyWritingItem {
   readonly examDate?: string;
   readonly topic?: string;
   readonly difficulty?: string;
-  readonly bookId?: number;
   readonly bookName?: string;
-  readonly testId?: number;
   readonly testName?: string;
 }
 
@@ -36,9 +32,7 @@ function isLegacyWritingItem(item: unknown): item is LegacyWritingItem {
     isRecord(item) &&
     typeof item['id'] === 'number' &&
     typeof item['question'] === 'string' &&
-    typeof item['typeId'] === 'number' &&
     typeof item['typeName'] === 'string' &&
-    typeof item['sourceId'] === 'number' &&
     typeof item['sourceName'] === 'string' &&
     typeof item['imageAnalysisStatus'] === 'boolean'
   );
@@ -48,9 +42,7 @@ function mapBaseWritingTemplate(item: LegacyWritingItem) {
   return {
     id: item.id,
     question: item.question,
-    type_id: item.typeId,
     type_name: item.typeName,
-    source_id: item.sourceId,
     source_name: item.sourceName,
     image_analysis_status: Boolean(item.imageAnalysisStatus),
     ...(item.title !== undefined ? { title: item.title } : {}),
@@ -64,9 +56,7 @@ function mapBaseWritingTemplate(item: LegacyWritingItem) {
     ...(item.examDate !== undefined ? { exam_date: item.examDate } : {}),
     ...(item.topic !== undefined ? { topic: item.topic } : {}),
     ...(item.difficulty !== undefined ? { difficulty: item.difficulty } : {}),
-    ...(item.bookId !== undefined ? { book_id: item.bookId } : {}),
     ...(item.bookName !== undefined ? { book_name: item.bookName } : {}),
-    ...(item.testId !== undefined ? { test_id: item.testId } : {}),
     ...(item.testName !== undefined ? { test_name: item.testName } : {}),
   };
 }

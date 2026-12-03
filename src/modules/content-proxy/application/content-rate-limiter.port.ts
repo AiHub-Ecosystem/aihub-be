@@ -5,5 +5,5 @@ export type ContentRateLimitDecision =
   | { readonly allowed: false; readonly retryAfterMs: number };
 
 export interface ContentRateLimiterPort {
-  consume(clientIp: string): Promise<ContentRateLimitDecision>;
+  consume(organizationId: string): Promise<ContentRateLimitDecision>;
 }
