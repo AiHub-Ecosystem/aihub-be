@@ -10,6 +10,7 @@ import type {
   BaseGradingCommand,
   GradingOrchestratorPort,
 } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+import { OperationSuspensionRefusalError } from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type {
   MeteringFinalizeInput,
@@ -95,6 +96,7 @@ function harness(
     readonly permit?: 'allowed' | 'denied';
     readonly acquireError?: unknown;
     readonly markDispatchStarted?: boolean;
+    readonly suspended?: boolean;
     readonly advanceMarkClockMs?: number;
     readonly advanceClockMs?: number;
     readonly succeed?: boolean;
@@ -163,6 +165,10 @@ function harness(
     }),
   } satisfies ConcurrencyLimiterPort;
   const execute = jest.fn(async (command: BaseGradingCommand) => {
+    if (options.dispatchError instanceof OperationSuspensionRefusalError) {
+      throw options.dispatchError;
+    }
+    await command.onBeforeDownstreamSend?.();
     if (options.attempt !== undefined) {
       command.onAiServiceAttemptSettled?.({
         operation: command.operation,
@@ -200,6 +206,10 @@ function harness(
     meteringTelemetry: speakingJobMeteringTelemetry,
     recordOutcome,
     sandboxBudget,
+    operationSuspension: {
+      isSuspended: async () => options.suspended ?? false,
+    },
+    recordSuspensionRefusal: jest.fn(),
     now: () => new Date(clock),
   });
   return {
@@ -220,6 +230,7 @@ function harness(
 function expectExpiredAssetCleanup(
   subject: ReturnType<typeof harness>,
   includeJobId = false,
+  dispatchStarted = false,
 ) {
   expect(subject.repository.fail).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -235,7 +246,7 @@ function expectExpiredAssetCleanup(
     job.jobId,
   );
   expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
-  expect(subject.execute).not.toHaveBeenCalled();
+  expect(subject.execute).toHaveBeenCalledTimes(dispatchStarted ? 1 : 0);
   expect(subject.finalize).not.toHaveBeenCalled();
   expect(subject.release).toHaveBeenCalledTimes(1);
 }
@@ -264,6 +275,46 @@ async function dispatchMetrics(outcome: 'success' | 'downstream_error') {
 }
 
 describe('ProcessSpeakingGradingJob', () => {
+  it('keeps a suspended job queued with the same ID and delayed retry', async () => {
+    const subject = harness({ suspended: true });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
+    expect(subject.queue.enqueue).toHaveBeenCalledWith({
+      jobId: job.jobId,
+      environment: job.environment,
+      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+    });
+    expect(subject.audioRepository.findUpload).not.toHaveBeenCalled();
+    expect(subject.execute).not.toHaveBeenCalled();
+    expect(subject.repository.fail).not.toHaveBeenCalled();
+    expect(subject.finalize).not.toHaveBeenCalled();
+  });
+
+  it('returns a final-gate suspension refusal to the queue without metering', async () => {
+    const subject = harness({
+      dispatchError: new OperationSuspensionRefusalError('suspended'),
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.repository.markDispatchStarted).not.toHaveBeenCalled();
+    expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
+    expect(subject.queue.enqueue).toHaveBeenCalledWith({
+      jobId: job.jobId,
+      environment: job.environment,
+      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+    });
+    expect(subject.repository.fail).not.toHaveBeenCalled();
+    expect(subject.finalize).not.toHaveBeenCalled();
+  });
   it('exports both worker dispatch outcomes and the latency count at zero before a job runs', async () => {
     const metrics = await getMetrics();
     for (const outcome of ['success', 'downstream_error']) {
@@ -420,7 +471,7 @@ describe('ProcessSpeakingGradingJob', () => {
       });
 
       expect(subject.audioStorage.readObject).toHaveBeenCalledTimes(1);
-      expectExpiredAssetCleanup(subject, true);
+      expectExpiredAssetCleanup(subject, true, true);
     },
   );
 
@@ -460,7 +511,7 @@ describe('ProcessSpeakingGradingJob', () => {
       expect.objectContaining({ onlyBeforeDispatch: true }),
     );
     expect(subject.sandboxRelease).not.toHaveBeenCalled();
-    expect(subject.execute).not.toHaveBeenCalled();
+    expect(subject.execute).toHaveBeenCalledTimes(1);
     expect(subject.release).toHaveBeenCalledTimes(1);
   });
 
@@ -624,7 +675,7 @@ describe('ProcessSpeakingGradingJob', () => {
       environment: job.environment,
     });
 
-    expect(subject.execute).not.toHaveBeenCalled();
+    expect(subject.execute).toHaveBeenCalledTimes(1);
     expect(subject.finalize).not.toHaveBeenCalled();
     expect(subject.release).toHaveBeenCalledTimes(1);
   });

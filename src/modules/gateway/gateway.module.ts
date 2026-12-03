@@ -50,6 +50,7 @@ import {
   type QuotaCounterSeedPort,
 } from '@/modules/metering/public/quota-counter';
 import {
+  CONTROL_PLANE_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -101,6 +102,12 @@ import {
   OutstandingQuotaReservationRegistry,
   type OutstandingQuotaReservationsPort,
 } from './application/graded-request/outstanding-quota-reservations';
+import {
+  OPERATION_SUSPENSION,
+  OPERATION_SUSPENSION_REFUSAL_RECORDER,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
+} from './application/operation-suspension.port';
 import { RATE_LIMITER } from './application/rate-limiter.port';
 import { SandboxAdmission } from './application/sandbox-admission';
 import {
@@ -119,6 +126,8 @@ import {
 } from './infrastructure/dispatch/http-operation-dispatcher';
 import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispatch-observer';
 import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
+import { recordOperationSuspensionRefusal } from './infrastructure/operation-suspension/operation-suspension-metrics';
+import { PostgresOperationSuspension } from './infrastructure/operation-suspension/postgres-operation-suspension';
 import {
   PostgresSandboxDispatchBudget,
   releaseSandboxDispatchReservations,
@@ -189,6 +198,21 @@ export const PRODUCTION_ADAPTERS = [
           }
         },
       }),
+    },
+    {
+      provide: OPERATION_SUSPENSION,
+      inject: [appConfig.KEY, CONTROL_PLANE_PRISMA_CLIENT],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+        controlPlane: PrismaClientHolder,
+      ): OperationSuspensionPort =>
+        configuration.NODE_ENV === 'test'
+          ? { isSuspended: async () => false }
+          : new PostgresOperationSuspension(controlPlane.prisma),
+    },
+    {
+      provide: OPERATION_SUSPENSION_REFUSAL_RECORDER,
+      useValue: recordOperationSuspensionRefusal,
     },
     {
       provide: DownstreamHttpClient,
@@ -317,7 +341,9 @@ export const PRODUCTION_ADAPTERS = [
         configuration: ConfigType<typeof appConfig>,
         secretProvider: RuntimeSecretProvider,
         writingPracticeRouting: WritingPracticeRoutingPort,
-        authorizeTrial?: TrialDispatchAuthorization,
+        authorizeTrial: TrialDispatchAuthorization | undefined,
+        operationSuspension: OperationSuspensionPort,
+        recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
       ): OperationDispatcherPort => {
         if (
           configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID !== undefined &&
@@ -374,6 +400,8 @@ export const PRODUCTION_ADAPTERS = [
           warn,
           policy,
           authorizeTrial,
+          operationSuspension,
+          recordSuspensionRefusal,
         );
       },
       inject: [
@@ -387,6 +415,8 @@ export const PRODUCTION_ADAPTERS = [
         RUNTIME_SECRET_PROVIDER,
         WRITING_PRACTICE_ROUTING,
         { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
+        OPERATION_SUSPENSION,
+        OPERATION_SUSPENSION_REFUSAL_RECORDER,
       ],
     },
     {
@@ -412,6 +442,8 @@ export const PRODUCTION_ADAPTERS = [
         CONCURRENCY_LIMITER,
         IDEMPOTENCY_SERVICE,
         OUTSTANDING_QUOTA_RESERVATIONS,
+        OPERATION_SUSPENSION,
+        OPERATION_SUSPENSION_REFUSAL_RECORDER,
       ],
       useFactory: (
         orchestrator: GradingOrchestratorPort,
@@ -420,6 +452,8 @@ export const PRODUCTION_ADAPTERS = [
         concurrencyLimiter: ConcurrencyLimiterPort,
         idempotency: IdempotencyServicePort,
         reservations: OutstandingQuotaReservationsPort,
+        operationSuspension: OperationSuspensionPort,
+        recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
       ): GradedPipelineEnginePort =>
         new GradedPipelineEngine(
           orchestrator,
@@ -428,6 +462,8 @@ export const PRODUCTION_ADAPTERS = [
           concurrencyLimiter,
           idempotency,
           reservations,
+          operationSuspension,
+          recordSuspensionRefusal,
         ),
     },
     SuccessEnvelopeInterceptor,
@@ -442,6 +478,8 @@ export const PRODUCTION_ADAPTERS = [
     GRADING_ORCHESTRATOR,
     GRADED_PIPELINE_ENGINE,
     OUTSTANDING_QUOTA_RESERVATIONS,
+    OPERATION_SUSPENSION,
+    OPERATION_SUSPENSION_REFUSAL_RECORDER,
     DownstreamHttpClient,
     RATE_LIMITER,
     GRADED_ADMISSION,

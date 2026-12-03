@@ -66,6 +66,8 @@ describe('COMMAND_OPTIONS', () => {
       'redis:ttl-audit',
       'org:suspend',
       'org:restore',
+      'operation:suspend',
+      'operation:resume',
       'org:grant-entitlement',
       'org:attach-owner',
       'avatar:sweep',
@@ -102,6 +104,7 @@ describe('COMMAND_OPTIONS', () => {
     expect(COMMAND_OPTIONS['org:create']).toContain('monthly-quota');
     expect(COMMAND_OPTIONS['key:create']).toContain('envs');
     expect(COMMAND_OPTIONS['identity:set']).toContain('public-keys-file');
+    expect(COMMAND_OPTIONS['operation:suspend']).toContain('environment');
   });
 });
 
@@ -156,6 +159,19 @@ describe('operator CLI unknown options', () => {
       'true',
       '--unused',
       'x',
+    ],
+    [
+      'operation:suspend',
+      '--operation',
+      'writing.v2.micro-exercises.grade',
+      '--environment',
+      'both',
+      '--actor',
+      'ops-alice',
+      '--reason',
+      'incident',
+      '--enviroment',
+      'production',
     ],
     [
       'billing:adjust',
@@ -531,6 +547,27 @@ describe('operator CLI safety', () => {
     });
     expect(
       previewOperatorMutation(
+        'operation:suspend',
+        new Map([
+          ['operation', 'writing.v2.micro-exercises.grade'],
+          ['environment', 'both'],
+          ['actor', 'ops-alice'],
+          ['reason', 'provider incident includes private context'],
+        ]),
+      ),
+    ).toEqual({
+      command: 'operation:suspend',
+      action: 'suspend one model-metered Operation ID',
+      inputs: {
+        operation: 'writing.v2.micro-exercises.grade',
+        environment: 'both',
+        actor: 'ops-alice',
+        reason_supplied: 'true',
+      },
+      target: 'writing.v2.micro-exercises.grade',
+    });
+    expect(
+      previewOperatorMutation(
         'billing:adjust',
         new Map([
           ['id', 'badj_123'],
@@ -580,6 +617,8 @@ describe('operator CLI safety', () => {
         'org:grant-entitlement',
         'org:restore',
         'org:suspend',
+        'operation:resume',
+        'operation:suspend',
         'quota:reconcile',
         'registrations:sweep',
         'session:revoke-all-refresh',
@@ -602,5 +641,6 @@ describe('operator CLI safety', () => {
       isMutatingCommand('billing:statement', new Map([['close', 'TRUE']])),
     ).toBe(true);
     expect([...CONTROL_PLANE_COMMANDS]).toContain('key:revoke');
+    expect([...CONTROL_PLANE_COMMANDS]).toContain('operation:suspend');
   });
 });

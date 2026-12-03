@@ -97,6 +97,18 @@ const organizationStatusDescriptor = cliRunnerDescriptor(
   'runOrganizationStatusCommand',
   'organization status command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/operation-suspension').runOperationSuspensionCommand>} */
+const operationSuspensionDescriptor = cliRunnerDescriptor(
+  'commands/operation-suspension',
+  'runOperationSuspensionCommand',
+  'operation suspension command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/operation-suspension').isModelOperationId>} */
+const modelOperationValidatorDescriptor = cliRunnerDescriptor(
+  'commands/operation-suspension',
+  'isModelOperationId',
+  'operation suspension command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>} */
 const organizationIdentityIssuerReleaseDescriptor = cliRunnerDescriptor(
   'commands/organization-identity-issuer-release',
@@ -307,6 +319,11 @@ async function runRevokeAllRefreshSessions(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>[0]} input */
 async function runOrganizationStatus(input) {
   return runCliCommand(organizationStatusDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/operation-suspension').runOperationSuspensionCommand>[0]} input */
+async function runOperationSuspension(input) {
+  return runCliCommand(operationSuspensionDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>[0]} input */
@@ -1065,6 +1082,76 @@ async function organizationStatusCommand(options, status) {
   }
 }
 
+/** @param {CliOptions} options @param {boolean} suspend */
+async function operationSuspensionCommand(options, suspend) {
+  const operation = requiredOption(options, 'operation');
+  if (!(await runCliCommand(modelOperationValidatorDescriptor, operation))) {
+    usageError();
+  }
+  const environment = requiredOption(options, 'environment');
+  if (!['production', 'sandbox', 'both'].includes(environment)) usageError();
+  const actorUsername = requiredOption(options, 'actor');
+  const reason = requiredOption(options, 'reason');
+  if (reason.length > 500) usageError();
+
+  const command = suspend ? 'operation:suspend' : 'operation:resume';
+  const safety = await prepareOperatorMutation(command, options);
+  if (safety?.previewed) return;
+
+  /** @type {Partial<Record<'production' | 'sandbox', string>>} */
+  const runtimeDatabaseUrls = {};
+  if (suspend) {
+    const environments =
+      environment === 'both' ? ['production', 'sandbox'] : [environment];
+    for (const targetEnvironment of environments) {
+      const setting = `AIHUB_OPERATION_SUSPENSION_${targetEnvironment.toUpperCase()}_DATABASE_URL`;
+      const databaseUrl =
+        process.env[setting]?.trim() ||
+        (process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() === targetEnvironment
+          ? (process.env.DATABASE_URL ?? '')
+          : '');
+      if (databaseUrl.trim().length === 0) {
+        throw new Error(
+          `runtime evidence database URL for ${targetEnvironment} is required`,
+        );
+      }
+      const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+      if (target.deployment !== targetEnvironment) {
+        throw new Error(
+          `runtime evidence database target is ${target.deployment}, not ${targetEnvironment}`,
+        );
+      }
+      console.error(
+        JSON.stringify({
+          event: 'operator_cli_suspension_runtime_target',
+          environment: targetEnvironment,
+          host: target.host,
+          port: target.port,
+          database: target.database,
+        }),
+      );
+      runtimeDatabaseUrls[targetEnvironment] = databaseUrl;
+    }
+  }
+
+  const outcome = await runOperationSuspension({
+    controlPlaneDatabaseUrl: controlPlaneDatabaseUrl(),
+    runtimeDatabaseUrls,
+    operation,
+    environment: /** @type {'production' | 'sandbox' | 'both'} */ (environment),
+    suspended: suspend,
+    actorUsername,
+    reason,
+  });
+  if (outcome === 'actor_invalid') usageError();
+  if (outcome === 'invalid_operation' || outcome === 'invalid_reason') {
+    usageError();
+  }
+  if (outcome === 'unconfirmed' || outcome === 'superseded') {
+    process.exitCode = 3;
+  }
+}
+
 /** @param {CliOptions} options */
 async function organizationGrantEntitlementCommand(options) {
   const organizationId = requiredOption(options, 'org');
@@ -1597,6 +1684,10 @@ async function main() {
   }
   if (command === 'org:restore') {
     await organizationStatusCommand(options, 'active');
+    return;
+  }
+  if (command === 'operation:suspend' || command === 'operation:resume') {
+    await operationSuspensionCommand(options, command === 'operation:suspend');
     return;
   }
   if (command === 'org:grant-entitlement') {

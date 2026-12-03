@@ -624,13 +624,50 @@ model DispatchAttempt {
   requestId      String    @map("request_id")
   organizationId String    @map("organization_id")
   operation      String
+  environment    String    @default("production")
   createdAt      DateTime  @map("created_at") @db.Timestamptz(6)
   unknownAfter   DateTime  @map("unknown_after") @db.Timestamptz(6)
   outcome        String?
 
   @@index([unknownAfter, operation], map: "dispatch_attempts_unresolved_idx", where: raw("(outcome IS NULL OR outcome = 'outcome_unknown'::text)"))
   @@index([createdAt, attemptId], map: "dispatch_attempts_retention_idx")
+  @@index([operation, environment, createdAt], map: "dispatch_attempts_suspension_drain_idx", where: raw("(outcome IS NULL OR outcome = 'outcome_unknown'::text)"))
   @@map("dispatch_attempts")
+}
+
+/// Operation suspension state shared by Production and Sandbox.
+///
+/// The Sandbox reader grant and audit trigger are owned by migration 0088.
+/// @owner gateway
+model OperationSuspension {
+  operation   String
+  environment String
+  suspended   Boolean  @default(false)
+  revision    BigInt   @default(1)
+  updatedAt   DateTime @map("updated_at") @db.Timestamptz(6)
+
+  @@id([operation, environment])
+  @@map("operation_suspensions")
+}
+
+/// Append-only audit of Operator operation suspension state changes.
+/// @owner gateway
+model OperationSuspensionAudit {
+  id                   String   @id @db.Uuid
+  operation            String
+  environment          String
+  previousState        String   @map("previous_state")
+  newState             String   @map("new_state")
+  reason               String
+  actorUserAccountId   String   @map("actor_user_account_id")
+  actorSource          String   @map("actor_source")
+  requestId            String   @map("request_id")
+  occurredAt           DateTime @map("occurred_at") @db.Timestamptz(6)
+  actor                UserAccount @relation(fields: [actorUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([actorUserAccountId], map: "operation_suspension_audits_actor_idx")
+  @@index([operation, environment, occurredAt], map: "operation_suspension_audits_target_idx")
+  @@map("operation_suspension_audits")
 }
 
 /// An accepted Speaking audio upload.
@@ -916,6 +953,7 @@ model UserAccount {
   mfaRecoveryCodes  UserMfaRecoveryCode[]
   webSessions       WebSession[]
   writingChartRevocationAudits WritingChartRevocationAudit[]
+  operationSuspensionAuditsAsActor OperationSuspensionAudit[]
   statusAuditsAsTarget UserAccountStatusAudit[] @relation("target_status_audits")
   statusAuditsAsActor  UserAccountStatusAudit[] @relation("actor_status_audits")
   apiKeysCreated       ApiKey[]                    @relation("ApiKeyCreatedBy")

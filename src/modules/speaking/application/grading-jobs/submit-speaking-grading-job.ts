@@ -12,9 +12,12 @@ import {
 import { type GradedAdmissionPort } from '@/modules/gateway/application/graded-admission.port';
 import {
   type AdmitGradedRequestInput,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  requireOperationEnabled,
 } from '@/modules/gateway/public/graded-pipeline';
 import {
   type SandboxDispatchBudgetPort,
@@ -93,6 +96,8 @@ export class SubmitSpeakingGradingJob {
     private readonly admission: GradedAdmissionPort,
     private readonly sandboxBudget: SandboxDispatchBudgetPort,
     private readonly idempotency: IdempotencyServicePort,
+    private readonly operationSuspension: OperationSuspensionPort,
+    private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -111,6 +116,12 @@ export class SubmitSpeakingGradingJob {
     ) {
       throw internalError('Speaking grading job identity is inconsistent');
     }
+    await requireOperationEnabled(
+      this.operationSuspension,
+      'speaking.v2.question-grading',
+      owner.environment,
+      this.recordSuspensionRefusal,
+    );
     const idempotencyKey = resolveIdempotencyKey(
       SPEAKING_GRADING_JOB_CREATE_OPERATION,
       input.idempotencyKey,

@@ -1,6 +1,6 @@
 # ADR-0057: The graded-request order is a declared contract verified against the real chain
 
-- Status: Accepted; the enforcement of the admission order inside the chain was amended by [#1312](https://github.com/AiHub-Ecosystem/aihub-be/issues/1312) (rate limit, retry budget, and quota are one Graded admission step; the order itself is unchanged)
+- Status: Accepted; the enforcement of the admission order inside the chain was amended by [#1312](https://github.com/AiHub-Ecosystem/aihub-be/issues/1312) (rate limit, retry budget, and quota are one Graded admission step; the order itself is unchanged). Amended by [ADR-0221](0221-suspend-model-operations.md) for Operation Suspension.
 - Related issue: #174
 - Related: [ADR-0018](0018-monthly-quota-enforcement.md), [ADR-0026](0026-usage-completeness-report-boundary.md)
 

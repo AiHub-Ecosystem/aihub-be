@@ -146,7 +146,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // Reported for the Request Completion Event, so a failure line carries the
     // same public error code the caller received rather than one derived from
     // the status after the fact.
-    recordRequestFailure(request, envelope.error.code);
+    const localRefusal =
+      exception instanceof AppError && exception.localRefusal === true;
+    recordRequestFailure(request, envelope.error.code, { localRefusal });
 
     if (envelope.error.code === 'INVALID_REQUEST') {
       this.logger.warn({
@@ -166,7 +168,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         this.metering,
         {
           requestId,
-          outcome: requestOutcome(status, envelope.error.code),
+          outcome: requestOutcome(status, envelope.error.code, localRefusal),
           httpStatus: status,
           errorCode: envelope.error.code,
           totalMs: requestDurationMs(request.raw, response.elapsedTime),

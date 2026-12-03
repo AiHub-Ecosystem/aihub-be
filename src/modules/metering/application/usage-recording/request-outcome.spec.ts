@@ -13,4 +13,10 @@ describe('requestOutcome', () => {
   ] as const)('%i %s is %s', (status, code, outcome) => {
     expect(requestOutcome(status, code)).toBe(outcome);
   });
+
+  it('classifies local suspension refusals without provider-failure telemetry', () => {
+    expect(requestOutcome(503, 'AI_SERVICE_UNAVAILABLE', true)).toBe(
+      'client_error',
+    );
+  });
 });

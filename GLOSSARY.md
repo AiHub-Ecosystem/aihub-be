@@ -74,6 +74,12 @@ End-User ID, applies rate limits, checks quota, and takes a concurrency slot
 caller receives `RATE_LIMITED` or `QUOTA_EXCEEDED`.
 _Avoid_: middleware stack, guard chain, request pipeline
 
+**Operation Suspension**:
+An Operator decision to pause model calls for one catalogued operation in an
+Environment. Synchronous and queued work for that operation share the same
+decision.
+_Avoid_: kill switch, feature flag
+
 **Graded admission**:
 The single decision on a graded request that applies the API key's rate limit,
 then the Organization retry budget, then the monthly quota, in the order

@@ -170,6 +170,7 @@ const groups: readonly Group[] = [
           requestId: 'req-1',
           organizationId: ORG,
           operation: 'writing.task1.grade',
+          environment: 'production',
           operationTimeoutMs: 60_000,
         } as never),
       recordOutcome: (client) =>
@@ -181,6 +182,8 @@ const groups: readonly Group[] = [
     },
     unscoped: {
       getUnresolvedByOperation: 'fleet-wide metric, no Organization',
+      getPotentiallySendingCount:
+        'operation and Environment drain metric, no Organization',
       close: LIFECYCLE,
       onModuleDestroy: LIFECYCLE,
     },

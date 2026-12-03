@@ -18,6 +18,7 @@ export interface GradingRequestMetadata {
   /** Called when the AI Service result is available, before persistence and metering. */
   readonly onAiServiceResultAvailable?: () => void;
   readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
+  readonly onBeforeDownstreamSend?: () => Promise<void>;
   readonly organizationId: string;
   readonly apiKeyId: string;
   readonly environment: string;

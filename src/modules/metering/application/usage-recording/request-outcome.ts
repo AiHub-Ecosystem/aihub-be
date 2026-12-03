@@ -7,14 +7,16 @@ import type { MeteringOutcome } from './metering-finalizer.port';
  * public error code the caller received, so a request cannot be recorded as
  * one outcome and logged as another.
  *
- * Every downstream failure AIHUB raises carries an `AI_SERVICE_*` code, so the
- * code alone says whether the fault was downstream. A response below 400
- * succeeded, and no error code contradicts it.
+ * Every downstream failure AIHUB raises carries an `AI_SERVICE_*` code. Local
+ * admission refusals carry the same public code but set `localRefusal`, so
+ * they stay out of provider-failure accounting.
  */
 export function requestOutcome(
   statusCode: number,
   errorCode: ErrorCode | undefined,
+  localRefusal = false,
 ): MeteringOutcome {
+  if (localRefusal) return 'client_error';
   if (errorCode?.startsWith('AI_SERVICE_')) {
     return 'downstream_error';
   }

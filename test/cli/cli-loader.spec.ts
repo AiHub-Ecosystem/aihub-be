@@ -161,6 +161,8 @@ describe('loadCliRunner', () => {
         'runReleaseOrganizationIdentityIssuerCommand',
       ],
       ['commands/organization-status.ts', 'runOrganizationStatusCommand'],
+      ['commands/operation-suspension.ts', 'runOperationSuspensionCommand'],
+      ['commands/operation-suspension.ts', 'isModelOperationId'],
       ['commands/public-api-major-report.ts', 'runPublicApiMajorReportCommand'],
       ['commands/quota-reconcile.ts', 'runQuotaReconciliationCommand'],
       ['commands/quota-reconcile.ts', 'parseTargetMonth'],
