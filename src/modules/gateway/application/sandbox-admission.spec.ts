@@ -5,6 +5,7 @@ import {
   SandboxAdmission,
   sandboxBudgetUnavailable,
 } from './sandbox-admission';
+import { sandboxReservationAccepted } from './sandbox-dispatch-budget-policy';
 
 async function rejectedQuotaCount(): Promise<number> {
   const line = (await getMetrics())
@@ -59,6 +60,26 @@ describe('SandboxAdmission', () => {
     });
     expect(isPostgresUnavailable(new Error('policy row missing'))).toBe(false);
   });
+
+  it.each(['policy_unavailable', 'organization_policy_unavailable'] as const)(
+    'preserves retryability when admission reports %s',
+    async (outcome) => {
+      const admission = new SandboxAdmission(
+        {
+          reserve: async () => sandboxReservationAccepted(outcome),
+          release: async () => undefined,
+          allowanceFor: async () => null,
+        },
+        () => undefined,
+      );
+
+      await expect(admission.admit(sandboxContext())).rejects.toMatchObject({
+        code: 'INTERNAL_ERROR',
+        httpStatus: 500,
+        retryable: true,
+      });
+    },
+  );
 
   it('counts an exhausted dispatch allowance as a quota refusal', async () => {
     const before = await rejectedQuotaCount();

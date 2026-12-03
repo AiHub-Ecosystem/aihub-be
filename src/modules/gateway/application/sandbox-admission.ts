@@ -33,7 +33,10 @@ export function sandboxBudgetUnavailable(cause?: unknown): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
     message: 'Sandbox dispatch admission is unavailable',
-    retryable: false,
+    retryable:
+      cause instanceof AppError &&
+      cause.code === 'INTERNAL_ERROR' &&
+      cause.retryable,
     ...(cause === undefined ? {} : { cause }),
   });
 }

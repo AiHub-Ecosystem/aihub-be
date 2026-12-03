@@ -234,7 +234,7 @@ CREATE ROLE aihub_sandbox_reader LOGIN;
 GRANT CONNECT ON DATABASE aihub TO aihub_sandbox_reader;
 GRANT USAGE ON SCHEMA public TO aihub_sandbox_reader;
 GRANT SELECT (id, status, entitlements, rate_limit_rpm, max_concurrent,
-              monthly_request_quota, hard_stop_on_quota)
+              monthly_request_quota, hard_stop_on_quota, created_by_user_account_id)
   ON organizations TO aihub_sandbox_reader;
 GRANT SELECT (id, organization_id, key_hash, status, scopes,
               allowed_environments, expires_at, last_used_at),

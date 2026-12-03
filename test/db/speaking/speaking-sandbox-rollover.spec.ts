@@ -1,5 +1,6 @@
 import { Blob } from 'node:buffer';
 import { MockAgent } from 'undici/index.js';
+import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { isRecord } from '@/common/is-record';
@@ -8,10 +9,7 @@ import { speakingV2QuestionGradingAdapter } from '@/downstream/speaking/speaking
 import { GradingOrchestrator } from '@/modules/gateway/application/graded-request/grading-orchestrator';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
-import {
-  PostgresSandboxDispatchBudget,
-  releaseSandboxDispatchReservations,
-} from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { ProcessSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/process-speaking-grading-job';
@@ -67,7 +65,7 @@ const repository = new PostgresSpeakingGradingJobRepository(
   releaseSandboxDispatchReservations,
 );
 let now: Date;
-const budget = new PostgresSandboxDispatchBudget(client, () => now);
+const budget = sandboxBudgetFixture(client, () => now);
 let httpClient: DownstreamHttpClient;
 let breakers: DownstreamCircuitBreakers;
 let submit: SubmitSpeakingGradingJob;
@@ -87,8 +85,8 @@ beforeEach(async () => {
     'TRUNCATE sandbox_allowance_overrides, sandbox_allowance_defaults',
   );
   await pool.query(
-    `INSERT INTO organizations (id, name, status) VALUES ($1, 'Speaking rollover test', 'active')
-     ON CONFLICT DO NOTHING`,
+    `INSERT INTO organizations (id, name, status, entitlements) VALUES ($1, 'Speaking rollover test', 'active', ARRAY['sandbox_standing'])
+     ON CONFLICT (id) DO UPDATE SET entitlements = EXCLUDED.entitlements`,
     [OWNER.organizationId],
   );
   await pool.query(

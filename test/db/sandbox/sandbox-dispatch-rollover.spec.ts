@@ -1,9 +1,10 @@
-import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
+import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,
 } from '../shared/database';
 import { createPostgresSandboxDispatchBudgetClient } from '../shared/postgres-sandbox-dispatch-budget.fixture-client';
+import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
 
 const ORGANIZATION_ID = 'org_rollover';
 const SUBMITTED_AT = new Date('2026-09-30T23:59:00.000Z');
@@ -15,7 +16,7 @@ let now: Date;
 
 beforeAll(() => {
   pool = createSandboxTestPool();
-  budget = new PostgresSandboxDispatchBudget(
+  budget = sandboxBudgetFixture(
     createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
     () => now,
   );
@@ -24,6 +25,10 @@ beforeAll(() => {
 beforeEach(async () => {
   now = SUBMITTED_AT;
   await pool.query('TRUNCATE sandbox_dispatch_reservations');
+  await pool.query(
+    `INSERT INTO organizations (id, name, entitlements) SELECT id, 'Standing fixture', ARRAY['sandbox_standing'] FROM unnest($1::text[]) AS id ON CONFLICT (id) DO UPDATE SET entitlements = EXCLUDED.entitlements`,
+    [['org_rollover']],
+  );
   await pool.query('TRUNCATE sandbox_allowance_overrides');
   await pool.query('TRUNCATE sandbox_allowance_defaults');
   await pool.query(
@@ -65,7 +70,7 @@ it('moves one held unit into the dispatch month and reuses it on repeated admiss
   await expect(budget.reserve(reservation)).resolves.toBe(true);
   expect((await budget.allowanceFor(ORGANIZATION_ID))?.reserved).toBe(1);
   now = DISPATCHED_AT;
-  const other = new PostgresSandboxDispatchBudget(
+  const other = sandboxBudgetFixture(
     createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
     () => now,
   );
@@ -152,7 +157,7 @@ it.each(['organization', 'shared'])(
       );
     }
     now = DISPATCHED_AT;
-    const other = new PostgresSandboxDispatchBudget(
+    const other = sandboxBudgetFixture(
       createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
       () => now,
     );
@@ -187,22 +192,14 @@ it('moves a trial reservation without charging its lifetime key twice', async ()
   const client = createPostgresSandboxDispatchBudgetClient(
     sandboxTestDatabaseUrl(),
   );
-  const oldBudget = new PostgresSandboxDispatchBudget(
-    client,
-    () => SUBMITTED_AT,
-    {
-      organizationId: ORGANIZATION_ID,
-      approvedMonth: '2026-09',
-    },
-  );
-  const nextBudget = new PostgresSandboxDispatchBudget(
-    client,
-    () => DISPATCHED_AT,
-    {
-      organizationId: ORGANIZATION_ID,
-      approvedMonth: '2026-10',
-    },
-  );
+  const oldBudget = sandboxBudgetFixture(client, () => SUBMITTED_AT, {
+    organizationId: ORGANIZATION_ID,
+    approvedMonth: '2026-09',
+  });
+  const nextBudget = sandboxBudgetFixture(client, () => DISPATCHED_AT, {
+    organizationId: ORGANIZATION_ID,
+    approvedMonth: '2026-10',
+  });
   const reservation = { organizationId: ORGANIZATION_ID, apiKeyId: 'ak_trial' };
   try {
     await oldBudget.reserve({ ...reservation, requestId: 'spent' });
@@ -225,22 +222,14 @@ it.each(['expired approval', 'missing key'])(
     const client = createPostgresSandboxDispatchBudgetClient(
       sandboxTestDatabaseUrl(),
     );
-    const prior = new PostgresSandboxDispatchBudget(
-      client,
-      () => SUBMITTED_AT,
-      {
-        organizationId: ORGANIZATION_ID,
-        approvedMonth: '2026-09',
-      },
-    );
-    const current = new PostgresSandboxDispatchBudget(
-      client,
-      () => DISPATCHED_AT,
-      {
-        organizationId: ORGANIZATION_ID,
-        approvedMonth: refusal === 'expired approval' ? '2026-09' : '2026-10',
-      },
-    );
+    const prior = sandboxBudgetFixture(client, () => SUBMITTED_AT, {
+      organizationId: ORGANIZATION_ID,
+      approvedMonth: '2026-09',
+    });
+    const current = sandboxBudgetFixture(client, () => DISPATCHED_AT, {
+      organizationId: ORGANIZATION_ID,
+      approvedMonth: refusal === 'expired approval' ? '2026-09' : '2026-10',
+    });
     const reservation = {
       organizationId: ORGANIZATION_ID,
       requestId: 'trial-job',

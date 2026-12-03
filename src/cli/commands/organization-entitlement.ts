@@ -3,7 +3,7 @@ import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
 import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
-import {} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import { SANDBOX_STANDING_ENTITLEMENT } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type {
   GrantOrganizationEntitlementResult,
   OrganizationEntitlementPort,
@@ -32,9 +32,13 @@ export async function runGrantOrganizationEntitlementCommand(
   input: GrantOrganizationEntitlementCliInput,
 ): Promise<GrantOrganizationEntitlementCliOutcome> {
   const emit = input.emit ?? console.log;
-  if (!publishedEntitlements().includes(input.entitlement)) {
+  const supportedEntitlements = [
+    ...publishedEntitlements(),
+    SANDBOX_STANDING_ENTITLEMENT,
+  ];
+  if (!supportedEntitlements.includes(input.entitlement)) {
     emit(
-      `Unknown entitlement ${input.entitlement}; supported: ${publishedEntitlements().join(', ')}.`,
+      `Unknown entitlement ${input.entitlement}; supported: ${supportedEntitlements.join(', ')}.`,
     );
     return 'entitlement_invalid';
   }

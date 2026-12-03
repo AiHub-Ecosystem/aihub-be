@@ -1,12 +1,20 @@
 import { Counter } from '@prometheus-io/client';
 
+import { internalError } from '@/common/errors/app-error';
 import { registry } from '@/common/observability/metrics/metrics';
 import {
+  SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
+  SANDBOX_STANDING_MONTHLY_RESERVE,
+  type SandboxOrganizationPolicy,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
+  sandboxOrganizationPolicy,
+  sandboxPolicyUnavailable,
+  sandboxRequiresOrganizationPolicy,
   sandboxReservationAccepted,
+  sandboxReservationPolicy,
   trialOrganizationDispatchLimit,
 } from '@/modules/gateway/application/sandbox-dispatch-budget-policy';
 import type {
@@ -17,6 +25,7 @@ import type {
 import { quotaPeriod } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
+import { sandboxBudgetMetrics } from './sandbox-budget-metrics';
 
 const trialReservations = new Counter({
   name: 'aihub_sandbox_trial_reservations_total',
@@ -24,13 +33,19 @@ const trialReservations = new Counter({
   labelNames: ['outcome'],
   registers: [registry],
 });
-
 function recordTrialReservation(outcome: SandboxReservationOutcome): void {
   try {
     trialReservations.inc({ outcome });
   } catch {
     // Monitoring cannot change a committed reservation decision.
   }
+}
+
+export interface SandboxDispatchBudgetConfiguration {
+  readonly accountMonthlyLimit?: number;
+  readonly environmentMonthlyLimit?: number;
+  readonly standingMonthlyReserve?: number;
+  readonly controlPlaneRead?: PrismaClient;
 }
 
 type PersistenceClient = PrismaClient & { close?: () => Promise<void> };
@@ -57,13 +72,6 @@ export async function releaseSandboxDispatchReservations(
   });
 }
 
-/**
- * A month-specific override replaces the persisted default for that month; a
- * month with no override falls back to the latest default at or before it.
- *
- * null means the policy is missing for this month, which is not the same as an
- * allowance of zero and is never treated as unlimited.
- */
 async function effectiveAllowance(
   reader: AllowanceReader,
   organizationId: string,
@@ -81,17 +89,55 @@ async function effectiveAllowance(
   return override?.allowance ?? persistedDefault?.allowance ?? null;
 }
 
+async function organizationPolicy(
+  reader: PrismaClient | undefined,
+  organizationId: string,
+): Promise<SandboxOrganizationPolicy> {
+  if (reader === undefined) throw sandboxPolicyUnavailable();
+  try {
+    const organization = await reader.organization.findUnique({
+      where: { id: organizationId },
+      select: { createdByUserAccountId: true, entitlements: true },
+    });
+    if (organization === null) throw sandboxPolicyUnavailable();
+    return sandboxOrganizationPolicy({
+      creatorId: organization.createdByUserAccountId,
+      entitlements: organization.entitlements,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AppError') throw error;
+    throw sandboxPolicyUnavailable();
+  }
+}
+
 export class PostgresSandboxDispatchBudget
   implements SandboxDispatchBudgetPort
 {
   private readonly client: PersistenceClient;
+  private stopMetrics: (() => void) | undefined;
+  private readonly accountMonthlyLimit: number;
+  private readonly environmentMonthlyLimit: number;
+  private readonly standingMonthlyReserve: number;
+  private readonly controlPlaneRead: PrismaClient | undefined;
 
   constructor(
     client: PersistenceClient,
     private readonly now: () => Date = () => new Date(),
     private readonly trial?: TrialDispatchConfiguration,
+    configuration?: SandboxDispatchBudgetConfiguration,
   ) {
     this.client = client;
+    this.accountMonthlyLimit =
+      configuration?.accountMonthlyLimit ?? SANDBOX_ACCOUNT_MONTHLY_LIMIT;
+    this.environmentMonthlyLimit =
+      configuration?.environmentMonthlyLimit ??
+      SANDBOX_ENVIRONMENT_MONTHLY_LIMIT;
+    this.standingMonthlyReserve =
+      configuration?.standingMonthlyReserve ?? SANDBOX_STANDING_MONTHLY_RESERVE;
+    this.controlPlaneRead = configuration?.controlPlaneRead;
+    if (this.standingMonthlyReserve >= this.environmentMonthlyLimit) {
+      throw internalError('Sandbox standing reserve exceeds environment limit');
+    }
   }
 
   async reserve(input: SandboxDispatchReservation): Promise<boolean> {
@@ -131,7 +177,7 @@ export class PostgresSandboxDispatchBudget
           );
         }
 
-        // ponytail: one lock per UTC month serializes the 500/month admission check; split by Organization if dispatch volume makes this a bottleneck.
+        // ponytail: one month lock preserves shared-cap atomicity; review lock latency before raising the ceiling to 5,000 dispatches (ADR-0222).
         await transaction.$executeRawUnsafe(
           'SELECT pg_advisory_xact_lock($1, $2)',
           182,
@@ -191,43 +237,23 @@ export class PostgresSandboxDispatchBudget
           return refuse('policy_unavailable');
         }
 
-        const reserved = { status: 'reserved', monthStart } as const;
-        const organizationCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: { ...reserved, organizationId: input.organizationId },
-          });
-        const environmentCount =
-          await transaction.sandboxDispatchReservation.count({
-            where: reserved,
-          });
-        let trial: Parameters<typeof sandboxDispatchRefusal>[0]['trial'];
-        if (apiKeyId !== undefined) {
-          const [keyCount, monthlyCount] = await Promise.all([
-            transaction.sandboxDispatchReservation.count({
-              where: {
-                organizationId: input.organizationId,
-                apiKeyId,
-                status: 'reserved',
-              },
-            }),
-            // Only trial reservations store a key ID. Include previous trial Organizations.
-            transaction.sandboxDispatchReservation.count({
-              where: { ...reserved, apiKeyId: { not: null } },
-            }),
-          ]);
-          trial = {
-            keyCount,
-            monthlyCount,
+        const counts = await this.admissionCounts(
+          transaction,
+          input,
+          monthStart,
+          {
+            isTrial,
+            heldPool: held?.pool,
+            apiKeyId,
             alreadyReserved: held !== null,
-          };
-        }
+          },
+        );
+        if (counts === null) return refuse('organization_policy_unavailable');
         if (quotaPeriod(this.now()).monthNumber !== monthNumber)
           return 'month_changed';
         const refusal = sandboxDispatchRefusal({
-          organizationCount,
+          ...counts,
           organizationLimit: monthlyLimit,
-          environmentCount,
-          ...(trial === undefined ? {} : { trial }),
         });
         if (refusal !== undefined) return refuse(refusal);
 
@@ -247,12 +273,122 @@ export class PostgresSandboxDispatchBudget
             organizationId: input.organizationId,
             monthStart,
             createdAt: now,
+            pool: counts.pool,
             ...(apiKeyId === undefined ? {} : { apiKeyId }),
           },
         });
         return 'reserved';
       },
     );
+  }
+
+  private async admissionCounts(
+    transaction: Prisma.TransactionClient,
+    input: SandboxDispatchReservation,
+    monthStart: Date,
+    state: {
+      readonly isTrial: boolean;
+      readonly heldPool: string | undefined;
+      readonly apiKeyId: string | undefined;
+      readonly alreadyReserved: boolean;
+    },
+  ): Promise<
+    | (Omit<
+        Parameters<typeof sandboxDispatchRefusal>[0],
+        'organizationLimit'
+      > & {
+        readonly pool: 'customer' | 'standing';
+      })
+    | null
+  > {
+    let admissionPolicy: ReturnType<typeof sandboxReservationPolicy>;
+    try {
+      const policy = sandboxRequiresOrganizationPolicy(
+        state.isTrial,
+        state.heldPool,
+      )
+        ? await organizationPolicy(this.controlPlaneRead, input.organizationId)
+        : undefined;
+      admissionPolicy = sandboxReservationPolicy({
+        isTrial: state.isTrial,
+        heldPool: state.heldPool,
+        organization: policy,
+      });
+    } catch {
+      return null;
+    }
+    const { pool, accountCreatorId } = admissionPolicy;
+    const reserved = { status: 'reserved', monthStart } as const;
+    const organizationCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, organizationId: input.organizationId },
+      });
+    const environmentCount = await transaction.sandboxDispatchReservation.count(
+      {
+        where: reserved,
+      },
+    );
+    const customerPoolCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, pool: 'customer' },
+      });
+    const standingPoolCount =
+      await transaction.sandboxDispatchReservation.count({
+        where: { ...reserved, pool: 'standing' },
+      });
+    let accountCount: number | undefined;
+    if (accountCreatorId !== undefined) {
+      const controlPlaneRead = this.controlPlaneRead;
+      if (controlPlaneRead === undefined) return null;
+      const organizations = await controlPlaneRead.organization
+        .findMany({
+          where: { createdByUserAccountId: accountCreatorId },
+          select: { id: true },
+        })
+        .catch(() => null);
+      if (organizations === null) return null;
+      accountCount = await transaction.sandboxDispatchReservation.count({
+        where: {
+          ...reserved,
+          pool: 'customer',
+          organizationId: { in: organizations.map(({ id }) => id) },
+        },
+      });
+    }
+    let trial: Parameters<typeof sandboxDispatchRefusal>[0]['trial'];
+    const { apiKeyId } = state;
+    if (apiKeyId !== undefined) {
+      const [keyCount, monthlyCount] = await Promise.all([
+        transaction.sandboxDispatchReservation.count({
+          where: {
+            organizationId: input.organizationId,
+            apiKeyId,
+            status: 'reserved',
+          },
+        }),
+        transaction.sandboxDispatchReservation.count({
+          where: { ...reserved, apiKeyId: { not: null } },
+        }),
+      ]);
+      trial = {
+        keyCount,
+        monthlyCount,
+        alreadyReserved: state.alreadyReserved,
+      };
+    }
+    return {
+      pool,
+      organizationCount,
+      environmentCount,
+      environmentLimit: this.environmentMonthlyLimit,
+      customerPoolCount,
+      standingPoolCount,
+      standingPoolLimit: this.standingMonthlyReserve,
+      ...(accountCount === undefined
+        ? {}
+        : { accountCount, accountLimit: this.accountMonthlyLimit }),
+      ...(trial === undefined ? {} : { trial }),
+    };
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {
@@ -264,6 +400,25 @@ export class PostgresSandboxDispatchBudget
         this.now(),
       ),
     );
+  }
+
+  onModuleInit(): void {
+    this.stopMetrics = sandboxBudgetMetrics.setSource(async () => {
+      const { start: monthStart } = quotaPeriod(this.now());
+      const counts = await this.client.sandboxDispatchReservation.groupBy({
+        by: ['pool'],
+        where: { status: 'reserved', monthStart },
+        _count: { _all: true },
+      });
+      return {
+        customer:
+          counts.find(({ pool }) => pool === 'customer')?._count._all ?? 0,
+        standing:
+          counts.find(({ pool }) => pool === 'standing')?._count._all ?? 0,
+        environmentLimit: this.environmentMonthlyLimit,
+        standingReserve: this.standingMonthlyReserve,
+      };
+    });
   }
 
   async allowanceFor(
@@ -300,6 +455,10 @@ export class PostgresSandboxDispatchBudget
                 },
               })
             : 0;
+          const sharedReserved =
+            await transaction.sandboxDispatchReservation.count({
+              where: reservation,
+            });
           return {
             monthlyLimit: isTrial
               ? trialOrganizationDispatchLimit(
@@ -308,13 +467,8 @@ export class PostgresSandboxDispatchBudget
                 )
               : monthlyLimit,
             reserved,
-            sharedMonthlyLimit: SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
-            // Counts every Organization on purpose: the shared ceiling is
-            // environment-wide. #80 must give this count a named cross-
-            // Organization path before a policy covers this table (ADR-0109).
-            sharedReserved: await transaction.sandboxDispatchReservation.count({
-              where: reservation,
-            }),
+            sharedMonthlyLimit: this.environmentMonthlyLimit,
+            sharedReserved,
           };
         },
       );
@@ -324,6 +478,7 @@ export class PostgresSandboxDispatchBudget
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.stopMetrics?.();
     await this.client.close?.();
   }
 }

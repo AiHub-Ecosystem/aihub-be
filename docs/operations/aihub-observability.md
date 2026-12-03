@@ -693,3 +693,28 @@ Do not record secrets, raw connection strings, or IPs from request data here.
 - All #474 rules have entries in the #412 alert catalog.
 - PostgreSQL and Redis access is verified at the restricted-function/ACL boundary.
 - Measured service and host resource use fits the approved ceilings.
+
+### Sandbox dispatch budget
+
+`aihub_sandbox_dispatch_reservations` and `aihub_sandbox_dispatch_limit` expose
+current UTC-month usage and configured ceilings for the bounded `environment`,
+`customer`, and `standing` pools. Each scrape reads committed reservation counts,
+so releases, restarts, other instances, and month rollover appear on the next
+scrape. Unreadable usage omits the samples until the next successful read.
+
+`AIHUBSandboxDispatchBudgetHalfUsed` warns after five minutes at or above 50%
+usage on UTC days 1 through 15. Inspect aggregate usage and remaining days.
+Review customer demand and account-creation abuse before changing limits. Use
+`AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT` (500),
+`AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT` (10), and
+`AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE` (100) for approved budgets. The
+standing reserve must be smaller than the environment ceiling. Organization and
+environment concurrency defaults are 1 and 10 through the corresponding
+`AIHUB_SANDBOX_*_MAX_CONCURRENT` settings.
+
+The Operator CLI accepts `sandbox_standing` with `org:grant-entitlement`.
+Existing reservations retain their pool through entitlement changes. New
+reservations read current entitlements directly from the control plane.
+The Organization's own allowance still applies. See
+[ADR-0222](../adr/0222-sandbox-dispatch-budget-creator-account-cap.md) for rollout
+compatibility and the 5,000-dispatch lock-capacity review threshold.

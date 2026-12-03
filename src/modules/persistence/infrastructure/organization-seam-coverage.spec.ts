@@ -4,7 +4,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import {
   PostgresSandboxDispatchBudget,
   releaseSandboxDispatchReservations,
-} from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
+} from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
@@ -205,7 +205,12 @@ const groups: readonly Group[] = [
       allowanceFor: (client) =>
         new PostgresSandboxDispatchBudget(client as never).allowanceFor(ORG),
     },
-    unscoped: { reserveAt: HELPER, onModuleDestroy: LIFECYCLE },
+    unscoped: {
+      reserveAt: HELPER,
+      admissionCounts: HELPER,
+      onModuleDestroy: LIFECYCLE,
+      onModuleInit: LIFECYCLE,
+    },
   },
   {
     name: 'PostgresSpeakingAudioUploadRepository',

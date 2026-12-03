@@ -114,6 +114,36 @@ const fields = {
     kind: 'string',
     pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$',
   },
+  AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT: {
+    kind: 'number',
+    defaultValue: 500,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT: {
+    kind: 'number',
+    defaultValue: 10,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE: {
+    kind: 'number',
+    defaultValue: 100,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_SANDBOX_ORGANIZATION_MAX_CONCURRENT: {
+    kind: 'number',
+    defaultValue: 1,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_SANDBOX_ENVIRONMENT_MAX_CONCURRENT: {
+    kind: 'number',
+    defaultValue: 10,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
   AIHUB_DATABASE_POOLER_ENABLED: {
     kind: 'boolean',
     defaultValue: false,
@@ -425,6 +455,11 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_RUNTIME_DATABASE_SCOPE',
     'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
     'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
+    'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
+    'AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT',
+    'AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE',
+    'AIHUB_SANDBOX_ORGANIZATION_MAX_CONCURRENT',
+    'AIHUB_SANDBOX_ENVIRONMENT_MAX_CONCURRENT',
     'AIHUB_DATABASE_POOLER_ENABLED',
     'AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD',
     'AIHUB_USER_ACCESS_ISSUER',
@@ -878,6 +913,7 @@ export function loadRuntimeConfiguration(
   validateTraceEndpoint(configuration, problems);
   validateLegacyContentBackendUrl(configuration, problems);
   validateWritingPracticePreview(configuration, problems);
+  validateSandboxBudget(configuration, problems);
   if (problems.length > 0) throw new RuntimeConfigurationError(problems);
   return Object.freeze(configuration);
 }
@@ -1064,6 +1100,21 @@ function validateCustomerWebUrl(
     undefined
   ) {
     problems.push('CUSTOMER_WEB_BASE_URL');
+  }
+}
+
+function validateSandboxBudget(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  if (
+    config.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE >=
+    config.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT
+  ) {
+    problems.push(
+      'AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE',
+      'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
+    );
   }
 }
 

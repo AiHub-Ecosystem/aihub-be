@@ -101,4 +101,18 @@ describe('runGrantOrganizationEntitlementCommand', () => {
     expect(lines.join('\n')).toContain('changes may take up to 60 seconds');
     expect(failures).toEqual(['api_key_cache']);
   });
+  it('accepts the explicit Sandbox standing grant entitlement', async () => {
+    const repository = new FakeRepository({ kind: 'unchanged', keyHashes: [] });
+    await expect(
+      runGrantOrganizationEntitlementCommand({
+        databaseUrl: 'postgres://unused',
+        organizationId: 'org_acme',
+        actorUsername: 'ops',
+        entitlement: 'sandbox_standing',
+        repository,
+        emit: () => undefined,
+      }),
+    ).resolves.toBe('unchanged');
+    expect(repository.calls[0]?.entitlement).toBe('sandbox_standing');
+  });
 });

@@ -1,0 +1,62 @@
+import { Module } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
+
+import { appConfig } from '@/config/runtime-configuration';
+import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
+import {
+  CONTROL_PLANE_READ_PRISMA_CLIENT,
+  PersistenceModule,
+  type PrismaClientHolder,
+  RUNTIME_PRISMA_CLIENT,
+} from '@/modules/persistence/persistence.module';
+import {
+  SANDBOX_DISPATCH_BUDGET,
+  type SandboxDispatchBudgetPort,
+} from './application/sandbox-dispatch-budget.port';
+import {
+  PostgresSandboxDispatchBudget,
+  releaseSandboxDispatchReservations,
+} from './infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch-budget';
+
+@Module({
+  imports: [RuntimeConfigurationModule, PersistenceModule],
+  providers: [
+    {
+      provide: SANDBOX_DISPATCH_BUDGET,
+      inject: [
+        RUNTIME_PRISMA_CLIENT,
+        CONTROL_PLANE_READ_PRISMA_CLIENT,
+        appConfig.KEY,
+      ],
+      useFactory: (
+        runtime: PrismaClientHolder,
+        controlPlane: PrismaClientHolder,
+        configuration: ConfigType<typeof appConfig>,
+      ): SandboxDispatchBudgetPort =>
+        new PostgresSandboxDispatchBudget(
+          runtime.prisma,
+          undefined,
+          {
+            organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
+            approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+          },
+          {
+            accountMonthlyLimit:
+              configuration.AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT,
+            environmentMonthlyLimit:
+              configuration.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
+            standingMonthlyReserve:
+              configuration.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE,
+            controlPlaneRead: controlPlane.prisma,
+          },
+        ),
+    },
+    {
+      provide: RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
+      useValue: releaseSandboxDispatchReservations,
+    },
+  ],
+  exports: [SANDBOX_DISPATCH_BUDGET, RELEASE_SANDBOX_DISPATCH_RESERVATIONS],
+})
+export class GatewaySandboxBudgetModule {}

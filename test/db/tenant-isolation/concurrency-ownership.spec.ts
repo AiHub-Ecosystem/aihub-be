@@ -4,11 +4,11 @@ import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
 import type { BaseGradingCommand } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
-import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
 import {
   CONCURRENCY_STALE_LEASE_MS,
   RedisConcurrencyLimiter,
 } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { ProcessSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/process-speaking-grading-job';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';

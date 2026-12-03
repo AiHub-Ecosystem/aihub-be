@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { ulid } from 'ulid';
 
 import type { OperationId } from '@/catalog/operation-id';
+import { AppError } from '@/common/errors/app-error';
 import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
@@ -84,6 +85,7 @@ describe('Speaking grading jobs HTTP flow', () => {
   let idempotencyRepo: InMemoryIdempotencyRepository;
   let idempotency: IdempotencyServicePort;
   let sandboxReservations: string[];
+  let sandboxFailure: AppError | undefined;
   let nextKey = 0;
 
   beforeAll(async () => {
@@ -110,6 +112,7 @@ describe('Speaking grading jobs HTTP flow', () => {
     };
     const sandboxBudget: SandboxDispatchBudgetPort = {
       reserve: async (input) => {
+        if (sandboxFailure !== undefined) throw sandboxFailure;
         sandboxReservations.push(input.requestId);
         return true;
       },
@@ -221,6 +224,7 @@ describe('Speaking grading jobs HTTP flow', () => {
     admissionDecision = undefined;
     pollRateLimitCalls = 0;
     sandboxReservations.length = 0;
+    sandboxFailure = undefined;
   });
 
   afterAll(async () => {
@@ -426,6 +430,27 @@ describe('Speaking grading jobs HTTP flow', () => {
       null,
     ]);
     expect(sandboxReservations).toHaveLength(1);
+  });
+
+  it('returns a retryable internal error when Sandbox policy is unavailable', async () => {
+    sandboxFailure = new AppError({
+      code: 'INTERNAL_ERROR',
+      message: 'Sandbox organization policy is unavailable',
+      retryable: true,
+    });
+    audioRepository.seed(speakingAsset({ ...OWNER, environment: 'sandbox' }));
+
+    const response = await submit(
+      REQUEST_BODY,
+      headers({ 'x-test-environment': 'sandbox', 'idempotency-key': key() }),
+    );
+
+    expect(response.statusCode).toBe(500);
+    expect(json(response)).toMatchObject({
+      error: { code: 'INTERNAL_ERROR', retryable: true },
+    });
+    expect(repository.jobs.size).toBe(0);
+    expect(queue.enqueued).toHaveLength(0);
   });
 
   it('recovers the original job when idempotency completion failed and retry reclaims reservation', async () => {

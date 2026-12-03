@@ -500,12 +500,15 @@ model UserAccountStatusAudit {
 /// serialises the budget.
 ///
 /// The partial index `sandbox_dispatch_reservations_month_idx` and this table's
-/// `CHECK` constraints are owned by migration 0023.
+/// original `CHECK` constraints are owned by migration 0023. The pool constraint
+/// is added by 0088_sandbox_dispatch_budget_account_cap and validated by
+/// 0089_validate_sandbox_dispatch_budget_pool.
 /// @owner gateway
 model SandboxDispatchReservation {
   requestId      String   @id @map("request_id")
   apiKeyId       String?  @map("api_key_id")
   organizationId String   @map("organization_id")
+  pool           String   @default("customer")
   monthStart     DateTime @map("month_start") @db.Date
   status         String   @default("reserved")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

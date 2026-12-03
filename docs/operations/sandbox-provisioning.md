@@ -35,6 +35,22 @@ draws from the same allowance. Normal pacing is five requests per minute per
 key, one in-flight request per Organization, and ten across Sandbox. These are
 request-count ceilings, not a USD cost guarantee.
 
+The creating User Account shares a 10-dispatch monthly cap across its self-serve
+Organizations. An explicit `sandbox_standing` Operator grant selects the
+100-dispatch standing pool within the 500 total and bypasses the account cap.
+The customer pool has 400 dispatches. Existing operator-provisioned Organizations
+without a creator require this explicit grant. Before deploying this admission
+change, add `SELECT (created_by_user_account_id)` on `organizations` to the
+restricted reader using the grant in [deploy-vps.md](deploy-vps.md). Complete the
+Sandbox dispatcher rollout before relying on the reserve.
+
+The 500-dispatch ceiling preserves ADR-0095's approved pilot allowance and the
+existing AI Service load envelope. Raising it requires a capacity review against
+#273 and #327 and the lock review threshold in
+[ADR-0222](../adr/0222-sandbox-dispatch-budget-creator-account-cap.md). The runtime
+budget and concurrency settings are listed in the
+[observability runbook](aihub-observability.md#sandbox-dispatch-budget).
+
 ## Sandbox trial pilot
 
 The public trial starts disabled. To enable it after the release checks in

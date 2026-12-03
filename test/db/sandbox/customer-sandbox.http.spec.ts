@@ -238,7 +238,7 @@ beforeAll(async () => {
   );
   await controlPlane.query(
     `GRANT SELECT (id, status, entitlements, rate_limit_rpm, max_concurrent,
-       monthly_request_quota, hard_stop_on_quota)
+       monthly_request_quota, hard_stop_on_quota, created_by_user_account_id)
      ON organizations TO ${controlPlaneReaderRole}`,
   );
   await controlPlane.query(
@@ -298,6 +298,11 @@ beforeAll(async () => {
     );
   }
 
+  await controlPlane.query(
+    'UPDATE organizations SET created_by_user_account_id = $1 WHERE id = $2',
+    [ownerUserId, ORGANIZATION_ID],
+  );
+
   otherCustomerIdentity = await createTenantIdentity(
     'https://identity.customer-replay-scope.test',
     'customer-replay-scope-key',
@@ -308,6 +313,10 @@ beforeAll(async () => {
         monthly_request_quota, hard_stop_on_quota)
       VALUES ($1, 'Replay scope customer', ARRAY['writing'], 600, 20, 0, true)`,
     [OTHER_ORGANIZATION_ID],
+  );
+  await controlPlane.query(
+    'UPDATE organizations SET created_by_user_account_id = $1 WHERE id = $2',
+    [ownerUserId, OTHER_ORGANIZATION_ID],
   );
   await controlPlane.query(
     `INSERT INTO organization_identity_configs
@@ -716,7 +725,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
       `INSERT INTO organizations
          (id, name, entitlements, rate_limit_rpm, max_concurrent,
           monthly_request_quota, hard_stop_on_quota)
-       VALUES ($1, 'Demo Sandbox', ARRAY['speaking'], 60, 3, 10, true)`,
+       VALUES ($1, 'Demo Sandbox', ARRAY['speaking', 'sandbox_standing'], 60, 3, 10, true)`,
       [demoOrganizationId],
     );
     await controlPlane.query(
@@ -1421,6 +1430,27 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
     expect(response.statusCode).toBe(500);
     expect(response.json()).toMatchObject({
       error: { code: 'INTERNAL_ERROR' },
+    });
+    expect(downstreamCalls).toBe(0);
+  });
+
+  it('returns a retryable internal error when creator policy cannot be read', async () => {
+    await controlPlane.query(
+      `REVOKE SELECT (created_by_user_account_id) ON organizations FROM ${controlPlaneReaderRole}`,
+    );
+
+    let response: LightMyRequestResponse;
+    try {
+      response = await grade('sandbox-http-creator-policy-down');
+    } finally {
+      await controlPlane.query(
+        `GRANT SELECT (created_by_user_account_id) ON organizations TO ${controlPlaneReaderRole}`,
+      );
+    }
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toMatchObject({
+      error: { code: 'INTERNAL_ERROR', retryable: true },
     });
     expect(downstreamCalls).toBe(0);
   });

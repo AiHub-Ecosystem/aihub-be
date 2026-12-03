@@ -159,6 +159,7 @@ directory must also contain `database.json`, `redis.json`, and
 `sandbox_control_plane_read_url`. The last value is a separate least-privilege
 Postgres login for the sandbox process: it can select the Organization,
 API-key, and identity-configuration columns used for request authentication,
+including `organizations.created_by_user_account_id` for the Sandbox account cap,
 and update only `api_keys.last_used_at`. It cannot change control-plane data.
 `redis.json` also contains `email_send_rate_url`, the dedicated shared Redis
 connection for the Resend account-wide email pace. Provision the same URL in the

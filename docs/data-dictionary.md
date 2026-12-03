@@ -26,7 +26,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
 | UserAccountStatusAudit              | auth        | 10      |
-| SandboxDispatchReservation          | gateway     | 7       |
+| SandboxDispatchReservation          | gateway     | 8       |
 | SandboxAllowanceDefault             | gateway     | 2       |
 | SandboxAllowanceOverride            | gateway     | 3       |
 | PublicApiMajorUsage                 | metering    | 7       |
@@ -416,6 +416,7 @@ Owner: `gateway`
 | requestId      | String    | @id @map("request_id")                                |
 | apiKeyId       | String?   | @map("api_key_id")                                    |
 | organizationId | String    | @map("organization_id")                               |
+| pool           | String    | @default("customer")                                  |
 | monthStart     | DateTime  | @map("month_start") @db.Date                          |
 | status         | String    | @default("reserved")                                  |
 | createdAt      | DateTime  | @default(now()) @map("created_at") @db.Timestamptz(6) |

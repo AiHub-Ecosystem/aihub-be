@@ -117,6 +117,7 @@ import {
   type TrialDispatchAuthorization,
 } from './application/sandbox-dispatch-budget.port';
 import { SHEDDING_LEVEL } from './application/shedding/shedding-level.port';
+import { GatewaySandboxBudgetModule } from './gateway-sandbox-budget.module';
 import { ConfiguredTokenIssuer } from './infrastructure/dispatch/configured-token-issuer';
 import { DownstreamCircuitBreakers } from './infrastructure/dispatch/downstream-circuit-breakers';
 import { DownstreamHttpClient } from './infrastructure/dispatch/downstream-http.client';
@@ -128,10 +129,6 @@ import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispa
 import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
 import { recordOperationSuspensionRefusal } from './infrastructure/operation-suspension/operation-suspension-metrics';
 import { PostgresOperationSuspension } from './infrastructure/operation-suspension/postgres-operation-suspension';
-import {
-  PostgresSandboxDispatchBudget,
-  releaseSandboxDispatchReservations,
-} from './infrastructure/postgres-sandbox-dispatch-budget';
 import { RedisConcurrencyLimiter } from './infrastructure/redis-concurrency-limiter';
 import { RedisDownstreamRetryBudget } from './infrastructure/redis-downstream-retry-budget';
 import {
@@ -146,7 +143,6 @@ import { SheddingGovernorScheduler } from './infrastructure/shedding-governor.sc
 import { SheddingLevelStore } from './infrastructure/shedding-level.store';
 import { RateLimitGuard } from './presentation/rate-limit.guard';
 import { SuccessEnvelopeInterceptor } from './presentation/success-envelope.interceptor';
-import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch-budget';
 
 /** The one production adapter registry, consumed by `OPERATION_DISPATCHER`. */
 export const PRODUCTION_ADAPTERS = [
@@ -175,6 +171,7 @@ export const PRODUCTION_ADAPTERS = [
     IdempotencyModule,
     MeteringModule,
     PersistenceModule,
+    GatewaySandboxBudgetModule,
   ],
   providers: [
     {
@@ -299,24 +296,15 @@ export const PRODUCTION_ADAPTERS = [
       provide: CONCURRENCY_LIMITER,
       useFactory: (
         client: RedisGatewayClient | undefined,
-      ): ConcurrencyLimiterPort => new RedisConcurrencyLimiter(client),
-      inject: [REDIS_GATEWAY_CLIENT],
-    },
-    {
-      provide: SANDBOX_DISPATCH_BUDGET,
-      inject: [RUNTIME_PRISMA_CLIENT, appConfig.KEY],
-      useFactory: (
-        runtime: PrismaClientHolder,
         configuration: ConfigType<typeof appConfig>,
-      ): SandboxDispatchBudgetPort =>
-        new PostgresSandboxDispatchBudget(runtime.prisma, undefined, {
-          organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
-          approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
+      ): ConcurrencyLimiterPort =>
+        new RedisConcurrencyLimiter(client, undefined, Math.random, {
+          organizationLimit:
+            configuration.AIHUB_SANDBOX_ORGANIZATION_MAX_CONCURRENT,
+          environmentLimit:
+            configuration.AIHUB_SANDBOX_ENVIRONMENT_MAX_CONCURRENT,
         }),
-    },
-    {
-      provide: RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
-      useValue: releaseSandboxDispatchReservations,
+      inject: [REDIS_GATEWAY_CLIENT, appConfig.KEY],
     },
     {
       provide: DownstreamCircuitBreakers,
@@ -471,8 +459,7 @@ export const PRODUCTION_ADAPTERS = [
   ],
   exports: [
     GATEWAY_REDIS_READINESS,
-    SANDBOX_DISPATCH_BUDGET,
-    RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
+    GatewaySandboxBudgetModule,
     DOWNSTREAM_RETRY_BUDGET,
     OPERATION_DISPATCHER,
     GRADING_ORCHESTRATOR,

@@ -1,0 +1,2 @@
+ALTER TABLE sandbox_dispatch_reservations
+  VALIDATE CONSTRAINT sandbox_dispatch_reservations_pool_check;
