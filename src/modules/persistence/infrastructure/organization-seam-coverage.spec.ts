@@ -4,7 +4,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import {
   PostgresSandboxDispatchBudget,
   releaseSandboxDispatchReservations,
-} from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
+} from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
@@ -170,6 +170,7 @@ const groups: readonly Group[] = [
           requestId: 'req-1',
           organizationId: ORG,
           operation: 'writing.task1.grade',
+          environment: 'production',
           operationTimeoutMs: 60_000,
         } as never),
       recordOutcome: (client) =>
@@ -181,6 +182,8 @@ const groups: readonly Group[] = [
     },
     unscoped: {
       getUnresolvedByOperation: 'fleet-wide metric, no Organization',
+      getPotentiallySendingCount:
+        'operation and Environment drain metric, no Organization',
       close: LIFECYCLE,
       onModuleDestroy: LIFECYCLE,
     },
@@ -203,9 +206,9 @@ const groups: readonly Group[] = [
         new PostgresSandboxDispatchBudget(client as never).allowanceFor(ORG),
     },
     unscoped: {
+      reserveAt: HELPER,
       onModuleDestroy: LIFECYCLE,
       onModuleInit: LIFECYCLE,
-      refreshUsage: 'startup metrics refresh outside request scope',
     },
   },
   {

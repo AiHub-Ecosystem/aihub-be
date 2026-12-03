@@ -46,6 +46,8 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'speaking.v2.library',
   'listening.v2.tests',
   'reading.v2.tests',
+  'listening.v2.tests.get',
+  'reading.v2.tests.get',
   'speaking.gradingJobs.create',
   'speaking.gradingJobs.get',
   'speaking.audioUploads.create',
@@ -123,6 +125,33 @@ describe('public route registry groups', () => {
     expect(
       unclassified([...declared, 'speaking.gradingJobs.undeclared']),
     ).toEqual(['speaking.gradingJobs.undeclared']);
+  });
+
+  it('declares Organization API-key authentication and accepted scopes for Practice Content', () => {
+    const practiceContentRoutes = [
+      'writing.v2.task1.templates',
+      'writing.v2.task2.templates',
+      'speaking.v2.library',
+      'listening.v2.tests',
+      'reading.v2.tests',
+      'listening.v2.tests.get',
+      'reading.v2.tests.get',
+    ] as const;
+
+    for (const routeId of practiceContentRoutes) {
+      expect(PUBLIC_ROUTES[routeId]).toMatchObject({
+        callerAuth: 'api-key',
+        organizationResolution: 'caller',
+        requiredScope: 'practice.read',
+        acceptedScopes: ['writing.grade', 'speaking.grade', 'writing.exercise'],
+        publishedIdentityScope: 'organization',
+      });
+      expect(
+        ([401, 403, 429] as const).every((status) =>
+          PUBLIC_ROUTES[routeId].errorStatuses.includes(status),
+        ),
+      ).toBe(true);
+    }
   });
 
   it('rejects an id declared in both the Operation Catalog and the public registry', () => {

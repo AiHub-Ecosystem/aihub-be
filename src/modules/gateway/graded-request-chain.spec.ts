@@ -46,6 +46,7 @@ import {
   type GradedAdmissionDecision,
   type GradedAdmissionRequest,
 } from '@/modules/gateway/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
@@ -283,6 +284,8 @@ describe('graded request chain', () => {
       .useValue(new InMemoryIdempotencyRepository())
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue(noOpDispatchAttemptRecord)
+      .overrideProvider(OPERATION_SUSPENSION)
+      .useValue({ isSuspended: async () => false })
       .overrideProvider(WEB_SESSION_CLIENT_SECRET)
       .useValue({ resolve: () => 'test-bff-client-secret' })
       .overrideProvider(GRADED_ADMISSION)

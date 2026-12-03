@@ -37,8 +37,8 @@ local current = redis.call('INCR', KEYS[1])
 return { current, redis.call('PTTL', KEYS[1]) }
 `;
 
-export function hashContentRateLimitKey(clientIp: string): string {
-  return createHash('sha256').update(clientIp, 'utf8').digest('hex');
+export function hashContentRateLimitKey(organizationId: string): string {
+  return createHash('sha256').update(organizationId, 'utf8').digest('hex');
 }
 
 interface CounterState {
@@ -78,8 +78,8 @@ export class RedisContentRateLimiter implements ContentRateLimiterPort {
     }
   }
 
-  async consume(clientIp: string): Promise<ContentRateLimitDecision> {
-    const key = hashContentRateLimitKey(clientIp);
+  async consume(organizationId: string): Promise<ContentRateLimitDecision> {
+    const key = hashContentRateLimitKey(organizationId);
     if (this.redis !== undefined) {
       try {
         // With offline queuing disabled, wait briefly for the shared initial connection.
@@ -110,7 +110,7 @@ export class RedisContentRateLimiter implements ContentRateLimiterPort {
           return { allowed: false, retryAfterMs: result[1] };
         }
       } catch {
-        // The address-scoped local counter preserves the non-graded outage policy.
+        // The Organization-scoped local counter preserves the content outage policy.
       }
       recordRedisUnavailable('content_rate_limit');
     } else {

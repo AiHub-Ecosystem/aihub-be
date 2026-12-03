@@ -1,6 +1,6 @@
 # Bind demo API keys to environments and make Sandbox allowances durable
 
-- Status: Accepted; amended by [ADR-0219](0219-sandbox-dispatch-budget-creator-account-cap.md)
+- Status: Accepted; amended by [ADR-0222](0222-sandbox-dispatch-budget-creator-account-cap.md)
 - Date: 2026-10-13
 - Related: [AiHub-Frontend #68](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/68), [FE PR #67](https://github.com/AiHub-Ecosystem/AiHub-Frontend/pull/67), [BE PR #602](https://github.com/AiHub-Ecosystem/aihub-be/pull/602), frontend ADR-0018
 - Amends: [ADR-0033](0033-organization-api-key-rotation-boundary.md) for rotation environment binding; [ADR-0056](0056-customer-sandbox-test-tier.md) for the default Organization Sandbox allowance and monthly overrides; [ADR-0094](0094-sandbox-demo-key-admission.md) for demo environment selection and fresh admission

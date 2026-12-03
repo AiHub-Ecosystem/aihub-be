@@ -102,6 +102,7 @@ class FakeTokenIssuer implements InternalTokenIssuerPort {
 
 function fakeDispatchAttempts() {
   const starts: DispatchAttemptStart[] = [];
+  let nextAttempt = 0;
   const outcomes: Array<{
     readonly attemptId: string;
     readonly outcome: DispatchAttemptOutcome;
@@ -118,7 +119,7 @@ function fakeDispatchAttempts() {
   const recorder: DispatchAttemptRecordPort = {
     beginAttempt: jest.fn(async (input) => {
       starts.push(input);
-      return 'attempt-test';
+      return `attempt-${++nextAttempt}`;
     }),
     recordOutcome,
   };
@@ -347,12 +348,13 @@ describe('HttpOperationDispatcher', () => {
     });
     expect(downstreamMs(logLine)).toBeGreaterThanOrEqual(0);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'response_received' },
+      { attemptId: 'attempt-1', outcome: 'response_received' },
     ]);
     expect(attempts.starts[0]).toMatchObject({
       requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
       organizationId: 'org_test',
       operation: 'writing.task1.grade',
+      environment: 'production',
       operationTimeoutMs: 5_000,
     });
     expect(
@@ -419,11 +421,11 @@ describe('HttpOperationDispatcher', () => {
       dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
     ).rejects.toBe(refusal);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'not_dispatched' },
+      { attemptId: 'attempt-1', outcome: 'not_dispatched' },
     ]);
   });
 
-  it('retries a proven pre-send connection failure once and keeps one logical attempt record', async () => {
+  it('registers each proven pre-send retry as a separate attempt', async () => {
     const attempts = fakeDispatchAttempts();
     const sandboxBudget = fakeSandboxBudget();
     const refused = Object.assign(new Error('connection refused'), {
@@ -484,10 +486,15 @@ describe('HttpOperationDispatcher', () => {
     expect(request.mock.calls[1]?.[1].deadlineMs).toBeLessThan(
       request.mock.calls[0]?.[1].deadlineMs ?? Number.POSITIVE_INFINITY,
     );
-    expect(attempts.starts).toHaveLength(1);
+    expect(attempts.starts).toHaveLength(2);
+    expect(attempts.starts.map(({ environment }) => environment)).toEqual([
+      'sandbox',
+      'sandbox',
+    ]);
     expect(sandboxBudget.reserveCalls).toHaveLength(1);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'response_received' },
+      { attemptId: 'attempt-1', outcome: 'not_dispatched' },
+      { attemptId: 'attempt-2', outcome: 'response_received' },
     ]);
     mockAgent.assertNoPendingInterceptors();
   });
@@ -1261,7 +1268,7 @@ describe('HttpOperationDispatcher', () => {
       await metricCount('aihub_dispatch_cancelled_by_deadline_total'),
     ).toBe(before + 1);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'outcome_unknown' },
+      { attemptId: 'attempt-1', outcome: 'outcome_unknown' },
     ]);
   });
 
@@ -1336,7 +1343,7 @@ describe('HttpOperationDispatcher', () => {
       await metricCount('aihub_dispatch_cancelled_by_deadline_total'),
     ).toBe(before);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'response_received' },
+      { attemptId: 'attempt-1', outcome: 'response_received' },
     ]);
   });
 
@@ -1375,7 +1382,7 @@ describe('HttpOperationDispatcher', () => {
     ).resolves.toMatchObject({ data: { overall_band: 7 } });
     expect(recordOutcome.mock.calls).toContainEqual([
       'org_test',
-      'attempt-test',
+      'attempt-1',
       'response_received',
     ]);
   });
@@ -1406,7 +1413,7 @@ describe('HttpOperationDispatcher', () => {
       ['org_sandbox', 'req_01J8QK3M7XW2P5NRTVA9BCDEFG'],
     ]);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'not_dispatched' },
+      { attemptId: 'attempt-1', outcome: 'not_dispatched' },
     ]);
   });
 
@@ -1761,7 +1768,7 @@ describe('HttpOperationDispatcher', () => {
     expect(JSON.stringify(logLine)).not.toContain(transportMarker);
     expect(downstreamMs(logLine)).toBeGreaterThanOrEqual(0);
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'outcome_unknown' },
+      { attemptId: 'attempt-1', outcome: 'outcome_unknown' },
     ]);
     expect(
       await metricCount('aihub_dispatch_cancelled_by_deadline_total'),
@@ -1786,7 +1793,7 @@ describe('HttpOperationDispatcher', () => {
     ).rejects.toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
 
     expect(attempts.outcomes).toEqual([
-      { attemptId: 'attempt-test', outcome: 'response_received' },
+      { attemptId: 'attempt-1', outcome: 'response_received' },
     ]);
     expect(readLogLine(loggerError)).toMatchObject({
       downstream_status: 200,

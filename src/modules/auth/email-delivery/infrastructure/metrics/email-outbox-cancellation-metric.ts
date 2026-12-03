@@ -8,7 +8,8 @@ export interface EmailOutboxCancellationSample {
     | 'credential_expired'
     | 'credential_superseded'
     | 'credential_revoked'
-    | 'not_actionable';
+    | 'not_actionable'
+    | 'recipient_undeliverable';
   readonly timestampSeconds: number;
 }
 

@@ -164,6 +164,8 @@ describe('Speaking grading jobs HTTP flow', () => {
             admission,
             sandboxBudget,
             idempotency,
+            { isSuspended: async () => false },
+            jest.fn(),
           ),
         },
         {
@@ -578,6 +580,9 @@ describe('Speaking grading jobs HTTP flow', () => {
       observer,
       () => undefined,
       new DispatchAttemptPolicy(undefined, () => false),
+      undefined,
+      { isSuspended: async () => false },
+      () => undefined,
     );
     const worker = new ProcessSpeakingGradingJob({
       repository,
@@ -601,6 +606,8 @@ describe('Speaking grading jobs HTTP flow', () => {
       meteringTelemetry: { recordWorkerDispatch },
       recordOutcome: () => undefined,
       sandboxBudget: { release: async () => undefined },
+      operationSuspension: { isSuspended: async () => false },
+      recordSuspensionRefusal: () => undefined,
     });
     const sweep = new SpeakingGradingJobSweep(repository, queue, {
       release: async () => undefined,

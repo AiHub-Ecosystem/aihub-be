@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.16.0"
+    "version": "2.18.0"
   },
   "servers": [
     {
@@ -11883,7 +11883,19 @@
       "get": {
         "operationId": "writing.v2.task1.templates",
         "summary": "List Writing Task 1 templates",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -11942,9 +11954,7 @@
                               "image_url",
                               "id",
                               "question",
-                              "type_id",
                               "type_name",
-                              "source_id",
                               "source_name",
                               "image_analysis_status"
                             ],
@@ -11962,14 +11972,8 @@
                               "question": {
                                 "type": "string"
                               },
-                              "type_id": {
-                                "type": "integer"
-                              },
                               "type_name": {
                                 "type": "string"
-                              },
-                              "source_id": {
-                                "type": "integer"
                               },
                               "source_name": {
                                 "type": "string"
@@ -11998,14 +12002,8 @@
                               "difficulty": {
                                 "type": "string"
                               },
-                              "book_id": {
-                                "type": "integer"
-                              },
                               "book_name": {
                                 "type": "string"
-                              },
-                              "test_id": {
-                                "type": "integer"
                               },
                               "test_name": {
                                 "type": "string"
@@ -12045,6 +12043,12 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "429": {
             "$ref": "#/components/responses/ClientAddressRateLimited"
           },
@@ -12065,7 +12069,19 @@
       "head": {
         "operationId": "writing.v2.task1.templates.head",
         "summary": "Retrieve response headers",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12106,6 +12122,12 @@
           "400": {
             "description": "Same status as GET, without a response body."
           },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
           "429": {
             "description": "Same status as GET, without a response body."
           },
@@ -12130,7 +12152,19 @@
       "get": {
         "operationId": "writing.v2.task2.templates",
         "summary": "List Writing Task 2 templates",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12188,9 +12222,7 @@
                               "task_type",
                               "id",
                               "question",
-                              "type_id",
                               "type_name",
-                              "source_id",
                               "source_name",
                               "image_analysis_status"
                             ],
@@ -12205,14 +12237,8 @@
                               "question": {
                                 "type": "string"
                               },
-                              "type_id": {
-                                "type": "integer"
-                              },
                               "type_name": {
                                 "type": "string"
-                              },
-                              "source_id": {
-                                "type": "integer"
                               },
                               "source_name": {
                                 "type": "string"
@@ -12241,14 +12267,8 @@
                               "difficulty": {
                                 "type": "string"
                               },
-                              "book_id": {
-                                "type": "integer"
-                              },
                               "book_name": {
                                 "type": "string"
-                              },
-                              "test_id": {
-                                "type": "integer"
                               },
                               "test_name": {
                                 "type": "string"
@@ -12288,6 +12308,12 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "429": {
             "$ref": "#/components/responses/ClientAddressRateLimited"
           },
@@ -12308,7 +12334,19 @@
       "head": {
         "operationId": "writing.v2.task2.templates.head",
         "summary": "Retrieve response headers",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12349,6 +12387,12 @@
           "400": {
             "description": "Same status as GET, without a response body."
           },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
           "429": {
             "description": "Same status as GET, without a response body."
           },
@@ -12373,7 +12417,19 @@
       "get": {
         "operationId": "speaking.v2.library",
         "summary": "List Speaking library topics",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12429,7 +12485,6 @@
                             "type": "object",
                             "required": [
                               "id",
-                              "original_id",
                               "topic",
                               "subtopic",
                               "part",
@@ -12441,9 +12496,6 @@
                             ],
                             "properties": {
                               "id": {
-                                "type": "integer"
-                              },
-                              "original_id": {
                                 "type": "integer"
                               },
                               "topic": {
@@ -12523,6 +12575,12 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "429": {
             "$ref": "#/components/responses/ClientAddressRateLimited"
           },
@@ -12543,7 +12601,19 @@
       "head": {
         "operationId": "speaking.v2.library.head",
         "summary": "Retrieve response headers",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12584,6 +12654,12 @@
           "400": {
             "description": "Same status as GET, without a response body."
           },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
           "429": {
             "description": "Same status as GET, without a response body."
           },
@@ -12608,7 +12684,19 @@
       "get": {
         "operationId": "listening.v2.tests",
         "summary": "List Listening tests",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12664,8 +12752,6 @@
                             "type": "object",
                             "required": [
                               "id",
-                              "card_id",
-                              "test_id",
                               "parts",
                               "title",
                               "source",
@@ -12677,12 +12763,6 @@
                             ],
                             "properties": {
                               "id": {
-                                "type": "integer"
-                              },
-                              "card_id": {
-                                "type": "string"
-                              },
-                              "test_id": {
                                 "type": "integer"
                               },
                               "parts": {
@@ -12714,12 +12794,6 @@
                                 "items": {
                                   "type": "string"
                                 }
-                              },
-                              "test_ref": {
-                                "type": "string"
-                              },
-                              "section_number": {
-                                "type": "integer"
                               },
                               "topic": {
                                 "type": "string"
@@ -12768,6 +12842,12 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "429": {
             "$ref": "#/components/responses/ClientAddressRateLimited"
           },
@@ -12788,7 +12868,19 @@
       "head": {
         "operationId": "listening.v2.tests.head",
         "summary": "Retrieve response headers",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12829,6 +12921,12 @@
           "400": {
             "description": "Same status as GET, without a response body."
           },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
           "429": {
             "description": "Same status as GET, without a response body."
           },
@@ -12853,7 +12951,19 @@
       "get": {
         "operationId": "reading.v2.tests",
         "summary": "List Reading tests",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -12909,8 +13019,6 @@
                             "type": "object",
                             "required": [
                               "id",
-                              "card_id",
-                              "test_id",
                               "parts",
                               "title",
                               "source",
@@ -12922,12 +13030,6 @@
                             ],
                             "properties": {
                               "id": {
-                                "type": "integer"
-                              },
-                              "card_id": {
-                                "type": "string"
-                              },
-                              "test_id": {
                                 "type": "integer"
                               },
                               "parts": {
@@ -12965,9 +13067,6 @@
                               },
                               "thumbnail_url": {
                                 "type": "string"
-                              },
-                              "passage_id": {
-                                "type": "integer"
                               }
                             }
                           }
@@ -13004,6 +13103,12 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
           "429": {
             "$ref": "#/components/responses/ClientAddressRateLimited"
           },
@@ -13024,7 +13129,19 @@
       "head": {
         "operationId": "reading.v2.tests.head",
         "summary": "Retrieve response headers",
-        "security": [],
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -13063,6 +13180,964 @@
             }
           },
           "400": {
+            "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "502": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          },
+          "504": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
+      }
+    },
+    "/v2/ielts/listening/tests/{id}": {
+      "get": {
+        "operationId": "listening.v2.tests.get",
+        "summary": "Get a full Listening test",
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Full-test id from the list: decimal 1..2147483647, without a sign or leading zeros.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listening test with question groups and audio. Media URLs are served directly by the upstream; AIHUB does not proxy media.",
+            "headers": {
+              "Cache-Control": {
+                "description": "This response must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["test"],
+                      "properties": {
+                        "test": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "title",
+                            "source",
+                            "time",
+                            "total_questions",
+                            "difficulty",
+                            "estimated_minutes",
+                            "test_type",
+                            "topic",
+                            "thumbnail_url",
+                            "audios",
+                            "parts"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "time": {
+                              "type": "integer"
+                            },
+                            "total_questions": {
+                              "type": "integer"
+                            },
+                            "difficulty": {
+                              "type": "string"
+                            },
+                            "estimated_minutes": {
+                              "type": "integer"
+                            },
+                            "test_type": {
+                              "const": "full",
+                              "type": "string"
+                            },
+                            "topic": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "audios": {
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "url",
+                                  "duration_ms",
+                                  "intro_end_ms",
+                                  "mime_type"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "type": "string"
+                                  },
+                                  "duration_ms": {
+                                    "type": "integer"
+                                  },
+                                  "intro_end_ms": {
+                                    "type": "integer"
+                                  },
+                                  "mime_type": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "parts": {
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "part_number",
+                                  "title",
+                                  "audio_id",
+                                  "question_groups"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "part_number": {
+                                    "type": "integer"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "audio_id": {
+                                    "type": "string"
+                                  },
+                                  "question_groups": {
+                                    "type": "array",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "type": "object",
+                                      "required": [
+                                        "id",
+                                        "range",
+                                        "type",
+                                        "widget",
+                                        "instruction",
+                                        "max_selections",
+                                        "questions"
+                                      ],
+                                      "properties": {
+                                        "id": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "integer"
+                                            }
+                                          ]
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "type": {
+                                          "type": "string"
+                                        },
+                                        "widget": {
+                                          "type": "string"
+                                        },
+                                        "instruction": {
+                                          "description": "Unsanitized HTML. The consumer must sanitize before rendering.",
+                                          "type": "string"
+                                        },
+                                        "content": {
+                                          "description": "Unsanitized HTML with {{q_N}} gap placeholders. The consumer must sanitize before rendering.",
+                                          "type": "string"
+                                        },
+                                        "constraint": {
+                                          "additionalProperties": true,
+                                          "type": "object",
+                                          "required": [
+                                            "rule",
+                                            "max_words",
+                                            "allow_numbers",
+                                            "display_text"
+                                          ],
+                                          "properties": {
+                                            "rule": {
+                                              "type": "string"
+                                            },
+                                            "max_words": {
+                                              "type": "integer"
+                                            },
+                                            "allow_numbers": {
+                                              "type": "boolean"
+                                            },
+                                            "display_text": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        "options": {
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "type": "object",
+                                            "required": ["key", "text"],
+                                            "properties": {
+                                              "key": {
+                                                "type": "string"
+                                              },
+                                              "text": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "allow_reuse": {
+                                          "type": "boolean"
+                                        },
+                                        "image": {
+                                          "additionalProperties": true,
+                                          "type": "object",
+                                          "required": [
+                                            "url",
+                                            "alt",
+                                            "width",
+                                            "height"
+                                          ],
+                                          "properties": {
+                                            "url": {
+                                              "type": "string"
+                                            },
+                                            "alt": {
+                                              "type": "string"
+                                            },
+                                            "width": {
+                                              "type": "integer"
+                                            },
+                                            "height": {
+                                              "type": "integer"
+                                            }
+                                          }
+                                        },
+                                        "max_selections": {
+                                          "type": "integer"
+                                        },
+                                        "questions": {
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "type": "object",
+                                            "required": [
+                                              "id",
+                                              "numbers",
+                                              "points_possible",
+                                              "text"
+                                            ],
+                                            "properties": {
+                                              "id": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "integer"
+                                                  }
+                                                ]
+                                              },
+                                              "numbers": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "points_possible": {
+                                                "type": "integer"
+                                              },
+                                              "text": {
+                                                "type": "string"
+                                              },
+                                              "options": {
+                                                "type": "array",
+                                                "items": {
+                                                  "additionalProperties": true,
+                                                  "type": "object",
+                                                  "required": ["key", "text"],
+                                                  "properties": {
+                                                    "key": {
+                                                      "type": "string"
+                                                    },
+                                                    "text": {
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      },
+      "head": {
+        "operationId": "listening.v2.tests.get.head",
+        "summary": "Retrieve response headers",
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Full-test id from the list: decimal 1..2147483647, without a sign or leading zeros.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "description": "This response must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "404": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "502": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          },
+          "504": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
+      }
+    },
+    "/v2/ielts/reading/tests/{id}": {
+      "get": {
+        "operationId": "reading.v2.tests.get",
+        "summary": "Get a full Reading test",
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Full-test id from the list: decimal 1..2147483647, without a sign or leading zeros.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reading test with question groups and stored passages embedded per part. A part without a stored passage omits passage.",
+            "headers": {
+              "Cache-Control": {
+                "description": "This response must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["test"],
+                      "properties": {
+                        "test": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "title",
+                            "source",
+                            "time",
+                            "total_questions",
+                            "difficulty",
+                            "estimated_minutes",
+                            "test_type",
+                            "parts"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "time": {
+                              "type": "integer"
+                            },
+                            "total_questions": {
+                              "type": "integer"
+                            },
+                            "difficulty": {
+                              "type": "string"
+                            },
+                            "estimated_minutes": {
+                              "type": "integer"
+                            },
+                            "test_type": {
+                              "const": "reading",
+                              "type": "string"
+                            },
+                            "topic": {
+                              "type": "string"
+                            },
+                            "thumbnail_url": {
+                              "type": "string"
+                            },
+                            "parts": {
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "part_number",
+                                  "question_groups"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "integer"
+                                  },
+                                  "part_number": {
+                                    "type": "integer"
+                                  },
+                                  "question_groups": {
+                                    "type": "array",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "type": "object",
+                                      "required": [
+                                        "id",
+                                        "range",
+                                        "type",
+                                        "widget",
+                                        "instruction",
+                                        "max_selections",
+                                        "questions"
+                                      ],
+                                      "properties": {
+                                        "id": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "integer"
+                                            }
+                                          ]
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "type": {
+                                          "type": "string"
+                                        },
+                                        "widget": {
+                                          "type": "string"
+                                        },
+                                        "instruction": {
+                                          "description": "Unsanitized HTML. The consumer must sanitize before rendering.",
+                                          "type": "string"
+                                        },
+                                        "content": {
+                                          "description": "Unsanitized HTML with {{q_N}} gap placeholders. The consumer must sanitize before rendering.",
+                                          "type": "string"
+                                        },
+                                        "constraint": {
+                                          "additionalProperties": true,
+                                          "type": "object",
+                                          "required": [
+                                            "rule",
+                                            "max_words",
+                                            "allow_numbers",
+                                            "display_text"
+                                          ],
+                                          "properties": {
+                                            "rule": {
+                                              "type": "string"
+                                            },
+                                            "max_words": {
+                                              "type": "integer"
+                                            },
+                                            "allow_numbers": {
+                                              "type": "boolean"
+                                            },
+                                            "display_text": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        "options": {
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "type": "object",
+                                            "required": ["key", "text"],
+                                            "properties": {
+                                              "key": {
+                                                "type": "string"
+                                              },
+                                              "text": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "allow_reuse": {
+                                          "type": "boolean"
+                                        },
+                                        "image": {
+                                          "additionalProperties": true,
+                                          "type": "object",
+                                          "required": [
+                                            "url",
+                                            "alt",
+                                            "width",
+                                            "height"
+                                          ],
+                                          "properties": {
+                                            "url": {
+                                              "type": "string"
+                                            },
+                                            "alt": {
+                                              "type": "string"
+                                            },
+                                            "width": {
+                                              "type": "integer"
+                                            },
+                                            "height": {
+                                              "type": "integer"
+                                            }
+                                          }
+                                        },
+                                        "max_selections": {
+                                          "type": "integer"
+                                        },
+                                        "questions": {
+                                          "type": "array",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "type": "object",
+                                            "required": [
+                                              "id",
+                                              "numbers",
+                                              "points_possible",
+                                              "text"
+                                            ],
+                                            "properties": {
+                                              "id": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "integer"
+                                                  }
+                                                ]
+                                              },
+                                              "numbers": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "points_possible": {
+                                                "type": "integer"
+                                              },
+                                              "text": {
+                                                "type": "string"
+                                              },
+                                              "options": {
+                                                "type": "array",
+                                                "items": {
+                                                  "additionalProperties": true,
+                                                  "type": "object",
+                                                  "required": ["key", "text"],
+                                                  "properties": {
+                                                    "key": {
+                                                      "type": "string"
+                                                    },
+                                                    "text": {
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "passage": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "title",
+                                      "source",
+                                      "question_range",
+                                      "paragraphs",
+                                      "footnotes"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "type": "integer"
+                                      },
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "subtitle": {
+                                        "type": "string"
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      },
+                                      "question_range": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "paragraphs": {
+                                        "type": "array",
+                                        "items": {
+                                          "additionalProperties": true,
+                                          "type": "object",
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "html",
+                                            "sentences"
+                                          ],
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "html": {
+                                              "description": "Unsanitized HTML. The consumer must sanitize before rendering.",
+                                              "type": "string"
+                                            },
+                                            "sentences": {
+                                              "type": "array",
+                                              "items": {
+                                                "additionalProperties": true,
+                                                "type": "object",
+                                                "required": ["index", "text"],
+                                                "properties": {
+                                                  "index": {
+                                                    "type": "integer"
+                                                  },
+                                                  "text": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "footnotes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      },
+      "head": {
+        "operationId": "reading.v2.tests.get.head",
+        "summary": "Retrieve response headers",
+        "x-identity-scope": "organization",
+        "x-required-scope": "practice.read",
+        "x-accepted-scopes": [
+          "practice.read",
+          "writing.grade",
+          "speaking.grade",
+          "writing.exercise"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Full-test id from the list: decimal 1..2147483647, without a sign or leading zeros.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "description": "This response must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "404": {
             "description": "Same status as GET, without a response body."
           },
           "429": {

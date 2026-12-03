@@ -35,6 +35,15 @@ export interface WebSessionRuntimeSecrets {
   readonly clientSecret: string;
 }
 
+/**
+ * The shared key AIHUB presents to the Legacy Content Backend. Optional in
+ * every environment: without it the content routes still call upstream, with
+ * no key, rather than stopping the whole application from booting.
+ */
+export interface LegacyContentBackendRuntimeSecrets {
+  readonly internalKey: string;
+}
+
 export interface RuntimeSecretSnapshot {
   readonly aiSpeaking: AiSpeakingRuntimeSecrets;
   readonly aiWriting: AiWritingRuntimeSecrets;
@@ -44,6 +53,7 @@ export interface RuntimeSecretSnapshot {
   readonly seaweedfs?: SeaweedFsRuntimeSecrets;
   readonly emailOutbox: EmailOutboxRuntimeSecrets;
   readonly webSession?: WebSessionRuntimeSecrets;
+  readonly legacyContentBackend?: LegacyContentBackendRuntimeSecrets;
 }
 
 export interface RuntimeSecretProvider {

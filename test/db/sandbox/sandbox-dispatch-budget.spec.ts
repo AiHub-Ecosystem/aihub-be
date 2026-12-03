@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
 
-import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/postgres-sandbox-dispatch-budget';
+import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,
@@ -18,7 +19,7 @@ let budget: PostgresSandboxDispatchBudget;
 
 beforeAll(() => {
   pool = createSandboxTestPool();
-  budget = new PostgresSandboxDispatchBudget(
+  budget = sandboxBudgetFixture(
     createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
     () => NOW,
   );
@@ -26,6 +27,10 @@ beforeAll(() => {
 
 beforeEach(async () => {
   await pool.query('TRUNCATE sandbox_dispatch_reservations');
+  await pool.query(
+    `INSERT INTO organizations (id, name, entitlements) SELECT id, 'Standing fixture', ARRAY['sandbox_standing'] FROM unnest($1::text[]) AS id ON CONFLICT (id) DO UPDATE SET entitlements = EXCLUDED.entitlements`,
+    [['org_budget_customer', 'org_last_allowed', 'org_over_limit']],
+  );
   await pool.query('TRUNCATE sandbox_allowance_overrides');
   await pool.query('TRUNCATE sandbox_allowance_defaults');
   await pool.query(
@@ -46,7 +51,7 @@ describe('Postgres Sandbox dispatch budget', () => {
       approvedMonth: '2026-09',
     };
     const createBudget = () =>
-      new PostgresSandboxDispatchBudget(
+      sandboxBudgetFixture(
         createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
         () => NOW,
         configuration,
@@ -118,16 +123,16 @@ describe('Postgres Sandbox dispatch budget', () => {
     async ({ priorTrial, otherTraffic }) => {
       await pool.query(
         `INSERT INTO sandbox_dispatch_reservations
-           (request_id, organization_id, month_start, api_key_id)
-         SELECT 'old-' || n, 'org_previous_trial', ${SEPTEMBER}, 'trial-' || n
+           (request_id, organization_id, month_start, api_key_id, pool)
+         SELECT 'old-' || n, 'org_previous_trial', ${SEPTEMBER}, 'trial-' || n, 'customer'
          FROM generate_series(1, $1::int) AS n
          UNION ALL
-         SELECT 'customer-' || n, 'org_other_customer', ${SEPTEMBER}, NULL
+         SELECT 'customer-' || n, 'org_other_customer', ${SEPTEMBER}, NULL, CASE WHEN n <= 100 THEN 'standing' ELSE 'customer' END
          FROM generate_series(1, $2::int) AS n`,
         [priorTrial, otherTraffic],
       );
       const openBudget = () =>
-        new PostgresSandboxDispatchBudget(
+        sandboxBudgetFixture(
           createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
           () => NOW,
           { organizationId: ORGANIZATION_ID, approvedMonth: '2026-09' },
@@ -206,7 +211,7 @@ describe('Postgres Sandbox dispatch budget', () => {
       budget.reserve({ organizationId: ORGANIZATION_ID, requestId: 'sept-2' }),
     ).resolves.toBe(false);
 
-    const octoberBudget = new PostgresSandboxDispatchBudget(
+    const octoberBudget = sandboxBudgetFixture(
       createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
       () => new Date('2026-10-01T00:00:01.000Z'),
     );
@@ -290,7 +295,7 @@ describe('migration 0037 deployment-month seed', () => {
   }
 
   async function allowanceAt(now: string, organizationId: string) {
-    const instance = new PostgresSandboxDispatchBudget(
+    const instance = sandboxBudgetFixture(
       createPostgresSandboxDispatchBudgetClient(sandboxTestDatabaseUrl()),
       () => new Date(now),
     );

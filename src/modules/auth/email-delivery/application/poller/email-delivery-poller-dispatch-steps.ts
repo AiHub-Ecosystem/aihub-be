@@ -1,6 +1,9 @@
 import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
 import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type {
+  EmailAttemptReservation,
+  EmailDispatchAttemptOutcomePort,
+} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import {
   EMAIL_KIND_POLICIES,
   type ValidatedEmailDelivery,
@@ -182,7 +185,6 @@ export class EmailDeliveryPollerDispatchSteps {
 
   async reserveProviderSend(input: {
     readonly request: EmailDeliveryRequestRecord;
-    readonly delivery: ValidatedEmailDelivery;
     readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
     readonly message: EmailMessage;
     readonly now: Date;
@@ -196,7 +198,7 @@ export class EmailDeliveryPollerDispatchSteps {
 
     const capacityOutcome = await this.reserveSendCapacity({
       request: input.request,
-      delivery: input.delivery,
+      credential: input.credential,
       permit,
     });
     if (capacityOutcome !== undefined) return capacityOutcome;
@@ -246,7 +248,7 @@ export class EmailDeliveryPollerDispatchSteps {
 
   private async reserveSendCapacity(input: {
     readonly request: EmailDeliveryRequestRecord;
-    readonly delivery: ValidatedEmailDelivery;
+    readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
     readonly permit: AllowedEmailProviderSendPermit;
   }): Promise<EmailDispatchOutcome | undefined> {
     let reservation;
@@ -289,21 +291,26 @@ export class EmailDeliveryPollerDispatchSteps {
       if (!budgetReservation.reserved) {
         await this.pause.releaseProbe(input.permit.probeToken);
         const deniedAt = this.now();
-        const expiresAt = input.delivery.credential()?.expiresAt;
-        const remainingCredentialLifetime =
-          expiresAt === undefined
-            ? Infinity
-            : Date.parse(expiresAt) - deniedAt.getTime();
+        const expiresAt = input.credential?.expiresAt;
+        if (
+          expiresAt !== undefined &&
+          isCredentialExpired(expiresAt, deniedAt)
+        ) {
+          return this.maintenance.cancel(
+            input.request,
+            'credential_expired',
+            deniedAt,
+          );
+        }
         return this.maintenance.defer(
           input.request,
           deniedAt,
-          Number.isFinite(remainingCredentialLifetime) &&
-            remainingCredentialLifetime > 0
-            ? Math.min(
+          expiresAt === undefined
+            ? budgetReservation.retryAfterMs
+            : Math.min(
                 budgetReservation.retryAfterMs,
-                remainingCredentialLifetime,
-              )
-            : budgetReservation.retryAfterMs,
+                Date.parse(expiresAt) - deniedAt.getTime(),
+              ),
         );
       }
     }
@@ -323,15 +330,27 @@ export class EmailDeliveryPollerDispatchSteps {
     // Every time from here on is read fresh: the preflight above takes as long
     // as its dependencies do, and a backoff measured from the start of the
     // pass would let a row become claimable early (#441).
+    // The same statement refuses an Undeliverable Recipient, after every wait
+    // above, so a listing committed during them still stops this send (#2237).
+    let reservation: EmailAttemptReservation;
     try {
-      await this.store.reserveAttempt({
+      reservation = await this.store.reserveAttempt({
         id: request.id,
         attemptedAt: this.now(),
         owner: this.options.owner,
+        recipient: message.recipient,
       });
     } catch (error) {
       await this.pause.releaseProbe(permit.probeToken);
       throw error;
+    }
+    if (reservation === 'recipient_undeliverable') {
+      await this.pause.releaseProbe(permit.probeToken);
+      return this.maintenance.cancel(
+        request,
+        'recipient_undeliverable',
+        this.now(),
+      );
     }
 
     // The waits above can outlast the credential; this is the last check

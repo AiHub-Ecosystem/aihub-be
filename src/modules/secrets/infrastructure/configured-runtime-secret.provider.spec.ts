@@ -29,6 +29,7 @@ const emailOutboxSnapshot = {
 // 47 characters of the alphabet the loader accepts: 32 random bytes in base64url
 // are 43, and the fixture must stay above the minimum on purpose.
 const bffClientSecret = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const legacyInternalKey = 'legacy-content-internal-key';
 
 /** An Agent-rendered document that is valid apart from the Web Session bundle. */
 function agentDocument(webSession: Record<string, unknown>): string {
@@ -459,6 +460,78 @@ describe('ConfiguredRuntimeSecretProvider', () => {
         ),
     ).toThrow(RuntimeSecretConfigurationError);
   });
+
+  it('carries the Legacy Content Backend internal key from the local variable', () => {
+    const provider = new ConfiguredRuntimeSecretProvider(
+      options({
+        values: {
+          ...options().values,
+          AIHUB_LEGACY_BACKEND_INTERNAL_KEY: legacyInternalKey,
+        },
+      }),
+    );
+
+    expect(provider.getSnapshot().legacyContentBackend).toEqual({
+      internalKey: legacyInternalKey,
+    });
+  });
+
+  it.each([
+    [
+      'carries',
+      { internal_key: legacyInternalKey },
+      { internalKey: legacyInternalKey },
+    ],
+    ['omits', undefined, undefined],
+  ])(
+    '%s the Legacy Content Backend key an Agent-rendered document may hold',
+    (_case, bundle, expected) => {
+      const provider = new ConfiguredRuntimeSecretProvider(
+        options({
+          source: 'agent-file',
+          secretsFile: 'runtime-secrets.json',
+          readFile: () =>
+            agentDocument({
+              'web-session': { client_secret: bffClientSecret },
+              ...(bundle === undefined
+                ? {}
+                : { 'legacy-content-backend': bundle }),
+            }),
+        }),
+      );
+
+      expect(provider.getSnapshot().legacyContentBackend).toEqual(expected);
+    },
+  );
+
+  it.each(['env', 'agent-file'] as const)(
+    'refuses a %s Legacy Content Backend key that cannot be a header value, without exposing it',
+    (source) => {
+      const malformedKey = 'legacy key\r\nX-Injected: 1';
+      const construct = (): ConfiguredRuntimeSecretProvider =>
+        new ConfiguredRuntimeSecretProvider(
+          source === 'env'
+            ? options({
+                values: {
+                  ...options().values,
+                  AIHUB_LEGACY_BACKEND_INTERNAL_KEY: malformedKey,
+                },
+              })
+            : options({
+                source: 'agent-file',
+                secretsFile: 'runtime-secrets.json',
+                readFile: () =>
+                  agentDocument({
+                    'web-session': { client_secret: bffClientSecret },
+                    'legacy-content-backend': { internal_key: malformedKey },
+                  }),
+              }),
+        );
+
+      expect(construct).toThrow(RuntimeSecretConfigurationError);
+      expect(construct).not.toThrow(/legacy key/);
+    },
+  );
 
   it('rejects a partial optional SeaweedFS bundle', () => {
     expect(

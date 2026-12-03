@@ -17,6 +17,7 @@ interface Caught {
   readonly headers: ReadonlyMap<string, string>;
   readonly body: unknown;
   readonly status: jest.Mock;
+  readonly finalize: jest.Mock;
 }
 
 async function catchException(
@@ -25,11 +26,24 @@ async function catchException(
   retiredMajor: (
     url: string,
   ) => ReturnType<typeof retiredPublicApiMajor> = retiredPublicApiMajor,
+  requestId = 'invalid-request-id',
+  withEvidence = false,
 ): Promise<Caught> {
   const request = {
-    id: 'invalid-request-id',
+    id: requestId,
     url,
     raw: {},
+    ...(withEvidence
+      ? {
+          aihubMetering: {
+            operation: 'writing.task1.grade',
+            organizationId: 'org_test',
+            apiKeyId: 'ak_test',
+            environment: 'production',
+            settled: false,
+          },
+        }
+      : {}),
   } as unknown as FastifyRequest;
   const headers = new Map<string, string>();
   const status = jest.fn(function (this: unknown) {
@@ -51,9 +65,10 @@ async function catchException(
       getResponse: () => response,
     }),
   } as unknown as ArgumentsHost;
+  const finalize = jest.fn().mockResolvedValue(undefined);
   const filter = new HttpExceptionFilter(
     {
-      finalize: jest.fn().mockResolvedValue(undefined),
+      finalize,
     },
     retiredMajor,
   );
@@ -65,6 +80,7 @@ async function catchException(
     headers,
     body: send.mock.calls[0]?.[0],
     status,
+    finalize,
   };
 }
 
@@ -80,6 +96,28 @@ function catchRetryHint(retryAfterMs: number): Promise<Caught> {
 }
 
 describe('HttpExceptionFilter', () => {
+  it('does not classify a local suspension refusal as downstream failure', async () => {
+    const { finalize } = await catchException(
+      new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable',
+        retryable: true,
+        localRefusal: true,
+      }),
+      '/v1/auth/login',
+      retiredPublicApiMajor,
+      'req_01J00000000000000000000000',
+      true,
+    );
+
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: 'client_error',
+        errorCode: 'AI_SERVICE_UNAVAILABLE',
+      }),
+    );
+  });
+
   it('emits Retry-After for retryable Argon2 capacity refusals', async () => {
     const { header, body, status } = await catchRetryHint(1000);
 

@@ -102,6 +102,12 @@ import {
   OutstandingQuotaReservationRegistry,
   type OutstandingQuotaReservationsPort,
 } from './application/graded-request/outstanding-quota-reservations';
+import {
+  OPERATION_SUSPENSION,
+  OPERATION_SUSPENSION_REFUSAL_RECORDER,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
+} from './application/operation-suspension.port';
 import { RATE_LIMITER } from './application/rate-limiter.port';
 import { SandboxAdmission } from './application/sandbox-admission';
 import {
@@ -111,6 +117,7 @@ import {
   type TrialDispatchAuthorization,
 } from './application/sandbox-dispatch-budget.port';
 import { SHEDDING_LEVEL } from './application/shedding/shedding-level.port';
+import { GatewaySandboxBudgetModule } from './gateway-sandbox-budget.module';
 import { ConfiguredTokenIssuer } from './infrastructure/dispatch/configured-token-issuer';
 import { DownstreamCircuitBreakers } from './infrastructure/dispatch/downstream-circuit-breakers';
 import { DownstreamHttpClient } from './infrastructure/dispatch/downstream-http.client';
@@ -120,11 +127,8 @@ import {
 } from './infrastructure/dispatch/http-operation-dispatcher';
 import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispatch-observer';
 import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
-import {
-  PostgresSandboxDispatchBudget,
-  type SandboxDispatchBudgetConfiguration,
-  releaseSandboxDispatchReservations,
-} from './infrastructure/postgres-sandbox-dispatch-budget';
+import { recordOperationSuspensionRefusal } from './infrastructure/operation-suspension/operation-suspension-metrics';
+import { PostgresOperationSuspension } from './infrastructure/operation-suspension/postgres-operation-suspension';
 import { RedisConcurrencyLimiter } from './infrastructure/redis-concurrency-limiter';
 import { RedisDownstreamRetryBudget } from './infrastructure/redis-downstream-retry-budget';
 import {
@@ -139,7 +143,6 @@ import { SheddingGovernorScheduler } from './infrastructure/shedding-governor.sc
 import { SheddingLevelStore } from './infrastructure/shedding-level.store';
 import { RateLimitGuard } from './presentation/rate-limit.guard';
 import { SuccessEnvelopeInterceptor } from './presentation/success-envelope.interceptor';
-import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch-budget';
 
 /** The one production adapter registry, consumed by `OPERATION_DISPATCHER`. */
 export const PRODUCTION_ADAPTERS = [
@@ -168,6 +171,7 @@ export const PRODUCTION_ADAPTERS = [
     IdempotencyModule,
     MeteringModule,
     PersistenceModule,
+    GatewaySandboxBudgetModule,
   ],
   providers: [
     {
@@ -191,6 +195,21 @@ export const PRODUCTION_ADAPTERS = [
           }
         },
       }),
+    },
+    {
+      provide: OPERATION_SUSPENSION,
+      inject: [appConfig.KEY, CONTROL_PLANE_PRISMA_CLIENT],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+        controlPlane: PrismaClientHolder,
+      ): OperationSuspensionPort =>
+        configuration.NODE_ENV === 'test'
+          ? { isSuspended: async () => false }
+          : new PostgresOperationSuspension(controlPlane.prisma),
+    },
+    {
+      provide: OPERATION_SUSPENSION_REFUSAL_RECORDER,
+      useValue: recordOperationSuspensionRefusal,
     },
     {
       provide: DownstreamHttpClient,
@@ -288,40 +307,6 @@ export const PRODUCTION_ADAPTERS = [
       inject: [REDIS_GATEWAY_CLIENT, appConfig.KEY],
     },
     {
-      provide: SANDBOX_DISPATCH_BUDGET,
-      inject: [
-        RUNTIME_PRISMA_CLIENT,
-        CONTROL_PLANE_PRISMA_CLIENT,
-        appConfig.KEY,
-      ],
-      useFactory: (
-        runtime: PrismaClientHolder,
-        controlPlane: PrismaClientHolder,
-        configuration: ConfigType<typeof appConfig>,
-      ): SandboxDispatchBudgetPort =>
-        new PostgresSandboxDispatchBudget(
-          runtime.prisma,
-          undefined,
-          {
-            organizationId: configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
-            approvedMonth: configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
-          },
-          {
-            accountMonthlyLimit:
-              configuration.AIHUB_SANDBOX_ACCOUNT_MONTHLY_LIMIT,
-            environmentMonthlyLimit:
-              configuration.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
-            standingMonthlyReserve:
-              configuration.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE,
-            controlPlaneRead: controlPlane.prisma,
-          } satisfies SandboxDispatchBudgetConfiguration,
-        ),
-    },
-    {
-      provide: RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
-      useValue: releaseSandboxDispatchReservations,
-    },
-    {
       provide: DownstreamCircuitBreakers,
       useFactory: (): DownstreamCircuitBreakers =>
         new DownstreamCircuitBreakers(),
@@ -344,7 +329,9 @@ export const PRODUCTION_ADAPTERS = [
         configuration: ConfigType<typeof appConfig>,
         secretProvider: RuntimeSecretProvider,
         writingPracticeRouting: WritingPracticeRoutingPort,
-        authorizeTrial?: TrialDispatchAuthorization,
+        authorizeTrial: TrialDispatchAuthorization | undefined,
+        operationSuspension: OperationSuspensionPort,
+        recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
       ): OperationDispatcherPort => {
         if (
           configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID !== undefined &&
@@ -401,6 +388,8 @@ export const PRODUCTION_ADAPTERS = [
           warn,
           policy,
           authorizeTrial,
+          operationSuspension,
+          recordSuspensionRefusal,
         );
       },
       inject: [
@@ -414,6 +403,8 @@ export const PRODUCTION_ADAPTERS = [
         RUNTIME_SECRET_PROVIDER,
         WRITING_PRACTICE_ROUTING,
         { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
+        OPERATION_SUSPENSION,
+        OPERATION_SUSPENSION_REFUSAL_RECORDER,
       ],
     },
     {
@@ -439,6 +430,8 @@ export const PRODUCTION_ADAPTERS = [
         CONCURRENCY_LIMITER,
         IDEMPOTENCY_SERVICE,
         OUTSTANDING_QUOTA_RESERVATIONS,
+        OPERATION_SUSPENSION,
+        OPERATION_SUSPENSION_REFUSAL_RECORDER,
       ],
       useFactory: (
         orchestrator: GradingOrchestratorPort,
@@ -447,6 +440,8 @@ export const PRODUCTION_ADAPTERS = [
         concurrencyLimiter: ConcurrencyLimiterPort,
         idempotency: IdempotencyServicePort,
         reservations: OutstandingQuotaReservationsPort,
+        operationSuspension: OperationSuspensionPort,
+        recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
       ): GradedPipelineEnginePort =>
         new GradedPipelineEngine(
           orchestrator,
@@ -455,6 +450,8 @@ export const PRODUCTION_ADAPTERS = [
           concurrencyLimiter,
           idempotency,
           reservations,
+          operationSuspension,
+          recordSuspensionRefusal,
         ),
     },
     SuccessEnvelopeInterceptor,
@@ -462,13 +459,14 @@ export const PRODUCTION_ADAPTERS = [
   ],
   exports: [
     GATEWAY_REDIS_READINESS,
-    SANDBOX_DISPATCH_BUDGET,
-    RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
+    GatewaySandboxBudgetModule,
     DOWNSTREAM_RETRY_BUDGET,
     OPERATION_DISPATCHER,
     GRADING_ORCHESTRATOR,
     GRADED_PIPELINE_ENGINE,
     OUTSTANDING_QUOTA_RESERVATIONS,
+    OPERATION_SUSPENSION,
+    OPERATION_SUSPENSION_REFUSAL_RECORDER,
     DownstreamHttpClient,
     RATE_LIMITER,
     GRADED_ADMISSION,

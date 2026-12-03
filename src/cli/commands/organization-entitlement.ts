@@ -4,7 +4,6 @@ import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-cl
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
 import { SANDBOX_STANDING_ENTITLEMENT } from '@/modules/gateway/public/sandbox-dispatch-budget';
-import {} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import type {
   GrantOrganizationEntitlementResult,
   OrganizationEntitlementPort,

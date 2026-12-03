@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { AppError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/application/concurrency-limiter.port';
 import type { GradingOrchestratorPort } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+import {
+  type OperationSuspensionPort,
+  OperationSuspensionRefusalError,
+  type OperationSuspensionRefusalRecorder,
+  requireOperationEnabled,
+} from '@/modules/gateway/public/graded-pipeline';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import type { MeteringFinalizerPort } from '@/modules/metering/application/usage-recording/metering-finalizer.port';
 import type { MeteringTelemetryPort } from '@/modules/metering/application/usage-recording/metering-telemetry.port';
@@ -27,11 +33,18 @@ import {
 } from './speaking-grading-job.port';
 
 const QUESTION_GRADING = 'speaking.v2.question-grading' as const;
+const OPERATION_ALWAYS_ENABLED: OperationSuspensionPort = {
+  isSuspended: async () => false,
+};
+const IGNORE_SUSPENSION_REFUSAL: OperationSuspensionRefusalRecorder = () => {};
 const AUDIO_ASSET_EXPIRED: SpeakingGradingJobError = {
   code: 'AUDIO_ASSET_EXPIRED',
   message: 'Speaking audio asset has expired',
   retryable: SPEAKING_GRADING_JOB_ERRORS.AUDIO_ASSET_EXPIRED.retryable,
 };
+
+class SpeakingDispatchOwnershipLostError extends Error {}
+class SpeakingAudioAssetExpiredError extends Error {}
 
 export interface ProcessSpeakingGradingJobDependencies {
   readonly repository: Pick<
@@ -59,6 +72,8 @@ export interface ProcessSpeakingGradingJobDependencies {
   >;
   readonly recordOutcome: RecordSpeakingGradingJobOutcome;
   readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>;
+  readonly operationSuspension?: OperationSuspensionPort;
+  readonly recordSuspensionRefusal?: OperationSuspensionRefusalRecorder;
   readonly now?: () => Date;
 }
 
@@ -150,7 +165,37 @@ export class ProcessSpeakingGradingJob {
     }
   }
 
+  private async returnSuspendedJobToQueue(
+    job: SpeakingGradingJob,
+  ): Promise<void> {
+    if (await this.dependencies.repository.returnToQueue(job.jobId)) {
+      await this.dependencies.queue.enqueue({
+        jobId: job.jobId,
+        environment: job.environment,
+        delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+      });
+    }
+  }
+
   private async processClaimed(job: SpeakingGradingJob): Promise<void> {
+    try {
+      const operationSuspension =
+        this.dependencies.operationSuspension ?? OPERATION_ALWAYS_ENABLED;
+      const recordSuspensionRefusal =
+        this.dependencies.recordSuspensionRefusal ?? IGNORE_SUSPENSION_REFUSAL;
+      await requireOperationEnabled(
+        operationSuspension,
+        QUESTION_GRADING,
+        job.environment,
+        recordSuspensionRefusal,
+      );
+    } catch (error) {
+      if (error instanceof OperationSuspensionRefusalError) {
+        await this.returnSuspendedJobToQueue(job);
+        return;
+      }
+      throw error;
+    }
     const lookup = await this.dependencies.audioRepository.findUpload({
       assetId: job.audioAssetId,
       organizationId: job.organizationId,
@@ -185,21 +230,7 @@ export class ProcessSpeakingGradingJob {
       throw error;
     }
 
-    const dispatchStartedAt = this.now();
-    if (asset.retentionExpiresAt.getTime() <= dispatchStartedAt.getTime()) {
-      await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
-      return;
-    }
-    if (
-      !(await this.dependencies.repository.markDispatchStarted(
-        job.jobId,
-        dispatchStartedAt,
-      ))
-    ) {
-      return;
-    }
-
-    await this.dispatch(job, audio, dispatchStartedAt);
+    await this.dispatch(job, audio, asset.retentionExpiresAt);
   }
 
   private async failBeforeDispatch(
@@ -240,8 +271,10 @@ export class ProcessSpeakingGradingJob {
   private async dispatch(
     job: SpeakingGradingJob,
     audio: SpeakingAudio,
-    dispatchStartedAt: Date,
+    assetExpiresAt: Date,
   ): Promise<void> {
+    const receivedAt = this.now();
+    let dispatchStartedAt: Date | undefined;
     let result: {
       readonly data: SpeakingV2QuestionResult;
       readonly downstreamMs: number;
@@ -277,7 +310,7 @@ export class ProcessSpeakingGradingJob {
             : { partResultId: job.request.partResultId }),
         },
         requestId: job.jobId,
-        receivedAt: dispatchStartedAt,
+        receivedAt,
         signal: new AbortController().signal,
         organizationId: job.organizationId,
         apiKeyId: job.apiKeyId,
@@ -285,19 +318,68 @@ export class ProcessSpeakingGradingJob {
         userId: job.endUserId,
         identityMode: job.identityMode,
         scopes: ['speaking.grade'],
+        onBeforeDownstreamSend: async () => {
+          if (dispatchStartedAt !== undefined) return;
+          const now = this.now();
+          if (assetExpiresAt.getTime() <= now.getTime()) {
+            throw new SpeakingAudioAssetExpiredError();
+          }
+          if (
+            !(await this.dependencies.repository.markDispatchStarted(
+              job.jobId,
+              now,
+            ))
+          ) {
+            throw new SpeakingDispatchOwnershipLostError();
+          }
+          dispatchStartedAt = now;
+        },
         onAiServiceAttemptSettled: (attempt) => {
           this.dependencies.meteringTelemetry.recordWorkerDispatch(attempt);
         },
       });
     } catch (error) {
+      if (
+        error instanceof SpeakingDispatchOwnershipLostError &&
+        dispatchStartedAt === undefined
+      ) {
+        return;
+      }
+      if (
+        error instanceof SpeakingAudioAssetExpiredError &&
+        dispatchStartedAt === undefined
+      ) {
+        await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
+        return;
+      }
+      if (
+        error instanceof OperationSuspensionRefusalError &&
+        dispatchStartedAt === undefined
+      ) {
+        await this.returnSuspendedJobToQueue(job);
+        return;
+      }
+      if (dispatchStartedAt === undefined) {
+        await this.failBeforeDispatch(job, jobError(error));
+        return;
+      }
+      const settledAt = dispatchStartedAt;
       const failure = jobError(error);
-      await this.finalize(job, dispatchStartedAt, {
+      await this.finalize(job, settledAt, {
         outcome: meteringOutcome(error),
         httpStatus: error instanceof AppError ? error.httpStatus : 500,
         errorCode: failure.code,
         modelCalled: true,
       });
       await this.fail({ jobId: job.jobId, error: failure });
+      return;
+    }
+
+    if (dispatchStartedAt === undefined) {
+      await this.failBeforeDispatch(
+        job,
+        jobError(internalError('speaking send was not authorized')),
+      );
       return;
     }
 

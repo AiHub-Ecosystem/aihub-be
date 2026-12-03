@@ -185,6 +185,41 @@ class FakeRedis implements RedisIdentityClient {
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
+    if (
+      script === "return tonumber(redis.call('TIME')[1])" &&
+      numberOfKeys === 0
+    ) {
+      return this.failReads
+        ? Promise.reject(new Error('redis down'))
+        : Promise.resolve(Math.floor(this.clock / 1_000));
+    }
+    if (
+      numberOfKeys === 1 &&
+      script.includes("redis.call('TIME')") &&
+      script.includes("'EXAT'")
+    ) {
+      if (this.failWrites) {
+        return Promise.reject(new Error('redis down'));
+      }
+      const key = String(args[0]);
+      const expiresAtSeconds = Number(args[1]);
+      const existingExpiry = this.expiresAt.get(key);
+      if (existingExpiry !== undefined && existingExpiry <= this.clock) {
+        this.values.delete(key);
+        this.expiresAt.delete(key);
+      }
+      if (expiresAtSeconds <= Math.floor(this.clock / 1_000)) {
+        return Promise.resolve(0);
+      }
+      if (this.values.has(key)) return Promise.resolve(0);
+      this.values.set(key, '1');
+      this.expirations.set(
+        key,
+        expiresAtSeconds - Math.floor(this.clock / 1_000),
+      );
+      this.expiresAt.set(key, expiresAtSeconds * 1_000);
+      return Promise.resolve(1);
+    }
     if (script === API_KEY_LOOKUP_BUDGET_SCRIPT && numberOfKeys === 1) {
       if (this.failLookupBudget) {
         return Promise.reject(new Error('lookup budget unavailable'));
@@ -247,7 +282,7 @@ describe('RedisIdentityStore', () => {
       organizationId: 'org_acme',
       environment: 'production' as const,
       jti: 'shared-jti',
-      ttlSeconds: 160,
+      expiresAtSeconds: Math.floor(redis.clock / 1_000) + 160,
     };
 
     await expect(store.reserve(input)).resolves.toBe(true);
@@ -263,6 +298,31 @@ describe('RedisIdentityStore', () => {
         'aihub:v1:user-assertion-replay:org_acme:production:shared-jti',
       ),
     ).toBe(160);
+  });
+
+  it('reads the Redis clock and refuses a marker at its absolute expiry boundary', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const nowSeconds = Math.floor(redis.clock / 1_000);
+    const input = {
+      organizationId: 'org_acme',
+      environment: 'production' as const,
+      jti: 'absolute-expiry',
+      expiresAtSeconds: nowSeconds + 160,
+    };
+
+    await expect(store.currentTimeSeconds()).resolves.toBe(nowSeconds);
+    await expect(store.reserve(input)).resolves.toBe(true);
+
+    redis.clock = (nowSeconds + 160) * 1_000;
+
+    await expect(store.currentTimeSeconds()).resolves.toBe(nowSeconds + 160);
+    await expect(store.reserve(input)).resolves.toBe(false);
+    expect(
+      redis.values.has(
+        'aihub:v1:user-assertion-replay:org_acme:production:absolute-expiry',
+      ),
+    ).toBe(false);
   });
 
   it('stores and reads a positive API-key cache entry with a 60-second TTL', async () => {

@@ -36,6 +36,7 @@ describe('PostgresDispatchAttemptRepository', () => {
       requestId: 'req-1',
       organizationId: 'org-1',
       operation: 'writing.task1.grade',
+      environment: 'sandbox',
       operationTimeoutMs: 60_000,
     };
 
@@ -48,6 +49,7 @@ describe('PostgresDispatchAttemptRepository', () => {
       'req-1',
       'org-1',
       'writing.task1.grade',
+      'sandbox',
       60_000,
     );
   });
@@ -70,6 +72,23 @@ describe('PostgresDispatchAttemptRepository', () => {
       });
     },
   );
+
+  it('counts only potentially sending attempts for the exact operation and environment', async () => {
+    const { client, query } = fakePrisma([{ count: 2n }]);
+    const repository = new PostgresDispatchAttemptRepository(client);
+
+    await expect(
+      repository.getPotentiallySendingCount(
+        'speaking.v2.question-grading',
+        'sandbox',
+      ),
+    ).resolves.toBe(2);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("outcome = 'outcome_unknown'"),
+      'speaking.v2.question-grading',
+      'sandbox',
+    );
+  });
 
   it('returns unresolved counts with a bounded fallback for retired operations', async () => {
     const { client, query } = fakePrisma([

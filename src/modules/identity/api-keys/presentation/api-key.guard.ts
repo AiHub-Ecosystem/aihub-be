@@ -165,9 +165,10 @@ export class ApiKeyGuard implements CanActivate {
         {
           ...(bffVisitorIp === undefined ? {} : { clientIp: bffVisitorIp }),
           trialOperation: operationId,
-          forceFresh:
-            isAiServiceScope(operation.requiredScope) ||
-            additionalScopes.some(isAiServiceScope),
+          ...(isAiServiceScope(operation.requiredScope) ||
+          additionalScopes.some(isAiServiceScope)
+            ? { forceFresh: true }
+            : {}),
         },
       );
       const authorized =

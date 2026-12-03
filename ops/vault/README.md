@@ -21,6 +21,7 @@ secret/aihub/{environment}/sandbox-assertion
 secret/aihub/{environment}/email-outbox
 secret/aihub/{environment}/web-session
 secret/aihub/{environment}/auth-mfa
+secret/aihub/{environment}/legacy-content-backend
 ```
 
 All bundles except database, Redis, and sandbox-assertion are part of the V1
@@ -50,7 +51,7 @@ vault policy write aihub-production-runtime ops/vault/policies/aihub-production-
 The repository also includes an explicit operator-only provisioning helper. It
 expects a mode-700 directory with `ai-speaking.json`, `ai-writing.json`,
 `seaweedfs.json`, `resend.json`, `user-access-jwt.json`, `email-outbox.json`,
-`web-session.json`, and `auth-mfa.json` containing only the flat bundle keys. It passes file paths
+`web-session.json`, `auth-mfa.json`, and `legacy-content-backend.json` containing only the flat bundle keys. It passes file paths
 to the Vault CLI, never secret values:
 
 ```powershell
@@ -70,6 +71,13 @@ Provisioning replaces the Writing KV record. Include the preview field in each
 replacement while the pilot is enabled, even when rotating only the standard
 credential. Remove it from the bundle once pilot traffic has stopped and the
 disabled Sandbox slot is serving.
+
+`legacy-content-backend.json` contains only `internal_key`: the key AIHUB sends
+as `X-Internal-Key` to the Legacy Content Backend, the same value as
+`InternalApiKey` in Wispace's own configuration (#2250). The app treats the bundle
+as optional, but the Agent template reads it, so the KV record and the runtime
+policy's read grant must exist before an Agent renders that template. A present
+key must use the token68 alphabet (`A-Z a-z 0-9 . _ ~ + / -`, `=` only at the end).
 
 `web-session.json` is required by the helper for the selected environment. It
 contains only `client_secret`, shared with the Customer Web BFF. It must be at
@@ -151,6 +159,7 @@ directory must also contain `database.json`, `redis.json`, and
 `sandbox_control_plane_read_url`. The last value is a separate least-privilege
 Postgres login for the sandbox process: it can select the Organization,
 API-key, and identity-configuration columns used for request authentication,
+including `organizations.created_by_user_account_id` for the Sandbox account cap,
 and update only `api_keys.last_used_at`. It cannot change control-plane data.
 `redis.json` also contains `email_send_rate_url`, the dedicated shared Redis
 connection for the Resend account-wide email pace. Provision the same URL in the

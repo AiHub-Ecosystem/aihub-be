@@ -1,6 +1,5 @@
 import { apiKeyRecordFromRow } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 
-import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
   type ApiKeyCacheInvalidationSeam,
@@ -20,6 +19,7 @@ import type {
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
+import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import {
   signIdentityCacheEntry,
   verifyIdentityCacheEntry,
@@ -51,6 +51,14 @@ const API_KEY_CACHE_POSITIVE_TTL_SECONDS = 60;
 const API_KEY_CACHE_NEGATIVE_TTL_SECONDS = 30;
 const MAX_LOCAL_API_KEY_ENTRIES = 1_024;
 const MAX_LOCAL_JWKS_ENTRIES = 128;
+// Claim checks and expiry use the same Redis wall clock, with no app-clock gap.
+const RESERVE_USER_ASSERTION_SCRIPT = `
+local time = redis.call('TIME')
+if tonumber(ARGV[1]) <= tonumber(time[1]) then return 0 end
+local result = redis.call('SET', KEYS[1], '1', 'NX', 'EXAT', ARGV[1])
+if result then return 1 end
+return 0
+`;
 
 interface LocalApiKeyEntry {
   readonly value: ApiKeyRecord | null;
@@ -122,35 +130,40 @@ export class RedisIdentityStore
     this.hmacKey = hmacKey;
   }
 
+  async currentTimeSeconds(): Promise<number> {
+    if (this.client === undefined) {
+      throw identityProviderUnavailable();
+    }
+
+    const now = await this.client.eval(
+      "return tonumber(redis.call('TIME')[1])",
+      0,
+    );
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw identityProviderUnavailable();
+    }
+    return now;
+  }
+
   async reserve(input: {
     readonly organizationId: string;
     readonly environment: 'production' | 'sandbox';
     readonly jti: string;
-    readonly ttlSeconds: number;
+    readonly expiresAtSeconds: number;
   }): Promise<boolean> {
     if (this.client === undefined) {
-      throw new AppError({
-        code: 'IDENTITY_PROVIDER_UNAVAILABLE',
-        message: 'Identity provider is unavailable',
-        retryable: true,
-      });
+      throw identityProviderUnavailable();
     }
 
     const key = `aihub:v1:user-assertion-replay:${input.organizationId}:${input.environment}:${input.jti}`;
-    const result = await this.client.set(
+    const result = await this.client.eval(
+      RESERVE_USER_ASSERTION_SCRIPT,
+      1,
       key,
-      '1',
-      'EX',
-      input.ttlSeconds,
-      'NX',
+      input.expiresAtSeconds,
     );
-    if (result === 'OK') return true;
-    if (result === null) return false;
-    throw new AppError({
-      code: 'IDENTITY_PROVIDER_UNAVAILABLE',
-      message: 'Identity provider is unavailable',
-      retryable: true,
-    });
+    if (result !== 0 && result !== 1) throw identityProviderUnavailable();
+    return result === 1;
   }
 
   async get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {

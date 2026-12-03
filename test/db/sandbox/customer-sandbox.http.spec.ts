@@ -238,7 +238,7 @@ beforeAll(async () => {
   );
   await controlPlane.query(
     `GRANT SELECT (id, status, entitlements, rate_limit_rpm, max_concurrent,
-       monthly_request_quota, hard_stop_on_quota)
+       monthly_request_quota, hard_stop_on_quota, created_by_user_account_id)
      ON organizations TO ${controlPlaneReaderRole}`,
   );
   await controlPlane.query(
@@ -298,6 +298,11 @@ beforeAll(async () => {
     );
   }
 
+  await controlPlane.query(
+    'UPDATE organizations SET created_by_user_account_id = $1 WHERE id = $2',
+    [ownerUserId, ORGANIZATION_ID],
+  );
+
   otherCustomerIdentity = await createTenantIdentity(
     'https://identity.customer-replay-scope.test',
     'customer-replay-scope-key',
@@ -308,6 +313,10 @@ beforeAll(async () => {
         monthly_request_quota, hard_stop_on_quota)
       VALUES ($1, 'Replay scope customer', ARRAY['writing'], 600, 20, 0, true)`,
     [OTHER_ORGANIZATION_ID],
+  );
+  await controlPlane.query(
+    'UPDATE organizations SET created_by_user_account_id = $1 WHERE id = $2',
+    [ownerUserId, OTHER_ORGANIZATION_ID],
   );
   await controlPlane.query(
     `INSERT INTO organization_identity_configs
@@ -433,6 +442,7 @@ beforeAll(async () => {
     .useValue(appConnectionConfiguration)
     .overrideProvider(USER_ASSERTION_REPLAY_MARKER)
     .useValue({
+      currentTimeSeconds: () => replayStore.currentTimeSeconds(),
       reserve: (input: Parameters<RedisIdentityStore['reserve']>[0]) =>
         replayStore.reserve(input),
     })
@@ -715,7 +725,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
       `INSERT INTO organizations
          (id, name, entitlements, rate_limit_rpm, max_concurrent,
           monthly_request_quota, hard_stop_on_quota)
-       VALUES ($1, 'Demo Sandbox', ARRAY['speaking'], 60, 3, 10, true)`,
+       VALUES ($1, 'Demo Sandbox', ARRAY['speaking', 'sandbox_standing'], 60, 3, 10, true)`,
       [demoOrganizationId],
     );
     await controlPlane.query(

@@ -38,63 +38,63 @@ describe('RedisContentRateLimiter', () => {
       redis,
     );
     redis.counts.set(
-      `aihub:content:rate:${hashContentRateLimitKey('203.0.113.7')}`,
-      30,
+      `aihub:content:rate:${hashContentRateLimitKey('org_content')}`,
+      120,
     );
 
-    await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    await expect(limiter.consume('org_content')).resolves.toEqual({
       allowed: false,
       retryAfterMs: 24_500,
     });
 
-    const hashedIp = hashContentRateLimitKey('203.0.113.7');
-    expect(hashedIp).toMatch(/^[0-9a-f]{64}$/);
+    const hashedOrganization = hashContentRateLimitKey('org_content');
+    expect(hashedOrganization).toMatch(/^[0-9a-f]{64}$/);
     expect(redis.call?.numberOfKeys).toBe(1);
     expect(redis.call?.args).toEqual([
-      `aihub:content:rate:${hashedIp}`,
+      `aihub:content:rate:${hashedOrganization}`,
       '60000',
     ]);
     expect(redis.call?.script).toContain("redis.call('PTTL'");
     expect(redis.call?.script).toContain("redis.call('INCR'");
   });
 
-  it('uses a per-address local window when Redis is unavailable', async () => {
+  it('uses a per-Organization local window when Redis is unavailable', async () => {
     let now = 1_000;
     const limiter = new RedisContentRateLimiter('', () => now);
 
-    for (let request = 0; request < 30; request += 1) {
-      await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    for (let request = 0; request < 120; request += 1) {
+      await expect(limiter.consume('org_content')).resolves.toEqual({
         allowed: true,
       });
     }
-    await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    await expect(limiter.consume('org_content')).resolves.toEqual({
       allowed: false,
       retryAfterMs: 60_000,
     });
-    await expect(limiter.consume('198.51.100.8')).resolves.toEqual({
+    await expect(limiter.consume('org_other')).resolves.toEqual({
       allowed: true,
     });
 
     now += 60_001;
-    await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    await expect(limiter.consume('org_content')).resolves.toEqual({
       allowed: true,
     });
   });
 
-  it('refuses new addresses at local-map capacity until entries expire', async () => {
+  it('refuses new Organizations at local-map capacity until entries expire', async () => {
     let now = 1_000;
     const limiter = new RedisContentRateLimiter('', () => now);
 
-    for (let address = 0; address < 10_000; address += 1) {
-      await limiter.consume(`2001:db8::${address.toString(16)}`);
+    for (let organization = 0; organization < 10_000; organization += 1) {
+      await limiter.consume(`org_${organization}`);
     }
 
-    await expect(limiter.consume('2001:db8::ffff')).rejects.toMatchObject({
+    await expect(limiter.consume('org_over_limit')).rejects.toMatchObject({
       code: 'REDIS_UNAVAILABLE',
       retryable: true,
     });
     now += 60_001;
-    await expect(limiter.consume('2001:db8::ffff')).resolves.toEqual({
+    await expect(limiter.consume('org_over_limit')).resolves.toEqual({
       allowed: true,
     });
   });
@@ -108,12 +108,12 @@ describe('RedisContentRateLimiter', () => {
     );
     redis.fail = true;
 
-    await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    await expect(limiter.consume('org_content')).resolves.toEqual({
       allowed: true,
     });
     redis.fail = false;
 
-    await expect(limiter.consume('203.0.113.7')).resolves.toEqual({
+    await expect(limiter.consume('org_content')).resolves.toEqual({
       allowed: true,
     });
     expect(redis.counts.size).toBe(1);

@@ -7,7 +7,6 @@ import { type Static, Type } from '@sinclair/typebox';
 export const SpeakingLibraryTopicItemSchema = Type.Object(
   {
     id: Type.Integer(),
-    original_id: Type.Integer(),
     topic: Type.String(),
     subtopic: Type.String(),
     part: Type.Integer(),

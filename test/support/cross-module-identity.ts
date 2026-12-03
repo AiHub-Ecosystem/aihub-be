@@ -6,6 +6,12 @@
 export { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/api-key-user-identity.guard';
 export { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
 export {
+  PRACTICE_CONTENT_API_KEY_SCOPES,
+  PracticeContentApiKeyGuard,
+} from '@/modules/identity/public/practice-content-api-key-guard';
+export { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+export { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+export {
   GRADED_REQUEST_GUARDS,
   GRADED_REQUEST_INTERCEPTORS,
   GRADED_REQUEST_OPERATIONS,
@@ -21,6 +27,7 @@ export {
 export {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
+  type ApiKeyRecord,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 export {
   USER_IDENTITY_RESOLVER,

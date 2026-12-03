@@ -1,5 +1,6 @@
 import type { TrialDispatchAuthorization } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
 
+import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { OperationId } from '@/catalog/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
 import {
@@ -7,6 +8,12 @@ import {
   isPostgresUnavailable,
 } from '@/common/postgres/postgres-unavailable-error';
 import type { RequestContext } from '@/common/request-context/request-context';
+import type {
+  OperationEnvironment,
+  OperationSuspensionPort,
+  OperationSuspensionRefusalRecorder,
+} from '@/modules/gateway/application/operation-suspension.port';
+import { requireOperationEnabled } from '@/modules/gateway/application/require-operation-enabled';
 import type {
   SandboxAdmission,
   SandboxReservation,
@@ -39,10 +46,10 @@ interface DispatchRun<O extends OperationId = OperationId> {
   readonly context: RequestContext;
   readonly reservation: SandboxReservation;
   readonly onAiServiceAttemptSettled: ObserveAiServiceAttempt | undefined;
-  attemptId?: string;
   callStarted: boolean;
   callInFlight: boolean;
-  responseStatus?: number;
+  responseStatus: number | undefined;
+  hasReceivedResponse: boolean;
   deadlineAbortedCall: boolean;
 }
 
@@ -93,7 +100,9 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     private readonly observer: DispatchObserverPort,
     private readonly warn: (event: string) => void,
     private readonly attemptsPolicy: DispatchAttemptPolicy,
-    private readonly authorizeTrial?: TrialDispatchAuthorization,
+    private readonly authorizeTrial: TrialDispatchAuthorization | undefined,
+    private readonly operationSuspension: OperationSuspensionPort,
+    private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
   ) {}
 
   async dispatch<O extends OperationId>(
@@ -112,6 +121,8 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
       onAiServiceAttemptSettled,
       callStarted: false,
       callInFlight: false,
+      responseStatus: undefined,
+      hasReceivedResponse: false,
       deadlineAbortedCall: false,
     };
     try {
@@ -134,16 +145,6 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
         internalError('organization context is required'),
       );
     }
-    try {
-      run.attemptId = await this.attempts.beginAttempt({
-        requestId: context.requestId,
-        organizationId,
-        operation,
-        operationTimeoutMs: context.operationTimeoutMs,
-      });
-    } catch (error) {
-      throw dispatchEvidenceUnavailable(error);
-    }
     const remainingMs = requireTimeLeft(context);
     const signal = AbortSignal.any([
       context.signal,
@@ -151,12 +152,10 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     ]);
     this.observer.deadlineMsRemaining(operation, remainingMs);
 
-    const result = await this.call(prepared, run, {
+    return this.call(prepared, run, {
       signal,
       deadlineMs: remainingMs,
     });
-    await this.record(run, run.attemptId, 'response_received');
-    return result;
   }
 
   private async call<O extends OperationId>(
@@ -165,6 +164,12 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     window: CallWindow,
   ): Promise<DispatchResult<ResponseFor<O>>> {
     const { signal } = window;
+    const organizationId = run.context.organizationId;
+    if (organizationId === undefined) {
+      throw dispatchEvidenceUnavailable(
+        internalError('organization context is required'),
+      );
+    }
     const noteDeadlineAbort = (): void => {
       const reason = signal.reason as { readonly name?: unknown } | undefined;
       if (
@@ -187,29 +192,93 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             : { onAiServiceAttemptSettled: run.onAiServiceAttemptSettled }),
           onResponseReceived: (statusCode) => {
             run.responseStatus = statusCode;
+            run.hasReceivedResponse = true;
           },
         },
         async (next) => {
-          const authorization = this.authorizeTrial?.(run.context);
+          run.callInFlight = false;
+          run.responseStatus = undefined;
           let deadlineMs = next.deadlineMs;
-          if (authorization) {
-            await authorization;
-            deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-          }
-          run.callStarted = true;
-          run.callInFlight = true;
+          let attemptId: string | undefined;
+          let callStarted = false;
+          let responseStatus: number | undefined;
           try {
-            return await prepared.send({ ...next, deadlineMs });
+            attemptId = await this.attempts.beginAttempt({
+              requestId: run.context.requestId,
+              organizationId,
+              operation: run.operation,
+              environment:
+                run.context.environment === 'sandbox'
+                  ? 'sandbox'
+                  : 'production',
+              operationTimeoutMs: run.context.operationTimeoutMs,
+            });
+          } catch (error) {
+            throw dispatchEvidenceUnavailable(error);
+          }
+          try {
+            const authorization = this.authorizeTrial?.(run.context);
+            if (authorization) {
+              await authorization;
+              deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
+            }
+            deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
+            if (OPERATION_CATALOG[run.operation]?.meteringMode === 'model') {
+              const environment: OperationEnvironment =
+                run.context.environment === 'sandbox'
+                  ? 'sandbox'
+                  : 'production';
+              await requireOperationEnabled(
+                this.operationSuspension,
+                run.operation,
+                environment,
+                this.recordSuspensionRefusal,
+              );
+            }
+            if (run.context.onBeforeDownstreamSend !== undefined) {
+              await run.context.onBeforeDownstreamSend();
+            }
+            run.callStarted = true;
+            run.callInFlight = true;
+            callStarted = true;
+            const result = await prepared.send({
+              ...next,
+              deadlineMs,
+              onResponseReceived: (statusCode) => {
+                responseStatus = statusCode;
+                run.responseStatus = statusCode;
+                run.hasReceivedResponse = true;
+                next.onResponseReceived?.(statusCode);
+              },
+            });
+            run.hasReceivedResponse = true;
+            if (attemptId !== undefined) {
+              await this.record(run, attemptId, 'response_received');
+            }
+            return result;
           } catch (error) {
             if (
-              authorization &&
-              run.responseStatus === undefined &&
-              this.transport.isUndelivered(error)
+              responseStatus === undefined &&
+              this.transport.isUndelivered(error) &&
+              !run.hasReceivedResponse
             ) {
+              callStarted = false;
               run.callStarted = false;
               run.callInFlight = false;
             }
+            if (attemptId !== undefined) {
+              await this.record(
+                run,
+                attemptId,
+                classifyAttemptOutcome(
+                  responseStatus,
+                  !callStarted || this.transport.isUndelivered(error),
+                ),
+              );
+            }
             throw error;
+          } finally {
+            run.callInFlight = false;
           }
         },
       );
@@ -225,14 +294,9 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     }
     const notDispatched =
       !run.callStarted ||
-      (run.responseStatus === undefined && this.transport.isUndelivered(error));
-    if (run.attemptId !== undefined) {
-      await this.record(
-        run,
-        run.attemptId,
-        classifyAttemptOutcome(run.responseStatus, notDispatched),
-      );
-    }
+      (!run.hasReceivedResponse &&
+        run.responseStatus === undefined &&
+        this.transport.isUndelivered(error));
     if (notDispatched) {
       await run.reservation.release();
     }

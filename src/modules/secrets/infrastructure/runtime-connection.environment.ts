@@ -90,6 +90,21 @@ export function loadRuntimeConnectionEnvironment(
     ],
     'database runtime secret bundle',
   );
+  if (options.target === 'operator') {
+    for (const [environment, key] of [
+      ['production', 'url'],
+      ['sandbox', 'sandbox_url'],
+    ] as const) {
+      const value = optionalRecordString(
+        database,
+        key,
+        `${environment} runtime database URL`,
+      );
+      const name = `AIHUB_OPERATION_SUSPENSION_${environment.toUpperCase()}_DATABASE_URL`;
+      if (value === undefined) delete env[name];
+      else env[name] = value;
+    }
+  }
   assertAllowedKeys(
     redis,
     [

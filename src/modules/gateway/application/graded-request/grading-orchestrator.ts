@@ -147,6 +147,9 @@ export class GradingOrchestrator implements GradingOrchestratorPort {
         : { identityMode: command.identityMode }),
       scopes: command.scopes,
       signal: command.signal,
+      ...(command.onBeforeDownstreamSend === undefined
+        ? {}
+        : { onBeforeDownstreamSend: command.onBeforeDownstreamSend }),
     });
 
     const dispatch = (

@@ -67,7 +67,10 @@ const gradePayload = {
 };
 
 describe('Writing user identity HTTP flow', () => {
-  const replayMarker = { reserve: async () => true };
+  const replayMarker = {
+    currentTimeSeconds: async () => Math.floor(Date.now() / 1_000),
+    reserve: async () => true,
+  };
   let app: NestFastifyApplication;
   let privateKey: unknown;
   let publicJwk: Record<string, unknown>;

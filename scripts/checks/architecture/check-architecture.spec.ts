@@ -1430,12 +1430,12 @@ describe('cross-module table access', () => {
       // ADR-0074: Auth asks whether the credential is still actionable.
       'organization_invitations: auth + identity',
       // Metering and Gateway read Organization policy for durable admission.
-      // ADR-0219 keeps creator and grant state in the control plane.
+      // ADR-0222 keeps creator and grant state in the control plane.
       'organizations: gateway + identity + metering',
       // #1950: Speaking's in-flight quota count skips a job the meter charged.
       'usage_records: metering + speaking',
-      // Writing records the active operator account for #816 revocations.
-      'user_accounts: auth + identity + writing',
+      // Gateway records the active operator account for operation suspension.
+      'user_accounts: auth + gateway + identity + writing',
     ]);
   });
 });

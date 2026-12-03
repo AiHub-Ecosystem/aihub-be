@@ -7,9 +7,7 @@ import { type Static, Type } from '@sinclair/typebox';
 const BaseWritingTemplateItemSchema = {
   id: Type.Integer(),
   question: Type.String(),
-  type_id: Type.Integer(),
   type_name: Type.String(),
-  source_id: Type.Integer(),
   source_name: Type.String(),
   image_analysis_status: Type.Boolean(),
   title: Type.Optional(Type.String()),
@@ -19,9 +17,7 @@ const BaseWritingTemplateItemSchema = {
   exam_date: Type.Optional(Type.String()),
   topic: Type.Optional(Type.String()),
   difficulty: Type.Optional(Type.String()),
-  book_id: Type.Optional(Type.Integer()),
   book_name: Type.Optional(Type.String()),
-  test_id: Type.Optional(Type.Integer()),
   test_name: Type.Optional(Type.String()),
 };
 

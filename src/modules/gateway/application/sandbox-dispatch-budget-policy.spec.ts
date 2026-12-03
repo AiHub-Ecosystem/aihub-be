@@ -1,10 +1,52 @@
+import { AppError } from '@/common/errors/app-error';
 import {
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   sandboxDispatchRefusal,
   sandboxOrganizationPolicy,
+  sandboxReservationAccepted,
 } from './sandbox-dispatch-budget-policy';
 
 describe('Sandbox dispatch budget policy', () => {
+  it.each(['policy_unavailable', 'organization_policy_unavailable'] as const)(
+    'makes %s retryable',
+    (outcome) => {
+      let error: unknown;
+      try {
+        sandboxReservationAccepted(outcome);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(AppError);
+      expect(error).toMatchObject({ code: 'INTERNAL_ERROR', retryable: true });
+    },
+  );
+
+  it('counts an existing trial unit once when it enters another approved month', () => {
+    const counts = {
+      organizationCount: 0,
+      organizationLimit: 5,
+      environmentCount: 0,
+    };
+    expect(
+      sandboxDispatchRefusal({
+        ...counts,
+        trial: { keyCount: 2, monthlyCount: 0, alreadyReserved: true },
+      }),
+    ).toBeUndefined();
+    expect(
+      sandboxDispatchRefusal({
+        ...counts,
+        trial: { keyCount: 3, monthlyCount: 0, alreadyReserved: true },
+      }),
+    ).toBe('key_limit');
+    expect(
+      sandboxDispatchRefusal({
+        ...counts,
+        trial: { keyCount: 2, monthlyCount: 0 },
+      }),
+    ).toBe('key_limit');
+  });
+
   it('admits only while both locked reservation counts are below their limits', () => {
     expect(
       sandboxDispatchRefusal({
@@ -83,4 +125,13 @@ describe('Sandbox dispatch budget policy', () => {
       sandboxOrganizationPolicy({ creatorId: null, entitlements: [] }),
     ).toThrow('Sandbox organization policy is unavailable');
   });
+});
+
+it('admits an explicitly granted operator Organization without creator attribution', () => {
+  expect(
+    sandboxOrganizationPolicy({
+      creatorId: null,
+      entitlements: ['sandbox_standing'],
+    }),
+  ).toEqual({ creatorId: null, standing: true });
 });

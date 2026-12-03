@@ -9,6 +9,12 @@ import {
   type GradingOrchestratorPort,
 } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import {
+  OPERATION_SUSPENSION,
+  OPERATION_SUSPENSION_REFUSAL_RECORDER,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
+} from '@/modules/gateway/public/graded-pipeline';
+import {
   SANDBOX_DISPATCH_BUDGET,
   type SandboxDispatchBudgetPort,
 } from '@/modules/gateway/public/sandbox-dispatch-budget';
@@ -50,6 +56,8 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
       METERING_TELEMETRY,
       SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
       SANDBOX_DISPATCH_BUDGET,
+      OPERATION_SUSPENSION,
+      OPERATION_SUSPENSION_REFUSAL_RECORDER,
     ],
     useFactory: (
       repository: SpeakingGradingJobRepositoryPort,
@@ -62,6 +70,8 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
       meteringTelemetry: MeteringTelemetryPort,
       recordOutcome: RecordSpeakingGradingJobOutcome,
       sandboxBudget: SandboxDispatchBudgetPort,
+      operationSuspension: OperationSuspensionPort,
+      recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
     ) =>
       new ProcessSpeakingGradingJob({
         repository,
@@ -74,5 +84,7 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
         meteringTelemetry,
         recordOutcome,
         sandboxBudget,
+        operationSuspension,
+        recordSuspensionRefusal,
       }),
   };

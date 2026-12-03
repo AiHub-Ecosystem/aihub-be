@@ -10,6 +10,7 @@ import type {
   AiSpeakingRuntimeSecrets,
   AiWritingRuntimeSecrets,
   EmailOutboxRuntimeSecrets,
+  LegacyContentBackendRuntimeSecrets,
   ResendRuntimeSecrets,
   RuntimeSecretProvider,
   RuntimeSecretSnapshot,
@@ -29,6 +30,8 @@ type ReadFile = (path: string) => string;
  */
 const WEB_SESSION_CLIENT_SECRET_MIN_LENGTH = 43;
 const WEB_SESSION_CLIENT_SECRET_PATTERN = /^[A-Za-z0-9_+/=-]+$/;
+/** The token68 alphabet: a credential that is safe to send as a header value. */
+const HEADER_CREDENTIAL_PATTERN = /^[A-Za-z0-9._~+/-]+=*$/;
 
 export interface RuntimeSecretProviderOptions {
   readonly nodeEnv: string | undefined;
@@ -93,7 +96,10 @@ function readWritingPracticePreviewToken(
       'Writing practice preview credential file is unreadable',
     );
   }
-  if (token === standardToken.trim() || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
+  if (
+    token === standardToken.trim() ||
+    !HEADER_CREDENTIAL_PATTERN.test(token)
+  ) {
     throw configurationError('Writing practice preview credential is invalid');
   }
   return token;
@@ -166,6 +172,7 @@ function loadFromEnvironment(
 
   const seaweedfs = loadOptionalSeaweedFs(options.values);
   const emailOutbox = loadEmailOutboxFromEnvironment(options.values);
+  const legacyKey = options.values['AIHUB_LEGACY_BACKEND_INTERNAL_KEY'];
   return freezeSnapshot(
     aiSpeaking,
     aiWriting,
@@ -174,6 +181,7 @@ function loadFromEnvironment(
     seaweedfs,
     emailOutbox,
     loadOptionalWebSession(options.values),
+    toLegacyContentBackendSecrets(hasValue(legacyKey) ? legacyKey : undefined),
   );
 }
 
@@ -210,6 +218,7 @@ function loadFromAgentFile(
       'seaweedfs',
       'email-outbox',
       'web-session',
+      'legacy-content-backend',
     ],
     'runtime secret document',
   );
@@ -327,6 +336,9 @@ function loadFromAgentFile(
     seaweedfs,
     emailOutbox,
     webSession,
+    toLegacyContentBackendSecrets(
+      readLegacyContentBackendKey(root['legacy-content-backend']),
+    ),
   );
 }
 
@@ -423,6 +435,25 @@ function webSessionClientSecret(value: string): string {
   return value;
 }
 
+/** Optional in both sources (#2250); a key that is present must be header-safe. */
+function toLegacyContentBackendSecrets(
+  internalKey: string | undefined,
+): LegacyContentBackendRuntimeSecrets | undefined {
+  if (internalKey === undefined) return undefined;
+  if (!HEADER_CREDENTIAL_PATTERN.test(internalKey)) {
+    throw configurationError('Legacy Content Backend internal key is invalid');
+  }
+  return { internalKey };
+}
+
+function readLegacyContentBackendKey(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const label = 'Legacy Content Backend runtime secret bundle';
+  const record = asRecord(value, label);
+  assertAllowedKeys(record, ['internal_key'], label);
+  return requiredRecordString(record, 'internal_key', `${label} internal key`);
+}
+
 function loadOptionalSeaweedFs(
   values: SecretValues,
 ): SeaweedFsRuntimeSecrets | undefined {
@@ -462,6 +493,7 @@ function freezeSnapshot(
   seaweedfs: SeaweedFsRuntimeSecrets | undefined,
   emailOutbox: EmailOutboxRuntimeSecrets,
   webSession: WebSessionRuntimeSecrets | undefined,
+  legacyContentBackend: LegacyContentBackendRuntimeSecrets | undefined,
 ): RuntimeSecretSnapshot {
   const snapshot = {
     aiSpeaking: Object.freeze(aiSpeaking),
@@ -476,6 +508,9 @@ function freezeSnapshot(
     ...(webSession === undefined
       ? {}
       : { webSession: Object.freeze(webSession) }),
+    ...(legacyContentBackend === undefined
+      ? {}
+      : { legacyContentBackend: Object.freeze(legacyContentBackend) }),
   };
   return Object.freeze(snapshot);
 }

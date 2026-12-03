@@ -8,6 +8,7 @@ import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { isRecord } from '@/common/is-record';
 import type { DispatchAttemptUnresolvedSample } from '@/common/observability/metrics/metrics';
 import type {
+  DispatchAttemptDrainPort,
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
   DispatchAttemptStart,
@@ -23,11 +24,12 @@ const INSERT_DISPATCH_ATTEMPT_SQL = `
     request_id,
     organization_id,
     operation,
+    environment,
     created_at,
     unknown_after
   )
-  SELECT $1, $2, $3, $4, created_at,
-         created_at + ($5::bigint * 2 * INTERVAL '1 millisecond')
+  SELECT $1, $2, $3, $4, $5, created_at,
+         created_at + ($6::bigint * 2 * INTERVAL '1 millisecond')
   FROM (SELECT clock_timestamp() AS created_at) AS dispatch_clock
 `;
 
@@ -49,6 +51,14 @@ const UNRESOLVED_DISPATCH_ATTEMPTS_SQL = `
   GROUP BY 1
 `;
 
+const POTENTIALLY_SENDING_DISPATCH_ATTEMPTS_SQL = `
+  SELECT COUNT(*)::bigint AS count
+  FROM dispatch_attempts
+  WHERE operation = $1
+    AND environment = $2
+    AND (outcome IS NULL OR outcome = 'outcome_unknown')
+`;
+
 function countFromRow(value: unknown): DispatchAttemptUnresolvedSample {
   if (!isRecord(value) || typeof value['operation'] !== 'string') {
     throw internalError('dispatch attempt metric row is invalid');
@@ -68,8 +78,15 @@ interface DispatchAttemptUnresolvedRow {
   readonly unresolved_count: bigint;
 }
 
+interface PotentiallySendingDispatchAttemptCountRow {
+  readonly count: bigint;
+}
+
 export class PostgresDispatchAttemptRepository
-  implements DispatchAttemptRecordPort, OnModuleDestroy
+  implements
+    DispatchAttemptRecordPort,
+    DispatchAttemptDrainPort,
+    OnModuleDestroy
 {
   constructor(private readonly client: PrismaMeteringClient) {}
 
@@ -85,6 +102,7 @@ export class PostgresDispatchAttemptRepository
           input.requestId,
           input.organizationId,
           input.operation,
+          input.environment,
           input.operationTimeoutMs,
         ),
     );
@@ -107,6 +125,20 @@ export class PostgresDispatchAttemptRepository
         });
       },
     );
+  }
+
+  async getPotentiallySendingCount(
+    operation: DispatchAttemptStart['operation'],
+    environment: DispatchAttemptStart['environment'],
+  ): Promise<number> {
+    const rows = await this.client.$queryRawUnsafe<
+      readonly PotentiallySendingDispatchAttemptCountRow[]
+    >(POTENTIALLY_SENDING_DISPATCH_ATTEMPTS_SQL, operation, environment);
+    const count = safeNonNegativeCount(rows[0]?.count);
+    if (count === undefined) {
+      throw internalError('dispatch attempt drain count is invalid');
+    }
+    return count;
   }
 
   async getUnresolvedByOperation(): Promise<

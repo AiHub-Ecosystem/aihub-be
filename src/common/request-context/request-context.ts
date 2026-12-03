@@ -12,4 +12,5 @@ export interface RequestContext {
   readonly identityMode?: UserIdentityMode;
   readonly scopes: readonly string[];
   readonly signal: AbortSignal;
+  readonly onBeforeDownstreamSend?: () => Promise<void>;
 }

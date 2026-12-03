@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { decodeJwt } from 'jose';
@@ -13,6 +14,16 @@ import {
   safeContainerError,
   waitReady,
 } from './n-minus-one-runtime';
+
+it('prepares the runtime Prisma client before the source CLI compatibility probes', () => {
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+
+  expect(scripts['ci:check-n-minus-one']).toBe(
+    'node scripts/generate/generate-prisma-client.mjs --runtime && tsx scripts/ci/n-minus-one/n-minus-one-compatibility.ts',
+  );
+});
 
 it('clears the database-scoped N-1 publication and replication slot', async () => {
   const query = jest

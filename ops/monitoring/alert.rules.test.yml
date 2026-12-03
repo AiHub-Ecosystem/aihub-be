@@ -1194,3 +1194,39 @@ tests:
       - eval_time: 15m
         alertname: AIHUBEmailPasswordResetHandoffSlow
         exp_alerts: []
+
+  - name: sandbox budget reaches fifty percent before mid-month
+    interval: 1m
+    input_series:
+      - series: 'aihub_sandbox_dispatch_reservations{pool="environment",job="aihub-sandbox-app"}'
+        values: "250+0x10"
+      - series: 'aihub_sandbox_dispatch_limit{pool="environment",job="aihub-sandbox-app"}'
+        values: "500+0x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBSandboxDispatchBudgetHalfUsed
+        exp_alerts:
+          - exp_labels:
+              job: aihub-sandbox-app
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+            exp_annotations:
+              summary: "Sandbox dispatch budget is at least half used before mid-month"
+              description: "The Sandbox environment has used 50% of its configured monthly dispatch budget before the middle of the UTC month."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#sandbox-dispatch-budget
+
+  - name: Sandbox budget stays quiet below half usage and after UTC day fifteen
+    interval: 1h
+    input_series:
+      - series: 'aihub_sandbox_dispatch_reservations{pool="environment",job="aihub-sandbox-app"}'
+        values: "249+0x360 250+0x48"
+      - series: 'aihub_sandbox_dispatch_limit{pool="environment",job="aihub-sandbox-app"}'
+        values: "500+0x409"
+    alert_rule_test:
+      - eval_time: 359h
+        alertname: AIHUBSandboxDispatchBudgetHalfUsed
+        exp_alerts: []
+      - eval_time: 362h
+        alertname: AIHUBSandboxDispatchBudgetHalfUsed
+        exp_alerts: []

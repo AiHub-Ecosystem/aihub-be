@@ -6,6 +6,7 @@ import type { SandboxDispatchBudgetPort } from '@/modules/gateway/application/sa
 import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
+  DispatchAttemptStart,
 } from '@/modules/metering/public/dispatch-attempts';
 import { DispatchAttemptPolicy } from './dispatch-attempt-policy';
 import type { DownstreamRetryBudgetPort } from './downstream-retry-budget.port';
@@ -81,8 +82,12 @@ function fixture(
   } = {},
 ) {
   const transport = new FakeTransport();
+  const starts: DispatchAttemptStart[] = [];
   const outcomes: DispatchAttemptOutcome[] = [];
-  const beginAttempt = jest.fn(async () => 'attempt-1');
+  const beginAttempt = jest.fn(async (input: DispatchAttemptStart) => {
+    starts.push(input);
+    return `attempt-${starts.length}`;
+  });
   const attempts: DispatchAttemptRecordPort = {
     beginAttempt,
     recordOutcome: jest.fn(async (_organizationId, _id, outcome) => {
@@ -123,11 +128,15 @@ function fixture(
       async () => true,
       () => options.retryAfter503Safe === true,
     ),
+    undefined,
+    { isSuspended: async () => false },
+    jest.fn(),
   );
   return {
     dispatcher,
     transport,
     beginAttempt,
+    starts,
     outcomes,
     reserve,
     release,
@@ -151,12 +160,85 @@ async function rejection(promise: Promise<unknown>): Promise<AppError> {
 
 describe('GuardedOperationDispatcher', () => {
   it('records response_received and returns the transport result', async () => {
-    const { dispatcher, outcomes } = fixture();
+    const { dispatcher, outcomes, starts } = fixture();
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', input, context()),
     ).resolves.toBe(result);
     expect(outcomes).toEqual(['response_received']);
+    expect(starts).toMatchObject([{ environment: 'production' }]);
+  });
+
+  it('registers each send retry against the originating environment', async () => {
+    const retryableFailure = new Error('connection dropped');
+    const retryBudget = {
+      isEnabled: () => true,
+      expectedAttemptMs: () => 1,
+      recordFirstAttempt: async () => true,
+      reserveRetry: async () => 'admitted' as const,
+    };
+    const { dispatcher, starts, outcomes, transport } = fixture({
+      retryBudget,
+    });
+    transport.undelivered = true;
+    transport.retryablePreSendFailure = retryableFailure;
+    let sends = 0;
+    transport.behavior = async () => {
+      if (++sends === 1) throw retryableFailure;
+      return result;
+    };
+
+    await expect(
+      dispatcher.dispatch(
+        'writing.task1.grade',
+        input,
+        context({ sandbox: true }),
+      ),
+    ).resolves.toBe(result);
+
+    expect(starts).toHaveLength(2);
+    expect(starts.map(({ environment }) => environment)).toEqual([
+      'sandbox',
+      'sandbox',
+    ]);
+    expect(outcomes).toEqual(['not_dispatched', 'response_received']);
+  });
+
+  it('refuses a suspended operation before each downstream send', async () => {
+    const { transport, outcomes, release, beginAttempt } = fixture();
+    const suspended = new GuardedOperationDispatcher(
+      transport as unknown as OperationTransportPort,
+      {
+        beginAttempt,
+        recordOutcome: async (_organizationId, _id, outcome) => {
+          outcomes.push(outcome);
+        },
+      },
+      new SandboxAdmission(
+        {
+          reserve: async () => true,
+          release,
+          allowanceFor: jest.fn(),
+        } as unknown as SandboxDispatchBudgetPort,
+        jest.fn(),
+      ),
+      {
+        deadlineMsRemaining: jest.fn(),
+        cancelledByDeadline: jest.fn(),
+        downstreamRetryEvent: jest.fn(),
+      },
+      jest.fn(),
+      new DispatchAttemptPolicy(undefined, () => false),
+      undefined,
+      { isSuspended: async () => true },
+      jest.fn(),
+    );
+
+    await expect(
+      suspended.dispatch('writing.task1.grade', input, context()),
+    ).rejects.toMatchObject({ code: 'AI_SERVICE_UNAVAILABLE' });
+    expect(transport.calls).toHaveLength(0);
+    expect(outcomes).toEqual(['not_dispatched']);
   });
 
   it('hands the transport the remaining deadline and a signal', async () => {
@@ -329,7 +411,12 @@ describe('GuardedOperationDispatcher', () => {
       ).rejects.toBe(refused);
 
       expect(transport.calls).toHaveLength(4);
-      expect(outcomes).toEqual(['response_received']);
+      expect(outcomes).toEqual([
+        'response_received',
+        'not_dispatched',
+        'not_dispatched',
+        'not_dispatched',
+      ]);
       expect(release).not.toHaveBeenCalled();
     });
 

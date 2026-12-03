@@ -18,6 +18,7 @@ import {
 } from '@/contracts/writing/chart-upload';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
 import { RATE_LIMITER } from '@/modules/gateway/application/rate-limiter.port';
 import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
 import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
@@ -399,6 +400,8 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
       .useValue(new InMemoryIdempotencyRepository())
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue(noOpDispatchAttemptRecord)
+      .overrideProvider(OPERATION_SUSPENSION)
+      .useValue({ isSuspended: async () => false })
       .overrideProvider(SANDBOX_DISPATCH_BUDGET)
       .useValue({ reserve: async () => true, release: async () => {} })
       .compile();

@@ -24,6 +24,8 @@ export interface SignedUserAssertionInput {
   readonly organizationId: string;
   /** The Organization's active identity configuration, already loaded. */
   readonly config: OrganizationIdentityConfig;
+  /** Rechecks the configuration before this assertion is admitted. */
+  readonly isConfigurationCurrent?: () => Promise<boolean>;
 }
 
 const ASSERTION_CLOCK_SKEW_SECONDS = 60;
@@ -253,21 +255,37 @@ export class UserAssertionVerifier {
       }
     }
 
-    const nowSeconds = this.now();
+    let nowSeconds: number;
+    try {
+      nowSeconds = await this.replayMarkers.currentTimeSeconds();
+    } catch (error) {
+      throw identityProviderUnavailable(error);
+    }
     const claims = validateClaims(
       verified,
       config,
-      this.now(),
+      nowSeconds,
       this.runtimeScope === 'sandbox' ? SANDBOX_ASSERTION_AUDIENCE : 'aihub',
     );
+    if (input.isConfigurationCurrent !== undefined) {
+      let current: boolean;
+      try {
+        current = await input.isConfigurationCurrent();
+      } catch (error) {
+        throw identityProviderUnavailable(error);
+      }
+      if (!current) {
+        throw invalidSignedUserAssertion();
+      }
+    }
     let reserved: boolean;
     try {
       reserved = await this.replayMarkers.reserve({
         organizationId: input.organizationId,
         environment: this.runtimeScope,
         jti: claims.jti,
-        ttlSeconds:
-          claims.expirationSeconds + ASSERTION_CLOCK_SKEW_SECONDS - nowSeconds,
+        expiresAtSeconds:
+          claims.expirationSeconds + ASSERTION_CLOCK_SKEW_SECONDS,
       });
     } catch (error) {
       throw identityProviderUnavailable(error);

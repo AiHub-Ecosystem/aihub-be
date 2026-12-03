@@ -137,7 +137,7 @@ function completionEvent(
       evidence?.totalMs ?? requestDurationMs(request.raw, reply.elapsedTime),
     ...(admissionMs === undefined ? {} : { admission_ms: admissionMs }),
     ...(completionMs === undefined ? {} : { completion_ms: completionMs }),
-    outcome: requestOutcome(statusCode, errorCode),
+    outcome: requestOutcome(statusCode, errorCode, request.aihubLocalRefusal),
     ...(errorCode === undefined ? {} : { error_code: errorCode }),
     ...(request.aihubAuth === undefined ||
     request.aihubAuth.apiKeyId === 'local-development'
@@ -182,7 +182,11 @@ function recordRequestMetrics(
     gradingJobRouteForRequest(request.method, template) ??
     UNMATCHED_ROUTE;
 
-  const outcome = requestOutcome(reply.statusCode, request.aihubFailureCode);
+  const outcome = requestOutcome(
+    reply.statusCode,
+    request.aihubFailureCode,
+    request.aihubLocalRefusal,
+  );
   const tokens = evidence === undefined ? undefined : tokensOf(evidence);
   const admissionMs = requestAdmissionMs(request.raw);
   const dimensions = requestGradedDimensions(request);

@@ -100,6 +100,7 @@ function fixture() {
   const resolver = new UserIdentityResolver(
     repository,
     new UserAssertionVerifier(keys, new JoseUserAssertionCrypto(), {
+      currentTimeSeconds: async () => Math.floor(Date.now() / 1_000),
       reserve: async () => true,
     }),
   );

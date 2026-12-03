@@ -1,4 +1,4 @@
-import { Counter, Gauge } from '@prometheus-io/client';
+import { Counter } from '@prometheus-io/client';
 
 import { internalError } from '@/common/errors/app-error';
 import { registry } from '@/common/observability/metrics/metrics';
@@ -6,6 +6,7 @@ import {
   SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   SANDBOX_STANDING_MONTHLY_RESERVE,
+  type SandboxOrganizationPolicy,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
@@ -22,6 +23,7 @@ import type {
 import { quotaPeriod } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
+import { sandboxBudgetMetrics } from './sandbox-budget-metrics';
 
 const trialReservations = new Counter({
   name: 'aihub_sandbox_trial_reservations_total',
@@ -29,41 +31,9 @@ const trialReservations = new Counter({
   labelNames: ['outcome'],
   registers: [registry],
 });
-const sandboxReservations = new Gauge({
-  name: 'aihub_sandbox_dispatch_reservations',
-  help: 'Reserved Sandbox dispatches by pool.',
-  labelNames: ['pool'],
-  registers: [registry],
-});
-const sandboxLimits = new Gauge({
-  name: 'aihub_sandbox_dispatch_limit',
-  help: 'Configured Sandbox dispatch limit by pool.',
-  labelNames: ['pool'],
-  registers: [registry],
-});
-
 function recordTrialReservation(outcome: SandboxReservationOutcome): void {
   try {
     trialReservations.inc({ outcome });
-  } catch {
-    // Monitoring cannot change a committed reservation decision.
-  }
-}
-
-function recordUsage(
-  environmentCount: number,
-  customerCount: number,
-  standingCount: number,
-  environmentLimit: number,
-  standingReserve: number,
-): void {
-  try {
-    sandboxReservations.set({ pool: 'environment' }, environmentCount);
-    sandboxReservations.set({ pool: 'customer' }, customerCount);
-    sandboxReservations.set({ pool: 'standing' }, standingCount);
-    sandboxLimits.set({ pool: 'environment' }, environmentLimit);
-    sandboxLimits.set({ pool: 'customer' }, environmentLimit - standingReserve);
-    sandboxLimits.set({ pool: 'standing' }, standingReserve);
   } catch {
     // Monitoring cannot change a committed reservation decision.
   }
@@ -81,11 +51,6 @@ type AllowanceReader = Pick<
   PrismaClient,
   'sandboxAllowanceOverride' | 'sandboxAllowanceDefault'
 >;
-
-type OrganizationPolicy = {
-  readonly creatorId: string;
-  readonly standing: boolean;
-};
 
 /** Lets callers release reservations inside an existing Organization transaction. */
 export async function releaseSandboxDispatchReservations(
@@ -125,7 +90,7 @@ async function effectiveAllowance(
 async function organizationPolicy(
   reader: PrismaClient | undefined,
   organizationId: string,
-): Promise<OrganizationPolicy> {
+): Promise<SandboxOrganizationPolicy> {
   if (reader === undefined) throw sandboxPolicyUnavailable();
   try {
     const organization = await reader.organization.findUnique({
@@ -147,6 +112,7 @@ export class PostgresSandboxDispatchBudget
   implements SandboxDispatchBudgetPort
 {
   private readonly client: PersistenceClient;
+  private stopMetrics: (() => void) | undefined;
   private readonly accountMonthlyLimit: number;
   private readonly environmentMonthlyLimit: number;
   private readonly standingMonthlyReserve: number;
@@ -173,48 +139,91 @@ export class PostgresSandboxDispatchBudget
   }
 
   async reserve(input: SandboxDispatchReservation): Promise<boolean> {
-    const now = this.now();
+    const isTrial = input.organizationId === this.trial?.organizationId;
+    for (;;) {
+      const outcome = await this.reserveAt(input, this.now()).catch(
+        (error: unknown) => {
+          if (isTrial) recordTrialReservation('unavailable');
+          throw error;
+        },
+      );
+      if (outcome === 'month_changed') continue;
+      if (isTrial) recordTrialReservation(outcome);
+      return sandboxReservationAccepted(outcome);
+    }
+  }
+
+  private async reserveAt(
+    input: SandboxDispatchReservation,
+    now: Date,
+  ): Promise<SandboxReservationOutcome | 'month_changed'> {
     const { monthNumber, start: monthStart, key: month } = quotaPeriod(now);
     const isTrial = input.organizationId === this.trial?.organizationId;
     const apiKeyId = isTrial ? input.apiKeyId : undefined;
-    const governed = this.controlPlaneRead !== undefined;
 
-    const outcome = await organizationTransaction(
+    return organizationTransaction(
       this.client,
       input.organizationId,
-      async (transaction): Promise<SandboxReservationOutcome> => {
-        if (isTrial) {
-          if (apiKeyId === undefined || this.trial?.approvedMonth !== month) {
-            return 'unavailable';
-          }
+      async (
+        transaction,
+      ): Promise<SandboxReservationOutcome | 'month_changed'> => {
+        if (apiKeyId !== undefined) {
+          // One key can own reservations on each side of UTC month rollover.
           await transaction.$executeRawUnsafe(
             'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
             apiKeyId,
           );
         }
 
-        const held = await transaction.sandboxDispatchReservation.findUnique({
-          where: { requestId: input.requestId },
-        });
-        if (held !== null) {
-          if (
-            isTrial &&
-            this.trial?.approvedMonth !== quotaPeriod(this.now()).key
-          )
-            return 'unavailable';
-          return held.status === 'reserved' &&
-            held.organizationId === input.organizationId &&
-            (apiKeyId === undefined || held.apiKeyId === apiKeyId)
-            ? 'held'
-            : 'reservation_conflict';
-        }
-
-        // ponytail: one lock per UTC month serializes the Sandbox admission check; split by Organization if dispatch volume makes this a bottleneck.
+        // ponytail: one month lock preserves shared-cap atomicity; review lock latency before raising the ceiling to 5,000 dispatches (ADR-0222).
         await transaction.$executeRawUnsafe(
           'SELECT pg_advisory_xact_lock($1, $2)',
           182,
           monthNumber,
         );
+
+        // Read after the month lock so duplicate rollover attempts see the move.
+        const held = await transaction.sandboxDispatchReservation.findUnique({
+          where: { requestId: input.requestId },
+        });
+        if (quotaPeriod(this.now()).monthNumber !== monthNumber)
+          return 'month_changed';
+        if (held !== null) {
+          if (
+            held.status !== 'reserved' ||
+            held.organizationId !== input.organizationId ||
+            (apiKeyId !== undefined && held.apiKeyId !== apiKeyId) ||
+            held.monthStart > monthStart
+          )
+            return 'reservation_conflict';
+        }
+
+        const priorReservation = {
+          requestId: input.requestId,
+          organizationId: input.organizationId,
+          status: 'reserved',
+          monthStart: held?.monthStart ?? monthStart,
+        };
+        const refuse = async (
+          reason: SandboxReservationOutcome,
+        ): Promise<SandboxReservationOutcome> => {
+          if (held !== null) {
+            await transaction.sandboxDispatchReservation.updateMany({
+              where: priorReservation,
+              data: { status: 'released', releasedAt: now },
+            });
+          }
+          return reason;
+        };
+        if (
+          isTrial &&
+          (apiKeyId === undefined || this.trial?.approvedMonth !== month)
+        )
+          return refuse('unavailable');
+        if (held?.monthStart.getTime() === monthStart.getTime())
+          return quotaPeriod(this.now()).monthNumber === monthNumber
+            ? 'held'
+            : 'month_changed';
 
         const monthlyLimit = await effectiveAllowance(
           transaction,
@@ -222,16 +231,21 @@ export class PostgresSandboxDispatchBudget
           monthStart,
         );
         if (monthlyLimit === null) {
-          throw internalError('Sandbox allowance policy is unavailable');
+          // Commit the old unit's release before reporting a missing policy.
+          return refuse('policy_unavailable');
         }
 
-        const policy =
-          governed && !isTrial
-            ? await organizationPolicy(
-                this.controlPlaneRead,
-                input.organizationId,
-              )
-            : undefined;
+        let policy: SandboxOrganizationPolicy | undefined;
+        try {
+          if (!isTrial && held?.pool !== 'standing')
+            policy = await organizationPolicy(
+              this.controlPlaneRead,
+              input.organizationId,
+            );
+        } catch {
+          return refuse('organization_policy_unavailable');
+        }
+        const pool = held?.pool ?? (policy?.standing ? 'standing' : 'customer');
         const reserved = { status: 'reserved', monthStart } as const;
         const organizationCount =
           await transaction.sandboxDispatchReservation.count({
@@ -241,30 +255,28 @@ export class PostgresSandboxDispatchBudget
           await transaction.sandboxDispatchReservation.count({
             where: reserved,
           });
-        const customerPoolCount = governed
-          ? await transaction.sandboxDispatchReservation.count({
-              where: { ...reserved, pool: 'customer' },
-            })
-          : 0;
-        const standingPoolCount = governed
-          ? await transaction.sandboxDispatchReservation.count({
-              where: { ...reserved, pool: 'standing' },
-            })
-          : 0;
+        const customerPoolCount =
+          await transaction.sandboxDispatchReservation.count({
+            where: { ...reserved, pool: 'customer' },
+          });
+        const standingPoolCount =
+          await transaction.sandboxDispatchReservation.count({
+            where: { ...reserved, pool: 'standing' },
+          });
         let accountCount: number | undefined;
-        if (policy?.standing === false) {
+        if (!isTrial && pool === 'customer') {
           const controlPlaneRead = this.controlPlaneRead;
-          if (controlPlaneRead === undefined) {
-            throw sandboxPolicyUnavailable();
+          if (controlPlaneRead === undefined || policy?.creatorId == null) {
+            return refuse('organization_policy_unavailable');
           }
           const organizations = await controlPlaneRead.organization
             .findMany({
               where: { createdByUserAccountId: policy.creatorId },
               select: { id: true },
             })
-            .catch(() => {
-              throw sandboxPolicyUnavailable();
-            });
+            .catch(() => null);
+          if (organizations === null)
+            return refuse('organization_policy_unavailable');
           accountCount = await transaction.sandboxDispatchReservation.count({
             where: {
               ...reserved,
@@ -273,7 +285,7 @@ export class PostgresSandboxDispatchBudget
             },
           });
         }
-        let trial: { keyCount: number; monthlyCount: number } | undefined;
+        let trial: Parameters<typeof sandboxDispatchRefusal>[0]['trial'];
         if (apiKeyId !== undefined) {
           const [keyCount, monthlyCount] = await Promise.all([
             transaction.sandboxDispatchReservation.count({
@@ -287,10 +299,14 @@ export class PostgresSandboxDispatchBudget
               where: { ...reserved, apiKeyId: { not: null } },
             }),
           ]);
-          trial = { keyCount, monthlyCount };
-          if (this.trial?.approvedMonth !== quotaPeriod(this.now()).key)
-            return 'unavailable';
+          trial = {
+            keyCount,
+            monthlyCount,
+            alreadyReserved: held !== null,
+          };
         }
+        if (quotaPeriod(this.now()).monthNumber !== monthNumber)
+          return 'month_changed';
         const refusal = sandboxDispatchRefusal({
           organizationCount,
           organizationLimit: monthlyLimit,
@@ -299,18 +315,29 @@ export class PostgresSandboxDispatchBudget
             : { accountCount, accountLimit: this.accountMonthlyLimit }),
           environmentCount,
           environmentLimit: this.environmentMonthlyLimit,
-          ...(governed
+          ...(pool === 'standing'
             ? {
-                customerPoolCount,
-                customerPoolLimit:
-                  this.environmentMonthlyLimit - this.standingMonthlyReserve,
                 standingPoolCount,
                 standingPoolLimit: this.standingMonthlyReserve,
               }
-            : {}),
+            : {
+                customerPoolCount,
+                customerPoolLimit:
+                  this.environmentMonthlyLimit - this.standingMonthlyReserve,
+              }),
           ...(trial === undefined ? {} : { trial }),
         });
-        if (refusal !== undefined) return refusal;
+        if (refusal !== undefined) return refuse(refusal);
+
+        if (held !== null) {
+          const moved = await transaction.sandboxDispatchReservation.updateMany(
+            {
+              where: priorReservation,
+              data: { monthStart },
+            },
+          );
+          return moved.count === 1 ? 'reserved' : 'reservation_conflict';
+        }
 
         await transaction.sandboxDispatchReservation.create({
           data: {
@@ -318,93 +345,43 @@ export class PostgresSandboxDispatchBudget
             organizationId: input.organizationId,
             monthStart,
             createdAt: now,
-            ...(governed
-              ? { pool: policy?.standing ? 'standing' : 'customer' }
-              : {}),
+            pool,
             ...(apiKeyId === undefined ? {} : { apiKeyId }),
           },
         });
-        recordUsage(
-          environmentCount + 1,
-          customerPoolCount + (policy?.standing ? 0 : 1),
-          standingPoolCount + (policy?.standing ? 1 : 0),
-          this.environmentMonthlyLimit,
-          this.standingMonthlyReserve,
-        );
         return 'reserved';
-      },
-    ).catch((error: unknown) => {
-      if (isTrial) recordTrialReservation('unavailable');
-      throw error;
-    });
-    if (isTrial) recordTrialReservation(outcome);
-    return sandboxReservationAccepted(outcome);
-  }
-
-  async release(organizationId: string, requestId: string): Promise<void> {
-    await organizationTransaction(
-      this.client,
-      organizationId,
-      async (transaction) => {
-        const { start: monthStart } = quotaPeriod(this.now());
-        await releaseSandboxDispatchReservations(
-          transaction,
-          organizationId,
-          requestId,
-          this.now(),
-        );
-        const reservation = { status: 'reserved', monthStart } as const;
-        const [environmentCount, customerPoolCount, standingPoolCount] =
-          await Promise.all([
-            transaction.sandboxDispatchReservation.count({
-              where: reservation,
-            }),
-            transaction.sandboxDispatchReservation.count({
-              where: { ...reservation, pool: 'customer' },
-            }),
-            transaction.sandboxDispatchReservation.count({
-              where: { ...reservation, pool: 'standing' },
-            }),
-          ]);
-        recordUsage(
-          environmentCount,
-          customerPoolCount,
-          standingPoolCount,
-          this.environmentMonthlyLimit,
-          this.standingMonthlyReserve,
-        );
       },
     );
   }
 
-  async onModuleInit(): Promise<void> {
-    await this.refreshUsage();
+  async release(organizationId: string, requestId: string): Promise<void> {
+    await organizationTransaction(this.client, organizationId, (transaction) =>
+      releaseSandboxDispatchReservations(
+        transaction,
+        organizationId,
+        requestId,
+        this.now(),
+      ),
+    );
   }
 
-  private async refreshUsage(): Promise<void> {
-    const { start: monthStart } = quotaPeriod(this.now());
-    const reservation = { status: 'reserved', monthStart } as const;
-    try {
-      const [environmentCount, customerPoolCount, standingPoolCount] =
-        await Promise.all([
-          this.client.sandboxDispatchReservation.count({ where: reservation }),
-          this.client.sandboxDispatchReservation.count({
-            where: { ...reservation, pool: 'customer' },
-          }),
-          this.client.sandboxDispatchReservation.count({
-            where: { ...reservation, pool: 'standing' },
-          }),
-        ]);
-      recordUsage(
-        environmentCount,
-        customerPoolCount,
-        standingPoolCount,
-        this.environmentMonthlyLimit,
-        this.standingMonthlyReserve,
-      );
-    } catch {
-      // Monitoring cannot change admission or release decisions.
-    }
+  onModuleInit(): void {
+    this.stopMetrics = sandboxBudgetMetrics.setSource(async () => {
+      const { start: monthStart } = quotaPeriod(this.now());
+      const counts = await this.client.sandboxDispatchReservation.groupBy({
+        by: ['pool'],
+        where: { status: 'reserved', monthStart },
+        _count: { _all: true },
+      });
+      return {
+        customer:
+          counts.find(({ pool }) => pool === 'customer')?._count._all ?? 0,
+        standing:
+          counts.find(({ pool }) => pool === 'standing')?._count._all ?? 0,
+        environmentLimit: this.environmentMonthlyLimit,
+        standingReserve: this.standingMonthlyReserve,
+      };
+    });
   }
 
   async allowanceFor(
@@ -464,6 +441,7 @@ export class PostgresSandboxDispatchBudget
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.stopMetrics?.();
     await this.client.close?.();
   }
 }

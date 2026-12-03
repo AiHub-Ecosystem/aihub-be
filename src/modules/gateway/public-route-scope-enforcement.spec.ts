@@ -14,6 +14,8 @@ import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   ApiKeyGuard,
   ApiKeyUserIdentityGuard,
+  PRACTICE_CONTENT_API_KEY_SCOPES,
+  PracticeContentApiKeyGuard,
   REQUIRED_API_KEY_SCOPE_METADATA,
   REQUIRED_OPERATION_METADATA,
   RequireApiKeyScope,
@@ -83,6 +85,9 @@ function enforcedScopes(
   );
   if (typeof scope === 'string' && guards.includes(ApiKeyUserIdentityGuard)) {
     return [scope];
+  }
+  if (guards.includes(PracticeContentApiKeyGuard)) {
+    return PRACTICE_CONTENT_API_KEY_SCOPES;
   }
   const operation: unknown = Reflect.getMetadata(
     REQUIRED_OPERATION_METADATA,

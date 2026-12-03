@@ -11,14 +11,16 @@ export interface SandboxOrganizationPolicyInput {
 }
 
 export interface SandboxOrganizationPolicy {
-  readonly creatorId: string;
+  readonly creatorId: string | null;
   readonly standing: boolean;
 }
 
-export function sandboxPolicyUnavailable(): AppError {
+export function sandboxPolicyUnavailable(
+  message = 'Sandbox organization policy is unavailable',
+): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
-    message: 'Sandbox organization policy is unavailable',
+    message,
     publicMessage: 'Internal server error',
     retryable: true,
   });
@@ -27,12 +29,16 @@ export function sandboxPolicyUnavailable(): AppError {
 export function sandboxOrganizationPolicy(
   input: SandboxOrganizationPolicyInput,
 ): SandboxOrganizationPolicy {
-  if (input.creatorId === undefined || input.creatorId === null) {
+  const standing = input.entitlements.includes(SANDBOX_STANDING_ENTITLEMENT);
+  if (
+    input.creatorId === undefined ||
+    (input.creatorId === null && !standing)
+  ) {
     throw sandboxPolicyUnavailable();
   }
   return {
     creatorId: input.creatorId,
-    standing: input.entitlements.includes(SANDBOX_STANDING_ENTITLEMENT),
+    standing,
   };
 }
 
@@ -55,7 +61,11 @@ interface SandboxDispatchCounts {
   readonly customerPoolLimit?: number;
   readonly standingPoolCount?: number;
   readonly standingPoolLimit?: number;
-  readonly trial?: { readonly keyCount: number; readonly monthlyCount: number };
+  readonly trial?: {
+    readonly keyCount: number;
+    readonly monthlyCount: number;
+    readonly alreadyReserved?: boolean;
+  };
 }
 
 type SandboxDispatchRefusal =
@@ -72,13 +82,17 @@ export type SandboxReservationOutcome =
   | 'reserved'
   | 'held'
   | 'reservation_conflict'
+  | 'policy_unavailable'
+  | 'organization_policy_unavailable'
   | 'unavailable';
 
 export function sandboxDispatchRefusal(
   input: SandboxDispatchCounts,
 ): SandboxDispatchRefusal | undefined {
-  if (input.trial && input.trial.keyCount >= SANDBOX_TRIAL_KEY_LIMIT)
-    return 'key_limit';
+  const keyUnits = input.trial
+    ? input.trial.keyCount - (input.trial.alreadyReserved ? 1 : 0)
+    : 0;
+  if (input.trial && keyUnits >= SANDBOX_TRIAL_KEY_LIMIT) return 'key_limit';
   if (input.organizationCount >= input.organizationLimit)
     return 'organization_limit';
   if (
@@ -125,6 +139,12 @@ export function trialOrganizationDispatchLimit(
 export function sandboxReservationAccepted(
   outcome: SandboxReservationOutcome,
 ): boolean {
+  if (outcome === 'organization_policy_unavailable') {
+    throw sandboxPolicyUnavailable();
+  }
+  if (outcome === 'policy_unavailable') {
+    throw sandboxPolicyUnavailable('Sandbox allowance policy is unavailable');
+  }
   if (outcome === 'unavailable') {
     throw new AppError({
       code: 'FORBIDDEN',

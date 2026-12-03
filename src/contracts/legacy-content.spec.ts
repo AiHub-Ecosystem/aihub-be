@@ -23,8 +23,6 @@ function loadFixture(filename: string): unknown {
 
 interface RawTestItem {
   id: number;
-  card_id: string;
-  test_id: number;
   parts: number[];
   title: string;
   source: string;
@@ -38,8 +36,6 @@ interface RawTestItem {
 function sampleTestItem(item: RawTestItem) {
   return {
     id: item.id,
-    card_id: item.card_id,
-    test_id: item.test_id,
     parts: item.parts,
     title: item.title,
     source: item.source,
@@ -56,9 +52,7 @@ describe('Legacy content contracts for /v2', () => {
     const raw = loadFixture('writing-template-task1.200.json') as Array<{
       id: number;
       question: string;
-      typeId: number;
       typeName: string;
-      sourceId: number;
       sourceName: string;
       imageAnalysisStatus: boolean;
       image?: string;
@@ -70,9 +64,7 @@ describe('Legacy content contracts for /v2', () => {
           task_type: 'Task 1' as const,
           id: item.id,
           question: item.question,
-          type_id: item.typeId,
           type_name: item.typeName,
-          source_id: item.sourceId,
           source_name: item.sourceName,
           image_analysis_status: Boolean(item.imageAnalysisStatus),
           image_url: item.image ?? 'https://example.com/img.png',
@@ -89,9 +81,7 @@ describe('Legacy content contracts for /v2', () => {
     const raw = loadFixture('writing-template-task2.200.json') as Array<{
       id: number;
       question: string;
-      typeId: number;
       typeName: string;
-      sourceId: number;
       sourceName: string;
       imageAnalysisStatus: boolean;
     }>;
@@ -102,9 +92,7 @@ describe('Legacy content contracts for /v2', () => {
           task_type: 'Task 2' as const,
           id: item.id,
           question: item.question,
-          type_id: item.typeId,
           type_name: item.typeName,
-          source_id: item.sourceId,
           source_name: item.sourceName,
           image_analysis_status: Boolean(item.imageAnalysisStatus),
         })),
@@ -120,7 +108,6 @@ describe('Legacy content contracts for /v2', () => {
     const raw = loadFixture('speaking-library.200.json') as {
       items: Array<{
         id: number;
-        originalId: number;
         topic: string;
         subtopic: string;
         part: number;
@@ -136,7 +123,6 @@ describe('Legacy content contracts for /v2', () => {
       data: {
         topics: raw.items.slice(0, 5).map((item) => ({
           id: item.id,
-          original_id: item.originalId,
           topic: item.topic,
           subtopic: item.subtopic,
           part: item.part,

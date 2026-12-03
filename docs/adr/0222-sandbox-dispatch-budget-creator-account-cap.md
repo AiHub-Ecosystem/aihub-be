@@ -1,4 +1,4 @@
-# ADR-0219: Cap self-serve Sandbox dispatches by creating User Account
+# ADR-0222: Cap self-serve Sandbox dispatches by creating User Account
 
 - Status: Accepted
 - Date: 2026-12-02
@@ -45,15 +45,18 @@ dispatches are recorded for follow-up.
    Revoking a grant blocks new standing reservations immediately, while existing
    reservations keep their original pool and remain unchanged by grant or
    allowance edits.
-5. **Reservation month.** A reservation belongs to the UTC month in which it is
-   created. A reservation held across rollover remains assigned to its original
-   month. Only rows with status `reserved` count. Release returns capacity at
-   the Organization, Creating User Account, and environment or pool levels.
-6. **Idempotency and concurrency.** Repeating an idempotent submission returns
-   the existing reservation and never reserves another unit, including across a
-   month boundary. A completed successful Writing replay consumes no new unit.
-   Concurrent reservations by several Organizations created by one User Account
-   participate in the same global month lock.
+5. **Reservation month.** Submit reserves in its current UTC month. Queued
+   Speaking jobs revalidate the dispatch month's Organization, account, pool,
+   and environment limits, preserving #2110 and ADR-0159. Admission atomically
+   moves the existing row into that month and retains its pool snapshot. A
+   refusal releases the old unused unit. A month change while waiting or reading
+   retries in a fresh transaction under the new month's lock. Only rows with
+   status `reserved` count. Release returns capacity at every applicable level.
+6. **Idempotency and concurrency.** Same-month idempotent submissions reuse the
+   existing reservation. Rollover revalidation moves the same row without taking
+   a second unit. A completed successful Writing replay consumes no new unit.
+   Concurrent reservations across Organizations created by one account use the
+   global month lock.
 7. **Lifecycle.** A closed User Account cannot create new Organizations, but
    closing or anonymizing it does not remove the creator attribution or release
    existing Organizations from the aggregate cap. Demo or trial retains its
@@ -120,3 +123,24 @@ attribution for budget enforcement.
 The implementation lives in the Gateway Sandbox budget adapter, the control-plane
 organization policy read, migration 0088, runtime configuration, and monitoring
 alerting.
+
+## Integration and rollout
+
+The earlier #443 draft kept queued reservations in their submission month.
+Main's accepted #2110 implementation and ADR-0159 require dispatch-month
+revalidation. This record preserves that behavior and adds the account and pool
+checks under the same lock. ADR-0222 takes the next free number because main
+already assigned ADR-0219 to the Undeliverable Recipient List.
+
+Migration 0088 adds a non-null pool with the `customer` default. N-1 readers
+ignore the new column, and N-1 inserts receive that default. Migration 0089
+validates existing rows. The two migrations are additive. The prior dispatcher
+cannot enforce account or pool limits, so complete the Sandbox dispatcher
+rollout before relying on the standing reserve. Existing operator-provisioned
+Organizations without creator attribution require an explicit `sandbox_standing`
+grant. A null creator alone never grants access.
+
+The month lock serializes admissions across Organizations and database clients.
+Review lock-wait latency before raising the environment ceiling to 5,000 monthly
+dispatches or more. Keep the lock until a replacement preserves atomic checks
+at Organization, creator-account, pool, and environment levels.

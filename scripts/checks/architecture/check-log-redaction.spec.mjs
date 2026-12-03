@@ -157,6 +157,18 @@ await test('analogue identifiers are flagged, and the PR documents the list', ()
   assert.equal(failures.length, 4);
 });
 
+await test('an internal key and the header built from it are flagged', () => {
+  const failures = check({
+    [SRC_FILE]: [
+      'export function demo(logger: { info(record: object): void }, internalKey: string, internalKeyHeader: object) {',
+      '  logger.info({ internalKey });',
+      '  logger.info({ internalKeyHeader });',
+      '}',
+    ].join('\n'),
+  });
+  assert.equal(failures.length, 2);
+});
+
 await test('request.body and response.body are flagged as property accesses', () => {
   const failures = check({
     [SRC_FILE]: [

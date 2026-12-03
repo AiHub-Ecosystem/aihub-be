@@ -4,6 +4,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** The public error code the caller was sent, for the Request Completion Event. */
     aihubFailureCode?: ErrorCode;
+    /** A local admission refusal must not be counted as a provider failure. */
+    aihubLocalRefusal?: boolean;
   }
 }
 
@@ -18,8 +20,10 @@ declare module 'fastify' {
  * instead of one guessed from the status afterwards.
  */
 export function recordRequestFailure(
-  request: { aihubFailureCode?: ErrorCode },
+  request: { aihubFailureCode?: ErrorCode; aihubLocalRefusal?: boolean },
   errorCode: ErrorCode,
+  options: { readonly localRefusal?: boolean } = {},
 ): void {
   request.aihubFailureCode = errorCode;
+  if (options.localRefusal === true) request.aihubLocalRefusal = true;
 }

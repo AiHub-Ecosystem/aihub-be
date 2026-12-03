@@ -7,12 +7,17 @@ interface CliResult {
 
 function runCli(args: readonly string[]): Promise<CliResult> {
   return new Promise((resolve) => {
+    const command = ['scripts/cli/cli.mjs', ...args];
     execFile(
       process.execPath,
-      ['scripts/cli/cli.mjs', ...args],
+      command,
       {
         cwd: process.cwd(),
-        env: { ...process.env, DATABASE_URL: '' },
+        env: {
+          ...process.env,
+          AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+          DATABASE_URL: '',
+        },
       },
       (error, _stdout, stderr) => {
         const code = error?.code;

@@ -73,6 +73,10 @@ function engineWith(
     readonly idempotency?: IdempotencyServicePort;
     readonly orchestrator?: GradingOrchestratorPort;
     readonly reservations?: OutstandingQuotaReservationsPort;
+    readonly suspension?: {
+      isSuspended: jest.Mock | (() => Promise<boolean>);
+    };
+    readonly recordSuspensionRefusal?: jest.Mock;
     readonly now?: () => Date;
   } = {},
 ) {
@@ -95,6 +99,8 @@ function engineWith(
     },
     options.idempotency ?? ({} as IdempotencyServicePort),
     options.reservations ?? { count: async () => 0 },
+    options.suspension ?? { isSuspended: async () => false },
+    options.recordSuspensionRefusal ?? jest.fn(),
     options.now ?? (() => new Date()),
   );
   return { engine, release };
@@ -140,6 +146,33 @@ describe('GradedPipelineEngine', () => {
       code: 'RATE_LIMITED',
     });
     expect(acquire).not.toHaveBeenCalled();
+  });
+
+  it('refuses a suspended operation before quota, admission, or dispatch', async () => {
+    const count = jest.fn(async () => 0);
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const execute = jest.fn();
+    const recordSuspensionRefusal = jest.fn();
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+      suspension: { isSuspended: async () => true },
+      recordSuspensionRefusal,
+      orchestrator: { execute } as unknown as GradingOrchestratorPort,
+    });
+
+    await expect(engine.execute(pipelineContext())).rejects.toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      retryable: true,
+    });
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+    expect(recordSuspensionRefusal).toHaveBeenCalledWith(
+      operation,
+      'production',
+      'suspended',
+    );
   });
 
   it('subtracts outstanding job reservations from the monthly quota before admission', async () => {

@@ -608,6 +608,28 @@ describe('ApiKeyAuthenticator', () => {
     expect(cache.missCalls).toBe(0);
   });
 
+  it('serves explicitly cached Sandbox reads without spending lookup budgets', async () => {
+    const { authenticator, repository, cache, failures } = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox'],
+    });
+    cache.value = { ...activeRecord, allowedEnvironments: ['sandbox'] };
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'sandbox',
+        clientIp: '203.0.113.10',
+        forceFresh: false,
+      }),
+    ).resolves.toMatchObject({ organizationId: 'org_acme' });
+
+    expect(repository.calls).toBe(0);
+    expect(failures.sandboxLookups).toBe(0);
+    expect(failures.uncachedLookups).toBe(0);
+    expect(cache.getCalls).toBe(1);
+  });
+
   it('returns 429 after the brute-force threshold is reached', async () => {
     const { authenticator, failures } = createAuthenticator(null);
     failures.failures = 19;

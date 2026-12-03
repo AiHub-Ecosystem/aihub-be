@@ -33,6 +33,11 @@ export interface SandboxDispatchBudgetPort {
    * persisted allowance inside the same transaction as the counts, so a
    * concurrent request cannot take the last available unit and a lowering
    * override takes effect atomically.
+   * A held job ID is reused within its UTC month. Across rollover, admission
+   * checks the dispatch month's policy and counts, then moves the same row
+   * atomically. A refused move releases the old unit in that transaction,
+   * including when policy is missing, before returning or throwing. Callers
+   * must still prove dispatch ownership before sending to the AI service.
    */
   reserve(input: SandboxDispatchReservation): Promise<boolean>;
   release(organizationId: string, requestId: string): Promise<void>;

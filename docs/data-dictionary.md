@@ -12,6 +12,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | AuthIdentity                        | auth        | 8       |
 | EmailDeliveryRequest                | auth        | 18      |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
+| UndeliverableRecipient              | auth        | 13      |
 | AuthRegistrationAttemptCounter      | auth        | 5       |
 | EmailDailySendBudget                | auth        | 7       |
 | EmailVerificationToken              | auth        | 12      |
@@ -32,7 +33,9 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | PublicApiMajorUsageCoverage         | metering    | 7       |
 | PublicApiMajorUsageDroppedInterval  | metering    | 6       |
 | PublicApiMajorUnattributedUsage     | metering    | 6       |
-| DispatchAttempt                     | metering    | 7       |
+| DispatchAttempt                     | metering    | 8       |
+| OperationSuspension                 | gateway     | 5       |
+| OperationSuspensionAudit            | gateway     | 11      |
 | SpeakingAudioAsset                  | speaking    | 9       |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
@@ -45,7 +48,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | UsageRecord                         | metering    | 21      |
-| UserAccount                         | auth        | 24      |
+| UserAccount                         | auth        | 25      |
 | UserAvatar                          | avatar      | 7       |
 | AvatarPendingPublication            | avatar      | 2       |
 | UserAvatarUploadGrant               | avatar      | 7       |
@@ -159,6 +162,26 @@ Owner: `auth`
 | windowStartedAt | DateTime | @map("window_started_at") @db.Timestamptz(6) |
 | expiresAt       | DateTime | @map("expires_at") @db.Timestamptz(6)        |
 | requestCount    | Int      | @map("request_count")                        |
+
+## UndeliverableRecipient
+
+Owner: `auth`
+
+| Column             | Type      | Attributes                                |
+| ------------------ | --------- | ----------------------------------------- |
+| id                 | String    | @id                                       |
+| keyVersion         | String    | @map("key_version")                       |
+| addressHmac        | String    | @map("address_hmac")                      |
+| addressCiphertext  | String    | @map("address_ciphertext")                |
+| reason             | String    |                                           |
+| firstEventAt       | DateTime  | @map("first_event_at") @db.Timestamptz(6) |
+| lastEventAt        | DateTime  | @map("last_event_at") @db.Timestamptz(6)  |
+| eventCount         | BigInt    | @default(1) @map("event_count")           |
+| createdAt          | DateTime  | @map("created_at") @db.Timestamptz(6)     |
+| removedAt          | DateTime? | @map("removed_at") @db.Timestamptz(6)     |
+| removedReason      | String?   | @map("removed_reason")                    |
+| removedRequestId   | String?   | @map("removed_request_id")                |
+| removedActorSource | String?   | @map("removed_actor_source")              |
 
 ## AuthRegistrationAttemptCounter
 
@@ -481,9 +504,40 @@ Owner: `metering`
 | requestId      | String   | @map("request_id")                       |
 | organizationId | String   | @map("organization_id")                  |
 | operation      | String   |                                          |
+| environment    | String   | @default("production")                   |
 | createdAt      | DateTime | @map("created_at") @db.Timestamptz(6)    |
 | unknownAfter   | DateTime | @map("unknown_after") @db.Timestamptz(6) |
 | outcome        | String?  |                                          |
+
+## OperationSuspension
+
+Owner: `gateway`
+
+| Column      | Type     | Attributes                            |
+| ----------- | -------- | ------------------------------------- |
+| operation   | String   |                                       |
+| environment | String   |                                       |
+| suspended   | Boolean  | @default(false)                       |
+| revision    | BigInt   | @default(1)                           |
+| updatedAt   | DateTime | @map("updated_at") @db.Timestamptz(6) |
+
+## OperationSuspensionAudit
+
+Owner: `gateway`
+
+| Column             | Type        | Attributes                                                                                        |
+| ------------------ | ----------- | ------------------------------------------------------------------------------------------------- |
+| id                 | String      | @id @db.Uuid                                                                                      |
+| operation          | String      |                                                                                                   |
+| environment        | String      |                                                                                                   |
+| previousState      | String      | @map("previous_state")                                                                            |
+| newState           | String      | @map("new_state")                                                                                 |
+| reason             | String      |                                                                                                   |
+| actorUserAccountId | String      | @map("actor_user_account_id")                                                                     |
+| actorSource        | String      | @map("actor_source")                                                                              |
+| requestId          | String      | @map("request_id")                                                                                |
+| occurredAt         | DateTime    | @map("occurred_at") @db.Timestamptz(6)                                                            |
+| actor              | UserAccount | @relation(fields: [actorUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
 
 ## SpeakingAudioAsset
 
@@ -696,32 +750,33 @@ Owner: `metering`
 
 Owner: `auth`
 
-| Column                       | Type                          | Attributes                                 |
-| ---------------------------- | ----------------------------- | ------------------------------------------ |
-| id                           | String                        | @id                                        |
-| username                     | String                        | @unique(map: "user_accounts_username_key") |
-| status                       | String                        |                                            |
-| createdAt                    | DateTime                      | @map("created_at") @db.Timestamptz(6)      |
-| updatedAt                    | DateTime                      | @map("updated_at") @db.Timestamptz(6)      |
-| authIdentities               | AuthIdentity[]                |                                            |
-| createdOrganizations         | Organization[]                | @relation("organization_created_by")       |
-| auditEvents                  | OrganizationAuditEvent[]      |                                            |
-| emailVerificationTokens      | EmailVerificationToken?       |                                            |
-| invitations                  | OrganizationInvitation[]      |                                            |
-| memberships                  | OrganizationMembership[]      |                                            |
-| passwordResetTokens          | PasswordResetToken?           |                                            |
-| refreshTokens                | RefreshToken[]                |                                            |
-| avatar                       | UserAvatar?                   |                                            |
-| avatarUploadGrants           | UserAvatarUploadGrant[]       |                                            |
-| avatarAudits                 | UserAvatarAudit[]             |                                            |
-| mfaFactor                    | UserMfaFactor?                |                                            |
-| mfaRecoveryCodes             | UserMfaRecoveryCode[]         |                                            |
-| webSessions                  | WebSession[]                  |                                            |
-| writingChartRevocationAudits | WritingChartRevocationAudit[] |                                            |
-| statusAuditsAsTarget         | UserAccountStatusAudit[]      | @relation("target_status_audits")          |
-| statusAuditsAsActor          | UserAccountStatusAudit[]      | @relation("actor_status_audits")           |
-| apiKeysCreated               | ApiKey[]                      | @relation("ApiKeyCreatedBy")               |
-| apiKeysLastRotated           | ApiKey[]                      | @relation("ApiKeyLastRotatedBy")           |
+| Column                           | Type                          | Attributes                                 |
+| -------------------------------- | ----------------------------- | ------------------------------------------ |
+| id                               | String                        | @id                                        |
+| username                         | String                        | @unique(map: "user_accounts_username_key") |
+| status                           | String                        |                                            |
+| createdAt                        | DateTime                      | @map("created_at") @db.Timestamptz(6)      |
+| updatedAt                        | DateTime                      | @map("updated_at") @db.Timestamptz(6)      |
+| authIdentities                   | AuthIdentity[]                |                                            |
+| createdOrganizations             | Organization[]                | @relation("organization_created_by")       |
+| auditEvents                      | OrganizationAuditEvent[]      |                                            |
+| emailVerificationTokens          | EmailVerificationToken?       |                                            |
+| invitations                      | OrganizationInvitation[]      |                                            |
+| memberships                      | OrganizationMembership[]      |                                            |
+| passwordResetTokens              | PasswordResetToken?           |                                            |
+| refreshTokens                    | RefreshToken[]                |                                            |
+| avatar                           | UserAvatar?                   |                                            |
+| avatarUploadGrants               | UserAvatarUploadGrant[]       |                                            |
+| avatarAudits                     | UserAvatarAudit[]             |                                            |
+| mfaFactor                        | UserMfaFactor?                |                                            |
+| mfaRecoveryCodes                 | UserMfaRecoveryCode[]         |                                            |
+| webSessions                      | WebSession[]                  |                                            |
+| writingChartRevocationAudits     | WritingChartRevocationAudit[] |                                            |
+| operationSuspensionAuditsAsActor | OperationSuspensionAudit[]    |                                            |
+| statusAuditsAsTarget             | UserAccountStatusAudit[]      | @relation("target_status_audits")          |
+| statusAuditsAsActor              | UserAccountStatusAudit[]      | @relation("actor_status_audits")           |
+| apiKeysCreated                   | ApiKey[]                      | @relation("ApiKeyCreatedBy")               |
+| apiKeysLastRotated               | ApiKey[]                      | @relation("ApiKeyLastRotatedBy")           |
 
 ## UserAvatar
 

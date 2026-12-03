@@ -1,0 +1,286 @@
+{
+  "id": 32,
+  "test_type": "reading",
+  "title": "Sample title",
+  "source": "Sample source",
+  "time": 60,
+  "total_questions": 40,
+  "user_attempt_count": 0,
+  "difficulty": "Trung bình",
+  "estimated_minutes": 60,
+  "thumbnail_url": "https://s3.wispace.app/wispace/reading-images/3f8ba4f6-e59e-486a-bb42-b5104627d1e1.jpg",
+  "parts": [
+    {
+      "id": 3201,
+      "part_number": 1,
+      "passage_id": 321,
+      "passage": {
+        "id": 321,
+        "title": "Sample title",
+        "source": "Sample source",
+        "question_range": [
+          1,
+          13
+        ],
+        "paragraphs": [
+          {
+            "id": "p1",
+            "kind": "body",
+            "html": "<p>Sample html.</p>",
+            "sentences": [
+              {
+                "index": 0,
+                "text": "Sample text"
+              }
+            ]
+          },
+          {
+            "id": "p2",
+            "kind": "body",
+            "html": "<p>Sample html.</p>",
+            "sentences": [
+              {
+                "index": 0,
+                "text": "Sample text"
+              },
+              {
+                "index": 1,
+                "text": "Sample text"
+              }
+            ]
+          }
+        ],
+        "footnotes": [],
+        "thumbnail_url": "https://s3.wispace.app/wispace/reading-images/3f8ba4f6-e59e-486a-bb42-b5104627d1e1.jpg"
+      },
+      "question_groups": [
+        {
+          "id": 320101,
+          "range": [
+            1,
+            8
+          ],
+          "type": "true_false_notgiven",
+          "widget": "radio",
+          "instruction": "<p>Sample instruction.</p>",
+          "options": [
+            {
+              "key": "TRUE",
+              "text": "Sample text"
+            },
+            {
+              "key": "FALSE",
+              "text": "Sample text"
+            }
+          ],
+          "allow_reuse": true,
+          "max_selections": 1,
+          "questions": [
+            {
+              "id": 1,
+              "numbers": [
+                1
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": []
+            },
+            {
+              "id": 2,
+              "numbers": [
+                2
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": []
+            }
+          ]
+        },
+        {
+          "id": 320102,
+          "range": [
+            9,
+            13
+          ],
+          "type": "sentence_completion",
+          "widget": "gap_fill_typed",
+          "instruction": "<p>Sample instruction.</p>",
+          "constraint": {
+            "rule": "ONE_WORD_ONLY",
+            "max_words": 1,
+            "allow_numbers": false,
+            "display_text": "Sample display_text"
+          },
+          "options": [],
+          "max_selections": 1,
+          "questions": [
+            {
+              "id": 9,
+              "numbers": [
+                9
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": []
+            },
+            {
+              "id": 10,
+              "numbers": [
+                10
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3203,
+      "part_number": 3,
+      "passage_id": 323,
+      "passage": {
+        "id": 323,
+        "title": "Sample title",
+        "subtitle": "Sample subtitle",
+        "source": "Sample source",
+        "question_range": [
+          27,
+          40
+        ],
+        "paragraphs": [
+          {
+            "id": "p1",
+            "kind": "body",
+            "html": "<p>Sample html.</p>",
+            "sentences": [
+              {
+                "index": 0,
+                "text": "Sample text"
+              },
+              {
+                "index": 1,
+                "text": "Sample text"
+              }
+            ]
+          },
+          {
+            "id": "p2",
+            "kind": "body",
+            "html": "<p>Sample html.</p>",
+            "sentences": [
+              {
+                "index": 0,
+                "text": "Sample text"
+              },
+              {
+                "index": 1,
+                "text": "Sample text"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Sample footnotes"
+        ],
+        "thumbnail_url": "https://s3.wispace.app/wispace/reading-images/41bb303e-d420-46b2-aabd-50e826a3a8ec.jpg"
+      },
+      "question_groups": [
+        {
+          "id": 320301,
+          "range": [
+            27,
+            29
+          ],
+          "type": "multiple_choice_single",
+          "widget": "radio",
+          "instruction": "<p>Sample instruction.</p>",
+          "options": [],
+          "max_selections": 1,
+          "questions": [
+            {
+              "id": 27,
+              "numbers": [
+                27
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": [
+                {
+                  "key": "A",
+                  "text": "Sample text"
+                },
+                {
+                  "key": "B",
+                  "text": "Sample text"
+                }
+              ]
+            },
+            {
+              "id": 28,
+              "numbers": [
+                28
+              ],
+              "points_possible": 1,
+              "text": "Sample text",
+              "options": [
+                {
+                  "key": "A",
+                  "text": "Sample text"
+                },
+                {
+                  "key": "B",
+                  "text": "Sample text"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 320302,
+          "range": [
+            30,
+            34
+          ],
+          "type": "summary_completion",
+          "widget": "gap_fill_wordbank",
+          "instruction": "<p>Sample instruction.</p>",
+          "content": "<p>Sample content {{q_30}} {{q_31}} {{q_32}} {{q_33}} {{q_34}}.</p>",
+          "options": [
+            {
+              "key": "A",
+              "text": "Sample text"
+            },
+            {
+              "key": "B",
+              "text": "Sample text"
+            }
+          ],
+          "allow_reuse": false,
+          "max_selections": 1,
+          "questions": [
+            {
+              "id": 30,
+              "numbers": [
+                30
+              ],
+              "points_possible": 1,
+              "text": "",
+              "options": []
+            },
+            {
+              "id": 31,
+              "numbers": [
+                31
+              ],
+              "points_possible": 1,
+              "text": "",
+              "options": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -66,8 +66,11 @@ export function registerPublicApiMajorUsage(
         ...(organizationId === undefined ? {} : { organizationId }),
         callerKind: callerKindOf(request.method, template),
         failed:
-          requestOutcome(reply.statusCode, request.aihubFailureCode) !==
-          'success',
+          requestOutcome(
+            reply.statusCode,
+            request.aihubFailureCode,
+            request.aihubLocalRefusal,
+          ) !== 'success',
         at: new Date(),
       });
     }
