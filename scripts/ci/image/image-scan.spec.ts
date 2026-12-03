@@ -1,5 +1,23 @@
 import { existsSync, readFileSync } from 'node:fs';
 
+function jobBlock(workflow: string, job: string, nextJob?: string): string {
+  const start = workflow.indexOf(`\n  ${job}:`);
+  const end =
+    nextJob === undefined
+      ? workflow.length
+      : workflow.indexOf(`\n  ${nextJob}:`, start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return workflow.slice(start, end);
+}
+
+function atLeast(version: string | undefined, minimum: string): boolean {
+  return (
+    version !== undefined &&
+    version.localeCompare(minimum, 'en', { numeric: true }) >= 0
+  );
+}
+
 describe('container image vulnerability scanning (#331)', () => {
   it('defines a valid .grype.yaml ignore configuration file', () => {
     expect(existsSync('.grype.yaml')).toBe(true);
@@ -123,6 +141,115 @@ describe('container image vulnerability scanning (#331)', () => {
 
     expect(base).toBeDefined();
     expect(runtime).toBe(base);
+  });
+
+  describe('scanner pins and vulnerability database freshness (#2123)', () => {
+    const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+    const scheduled = readFileSync(
+      '.github/workflows/production-image-scan.yml',
+      'utf8',
+    );
+    const grypeJobs = {
+      image: jobBlock(ci, 'image', 'publish-image'),
+      'publish-image': jobBlock(ci, 'publish-image', 'outbox-evaluation'),
+      scan: jobBlock(scheduled, 'scan'),
+    };
+    const pinned = (tool: string, text: string) =>
+      [
+        ...text.matchAll(
+          new RegExp(
+            `releases/download/v(\\d+\\.\\d+\\.\\d+)/${tool}_\\1_linux_amd64\\.tar\\.gz`,
+            'g',
+          ),
+        ),
+      ].map((match) => match[1]);
+
+    it('installs one Grype release that reads the maintained v6 database schema', () => {
+      const versions = [...pinned('grype', ci), ...pinned('grype', scheduled)];
+
+      expect(versions).toHaveLength(3);
+      expect(new Set(versions).size).toBe(1);
+      expect(atLeast(versions[0], '0.88.0')).toBe(true);
+    });
+
+    it('pins one Syft release at or above 1.57.0', () => {
+      const versions = pinned('syft', ci);
+
+      expect(versions).toHaveLength(1);
+      expect(atLeast(versions[0], '1.57.0')).toBe(true);
+    });
+
+    it.each(Object.entries(grypeJobs))(
+      'fails the %s job scans on a stale or unreachable database feed',
+      (_job, block) => {
+        expect(block).toContain('GRYPE_DB_VALIDATE_AGE: "true"');
+        expect(block).toContain('GRYPE_DB_MAX_ALLOWED_BUILT_AGE: 120h');
+        expect(block).toContain('GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"');
+        expect(block).toContain('"$RUNNER_TEMP/grype" db update');
+      },
+    );
+
+    it.each(Object.entries(grypeJobs))(
+      'prints the database schema and build date the %s job scanned with',
+      (_job, block) => {
+        expect(block).toMatch(
+          /"\$RUNNER_TEMP\/grype" db status\n[^\n]*\n\s*\} >> "\$GITHUB_STEP_SUMMARY"/,
+        );
+      },
+    );
+
+    it('records the pinned scanner versions and the freshness threshold in the runbook', () => {
+      const doc = readFileSync(
+        'docs/operations/image-vulnerability-scanning.md',
+        'utf8',
+      );
+
+      expect(doc).toContain(`Grype \`${pinned('grype', ci)[0]}\``);
+      expect(doc).toContain(`Syft \`${pinned('syft', ci)[0]}\``);
+      expect(doc).toContain('`GRYPE_DB_MAX_ALLOWED_BUILT_AGE` = `120h`');
+    });
+  });
+
+  describe('runtime image remediation (#2123)', () => {
+    const dockerfile = readFileSync('Dockerfile', 'utf8');
+    const runtime = dockerfile.slice(dockerfile.indexOf(' AS runtime'));
+
+    it('drops npm from the runtime stage, which runs only node', () => {
+      expect(runtime).toMatch(
+        /rm -rf[^\n]*(?:\\\n[^\n]*)*\/usr\/local\/lib\/node_modules\/npm/,
+      );
+      expect(runtime).toContain('/usr/local/bin/npm');
+      expect(runtime).toContain('/usr/local/bin/npx');
+    });
+
+    it('pins every Debian package the runtime stage upgrades', () => {
+      const install = runtime.match(/apt-get install[\s\S]*?(?=&&|\n\n)/)?.[0];
+      const packages = (install ?? '')
+        .split(/\s+/)
+        .filter((word) => /^[a-z0-9][a-z0-9.+-]*=/.test(word));
+
+      expect(install).toContain('--only-upgrade');
+      expect(packages.length).toBeGreaterThan(0);
+      for (const pinned of packages) {
+        expect(pinned).toMatch(/^[a-z0-9][a-z0-9.+-]*=[\w.:+~-]+$/);
+      }
+    });
+
+    it.each([
+      'ops/firewall/guard.Dockerfile',
+      'ops/monitoring/ssh-tunnel.Dockerfile',
+    ])('upgrades the Alpine base packages in %s', (path) => {
+      expect(readFileSync(path, 'utf8')).toContain('apk upgrade --no-cache');
+    });
+
+    it('gives every accepted CVE a reason with an expiry date', () => {
+      const grype = readFileSync('.grype.yaml', 'utf8');
+      const entries = grype.match(/^\s*- vulnerability: \S+/gm) ?? [];
+      const reasons =
+        grype.match(/^\s*reason: .*expires \d{4}-\d{2}-\d{2}/gm) ?? [];
+
+      expect(reasons).toHaveLength(entries.length);
+    });
   });
 
   it('documents the base-image digest bump procedure and accepted CVE policy', () => {

@@ -12,7 +12,7 @@ import {
   type EmailPayloadCipherPort,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
@@ -22,6 +22,7 @@ import type {
 import {
   DEFER_RETRY_MS,
   EmailDeliveryPoller,
+  type EmailDeliveryPollerOptions,
 } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import { emailDailySendBudgetLimits } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { reportTerminalEmailDeliveryFailure } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
@@ -29,6 +30,7 @@ import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infras
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres-email-daily-send-budget';
+import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {
   allowInvitationEmailRateLimit,
@@ -39,6 +41,7 @@ import {
   type PostgresAuthClient,
   createPostgresAuthClient,
 } from './postgres-auth.client';
+import { listUndeliverableRecipient } from './undeliverable-recipient-listing';
 
 import {
   createTestPool,
@@ -55,9 +58,9 @@ const OWNER_B = 'outbox-instance-b';
  * The cipher the application itself uses, so a row written here can only be read
  * back by a poller holding the same key: the production shape, not a stub.
  */
-const cipher = createEmailPayloadCipher(
-  createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
-);
+const outboxSecrets =
+  createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
+const cipher = createEmailPayloadCipher(outboxSecrets);
 
 /**
  * A keyring this instance does not hold, standing in for the instance that sealed
@@ -93,7 +96,10 @@ let store: PostgresEmailDispatchStore;
 beforeAll(() => {
   pool = createTestPool();
   client = createPostgresAuthClient(testDatabaseUrl());
-  store = new PostgresEmailDispatchStore(client);
+  store = new PostgresEmailDispatchStore(
+    client,
+    new PostgresEmailDeliveryRequestRepository(outboxSecrets),
+  );
 });
 
 afterAll(async () => {
@@ -299,7 +305,12 @@ function poller(
   owner: string,
   sender: EmailSenderPort,
   now: () => Date = (): Date => NOW,
-  dailySendBudget?: EmailDailySendBudgetPort,
+  {
+    dailySendBudget,
+    providerOutageCircuit = allowProviderOutagePermit,
+  }: Pick<EmailDeliveryPollerOptions, 'dailySendBudget'> & {
+    providerOutageCircuit?: EmailProviderOutageCircuitPort;
+  } = {},
 ): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
     store,
@@ -307,7 +318,7 @@ function poller(
     cipher,
     sender,
     allowSendRateReservation,
-    allowProviderOutagePermit,
+    providerOutageCircuit,
     now,
     { hash },
     {
@@ -404,6 +415,51 @@ async function setAttemptEvidence(
 }
 
 describe('email outbox dispatch poller', () => {
+  it('cancels a password reset that expires during a denied budget reservation', async () => {
+    const expiresAt = new Date(NOW.getTime() + HOUR);
+    let now = new Date(expiresAt.getTime() - 1);
+    const reset = await seedRequest({
+      kind: 'password_reset_email',
+      expiresAt,
+    });
+    const probeToken = 'budget-denial-probe';
+    const releaseProbe = jest.fn(async () => undefined);
+    const sender = new RecordingSender();
+    const worker = poller(OWNER_A, sender, () => now, {
+      dailySendBudget: {
+        reserve: async () => {
+          now = expiresAt;
+          return { reserved: false, retryAfterMs: 12 * HOUR };
+        },
+      },
+      providerOutageCircuit: {
+        ...allowProviderOutagePermit,
+        acquireSendPermit: async () => ({ allowed: true, probeToken }),
+        releaseProbe,
+      },
+    });
+
+    await expect(store.backlog({ now })).resolves.toEqual([
+      expect.objectContaining({ kind: 'password_reset_email', queued: 1 }),
+    ]);
+    await expect(worker.runOnce()).resolves.toMatchObject({
+      cancelled: 1,
+      deferred: 0,
+    });
+    expect(await rowOf(reset.id)).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'credential_expired',
+      attempts: 0,
+      payload_ciphertext: null,
+      completed_at: expiresAt,
+      lease_owner: null,
+      lease_expires_at: null,
+    });
+    expect(sender.sends).toHaveLength(0);
+    expect(releaseProbe).toHaveBeenCalledWith(probeToken);
+    await expect(store.backlog({ now })).resolves.toEqual([]);
+  });
+
   it('still hands off a password reset after verification mail fills the shared daily budget', async () => {
     const budget = new PostgresEmailDailySendBudget(
       () => pool,
@@ -411,7 +467,9 @@ describe('email outbox dispatch poller', () => {
     );
     const sender = new RecordingSender();
     let now = NOW;
-    const worker = poller(OWNER_A, sender, () => now, budget);
+    const worker = poller(OWNER_A, sender, () => now, {
+      dailySendBudget: budget,
+    });
     for (let index = 0; index < 4; index += 1) {
       await seedRequest({ createdAt: new Date(NOW.getTime() - 1) });
     }
@@ -938,6 +996,7 @@ describe('email outbox dispatch poller', () => {
           id: seeded.id,
           attemptedAt: NOW,
           owner: OWNER_A,
+          recipient: seeded.email,
         }),
       ).rejects.toThrow('not in a queued state');
 
@@ -955,6 +1014,7 @@ describe('email outbox dispatch poller', () => {
         id: seeded.id,
         attemptedAt: NOW,
         owner: OWNER_B,
+        recipient: seeded.email,
       });
       await store.markProviderAccepted({
         id: seeded.id,
@@ -1088,6 +1148,36 @@ describe('email outbox dispatch poller', () => {
 
       expect(sender.sends).toHaveLength(2);
     });
+  });
+
+  describe('an Undeliverable Recipient (#2237)', () => {
+    it.each(['verification_email', 'organization_invite_email'] as const)(
+      'cancels a %s without handing it to the provider',
+      async (kind) => {
+        const listed = await seedRequest({ kind });
+        const other = await seedRequest({ kind });
+        await listUndeliverableRecipient(
+          pool,
+          listed.email,
+          outboxSecrets,
+          NOW,
+        );
+        const sender = new RecordingSender();
+
+        await poller(OWNER_A, sender).runOnce();
+
+        expect(sender.sends.map(({ message }) => message.recipient)).toEqual([
+          other.email,
+        ]);
+        expect(await rowOf(listed.id)).toMatchObject({
+          status: 'cancelled',
+          cancel_reason: 'recipient_undeliverable',
+          attempts: 0,
+          payload_ciphertext: null,
+          lease_owner: null,
+        });
+      },
+    );
   });
 
   describe('dispatch', () => {
@@ -1844,7 +1934,10 @@ describe('email outbox dispatch poller', () => {
 
     /** Worker A's store: its first refund write is lost with the connection. */
     function storeLosingFirstRefund(): PostgresEmailDispatchStore {
-      const losing = new PostgresEmailDispatchStore(client);
+      const losing = new PostgresEmailDispatchStore(
+        client,
+        new PostgresEmailDeliveryRequestRepository(outboxSecrets),
+      );
       const release = losing.releaseUnspentAttempt.bind(losing);
       let lost = false;
       losing.releaseUnspentAttempt = async (input) => {
@@ -1914,6 +2007,7 @@ describe('email outbox dispatch poller', () => {
         id: taken.id,
         attemptedAt: LATER,
         owner: OWNER_B,
+        recipient: taken.email,
       });
       const held = await rowOf(taken.id);
       expect(held).toMatchObject({ lease_owner: OWNER_B, attempts: 2 });

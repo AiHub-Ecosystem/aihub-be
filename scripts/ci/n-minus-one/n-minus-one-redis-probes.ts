@@ -14,6 +14,7 @@ import {
   DATABASE_URL,
   PREVIOUS_PORT,
   ROOT,
+  USERNAME,
   check,
   docker,
   expect2xx,
@@ -158,6 +159,8 @@ export async function verifyRedisCompatibility(input: {
     [
       'scripts/cli/cli.mjs',
       'identity:set',
+      '--actor',
+      USERNAME,
       '--target',
       'production',
       '--org',
@@ -178,6 +181,7 @@ export async function verifyRedisCompatibility(input: {
         ...process.env,
         DATABASE_URL,
         CONTROL_PLANE_DATABASE_URL: DATABASE_URL,
+        REDIS_URL: 'redis://127.0.0.1:6379/0',
       },
     },
   );
@@ -381,6 +385,8 @@ export async function verifyRedisCompatibility(input: {
       [
         'scripts/cli/cli.mjs',
         'identity:set',
+        '--actor',
+        USERNAME,
         '--target',
         'production',
         '--org',
@@ -401,6 +407,7 @@ export async function verifyRedisCompatibility(input: {
           ...process.env,
           DATABASE_URL,
           CONTROL_PLANE_DATABASE_URL: DATABASE_URL,
+          REDIS_URL: 'redis://127.0.0.1:6379/0',
         },
       },
     );

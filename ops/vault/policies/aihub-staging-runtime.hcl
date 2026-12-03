@@ -42,3 +42,7 @@ path "secret/data/aihub/staging/web-session" {
 path "secret/data/aihub/staging/auth-mfa" {
   capabilities = ["read"]
 }
+
+path "secret/data/aihub/staging/legacy-content-backend" {
+  capabilities = ["read"]
+}

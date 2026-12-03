@@ -40,11 +40,21 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
         recordRejected('auth');
         throw userIdentityRequired();
       }
+      const configVersion = config.jwksCacheVersion;
       return {
         ...(await this.verifier.verify({
           signedAssertion: input.value,
           organizationId: input.organizationId,
           config,
+          ...(configVersion === undefined
+            ? {}
+            : {
+                isConfigurationCurrent: () =>
+                  this.isConfigurationCurrent(
+                    input.organizationId,
+                    configVersion,
+                  ),
+              }),
         })),
         mode: 'signed_assertion',
       };
@@ -73,5 +83,13 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
     } catch (error) {
       throw identityProviderUnavailable(error);
     }
+  }
+
+  private async isConfigurationCurrent(
+    organizationId: string,
+    version: string,
+  ): Promise<boolean> {
+    const current = await this.loadConfig(organizationId);
+    return current?.jwksCacheVersion === version;
   }
 }

@@ -42,6 +42,16 @@ export const REGISTRATION_ATTEMPT_PURPOSE: AddressFingerprintPurpose = {
   infoPrefix: 'registration-address',
 };
 
+/**
+ * The Undeliverable Recipient List (#384). Unlike the counters below its rows
+ * do not expire, so it is not one of `ADDRESS_COUNTER_TABLES`: re-fingerprinting
+ * a listing before its key version is dropped belongs to the list's writer.
+ */
+export const UNDELIVERABLE_RECIPIENT_PURPOSE: AddressFingerprintPurpose = {
+  salt: 'aihub-auth-undeliverable-recipient-v1',
+  infoPrefix: 'undeliverable-recipient',
+};
+
 /** Every table whose rows a dropped key version would make invisible. */
 const ADDRESS_COUNTER_TABLES = [
   'auth_email_recipient_rate_limits',

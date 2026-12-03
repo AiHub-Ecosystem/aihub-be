@@ -181,7 +181,10 @@ describe('identity configuration save and next assertion verification', () => {
       new UserAssertionVerifier(
         keys,
         crypto,
-        { reserve: async () => true },
+        {
+          currentTimeSeconds: async () => 1_800_000_000,
+          reserve: async () => true,
+        },
         () => 1_800_000_000,
       ),
     );

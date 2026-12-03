@@ -5,4 +5,13 @@
 #     reason: "Why accepted; expires YYYY-MM-DD"
 # Grype does not support expiry fields; include expiry in reason and remove it manually.
 
-ignore: []
+ignore:
+  # #2123: matched from the /usr/bin/getopt binary against upstream util-linux.
+  # Debian bookworm has no fixed build (trixie does), and the flaw is in
+  # libblkid's DOS partition parsing, which the runtime never runs.
+  - vulnerability: CVE-2026-53615
+    reason: "No bookworm fix; libblkid partition probing is not reachable in the runtime; expires 2027-03-02"
+    package:
+      name: util-linux
+      type: binary
+      location: /usr/bin/getopt

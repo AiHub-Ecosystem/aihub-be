@@ -213,6 +213,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         invitationEmailRateLimiter: AuthRateLimiterPort,
         configuration: ConfigType<typeof appConfig>,
         notices: EmailNoticeResolvers,
+        secrets: RuntimeSecretProvider,
       ): EmailDeliveryPoller => {
         const isProduction =
           configuration.NODE_ENV === 'production' ||
@@ -224,7 +225,12 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
             configuration.AIHUB_RUNTIME_DATABASE_SCOPE !== 'sandbox',
         );
         return new EmailDeliveryPoller(
-          new PostgresEmailDispatchStore(runtime.prisma),
+          new PostgresEmailDispatchStore(
+            runtime.prisma,
+            new PostgresEmailDeliveryRequestRepository(
+              secrets.getSnapshot().emailOutbox,
+            ),
+          ),
           new PostgresEmailCredentialRepository(runtime.prisma),
           cipher,
           sender,
@@ -257,6 +263,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         AUTH_RATE_LIMITER,
         appConfig.KEY,
         EMAIL_NOTICE_RESOLVERS,
+        RUNTIME_SECRET_PROVIDER,
       ],
     },
     {

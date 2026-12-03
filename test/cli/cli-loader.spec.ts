@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { isRecord } from '@/common/is-record';
 
@@ -37,11 +37,21 @@ const { loadCliRunner } = loaderModule;
 async function withFixture<T>(
   callback: (directory: string) => Promise<T>,
 ): Promise<T> {
-  const directory = await mkdtemp(join(tmpdir(), 'aihub-cli-loader-'));
+  const fixtureRoot = join(process.cwd(), 'temp');
+  await mkdir(fixtureRoot, { recursive: true });
+  const directory = await mkdtemp(join(fixtureRoot, 'aihub-cli-loader-'));
   try {
     return await callback(directory);
   } finally {
     await rm(directory, { force: true, recursive: true });
+    await rmdir(fixtureRoot).catch((error: unknown) => {
+      if (
+        !isRecord(error) ||
+        (error['code'] !== 'ENOENT' && error['code'] !== 'ENOTEMPTY')
+      ) {
+        throw error;
+      }
+    });
   }
 }
 
@@ -86,6 +96,46 @@ describe('loadCliRunner', () => {
     });
   });
 
+  it('resolves delayed alias imports after loading a source runner', async () => {
+    await withFixture(async (directory) => {
+      const sourcePath = join(directory, 'runner.ts');
+      await writeFile(
+        sourcePath,
+        `export async function run(value: unknown) {
+          const { isRecord } = await import('@/common/is-record');
+          return isRecord(value);
+        }`,
+      );
+      const descriptor: RunnerDescriptor = {
+        builtPath: join(directory, 'missing.js'),
+        sourcePath,
+        exportName: 'run',
+        unavailableMessage: 'runner is unavailable',
+      };
+      const loaderPath = join(
+        process.cwd(),
+        'scripts',
+        'cli',
+        'load-cli-runner.cjs',
+      );
+      const script = `
+        const { loadCliRunner } = require(${JSON.stringify(loaderPath)});
+        const descriptor = ${JSON.stringify(descriptor)};
+        loadCliRunner(descriptor).then(async (runner) => {
+          console.log(JSON.stringify([
+            await runner({}),
+            await runner([]),
+            runner === await loadCliRunner(descriptor),
+          ]));
+        });
+      `;
+
+      const { stdout } = await promisify(execFile)('node', ['-e', script]);
+
+      expect(stdout.trim()).toBe('[true,false,true]');
+    });
+  }, 30_000);
+
   it('falls back to every TypeScript runner when built paths are absent', async () => {
     const loaderPath = join(
       process.cwd(),
@@ -100,6 +150,7 @@ describe('loadCliRunner', () => {
       ['commands/organization-api-key.ts', 'runCreateOperatorApiKeyCommand'],
       ['commands/organization-api-key.ts', 'runRevokeOperatorApiKeyCommand'],
       ['commands/organization-create.ts', 'runCreateOrganizationCommand'],
+      ['commands/identity-config.ts', 'runSetIdentityConfigCommand'],
       [
         'commands/organization-entitlement.ts',
         'runGrantOrganizationEntitlementCommand',
@@ -147,18 +198,12 @@ describe('loadCliRunner', () => {
       const { loadCliRunner } = require(${JSON.stringify(loaderPath)});
       Promise.all(${JSON.stringify(descriptors)}.map((descriptor) => loadCliRunner(descriptor)))
         .then((runners) => {
-          process.exit(runners.every((runner) => typeof runner === 'function') ? 0 : 1);
+          console.log(runners.every((runner) => typeof runner === 'function'));
         });
     `;
 
-    const status = await new Promise<number>((resolve) => {
-      execFile(process.execPath, ['-e', script], (error) => {
-        resolve(
-          typeof error?.code === 'number' ? error.code : error === null ? 0 : 1,
-        );
-      });
-    });
+    const { stdout } = await promisify(execFile)('node', ['-e', script]);
 
-    expect(status).toBe(0);
+    expect(stdout.trim()).toBe('true');
   }, 30_000);
 });

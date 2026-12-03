@@ -1,6 +1,6 @@
 # ADR-0168: Publish IELTS practice content on /v2 with cursor pagination
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-14
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-11-14; amended by [ADR-0220](0220-authenticate-practice-content-with-organization-api-keys.md) (caller authentication, Organization rate limit, Wispace fields)
 - Date: 2026-11-14
 - Supersedes: [ADR-0166](0166-proxy-legacy-content-backend-lists.md)
 - Related: [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0129](0129-public-route-and-response-convention.md), [ADR-0130](0130-collection-routes-are-paginated-by-limit-and-cursor.md), [ADR-0142](0142-a-released-contract-defect-is-corrected-through-an-accepted-change-entry.md), [#1916](https://github.com/AiHub-Ecosystem/aihub-be/issues/1916)

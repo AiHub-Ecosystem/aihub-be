@@ -11,7 +11,10 @@ import {
   type EmailDeliveryRequestRecord,
   type ReleaseUnspentEmailAttemptInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type {
+  EmailAttemptReservation,
+  EmailDispatchPollerPort,
+} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import type { EmailDeliveryPayload } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import {
   type EmailPayloadCipherPort,
@@ -166,8 +169,11 @@ export class FakeStore implements EmailDispatchPollerPort {
     this.failedAttemptTimes.push(input.attemptedAt);
   }
 
-  async reserveAttempt(input: { id: string }): Promise<void> {
+  async reserveAttempt(input: {
+    id: string;
+  }): Promise<EmailAttemptReservation> {
     this.reserved.push(input.id);
+    return 'reserved';
   }
 
   async releaseUnspentAttempt(

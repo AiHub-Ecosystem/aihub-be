@@ -215,6 +215,18 @@ while other Organizations or inviters have queued invitation sends.
 _Avoid_: the Organization Invitation Send Limit, which bounds invitation attempts
 when they are created.
 
+**Undeliverable Recipient**:
+An email address the provider has reported as a permanent bounce or a spam
+complaint, to which AIHUB sends no further email of any kind until an operator
+removes it from the **Undeliverable Recipient List**.
+_Avoid_: suppressed address, which names the registration response when the
+**Authentication email ceiling** is full; blocklisted, bounced address.
+
+**Undeliverable Recipient List**:
+The set of **Undeliverable Recipients** for one AIHUB deployment, shared by every
+Organization and Environment in it. Only an operator removes an entry.
+_Avoid_: suppression list, bounce list.
+
 **Personal-data classification**:
 An operational description of what personal data represents, such as a direct
 identifier, credential, user content, pseudonymous identifier, or metadata; it
@@ -375,6 +387,20 @@ The naming and response rules every new Public API Route follows: a verb for
 actions, a prefix that separates exam content from skill assets, one rule for
 what a delete answers, and a fixed place for `me`. Routes published before it
 stay as they are and are listed with the reason ([ADR-0129](docs/adr/0129-public-route-and-response-convention.md)).
+
+**Legacy Content Backend**:
+The Wispace-owned service that holds IELTS practice content: Writing templates,
+the Speaking library, and Listening and Reading tests. AIHUB reads it and
+republishes that content in its own contract; it is not an **AI Service**, so
+nothing read from it is graded or metered ([ADR-0168](docs/adr/0168-v2-ielts-practice-content-cursor-pagination.md)).
+_Avoid_: Wispace backend, wispace-app, legacy backend
+
+**Practice Content**:
+The IELTS prompts and tests that AIHUB republishes from the **Legacy Content
+Backend** for an **Organization** to practise against. Reading it is not an
+AI Service operation: it is neither graded nor metered.
+_Avoid_: exam content (ADR-0129 uses it for every `/ielts/` route), templates
+(one kind of Practice Content), legacy content
 
 **Grading behavior change**:
 A change to the model, prompt, or rubric and evaluation of an AI Service that can

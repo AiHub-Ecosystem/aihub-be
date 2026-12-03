@@ -245,6 +245,21 @@ describe('EmailDeliveryPoller', () => {
     expect(store.accepted).toEqual([]);
   });
 
+  it('never calls the provider when the Undeliverable Recipient check cannot run', async () => {
+    // The check lives in the reservation, so a lookup that fails must leave the
+    // request unsent rather than read as an empty list (#2237).
+    const { poller, store, sender } = harness();
+    store.reserveAttempt = async () => {
+      throw new Error('undeliverable recipient lookup is unavailable');
+    };
+    store.claimResult = [claimed()];
+
+    await poller.runOnce();
+
+    expect(sender.sends).toEqual([]);
+    expect(store.cancelled).toEqual([]);
+  });
+
   it('keeps a request queued without spending an attempt when the shared rate cap is full', async () => {
     const { poller, store, sender } = harness({
       rateReservation: { reserved: false, retryAfterMs: 750 },

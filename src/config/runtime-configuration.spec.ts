@@ -796,4 +796,35 @@ describe('runtime configuration', () => {
       ).toBe('http://127.0.0.1:4318/v1/traces');
     },
   );
+
+  it.each(['production', 'staging'] as const)(
+    'requires an HTTPS Legacy Content Backend URL in %s, since requests carry its internal key',
+    (mode) => {
+      let caught: unknown;
+      try {
+        loadRuntimeConfiguration({
+          ...deployedEnvironment,
+          NODE_ENV: mode,
+          AIHUB_LEGACY_BACKEND_URL: 'http://legacy.test.invalid',
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+      expect((caught as RuntimeConfigurationError).variableNames).toEqual([
+        'AIHUB_LEGACY_BACKEND_URL',
+      ]);
+    },
+  );
+
+  it('allows a local HTTP Legacy Content Backend URL in development', () => {
+    expect(
+      loadRuntimeConfiguration({
+        ...deployedEnvironment,
+        NODE_ENV: 'development',
+        AIHUB_LEGACY_BACKEND_URL: 'http://127.0.0.1:5000',
+      }).AIHUB_LEGACY_BACKEND_URL,
+    ).toBe('http://127.0.0.1:5000');
+  });
 });

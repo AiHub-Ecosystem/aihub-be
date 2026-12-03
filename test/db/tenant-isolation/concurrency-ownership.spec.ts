@@ -78,9 +78,11 @@ it.each([0, 1] as const)(
     const settleDispatch = deferred();
     const finalizing = deferred();
     const settleFinalization = deferred();
+    const downstreamSend = jest.fn();
     const dispatch = jest.fn(async (command: BaseGradingCommand) => {
       await command.onBeforeDownstreamSend?.();
       dispatching.resolve();
+      downstreamSend();
       await settleDispatch.promise;
       throw new AppError({
         code: 'AI_SERVICE_UNAVAILABLE',
@@ -179,7 +181,7 @@ it.each([0, 1] as const)(
         await expect(
           timedLimiter.acquire({ ...request, requestId: 'req_over_cap' }),
         ).resolves.toMatchObject({ allowed: false });
-        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(downstreamSend).toHaveBeenCalledTimes(1);
         expect(dispatch).toHaveBeenCalledWith(
           expect.objectContaining({ requestId: job.jobId }),
         );

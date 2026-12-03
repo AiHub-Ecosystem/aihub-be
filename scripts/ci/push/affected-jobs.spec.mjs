@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { bashExecutable } from '../../../test/support/bash.ts';
 import {
   AREAS,
   CI_JOBS,
@@ -10,6 +12,7 @@ import {
   diffRange,
   planCiJobs,
 } from './affected-jobs.mjs';
+import { pushPathPatterns, pushRunsCi } from './ci-push-filter.cjs';
 
 /**
  * #1796: the detector decides which CI lanes a change can break. These pin the
@@ -20,6 +23,12 @@ import {
 const BASE = 'e74c84ddd5094275105f12a9e4a4158864aec64b';
 const HEAD = '90274f2594596d556cff7e431157db374b722504';
 const NULL = '0000000000000000000000000000000000000000';
+const WORKFLOW = readFileSync('.github/workflows/ci.yml', 'utf8').replace(
+  /\r\n/g,
+  '\n',
+);
+const GUIDE = 'docs/integration-guide.md';
+const PLAIN_DOC = 'docs/agents/triage-labels.md';
 
 /** @param {string[]} files */
 function plan(files) {
@@ -186,11 +195,108 @@ await test('a push to main never skips the image boot', () => {
   assert.equal(jobs.image, true);
 });
 
-await test('the workflow applies the plan through its outputs', () => {
-  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+/** @param {string} event @param {string} path */
+function planMarkdownChange(event, path) {
+  return planCiJobs({ event, baseSha: BASE, headSha: HEAD, git: () => path });
+}
 
+await test('push and PR select the unit lane for Markdown consumed by unit specs', () => {
+  const patterns = pushPathPatterns(WORKFLOW);
+  const markdown = patterns.filter(
+    (pattern) => !pattern.startsWith('!') && pattern.endsWith('.md'),
+  );
+  // The release and duplication register checks already run in static.
+  const staticOnly = ['CHANGELOG.md', 'docs/agents/duplication-register.md'];
+
+  for (const path of [GUIDE, 'docs/local-demo.md', ...staticOnly])
+    assert.ok(
+      markdown.includes(path),
+      `${path} is missing from the push allowlist`,
+    );
+  assert.equal(pushRunsCi([PLAIN_DOC], patterns), false);
+  for (const path of markdown) assert.ok(pushRunsCi([path], patterns), path);
+
+  for (const event of ['push', 'pull_request']) {
+    for (const path of [...markdown, PLAIN_DOC]) {
+      const { jobs, fallback } = planMarkdownChange(event, path);
+      assert.equal(fallback, undefined, `${event}: ${path}`);
+      assert.deepEqual(
+        Object.entries(jobs)
+          .filter(([, selected]) => selected)
+          .map(([job]) => job),
+        [
+          'static',
+          ...(path === PLAIN_DOC || staticOnly.includes(path) ? [] : ['test']),
+          ...(event === 'push' || path === 'ops/vault/README.md'
+            ? ['image']
+            : []),
+        ],
+        `${event}: ${path}`,
+      );
+    }
+  }
+});
+
+await test('the CI aggregate requires success from the selected unit lane', () => {
+  const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
+  const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
+  assert.ok(run, 'the aggregate Bash step must exist');
+  const input = run.replace(/^ {10}/gm, '');
+
+  const cases = /** @type {const} */ ([
+    [GUIDE, 'success', 0],
+    [GUIDE, 'failure', 1],
+    [GUIDE, 'cancelled', 1],
+    [GUIDE, 'skipped', 1],
+    [PLAIN_DOC, 'skipped', 0],
+    [PLAIN_DOC, 'failure', 1],
+  ]);
+  for (const [path, unitResult, expectedStatus] of cases) {
+    const { jobs } = planMarkdownChange('pull_request', path);
+    /** @type {NodeJS.ProcessEnv} */
+    const env = {
+      ...process.env,
+      AFFECTED_JOBS_RESULT: 'success',
+      SECRET_SCAN_RESULT: 'success',
+      SHELL_SPECS_RESULT: 'success',
+      DEV_RESTART_BUDGET_RESULT: 'success',
+      CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+      RUN_UNIT_REPEATABILITY: 'false',
+      UNIT_REPEATABILITY_RESULT: 'skipped',
+      PUBLISH_IMAGE_RESULT: 'skipped',
+      RUN_OUTBOX_EVALUATION: 'false',
+      OUTBOX_EVALUATION_RESULT: 'skipped',
+      EVENT_NAME: 'pull_request',
+    };
+    for (const job of CI_JOBS) {
+      const key = job.toUpperCase().replace('-', '_');
+      env[`AFFECTED_${key}`] = String(jobs[job]);
+      env[`${key}_RESULT`] = jobs[job] ? 'success' : 'skipped';
+    }
+    env.TEST_RESULT = unitResult;
+
+    const result = spawnSync(bashExecutable(), ['-e', '-o', 'pipefail'], {
+      input,
+      env,
+      encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(
+      result.status,
+      expectedStatus,
+      `${path}: ${unitResult}\n${result.stderr}`,
+    );
+    if (expectedStatus !== 0)
+      assert.match(
+        result.stdout,
+        new RegExp(`lane test finished ${unitResult}`),
+      );
+  }
+});
+
+await test('the workflow applies the plan through its outputs', () => {
   assert.match(
-    workflow,
+    WORKFLOW,
     /affected-jobs\.mjs/,
     'the jobs must read the tested plan',
   );
@@ -198,13 +304,13 @@ await test('the workflow applies the plan through its outputs', () => {
   // Only an exact `false` skips a lane: `==` on the string is the comparison
   // GitHub evaluates, and any other value leaves the job running.
   assert.match(
-    workflow,
-    /needs\.affected-jobs\.outputs\.[\w-]+ != 'false'/,
-    'jobs must skip on exactly false',
+    WORKFLOW,
+    /^  test:\n(?: {4}.*\n)*? {4}if: \$\{\{ needs\.affected-jobs\.outputs\.test != 'false' \}\}$/m,
+    'the unit job must skip on exactly false',
   );
 
   // The required gate is never skipped.
-  const gate = workflow.slice(workflow.indexOf('\n  ci:'));
+  const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
   assert.match(gate, /if: \$\{\{ always\(\) \}\}/);
   // It reads the detector's answer to tell a skipped lane from a failed one,
   // but its own condition is never the detector's output.

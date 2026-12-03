@@ -31,7 +31,6 @@ async function loadApiKeyGenerator() {
   return generateApiKey;
 }
 const IDENTITY_CONFIG_ALGORITHMS = new Set(['RS256', 'ES256']);
-const DEFAULT_ASSERTION_TTL_SECONDS = 300;
 const MAX_ASSERTION_TTL_SECONDS = 3600;
 const PRIVATE_JWK_MEMBERS = new Set([
   'd',
@@ -115,6 +114,12 @@ const organizationIdentityIssuerReleaseDescriptor = cliRunnerDescriptor(
   'commands/organization-identity-issuer-release',
   'runReleaseOrganizationIdentityIssuerCommand',
   'identity issuer release command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/identity-config').runSetIdentityConfigCommand>} */
+const setIdentityConfigDescriptor = cliRunnerDescriptor(
+  'commands/identity-config',
+  'runSetIdentityConfigCommand',
+  'identity configuration command is unavailable',
 );
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-entitlement').runGrantOrganizationEntitlementCommand>} */
 const organizationEntitlementDescriptor = cliRunnerDescriptor(
@@ -326,6 +331,11 @@ async function runReleaseOrganizationIdentityIssuer(input) {
   return runCliCommand(organizationIdentityIssuerReleaseDescriptor, input);
 }
 
+/** @param {Parameters<typeof import('../../src/cli/commands/identity-config').runSetIdentityConfigCommand>[0]} input */
+async function runSetIdentityConfig(input) {
+  return runCliCommand(setIdentityConfigDescriptor, input);
+}
+
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-entitlement').runGrantOrganizationEntitlementCommand>[0]} input */
 async function runGrantOrganizationEntitlement(input) {
   return runCliCommand(organizationEntitlementDescriptor, input);
@@ -534,13 +544,6 @@ function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** @param {unknown} value @returns {value is string[]} */
-function isStringArray(value) {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === 'string')
-  );
-}
-
 /** @param {CliOptions} options */
 function validateIdentityIssuer(options) {
   const issuer = requiredOption(options, 'issuer');
@@ -550,7 +553,7 @@ function validateIdentityIssuer(options) {
   return issuer;
 }
 
-/** @param {CliOptions} options */
+/** @param {CliOptions} options @returns {Array<'RS256' | 'ES256'> | undefined} */
 function validateIdentityAlgorithms(options) {
   const raw = options.get('allowed-algorithms');
   if (raw === undefined) {
@@ -568,7 +571,7 @@ function validateIdentityAlgorithms(options) {
   ) {
     usageError();
   }
-  return values;
+  return /** @type {Array<'RS256' | 'ES256'>} */ (values);
 }
 
 /** @param {CliOptions} options */
@@ -695,6 +698,10 @@ async function readPublicKeysFile(options) {
 /** @param {CliOptions} options */
 async function parseIdentityOptions(options) {
   const organizationId = requiredOption(options, 'org');
+  const expectRevision = options.get('expect-revision');
+  if (expectRevision !== undefined && !/^[1-9]\d*$/.test(expectRevision)) {
+    usageError();
+  }
   const status = options.get('status');
   if (status !== undefined && status !== 'active' && status !== 'disabled') {
     usageError();
@@ -709,11 +716,14 @@ async function parseIdentityOptions(options) {
   ].some((name) => options.has(name));
 
   if (status === 'disabled' && !hasIdentityFields) {
-    return { organizationId, disableOnly: true };
+    return { organizationId, disableOnly: true, expectRevision };
   }
 
   const hasJwksUrl = options.has('jwks-url');
   const hasPublicKeysFile = options.has('public-keys-file');
+  if (hasJwksUrl && hasPublicKeysFile) {
+    usageError();
+  }
   if (!hasJwksUrl && !hasPublicKeysFile) {
     usageError();
   }
@@ -721,64 +731,14 @@ async function parseIdentityOptions(options) {
   return {
     organizationId,
     disableOnly: false,
+    expectRevision,
     issuer: validateIdentityIssuer(options),
     jwksUrl: validateJwksUrl(options),
     publicKeysJwks: await readPublicKeysFile(options),
     allowedAlgorithms: validateIdentityAlgorithms(options),
     maxAssertionTtlSeconds: validateIdentityTtl(options),
-    status,
+    status: /** @type {'active' | 'disabled' | undefined} */ (status),
   };
-}
-
-/** @param {{ allowed_algorithms: unknown }} row */
-function existingIdentityAlgorithms(row) {
-  if (
-    !isStringArray(row.allowed_algorithms) ||
-    row.allowed_algorithms.length === 0 ||
-    new Set(row.allowed_algorithms).size !== row.allowed_algorithms.length ||
-    row.allowed_algorithms.some(
-      (value) => !IDENTITY_CONFIG_ALGORITHMS.has(value),
-    )
-  ) {
-    usageError();
-  }
-  return row.allowed_algorithms;
-}
-
-/** @param {{ max_assertion_ttl_seconds: unknown }} row @returns {number} */
-function existingIdentityTtl(row) {
-  const ttl = /** @type {unknown} */ (row.max_assertion_ttl_seconds);
-  if (
-    !Number.isInteger(ttl) ||
-    /** @type {number} */ (ttl) <= 0 ||
-    /** @type {number} */ (ttl) > MAX_ASSERTION_TTL_SECONDS
-  ) {
-    usageError();
-  }
-  return /** @type {number} */ (ttl);
-}
-
-/** @param {{controlPlane?: boolean}} [options] @returns {Promise<import('pg').Pool>} */
-async function databasePool({ controlPlane = false } = {}) {
-  const databaseUrl = controlPlane
-    ? controlPlaneDatabaseUrl()
-    : process.env.DATABASE_URL;
-  if (databaseUrl === undefined || databaseUrl.trim().length === 0) {
-    throw new Error('DATABASE_URL is required');
-  }
-  const pg = /** @type {typeof import('pg')} */ (await import('pg'));
-  return new pg.Pool({
-    connectionString: databaseUrl,
-    application_name: operatorApplicationName(
-      controlPlane ? 'control-plane' : 'runtime',
-    ),
-    max: 1,
-    connectionTimeoutMillis: 1_000,
-    idleTimeoutMillis: 30_000,
-    statement_timeout: 300_000,
-    lock_timeout: 30_000,
-    idle_in_transaction_session_timeout: 60_000,
-  });
 }
 
 /** @param {string} role */
@@ -1018,96 +978,31 @@ async function revokeKey(options) {
 /** @param {CliOptions} options */
 async function setIdentity(options) {
   const input = await parseIdentityOptions(options);
+  const actorUsername = requiredOption(options, 'actor');
   const safety = await prepareOperatorMutation('identity:set', options);
   if (safety?.previewed) return;
 
-  const pool = await databasePool({ controlPlane: true });
-  try {
-    const organization = await pool.query(
-      'SELECT 1 FROM organizations WHERE id = $1',
-      [input.organizationId],
-    );
-    if (organization.rowCount !== 1) {
-      usageError();
-    }
-
-    const existingResult =
-      /** @type {import('pg').QueryResult<{allowed_algorithms: unknown; max_assertion_ttl_seconds: unknown; status: unknown}>} */ (
-        await pool.query(
-          `SELECT
-         issuer,
-         jwks_url,
-         public_keys_jwks,
-         allowed_algorithms,
-         max_assertion_ttl_seconds,
-         status
-       FROM organization_identity_configs
-       WHERE organization_id = $1`,
-          [input.organizationId],
-        )
-      );
-    const existing = existingResult.rows[0];
-
-    if (input.disableOnly) {
-      if (existing === undefined) {
-        usageError();
-      }
-      await pool.query(
-        `UPDATE organization_identity_configs
-         SET status = 'disabled',
-             jwks_cache_version = jwks_cache_version + 1,
-             updated_at = now()
-         WHERE organization_id = $1`,
-        [input.organizationId],
-      );
-      console.log(input.organizationId);
-      return;
-    }
-
-    const allowedAlgorithms =
-      input.allowedAlgorithms ??
-      (existing === undefined
-        ? ['RS256', 'ES256']
-        : existingIdentityAlgorithms(existing));
-    const maxAssertionTtlSeconds =
-      input.maxAssertionTtlSeconds ??
-      (existing === undefined
-        ? DEFAULT_ASSERTION_TTL_SECONDS
-        : existingIdentityTtl(existing));
-    const effectiveStatus =
-      input.status ?? (existing === undefined ? 'active' : existing.status);
-    if (effectiveStatus !== 'active' && effectiveStatus !== 'disabled') {
-      usageError();
-    }
-
-    await pool.query(
-      `INSERT INTO organization_identity_configs
-         (organization_id, issuer, jwks_url, public_keys_jwks,
-          allowed_algorithms, max_assertion_ttl_seconds, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (organization_id) DO UPDATE
-       SET issuer = EXCLUDED.issuer,
-           jwks_url = EXCLUDED.jwks_url,
-           public_keys_jwks = EXCLUDED.public_keys_jwks,
-           allowed_algorithms = EXCLUDED.allowed_algorithms,
-           max_assertion_ttl_seconds = EXCLUDED.max_assertion_ttl_seconds,
-           status = EXCLUDED.status,
-           issuer_claimed = true,
-           jwks_cache_version = organization_identity_configs.jwks_cache_version + 1,
-           updated_at = now()`,
-      [
-        input.organizationId,
-        input.issuer,
-        input.jwksUrl,
-        input.publicKeysJwks,
-        allowedAlgorithms,
-        maxAssertionTtlSeconds,
-        effectiveStatus,
-      ],
-    );
-    console.log(input.organizationId);
-  } finally {
-    await pool.end();
+  const outcome = await runSetIdentityConfig({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    redisUrl: process.env.REDIS_URL,
+    organizationId: input.organizationId,
+    actorUsername,
+    disableOnly: input.disableOnly,
+    expectRevision: input.expectRevision,
+    issuer: input.issuer,
+    jwksUrl: input.jwksUrl,
+    publicKeysJwks: input.publicKeysJwks,
+    allowedAlgorithms: input.allowedAlgorithms,
+    maxAssertionTtlSeconds: input.maxAssertionTtlSeconds,
+    status: input.status,
+  });
+  if (
+    outcome !== 'saved' &&
+    outcome !== 'unchanged' &&
+    outcome !== 'disabled' &&
+    outcome !== 'already_disabled'
+  ) {
+    usageError();
   }
 }
 

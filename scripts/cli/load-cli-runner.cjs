@@ -10,6 +10,9 @@ const { pathToFileURL } = require('node:url');
 /** @type {WeakMap<object, Promise<CliRunner>>} */
 const runnerPromises = new WeakMap();
 
+/** @type {boolean} */
+let sourceLoader;
+
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
   return typeof value === 'object' && value !== null;
@@ -67,22 +70,24 @@ async function loadRunnerModule(descriptor) {
     );
   }
 
-  const tsxApi = /** @type {typeof import('tsx/cjs/api')} */ (
-    require('tsx/cjs/api')
-  );
-  const { register, require: tsxRequire } = tsxApi;
-  const unregister = register();
-  try {
-    /** @type {unknown} */
-    const module = tsxRequire(descriptor.sourcePath, __filename);
-    return runnerExport(
-      module,
-      descriptor.exportName,
-      descriptor.unavailableMessage,
+  if (sourceLoader === undefined) {
+    const cjsApi = /** @type {typeof import('tsx/cjs/api')} */ (
+      require('tsx/cjs/api')
     );
-  } finally {
-    unregister();
+    const tsxApi = /** @type {typeof import('tsx/esm/api')} */ (
+      require('tsx/esm/api')
+    );
+    cjsApi.register();
+    tsxApi.register();
+    sourceLoader = true;
   }
+  /** @type {unknown} */
+  const module = await import(pathToFileURL(descriptor.sourcePath).href);
+  return runnerExport(
+    module,
+    descriptor.exportName,
+    descriptor.unavailableMessage,
+  );
 }
 
 /**

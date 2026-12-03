@@ -117,7 +117,10 @@ describe('sandbox assertion round trip', () => {
       new UserAssertionVerifier(
         keyProvider(organizations),
         new JoseUserAssertionCrypto(),
-        { reserve: async () => true },
+        {
+          currentTimeSeconds: async () => Math.floor(Date.now() / 1_000),
+          reserve: async () => true,
+        },
         undefined,
         'sandbox',
       ),
@@ -127,7 +130,10 @@ describe('sandbox assertion round trip', () => {
       new UserAssertionVerifier(
         keyProvider(organizations),
         new JoseUserAssertionCrypto(),
-        { reserve: async () => true },
+        {
+          currentTimeSeconds: async () => Math.floor(Date.now() / 1_000),
+          reserve: async () => true,
+        },
       ),
     );
   });

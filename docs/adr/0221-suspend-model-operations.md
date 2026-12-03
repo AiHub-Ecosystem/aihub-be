@@ -1,4 +1,4 @@
-# ADR-0219: Suspend model operations through the Production control plane
+# ADR-0221: Suspend model operations through the Production control plane
 
 - Status: Accepted. Implementation pending.
 - Date: 2026-12-02

@@ -60,6 +60,8 @@ const SECRET_IDENTIFIERS = new Set([
  * - `apiKey` itself and anything ending in `apiKey` or `keyHash`, so a hash of
  *   a key is caught as firmly as the key (AGENTS.md names the hashes too);
  * - `secretKey` and `signingKey` endings;
+ * - anything containing `internalKey`, the shared key AIHUB presents upstream
+ *   (#2250), so the header built from it is caught as firmly as the key;
  * - anything ending in `body`, and a `.body` property access, so `rawBody`,
  *   `requestBody`, `responseBody`, `request.body` and `response.body` all land.
  *
@@ -78,6 +80,7 @@ function isSecretIdentifier(text) {
   if (name === 'apikey' || name.endsWith('apikey')) return true;
   if (name.endsWith('keyhash')) return true;
   if (name.endsWith('secretkey') || name.endsWith('signingkey')) return true;
+  if (name.includes('internalkey')) return true;
   if (name.endsWith('essaytext')) return true;
   if (name.endsWith('body')) return true;
   return false;

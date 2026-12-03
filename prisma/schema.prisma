@@ -181,6 +181,28 @@ model AuthEmailRecipientRateLimit {
   @@map("auth_email_recipient_rate_limits")
 }
 
+/// The Undeliverable Recipient List (#384): addresses reported as a permanent
+/// bounce or spam complaint. `CHECK` constraints are owned by migration 0088.
+/// @owner auth
+model UndeliverableRecipient {
+  id                 String    @id
+  keyVersion         String    @map("key_version")
+  addressHmac        String    @map("address_hmac")
+  addressCiphertext  String    @map("address_ciphertext")
+  reason             String
+  firstEventAt       DateTime  @map("first_event_at") @db.Timestamptz(6)
+  lastEventAt        DateTime  @map("last_event_at") @db.Timestamptz(6)
+  eventCount         BigInt    @default(1) @map("event_count")
+  createdAt          DateTime  @map("created_at") @db.Timestamptz(6)
+  removedAt          DateTime? @map("removed_at") @db.Timestamptz(6)
+  removedReason      String?   @map("removed_reason")
+  removedRequestId   String?   @map("removed_request_id")
+  removedActorSource String?   @map("removed_actor_source")
+
+  @@unique([keyVersion, addressHmac], map: "undeliverable_recipients_active_key", where: raw("(removed_at IS NULL)"))
+  @@map("undeliverable_recipients")
+}
+
 /// Registration attempts per keyed address fingerprint, counted before the
 /// identity conflict is decided so ADR-0178 has evidence. Enforces no limit.
 /// @owner auth

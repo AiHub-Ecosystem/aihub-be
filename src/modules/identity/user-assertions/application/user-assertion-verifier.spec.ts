@@ -171,14 +171,16 @@ function verifier(
   },
   runtimeScope: 'production' | 'sandbox' = 'production',
   replayMarkers: UserAssertionReplayMarkerPort = {
+    currentTimeSeconds: async () => NOW,
     reserve: async () => true,
   },
+  now: () => number = () => NOW,
 ) {
   const subject = new UserAssertionVerifier(
     provider,
     new TestUserAssertionCrypto(),
     replayMarkers,
-    () => NOW,
+    now,
     runtimeScope,
   );
   return {
@@ -196,6 +198,7 @@ describe('UserAssertionVerifier', () => {
       UserAssertionReplayMarkerPort['reserve']
     >[0][] = [];
     const replayMarkers: UserAssertionReplayMarkerPort = {
+      currentTimeSeconds: async () => NOW,
       reserve: async (input) => {
         if (reservations.some((reservation) => reservation.jti === input.jti)) {
           return false;
@@ -229,9 +232,80 @@ describe('UserAssertionVerifier', () => {
         organizationId: 'org_acme',
         environment: 'production',
         jti: 'single-use-1',
-        ttlSeconds: 160,
+        expiresAtSeconds: NOW + 160,
       },
     ]);
+  });
+
+  it('rejects a replay after marker expiry when the application clock moved backward', async () => {
+    const fixture = await rsaFixture();
+    let applicationNow = NOW;
+    let redisNow = NOW;
+    const expirations = new Map<string, number>();
+    const replayMarkers: UserAssertionReplayMarkerPort = {
+      currentTimeSeconds: async () => redisNow,
+      reserve: async (input) => {
+        const expiresAt = expirations.get(input.jti);
+        if (expiresAt !== undefined && expiresAt > redisNow) return false;
+        expirations.set(input.jti, input.expiresAtSeconds);
+        return true;
+      },
+    };
+    const subject = verifier(
+      new FakeKeyProvider(fixture.jwks),
+      config,
+      'production',
+      replayMarkers,
+      () => applicationNow,
+    );
+    const signedAssertion = await token(fixture.privateKey, {
+      expiration: NOW + 100,
+      jti: 'clock-rollback-replay',
+    });
+    const input = { signedAssertion, organizationId: 'org_acme' };
+
+    await subject.verify(input);
+    expect(expirations.get('clock-rollback-replay')).toBe(NOW + 160);
+
+    applicationNow = NOW + 8;
+    redisNow = NOW + 10;
+    await expect(subject.verify(input)).rejects.toMatchObject({
+      code: 'INVALID_USER_IDENTITY',
+    });
+
+    applicationNow = NOW + 158;
+    redisNow = NOW + 160;
+
+    await expect(subject.verify(input)).rejects.toMatchObject({
+      code: 'INVALID_USER_IDENTITY',
+    });
+  });
+
+  it('fails closed when Redis cannot provide the assertion clock', async () => {
+    const fixture = await rsaFixture();
+    const reserve = jest.fn();
+    const subject = verifier(
+      new FakeKeyProvider(fixture.jwks),
+      config,
+      'production',
+      {
+        currentTimeSeconds: async () => {
+          throw new Error('redis time unavailable');
+        },
+        reserve,
+      },
+    );
+    const signedAssertion = await token(fixture.privateKey, {
+      jti: 'redis-time-unavailable-1',
+    });
+
+    await expect(
+      subject.verify({ signedAssertion, organizationId: 'org_acme' }),
+    ).rejects.toMatchObject({
+      code: 'IDENTITY_PROVIDER_UNAVAILABLE',
+      retryable: true,
+    });
+    expect(reserve).not.toHaveBeenCalled();
   });
 
   it('fails closed when Redis cannot confirm an assertion reservation', async () => {
@@ -241,6 +315,7 @@ describe('UserAssertionVerifier', () => {
       config,
       'production',
       {
+        currentTimeSeconds: async () => NOW,
         reserve: async () => {
           throw new Error('redis timeout');
         },
@@ -277,6 +352,36 @@ describe('UserAssertionVerifier', () => {
       scopes: [],
       mode: 'signed_assertion',
     });
+  });
+
+  it('revalidates configuration before reserving an assertion', async () => {
+    const fixture = await rsaFixture();
+    let reservations = 0;
+    const subject = new UserAssertionVerifier(
+      new FakeKeyProvider(fixture.jwks),
+      new TestUserAssertionCrypto(),
+      {
+        currentTimeSeconds: async () => NOW,
+        reserve: async () => {
+          reservations += 1;
+          return true;
+        },
+      },
+      () => NOW,
+    );
+    const assertion = await token(fixture.privateKey, {
+      jti: 'stale-configuration-1',
+    });
+
+    await expect(
+      subject.verify({
+        signedAssertion: assertion,
+        organizationId: 'org_acme',
+        config,
+        isConfigurationCurrent: async () => false,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+    expect(reservations).toBe(0);
   });
 
   it.each([
@@ -316,6 +421,10 @@ describe('UserAssertionVerifier', () => {
   it.each([
     ['missing jti', {}],
     ['expired', { expiration: NOW - 61, jti: 'jti-1' }],
+    [
+      'expiry at the exact skew boundary',
+      { issuedAt: NOW - 100, expiration: NOW - 60, jti: 'jti-boundary' },
+    ],
     ['future iat', { issuedAt: NOW + 60, jti: 'jti-1' }],
     ['exceeds configured ttl', { expiration: NOW + 400, jti: 'jti-1' }],
     ['wrong issuer', { issuer: 'https://other.example', jti: 'jti-1' }],
@@ -334,6 +443,22 @@ describe('UserAssertionVerifier', () => {
       code: 'INVALID_USER_IDENTITY',
       httpStatus: 401,
     });
+  });
+
+  it('accepts an expiry one second inside the clock-skew window', async () => {
+    const fixture = await rsaFixture();
+    const assertion = await token(fixture.privateKey, {
+      issuedAt: NOW - 100,
+      expiration: NOW - 59,
+      jti: 'jti-boundary-accepted',
+    });
+
+    await expect(
+      verifier(new FakeKeyProvider(fixture.jwks)).verify({
+        signedAssertion: assertion,
+        organizationId: 'org_acme',
+      }),
+    ).resolves.toMatchObject({ userId: 'user_123' });
   });
 
   it('requires a jti and exact claim string shapes after signature verification', async () => {
@@ -738,7 +863,7 @@ describe('UserAssertionVerifier', () => {
     const subject = new UserAssertionVerifier(
       new FakeKeyProvider(fixture.jwks, fixture.jwks),
       crypto,
-      { reserve: async () => true },
+      { currentTimeSeconds: async () => NOW, reserve: async () => true },
       () => NOW,
     );
 

@@ -4,6 +4,7 @@
 - Related issue: [#280](https://github.com/AiHub-Ecosystem/aihub-be/issues/280)
 - Amends: [ADR-0006](0006-redis-scoped-role-fail-open.md) Auth & authorization outage behavior
 - Related: [ADR-0004](0004-signed-user-assertions-jwks.md), [ADR-0053](0053-optional-user-identity-verification.md), [ADR-0191](0191-organization-identity-issuer-control-and-release.md)
+- Related: [#2233](https://github.com/AiHub-Ecosystem/aihub-be/issues/2233)
 
 ## Context
 
@@ -15,12 +16,20 @@ instance to accept the same assertion.
 
 ## Decision
 
-After verifying the signature and every existing claim, reserve a one-time
-marker in shared Redis before controller work. Scope the marker to the
+After verifying the signature, validate every existing claim, using Redis
+`TIME` for the temporal claims, then reserve a one-time marker in that Redis
+before controller work. The application host clock is not authoritative for
+assertion validity or replay-marker retention. Scope the marker to the
 Organization, request environment, and assertion `jti`; the API key and
-operation do not change that scope. Reserve atomically with `SET NX EX` and
-retain the marker until `exp + 60 seconds`, covering the verifier's accepted
-clock-skew window.
+operation do not change that scope. A Lua script checks Redis `TIME` and
+atomically runs `SET NX EXAT` through `exp + 60 seconds`, covering the
+verifier's accepted clock-skew window. A marker whose deadline has already
+arrived is refused.
+
+If Redis cannot provide its time or confirm the reservation, refuse with
+retryable `503 IDENTITY_PROVIDER_UNAVAILABLE` before controller work. Redis's
+host clock is the shared wall-clock authority for both claim checks and marker
+expiry; the guarantee assumes that clock advances normally.
 
 Preserve the existing audiences: Production accepts `aihub`, and Sandbox
 accepts `aihub:sandbox`. A duplicate `jti` returns `401 INVALID_USER_IDENTITY`.
@@ -51,6 +60,10 @@ Redis holds only ephemeral replay-protection state, not durable identity data.
   the request did no downstream work. A retryable 503 does not prove whether a
   timed-out reservation reached Redis; fail closed and retry with a fresh
   assertion.
+- An application-host clock correction cannot reopen an assertion after its
+  Redis marker expires while Redis time advances normally. A correction to
+  Redis's own host clock is outside this guarantee; Redis state loss remains
+  the separate accepted exception above.
 - No production deployment or production behavior is authorized or evidenced
   by this implementation record.
 
@@ -67,3 +80,9 @@ Redis holds only ephemeral replay-protection state, not durable identity data.
 - A body or downstream failure after reservation does not release the marker.
 - Redis refusal or uncertainty returns retryable `503
 IDENTITY_PROVIDER_UNAVAILABLE` before protected controller work.
+- Deterministic verifier and public Speaking-job HTTP tests advance the
+  application and expiring marker-store clocks independently. They cover a
+  stable-clock control, the two-second application rollback before expiry,
+  expiry itself, and the original post-expiry replay window without sleeps
+  or OS-clock changes. A separate Redis-backed lane checks the atomic script,
+  absolute deadline and refusal after the deadline passes before reservation.

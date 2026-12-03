@@ -264,12 +264,15 @@ Quota, rate limit, and concurrency live on the **organization**, not on individu
 ```bash
 operator_cli identity:set \
   --org org_... \
+  --actor <your-username> \
   --issuer https://sandbox.aihubproduction.com \
   --public-keys-file ./sandbox-jwks.json \
   --allowed-algorithms RS256 \
   --max-assertion-ttl-seconds 3600 \
   --target production --dry-run true
 ```
+
+`--actor` must name your active AIHUB User Account. Set and disable operations record `organization.identity_config_set` with `self_declared_operator` provenance. `REDIS_URL` must reach the Production identity cache: success is reported only after the durable cache-version bump and cache invalidation. If invalidation fails after the write commits, retry the same command to clear it without recording a duplicate event. Add `--expect-revision <positive-integer>` to refuse a stale configuration without changing state or clearing its cache. To disable without releasing the issuer, use `identity:set --org org_... --actor <your-username> --status disabled` with the same target confirmation.
 
 The issuer is a URL, not a fetched endpoint: registering the key set inline means AIHUB never makes an outbound JWKS request for this organization, so the sandbox stays off that path entirely. The URL still has to be unique across organizations and stable, because it is what binds a minted token to this organization.
 

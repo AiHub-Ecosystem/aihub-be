@@ -7,6 +7,10 @@ import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
 } from '@/modules/secrets/application/runtime-connection-configuration.port';
+import {
+  RUNTIME_SECRET_PROVIDER,
+  type RuntimeSecretProvider,
+} from '@/modules/secrets/application/runtime-secret-provider.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import { CONTENT_RATE_LIMITER } from './application/content-rate-limiter.port';
 import { FETCH_LEGACY_CONTENT_PORT } from './application/legacy-content.port';
@@ -30,11 +34,16 @@ import { ContentRateLimitGuard } from './presentation/content-rate-limit.guard';
     },
     {
       provide: FETCH_LEGACY_CONTENT_PORT,
-      inject: [appConfig.KEY],
+      inject: [appConfig.KEY, RUNTIME_SECRET_PROVIDER],
       useFactory: (
         configuration: ConfigType<typeof appConfig>,
+        secrets: RuntimeSecretProvider,
       ): HttpLegacyContentClient =>
-        new HttpLegacyContentClient(configuration.AIHUB_LEGACY_BACKEND_URL),
+        new HttpLegacyContentClient(
+          configuration.AIHUB_LEGACY_BACKEND_URL,
+          undefined,
+          secrets.getSnapshot().legacyContentBackend?.internalKey,
+        ),
     },
   ],
 })
