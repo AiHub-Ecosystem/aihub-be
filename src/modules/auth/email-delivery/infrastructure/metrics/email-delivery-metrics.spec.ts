@@ -4,6 +4,7 @@ import {
   recordEmailDeliveryFailed,
   recordEmailOutboxBackpressureRefusal,
   recordEmailOutboxUnrecognisedPayload,
+  recordEmailProviderMessageIdParseError,
   registerEmailDeliveryMetrics,
   setEmailOutboxBacklogSource,
   setEmailOutboxCancellationSource,
@@ -79,6 +80,29 @@ describe('email outbox unrecognised payload metric', () => {
     ).toBe('2');
     expect(await getMetrics()).not.toMatch(
       /aihub_email_outbox_unrecognised_payload_total\{[^}]*(email|token|role)=/,
+    );
+  });
+});
+
+describe('email provider message ID parse metric', () => {
+  it('counts missing and malformed IDs by bounded reason and email kind', async () => {
+    recordEmailProviderMessageIdParseError('verification_email', 'missing');
+    recordEmailProviderMessageIdParseError('verification_email', 'malformed');
+
+    expect(
+      await sample('aihub_email_provider_message_id_parse_error_total', {
+        kind: 'verification_email',
+        reason: 'missing',
+      }),
+    ).toBe('1');
+    expect(
+      await sample('aihub_email_provider_message_id_parse_error_total', {
+        kind: 'verification_email',
+        reason: 'malformed',
+      }),
+    ).toBe('1');
+    expect(await getMetrics()).not.toMatch(
+      /aihub_email_provider_message_id_parse_error_total\{[^}]*(recipient|message|content)=/,
     );
   });
 });

@@ -32,7 +32,7 @@ const CLAIM_SQL = `
     FROM email_delivery_requests
     WHERE status = 'queued'
       AND kind = ANY($5::text[])
-      AND attempts < 3
+      AND (attempts < 3 OR provider_message_id IS NOT NULL)
       AND ($6::text[] IS NULL OR id = ANY($6::text[]))
       AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
       AND (
@@ -134,7 +134,8 @@ const CLAIM_SQL = `
             request.last_error_code AS "lastErrorCode",
             request.cancel_reason AS "cancelReason",
             request.created_at AS "createdAt",
-            request.completed_at AS "completedAt"
+            request.completed_at AS "completedAt",
+            request.provider_message_id AS "providerMessageId"
 `;
 
 async function claimEmailDeliveryRequestsInTransaction(

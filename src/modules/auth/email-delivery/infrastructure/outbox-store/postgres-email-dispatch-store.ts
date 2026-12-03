@@ -177,6 +177,7 @@ export class PostgresEmailDispatchStore
     readonly id: string;
     readonly owner: string;
     readonly handedOffAt: Date;
+    readonly providerMessageId: string | undefined;
   }): Promise<boolean> {
     const result = await this.client.emailDeliveryRequest.updateMany({
       where: {
@@ -185,7 +186,12 @@ export class PostgresEmailDispatchStore
         leaseOwner: input.owner,
         firstProviderHandoffAt: null,
       },
-      data: { firstProviderHandoffAt: input.handedOffAt },
+      data: {
+        firstProviderHandoffAt: input.handedOffAt,
+        ...(input.providerMessageId === undefined
+          ? {}
+          : { providerMessageId: input.providerMessageId }),
+      },
     });
     return result.count === 1;
   }
@@ -194,6 +200,7 @@ export class PostgresEmailDispatchStore
     readonly id: string;
     readonly attemptedAt: Date;
     readonly owner: string;
+    readonly providerMessageId?: string;
   }): Promise<void> {
     await this.requests.markProviderAccepted(this.client, input);
   }

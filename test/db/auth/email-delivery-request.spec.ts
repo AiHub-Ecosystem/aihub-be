@@ -127,59 +127,116 @@ describe('email delivery request repository', () => {
     }
   });
 
-  it('moves queued -> provider_accepted, erases ciphertext, keeps evidence', async () => {
-    const client = createPostgresAuthClient(testDatabaseUrl());
-    try {
-      const id = requestId();
-      await client.transaction(async (tx) => {
-        await repository.insert(emailDeliveryTransaction(tx), insertInput(id));
-      });
+  it.each([undefined, '01a23c43-e71e-72c9-b28c-21631e08a6b1'])(
+    'moves queued -> provider_accepted, erases ciphertext, keeps ID %s',
+    async (providerMessageId) => {
+      const client = createPostgresAuthClient(testDatabaseUrl());
+      try {
+        const id = requestId();
+        await client.transaction(async (tx) => {
+          await repository.insert(
+            emailDeliveryTransaction(tx),
+            insertInput(id),
+          );
+        });
 
-      const attemptedAt = new Date('2026-10-05T12:00:05.000Z');
-      const owner = await claimAs(id, 'owner-a');
-      await repository.reserveAttempt(authClient, {
-        id,
-        attemptedAt,
-        owner,
-        recipient: 'person@example.com',
-      });
-      const outcome = await repository.markProviderAccepted(authClient, {
-        id,
-        attemptedAt,
-        owner,
-      });
+        const attemptedAt = new Date('2026-10-05T12:00:05.000Z');
+        const owner = await claimAs(id, 'owner-a');
+        await repository.reserveAttempt(authClient, {
+          id,
+          attemptedAt,
+          owner,
+          recipient: 'person@example.com',
+        });
+        const outcome = await repository.markProviderAccepted(authClient, {
+          id,
+          attemptedAt,
+          owner,
+          ...(providerMessageId === undefined ? {} : { providerMessageId }),
+        });
 
-      expect(outcome).toMatchObject({
-        id,
-        status: 'provider_accepted',
-        attempts: 1,
-        payloadCiphertext: null,
-      });
+        expect(outcome).toMatchObject({
+          id,
+          status: 'provider_accepted',
+          attempts: 1,
+          payloadCiphertext: null,
+        });
 
-      const rows = await pool.query<{
-        status: string;
-        payload_ciphertext: string | null;
-        attempts: number;
-        last_attempt_at: Date | null;
-        completed_at: Date | null;
-      }>(
-        'SELECT status, payload_ciphertext, attempts, last_attempt_at, completed_at FROM email_delivery_requests WHERE id = $1',
-        [id],
-      );
-      const row = rows.rows[0];
-      if (row === undefined) {
-        throw new Error('Expected the persisted email delivery request');
+        const rows = await pool.query<{
+          status: string;
+          payload_ciphertext: string | null;
+          attempts: number;
+          last_attempt_at: Date | null;
+          completed_at: Date | null;
+          provider_message_id: string | null;
+        }>(
+          'SELECT status, payload_ciphertext, attempts, last_attempt_at, completed_at, provider_message_id FROM email_delivery_requests WHERE id = $1',
+          [id],
+        );
+        const row = rows.rows[0];
+        if (row === undefined) {
+          throw new Error('Expected the persisted email delivery request');
+        }
+        expect(row).toMatchObject({
+          status: 'provider_accepted',
+          payload_ciphertext: null,
+          attempts: 1,
+          provider_message_id: providerMessageId ?? null,
+        });
+        expect(row.last_attempt_at).not.toBeNull();
+        expect(row.completed_at).not.toBeNull();
+      } finally {
+        await client.close();
       }
-      expect(row).toMatchObject({
-        status: 'provider_accepted',
-        payload_ciphertext: null,
-        attempts: 1,
-      });
-      expect(row.last_attempt_at).not.toBeNull();
-      expect(row.completed_at).not.toBeNull();
-    } finally {
-      await client.close();
-    }
+    },
+  );
+
+  it('rejects a duplicate provider ID atomically and preserves its first request', async () => {
+    const first = requestId();
+    const second = requestId();
+    await authClient.transaction(async (tx) => {
+      await repository.insert(emailDeliveryTransaction(tx), insertInput(first));
+      await repository.insert(
+        emailDeliveryTransaction(tx),
+        insertInput(second),
+      );
+    });
+    const owner = await claimAs(first, 'owner-a');
+    await repository.markProviderAccepted(authClient, {
+      id: first,
+      attemptedAt: NOW,
+      owner,
+      providerMessageId: 'same-provider-id',
+    });
+    await expect(
+      repository.markProviderAccepted(authClient, {
+        id: second,
+        attemptedAt: NOW,
+        owner,
+        providerMessageId: 'same-provider-id',
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+
+    const rows = await pool.query(
+      'SELECT id, status, provider_message_id, payload_ciphertext FROM email_delivery_requests WHERE id = ANY($1::text[])',
+      [[first, second]],
+    );
+    expect(rows.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: first,
+          status: 'provider_accepted',
+          provider_message_id: 'same-provider-id',
+          payload_ciphertext: null,
+        }),
+        expect.objectContaining({
+          id: second,
+          status: 'queued',
+          provider_message_id: null,
+          payload_ciphertext: CIPHERTEXT,
+        }),
+      ]),
+    );
   });
 
   it('records bounded attempt evidence while staying queued', async () => {

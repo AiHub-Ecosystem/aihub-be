@@ -212,8 +212,23 @@ export class EmailDeliveryPoller {
   private async dispatch(
     request: EmailDeliveryRequestRecord,
   ): Promise<EmailDispatchOutcome> {
-    const now = this.now();
-    const delivery = await this.dispatchSteps.readPayload({ request, now });
+    if (
+      request.providerMessageId !== undefined &&
+      request.providerMessageId !== null
+    ) {
+      await this.maintenance.recordProviderAccepted(
+        request,
+        {
+          status: 200,
+          retryAfter: undefined,
+          providerMessageId: request.providerMessageId,
+        },
+        this.now(),
+      );
+      return 'provider_accepted';
+    }
+    const now = this.now(),
+      delivery = await this.dispatchSteps.readPayload({ request, now });
     if (typeof delivery === 'string') return delivery;
 
     const credential = delivery.credential();

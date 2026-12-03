@@ -30,11 +30,15 @@ export interface EmailDispatchOptions {
  */
 export type EmailIdempotencyConflict = 'concurrent' | 'payload_changed';
 
-/** The only response metadata dispatch policy may inspect or retain. */
+/** The response metadata dispatch policy may inspect or retain. */
 export interface EmailProviderResponse {
   readonly status: number;
   readonly retryAfter: string | undefined;
   readonly idempotencyConflict?: EmailIdempotencyConflict;
+  /** The provider's opaque identifier for an accepted message, when supplied. */
+  readonly providerMessageId?: string;
+  /** Why an accepted response did not contain a usable provider message ID. */
+  readonly providerMessageIdParseError?: 'missing' | 'malformed';
 }
 
 export interface EmailSenderPort {

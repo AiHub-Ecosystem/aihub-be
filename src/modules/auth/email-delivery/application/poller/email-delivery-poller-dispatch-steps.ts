@@ -466,13 +466,12 @@ export class EmailDeliveryPollerDispatchSteps {
       );
     }
 
-    await this.store.markProviderAccepted({
-      id: request.id,
-      attemptedAt: responseReceivedAt,
-      owner: this.options.owner,
-    });
-    this.providerConfigurationAlerted = false;
-    return 'provider_accepted';
+    await this.maintenance.recordProviderAccepted(
+      request,
+      response,
+      responseReceivedAt,
+    );
+    return (this.providerConfigurationAlerted = false), 'provider_accepted';
   }
 
   private async translateProviderOutageResponse(input: {
@@ -532,6 +531,7 @@ export class EmailDeliveryPollerDispatchSteps {
           id: request.id,
           owner: this.options.owner,
           handedOffAt,
+          providerMessageId: response.providerMessageId,
         })
       ) {
         this.options.onFirstProviderHandoff?.({

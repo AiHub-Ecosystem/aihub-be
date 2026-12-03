@@ -81,6 +81,7 @@ import {
 import {
   recordEmailOutboxBackpressureRefusal,
   recordEmailOutboxFirstHandoff,
+  recordEmailProviderMessageIdParseError,
   registerEmailDeliveryMetrics,
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
@@ -245,6 +246,8 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
             onTerminalFailure: reportTerminalEmailDeliveryFailure,
             onUnrecognisedPayload: reportUnrecognisedEmailPayload,
             onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
+            onProviderMessageIdParseError:
+              recordEmailProviderMessageIdParseError,
             onProviderConfigurationFailure:
               reportEmailProviderConfigurationFailure,
             dailySendBudget,

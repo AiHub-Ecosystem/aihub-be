@@ -39,6 +39,7 @@ export const CLAIM_UNREPORTED_FAILURES_SQL = `
             last_error_code AS "lastErrorCode",
             cancel_reason AS "cancelReason",
             created_at AS "createdAt", completed_at AS "completedAt",
+            provider_message_id AS "providerMessageId",
             failure_notify_lease_expires_at AS "claim"
 `;
 

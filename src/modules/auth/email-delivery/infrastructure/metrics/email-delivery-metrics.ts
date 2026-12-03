@@ -50,6 +50,13 @@ const emailOutboxUnrecognisedPayloadTotal = new Counter({
   registers: [registry],
 });
 
+const emailProviderMessageIdParseErrorTotal = new Counter({
+  name: 'aihub_email_provider_message_id_parse_error_total',
+  help: 'Accepted email responses whose provider message ID was missing or malformed.',
+  labelNames: ['kind', 'reason'],
+  registers: [registry],
+});
+
 /**
  * Counts WAL messages for a kind only a newer release knows (#2005). No label:
  * the kind is outside this release's bounded label domain.
@@ -97,6 +104,13 @@ export function recordEmailOutboxUnrecognisedPayload(
   emailOutboxUnrecognisedPayloadTotal.inc({ kind });
 }
 
+export function recordEmailProviderMessageIdParseError(
+  kind: EmailDeliveryKindLabel,
+  reason: 'missing' | 'malformed',
+): void {
+  emailProviderMessageIdParseErrorTotal.inc({ kind, reason });
+}
+
 export function setEmailOutboxWalHealthSource(
   source: (() => Promise<EmailOutboxWalSlotHealthSample | null>) | undefined,
 ): void {
@@ -133,6 +147,8 @@ export function registerEmailDeliveryMetrics(
   for (const kind of kinds) {
     emailDeliveryFailedTotal.inc({ kind }, 0);
     emailOutboxUnrecognisedPayloadTotal.inc({ kind }, 0);
+    emailProviderMessageIdParseErrorTotal.inc({ kind, reason: 'missing' }, 0);
+    emailProviderMessageIdParseErrorTotal.inc({ kind, reason: 'malformed' }, 0);
   }
   emailOutboxBackpressureMetric.registerKinds(backpressureKinds);
 }

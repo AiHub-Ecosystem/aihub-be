@@ -47,6 +47,7 @@ export const SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL = `
       organization_id = NULL, inviter_id = NULL
   WHERE status = 'queued'
     AND kind = ANY($3::text[])
+    AND provider_message_id IS NULL
     AND created_at <= $2
     AND (lease_owner IS NULL
          OR lease_expires_at IS NULL
@@ -56,5 +57,6 @@ export const SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL = `
             last_attempt_at AS "lastAttemptAt",
             last_error_code AS "lastErrorCode",
             cancel_reason AS "cancelReason",
-            created_at AS "createdAt", completed_at AS "completedAt"
+            created_at AS "createdAt", completed_at AS "completedAt",
+            provider_message_id AS "providerMessageId"
 `;

@@ -14,7 +14,10 @@ import {
   EMAIL_DELIVERY_KINDS,
   EMAIL_KIND_POLICIES,
 } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
-import type { EmailIdempotencyConflict } from '@/modules/auth/email-delivery/application/email-sender.port';
+import type {
+  EmailIdempotencyConflict,
+  EmailProviderResponse,
+} from '@/modules/auth/email-delivery/application/email-sender.port';
 import { invitationRecipientRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/invitation-recipient-rate-limit';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
@@ -30,6 +33,10 @@ export interface EmailDeliveryPollerMaintenanceOptions {
     readonly kind: EmailDeliveryKind;
     readonly errorCode: EmailDeliveryErrorCode;
   }) => void;
+  readonly onProviderMessageIdParseError?: (
+    kind: EmailDeliveryKind,
+    reason: 'missing' | 'malformed',
+  ) => void;
 }
 
 /** Keeps queued-row cleanup and terminal reporting active during provider outages. */
@@ -107,6 +114,31 @@ export class EmailDeliveryPollerMaintenance {
       retryAt: new Date(now.getTime() + retryAfterMs),
     });
     return 'deferred';
+  }
+
+  async recordProviderAccepted(
+    request: EmailDeliveryRequestRecord,
+    response: EmailProviderResponse,
+    attemptedAt: Date,
+  ): Promise<void> {
+    try {
+      if (response.providerMessageIdParseError !== undefined) {
+        this.options.onProviderMessageIdParseError?.(
+          request.kind,
+          response.providerMessageIdParseError,
+        );
+      }
+    } catch {
+      // Telemetry must not prevent settling an accepted message.
+    }
+    await this.store.markProviderAccepted({
+      id: request.id,
+      attemptedAt,
+      owner: this.options.owner,
+      ...(response.providerMessageId === undefined
+        ? {}
+        : { providerMessageId: response.providerMessageId }),
+    });
   }
 
   async reconcile(): Promise<{ cancelled: number; failed: number }> {

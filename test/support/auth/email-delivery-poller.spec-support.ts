@@ -75,6 +75,9 @@ export class FakeStore implements EmailDispatchPollerPort {
   claims: ClaimEmailDeliveryRequestsInput[] = [];
   claimResult: EmailDeliveryRequestRecord[] = [];
   accepted: string[] = [];
+  acceptedProviderMessageIds: (string | undefined)[] = [];
+  providerMessageIds = new Map<string, string>();
+  failMarkProviderAccepted = 0;
   cancelled: { id: string; reason: string }[] = [];
   failed: { id: string; errorCode: string }[] = [];
   attempts: { id: string; errorCode: string }[] = [];
@@ -115,14 +118,30 @@ export class FakeStore implements EmailDispatchPollerPort {
 
   readonly firstHandoffs = new Set<string>();
 
-  async recordFirstProviderHandoff(input: { id: string }): Promise<boolean> {
+  async recordFirstProviderHandoff(input: {
+    id: string;
+    owner: string;
+    handedOffAt: Date;
+    providerMessageId: string | undefined;
+  }): Promise<boolean> {
     if (this.firstHandoffs.has(input.id)) return false;
     this.firstHandoffs.add(input.id);
+    if (input.providerMessageId !== undefined) {
+      this.providerMessageIds.set(input.id, input.providerMessageId);
+    }
     return true;
   }
 
-  async markProviderAccepted(input: { id: string }): Promise<void> {
+  async markProviderAccepted(input: {
+    id: string;
+    providerMessageId?: string;
+  }): Promise<void> {
+    if (this.failMarkProviderAccepted > 0) {
+      this.failMarkProviderAccepted -= 1;
+      throw new Error('the outbox store is unavailable');
+    }
     this.accepted.push(input.id);
+    this.acceptedProviderMessageIds.push(input.providerMessageId);
   }
 
   async markCancelled(input: {
@@ -380,6 +399,7 @@ export function claimed(
     cancelReason: null,
     createdAt: NOW,
     completedAt: null,
+    providerMessageId: null,
     ...overrides,
   };
 }
@@ -436,6 +456,10 @@ export function harness(
       readonly kind: EmailDeliveryKind;
       readonly latencyMs: number;
     }) => void;
+    onProviderMessageIdParseError?: (
+      kind: EmailDeliveryKind,
+      reason: 'missing' | 'malformed',
+    ) => void;
   } = {},
 ): {
   poller: EmailDeliveryPoller;
@@ -490,6 +514,12 @@ export function harness(
       ...(options.onFirstProviderHandoff === undefined
         ? {}
         : { onFirstProviderHandoff: options.onFirstProviderHandoff }),
+      ...(options.onProviderMessageIdParseError === undefined
+        ? {}
+        : {
+            onProviderMessageIdParseError:
+              options.onProviderMessageIdParseError,
+          }),
     },
   );
   return {

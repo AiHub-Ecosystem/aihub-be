@@ -22,6 +22,34 @@ describe('PostgresEmailDispatchStore', () => {
     );
   });
 
+  it('stages the provider ID with first-handoff evidence', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const store = new PostgresEmailDispatchStore({
+      emailDeliveryRequest: { updateMany },
+    } as never);
+
+    await expect(
+      store.recordFirstProviderHandoff({
+        id: ROW_ID,
+        owner: 'instance-a',
+        handedOffAt: PREVIOUS_ATTEMPT_AT,
+        providerMessageId: 'provider-id',
+      }),
+    ).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: ROW_ID,
+        status: 'queued',
+        leaseOwner: 'instance-a',
+        firstProviderHandoffAt: null,
+      },
+      data: {
+        firstProviderHandoffAt: PREVIOUS_ATTEMPT_AT,
+        providerMessageId: 'provider-id',
+      },
+    });
+  });
+
   it('releases the reserved attempt and defers without a follow-up read', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const findUnique = jest.fn();

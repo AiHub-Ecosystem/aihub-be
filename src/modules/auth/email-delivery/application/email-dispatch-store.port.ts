@@ -28,6 +28,7 @@ export interface EmailDispatchAttemptOutcomePort {
     readonly id: string;
     readonly owner: string;
     readonly handedOffAt: Date;
+    readonly providerMessageId: string | undefined;
   }): Promise<boolean>;
   /**
    * Counts the attempt before the provider is called, durably, and refuses a row
@@ -62,6 +63,7 @@ export interface EmailDispatchAttemptOutcomePort {
     readonly id: string;
     readonly attemptedAt: Date;
     readonly owner: string;
+    readonly providerMessageId?: string;
   }): Promise<void>;
   markFailed(input: {
     readonly id: string;

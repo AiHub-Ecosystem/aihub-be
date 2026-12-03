@@ -104,6 +104,84 @@ describe('EmailDeliveryPoller', () => {
     });
   });
 
+  it('passes an accepted provider message ID to the dispatch store', async () => {
+    const { poller, store, sender } = harness();
+    store.claimResult = [claimed()];
+    sender.response = {
+      status: 200,
+      retryAfter: undefined,
+      providerMessageId: '01a23c43-e71e-72c9-b28c-21631e08a6b1',
+    };
+
+    await poller.runOnce();
+
+    expect(store.acceptedProviderMessageIds).toEqual([
+      '01a23c43-e71e-72c9-b28c-21631e08a6b1',
+    ]);
+  });
+
+  it('reconciles a staged provider ID without calling the provider again', async () => {
+    const { poller, store, sender } = harness();
+    const providerMessageId = '01a23c43-e71e-72c9-b28c-21631e08a6b1';
+    store.claimResult = [claimed()];
+    sender.response = {
+      status: 200,
+      retryAfter: undefined,
+      providerMessageId,
+    };
+    store.failMarkProviderAccepted = 1;
+
+    await poller.runOnce();
+
+    store.claimResult = [claimed({ providerMessageId })];
+    await poller.runOnce();
+
+    expect(sender.sends).toHaveLength(1);
+    expect(store.acceptedProviderMessageIds).toEqual([providerMessageId]);
+  });
+
+  it.each(['missing', 'malformed'] as const)(
+    'settles accepted messages and reports a %s provider ID',
+    async (reason) => {
+      const onProviderMessageIdParseError = jest.fn();
+      const { poller, store, sender } = harness({
+        onProviderMessageIdParseError,
+      });
+      store.claimResult = [claimed()];
+      sender.response = {
+        status: 200,
+        retryAfter: undefined,
+        providerMessageIdParseError: reason,
+      };
+
+      await poller.runOnce();
+
+      expect(store.acceptedProviderMessageIds).toEqual([undefined]);
+      expect(onProviderMessageIdParseError).toHaveBeenCalledWith(
+        'verification_email',
+        reason,
+      );
+    },
+  );
+
+  it('settles acceptance even when the parse-error signal fails', async () => {
+    const { poller, store, sender } = harness({
+      onProviderMessageIdParseError: () => {
+        throw new Error('metric unavailable');
+      },
+    });
+    store.claimResult = [claimed()];
+    sender.response = {
+      status: 200,
+      retryAfter: undefined,
+      providerMessageIdParseError: 'missing',
+    };
+
+    await poller.runOnce();
+
+    expect(store.acceptedProviderMessageIds).toEqual([undefined]);
+  });
+
   it('reports queue-to-first-handoff latency once, on the first attempt only', async () => {
     const handoffs: { kind: string; latencyMs: number }[] = [];
     const { poller, store } = harness({

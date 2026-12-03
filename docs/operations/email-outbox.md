@@ -523,12 +523,33 @@ operator who can read the matching invitation or token row can link the request
 to its recipient:
 
 ```sql
-SELECT id, kind, status, attempts, last_attempt_at, last_error_code,
-       cancel_reason, credential_id, created_at, completed_at,
+SELECT id, kind, status, provider_message_id, attempts, last_attempt_at,
+       last_error_code, cancel_reason, credential_id, created_at, completed_at,
        failure_reported_at, failure_notify_lease_expires_at
 FROM email_delivery_requests
-WHERE status = 'failed'
+WHERE status IN ('queued', 'provider_accepted', 'failed')
 ORDER BY completed_at DESC;
+```
+
+`provider_message_id` is the opaque identifier Resend returned for an accepted
+message. Use the outbox `id` as the internal correlation handle, then use this
+column when inspecting the matching Resend delivery event. A null value on a
+`provider_accepted` row can come from historical data or an accepted response
+without a usable ID. The bounded counter
+`aihub_email_provider_message_id_parse_error_total` records current parsing
+failures by email kind and `missing` or `malformed` reason. The ID is stored
+in Postgres only and must not be copied into logs, metrics, or customer responses.
+
+A `queued` row with a non-null `provider_message_id` is an accepted handoff
+whose terminal transition is being recovered. The poller settles that row
+without calling Resend again.
+
+To correlate one request, bind its outbox ID as `$1` in this read-only query.
+
+```sql
+SELECT id, status, provider_message_id
+FROM email_delivery_requests
+WHERE id = $1;
 ```
 
 On a terminal request `payload_ciphertext` is `NULL` and the lease columns are

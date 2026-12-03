@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import {
   EMAIL_ATTEMPT_TIMEOUT_MS,
   type EmailDispatchOptions,
@@ -30,8 +31,30 @@ const IDEMPOTENCY_CONFLICTS: Readonly<
   invalid_idempotent_request: 'payload_changed',
 };
 
-/** A Resend error document is a few hundred bytes; anything larger is not one. */
-const MAX_ERROR_BODY_BYTES = 4_096;
+/** Provider response documents are bounded before parsing or retaining them. */
+const MAX_RESPONSE_BODY_BYTES = 4_096;
+const MAX_PROVIDER_MESSAGE_ID_BYTES = 255;
+
+interface BoundedText {
+  readonly text: string | undefined;
+  readonly truncated: boolean;
+}
+
+function hasUnpairedSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        index += 1;
+        continue;
+      }
+      return true;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
 
 /**
  * Undici holds the connection until a body is read or cancelled, so every
@@ -45,31 +68,29 @@ async function discardBody(response: ResendResponse): Promise<void> {
   }
 }
 
-/** Reads at most the error-document limit, cancelling the stream past it. */
-async function readBoundedText(
-  response: ResendResponse,
-): Promise<string | undefined> {
+/** Reads at most the provider response limit, cancelling the stream past it. */
+async function readBoundedText(response: ResendResponse): Promise<BoundedText> {
   const reader = response.body?.getReader?.();
   if (reader === undefined) {
     if (response.text === undefined) {
       await discardBody(response);
-      return undefined;
+      return { text: undefined, truncated: false };
     }
     const text = await response.text();
-    return new TextEncoder().encode(text).byteLength > MAX_ERROR_BODY_BYTES
-      ? undefined
-      : text;
+    return new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BODY_BYTES
+      ? { text: undefined, truncated: true }
+      : { text, truncated: false };
   }
   const decoder = new TextDecoder();
   let text = '';
   let bytes = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
+    if (done) return { text: text + decoder.decode(), truncated: false };
     bytes += value.byteLength;
-    if (bytes > MAX_ERROR_BODY_BYTES) {
+    if (bytes > MAX_RESPONSE_BODY_BYTES) {
       await reader.cancel();
-      return undefined;
+      return { text: undefined, truncated: true };
     }
     text += decoder.decode(value, { stream: true });
   }
@@ -79,7 +100,7 @@ async function readIdempotencyConflict(
   response: ResendResponse,
 ): Promise<EmailIdempotencyConflict | undefined> {
   try {
-    const text = await readBoundedText(response);
+    const { text } = await readBoundedText(response);
     if (text === undefined) return undefined;
     const parsed: unknown = JSON.parse(text);
     const name =
@@ -92,6 +113,39 @@ async function readIdempotencyConflict(
       : undefined;
   } catch {
     return undefined;
+  }
+}
+
+async function readProviderMessageId(response: ResendResponse): Promise<{
+  readonly providerMessageId?: string;
+  readonly providerMessageIdParseError?: 'missing' | 'malformed';
+}> {
+  try {
+    const bounded = await readBoundedText(response);
+    if (bounded.text === undefined) {
+      return {
+        providerMessageIdParseError: bounded.truncated
+          ? 'malformed'
+          : 'missing',
+      };
+    }
+    const parsed: unknown = JSON.parse(bounded.text);
+    if (!isRecord(parsed) || !Object.hasOwn(parsed, 'id')) {
+      return { providerMessageIdParseError: 'missing' };
+    }
+    const id = parsed['id'];
+    if (
+      typeof id !== 'string' ||
+      id.trim().length === 0 ||
+      id.includes('\0') ||
+      hasUnpairedSurrogate(id) ||
+      new TextEncoder().encode(id).byteLength > MAX_PROVIDER_MESSAGE_ID_BYTES
+    ) {
+      return { providerMessageIdParseError: 'malformed' };
+    }
+    return { providerMessageId: id };
+  } catch {
+    return { providerMessageIdParseError: 'malformed' };
   }
 }
 
@@ -149,6 +203,10 @@ export class ResendEmailSender implements EmailSenderPort {
 
     const retryAfter = response.headers.get('retry-after') ?? undefined;
     if (response.status !== 409) {
+      if (response.status >= 200 && response.status < 300) {
+        const providerMessage = await readProviderMessageId(response);
+        return { status: response.status, retryAfter, ...providerMessage };
+      }
       await discardBody(response);
       return { status: response.status, retryAfter };
     }

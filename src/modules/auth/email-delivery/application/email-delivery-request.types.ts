@@ -50,6 +50,8 @@ export interface EmailDeliveryRequestRecord {
   readonly cancelReason: EmailDeliveryCancelReason | null;
   readonly createdAt: Date;
   readonly completedAt: Date | null;
+  /** Provider ID staged before terminal settlement so a lost transition cannot resend. */
+  readonly providerMessageId?: string | null;
 }
 
 /**

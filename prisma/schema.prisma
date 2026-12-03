@@ -161,6 +161,8 @@ model EmailDeliveryRequest {
   credentialId                    String?  @map("credential_id")
   /// First provider call confirmed by a response; durable deduplication for #2005 telemetry.
   firstProviderHandoffAt           DateTime? @map("first_provider_handoff_at") @db.Timestamptz(6)
+  /// Opaque provider identifier retained for delivery-event correlation (#2238).
+  providerMessageId                String?  @unique(map: "email_delivery_requests_provider_message_id_key") @map("provider_message_id")
 
   @@index([status, createdAt], map: "email_delivery_requests_status_created_idx")
   @@map("email_delivery_requests")

@@ -67,14 +67,15 @@ const FAIL_EXHAUSTED_SQL = `
       organization_id = NULL, inviter_id = NULL
   WHERE status = 'queued'
     AND kind = ANY($2::text[])
-    AND attempts >= 3
+    AND attempts >= 3 AND provider_message_id IS NULL
     AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
   RETURNING id, kind, status,
             payload_ciphertext AS "payloadCiphertext", attempts,
             last_attempt_at AS "lastAttemptAt",
             last_error_code AS "lastErrorCode",
             cancel_reason AS "cancelReason",
-            created_at AS "createdAt", completed_at AS "completedAt"
+            created_at AS "createdAt", completed_at AS "completedAt",
+            provider_message_id AS "providerMessageId"
 `;
 
 /**
@@ -156,8 +157,8 @@ function toBacklogRow(value: unknown): EmailDeliveryBacklogRow {
     value['kind'] === 'unknown'
       ? 'unknown'
       : oneOf(value, 'kind', EMAIL_DELIVERY_KINDS);
-  const queued = integerValue(value, 'queued');
-  const oldestAgeSeconds = value['oldest_age_seconds'];
+  const queued = integerValue(value, 'queued'),
+    oldestAgeSeconds = value['oldest_age_seconds'];
   if (
     kind === undefined ||
     queued === undefined ||
@@ -194,6 +195,8 @@ function toRecord(value: unknown): EmailDeliveryRequestRecord {
   );
   const createdAt = dateValue(value, 'createdAt');
   const completedAt = nullableDateValue(value, 'completedAt');
+  const providerMessageId =
+    nullableStringValue(value, 'providerMessageId') ?? null;
 
   if (
     id === undefined ||
@@ -221,6 +224,7 @@ function toRecord(value: unknown): EmailDeliveryRequestRecord {
     cancelReason,
     createdAt,
     completedAt,
+    ...(providerMessageId === null ? {} : { providerMessageId }),
   };
 }
 
@@ -357,18 +361,19 @@ export class PostgresEmailDeliveryRequestRepository
       input,
     );
     if (result === 'not_reservable') {
-      throw new AppError({
-        code: 'INTERNAL_ERROR',
-        message: 'Email delivery request is not in a queued state',
-        retryable: false,
-      });
+      throw storeError('Email delivery request is not in a queued state');
     }
     return result;
   }
 
   async markProviderAccepted(
     client: AuthSqlClient,
-    input: { id: string; attemptedAt: Date; owner: string },
+    input: {
+      id: string;
+      attemptedAt: Date;
+      owner: string;
+      providerMessageId?: string;
+    },
   ): Promise<EmailDeliveryRequestRecord> {
     return this.apply(client, input.id, () =>
       client.emailDeliveryRequest.updateMany({
@@ -376,6 +381,7 @@ export class PostgresEmailDeliveryRequestRepository
         data: {
           status: 'provider_accepted',
           lastAttemptAt: input.attemptedAt,
+          providerMessageId: input.providerMessageId ?? null,
           payloadCiphertext: null,
           organizationId: null,
           inviterId: null,
@@ -566,18 +572,12 @@ export class PostgresEmailDeliveryRequestRepository
   ): Promise<EmailDeliveryRequestRecord> {
     const updated = await update();
     if (updated.count === 0) {
-      throw new AppError({
-        code: 'INTERNAL_ERROR',
-        message: 'Email delivery request is not in a queued state',
-        retryable: false,
-      });
+      throw storeError('Email delivery request is not in a queued state');
     }
     const row = await client.emailDeliveryRequest.findUnique({
       where: { id },
     });
-    if (row === null) {
-      throw storeError('Email delivery request is unavailable');
-    }
+    if (row === null) throw storeError('Email delivery request is unavailable');
     return toRecord(row);
   }
 }

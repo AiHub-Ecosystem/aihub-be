@@ -10,7 +10,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | OperatorRedisFailure                | identity    | 2       |
 | NotificationEvent                   | identity    | 8       |
 | AuthIdentity                        | auth        | 8       |
-| EmailDeliveryRequest                | auth        | 18      |
+| EmailDeliveryRequest                | auth        | 19      |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
 | UndeliverableRecipient              | auth        | 13      |
 | AuthRegistrationAttemptCounter      | auth        | 5       |
@@ -130,26 +130,27 @@ Owner: `auth`
 
 Owner: `auth`
 
-| Column                      | Type      | Attributes                                                 |
-| --------------------------- | --------- | ---------------------------------------------------------- |
-| id                          | String    | @id                                                        |
-| kind                        | String    |                                                            |
-| status                      | String    | @default("queued")                                         |
-| payloadCiphertext           | String?   | @map("payload_ciphertext")                                 |
-| attempts                    | Int       | @default(0)                                                |
-| lastAttemptAt               | DateTime? | @map("last_attempt_at") @db.Timestamptz(6)                 |
-| lastErrorCode               | String?   | @map("last_error_code")                                    |
-| cancelReason                | String?   | @map("cancel_reason")                                      |
-| createdAt                   | DateTime  | @map("created_at") @db.Timestamptz(6)                      |
-| completedAt                 | DateTime? | @map("completed_at") @db.Timestamptz(6)                    |
-| leaseOwner                  | String?   | @map("lease_owner")                                        |
-| leaseExpiresAt              | DateTime? | @map("lease_expires_at") @db.Timestamptz(6)                |
-| failureReportedAt           | DateTime? | @map("failure_reported_at") @db.Timestamptz(6)             |
-| failureNotifyLeaseExpiresAt | DateTime? | @map("failure_notify_lease_expires_at") @db.Timestamptz(6) |
-| organizationId              | String?   | @map("organization_id")                                    |
-| inviterId                   | String?   | @map("inviter_id")                                         |
-| credentialId                | String?   | @map("credential_id")                                      |
-| firstProviderHandoffAt      | DateTime? | @map("first_provider_handoff_at") @db.Timestamptz(6)       |
+| Column                      | Type      | Attributes                                                                                  |
+| --------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| id                          | String    | @id                                                                                         |
+| kind                        | String    |                                                                                             |
+| status                      | String    | @default("queued")                                                                          |
+| payloadCiphertext           | String?   | @map("payload_ciphertext")                                                                  |
+| attempts                    | Int       | @default(0)                                                                                 |
+| lastAttemptAt               | DateTime? | @map("last_attempt_at") @db.Timestamptz(6)                                                  |
+| lastErrorCode               | String?   | @map("last_error_code")                                                                     |
+| cancelReason                | String?   | @map("cancel_reason")                                                                       |
+| createdAt                   | DateTime  | @map("created_at") @db.Timestamptz(6)                                                       |
+| completedAt                 | DateTime? | @map("completed_at") @db.Timestamptz(6)                                                     |
+| leaseOwner                  | String?   | @map("lease_owner")                                                                         |
+| leaseExpiresAt              | DateTime? | @map("lease_expires_at") @db.Timestamptz(6)                                                 |
+| failureReportedAt           | DateTime? | @map("failure_reported_at") @db.Timestamptz(6)                                              |
+| failureNotifyLeaseExpiresAt | DateTime? | @map("failure_notify_lease_expires_at") @db.Timestamptz(6)                                  |
+| organizationId              | String?   | @map("organization_id")                                                                     |
+| inviterId                   | String?   | @map("inviter_id")                                                                          |
+| credentialId                | String?   | @map("credential_id")                                                                       |
+| firstProviderHandoffAt      | DateTime? | @map("first_provider_handoff_at") @db.Timestamptz(6)                                        |
+| providerMessageId           | String?   | @unique(map: "email_delivery_requests_provider_message_id_key") @map("provider_message_id") |
 
 ## AuthEmailRecipientRateLimit
 

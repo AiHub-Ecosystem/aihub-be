@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   type EmailMessage,
   EmailProviderTransportError,
@@ -77,6 +80,79 @@ describe('ResendEmailSender', () => {
     });
   });
 
+  it('extracts the provider message ID from the captured Sandbox response', async () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'test/fixtures/resend/email-success.200.json'),
+        'utf8',
+      ),
+    ) as unknown;
+    const sender = new ResendEmailSender(
+      { apiKey: 'resend-secret' },
+      'no-reply@example.com',
+      async () =>
+        new Response(JSON.stringify(fixture), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+
+    await expect(sender.send(message)).resolves.toEqual({
+      status: 200,
+      retryAfter: undefined,
+      providerMessageId: '01a23c43-e71e-72c9-b28c-21631e08a6b1',
+    });
+  });
+
+  it.each([
+    ['a response without an id', JSON.stringify({}), 'missing'],
+    ['a non-string id', JSON.stringify({ id: 42 }), 'malformed'],
+    ['an invalid JSON body', 'not json', 'malformed'],
+    ['an empty id', JSON.stringify({ id: '' }), 'malformed'],
+    ['a whitespace id', JSON.stringify({ id: '  ' }), 'malformed'],
+    ['a null id', JSON.stringify({ id: null }), 'malformed'],
+    [
+      'an ID containing a NUL',
+      JSON.stringify({ id: 'provider\u0000id' }),
+      'malformed',
+    ],
+    [
+      'an ID containing an unpaired surrogate',
+      '{"id":"provider\\ud800id"}',
+      'malformed',
+    ],
+    ['an oversized id', JSON.stringify({ id: 'a'.repeat(256) }), 'malformed'],
+    [
+      'an oversized UTF-8 id',
+      JSON.stringify({ id: 'é'.repeat(128) }),
+      'malformed',
+    ],
+    [
+      'an oversized body',
+      JSON.stringify({ id: 'ok', pad: 'a'.repeat(4096) }),
+      'malformed',
+    ],
+  ] as const)(
+    'accepts a 2xx with %s without retaining an ID',
+    async (_case, body, reason) => {
+      const sender = new ResendEmailSender(
+        { apiKey: 'resend-secret' },
+        'no-reply@example.com',
+        async () => ({
+          status: 202,
+          headers: { get: () => null },
+          text: async () => body,
+        }),
+      );
+
+      await expect(sender.send(message)).resolves.toEqual({
+        status: 202,
+        retryAfter: undefined,
+        providerMessageIdParseError: reason,
+      });
+    },
+  );
+
   it('returns safe metadata for provider rejection without exposing its body', async () => {
     const sender = new ResendEmailSender(
       { apiKey: 'resend-secret' },
@@ -151,8 +227,8 @@ describe('ResendEmailSender', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('cancels the body of every non-409 response so its connection is released', async () => {
-    for (const status of [200, 422, 429, 500]) {
+  it('cancels the body of every non-409 non-2xx response so its connection is released', async () => {
+    for (const status of [422, 429, 500]) {
       const cancel = jest.fn(async () => undefined);
       const text = jest.fn(async () => '{}');
       const sender = new ResendEmailSender(
@@ -173,6 +249,24 @@ describe('ResendEmailSender', () => {
     }
   });
 
+  it('reads the bounded body of a 2xx response before returning its ID metadata', async () => {
+    const text = jest.fn(async () => JSON.stringify({ id: 'provider-id' }));
+    const sender = new ResendEmailSender(
+      { apiKey: 'resend-secret' },
+      'no-reply@example.com',
+      async () => ({
+        status: 200,
+        headers: { get: () => null },
+        text,
+      }),
+    );
+
+    await expect(sender.send(message)).resolves.toMatchObject({
+      providerMessageId: 'provider-id',
+    });
+    expect(text).toHaveBeenCalledTimes(1);
+  });
+
   it('still answers when cancelling the body fails', async () => {
     const sender = new ResendEmailSender(
       { apiKey: 'resend-secret' },
@@ -191,6 +285,7 @@ describe('ResendEmailSender', () => {
     await expect(sender.send(message)).resolves.toEqual({
       status: 202,
       retryAfter: undefined,
+      providerMessageIdParseError: 'missing',
     });
   });
 
@@ -247,38 +342,76 @@ describe('ResendEmailSender', () => {
     });
   });
 
-  it('stops reading a 409 body at the limit and cancels the stream', async () => {
-    let cancelled = false;
-    const chunk = new TextEncoder().encode('x'.repeat(1_024));
-    const total = 16;
-    let sent = 0;
-    // Finite, so a reader that ignored the limit would drain all sixteen chunks.
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          sent += 1;
-          controller.enqueue(chunk);
-          if (sent === total) controller.close();
+  it.each([200, 409])(
+    'stops reading a %i body at the limit and cancels the stream',
+    async (status) => {
+      let cancelled = false;
+      const chunk = new TextEncoder().encode('x'.repeat(1_024));
+      const total = 16;
+      let sent = 0;
+      // Finite, so a reader that ignored the limit would drain all sixteen chunks.
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            sent += 1;
+            controller.enqueue(chunk);
+            if (sent === total) controller.close();
+          },
+          cancel() {
+            cancelled = true;
+          },
         },
-        cancel() {
-          cancelled = true;
-        },
+        { highWaterMark: 0 },
+      );
+      const sender = new ResendEmailSender(
+        { apiKey: 'resend-secret' },
+        'no-reply@example.com',
+        async () => new Response(body, { status }),
+      );
+
+      await expect(sender.send(message)).resolves.toEqual({
+        status,
+        retryAfter: undefined,
+        ...(status === 200 ? { providerMessageIdParseError: 'malformed' } : {}),
+      });
+      expect(cancelled).toBe(true);
+      // 4 KiB is four chunks; the fifth crosses the limit and is the last one read.
+      expect(sent).toBe(5);
+    },
+  );
+
+  it.each([' provider-id ', 'a'.repeat(255), 'é'.repeat(127) + 'a'])(
+    'preserves a valid provider ID verbatim',
+    async (id) => {
+      const sender = new ResendEmailSender(
+        { apiKey: 'resend-secret' },
+        'no-reply@example.com',
+        async () => new Response(JSON.stringify({ id }), { status: 200 }),
+      );
+      await expect(sender.send(message)).resolves.toEqual({
+        status: 200,
+        retryAfter: undefined,
+        providerMessageId: id,
+      });
+    },
+  );
+
+  it('settles acceptance when the success body stream fails', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('private provider detail'));
       },
-      { highWaterMark: 0 },
-    );
+    });
     const sender = new ResendEmailSender(
       { apiKey: 'resend-secret' },
       'no-reply@example.com',
-      async () => new Response(body, { status: 409 }),
+      async () => new Response(body, { status: 200 }),
     );
-
     await expect(sender.send(message)).resolves.toEqual({
-      status: 409,
+      status: 200,
       retryAfter: undefined,
+      providerMessageIdParseError: 'malformed',
     });
-    expect(cancelled).toBe(true);
-    // 4 KiB is four chunks; the fifth crosses the limit and is the last one read.
-    expect(sent).toBe(5);
   });
 
   it.each([
