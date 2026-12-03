@@ -21,6 +21,10 @@ export interface JwksCachePort {
     organizationId: string,
     configVersion: string,
   ): Promise<JwksCacheSnapshot>;
+  /**
+   * Keeps the entry usable in this process even when the shared write fails;
+   * a failed shared write does not reject (#2111).
+   */
   setJwks(
     organizationId: string,
     configVersion: string,

@@ -10,7 +10,7 @@ import { identityProviderUnavailable } from '@/modules/identity/user-assertions/
 
 export const JWKS_MAX_CONCURRENT_ORGANIZATIONS = 8;
 export const JWKS_COLD_FAILURE_TTL_MS = 30 * 1_000;
-export const MAX_LOCAL_JWKS_COOLDOWNS = 256;
+const MAX_LOCAL_JWKS_COOLDOWNS = 256;
 
 export function remainingCooldown(
   cooldowns: Map<string, number>,
