@@ -64,4 +64,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0218](0218-ai-service-dispatch-fair-share.md)                           | AI Service Dispatch Fair Share                                          | Accepted. Builds on ADR-0185.                            |
 | [0219](0219-undeliverable-recipient-list.md)                             | Undeliverable Recipient List                                            | Accepted. Receiver pending (#2239).                      |
 | [0220](0220-authenticate-practice-content-with-organization-api-keys.md) | Authenticate Practice Content with Organization API keys                | Accepted. Amends ADR-0168.                               |
-| [0221](0221-suspend-model-operations.md)                             | Suspend model operations through the Production control plane           | Accepted. Implementation pending. Amends ADR-0057.       |
+| [0221](0221-suspend-model-operations.md)                                 | Suspend model operations through the Production control plane           | Accepted. Implementation pending. Amends ADR-0057.       |
