@@ -448,6 +448,93 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('labels provisioned Organizations with self-serve-identical terms as provisioned', async () => {
+    const organizationId = 'org_' + ulid();
+    const job = makeJob({
+      organizationId,
+      maxConcurrent: 5,
+      quotaTracked: true,
+    });
+    await createOrganization(organizationId);
+    await client.$executeRawUnsafe(
+      `UPDATE organizations
+       SET max_concurrent = 5, monthly_request_quota = 1000, hard_stop_on_quota = true
+       WHERE id = $1`,
+      organizationId,
+    );
+    await repository.create(job);
+
+    await expect(
+      repository.claim({
+        jobId: job.jobId,
+        now: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+        expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+      }),
+    ).resolves.toMatchObject({
+      organizationClass: 'provisioned',
+      maxConcurrent: 5,
+      quotaTracked: true,
+    });
+  });
+
+  it.each([
+    ['production', true, 'self_serve'],
+    ['production', false, 'provisioned'],
+    ['sandbox', false, 'sandbox'],
+  ] as const)(
+    'classifies %s claims and expiry from Organization origin (self-serve: %s)',
+    async (environment, selfServe, organizationClass) => {
+      const organizationId = 'org_' + ulid();
+      if (environment === 'production')
+        await createOrganization(organizationId);
+      if (selfServe) {
+        const creatorId = 'usr_' + ulid();
+        await client.$executeRawUnsafe(
+          `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+           VALUES ($1, $1, 'active', $2, $2)`,
+          creatorId,
+          NOW,
+        );
+        await client.$executeRawUnsafe(
+          `UPDATE organizations SET created_by_user_account_id = $2 WHERE id = $1`,
+          organizationId,
+          creatorId,
+        );
+      }
+      const job = makeJob({ organizationId, environment });
+      const expired = makeJob({
+        organizationId,
+        environment,
+        createdAt: new Date(NOW.getTime() - 900_001),
+      });
+      await repository.create(job);
+      await repository.create(expired);
+
+      await expect(
+        repository.claim({
+          jobId: job.jobId,
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+          expireBefore: new Date(NOW.getTime() - 900_000),
+        }),
+      ).resolves.toMatchObject({ status: 'running', organizationClass });
+      await expect(
+        repository.expireQueued({
+          createdBefore: new Date(NOW.getTime() - 900_000),
+          completedAt: NOW,
+          error: { code: 'JOB_EXPIRED', message: 'Expired', retryable: true },
+        }),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          jobId: expired.jobId,
+          status: 'failed',
+          organizationClass,
+        }),
+      );
+    },
+  );
+
   it('allows exactly one concurrent claim and refuses a job past its queue deadline', async () => {
     const job = makeJob();
     await repository.create(job);
@@ -484,10 +571,20 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         expireBefore: new Date(NOW.getTime() - 15 * 60_000),
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'JOB_EXPIRED',
+        message: 'Speaking grading job expired before dispatch',
+        retryable: true,
+      },
+    });
     await expect(
       repository.findOwned(owner(expired), expired.jobId),
-    ).resolves.toMatchObject({ status: 'queued' });
+    ).resolves.toMatchObject({
+      status: 'failed',
+      error: { code: 'JOB_EXPIRED' },
+    });
   });
 
   it('returns an unmarked running job to the queue and marks dispatch once', async () => {

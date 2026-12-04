@@ -29,12 +29,14 @@ import type {
 } from './speaking-grading-job';
 import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
 import type {
+  SpeakingGradingJobMetricsPort,
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
+  SpeakingGradingJobWithOrganizationClass,
 } from './speaking-grading-job.port';
 
 const NOW = new Date('2026-11-08T01:00:00.000Z');
-const job: SpeakingGradingJob = {
+const job: SpeakingGradingJobWithOrganizationClass = {
   jobId: 'sgj_01J00000000000000000000001',
   organizationId: 'org_acme',
   endUserId: 'user_acme',
@@ -48,6 +50,7 @@ const job: SpeakingGradingJob = {
   request: { part: 1, questionId: 'question-1' },
   status: 'queued',
   createdAt: NOW,
+  organizationClass: 'sandbox',
 };
 const questionResult = {
   ...(
@@ -83,7 +86,7 @@ const audio: SpeakingAudio = {
 
 function harness(
   options: {
-    readonly claimed?: SpeakingGradingJob | null;
+    readonly claimed?: SpeakingGradingJobWithOrganizationClass | null;
     readonly audioAsset?: SpeakingAudioAsset | null;
     readonly readError?: unknown;
     readonly advanceReadClockMs?: number;
@@ -99,6 +102,7 @@ function harness(
     readonly suspended?: boolean;
     readonly advanceMarkClockMs?: number;
     readonly advanceClockMs?: number;
+    readonly advanceSettlementClockMs?: number;
     readonly succeed?: boolean;
     readonly jobAfterSucceed?: SpeakingGradingJob | null;
   } = {},
@@ -123,10 +127,18 @@ function harness(
     ),
     succeed: jest.fn(async () => {
       if (options.succeedError !== undefined) throw options.succeedError;
+      clock = new Date(
+        clock.getTime() + (options.advanceSettlementClockMs ?? 0),
+      );
       return options.succeed ?? true;
     }),
     releaseQuotaReservation: jest.fn(async () => true),
-    fail: jest.fn(async (): Promise<boolean> => true),
+    fail: jest.fn(async (): Promise<boolean> => {
+      clock = new Date(
+        clock.getTime() + (options.advanceSettlementClockMs ?? 0),
+      );
+      return true;
+    }),
   } satisfies Pick<
     SpeakingGradingJobRepositoryPort,
     | 'claim'
@@ -195,6 +207,12 @@ function harness(
     'release'
   >;
   const recordOutcome = jest.fn();
+  const recordMetrics = {
+    recordQueueWait: jest.fn(),
+    recordDuration: jest.fn(),
+    recordExpired: jest.fn(),
+    recordPermitRefusal: jest.fn(),
+  } satisfies SpeakingGradingJobMetricsPort;
   const processor = new ProcessSpeakingGradingJob({
     repository,
     queue,
@@ -205,6 +223,7 @@ function harness(
     finalizer,
     meteringTelemetry: speakingJobMeteringTelemetry,
     recordOutcome,
+    recordMetrics,
     sandboxBudget,
     operationSuspension: {
       isSuspended: async () => options.suspended ?? false,
@@ -224,6 +243,7 @@ function harness(
     release,
     sandboxRelease,
     recordOutcome,
+    recordMetrics,
   };
 }
 
@@ -360,6 +380,7 @@ describe('ProcessSpeakingGradingJob', () => {
       const after = await dispatchMetrics(outcome);
       expect(after.attempts).toBe(before.attempts + 1);
       expect(subject.recordOutcome).not.toHaveBeenCalled();
+      expect(subject.recordMetrics.recordDuration).not.toHaveBeenCalled();
       expect(after.observations).toBe(before.observations + 1);
       expect(after.seconds - before.seconds).toBeCloseTo(downstreamMs / 1_000);
     },
@@ -418,6 +439,103 @@ describe('ProcessSpeakingGradingJob', () => {
     });
     expect(subject.audioRepository.findUpload).not.toHaveBeenCalled();
     expect(subject.release).not.toHaveBeenCalled();
+    expect(subject.recordMetrics.recordPermitRefusal).toHaveBeenCalledWith({
+      environment: job.environment,
+    });
+    expect(subject.recordMetrics.recordQueueWait).not.toHaveBeenCalled();
+  });
+
+  it('uses the claim Organization class even when provisioned terms match self-serve', async () => {
+    const createdAt = new Date(NOW.getTime() - 5_000);
+    const subject = harness({
+      claimed: {
+        ...job,
+        environment: 'production',
+        createdAt,
+        maxConcurrent: 5,
+        quotaTracked: true,
+        organizationClass: 'provisioned',
+      },
+      audioAsset: { ...asset, environment: 'production' },
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: 'production',
+    });
+
+    expect(subject.recordMetrics.recordQueueWait).toHaveBeenCalledWith({
+      environment: 'production',
+      organizationClass: 'provisioned',
+      seconds: 5,
+    });
+  });
+
+  it('records duration through the committed successful settlement', async () => {
+    const subject = harness({
+      advanceReadClockMs: 3_000,
+      advanceClockMs: 30_000,
+      advanceSettlementClockMs: 2_000,
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.recordMetrics.recordDuration).toHaveBeenCalledWith({
+      environment: 'sandbox',
+      seconds: 35,
+    });
+  });
+
+  it('records duration through the committed failed settlement', async () => {
+    const subject = harness({
+      audioAsset: null,
+      advanceSettlementClockMs: 2_000,
+    });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.recordMetrics.recordDuration).toHaveBeenCalledWith({
+      environment: 'sandbox',
+      seconds: 2,
+    });
+  });
+
+  it('records a job expired atomically at claim once with its bounded labels', async () => {
+    const expired: SpeakingGradingJobWithOrganizationClass = {
+      ...job,
+      organizationClass: 'sandbox',
+      status: 'failed',
+      error: {
+        code: 'JOB_EXPIRED',
+        message: 'Speaking grading job expired before dispatch',
+        retryable: true,
+      },
+    };
+    const subject = harness({ claimed: expired });
+
+    await subject.processor.execute({
+      jobId: job.jobId,
+      environment: job.environment,
+    });
+
+    expect(subject.recordMetrics.recordExpired).toHaveBeenCalledWith({
+      environment: 'sandbox',
+      organizationClass: 'sandbox',
+      count: 1,
+    });
+    expect(subject.recordOutcome).toHaveBeenCalledWith('failed', 1);
+    expect(subject.sandboxRelease).toHaveBeenCalledWith(
+      job.organizationId,
+      job.jobId,
+    );
+    expect(subject.concurrencyLimiter.acquire).not.toHaveBeenCalled();
+    expect(subject.recordMetrics.recordQueueWait).not.toHaveBeenCalled();
   });
 
   it('keeps the retryable acquire error and leaves the job for the claim lease to requeue', async () => {

@@ -111,9 +111,11 @@ import { GetSpeakingGradingJob } from './application/grading-jobs/get-speaking-g
 import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
 import {
   type RecordSpeakingGradingJobOutcome,
+  SPEAKING_GRADING_JOB_METRICS_RECORDER,
   SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
   SPEAKING_GRADING_JOB_QUEUE,
   SPEAKING_GRADING_JOB_REPOSITORY,
+  type SpeakingGradingJobMetricsPort,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
 } from './application/grading-jobs/speaking-grading-job.port';
@@ -124,6 +126,7 @@ import { BullmqSpeakingGradingJobQueue } from './infrastructure/grading-jobs/bul
 import { PostgresSpeakingGradingJobRepository } from './infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
 import {
   SpeakingGradingJobQueueAgeRegistrar,
+  recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
 } from './infrastructure/grading-jobs/speaking-grading-job-metrics';
 import { SpeakingGradingJobSweepScheduler } from './infrastructure/grading-jobs/speaking-grading-job-sweep-scheduler';
@@ -253,6 +256,10 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
     provide: SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
     useValue: recordSpeakingGradingJobOutcome,
   },
+  {
+    provide: SPEAKING_GRADING_JOB_METRICS_RECORDER,
+    useValue: recordSpeakingGradingJobMetrics,
+  },
   speakingGradingJobWorkerProvider,
   {
     provide: SpeakingGradingJobSweep,
@@ -261,18 +268,21 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       SPEAKING_GRADING_JOB_QUEUE,
       SANDBOX_DISPATCH_BUDGET,
       SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
+      SPEAKING_GRADING_JOB_METRICS_RECORDER,
     ],
     useFactory: (
       repository: SpeakingGradingJobRepositoryPort,
       queue: SpeakingGradingJobQueuePort,
       sandboxBudget: SandboxDispatchBudgetPort,
       recordOutcome: RecordSpeakingGradingJobOutcome,
+      recordMetrics: SpeakingGradingJobMetricsPort,
     ) =>
       new SpeakingGradingJobSweep(
         repository,
         queue,
         sandboxBudget,
         recordOutcome,
+        recordMetrics,
       ),
   },
   {

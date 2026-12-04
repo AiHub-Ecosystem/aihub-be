@@ -24,9 +24,22 @@ import {
   type SpeakingGradingJob,
   type SpeakingGradingJobError,
 } from './speaking-grading-job';
+import {
+  SpeakingAudioAssetExpiredError,
+  SpeakingDispatchOwnershipLostError,
+  jobError,
+  meteringOutcome,
+} from './speaking-grading-job-errors';
+import {
+  recordSpeakingGradingJobDuration,
+  recordSpeakingGradingJobExpired,
+  recordSpeakingGradingJobPermitRefusal,
+  recordSpeakingGradingJobQueueWait,
+} from './speaking-grading-job-metric-recorder';
 import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
 import {
   type RecordSpeakingGradingJobOutcome,
+  type SpeakingGradingJobMetricsPort,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
   observeSpeakingGradingJobOutcome,
@@ -42,9 +55,6 @@ const AUDIO_ASSET_EXPIRED: SpeakingGradingJobError = {
   message: 'Speaking audio asset has expired',
   retryable: SPEAKING_GRADING_JOB_ERRORS.AUDIO_ASSET_EXPIRED.retryable,
 };
-
-class SpeakingDispatchOwnershipLostError extends Error {}
-class SpeakingAudioAssetExpiredError extends Error {}
 
 export interface ProcessSpeakingGradingJobDependencies {
   readonly repository: Pick<
@@ -71,32 +81,11 @@ export interface ProcessSpeakingGradingJobDependencies {
     'recordWorkerDispatch'
   >;
   readonly recordOutcome: RecordSpeakingGradingJobOutcome;
+  readonly recordMetrics?: SpeakingGradingJobMetricsPort;
   readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>;
   readonly operationSuspension?: OperationSuspensionPort;
   readonly recordSuspensionRefusal?: OperationSuspensionRefusalRecorder;
   readonly now?: () => Date;
-}
-
-function jobError(error: unknown): SpeakingGradingJobError {
-  if (error instanceof AppError) {
-    return {
-      code: error.code,
-      message: error.publicMessage ?? error.message,
-      retryable: error.retryable,
-    };
-  }
-  return {
-    code: 'INTERNAL_ERROR',
-    message: 'Speaking grading failed',
-    retryable: false,
-  };
-}
-
-function meteringOutcome(error: unknown) {
-  if (!(error instanceof AppError)) return 'internal_error' as const;
-  return error.httpStatus >= 500
-    ? ('downstream_error' as const)
-    : ('client_error' as const);
 }
 
 /** Claims once, holds the Organization permit through dispatch and settlement, and never retries a marked call. */
@@ -129,13 +118,22 @@ export class ProcessSpeakingGradingJob {
     });
     if (job === undefined) return;
 
-    if (job.environment !== input.environment) {
-      if (await this.dependencies.repository.returnToQueue(job.jobId)) {
-        await this.dependencies.queue.enqueue({
-          jobId: job.jobId,
-          environment: job.environment,
-        });
+    if (job.status === 'failed' && job.error?.code === 'JOB_EXPIRED') {
+      recordSpeakingGradingJobExpired(this.dependencies.recordMetrics, job);
+      observeSpeakingGradingJobOutcome(
+        this.dependencies.recordOutcome,
+        'failed',
+      );
+      if (job.environment === 'sandbox') {
+        await this.dependencies.sandboxBudget
+          .release(job.organizationId, job.jobId)
+          .catch(() => undefined);
       }
+      return;
+    }
+
+    if (job.environment !== input.environment) {
+      await this.returnJobToQueue(job);
       return;
     }
 
@@ -148,36 +146,46 @@ export class ProcessSpeakingGradingJob {
       environment: job.environment,
     });
     if (!permit.allowed) {
-      if (await this.dependencies.repository.returnToQueue(job.jobId)) {
-        await this.dependencies.queue.enqueue({
-          jobId: job.jobId,
-          environment: job.environment,
-          delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
-        });
-      }
+      recordSpeakingGradingJobPermitRefusal(
+        this.dependencies.recordMetrics,
+        job.environment,
+      );
+      await this.returnJobToQueue(job, true);
       return;
     }
 
+    recordSpeakingGradingJobQueueWait(
+      this.dependencies.recordMetrics,
+      job,
+      now,
+    );
+
     try {
-      await this.processClaimed(job);
+      await this.processClaimed(job, now);
     } finally {
       await permit.lease.release().catch(() => undefined);
     }
   }
 
-  private async returnSuspendedJobToQueue(
+  private async returnJobToQueue(
     job: SpeakingGradingJob,
+    retry = false,
   ): Promise<void> {
     if (await this.dependencies.repository.returnToQueue(job.jobId)) {
       await this.dependencies.queue.enqueue({
         jobId: job.jobId,
         environment: job.environment,
-        delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
+        ...(retry
+          ? { delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs }
+          : {}),
       });
     }
   }
 
-  private async processClaimed(job: SpeakingGradingJob): Promise<void> {
+  private async processClaimed(
+    job: SpeakingGradingJob,
+    claimedAt: Date,
+  ): Promise<void> {
     try {
       const operationSuspension =
         this.dependencies.operationSuspension ?? OPERATION_ALWAYS_ENABLED;
@@ -191,7 +199,7 @@ export class ProcessSpeakingGradingJob {
       );
     } catch (error) {
       if (error instanceof OperationSuspensionRefusalError) {
-        await this.returnSuspendedJobToQueue(job);
+        await this.returnJobToQueue(job, true);
         return;
       }
       throw error;
@@ -207,7 +215,7 @@ export class ProcessSpeakingGradingJob {
       asset === undefined ||
       asset.retentionExpiresAt.getTime() <= this.now().getTime()
     ) {
-      await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
+      await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED, claimedAt);
       return;
     }
 
@@ -220,28 +228,32 @@ export class ProcessSpeakingGradingJob {
       });
     } catch (error) {
       if (error instanceof AppError && error.code === 'NOT_FOUND') {
-        await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
+        await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED, claimedAt);
         return;
       }
       if (error instanceof AppError && error.code === 'PAYLOAD_TOO_LARGE') {
-        await this.failBeforeDispatch(job, jobError(error));
+        await this.failBeforeDispatch(job, jobError(error), claimedAt);
         return;
       }
       throw error;
     }
 
-    await this.dispatch(job, audio, asset.retentionExpiresAt);
+    await this.dispatch(job, audio, asset.retentionExpiresAt, claimedAt);
   }
 
   private async failBeforeDispatch(
     job: SpeakingGradingJob,
     error: SpeakingGradingJobError,
+    claimedAt: Date,
   ): Promise<void> {
-    const failed = await this.fail({
-      jobId: job.jobId,
-      error,
-      onlyBeforeDispatch: true,
-    });
+    const failed = await this.fail(
+      {
+        jobId: job.jobId,
+        error,
+        onlyBeforeDispatch: true,
+      },
+      { job, claimedAt },
+    );
     if (failed && job.environment === 'sandbox') {
       await this.dependencies.sandboxBudget
         .release(job.organizationId, job.jobId)
@@ -254,16 +266,26 @@ export class ProcessSpeakingGradingJob {
       Parameters<SpeakingGradingJobRepositoryPort['fail']>[0],
       'completedAt'
     >,
+    timing?: { readonly job: SpeakingGradingJob; readonly claimedAt: Date },
   ): Promise<boolean> {
+    const completedAt = this.now();
     const failed = await this.dependencies.repository.fail({
       ...input,
-      completedAt: this.now(),
+      completedAt,
     });
     if (failed) {
       observeSpeakingGradingJobOutcome(
         this.dependencies.recordOutcome,
         'failed',
       );
+      if (timing !== undefined) {
+        recordSpeakingGradingJobDuration(
+          this.dependencies.recordMetrics,
+          timing.job.environment,
+          timing.claimedAt,
+          this.now(),
+        );
+      }
     }
     return failed;
   }
@@ -272,6 +294,7 @@ export class ProcessSpeakingGradingJob {
     job: SpeakingGradingJob,
     audio: SpeakingAudio,
     assetExpiresAt: Date,
+    claimedAt: Date,
   ): Promise<void> {
     const receivedAt = this.now();
     let dispatchStartedAt: Date | undefined;
@@ -349,18 +372,18 @@ export class ProcessSpeakingGradingJob {
         error instanceof SpeakingAudioAssetExpiredError &&
         dispatchStartedAt === undefined
       ) {
-        await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED);
+        await this.failBeforeDispatch(job, AUDIO_ASSET_EXPIRED, claimedAt);
         return;
       }
       if (
         error instanceof OperationSuspensionRefusalError &&
         dispatchStartedAt === undefined
       ) {
-        await this.returnSuspendedJobToQueue(job);
+        await this.returnJobToQueue(job, true);
         return;
       }
       if (dispatchStartedAt === undefined) {
-        await this.failBeforeDispatch(job, jobError(error));
+        await this.failBeforeDispatch(job, jobError(error), claimedAt);
         return;
       }
       const settledAt = dispatchStartedAt;
@@ -371,7 +394,7 @@ export class ProcessSpeakingGradingJob {
         errorCode: failure.code,
         modelCalled: true,
       });
-      await this.fail({ jobId: job.jobId, error: failure });
+      await this.fail({ jobId: job.jobId, error: failure }, { job, claimedAt });
       return;
     }
 
@@ -379,6 +402,7 @@ export class ProcessSpeakingGradingJob {
       await this.failBeforeDispatch(
         job,
         jobError(internalError('speaking send was not authorized')),
+        claimedAt,
       );
       return;
     }
@@ -389,15 +413,22 @@ export class ProcessSpeakingGradingJob {
       environment: job.environment,
     };
     try {
+      const completedAt = this.now();
       const succeeded = await this.dependencies.repository.succeed({
         jobId: job.jobId,
         result: result.data,
-        completedAt: this.now(),
+        completedAt,
       });
       if (succeeded) {
         observeSpeakingGradingJobOutcome(
           this.dependencies.recordOutcome,
           'succeeded',
+        );
+        recordSpeakingGradingJobDuration(
+          this.dependencies.recordMetrics,
+          job.environment,
+          claimedAt,
+          this.now(),
         );
       } else if (
         (await this.dependencies.repository.findOwned(owner, job.jobId)) !==
@@ -406,7 +437,10 @@ export class ProcessSpeakingGradingJob {
         return;
       }
     } catch (error) {
-      await this.fail({ jobId: job.jobId, error: jobError(error) });
+      await this.fail(
+        { jobId: job.jobId, error: jobError(error) },
+        { job, claimedAt },
+      );
       return;
     }
 

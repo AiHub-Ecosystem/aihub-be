@@ -718,3 +718,34 @@ reservations read current entitlements directly from the control plane.
 The Organization's own allowance still applies. See
 [ADR-0222](../adr/0222-sandbox-dispatch-budget-creator-account-cap.md) for rollout
 compatibility and the 5,000-dispatch lock-capacity review threshold.
+
+### Speaking grading-job metrics
+
+Use these queries to compare durable queue wait across Organization classes
+and to set the #2272 admission bound from observed job duration:
+
+```promql
+histogram_quantile(0.95, sum by (le, queue_environment) (
+  rate(aihub_speaking_grading_job_duration_seconds_bucket[5m])
+))
+```
+
+```promql
+histogram_quantile(0.95, sum by (le, queue_environment, organization_class) (
+  rate(aihub_speaking_grading_job_queue_wait_seconds_bucket[5m])
+))
+```
+
+The two independent refusal/expiry rates are:
+
+```promql
+sum by (queue_environment, organization_class) (
+  rate(aihub_speaking_grading_job_expired_total[5m])
+)
+```
+
+```promql
+sum by (queue_environment) (
+  rate(aihub_speaking_grading_job_permit_refusals_total[5m])
+)
+```

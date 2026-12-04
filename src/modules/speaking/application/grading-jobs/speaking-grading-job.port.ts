@@ -8,6 +8,16 @@ import type {
   SpeakingGradingJobOwner,
 } from './speaking-grading-job';
 
+export type SpeakingGradingJobOrganizationClass =
+  | 'self_serve'
+  | 'provisioned'
+  | 'sandbox';
+
+export interface SpeakingGradingJobWithOrganizationClass
+  extends SpeakingGradingJob {
+  readonly organizationClass: SpeakingGradingJobOrganizationClass;
+}
+
 /**
  * Durable job state in Postgres, the source of truth (ADR-0159). Every state
  * change is conditional on the current state so two workers, or two deployment
@@ -96,17 +106,17 @@ export interface SpeakingGradingJobRepositoryPort {
   }): Promise<number>;
 
   /**
-   * `queued` -> `running` with a lease; `undefined` when another worker owns it,
-   * it is terminal, or it was created before `expireBefore`: a job past its
-   * queue deadline is never claimed, so an outage cannot dispatch it before the
-   * sweep settles it as `JOB_EXPIRED`.
+   * `queued` -> `running` with a lease; `undefined` when another worker owns it
+   * or it is terminal. A queued job created before `expireBefore` is atomically
+   * settled as `JOB_EXPIRED` and returned as failed, so an outage cannot
+   * dispatch it before the sweep.
    */
   claim(input: {
     readonly jobId: string;
     readonly now: Date;
     readonly leaseExpiresAt: Date;
     readonly expireBefore: Date;
-  }): Promise<SpeakingGradingJob | undefined>;
+  }): Promise<SpeakingGradingJobWithOrganizationClass | undefined>;
 
   /** `running` without a dispatch mark -> `queued`, for a worker that must wait (no Concurrency permit). */
   returnToQueue(jobId: string): Promise<boolean>;
@@ -172,7 +182,7 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly createdBefore: Date;
     readonly error: SpeakingGradingJobError;
     readonly completedAt: Date;
-  }): Promise<readonly SpeakingGradingJob[]>;
+  }): Promise<readonly SpeakingGradingJobWithOrganizationClass[]>;
 
   /** `succeeded` jobs completed before `completedBefore` that still hold a quota reservation (metering handoff never released it) -> reservation released; returns how many. */
   releaseSettledQuotaReservations(completedBefore: Date): Promise<number>;
@@ -185,6 +195,26 @@ export type RecordSpeakingGradingJobOutcome = (
   outcome: 'succeeded' | 'failed',
   count: number,
 ) => void;
+
+export interface SpeakingGradingJobMetricsPort {
+  recordQueueWait(input: {
+    readonly environment: SpeakingAudioEnvironment;
+    readonly organizationClass: SpeakingGradingJobOrganizationClass;
+    readonly seconds: number;
+  }): void;
+  recordDuration(input: {
+    readonly environment: SpeakingAudioEnvironment;
+    readonly seconds: number;
+  }): void;
+  recordExpired(input: {
+    readonly environment: SpeakingAudioEnvironment;
+    readonly organizationClass: SpeakingGradingJobOrganizationClass;
+    readonly count: number;
+  }): void;
+  recordPermitRefusal(input: {
+    readonly environment: SpeakingAudioEnvironment;
+  }): void;
+}
 
 export function observeSpeakingGradingJobOutcome(
   record: RecordSpeakingGradingJobOutcome | undefined,
@@ -218,4 +248,7 @@ export const SPEAKING_GRADING_JOB_REPOSITORY = Symbol(
 export const SPEAKING_GRADING_JOB_QUEUE = Symbol('SPEAKING_GRADING_JOB_QUEUE');
 export const SPEAKING_GRADING_JOB_OUTCOME_RECORDER = Symbol(
   'SPEAKING_GRADING_JOB_OUTCOME_RECORDER',
+);
+export const SPEAKING_GRADING_JOB_METRICS_RECORDER = Symbol(
+  'SPEAKING_GRADING_JOB_METRICS_RECORDER',
 );

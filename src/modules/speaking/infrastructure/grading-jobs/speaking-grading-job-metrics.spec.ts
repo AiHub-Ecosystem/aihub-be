@@ -1,6 +1,7 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
   SpeakingGradingJobQueueAgeRegistrar,
+  recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
 } from './speaking-grading-job-metrics';
 
@@ -60,6 +61,68 @@ describe('Speaking grading job metrics', () => {
     );
     expect(metrics).toContain(
       'aihub_speaking_grading_job_outcomes_total{outcome="failed"} 2\n',
+    );
+  });
+
+  it('exports queue wait, duration, expiry and permit refusal with bounded labels', async () => {
+    const initial = await getMetrics();
+    expect(initial).toContain(
+      '# TYPE aihub_speaking_grading_job_queue_wait_seconds histogram\n',
+    );
+    expect(initial).toContain(
+      '# TYPE aihub_speaking_grading_job_duration_seconds histogram\n',
+    );
+    expect(initial).toContain(
+      '# TYPE aihub_speaking_grading_job_expired_total counter\n',
+    );
+    expect(initial).toContain(
+      '# TYPE aihub_speaking_grading_job_permit_refusals_total counter\n',
+    );
+    for (const environment of ['production', 'sandbox']) {
+      expect(initial).toContain(
+        `aihub_speaking_grading_job_permit_refusals_total{queue_environment="${environment}"} 0\n`,
+      );
+      for (const organizationClass of [
+        'self_serve',
+        'provisioned',
+        'sandbox',
+      ]) {
+        expect(initial).toContain(
+          `aihub_speaking_grading_job_expired_total{queue_environment="${environment}",organization_class="${organizationClass}"} 0\n`,
+        );
+      }
+    }
+
+    recordSpeakingGradingJobMetrics.recordQueueWait({
+      environment: 'production',
+      organizationClass: 'self_serve',
+      seconds: 12,
+    });
+    recordSpeakingGradingJobMetrics.recordDuration({
+      environment: 'production',
+      seconds: 30,
+    });
+    recordSpeakingGradingJobMetrics.recordExpired({
+      environment: 'production',
+      organizationClass: 'self_serve',
+      count: 2,
+    });
+    recordSpeakingGradingJobMetrics.recordPermitRefusal({
+      environment: 'sandbox',
+    });
+
+    const metrics = await getMetrics();
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_queue_wait_seconds_count{queue_environment="production",organization_class="self_serve"} 1\n',
+    );
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_duration_seconds_count{queue_environment="production"} 1\n',
+    );
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_expired_total{queue_environment="production",organization_class="self_serve"} 2\n',
+    );
+    expect(metrics).toContain(
+      'aihub_speaking_grading_job_permit_refusals_total{queue_environment="sandbox"} 1\n',
     );
   });
 });

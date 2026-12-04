@@ -1,5 +1,3 @@
-import { AppError } from '@/common/errors/app-error';
-import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
@@ -9,60 +7,38 @@ import type {
   SpeakingGradingJobError,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
+import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobAdmission,
   SpeakingGradingJobAdmissionRelease,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
+  SpeakingGradingJobWithOrganizationClass,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.port';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import {
   type InFlightCountInput,
+  type SpeakingGradingJobClassifiedRow,
   type SpeakingGradingJobRow,
   clearExpiredKeyedJobs,
   countInFlight,
   isKeyUniquenessViolation,
   mapIdEnvironment,
   mapJob,
+  requiredClassifiedJob,
   requiredJob,
   selectKeyedJob,
   selectOldestQueuedCreatedAt,
 } from './speaking-grading-job-row';
 
+import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
 import { jobColumns } from './speaking-grading-job-columns';
+import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
 
 const SPEAKING_GRADING_QUOTA_LOCK_SQL =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-async function insertJob(
-  client: PrismaClient | Prisma.TransactionClient,
-  job: NewSpeakingGradingJob,
-): Promise<void> {
-  await client.$executeRawUnsafe(
-    `INSERT INTO speaking_grading_jobs (job_id, organization_id, end_user_id, environment, api_key_id, quota_tracked, quota_unverified, max_concurrent, audio_asset_id, part, question_id, prompt_text, test_type, test_code, part_result_id, idempotency_key, status, created_at, identity_mode, quota_reservation_active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19)`,
-    job.jobId,
-    job.organizationId,
-    job.endUserId,
-    job.environment,
-    job.apiKeyId,
-    job.quotaTracked,
-    job.quotaUnverified,
-    job.maxConcurrent,
-    job.audioAssetId,
-    job.request.part,
-    job.request.questionId,
-    job.request.promptText ?? null,
-    job.request.testType ?? null,
-    job.request.testCode ?? null,
-    job.request.partResultId ?? null,
-    job.idempotencyKey ?? null,
-    job.createdAt,
-    job.identityMode,
-    job.quotaTracked,
-  );
-}
 
 /**
  * Gives back what admission spent outside Postgres, on every path where the
@@ -77,14 +53,6 @@ async function releaseAdmission(
   } catch {
     // A compensation failure cannot replace the reason the submission was refused.
   }
-}
-
-function throwStoreUnavailable(error: unknown): never {
-  if (error instanceof AppError) throw error;
-  throw databaseUnavailableError(
-    error,
-    'Speaking grading job store is unavailable',
-  );
 }
 
 export class PostgresSpeakingGradingJobRepository
@@ -107,18 +75,15 @@ export class PostgresSpeakingGradingJobRepository
 
   async create(job: NewSpeakingGradingJob): Promise<void> {
     await this.scoped(job.organizationId, (transaction) =>
-      insertJob(transaction, job),
+      insertSpeakingGradingJob(transaction, job),
     );
   }
 
-  async createWithAdmission(input: {
-    readonly job: NewSpeakingGradingJob;
-    readonly monthlyQuota: number | null;
-    readonly admit: (
-      monthlyQuota: number | null,
-    ) => Promise<SpeakingGradingJobAdmission>;
-    readonly hasInFlightRoom: (inFlight: number) => boolean;
-  }): Promise<SpeakingGradingJobCreationOutcome> {
+  async createWithAdmission(
+    input: Parameters<
+      SpeakingGradingJobRepositoryPort['createWithAdmission']
+    >[0],
+  ): Promise<SpeakingGradingJobCreationOutcome> {
     const unexpiredSince = new Date(
       input.job.createdAt.getTime() - IDEMPOTENCY_RETENTION_MS,
     );
@@ -223,7 +188,7 @@ export class PostgresSpeakingGradingJobRepository
           // Any insert failure, including a unique violation, reaches the
           // outer catch. Compensation belongs there, after the transaction has
           // released its advisory lock.
-          await insertJob(transaction, input.job);
+          await insertSpeakingGradingJob(transaction, input.job);
           return { created: true };
         },
       );
@@ -319,22 +284,44 @@ export class PostgresSpeakingGradingJobRepository
     );
   }
 
-  async claim(input: {
-    readonly jobId: string;
-    readonly now: Date;
-    readonly leaseExpiresAt: Date;
-    readonly expireBefore: Date;
-  }): Promise<SpeakingGradingJob | undefined> {
+  async claim(
+    input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
+  ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly SpeakingGradingJobRow[]
+        readonly SpeakingGradingJobClassifiedRow[]
       >(
-        `UPDATE speaking_grading_jobs SET status = 'running', lease_expires_at = $2 WHERE job_id = $1 AND status = 'queued' AND created_at >= $3 RETURNING ${jobColumns()}`,
+        `WITH expired AS (
+           UPDATE speaking_grading_jobs
+           SET status = 'failed', result = NULL, quota_reservation_active = false,
+               completed_at = $2, lease_expires_at = NULL, error_code = $4,
+               error_message = $5, error_retryable = $6
+           WHERE job_id = $1 AND status = 'queued' AND created_at < $3
+           RETURNING ${jobColumns()}
+         ), claimed AS (
+           UPDATE speaking_grading_jobs
+           SET status = 'running', lease_expires_at = $7
+           WHERE job_id = $1 AND status = 'queued' AND created_at >= $3
+           RETURNING ${jobColumns()}
+         ), claimed_or_expired AS (
+           SELECT * FROM claimed
+           UNION ALL
+           SELECT * FROM expired
+         )
+         SELECT claimed_or_expired.*,
+                organizations.created_by_user_account_id IS NOT NULL AS "selfServeOrganization"
+         FROM claimed_or_expired
+         LEFT JOIN organizations
+           ON organizations.id = claimed_or_expired."organizationId"`,
         input.jobId,
-        input.leaseExpiresAt,
+        input.now,
         input.expireBefore,
+        SPEAKING_GRADING_JOB_EXPIRED.code,
+        SPEAKING_GRADING_JOB_EXPIRED.message,
+        SPEAKING_GRADING_JOB_EXPIRED.retryable,
+        input.leaseExpiresAt,
       );
-      return mapJob(rows[0]);
+      return rows[0] === undefined ? undefined : requiredClassifiedJob(rows[0]);
     });
   }
 
@@ -507,19 +494,30 @@ export class PostgresSpeakingGradingJobRepository
     readonly createdBefore: Date;
     readonly error: SpeakingGradingJobError;
     readonly completedAt: Date;
-  }): Promise<readonly SpeakingGradingJob[]> {
+  }): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
-        readonly SpeakingGradingJobRow[]
+        readonly SpeakingGradingJobClassifiedRow[]
       >(
-        `UPDATE speaking_grading_jobs SET status = 'failed', result = NULL, quota_reservation_active = false, completed_at = $2, lease_expires_at = NULL, error_code = $3, error_message = $4, error_retryable = $5 WHERE status = 'queued' AND created_at < $1 RETURNING ${jobColumns()}`,
+        `WITH expired AS (
+           UPDATE speaking_grading_jobs
+           SET status = 'failed', result = NULL, quota_reservation_active = false,
+               completed_at = $2, lease_expires_at = NULL, error_code = $3,
+               error_message = $4, error_retryable = $5
+           WHERE status = 'queued' AND created_at < $1
+           RETURNING ${jobColumns()}
+         )
+         SELECT expired.*,
+                organizations.created_by_user_account_id IS NOT NULL AS "selfServeOrganization"
+         FROM expired
+         LEFT JOIN organizations ON organizations.id = expired."organizationId"`,
         input.createdBefore,
         input.completedAt,
         input.error.code,
         input.error.message,
         input.error.retryable,
       );
-      return rows.map(requiredJob);
+      return rows.map(requiredClassifiedJob);
     });
   }
 
