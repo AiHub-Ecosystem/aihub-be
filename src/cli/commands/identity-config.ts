@@ -79,6 +79,8 @@ export async function runSetIdentityConfigCommand(
               retryable: false,
             });
           }
+          // identity-config only mutates JWKS configuration (deleteJwks); it has
+          // no API-key cache entry to invalidate and stays outside the #2284 fence.
           store = new RedisIdentityStore(
             redisUrl,
             new IoredisIdentityClient(await connectCliRedis(redisUrl)),

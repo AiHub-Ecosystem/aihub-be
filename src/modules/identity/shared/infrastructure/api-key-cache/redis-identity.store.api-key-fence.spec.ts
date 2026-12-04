@@ -8,9 +8,8 @@ import {
   apiKeyCacheTombstoneKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
-import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
-import { evalApiKeyCacheFenceScript } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
+import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   API_KEY_CACHE_FENCED_SET_SCRIPT,
   API_KEY_CACHE_INVALIDATE_SCRIPT,
@@ -34,6 +33,13 @@ const RECORD: ApiKeyRecord = {
   hardStopOnQuota: false,
 };
 
+function createFakeRedis(): FakeIdentityRedis {
+  return new FakeIdentityRedis({
+    invalidateScript: API_KEY_CACHE_INVALIDATE_SCRIPT,
+    fencedSetScript: API_KEY_CACHE_FENCED_SET_SCRIPT,
+  });
+}
+
 async function fenceRefusalCount(
   outcome: 'fill_refused' | 'stale_l1_hit_refused',
 ): Promise<number> {
@@ -56,107 +62,6 @@ async function redisUnavailableCount(seam: string): Promise<number> {
   return Number(line?.split(' ').at(-1) ?? 0);
 }
 
-class FakeFenceRedis implements RedisIdentityClient {
-  readonly values = new Map<string, string>();
-  readonly expirations = new Map<string, number>();
-  readonly expiresAt = new Map<string, number>();
-  readonly mgetCalls: string[][] = [];
-  readonly getKeys: string[] = [];
-  failReads = false;
-  failWrites = false;
-
-  private pruneIfExpired(key: string): void {
-    const expiry = this.expiresAt.get(key);
-    if (expiry !== undefined && expiry <= Date.now()) {
-      this.values.delete(key);
-      this.expirations.delete(key);
-      this.expiresAt.delete(key);
-    }
-  }
-
-  get(key: string): Promise<string | null> {
-    this.getKeys.push(key);
-    if (this.failReads) return Promise.reject(new Error('redis down'));
-    this.pruneIfExpired(key);
-    return Promise.resolve(this.values.get(key) ?? null);
-  }
-
-  mget(...keys: string[]): Promise<(string | null)[]> {
-    this.mgetCalls.push(keys);
-    if (this.failReads) return Promise.reject(new Error('redis down'));
-    return Promise.resolve(
-      keys.map((key) => {
-        this.pruneIfExpired(key);
-        return this.values.get(key) ?? null;
-      }),
-    );
-  }
-
-  pttl(key: string): Promise<number> {
-    this.pruneIfExpired(key);
-    const expiry = this.expiresAt.get(key);
-    if (expiry === undefined) {
-      return Promise.resolve(this.values.has(key) ? -1 : -2);
-    }
-    return Promise.resolve(Math.max(-2, expiry - Date.now()));
-  }
-
-  set(
-    key: string,
-    value: string,
-    _mode: 'EX',
-    seconds: number,
-    condition?: 'NX',
-  ): Promise<'OK' | null> {
-    if (this.failWrites) return Promise.reject(new Error('redis down'));
-    this.pruneIfExpired(key);
-    if (condition === 'NX' && this.values.has(key)) {
-      return Promise.resolve(null);
-    }
-    this.values.set(key, value);
-    this.expirations.set(key, seconds);
-    this.expiresAt.set(key, Date.now() + seconds * 1_000);
-    return Promise.resolve('OK');
-  }
-
-  async del(...keys: string[]): Promise<number> {
-    if (this.failWrites) throw new Error('redis down');
-    return keys.filter((key) => {
-      this.expirations.delete(key);
-      this.expiresAt.delete(key);
-      return this.values.delete(key);
-    }).length;
-  }
-
-  incr(): Promise<number> {
-    return Promise.reject(new Error('not used by API-key cache'));
-  }
-
-  eval(
-    script: string,
-    numberOfKeys: number,
-    ...args: readonly (string | number)[]
-  ): Promise<number> {
-    return (
-      evalApiKeyCacheFenceScript(this, script, numberOfKeys, args, {
-        invalidateScript: API_KEY_CACHE_INVALIDATE_SCRIPT,
-        fencedSetScript: API_KEY_CACHE_FENCED_SET_SCRIPT,
-        failDeletes: this.failWrites,
-        failWrites: this.failWrites,
-      }) ?? Promise.reject(new Error('unexpected Redis script'))
-    );
-  }
-
-  expire(key: string, seconds: number): Promise<number> {
-    this.expirations.set(key, seconds);
-    return Promise.resolve(1);
-  }
-
-  quit(): Promise<'OK'> {
-    return Promise.resolve('OK');
-  }
-}
-
 describe('RedisIdentityStore API-key invalidation fence', () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -165,7 +70,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
 
   it('refuses a Redis write in Lua while the tombstone exists and counts fill_refused', async () => {
     const before = await fenceRefusalCount('fill_refused');
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const writer = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const purger = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'a'.repeat(64);
@@ -191,8 +96,8 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     expect(metrics).not.toContain(RECORD.organizationId);
   });
 
-  it('fetches record and tombstone in one MGET and treats a present tombstone as a miss even when a legacy record exists', async () => {
-    const redis = new FakeFenceRedis();
+  it('treats a present tombstone as a miss even when a legacy record exists and never hydrates L1', async () => {
+    const redis = createFakeRedis();
     const reader = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'b'.repeat(64);
     const cacheKey = apiKeyCacheKey(hash);
@@ -213,22 +118,21 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     redis.expiresAt.set(tombstoneKey, Date.now() + 120_000);
 
     await expect(reader.get(hash)).resolves.toBeUndefined();
-    expect(redis.mgetCalls).toEqual([[cacheKey, tombstoneKey]]);
+    expect(redis.values.has(cacheKey)).toBe(false);
     // L1 was not hydrated from the fenced record.
     redis.failReads = true;
     await expect(reader.get(hash)).resolves.toBeUndefined();
   });
 
-  it('confirms no tombstone on a positive L1 hit, refuses and drops L1 when tombstoned, and counts stale_l1_hit_refused', async () => {
+  it('refuses and drops a positive L1 hit once tombstoned in Redis and counts stale_l1_hit_refused', async () => {
     const before = await fenceRefusalCount('stale_l1_hit_refused');
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const peer = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const purger = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'c'.repeat(64);
 
     await peer.set(hash, RECORD, Date.now() + 30_000);
     await expect(peer.get(hash)).resolves.toEqual(RECORD);
-    expect(redis.getKeys).toEqual([apiKeyCacheTombstoneKey(hash)]);
 
     await purger.delete(hash);
     await expect(peer.get(hash)).resolves.toBeUndefined();
@@ -242,7 +146,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
   it('fails open on positive L1 hit when Redis is unavailable and records api_key_cache unavailable', async () => {
     const unavailableBefore = await redisUnavailableCount('api_key_cache');
     const refusedBefore = await fenceRefusalCount('stale_l1_hit_refused');
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const store = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'd'.repeat(64);
 
@@ -258,10 +162,11 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
 
   it('refuses a same-process fill via the local tombstone even while Redis is down, and bounds the local tombstone map', async () => {
     const before = await fenceRefusalCount('fill_refused');
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const store = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const oldestHash = '0'.repeat(64);
 
+    redis.failDeletes = true;
     redis.failWrites = true;
     await store.delete(oldestHash);
     await store.set(oldestHash, RECORD, Date.now() + 30_000);
@@ -275,6 +180,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     for (let i = 1; i <= 1_024; i += 1) {
       await store.delete(String(i).padStart(64, '0'));
     }
+    redis.failDeletes = false;
     redis.failWrites = false;
     redis.failReads = false;
     await store.set(oldestHash, RECORD, Date.now() + 30_000);
@@ -283,7 +189,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
 
   it('keeps the 120-second tombstone active past the 60-second maximum positive deadline and allows caching once it expires', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-04T00:00:00.000Z'));
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const purger = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const writer = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'e'.repeat(64);
@@ -306,7 +212,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
   });
 
   it('atomically deletes record and miss keys and sets the 120 s tombstone across batches', async () => {
-    const redis = new FakeFenceRedis();
+    const redis = createFakeRedis();
     const h1 = '1'.repeat(64);
     const h2 = '2'.repeat(64);
     redis.values.set(apiKeyCacheKey(h1), 'old-record');

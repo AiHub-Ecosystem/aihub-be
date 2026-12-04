@@ -17,7 +17,7 @@ import {
   generateOrganizationApiKey,
   hashApiKey,
 } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { evalApiKeyCacheFenceScript } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
+import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   API_KEY_CACHE_FENCED_SET_SCRIPT,
   API_KEY_CACHE_INVALIDATE_SCRIPT,
@@ -108,16 +108,8 @@ async function integrityRejectionCount(cacheKind: 'api_key' | 'jwks') {
   return Number(line?.split(' ').at(-1) ?? 0);
 }
 
-class FakeRedis implements RedisIdentityClient {
-  readonly values = new Map<string, string>();
-  readonly expirations = new Map<string, number>();
-  readonly expiresAt = new Map<string, number>();
-  getCalls = 0;
-  mgetCalls = 0;
+class FakeRedis extends FakeIdentityRedis implements RedisIdentityClient {
   clock = Date.now();
-  failReads = false;
-  failWrites = false;
-  failDeletes = false;
   failTtlSetup = false;
   failLookupBudget = false;
   readonly lookupBuckets = new Map<
@@ -125,104 +117,18 @@ class FakeRedis implements RedisIdentityClient {
     { tokens: number; updatedAt: number }
   >();
 
-  get(key: string): Promise<string | null> {
-    this.getCalls += 1;
-    if (this.failReads) {
-      return Promise.reject(new Error('redis down'));
-    }
-    const expiresAt = this.expiresAt.get(key);
-    if (expiresAt !== undefined && expiresAt <= Date.now()) {
-      this.values.delete(key);
-      this.expiresAt.delete(key);
-      return Promise.resolve(null);
-    }
-    return Promise.resolve(this.values.get(key) ?? null);
+  constructor() {
+    super({
+      invalidateScript: API_KEY_CACHE_INVALIDATE_SCRIPT,
+      fencedSetScript: API_KEY_CACHE_FENCED_SET_SCRIPT,
+    });
   }
 
-  mget(...keys: string[]): Promise<(string | null)[]> {
-    this.mgetCalls += 1;
-    if (this.failReads) {
-      return Promise.reject(new Error('redis down'));
-    }
-    return Promise.resolve(
-      keys.map((key) => {
-        const expiresAt = this.expiresAt.get(key);
-        if (expiresAt !== undefined && expiresAt <= Date.now()) {
-          this.values.delete(key);
-          this.expiresAt.delete(key);
-          return null;
-        }
-        return this.values.get(key) ?? null;
-      }),
-    );
-  }
-
-  set(
-    key: string,
-    value: string,
-    _mode: 'EX',
-    seconds: number,
-    condition?: 'NX',
-  ): Promise<'OK' | null> {
-    if (this.failWrites) {
-      return Promise.reject(new Error('redis down'));
-    }
-    if (condition === 'NX' && this.values.has(key)) {
-      return Promise.resolve(null);
-    }
-    this.values.set(key, value);
-    this.expirations.set(key, seconds);
-    this.expiresAt.set(key, Date.now() + seconds * 1_000);
-    return Promise.resolve('OK');
-  }
-
-  pttl(key: string): Promise<number> {
-    const expiresAt = this.expiresAt.get(key);
-    if (expiresAt === undefined) {
-      return Promise.resolve(this.values.has(key) ? -1 : -2);
-    }
-    const remaining = expiresAt - Date.now();
-    return Promise.resolve(remaining > 0 ? remaining : -2);
-  }
-
-  del(...keys: string[]): Promise<number> {
-    if (this.failDeletes) {
-      return Promise.reject(new Error('redis down'));
-    }
-    let deleted = 0;
-    for (const key of keys) {
-      if (this.values.delete(key)) {
-        deleted += 1;
-      }
-      this.expiresAt.delete(key);
-    }
-    return Promise.resolve(deleted);
-  }
-
-  incr(key: string): Promise<number> {
-    const next = Number(this.values.get(key) ?? '0') + 1;
-    this.values.set(key, String(next));
-    return Promise.resolve(next);
-  }
-
-  eval(
+  override eval(
     script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
-    const fenced = evalApiKeyCacheFenceScript(
-      this,
-      script,
-      numberOfKeys,
-      args,
-      {
-        invalidateScript: API_KEY_CACHE_INVALIDATE_SCRIPT,
-        fencedSetScript: API_KEY_CACHE_FENCED_SET_SCRIPT,
-        failDeletes: this.failDeletes,
-        failWrites: this.failWrites,
-      },
-    );
-    if (fenced !== undefined) return fenced;
     if (
       script === "return tonumber(redis.call('TIME')[1])" &&
       numberOfKeys === 0
@@ -285,30 +191,23 @@ class FakeRedis implements RedisIdentityClient {
       this.expirations.set(key, 120);
       return Promise.resolve(-Math.ceil((1 - previous.tokens) / refillPerMs));
     }
-    if (script !== INCREMENT_WITH_EXPIRY_SCRIPT || numberOfKeys !== 1) {
-      return Promise.reject(new Error('unexpected Redis script'));
-    }
-    const key = String(args[0]);
-    const ttlSeconds = Number(args[1]);
-    if (!this.expirations.has(key)) {
-      if (this.failTtlSetup) {
-        return Promise.reject(new Error('Redis could not set the counter TTL'));
+    if (script === INCREMENT_WITH_EXPIRY_SCRIPT && numberOfKeys === 1) {
+      const key = String(args[0]);
+      const ttlSeconds = Number(args[1]);
+      if (!this.expirations.has(key)) {
+        if (this.failTtlSetup) {
+          return Promise.reject(
+            new Error('Redis could not set the counter TTL'),
+          );
+        }
+        this.values.set(key, this.values.get(key) ?? '0');
+        this.expirations.set(key, ttlSeconds);
       }
-      this.values.set(key, this.values.get(key) ?? '0');
-      this.expirations.set(key, ttlSeconds);
+      const next = Number(this.values.get(key) ?? '0') + 1;
+      this.values.set(key, String(next));
+      return Promise.resolve(next);
     }
-    const next = Number(this.values.get(key) ?? '0') + 1;
-    this.values.set(key, String(next));
-    return Promise.resolve(next);
-  }
-
-  expire(key: string, seconds: number): Promise<number> {
-    this.expirations.set(key, seconds);
-    return Promise.resolve(1);
-  }
-
-  quit(): Promise<'OK'> {
-    return Promise.resolve('OK');
+    return super.eval(script, numberOfKeys, ...args);
   }
 }
 

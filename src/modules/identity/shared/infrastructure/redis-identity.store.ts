@@ -135,6 +135,9 @@ export class RedisIdentityStore
     return result === 1;
   }
 
+  // ponytail: keeps ApiKeyCachePort on RedisIdentityStore so API-key, JWKS, and
+  // assertion-replay share one Redis client in identity.module.ts and the
+  // N-1 compatibility probes keep instantiating RedisIdentityStore directly.
   get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
     return this.apiKeyCache.get(hashHex);
   }
