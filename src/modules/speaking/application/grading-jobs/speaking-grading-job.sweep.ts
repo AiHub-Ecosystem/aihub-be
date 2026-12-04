@@ -4,9 +4,14 @@ import {
   type SpeakingGradingJob,
   type SpeakingGradingJobError,
 } from './speaking-grading-job';
-import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
+import {
+  SPEAKING_GRADING_JOB_EXPIRED,
+  SPEAKING_GRADING_JOB_POLICY,
+} from './speaking-grading-job.policy';
 import {
   type RecordSpeakingGradingJobOutcome,
+  type SpeakingGradingJobMetricsPort,
+  type SpeakingGradingJobOrganizationClass,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
   observeSpeakingGradingJobOutcome,
@@ -16,11 +21,6 @@ const DISPATCH_INTERRUPTED: SpeakingGradingJobError = {
   code: 'DISPATCH_INTERRUPTED',
   message: 'Speaking grading dispatch was interrupted',
   retryable: SPEAKING_GRADING_JOB_ERRORS.DISPATCH_INTERRUPTED.retryable,
-};
-const JOB_EXPIRED: SpeakingGradingJobError = {
-  code: 'JOB_EXPIRED',
-  message: 'Speaking grading job expired before dispatch',
-  retryable: SPEAKING_GRADING_JOB_ERRORS.JOB_EXPIRED.retryable,
 };
 
 export interface SpeakingGradingJobSweepSummary {
@@ -49,6 +49,7 @@ export class SpeakingGradingJobSweep {
     private readonly queue: Pick<SpeakingGradingJobQueuePort, 'enqueue'>,
     private readonly sandboxBudget: Pick<SandboxDispatchBudgetPort, 'release'>,
     private readonly recordOutcome?: RecordSpeakingGradingJobOutcome,
+    private readonly recordMetrics?: SpeakingGradingJobMetricsPort,
   ) {}
 
   async run(now: Date): Promise<SpeakingGradingJobSweepSummary> {
@@ -106,18 +107,53 @@ export class SpeakingGradingJobSweep {
         createdBefore: new Date(
           now.getTime() - SPEAKING_GRADING_JOB_POLICY.queueExpiryMs,
         ),
-        error: JOB_EXPIRED,
+        error: SPEAKING_GRADING_JOB_EXPIRED,
         completedAt: now,
       });
       expired = jobs.length;
       observeSpeakingGradingJobOutcome(this.recordOutcome, 'failed', expired);
+      const expiredByLabels = new Map<
+        string,
+        {
+          readonly environment: SpeakingGradingJob['environment'];
+          readonly organizationClass: SpeakingGradingJobOrganizationClass;
+          count: number;
+        }
+      >();
       for (const job of jobs) {
+        const organizationClass = job.organizationClass;
+        const key = `${job.environment}:${organizationClass}`;
+        const count = expiredByLabels.get(key);
+        if (count === undefined) {
+          expiredByLabels.set(key, {
+            environment: job.environment,
+            organizationClass,
+            count: 1,
+          });
+        } else {
+          count.count += 1;
+        }
         if (job.environment !== 'sandbox') continue;
         try {
           await this.sandboxBudget.release(job.organizationId, job.jobId);
           sandboxReservationsReleased += 1;
         } catch {
           failedSteps.push('releaseExpiredSandboxReservation');
+        }
+      }
+      for (const {
+        environment,
+        organizationClass,
+        count,
+      } of expiredByLabels.values()) {
+        try {
+          this.recordMetrics?.recordExpired({
+            environment,
+            organizationClass,
+            count,
+          });
+        } catch {
+          // Metrics cannot interrupt sweep recovery.
         }
       }
     });

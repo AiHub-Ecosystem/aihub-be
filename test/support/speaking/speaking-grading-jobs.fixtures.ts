@@ -14,10 +14,15 @@ import type {
   SpeakingGradingJobError,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
+import {
+  SPEAKING_GRADING_JOB_EXPIRED,
+  speakingGradingJobOrganizationClass,
+} from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
+  SpeakingGradingJobWithOrganizationClass,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.port';
 import type {
   SpeakingAudioAsset,
@@ -157,14 +162,26 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async claim(
     input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
-  ): Promise<SpeakingGradingJob | undefined> {
+  ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
     const job = this.jobs.get(input.jobId);
-    if (
-      job === undefined ||
-      job.status !== 'queued' ||
-      job.createdAt < input.expireBefore
-    ) {
-      return undefined;
+    if (job === undefined || job.status !== 'queued') return undefined;
+    const organizationClass = speakingGradingJobOrganizationClass(
+      job.environment,
+      false,
+    );
+    if (job.createdAt < input.expireBefore) {
+      await this.fail({
+        jobId: job.jobId,
+        error: SPEAKING_GRADING_JOB_EXPIRED,
+        completedAt: input.now,
+      });
+      return {
+        ...job,
+        status: 'failed',
+        error: SPEAKING_GRADING_JOB_EXPIRED,
+        completedAt: input.now,
+        organizationClass,
+      };
     }
     const claimed = {
       ...job,
@@ -172,7 +189,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
       leaseExpiresAt: input.leaseExpiresAt,
     };
     this.jobs.set(input.jobId, claimed);
-    return claimed;
+    return { ...claimed, organizationClass };
   }
 
   async returnToQueue(jobId: string): Promise<boolean> {
@@ -337,8 +354,8 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async expireQueued(
     input: Parameters<SpeakingGradingJobRepositoryPort['expireQueued']>[0],
-  ): Promise<readonly SpeakingGradingJob[]> {
-    const expired: SpeakingGradingJob[] = [];
+  ): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
+    const expired: SpeakingGradingJobWithOrganizationClass[] = [];
     for (const job of this.jobs.values()) {
       if (job.status !== 'queued' || job.createdAt >= input.createdBefore) {
         continue;
@@ -350,7 +367,13 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
         completedAt: input.completedAt,
       };
       this.jobs.set(job.jobId, failed);
-      expired.push(failed);
+      expired.push({
+        ...failed,
+        organizationClass: speakingGradingJobOrganizationClass(
+          job.environment,
+          false,
+        ),
+      });
     }
     return expired;
   }

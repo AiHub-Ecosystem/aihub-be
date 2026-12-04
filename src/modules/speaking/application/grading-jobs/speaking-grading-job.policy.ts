@@ -1,3 +1,7 @@
+import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
+import type { SpeakingGradingJobError } from './speaking-grading-job';
+import type { SpeakingGradingJobOrganizationClass } from './speaking-grading-job.port';
+
 /** Whether another job may use the Organization's monthly request quota. */
 export function hasSpeakingJobInFlightRoom(
   inFlight: number,
@@ -5,6 +9,20 @@ export function hasSpeakingJobInFlightRoom(
 ): boolean {
   return inFlight < monthlyQuota;
 }
+
+export function speakingGradingJobOrganizationClass(
+  environment: SpeakingAudioEnvironment,
+  selfServeOrganization: boolean,
+): SpeakingGradingJobOrganizationClass {
+  if (environment === 'sandbox') return 'sandbox';
+  return selfServeOrganization ? 'self_serve' : 'provisioned';
+}
+
+export const SPEAKING_GRADING_JOB_EXPIRED: SpeakingGradingJobError = {
+  code: 'JOB_EXPIRED',
+  message: 'Speaking grading job expired before dispatch',
+  retryable: true,
+};
 
 /** Timing policy for Speaking grading jobs (ADR-0159 decision 6). */
 export const SPEAKING_GRADING_JOB_POLICY = {

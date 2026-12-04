@@ -7,6 +7,8 @@ import type {
   SpeakingGradingJobError,
   SpeakingGradingJobStatus,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
+import { speakingGradingJobOrganizationClass } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
+import type { SpeakingGradingJobWithOrganizationClass } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.port';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 import { Type } from '@sinclair/typebox';
@@ -66,6 +68,10 @@ export interface SpeakingGradingJobRow {
   readonly errorRetryable: boolean | null;
   readonly createdAt: Date;
   readonly completedAt: Date | null;
+}
+
+export interface SpeakingGradingJobClassifiedRow extends SpeakingGradingJobRow {
+  readonly selfServeOrganization: boolean;
 }
 
 export interface InFlightCountInput {
@@ -293,6 +299,19 @@ export function requiredJob(row: SpeakingGradingJobRow): SpeakingGradingJob {
   const job = mapJob(row);
   if (job === undefined) return invalidStoredJob();
   return job;
+}
+
+export function requiredClassifiedJob(
+  row: SpeakingGradingJobClassifiedRow,
+): SpeakingGradingJobWithOrganizationClass {
+  const job = requiredJob(row);
+  return {
+    ...job,
+    organizationClass: speakingGradingJobOrganizationClass(
+      job.environment,
+      row.selfServeOrganization,
+    ),
+  };
 }
 
 export function mapIdEnvironment(row: {

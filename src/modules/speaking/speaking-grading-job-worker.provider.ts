@@ -35,9 +35,11 @@ import {
 import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
 import {
   type RecordSpeakingGradingJobOutcome,
+  SPEAKING_GRADING_JOB_METRICS_RECORDER,
   SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
   SPEAKING_GRADING_JOB_QUEUE,
   SPEAKING_GRADING_JOB_REPOSITORY,
+  type SpeakingGradingJobMetricsPort,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
 } from './application/grading-jobs/speaking-grading-job.port';
@@ -55,6 +57,7 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
       METERING_FINALIZER,
       METERING_TELEMETRY,
       SPEAKING_GRADING_JOB_OUTCOME_RECORDER,
+      SPEAKING_GRADING_JOB_METRICS_RECORDER,
       SANDBOX_DISPATCH_BUDGET,
       OPERATION_SUSPENSION,
       OPERATION_SUSPENSION_REFUSAL_RECORDER,
@@ -69,6 +72,7 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
       finalizer: MeteringFinalizerPort,
       meteringTelemetry: MeteringTelemetryPort,
       recordOutcome: RecordSpeakingGradingJobOutcome,
+      recordMetrics: SpeakingGradingJobMetricsPort,
       sandboxBudget: SandboxDispatchBudgetPort,
       operationSuspension: OperationSuspensionPort,
       recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
@@ -83,6 +87,7 @@ export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGr
         finalizer,
         meteringTelemetry,
         recordOutcome,
+        recordMetrics,
         sandboxBudget,
         operationSuspension,
         recordSuspensionRefusal,

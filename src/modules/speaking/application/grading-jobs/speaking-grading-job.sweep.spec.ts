@@ -5,8 +5,10 @@ import type {
 } from './speaking-grading-job';
 import { SPEAKING_GRADING_JOB_POLICY } from './speaking-grading-job.policy';
 import type {
+  SpeakingGradingJobMetricsPort,
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
+  SpeakingGradingJobWithOrganizationClass,
 } from './speaking-grading-job.port';
 import { SpeakingGradingJobSweep } from './speaking-grading-job.sweep';
 
@@ -14,7 +16,7 @@ const NOW = new Date('2026-11-08T01:00:00.000Z');
 const job = (
   jobId: string,
   environment: SpeakingGradingJob['environment'],
-): SpeakingGradingJob => ({
+): SpeakingGradingJobWithOrganizationClass => ({
   jobId,
   organizationId: 'org_acme',
   endUserId: 'user_acme',
@@ -28,6 +30,7 @@ const job = (
   request: { part: 1, questionId: 'question-1' },
   status: 'failed',
   createdAt: NOW,
+  organizationClass: environment === 'sandbox' ? 'sandbox' : 'provisioned',
 });
 
 describe('SpeakingGradingJobSweep', () => {
@@ -36,6 +39,10 @@ describe('SpeakingGradingJobSweep', () => {
     const expiredSandboxJob = job('sgj_01J00000000000000000000002', 'sandbox');
     const expiredProductionJob = job(
       'sgj_01J00000000000000000000003',
+      'production',
+    );
+    const anotherExpiredProductionJob = job(
+      'sgj_01J00000000000000000000006',
       'production',
     );
     const repository = {
@@ -55,6 +62,7 @@ describe('SpeakingGradingJobSweep', () => {
       expireQueued: jest.fn(async () => [
         expiredSandboxJob,
         expiredProductionJob,
+        anotherExpiredProductionJob,
       ]),
       releaseSettledQuotaReservations: jest.fn(async () => 3),
       deleteCreatedBefore: jest.fn(async () => 7),
@@ -78,18 +86,25 @@ describe('SpeakingGradingJobSweep', () => {
     const recordOutcome = jest.fn(() => {
       throw new Error('metrics unavailable');
     });
+    const recordMetrics = {
+      recordQueueWait: jest.fn(),
+      recordDuration: jest.fn(),
+      recordExpired: jest.fn(),
+      recordPermitRefusal: jest.fn(),
+    } satisfies SpeakingGradingJobMetricsPort;
     const sweep = new SpeakingGradingJobSweep(
       repository,
       queue,
       sandboxBudget,
       recordOutcome,
+      recordMetrics,
     );
 
     await expect(sweep.run(NOW)).resolves.toEqual({
       staleQueuedEnqueued: 1,
       expiredLeasesEnqueued: 1,
       interrupted: 1,
-      expired: 2,
+      expired: 3,
       sandboxReservationsReleased: 1,
       quotaReservationsReleased: 3,
       deleted: 7,
@@ -104,7 +119,18 @@ describe('SpeakingGradingJobSweep', () => {
     expect(queue.enqueue).toHaveBeenCalledTimes(2);
     expect(recordOutcome).toHaveBeenCalledTimes(2);
     expect(recordOutcome).toHaveBeenCalledWith('failed', 1);
-    expect(recordOutcome).toHaveBeenCalledWith('failed', 2);
+    expect(recordOutcome).toHaveBeenCalledWith('failed', 3);
+    expect(recordMetrics.recordExpired).toHaveBeenCalledTimes(2);
+    expect(recordMetrics.recordExpired).toHaveBeenCalledWith({
+      environment: 'sandbox',
+      organizationClass: 'sandbox',
+      count: 1,
+    });
+    expect(recordMetrics.recordExpired).toHaveBeenCalledWith({
+      environment: 'production',
+      organizationClass: 'provisioned',
+      count: 2,
+    });
     expect(repository.releaseExpiredLeases).toHaveBeenCalledWith(NOW);
     expect(repository.interruptStaleDispatches).toHaveBeenCalledWith(
       expect.objectContaining({

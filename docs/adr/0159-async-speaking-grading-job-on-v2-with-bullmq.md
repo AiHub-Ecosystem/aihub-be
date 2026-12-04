@@ -9,6 +9,21 @@
 - Amended 2026-11-30: [#1510](https://github.com/AiHub-Ecosystem/aihub-be/issues/1510) implements atomic result-ownership persistence and the Speaking-local erasure step. Parent erasure orchestration remains with #288 / #407.
 - Amended by: [ADR-0211](0211-concurrency-permit-ownership.md) for per-claim concurrency accounting and permit release ownership in overlapping Speaking worker claims.
 - Clarified 2026-12-03 for #2110. Queued Sandbox jobs use the dispatch month's allowance under ADR-0095.
+- Amended 2026-12-04 for #2142: see the fair-claiming and admission-bounds amendment below. #2271 delivers the metrics; #2272 the admission bound; #2273 the fair claim.
+
+## Amended 2026-12-04 — issue #2142: fair claiming and admission bounds
+
+The owner decision on [#2142](https://github.com/AiHub-Ecosystem/aihub-be/issues/2142) amends original decisions 3 and 5:
+
+1. **Fair claim from Postgres.** BullMQ messages become wake-ups rather than naming the job to claim. Keep one message per `queued` job and retain the 60-second sweep re-enqueue.
+2. **Fairness rule.** In each Environment, serve the Organization with the fewest `running` jobs first, then its oldest `created_at`. Skip Organizations at `max_concurrent`. Use `FOR UPDATE SKIP LOCKED` and the conditional `queued` → `running` update. Plan weights remain with #1272.
+3. **Per-Organization admission bound.** Configure a constant per Environment, initially `2 × floor(900 s / p95 job duration)`. Reset it from the measured p95 after two weeks of these metrics.
+4. **Environment-wide admission bound.** Limit queued plus running jobs to `4 × floor(900 s / p95)` across all Organizations in that Environment. Every Organization receives the same refusal above the bound.
+5. **Refusal contract.** Return `429 RATE_LIMITED` with `Retry-After` clamped to 30–120 seconds, checked before quota is reserved. A refused submission reserves no quota or Sandbox dispatch and creates no job; no new error code is introduced.
+6. **Shared concurrency permit.** The permit remains shared between synchronous grading and jobs. Fairness between jobs is enforced by the claim.
+7. **Metric Organization classes.** Sandbox Environment is `sandbox`; in production, a non-null `organizations.created_by_user_account_id` is `self_serve` and null is `provisioned`.
+
+Delivery is split into three rollback-safe releases: #2271 adds the metrics and this amendment, #2272 adds the admission bound, and #2273 adds fair claiming from Postgres.
 
 ## Context
 

@@ -1431,7 +1431,7 @@ describe('cross-module table access', () => {
       'organization_invitations: auth + identity',
       // Metering and Gateway read Organization policy for durable admission.
       // ADR-0222 keeps creator and grant state in the control plane.
-      'organizations: gateway + identity + metering',
+      'organizations: gateway + identity + metering + speaking',
       // #1950: Speaking's in-flight quota count skips a job the meter charged.
       'usage_records: metering + speaking',
       // Gateway records the active operator account for operation suspension.
