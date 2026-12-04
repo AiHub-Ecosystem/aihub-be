@@ -94,11 +94,13 @@ export class LocalRegistrationService implements LocalRegistrationPort {
       // Before the limits are spent: an outage is not the caller's fault.
       await enforceAuthRateLimits(this.credentials.rateLimiter, [
         { ...REGISTRATION_RATE_LIMITS.register.ip, key: authCallerGroup(ip) },
-        { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
         {
           ...AUTH_EMAIL_REQUEST_LIMIT,
           key: JSON.stringify([authCallerGroup(ip), normalized.email]),
         },
+      ]);
+      await enforceAuthRateLimits(this.credentials.rateLimiter, [
+        { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
       ]);
 
       const issued = this.tokenIssuer.issue(now);

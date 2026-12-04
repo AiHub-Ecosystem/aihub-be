@@ -145,8 +145,9 @@ password-based MFA removal, MFA recovery-code regeneration, and registration:
   and a login awaiting a second factor spend nothing. A successful login's hash
   upgrade needs no separate check. MFA confirmation and code-based removal keep
   using these same shared login checks and failure budgets.
-- Registration consumes the aggregate on every attempt admitted by the existing
-  email-outbox admission gate, alongside `register_ip`, before hashing.
+- Registration consumes the aggregate only after its existing registration
+  budgets admit the attempt, immediately before hashing. Attempts refused by
+  `register_ip` or the email limit do not spend the aggregate.
 - Preserve each route's existing caller address selection. Customer Web password
   login uses the validated BFF-forwarded visitor address already used by
   `login_ip`, never the BFF peer address (ADR-0086, #622).
@@ -167,9 +168,10 @@ concurrent requests admitted before the aggregate fills can overshoot by the
 work already admitted to the two slots and bounded eight-entry Argon2 queue.
 
 Legitimate users behind one /48 or /24 share 100 failed proofs per five minutes;
-registration attempts also spend that shared allowance. This collateral can
-refuse a correct proof until the fixed window expires. Refuse with the existing
-`429 RATE_LIMITED` error. For a refusal caused only by `auth_argon2_prefix`, jitter
+registration attempts that reach hashing also spend that shared allowance. This
+collateral can refuse a correct proof until the fixed window expires. Refuse with
+the existing `429 RATE_LIMITED` error. For a refusal caused only by
+`auth_argon2_prefix`, jitter
 the remaining-window retry hint by ±20%, with a minimum of one second; the
 envelope and `Retry-After` header carry that same hint (the header rounds up to
 whole seconds). If another dimension also refuses, retain the longest exact

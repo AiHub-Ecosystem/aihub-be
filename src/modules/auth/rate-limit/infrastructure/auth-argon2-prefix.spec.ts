@@ -112,6 +112,42 @@ describe('Argon2 aggregate admission', () => {
     expect(hasher.verified).toHaveLength(50);
   });
 
+  it('does not spend the aggregate on registrations refused by existing budgets', async () => {
+    const rateLimiter = new RedisAuthRateLimiter('', () => 1_000);
+    const { registration, sessions, hasher } = localAuth({ rateLimiter });
+    const register = (attempt: number, ip: string) =>
+      registration.register(
+        {
+          email: `person${attempt}@example.com`,
+          username: `person_${attempt}`,
+          password: PASSWORD,
+        },
+        ip,
+      );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await register(attempt, prefixAddress(0));
+    }
+    for (let attempt = 5; attempt < 155; attempt += 1) {
+      await expect(register(attempt, prefixAddress(0))).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+      });
+    }
+    expect(hasher.hashed).toHaveLength(5);
+
+    await expect(register(155, prefixAddress(1))).resolves.toMatchObject({
+      status: 'pending_verification',
+    });
+    expect(hasher.hashed).toHaveLength(6);
+    await expect(
+      sessions.login(
+        { email: 'unknown@example.com', password: PASSWORD },
+        prefixAddress(1),
+      ),
+    ).rejects.toMatchObject({ code: 'AUTH_CREDENTIALS_INVALID' });
+    expect(hasher.verified).toHaveLength(1);
+  });
+
   it('shares an IPv4 /24 with mapped callers while leaving another /24 available', async () => {
     const rateLimiter = new RedisAuthRateLimiter('', () => 1_000);
     const { sessions, hasher } = localAuth({ rateLimiter });
