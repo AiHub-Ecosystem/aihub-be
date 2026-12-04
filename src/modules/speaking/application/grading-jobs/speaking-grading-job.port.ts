@@ -1,4 +1,5 @@
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
+import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 
 import type {
@@ -82,8 +83,8 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly admit: (
       monthlyQuota: number | null,
     ) => Promise<SpeakingGradingJobAdmission>;
-    /** Pure application policy for the authoritative in-flight re-check. */
-    readonly hasInFlightRoom: (inFlight: number) => boolean;
+    /** Pure application policy for the authoritative counter-plus-reservation check. */
+    readonly hasQuotaRoom: (inFlight: number, monthlyUsage: number) => boolean;
   }): Promise<SpeakingGradingJobCreationOutcome>;
 
   /** The non-terminal job whichever holds this idempotency key, if any. */
@@ -133,6 +134,13 @@ export interface SpeakingGradingJobRepositoryPort {
 
   /** Releases successful job's monthly-quota reservation after metering handoff. */
   releaseQuotaReservation(jobId: string): Promise<boolean>;
+
+  /** Runs metering and reservation settlement under the Organization quota lock. */
+  settleQuotaReservation(input: {
+    readonly jobId: string;
+    readonly organizationId: string;
+    readonly settle: () => Promise<MeteringStatus | undefined>;
+  }): Promise<boolean>;
 
   /** Fails a non-terminal job, optionally only while its dispatch mark is unset. */
   fail(input: {

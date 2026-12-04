@@ -1,5 +1,6 @@
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
+import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type {
   NewSpeakingGradingJob,
@@ -31,6 +32,7 @@ import {
   requiredJob,
   selectKeyedJob,
   selectOldestQueuedCreatedAt,
+  settleQuotaReservation as settleQuotaReservationRow,
 } from './speaking-grading-job-row';
 
 import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
@@ -61,6 +63,7 @@ export class PostgresSpeakingGradingJobRepository
   constructor(
     private readonly client: PrismaClient,
     private readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort,
+    private readonly quotaCounter: Pick<QuotaCounterPort, 'read'>,
   ) {}
 
   /** Request-serving access declares its Organization before any statement. */
@@ -129,22 +132,11 @@ export class PostgresSpeakingGradingJobRepository
     }
 
     const monthlyQuota = input.monthlyQuota;
-    // Graded admission runs with no transaction or advisory lock open. The
-    // pre-read only supplies the remaining quota to the Lua decision; the
-    // authoritative re-check happens under the lock below.
-    const inFlightBeforeAdmission = await this.scoped(
-      input.job.organizationId,
-      (transaction) =>
-        countInFlight(transaction, {
-          organizationId: input.job.organizationId,
-          environment: input.job.environment,
-        }),
-    );
+    // Graded admission runs with no transaction or advisory lock open. Lua
+    // receives the full quota; the authoritative check follows under the lock.
     let admission: SpeakingGradingJobAdmission;
     try {
-      admission = await input.admit(
-        Math.max(0, monthlyQuota - inFlightBeforeAdmission),
-      );
+      admission = await input.admit(monthlyQuota);
     } catch (error) {
       throwStoreUnavailable(error);
     }
@@ -173,11 +165,18 @@ export class PostgresSpeakingGradingJobRepository
             SPEAKING_GRADING_QUOTA_LOCK_SQL,
             `speaking-grading-quota:${input.job.organizationId}`,
           );
+          // Settlement takes this same Organization lock around Metering.
+          // Lua gets the full quota to avoid false refusals; this locked
+          // counter-plus-reservation check is authoritative.
           const inFlight = await countInFlight(transaction, {
             organizationId: input.job.organizationId,
             environment: input.job.environment,
           });
-          if (!input.hasInFlightRoom(inFlight)) {
+          const monthlyUsage = await this.quotaCounter.read({
+            organizationId: input.job.organizationId,
+            occurredAt: input.job.createdAt,
+          });
+          if (!input.hasQuotaRoom(inFlight, monthlyUsage)) {
             await compensate();
             return {
               created: false,
@@ -274,11 +273,11 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async findByIdempotencyKey(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-  }): Promise<SpeakingGradingJob | undefined> {
+  async findByIdempotencyKey(
+    input: Parameters<
+      SpeakingGradingJobRepositoryPort['findByIdempotencyKey']
+    >[0],
+  ): Promise<SpeakingGradingJob | undefined> {
     return this.scoped(input.organizationId, (transaction) =>
       selectKeyedJob(transaction, input),
     );
@@ -397,6 +396,14 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
+  async settleQuotaReservation(
+    input: Parameters<typeof settleQuotaReservationRow>[1],
+  ): Promise<boolean> {
+    return this.scoped(input.organizationId, (transaction) =>
+      settleQuotaReservationRow(transaction, input),
+    );
+  }
+
   async fail(input: {
     readonly jobId: string;
     readonly error: SpeakingGradingJobError;
@@ -432,10 +439,9 @@ export class PostgresSpeakingGradingJobRepository
     return this.run(() => selectOldestQueuedCreatedAt(this.client));
   }
 
-  async listStaleQueued(input: {
-    readonly createdBefore: Date;
-    readonly limit: number;
-  }): Promise<
+  async listStaleQueued(
+    input: Parameters<SpeakingGradingJobRepositoryPort['listStaleQueued']>[0],
+  ): Promise<
     readonly {
       readonly jobId: string;
       readonly environment: SpeakingAudioEnvironment;
@@ -470,11 +476,11 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async interruptStaleDispatches(input: {
-    readonly startedBefore: Date;
-    readonly error: SpeakingGradingJobError;
-    readonly completedAt: Date;
-  }): Promise<readonly SpeakingGradingJob[]> {
+  async interruptStaleDispatches(
+    input: Parameters<
+      SpeakingGradingJobRepositoryPort['interruptStaleDispatches']
+    >[0],
+  ): Promise<readonly SpeakingGradingJob[]> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly SpeakingGradingJobRow[]
@@ -490,11 +496,9 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async expireQueued(input: {
-    readonly createdBefore: Date;
-    readonly error: SpeakingGradingJobError;
-    readonly completedAt: Date;
-  }): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
+  async expireQueued(
+    input: Parameters<SpeakingGradingJobRepositoryPort['expireQueued']>[0],
+  ): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly SpeakingGradingJobClassifiedRow[]

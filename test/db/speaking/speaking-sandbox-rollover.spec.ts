@@ -63,6 +63,7 @@ const pool = createSandboxTestPool();
 const repository = new PostgresSpeakingGradingJobRepository(
   client,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 let now: Date;
 const budget = sandboxBudgetFixture(client, () => now);

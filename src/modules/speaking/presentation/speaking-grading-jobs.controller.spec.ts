@@ -292,7 +292,7 @@ describe('Speaking grading jobs HTTP flow', () => {
     expect(queue.enqueued).toHaveLength(0);
   });
 
-  it('counts current-month in-flight jobs against the quota before creating another', async () => {
+  it('passes the full quota to pre-lock admission and refuses against locked reservations', async () => {
     const now = new Date();
     repository.seed({
       ...seededJob('queued'),
@@ -309,7 +309,8 @@ describe('Speaking grading jobs HTTP flow', () => {
 
     expect(response.statusCode).toBe(429);
     expect(json(response)).toMatchObject({ error: { code: 'QUOTA_EXCEEDED' } });
-    expect(admissionCalls[0]?.monthlyRequestQuota).toBe(0);
+    expect(admissionCalls[0]?.monthlyRequestQuota).toBe(2);
+    expect(repository.roomChecks).toEqual([2]);
     expect(repository.jobs.size).toBe(2);
     expect(queue.enqueued).toHaveLength(0);
   });

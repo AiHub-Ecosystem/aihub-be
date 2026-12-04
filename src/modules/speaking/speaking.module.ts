@@ -20,6 +20,10 @@ import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
+  QUOTA_COUNTER,
+  type QuotaCounterPort,
+} from '@/modules/metering/public/quota-counter';
+import {
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -163,14 +167,20 @@ function backgroundEnabled(
 const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
   {
     provide: SPEAKING_GRADING_JOB_REPOSITORY,
-    inject: [RUNTIME_PRISMA_CLIENT, RELEASE_SANDBOX_DISPATCH_RESERVATIONS],
+    inject: [
+      RUNTIME_PRISMA_CLIENT,
+      RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
+      QUOTA_COUNTER,
+    ],
     useFactory: (
       runtime: PrismaClientHolder,
       releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort,
+      quotaCounter: QuotaCounterPort,
     ): SpeakingGradingJobRepositoryPort =>
       new PostgresSpeakingGradingJobRepository(
         runtime.prisma,
         releaseSandboxDispatchReservations,
+        quotaCounter,
       ),
   },
   {

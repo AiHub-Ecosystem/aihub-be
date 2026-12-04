@@ -2,6 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import { findPostgresErrorLink } from '@/common/postgres/postgres-error-chain';
 import { SpeakingV2QuestionResultSchema } from '@/contracts/speaking/v2/question-result';
 import type { SpeakingV2TestType } from '@/contracts/speaking/v2/response.shared';
+import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 import type {
   SpeakingGradingJob,
   SpeakingGradingJobError,
@@ -15,6 +16,9 @@ import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { jobColumns } from './speaking-grading-job-columns';
+
+export const SPEAKING_GRADING_QUOTA_LOCK_SQL =
+  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
 export async function selectOldestQueuedCreatedAt(
   client: PrismaClient,
@@ -116,6 +120,36 @@ export async function countInFlight(
     input.environment,
   );
   return Number(rows[0]?.count ?? 0n);
+}
+
+export async function settleQuotaReservation(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly jobId: string;
+    readonly organizationId: string;
+    readonly settle: () => Promise<MeteringStatus | undefined>;
+  },
+): Promise<boolean> {
+  // Admission and settlement share the Organization lock. Settlement holds
+  // one connection while Metering writes on another; the runtime pool has
+  // 44–75 connections, the bounded trade-off that closes the double-count gap.
+  await transaction.$executeRawUnsafe(
+    SPEAKING_GRADING_QUOTA_LOCK_SQL,
+    `speaking-grading-quota:${input.organizationId}`,
+  );
+  const status = await input.settle();
+  if (status === undefined || status === 'quota_unverified') return false;
+  const rows = await transaction.$queryRawUnsafe<
+    readonly { readonly jobId: string }[]
+  >(
+    `UPDATE speaking_grading_jobs SET quota_reservation_active = false
+     WHERE job_id = $1 AND organization_id = $2 AND environment = 'production'
+       AND quota_tracked = true AND status = 'succeeded'
+       AND quota_reservation_active = true RETURNING job_id AS "jobId"`,
+    input.jobId,
+    input.organizationId,
+  );
+  return rows.length === 1;
 }
 
 export async function selectKeyedJob(

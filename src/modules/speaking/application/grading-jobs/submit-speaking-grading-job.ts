@@ -236,8 +236,8 @@ export class SubmitSpeakingGradingJob {
     const admission = await this.repository.createWithAdmission({
       job,
       monthlyQuota: environment === 'sandbox' ? null : quota,
-      hasInFlightRoom: (inFlight) =>
-        hasSpeakingJobInFlightRoom(inFlight, quota ?? 0),
+      hasQuotaRoom: (inFlight, monthlyUsage) =>
+        hasSpeakingJobInFlightRoom(inFlight, quota ?? 0, monthlyUsage),
       admit: async (monthlyRequestQuota) => {
         const admissionDecision = await admitGradedRequest(this.admission, {
           ...admissionInput,

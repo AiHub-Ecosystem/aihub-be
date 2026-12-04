@@ -3,6 +3,7 @@ import { type AppError, internalError } from '@/common/errors/app-error';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/infrastructure/usage-recording/prometheus-metering-telemetry.adapter';
+import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 import type {
   SpeakingAudioUploadLookup,
   SpeakingAudioUploadOwner,
@@ -110,17 +111,16 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
           });
     if (input.monthlyQuota !== null) {
       this.roomChecks.push(inFlight);
-      input.hasInFlightRoom(inFlight);
+      input.hasQuotaRoom(inFlight, 0);
     }
-    const monthlyQuota =
-      input.monthlyQuota === null
-        ? null
-        : Math.max(0, input.monthlyQuota - inFlight);
-    const admission = await input.admit(monthlyQuota);
+    const admission = await input.admit(input.monthlyQuota);
     if (!admission.admitted) {
       return { created: false, existingJobId: input.job.jobId };
     }
-    if (this.refuseInFlight && input.monthlyQuota !== null) {
+    if (
+      input.monthlyQuota !== null &&
+      (this.refuseInFlight || !input.hasQuotaRoom(inFlight, 0))
+    ) {
       await admission.release?.().catch(() => undefined);
       return {
         created: false,
@@ -238,6 +238,16 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     const job = this.jobs.get(jobId);
     if (job === undefined || job.status !== 'succeeded') return false;
     return this.quotaReservations.delete(jobId);
+  }
+
+  async settleQuotaReservation(input: {
+    readonly jobId: string;
+    readonly organizationId: string;
+    readonly settle: () => Promise<MeteringStatus | undefined>;
+  }): Promise<boolean> {
+    const status = await input.settle();
+    if (status === undefined || status === 'quota_unverified') return false;
+    return this.releaseQuotaReservation(input.jobId);
   }
 
   async fail(input: {
@@ -528,7 +538,7 @@ export function speakingAsset(
   };
 }
 
-function speakingResult(): SpeakingV2QuestionResult {
+export function speakingResult(): SpeakingV2QuestionResult {
   const parsed = fixtureJson(
     'ai-speaking',
     'grading-v2-question-post.200.json',

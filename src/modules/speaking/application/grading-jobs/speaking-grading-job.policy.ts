@@ -6,8 +6,9 @@ import type { SpeakingGradingJobOrganizationClass } from './speaking-grading-job
 export function hasSpeakingJobInFlightRoom(
   inFlight: number,
   monthlyQuota: number,
+  monthlyUsage = 0,
 ): boolean {
-  return inFlight < monthlyQuota;
+  return monthlyUsage + inFlight < monthlyQuota;
 }
 
 export function speakingGradingJobOrganizationClass(

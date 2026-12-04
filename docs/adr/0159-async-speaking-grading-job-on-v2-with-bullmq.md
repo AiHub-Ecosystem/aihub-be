@@ -10,6 +10,7 @@
 - Amended by: [ADR-0211](0211-concurrency-permit-ownership.md) for per-claim concurrency accounting and permit release ownership in overlapping Speaking worker claims.
 - Clarified 2026-12-03 for #2110. Queued Sandbox jobs use the dispatch month's allowance under ADR-0095.
 - Amended 2026-12-04 for #2142: see the fair-claiming and admission-bounds amendment below. #2271 delivers the metrics; #2272 the admission bound; #2273 the fair claim.
+- Amended 2026-12-04 for #1950: serialize monthly quota admission with successful Production job metering settlement on the Organization advisory lock; see the amendment below.
 
 ## Amended 2026-12-04 — issue #2142: fair claiming and admission bounds
 
@@ -24,6 +25,16 @@ The owner decision on [#2142](https://github.com/AiHub-Ecosystem/aihub-be/issues
 7. **Metric Organization classes.** Sandbox Environment is `sandbox`; in production, a non-null `organizations.created_by_user_account_id` is `self_serve` and null is `provisioned`.
 
 Delivery is split into three rollback-safe releases: #2271 adds the metrics and this amendment, #2272 adds the admission bound, and #2273 adds fair claiming from Postgres.
+
+## Amended 2026-12-04 — issue #1950: serialize quota admission and settlement
+
+The 2026-11-25 audit found a false-refusal window after Metering increments the Redis quota counter but before its usage row commits. Admission and settlement now serialize on `SPEAKING_GRADING_QUOTA_LOCK_SQL`, keyed by Organization.
+
+Graded Lua admission receives the full monthly quota without subtracting in-flight jobs. Under the Organization lock, Speaking reads the current monthly counter and adds the active in-flight reservations; it admits only when that total is below the quota. A refusal keeps the existing `QUOTA_EXCEEDED` response and compensates admission spends through the existing release path. The application policy owns this decision; the repository supplies the counter and reservation counts.
+
+After a quota-tracked Production job succeeds, Speaking opens the Organization transaction, takes the same lock, runs Metering finalization, and clears that job's active reservation in the same transaction before commit. This uses `onStatusWritten`; `quota_unverified` leaves the reservation active for the existing two-minute sweep. Sandbox jobs, quota-untracked jobs, and failure paths keep their prior settlement behavior, and Metering's finalization behavior is unchanged.
+
+Settlement holds one PostgreSQL connection and the Organization lock while Metering writes on another connection. This is the accepted trade-off; the runtime pool has 44–75 connections. A usage write that fails or outlives Metering's 100 ms bound still leaves the successful Redis increment visible before the reservation is cleared, so later admission observes the charge once. If the reservation update itself fails, the transaction rolls back and the existing grace-window sweep remains responsible for release.
 
 ## Context
 
