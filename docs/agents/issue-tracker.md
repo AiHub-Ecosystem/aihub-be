@@ -22,7 +22,7 @@ Bodies go in a file, never in `--body`, and the shell reason why is in the globa
 
 Pull requests always run CI. Pushes to `main` skip Markdown unless a tracked spec reads that file. Keep those input paths in `.github/workflows/ci.yml`; `scripts/ci/push/ci-push-paths.spec.ts` checks the allowlist against tracked specs.
 
-The Public API release gate (`bun run check:api-compatibility`) runs on pull requests and on pushes to `main`. A push is compared with the last revision CD deployed (the commit before it when CD has never succeeded), so `CHANGELOG.md` stays in the push allowlist. A red gate on `main` skips the deploy (#1398).
+The Public API release gate (`bun run check:api-compatibility`) runs on pull requests and on pushes to `main`. Pull requests compare against their base revision in `static`; pushes compare against the active Production SHA read from the host in `api-compatibility-release`, with the Sandbox SHA or `disabled` recorded as provenance (#2112). Only a successfully read `production active_slot=unknown` can skip comparison, with the explicit repository variable `AIHUB_API_COMPAT_BOOTSTRAP=true`; SSH failures, unavailable revisions, and malformed or missing artifacts fail closed. The N-1 image lane still requires a real Production predecessor. `CHANGELOG.md` stays in the push allowlist, and a red gate on `main` skips the deploy (#1398).
 
 ## Naming a surface in an acceptance criterion
 
