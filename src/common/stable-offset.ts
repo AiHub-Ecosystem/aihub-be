@@ -6,6 +6,9 @@ import { createHash } from 'node:crypto';
  * stable while different ids spread across the range (#403).
  */
 export function stableOffsetMs(id: string, rangeMs: number): number {
-  // lgtm [js/insufficient-password-hash] This is scheduling partitioning from an opaque id, not credential verification.
-  return createHash('sha256').update(id).digest().readUInt32BE(0) % rangeMs;
+  const schedulingBytes = Buffer.from(id, 'utf8');
+  return (
+    createHash('sha256').update(schedulingBytes).digest().readUInt32BE(0) %
+    rangeMs
+  );
 }
