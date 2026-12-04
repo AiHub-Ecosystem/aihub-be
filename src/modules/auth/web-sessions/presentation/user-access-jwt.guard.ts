@@ -182,7 +182,7 @@ export class UserAccessJwtGuard implements CanActivate {
       throw invalidUserAccessToken();
     }
 
-    // ADR-0228: spend as soon as the token and proof are accepted, before the
+    // ADR-0229: spend as soon as the token and proof are accepted, before the
     // authoritative reads below. A refused request then costs no database round
     // trip, while a token that never verified still spends nothing.
     await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [

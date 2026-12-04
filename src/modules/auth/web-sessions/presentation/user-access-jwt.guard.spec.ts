@@ -212,7 +212,7 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
-    // ADR-0228: the unit is spent before the status read, so a refused request costs one.
+    // ADR-0229: the unit is spent before the status read, so a refused request costs one.
     expect(calls).toHaveLength(1);
   });
 
@@ -259,7 +259,7 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
-    // A revoked token is a verified credential, so ADR-0228 spends its unit first.
+    // A revoked token is a verified credential, so ADR-0229 spends its unit first.
     expect(calls).toHaveLength(1);
   });
 
@@ -303,12 +303,39 @@ describe('UserAccessJwtGuard', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each<[string, { status?: 'disabled'; revoked?: true }]>([
+    ['disabled account', { status: 'disabled' }],
+    ['revoked token', { revoked: true }],
+  ])(
+    'answers an over-budget %s with 429, because ADR-0229 spends before the read that would refuse it',
+    async (_label, { status, revoked }) => {
+      const revocations = new InMemoryUserAccessTokenRevocationAdapter();
+      if (revoked) {
+        await revocations.revoke({
+          issuer: verified.issuer,
+          jti: verified.jti,
+          effectiveExpiresAt: verified.validUntil,
+        });
+      }
+      const guard = makeGuard({
+        ...(status === undefined ? {} : { status }),
+        revocations,
+        limiter: rateLimiter([], false),
+      });
+
+      await expect(
+        guard.canActivate(
+          context({ headers: { authorization: 'Bearer compact.token.value' } }),
+        ),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+    },
+  );
+
   it('bounds authoritative reads for requests the budget refuses', async () => {
     let statusReads = 0;
     let revocationReads = 0;
     let verifications = 0;
     let consumes = 0;
-    let count = 0;
     const guard = new UserAccessJwtGuard(
       {
         verify: async () => {
@@ -335,8 +362,7 @@ describe('UserAccessJwtGuard', () => {
         check: async () => ({ allowed: true }),
         consume: async (input) => {
           consumes += 1;
-          count += 1;
-          return count <= input.limit
+          return consumes <= input.limit
             ? { allowed: true }
             : { allowed: false, retryAfterMs: 60_000 };
         },

@@ -231,10 +231,16 @@ describe('UserAccessJwtGuard token use accounting', () => {
   it('bounds authoritative reads but still verifies the proof for requests the budget refuses', async () => {
     let statusReads = 0;
     let revocationReads = 0;
+    let verifications = 0;
     let proofs = 0;
     let count = 0;
     const guard = new UserAccessJwtGuard(
-      { verify: async () => webToken },
+      {
+        verify: async () => {
+          verifications += 1;
+          return webToken;
+        },
+      },
       {
         findUserAccountStatus: async () => {
           statusReads += 1;
@@ -292,12 +298,14 @@ describe('UserAccessJwtGuard token use accounting', () => {
     expect({
       accepted,
       rateLimited,
+      verifications,
       proofs,
       statusReads,
       revocationReads,
     }).toEqual({
       accepted: 120,
       rateLimited: 5,
+      verifications: 125,
       proofs: 125,
       statusReads: 120,
       revocationReads: 120,

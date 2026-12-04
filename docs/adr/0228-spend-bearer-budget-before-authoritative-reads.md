@@ -64,10 +64,12 @@ durable reads.
 The guard specs assert the bound directly. The unit regression drives 125
 sequential requests and requires 120 admitted, 5 refused, 125 verifications,
 120 account-status reads, 120 revocation reads and 125 spends; the DPoP
-regression requires the same reads with 125 proof verifications. The HTTP
-boundary spec proves a refused request reads neither authoritative store nor
-runs the handler, that another account keeps its allowance, and that window
-rollover restores admission.
+regression requires the same reads with 125 JWT and 125 proof verifications.
+Guard specs pin the changed refusal ordering: an over-budget disabled account
+or revoked token receives `429`. The HTTP boundary spec proves a refused
+request answers `429` without the status read or the handler's username read,
+that another account keeps its allowance, and that window rollover restores
+admission.
 
 The measurement is test-level. No production metric separates JWT verification
 from authoritative reads; `aihub_user_access_token_use_total` still counts
