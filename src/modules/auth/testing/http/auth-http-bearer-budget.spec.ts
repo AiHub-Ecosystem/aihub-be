@@ -1,3 +1,4 @@
+import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
 import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
 import {
   type LocalAuthTestContext,
@@ -18,8 +19,23 @@ const TOKEN_TWO = 'account.two.token';
 
 describe('Bearer budget refusal at the HTTP boundary', () => {
   let c: LocalAuthTestContext;
+  let currentUserSpy: jest.SpyInstance;
 
   beforeAll(async () => {
+    const currentUser = Reflect.get(
+      AccountsController.prototype,
+      'currentUser',
+    );
+    const handler = jest.spyOn(AccountsController.prototype, 'currentUser');
+    currentUserSpy = handler;
+    // Route discovery and guards must see the original decorator metadata.
+    for (const key of Reflect.getMetadataKeys(currentUser)) {
+      Reflect.defineMetadata(
+        key,
+        Reflect.getMetadata(key, currentUser),
+        handler,
+      );
+    }
     c = await createLocalAuthTestContext({
       verify: async (token) => {
         if (token === TOKEN_ONE) {
@@ -35,9 +51,11 @@ describe('Bearer budget refusal at the HTTP boundary', () => {
 
   afterAll(async () => {
     await c.app.close();
+    jest.restoreAllMocks();
   });
 
   beforeEach(() => {
+    jest.clearAllMocks();
     c.reset();
     seedAccount(c.state, {
       userId: USER_ID,
@@ -71,14 +89,20 @@ describe('Bearer budget refusal at the HTTP boundary', () => {
     await exhaustBudget(USER_ID);
     const statusReads = c.userAccounts.reads.status;
     const usernameReads = c.userAccounts.reads.username;
+    const revocations = jest.spyOn(c.revocations, 'isRevoked');
 
     const response = await readProfile(TOKEN_ONE);
 
     expect(response.statusCode).toBe(429);
-    // The guard spends the unit before the status read, and the handler never runs.
     expect(c.userAccounts.reads.status).toBe(statusReads);
     expect(c.userAccounts.reads.username).toBe(usernameReads);
+    expect(revocations).not.toHaveBeenCalled();
+    expect(currentUserSpy).not.toHaveBeenCalled();
     expect(c.limiter.calls).toHaveLength(BEARER_BUDGET.limit + 1);
+
+    expect((await readProfile(TOKEN_TWO)).statusCode).toBe(200);
+    expect(revocations).toHaveBeenCalledTimes(1);
+    expect(currentUserSpy).toHaveBeenCalledTimes(1);
   });
 
   it('keeps admitting a different account while one budget is exhausted', async () => {
@@ -89,6 +113,7 @@ describe('Bearer budget refusal at the HTTP boundary', () => {
 
     expect(refused.statusCode).toBe(429);
     expect(admitted.statusCode).toBe(200);
+    expect(currentUserSpy).toHaveBeenCalledTimes(1);
   });
 
   it('restores admission when the window rolls over', async () => {
