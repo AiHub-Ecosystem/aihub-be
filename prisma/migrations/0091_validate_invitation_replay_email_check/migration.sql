@@ -1,0 +1,2 @@
+ALTER TABLE idempotency_records
+  VALIDATE CONSTRAINT idempotency_records_invitation_replay_email_check;
