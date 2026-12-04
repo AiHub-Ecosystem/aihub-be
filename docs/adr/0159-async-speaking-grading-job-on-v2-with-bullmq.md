@@ -10,6 +10,7 @@
 - Amended by: [ADR-0211](0211-concurrency-permit-ownership.md) for per-claim concurrency accounting and permit release ownership in overlapping Speaking worker claims.
 - Clarified 2026-12-03 for #2110. Queued Sandbox jobs use the dispatch month's allowance under ADR-0095.
 - Amended 2026-12-04 for #2142: see the fair-claiming and admission-bounds amendment below. #2271 delivers the metrics; #2272 the admission bound; #2273 the fair claim.
+- Amended 2026-12-04 for #2272: see the admission-semantics amendment below, approved in the owner's local design discussion (Q1–Q10). The submission implementation follows this amendment; deployment remains a separate action.
 
 ## Amended 2026-12-04 — issue #2142: fair claiming and admission bounds
 
@@ -24,6 +25,89 @@ The owner decision on [#2142](https://github.com/AiHub-Ecosystem/aihub-be/issues
 7. **Metric Organization classes.** Sandbox Environment is `sandbox`; in production, a non-null `organizations.created_by_user_account_id` is `self_serve` and null is `provisioned`.
 
 Delivery is split into three rollback-safe releases: #2271 adds the metrics and this amendment, #2272 adds the admission bound, and #2273 adds fair claiming from Postgres.
+
+## Amended 2026-12-04 — issue #2272: admission semantics
+
+The owner accepted Q1–Q10 in the local #2272 design discussion. These decisions
+refine the #2142 amendment; recording them does not enable admission bounds.
+
+**Acceptance and expiry.** A `202` confirms durable acceptance, without a
+guarantee of successful completion or completion within 15 minutes. Queue
+expiry applies while a job remains `queued`; it does not impose a 15-minute
+completion deadline on a running job. The admission bounds reduce expiry
+risk by limiting the Speaking job backlog (`queued` plus `running`). A
+terminal job no longer occupies backlog capacity even if its quota reservation
+awaits metering. Synchronous grading still shares dispatch concurrency, so
+job counts and a p95 duration cannot guarantee completion times.
+
+**Concurrent submissions and compensation.** Preserve
+[ADR-0200](0200-speaking-admission-precedes-the-serialization-transaction.md):
+check backlog before reserving Sandbox dispatch, then re-check both bounds
+atomically with job insertion across application processes. No submit
+transaction or advisory lock spans Graded admission. When concurrent
+submissions compete for the last place, only one may insert; a late backlog
+loser returns `429 RATE_LIMITED` and compensates any Sandbox reservation it
+already acquired. No job or job quota reservation commits for that loser.
+This qualifies the earlier refusal contract: an early backlog refusal reserves
+no Sandbox dispatch; a late refusal leaves none after successful compensation,
+but may have held one temporarily. A crash or failed compensation can leave
+an orphan reservation. Reclamation remains with
+[#851](https://github.com/AiHub-Ecosystem/aihub-be/issues/851), which is still
+pending; #2272 does not claim to close that failure window. Holding a submit
+transaction open over admission or introducing a separate durable capacity
+reservation was rejected for this change.
+
+**Initial calibration.** Until measured p95 duration is available, use an
+explicit 300-second assumption based on the question-grading timeout. It is
+not a measured p95. The initial per-Organization bound is 6 and the initial
+Environment-wide bound is 12 in both Production and Sandbox. Keep the bounds
+as runtime configuration constants; submission does not query Prometheus.
+After two weeks of available duration data, review each Environment separately
+and manually set its bounds from the measured p95 using the #2142 formulas.
+Each Environment also has a configured duration estimate, initially 300
+seconds, for retry advice. Update both bounds and that estimate together
+during calibration; the count bounds do not uniquely determine the duration.
+
+**Retry advice.** Estimate the remaining duration of the Organization's
+oldest running job, round up to whole seconds, and clamp `Retry-After` to
+30–120 seconds. Use 120 seconds when that Organization has no running job,
+including when other Organizations fill the Environment-wide bound. An
+estimate already exhausted uses the 30-second floor. The header advises when
+to retry; it does not reserve a future place or guarantee acceptance.
+
+**Unavailable backlog.** A new submission must verify the backlog bounds.
+An unreadable count returns retryable `503 DATABASE_UNAVAILABLE` and creates
+no new job; it is never treated as zero or reported as exhausted capacity.
+Only a verified full bound returns the backlog `429`. Replaying an already accepted job
+retains the existing idempotency contract and admission checks without
+requiring new backlog capacity.
+
+**Refusal precedence.** A verified early backlog refusal still applies the
+API key's rate limit and Organization retry budget, without monthly quota
+admission or a Sandbox reservation. An exhausted rate limit or retry budget
+keeps its existing refusal and retry hint. If both pass, the backlog refusal
+takes precedence over exhausted monthly quota. The 30–120-second clamp is
+specific to backlog refusals. A submission with backlog capacity runs the
+full Graded admission step once; an early backlog loser runs only the repeat
+admission path once. A late loser does not repeat admission or refund rate
+limit and retry-budget entries, as ADR-0200 already specifies.
+
+**Lowering bounds and recovery.** Lowering a bound does not cancel accepted
+jobs or release their quota reservations. Refuse new work while the applicable
+backlog count is at or above the configured bound; a new job would exceed it.
+Count jobs still recorded as `queued` or `running`, including queued jobs past
+their expiry until claim or sweep settles them. Submit does not expire jobs
+or release their reservations as a side effect of counting. Existing worker
+and sweep recovery remains responsible for those state changes.
+
+**Release overlap.** Full enforcement begins only when every process serving
+new submissions runs the bounded-admission implementation with consistent
+configuration. An older writer does not participate in the new checks or
+serialization, so mixed-version overlap cannot guarantee either bound.
+Rollback to the older release also removes that guarantee. Keep accepted
+jobs processable and do not add a database constraint that prevents the older
+release from inserting merely to enforce the bound during overlap. This
+records rollout conditions, not authorization to deploy.
 
 ## Context
 

@@ -130,6 +130,11 @@ beforeEach(async () => {
     idempotency,
     { isSuspended: async () => false },
     () => undefined,
+    {
+      organizationLimit: 6,
+      environmentLimit: 12,
+      durationEstimateSeconds: 300,
+    },
     () => now,
   );
   worker = new ProcessSpeakingGradingJob({

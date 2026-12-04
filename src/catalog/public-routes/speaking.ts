@@ -20,6 +20,7 @@ export const SPEAKING_GRADING_JOB_PUBLIC_ROUTES = {
       description: [
         'Creates a durable job that grades one question from a previously uploaded Audio asset. The request is admitted synchronously and returns without calling the AI Service; poll the returned `job_id` for the result.',
         'An optional `Idempotency-Key` replays the original 202 response for the same request body.',
+        'Backlog counts queued plus running jobs, initially limited to 6 per Organization and 12 per Environment. A full bound returns retryable 429 RATE_LIMITED with Retry-After between 30 and 120 seconds. Unavailable backlog verification returns retryable 503 DATABASE_UNAVAILABLE. A 202 confirms durable acceptance, without a completion-time guarantee.',
       ].join('\n\n'),
       successDescription:
         'The queued job identifier. No Speaking result is dispatched or returned by this request.',

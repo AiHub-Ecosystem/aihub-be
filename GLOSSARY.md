@@ -114,6 +114,12 @@ Speaking grading jobs whose job quota reservation is still active: queued,
 running, or succeeded before the metering handoff.
 _Avoid_: Concurrency permit, HTTP stream
 
+**Speaking job backlog**:
+The Speaking grading jobs accepted in one **Environment** that are waiting to
+start or are still being processed. Completed jobs are outside the backlog
+even while a **Job quota reservation** remains active.
+_Avoid_: In-flight jobs, monthly quota usage, Concurrency permit
+
 **Concurrency permit**:
 The right for one execution of graded work to occupy one of its Organization's
 in-flight dispatch slots until settlement, acquired after Graded admission.

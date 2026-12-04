@@ -43,7 +43,11 @@ import {
   type SpeakingGradingJobOwner,
   type SpeakingGradingJobRequest,
 } from './speaking-grading-job';
-import { hasSpeakingJobInFlightRoom } from './speaking-grading-job.policy';
+import {
+  type SpeakingGradingJobBacklogBounds,
+  hasSpeakingJobInFlightRoom,
+  speakingGradingJobBacklogRefusal,
+} from './speaking-grading-job.policy';
 import type {
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
@@ -98,6 +102,7 @@ export class SubmitSpeakingGradingJob {
     private readonly idempotency: IdempotencyServicePort,
     private readonly operationSuspension: OperationSuspensionPort,
     private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
+    private readonly backlogBounds: SpeakingGradingJobBacklogBounds,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -235,10 +240,16 @@ export class SubmitSpeakingGradingJob {
     let decision: Awaited<ReturnType<typeof admitGradedRequest>> | undefined;
     const admission = await this.repository.createWithAdmission({
       job,
+      backlogRefusal: (backlog) =>
+        speakingGradingJobBacklogRefusal(
+          backlog,
+          this.backlogBounds,
+          this.now(),
+        ),
       monthlyQuota: environment === 'sandbox' ? null : quota,
       hasInFlightRoom: (inFlight) =>
         hasSpeakingJobInFlightRoom(inFlight, quota ?? 0),
-      admit: async (monthlyRequestQuota) => {
+      admit: async (monthlyRequestQuota, repeatOnly) => {
         const admissionDecision = await admitGradedRequest(this.admission, {
           ...admissionInput,
           monthlyRequestQuota,
@@ -253,7 +264,8 @@ export class SubmitSpeakingGradingJob {
         }
         quotaUnverified = admissionDecision.quotaUnverified === true;
 
-        if (environment !== 'sandbox') return { admitted: true };
+        if (repeatOnly === true || environment !== 'sandbox')
+          return { admitted: true };
         let reserved: boolean;
         try {
           reserved = await this.sandboxBudget.reserve({

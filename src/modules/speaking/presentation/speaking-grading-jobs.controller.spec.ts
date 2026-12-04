@@ -59,6 +59,7 @@ import { SpeakingGradingJobSweep } from '@/modules/speaking/application/grading-
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/submit-speaking-grading-job';
 import {
   ASSET_ID,
+  BACKLOG_BOUNDS,
   FakeAudioRepository,
   FakeJobRepository,
   FakeQueue,
@@ -87,6 +88,9 @@ describe('Speaking grading jobs HTTP flow', () => {
   let sandboxReservations: string[];
   let sandboxFailure: AppError | undefined;
   let nextKey = 0;
+  let monthlyQuota: number | null = 2;
+  let clock = new Date();
+  const backlogBounds = { ...BACKLOG_BOUNDS };
 
   beforeAll(async () => {
     repository = new FakeJobRepository();
@@ -116,7 +120,9 @@ describe('Speaking grading jobs HTTP flow', () => {
         sandboxReservations.push(input.requestId);
         return true;
       },
-      release: async () => undefined,
+      release: async (_organizationId, jobId) => {
+        sandboxReservations.splice(sandboxReservations.indexOf(jobId), 1);
+      },
       allowanceFor: async () => null,
     };
     const authenticatedGuard = {
@@ -142,7 +148,7 @@ describe('Speaking grading jobs HTTP flow', () => {
           scopes: ['speaking.grade'],
           rateLimitRpm: 60,
           maxConcurrent: 4,
-          monthlyRequestQuota: 2,
+          monthlyRequestQuota: monthlyQuota,
           hardStopOnQuota: true,
           allowedEnvironments: [environment],
         };
@@ -169,6 +175,8 @@ describe('Speaking grading jobs HTTP flow', () => {
             idempotency,
             { isSuspended: async () => false },
             jest.fn(),
+            backlogBounds,
+            () => clock,
           ),
         },
         {
@@ -213,6 +221,12 @@ describe('Speaking grading jobs HTTP flow', () => {
 
   beforeEach(() => {
     repository.jobs.clear();
+    repository.quotaReservations.clear();
+    repository.refuseBacklog = false;
+    repository.backlogFailure = undefined;
+    monthlyQuota = 2;
+    clock = new Date();
+    Object.assign(backlogBounds, BACKLOG_BOUNDS);
     repository.roomChecks.length = 0;
     repository.refuseInFlight = false;
     audioRepository.assets.clear();
@@ -291,6 +305,163 @@ describe('Speaking grading jobs HTTP flow', () => {
     expect(repository.jobs.size).toBe(0);
     expect(queue.enqueued).toHaveLength(0);
   });
+
+  it('refuses a full Organization backlog before monthly quota with bounded retry advice', async () => {
+    monthlyQuota = 0;
+    for (let index = 0; index < 6; index += 1) {
+      repository.seed({
+        ...seededJob('queued'),
+        jobId: 'sgj_backlog_' + index,
+      });
+    }
+
+    const response = await submit();
+
+    expect(response.statusCode).toBe(429);
+    expect(json(response)).toMatchObject({
+      error: { code: 'RATE_LIMITED', retryable: true },
+    });
+    expect(response.headers['retry-after']).toBe('120');
+    expect(repository.jobs.size).toBe(6);
+    expect(queue.enqueued).toHaveLength(0);
+    expect(admissionCalls.map((call) => call.monthlyRequestQuota)).toEqual([
+      null,
+    ]);
+    expect(sandboxReservations).toHaveLength(0);
+  });
+
+  it.each([
+    { stage: 'rate_limit', retryAfterMs: 1_000 },
+    { stage: 'retry_budget', retryAfterMs: 240_000 },
+  ] as const)(
+    'keeps the existing $stage hint when backlog is full',
+    async (decision) => {
+      backlogBounds.organizationLimit = 0;
+      admissionDecision = decision;
+      const response = await submit();
+      expect(response.statusCode).toBe(429);
+      expect(response.headers['retry-after']).toBe(
+        String(decision.retryAfterMs / 1_000),
+      );
+      expect(repository.jobs.size).toBe(0);
+    },
+  );
+
+  it.each([
+    [0, '120'],
+    [180_000, '120'],
+    [220_100, '80'],
+    [290_000, '30'],
+    [400_000, '30'],
+  ] as const)(
+    'advises retry for a job running for %i ms',
+    async (elapsed, hint) => {
+      backlogBounds.organizationLimit = 1;
+      repository.seed({
+        ...seededJob('running'),
+        leaseExpiresAt: new Date(clock.getTime() - elapsed + 120_000),
+      });
+      const response = await submit();
+      expect(response.statusCode).toBe(429);
+      expect(response.headers['retry-after']).toBe(hint);
+    },
+  );
+
+  it('isolates Environments and excludes terminal jobs from backlog capacity', async () => {
+    monthlyQuota = null;
+    for (let index = 0; index < 12; index += 1) {
+      repository.seed({
+        ...seededJob('queued', { ...OWNER, environment: 'sandbox' }),
+        jobId: 'sandbox_' + index,
+      });
+      repository.seed({
+        ...seededJob('succeeded'),
+        jobId: 'completed_' + index,
+      });
+    }
+    expect((await submit()).statusCode).toBe(202);
+  });
+
+  it('returns 120 seconds when other Organizations fill the Environment', async () => {
+    for (let index = 0; index < 12; index += 1) {
+      repository.seed({
+        ...seededJob('running', { ...OWNER, organizationId: 'org_other' }),
+        jobId: 'other_' + index,
+      });
+    }
+    const response = await submit();
+    expect(response.statusCode).toBe(429);
+    expect(response.headers['retry-after']).toBe('120');
+    expect(queue.enqueued).toHaveLength(0);
+  });
+
+  it('returns a retryable 503 when backlog cannot be verified', async () => {
+    repository.backlogFailure = new AppError({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'unavailable',
+      retryable: true,
+    });
+    const response = await submit();
+    expect(response.statusCode).toBe(503);
+    expect(json(response)).toMatchObject({
+      error: { code: 'DATABASE_UNAVAILABLE', retryable: true },
+    });
+    expect(repository.jobs.size).toBe(0);
+    expect(queue.enqueued).toHaveLength(0);
+    expect(sandboxReservations).toHaveLength(0);
+  });
+
+  it('replays an accepted job without reading unavailable new-capacity counts', async () => {
+    const requestHeaders = headers({ 'idempotency-key': key() });
+    const first = await submit(REQUEST_BODY, requestHeaders);
+    repository.backlogFailure = new AppError({
+      code: 'DATABASE_UNAVAILABLE',
+      message: 'unavailable',
+      retryable: true,
+    });
+    const replay = await submit(REQUEST_BODY, requestHeaders);
+    expect(replay.statusCode).toBe(202);
+    expect(json(replay)).toMatchObject({
+      data: (json(first) as { data: unknown }).data,
+    });
+    expect(queue.enqueued).toHaveLength(1);
+    expect(admissionCalls.map((call) => call.monthlyRequestQuota)).toEqual([
+      2,
+      null,
+    ]);
+  });
+
+  it.each(['early', 'late'] as const)(
+    'leaves no job or Sandbox reservation after a %s backlog refusal with one admission decision',
+    async (stage) => {
+      repository.refuseBacklog = stage === 'late';
+      backlogBounds.organizationLimit = stage === 'early' ? 0 : 6;
+      sandboxFailure =
+        stage === 'early'
+          ? new AppError({
+              code: 'INTERNAL_ERROR',
+              message: 'Sandbox unavailable',
+              retryable: true,
+            })
+          : undefined;
+      audioRepository.seed(speakingAsset({ ...OWNER, environment: 'sandbox' }));
+      const response = await submit(
+        REQUEST_BODY,
+        headers({ 'x-test-environment': 'sandbox' }),
+      );
+      expect(response.statusCode).toBe(429);
+      expect(json(response)).toMatchObject({
+        error: { code: 'RATE_LIMITED', retryable: true },
+      });
+      expect(sandboxReservations).toHaveLength(0);
+      expect(repository.jobs.size).toBe(0);
+      expect(repository.quotaReservations.size).toBe(0);
+      expect(admissionCalls.map((call) => call.monthlyRequestQuota)).toEqual([
+        null,
+      ]);
+      expect(queue.enqueued).toHaveLength(0);
+    },
+  );
 
   it('counts current-month in-flight jobs against the quota before creating another', async () => {
     const now = new Date();
@@ -473,6 +644,12 @@ describe('Speaking grading jobs HTTP flow', () => {
       expect(first.statusCode).toBe(500);
       expect(repository.jobs.size).toBe(1);
       const originalJobId = [...repository.jobs.values()][0]?.jobId;
+
+      repository.backlogFailure = new AppError({
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'unavailable',
+        retryable: true,
+      });
 
       const retry = await submit(
         REQUEST_BODY,

@@ -1,5 +1,4 @@
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
-import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type {
   NewSpeakingGradingJob,
@@ -9,8 +8,6 @@ import type {
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
-  SpeakingGradingJobAdmission,
-  SpeakingGradingJobAdmissionRelease,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
@@ -22,9 +19,7 @@ import {
   type InFlightCountInput,
   type SpeakingGradingJobClassifiedRow,
   type SpeakingGradingJobRow,
-  clearExpiredKeyedJobs,
   countInFlight,
-  isKeyUniquenessViolation,
   mapIdEnvironment,
   mapJob,
   requiredClassifiedJob,
@@ -33,27 +28,10 @@ import {
   selectOldestQueuedCreatedAt,
 } from './speaking-grading-job-row';
 
+import { createSpeakingJobWithAdmission } from './create-speaking-job-with-admission';
 import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
 import { jobColumns } from './speaking-grading-job-columns';
 import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
-
-const SPEAKING_GRADING_QUOTA_LOCK_SQL =
-  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-/**
- * Gives back what admission spent outside Postgres, on every path where the
- * job row did not commit (holding order: spend, then commit, then compensate).
- * A failed release is swallowed: the caller must see why it was refused.
- */
-async function releaseAdmission(
-  release: SpeakingGradingJobAdmissionRelease | undefined,
-): Promise<void> {
-  try {
-    await release?.();
-  } catch {
-    // A compensation failure cannot replace the reason the submission was refused.
-  }
-}
 
 export class PostgresSpeakingGradingJobRepository
   implements SpeakingGradingJobRepositoryPort
@@ -84,145 +62,7 @@ export class PostgresSpeakingGradingJobRepository
       SpeakingGradingJobRepositoryPort['createWithAdmission']
     >[0],
   ): Promise<SpeakingGradingJobCreationOutcome> {
-    const unexpiredSince = new Date(
-      input.job.createdAt.getTime() - IDEMPOTENCY_RETENTION_MS,
-    );
-    if (input.job.idempotencyKey !== undefined) {
-      const idempotencyKey = input.job.idempotencyKey;
-      const keyed = {
-        organizationId: input.job.organizationId,
-        endUserId: input.job.endUserId,
-        idempotencyKey,
-      };
-      const existing = await this.scoped(keyed.organizationId, (transaction) =>
-        selectKeyedJob(transaction, { ...keyed, unexpiredSince }),
-      );
-      if (existing !== undefined) {
-        return { created: false, existingJobId: existing.jobId };
-      }
-      await this.scoped(keyed.organizationId, (transaction) =>
-        clearExpiredKeyedJobs(transaction, {
-          ...keyed,
-          expiredBefore: unexpiredSince,
-        }),
-      );
-    }
-
-    if (input.monthlyQuota === null) {
-      // The Sandbox dispatch reservation and the job insert use two separate
-      // transactions by design: `reserve` commits and releases its month lock
-      // before `create` opens this one, so there is no nesting or lock-ordering
-      // overlap. Both still wait on Redis with no transaction open.
-      const admission = await input.admit(null);
-      if (!admission.admitted) {
-        return { created: false, existingJobId: input.job.jobId };
-      }
-      try {
-        await this.create(input.job);
-      } catch (error) {
-        // The row did not commit, so what admission spent is given back.
-        await releaseAdmission(admission.release);
-        if (!isKeyUniquenessViolation(error)) throw error;
-        return this.recoverKeyedJob(error, input.job, unexpiredSince);
-      }
-      return { created: true };
-    }
-
-    const monthlyQuota = input.monthlyQuota;
-    // Graded admission runs with no transaction or advisory lock open. The
-    // pre-read only supplies the remaining quota to the Lua decision; the
-    // authoritative re-check happens under the lock below.
-    const inFlightBeforeAdmission = await this.scoped(
-      input.job.organizationId,
-      (transaction) =>
-        countInFlight(transaction, {
-          organizationId: input.job.organizationId,
-          environment: input.job.environment,
-        }),
-    );
-    let admission: SpeakingGradingJobAdmission;
-    try {
-      admission = await input.admit(
-        Math.max(0, monthlyQuota - inFlightBeforeAdmission),
-      );
-    } catch (error) {
-      throwStoreUnavailable(error);
-    }
-    if (!admission.admitted) {
-      return { created: false, existingJobId: input.job.jobId };
-    }
-
-    // Held outside the transaction: a commit failure can be reported after the
-    // callback settled, so compensation works from either side and runs once.
-    let admissionRelease = admission.release;
-    const compensate = async (): Promise<void> => {
-      const release = admissionRelease;
-      admissionRelease = undefined;
-      await releaseAdmission(release);
-    };
-    try {
-      return await organizationTransaction(
-        this.client,
-        input.job.organizationId,
-        async (transaction): Promise<SpeakingGradingJobCreationOutcome> => {
-          // Serialization point: one lock per Organization, not per month,
-          // serializes the authoritative in-flight count with the job insert.
-          // Reservations carry over a month boundary, so admissions on either
-          // side of it must serialize here.
-          await transaction.$executeRawUnsafe(
-            SPEAKING_GRADING_QUOTA_LOCK_SQL,
-            `speaking-grading-quota:${input.job.organizationId}`,
-          );
-          const inFlight = await countInFlight(transaction, {
-            organizationId: input.job.organizationId,
-            environment: input.job.environment,
-          });
-          if (!input.hasInFlightRoom(inFlight)) {
-            await compensate();
-            return {
-              created: false,
-              existingJobId: input.job.jobId,
-              inFlightRefused: true,
-            };
-          }
-          // Any insert failure, including a unique violation, reaches the
-          // outer catch. Compensation belongs there, after the transaction has
-          // released its advisory lock.
-          await insertSpeakingGradingJob(transaction, input.job);
-          return { created: true };
-        },
-      );
-    } catch (error) {
-      // Any throw from here means the row did not commit, including a commit
-      // that failed after the callback returned (transaction timeout).
-      await compensate();
-      if (!isKeyUniquenessViolation(error)) throwStoreUnavailable(error);
-      return this.recoverKeyedJob(error, input.job, unexpiredSince);
-    }
-  }
-
-  /** Returns the job a concurrent submission with the same key committed. */
-  private async recoverKeyedJob(
-    error: unknown,
-    job: NewSpeakingGradingJob,
-    unexpiredSince: Date,
-  ): Promise<SpeakingGradingJobCreationOutcome> {
-    const idempotencyKey = job.idempotencyKey;
-    const existing =
-      idempotencyKey === undefined
-        ? undefined
-        : await this.scoped(job.organizationId, (transaction) =>
-            selectKeyedJob(transaction, {
-              organizationId: job.organizationId,
-              endUserId: job.endUserId,
-              idempotencyKey,
-              unexpiredSince,
-            }),
-          );
-    if (existing !== undefined) {
-      return { created: false, existingJobId: existing.jobId };
-    }
-    throwStoreUnavailable(error);
+    return createSpeakingJobWithAdmission(this.client, input);
   }
 
   async findOwned(
