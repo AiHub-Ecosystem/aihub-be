@@ -4,8 +4,11 @@ import { MockAgent } from 'undici/index.js';
 
 import type { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { SheddingGovernorScheduler } from '@/modules/gateway/infrastructure/shedding-governor.scheduler';
+import { SheddingLevelStore } from '@/modules/gateway/infrastructure/shedding-level.store';
 import {
   DownstreamHttpClient,
+  MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure,
 } from './downstream-http.client';
@@ -742,6 +745,251 @@ describe('DownstreamHttpClient AI Service Dispatch Fair Share', () => {
       // real-timer-ok: only elapsed time shows no further request was admitted
       await quietPeriod();
       expect(server.arrivals).toHaveLength(8);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('preserves fair share and avoids shedding while one Organization drains across a limit reduction', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(
+      server.origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
+        minLimit: 2,
+        maxLimit: MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
+        // Any non-zero completion sample hits the 0.5 gradient floor so two
+        // completions predictably step the adaptive limit from 20 to 16.
+        rttTolerance: 0.001,
+      },
+    );
+    const level = new SheddingLevelStore(undefined, {
+      warn: () => undefined,
+      log: () => undefined,
+    });
+    const scheduler = new SheddingGovernorScheduler(
+      () => client.concurrencySnapshot(),
+      level,
+      () => 0,
+    );
+    const pending: Promise<unknown>[] = [];
+    try {
+      // Complete 10 low-load warmup samples so the adaptive baseline is seeded.
+      for (let i = 0; i < 10; i += 1) {
+        const warmup = send(client, `W${i}`, 'org_warmup');
+        await arrived(server, i + 1);
+        server.answerNext();
+        await warmup;
+      }
+
+      // Organization A fills its full ceiling at limit 20 (17 slots).
+      for (let i = 0; i < 17; i += 1) {
+        pending.push(send(client, `A${i}`, 'org_a'));
+      }
+      await arrived(server, 27);
+
+      // Two completions drop the adaptive target from 20 -> 18.2 -> 16.58 (16),
+      // leaving 15 of A's dispatches draining (93.75% of 16, above ceiling 14).
+      server.answerNext();
+      server.answerNext();
+      await Promise.allSettled(pending.slice(0, 2));
+
+      expect(client.concurrencySnapshot()[0]).toMatchObject({
+        limit: 16,
+        inFlight: 15,
+        sheddingLimit: 17,
+      });
+      expect(await getMetrics()).toContain(
+        `aihub_downstream_concurrency_limit{origin="${server.origin}"} 16`,
+      );
+
+      scheduler.runPass();
+      expect(level.current()).toBe(0);
+
+      // Organization A is above its lowered ceiling (15 >= 14), so its own next
+      // dispatch cannot take the remaining 16th slot.
+      const overCeiling = await settle(send(client, 'A_extra', 'org_a', 20));
+      expect(overCeiling).toMatchObject({
+        code: 'CONCURRENCY_LIMIT',
+        diagnostic: 'dispatch:fair_share_exceeded',
+      });
+
+      // Organization B can still use the remaining 16th slot without shedding.
+      pending.push(send(client, 'B0', 'org_b'));
+      await arrived(server, 28);
+      expect(server.arrivals[27]).toBe('B0');
+
+      // With two Organizations holding 16/16 slots, real saturation sheds.
+      expect(client.concurrencySnapshot()[0]).toMatchObject({
+        limit: 16,
+        inFlight: 16,
+        sheddingLimit: 16,
+      });
+      scheduler.runPass();
+      expect(level.current()).toBe(1);
+
+      // Even if a slow completion reduces the target again (15), two
+      // Organizations keep sheddingLimit at the adaptive target (15/15).
+      server.answerNext();
+      await Promise.allSettled(pending.slice(2, 3));
+      expect(client.concurrencySnapshot()[0]).toMatchObject({
+        limit: 15,
+        inFlight: 15,
+        sheddingLimit: 15,
+      });
+      scheduler.runPass();
+      expect(level.current()).toBe(1);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('preserves the hard origin ceiling even when adaptive config allows more', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(
+      server.origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: 25,
+        minLimit: 2,
+        maxLimit: 25,
+      },
+    );
+    // Two Organizations together stay below each Organization's ceiling of 22
+    // at adaptive limit 25, so only MAX_CONCURRENT_REQUESTS_PER_ORIGIN (20) caps them.
+    const pending = Array.from({ length: 22 }, (_, index) =>
+      send(client, `H${index}`, index < 11 ? 'org_a' : 'org_b'),
+    );
+    try {
+      await arrived(server, MAX_CONCURRENT_REQUESTS_PER_ORIGIN);
+      // real-timer-ok: only elapsed time shows no further request was admitted
+      await quietPeriod();
+      expect(server.arrivals).toHaveLength(MAX_CONCURRENT_REQUESTS_PER_ORIGIN);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('recovers capacity at limit 2 when waiters expire before a slower healthy completion', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(
+      server.origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: 2,
+        rttTolerance: 1_000_000,
+      },
+    );
+    const pending: Promise<unknown>[] = [];
+    try {
+      // Round 0 moves internal estimate from 2.0 to 2.2 (floor still 2).
+      // Rounds 1..4 start strictly between 2 and 3, where 1 in-flight < 2.2 / 2
+      // would skip growth unless the expired waiter left demand evidence.
+      for (let round = 0; round < 5; round += 1) {
+        const active = send(client, `A${round}`, 'org_a');
+        pending.push(active);
+        await arrived(server, round + 1);
+
+        const expired = await settle(send(client, `W${round}`, 'org_a', 20));
+        expect(expired).toMatchObject({
+          code: 'CONCURRENCY_LIMIT',
+          diagnostic: 'dispatch:fair_share_exceeded',
+        });
+
+        server.answerNext();
+        await active;
+      }
+
+      expect(client.concurrencySnapshot()[0]?.limit).toBeGreaterThan(2);
+    } finally {
+      await server.stop();
+      await Promise.allSettled(pending);
+      await client.close();
+    }
+  });
+
+  it('does not inflate capacity from aborted waiters, queue-full refusals, or a later idle origin', async () => {
+    const server = await heldServer();
+    const client = new DownstreamHttpClient(
+      server.origin,
+      undefined,
+      {},
+      {
+        ...GRADIENT2_DEFAULT_CONFIG,
+        initialLimit: 2,
+        rttTolerance: 1_000_000,
+      },
+    );
+    const pending: Promise<unknown>[] = [];
+    try {
+      // One expired-waiter episode lifts the internal estimate to 2.2 (limit 2).
+      const seeded = send(client, 'seed', 'org_a');
+      pending.push(seeded);
+      await arrived(server, 1);
+      await settle(send(client, 'seed_wait', 'org_a', 20));
+      server.answerNext();
+      await seeded;
+
+      // Queue-full refusals (before queue entry) + aborted waiters must not grow limit.
+      const queueFullActive = send(client, 'qf_active', 'org_a');
+      pending.push(queueFullActive);
+      await arrived(server, 2);
+      const controllers = Array.from(
+        { length: 10 },
+        () => new AbortController(),
+      );
+      const queued = controllers.map((controller, index) =>
+        send(client, `qf_wait_${index}`, 'org_a', 30_000, controller.signal),
+      );
+      const queueFullRefusal = await settle(
+        send(client, 'qf_overflow', 'org_a'),
+      );
+      expect(queueFullRefusal).toMatchObject({
+        code: 'CONCURRENCY_LIMIT',
+        diagnostic: 'dispatch:fair_share_exceeded',
+      });
+      for (const controller of controllers) {
+        controller.abort();
+      }
+      await Promise.allSettled(queued);
+      server.answerNext();
+      await queueFullActive;
+
+      // Subsequent aborted waiters and lone idle requests must not push limit to 3.
+      for (let round = 1; round <= 10; round += 1) {
+        const active = send(client, `A${round}`, 'org_a');
+        pending.push(active);
+        await arrived(server, round + 2);
+        if (round % 2 === 1) {
+          const caller = new AbortController();
+          const aborted = send(
+            client,
+            `abort_${round}`,
+            'org_a',
+            30_000,
+            caller.signal,
+          );
+          caller.abort();
+          await settle(aborted);
+        }
+        server.answerNext();
+        await active;
+      }
+
+      expect(client.concurrencySnapshot()[0]?.limit).toBe(2);
     } finally {
       await server.stop();
       await Promise.allSettled(pending);

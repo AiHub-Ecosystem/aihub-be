@@ -17,7 +17,8 @@ function peakUtilization(
   samples: readonly DownstreamConcurrencySample[],
 ): number {
   return samples.reduce((peak, sample) => {
-    const limit = sample.limit > 0 ? sample.limit : 0;
+    const rawLimit = sample.sheddingLimit ?? sample.limit;
+    const limit = sample.limit > 0 && rawLimit > 0 ? rawLimit : 0;
     const utilization = limit === 0 ? 0 : sample.inFlight / limit;
     return Math.max(peak, utilization);
   }, 0);

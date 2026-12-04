@@ -128,6 +128,13 @@ the Organization's own **Concurrency permit** ceiling, which applies whether or
 not anyone else is waiting.
 _Avoid_: ingress queue, tenant tier, Email Dispatch Fair Share
 
+**Dispatch demand episode**:
+An occurrence of eligible AI Service demand held back by **AI Service Dispatch
+Fair Share**, including demand whose permitted wait ended before capacity became
+available. It is evidence for capacity recovery, not a right to resume the
+original dispatch.
+_Avoid_: queued request, retry allowance
+
 **Organization retry budget**:
 The Organization-wide allowance for same-key repeats of operations that
 support idempotency, shared by its API keys and distinct from monthly quota. It

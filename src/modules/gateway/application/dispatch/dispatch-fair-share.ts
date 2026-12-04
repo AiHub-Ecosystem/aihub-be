@@ -96,6 +96,8 @@ interface OriginShare {
   /** Insertion order breaks ties; a served Organization moves last. */
   readonly queues: Map<string, Waiter[]>;
   slots: DispatchSlots;
+  /** Coalesced evidence that a queued waiter exhausted its permitted wait. */
+  expiredDemand: boolean;
 }
 
 const UNATTRIBUTED = '';
@@ -134,13 +136,19 @@ export class DispatchFairShare {
     }
 
     return new Promise<FairShareOutcome>((resolve) => {
+      let settled = false;
       const leave = (outcome: FairShareOutcome) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         request.signal.removeEventListener('abort', onAbort);
         const index = queue.indexOf(waiter);
         if (index !== -1) queue.splice(index, 1);
         if (queue.length === 0 && share.queues.get(owner) === queue) {
           share.queues.delete(owner);
+        }
+        if (share.held.size === 0 && share.queues.size === 0) {
+          share.expiredDemand = false;
         }
         resolve(outcome);
       };
@@ -149,7 +157,13 @@ export class DispatchFairShare {
         settle: leave,
       };
       const onAbort = () => leave(this.unadmitted(share, owner));
-      const timer = setTimeout(onAbort, Math.max(0, request.maxWaitMs));
+      const onTimeout = () => {
+        if (!settled && share.held.size > 0) {
+          share.expiredDemand = true;
+        }
+        leave(this.unadmitted(share, owner));
+      };
+      const timer = setTimeout(onTimeout, Math.max(0, request.maxWaitMs));
       timer.unref?.();
       request.signal.addEventListener('abort', onAbort, { once: true });
       queue.push(waiter);
@@ -168,11 +182,41 @@ export class DispatchFairShare {
     if (held > 0) share.held.set(owner, held);
     else share.held.delete(owner);
     this.drain(share);
+    if (share.held.size === 0 && share.queues.size === 0) {
+      share.expiredDemand = false;
+    }
   }
 
-  /** Whether any dispatch is waiting for a slot at `origin`. */
-  hasWaiters(origin: string): boolean {
-    return (this.origins.get(origin)?.queues.size ?? 0) > 0;
+  /**
+   * Whether `origin` has held-back demand for the next adaptive completion
+   * sample: any live waiter, or one coalesced expired-wait signal consumed by
+   * this read.
+   */
+  consumeDemand(origin: string): boolean {
+    const share = this.origins.get(origin);
+    if (share === undefined) return false;
+    const hadExpired = share.expiredDemand;
+    share.expiredDemand = false;
+    return share.queues.size > 0 || hadExpired;
+  }
+
+  /**
+   * Effective shedding denominator for `origin` given the adaptive `target`.
+   *
+   * When one Organization alone is draining holds above a lowered target's
+   * share, scaling the denominator keeps single-Organization drain below the
+   * shedding threshold while leaving `target` intact as soon as another
+   * Organization holds a slot.
+   */
+  sheddingLimit(origin: string, target: number): number {
+    if (target <= 0) return target;
+    const share = this.origins.get(origin);
+    if (share === undefined || share.held.size !== 1) return target;
+    const onlyHeld = share.held.values().next().value ?? 0;
+    return Math.max(
+      target,
+      Math.floor(onlyHeld / SHEDDING_POLICY.enterShedLevel1) + 1,
+    );
   }
 
   /** Queued dispatches per origin and Environment, for the depth gauge. */
@@ -249,7 +293,12 @@ export class DispatchFairShare {
   private originShare(origin: string, slots: DispatchSlots): OriginShare {
     let share = this.origins.get(origin);
     if (share === undefined) {
-      share = { held: new Map(), queues: new Map(), slots };
+      share = {
+        held: new Map(),
+        queues: new Map(),
+        slots,
+        expiredDemand: false,
+      };
       this.origins.set(origin, share);
     }
     share.slots = slots;

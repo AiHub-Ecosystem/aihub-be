@@ -417,7 +417,7 @@ export class DownstreamHttpClient {
       this.concurrencyLimiter.release(
         base.origin,
         Math.max(0, performance.now() - startedAt),
-        this.fairShare.hasWaiters(base.origin),
+        this.fairShare.consumeDemand(base.origin),
       );
       const remaining = (this.inFlightByOrigin.get(base.origin) ?? 1) - 1;
       if (remaining === 0) {
@@ -453,11 +453,14 @@ export class DownstreamHttpClient {
 
   /**
    * The live adaptive capacity per origin. Read by the shedding governor: the
-   * limiter's own `inFlight / limit` is the overload signal (ADR-0173), so
-   * there is no second limiter to disagree with it.
+   * adaptive `limit` remains the target, while `sheddingLimit` coordinates
+   * single-Organization drain across a downshift with Fair Share.
    */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
-    return this.concurrencyLimiter.snapshot();
+    return this.concurrencyLimiter.snapshot().map((sample) => ({
+      ...sample,
+      sheddingLimit: this.fairShare.sheddingLimit(sample.origin, sample.limit),
+    }));
   }
 
   async close(): Promise<void> {
