@@ -222,8 +222,10 @@ stays open until an operator removes it; removal closes the row with the
 operator's reason, request ID and actor source, and a closed row is kept for one
 year as the removal's audit record. The one-year purge and the removal command
 ship with #2240. The list is deployment-wide and not tied to an AIHUB User
-Account. Whether User Account erasure must also remove a matching entry is open
-and tracked in #2240; until then only an operator removes one.
+Account. User Account erasure does not remove a matching entry because erasure
+must not weaken sender reputation protection. Only an operator removes one. The
+decision is recorded in [ADR-0219](../adr/0219-undeliverable-recipient-list.md)
+and [ADR-0225](../adr/0225-undeliverable-recipient-operations.md).
 
 ### Resend Delivery Events (A9)
 

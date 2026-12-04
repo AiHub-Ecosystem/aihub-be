@@ -40,7 +40,7 @@ await test('pre-commit runs the staged check lane before the staged secret scan'
   );
   assert.match(
     packageJson,
-    /"check:staged": "bunx lint-staged --hide-all && bun scripts\/checks\/staged\/check-staged\.mjs"/,
+    /"check:staged": "bun scripts\/checks\/staged\/keep-merge-state\.mjs --hide-all && bun scripts\/checks\/staged\/check-staged\.mjs"/,
   );
   assert.ok(stagedCheck >= 0 && secretScan > stagedCheck);
   assert.doesNotMatch(hook, /oxlint[^\n]*\s\./);

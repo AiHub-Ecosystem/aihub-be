@@ -231,6 +231,31 @@ Delivery Event**. AIHUB treats it as the identity of that delivery for
 deduplication, so replaying the same delivery cannot apply its effect twice.
 _Avoid_: **Provider Message ID**, which identifies the accepted email itself.
 
+**Webhook Silence Window**:
+A bounded period in which AIHUB has accepted enough outbound email handoffs but
+has received no newly committed valid signed **Resend Delivery Event**. It is
+evidence that the provider path may be silent, not evidence that no recipient
+events exist.
+_Avoid_: idle webhook, zero bounce rate.
+
+**Bounce Rate**:
+The share of first `provider_accepted` email handoffs with a newly committed
+verified permanent-bounce **Resend Delivery Event** in the same rolling window.
+It is evaluated only after the configured minimum handoff and event counts.
+_Avoid_: bounced-recipient ratio, unique-address bounce rate.
+
+**Complaint Rate**:
+The share of first `provider_accepted` email handoffs with a newly committed
+verified complaint **Resend Delivery Event** in the same rolling window. It is
+evaluated only after the configured minimum handoff and event counts.
+_Avoid_: spam-list ratio, unique-address complaint rate.
+
+**Undeliverable Recipient Removal**:
+An operator action that closes one active **Undeliverable Recipient** row with
+a reason, request ID, actor source, and removal time. It preserves the closed
+audit row and does not erase the address ciphertext immediately.
+_Avoid_: delete recipient, unblock address, automatic recovery.
+
 **Email Dispatch Fair Share**:
 A maximum share of invitation sends attributable to one Organization or inviter
 while other Organizations or inviters have queued invitation sends.
@@ -286,10 +311,15 @@ from an Organization and its API keys, and may belong to zero or more
 Organizations through Organization Membership.
 _Avoid_: customer account (ambiguous between a person and an Organization)
 
+<a id="verification-sign-in"></a>
+
 **Verification Sign-in**:
 The one-time sign-in a **Verification Token** may authorize for the browser
 holding its **Signup Browser Binding**, creating either a **Refresh Session**
-or a **Web Session**. It is separate from **Email Verification**.
+or a **Web Session**. It is separate from **Email Verification** and spends the
+token's **Verification Sign-in capability**.
+
+<a id="verification-sign-in-capability"></a>
 
 **Verification Sign-in capability**:
 The unused permission associated with a **Verification Token** to perform one

@@ -1,6 +1,6 @@
 # ADR-0219: Undeliverable Recipient List
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0225
 - Date: 2026-12-02
 - Approval: User approval of the recommended options for Q1–Q26 in the #384 design discussion.
 - Related issues: [#384](https://github.com/AiHub-Ecosystem/aihub-be/issues/384), [#2237](https://github.com/AiHub-Ecosystem/aihub-be/issues/2237), [#750](https://github.com/AiHub-Ecosystem/aihub-be/issues/750)
@@ -57,3 +57,6 @@ takes the name **Undeliverable Recipient** (`GLOSSARY.md`).
 - `recipient_undeliverable` ships as a reader in the release that creates the
   empty table. It is written only once the receiver adds entries, a release
   later (ADR-0128).
+- User Account erasure does not remove a matching listing. The list is
+  deployment-wide sender-reputation protection, not User Account-owned data.
+  Only the operator removal lifecycle closes it (ADR-0225).

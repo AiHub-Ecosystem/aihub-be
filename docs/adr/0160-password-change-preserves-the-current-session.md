@@ -1,6 +1,6 @@
 # ADR-0160: Password change preserves the current session
 
-- Status: Accepted
+- Status: Accepted; password-change containment clarified by [ADR-0224](0224-password-change-cancels-unused-verification-sign-in.md)
 - Date: 2026-11-10
 - Related: [#388](https://github.com/AiHub-Ecosystem/aihub-be/issues/388), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md)
 
