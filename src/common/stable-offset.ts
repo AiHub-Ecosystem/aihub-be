@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 
 /**
  * A fixed offset in `[0, rangeMs)` derived from an id. The same id always gets
@@ -6,9 +6,7 @@ import { createHash } from 'node:crypto';
  * stable while different ids spread across the range (#403).
  */
 export function stableOffsetMs(id: string, rangeMs: number): number {
-  const schedulingBytes = Buffer.from(id, 'utf8');
   return (
-    createHash('sha256').update(schedulingBytes).digest().readUInt32BE(0) %
-    rangeMs
+    Buffer.from(hash('sha256', id, 'hex'), 'hex').readUInt32BE(0) % rangeMs
   );
 }
