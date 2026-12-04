@@ -8,6 +8,7 @@ import { numberReply } from '@/common/redis/number-reply';
 
 export interface RedisIdentityClient {
   get(key: string): Promise<string | null>;
+  mget(...keys: string[]): Promise<(string | null)[]>;
   pttl(key: string): Promise<number>;
   set(
     key: string,
@@ -32,6 +33,10 @@ export class IoredisIdentityClient implements RedisIdentityClient {
 
   get(key: string): Promise<string | null> {
     return this.client.get(key);
+  }
+
+  mget(...keys: string[]): Promise<(string | null)[]> {
+    return this.client.mget(...keys);
   }
 
   pttl(key: string): Promise<number> {

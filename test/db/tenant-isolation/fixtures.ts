@@ -166,6 +166,7 @@ export function createTenantIsolationRedisClients(
   };
   const identity: RedisIdentityClient = {
     get: (key) => raw.get(key),
+    mget: (...keys) => raw.mget(...keys),
     pttl: (key) => raw.pttl(key),
     set: (key, value, mode, seconds, condition) =>
       condition === undefined

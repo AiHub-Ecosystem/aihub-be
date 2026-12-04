@@ -5,6 +5,104 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="hard_bounce"}'
+        values: "0 3 5"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailHardBounceRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB hard-bounce rate is above 2%"
+              description: "The verified hard-bounce rate on aihub-production-app is above 2% over the last 24 hours with sufficient volume. Check Resend delivery attempts and the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="hard_bounce"}'
+        values: "0 5 10"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailHardBounceRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB hard-bounce rate is above 2%"
+              description: "The verified hard-bounce rate on aihub-production-app is above 2% over the last 24 hours with sufficient volume. Check Resend delivery attempts and the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB hard-bounce rate is above 4%"
+              description: "The verified hard-bounce rate on aihub-production-app is above 4% over the last 24 hours with sufficient volume. Pause risky sends and follow the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="complaint"}'
+        values: "0 1 2 3"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AIHUBEmailComplaintRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB complaint rate is above 0.1%"
+              description: "The verified complaint rate on aihub-production-app is above 0.1% over the last 24 hours with sufficient volume. Check Resend delivery attempts and the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB complaint rate is above 0.3%"
+              description: "The verified complaint rate on aihub-production-app is above 0.3% over the last 24 hours with sufficient volume. Pause risky sends and follow the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 20 40"
+      - series: 'aihub_resend_webhook_valid_total{job="aihub-production-app"}'
+        values: "0 0"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailResendWebhookSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB Resend webhook has been silent"
+              description: "aihub-production-app accepted at least 20 email handoffs in six hours but received no valid signed webhook event. Check the endpoint, Vault secret, Resend delivery attempts and replay path."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
   - interval: 1m
     input_series:
       - series: 'up{job="aihub-pgbouncer",instance="172.27.0.1:19105"}'

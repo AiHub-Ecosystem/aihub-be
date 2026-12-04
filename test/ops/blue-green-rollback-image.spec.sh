@@ -212,6 +212,7 @@ write_history
 
 # A successful manual rollback starts the candidate with only its logging
 # override layered over the retained Compose file.
+rate_transition_required() { printf 'false\n'; }
 mkdir -p "$test_root/state"
 STATE_DIR="$test_root/state"
 write_history

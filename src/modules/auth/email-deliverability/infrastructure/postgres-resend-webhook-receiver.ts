@@ -17,19 +17,11 @@ import {
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { EnvelopeCipher } from '@/modules/auth/shared/infrastructure/envelope-cipher';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-
-const ADDRESS_CIPHER_MESSAGES = {
-  keyring: 'undeliverable recipient address key material is invalid',
-  keyId: 'undeliverable recipient address key id is invalid',
-  keyMaterial: 'undeliverable recipient address key material is invalid',
-  currentKey: 'undeliverable recipient address key id is invalid',
-  missingKeys: 'undeliverable recipient address key material is missing',
-  currentNotProvisioned:
-    'undeliverable recipient address key id is not provisioned',
-  malformed: 'undeliverable recipient address ciphertext is malformed',
-  unknownKey: 'undeliverable recipient address key version is unknown',
-  unreadable: 'undeliverable recipient address ciphertext is unreadable',
-} as const;
+import {
+  recordResendWebhookClassification,
+  recordResendWebhookValid,
+} from './resend-webhook-metrics';
+import { UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES } from './undeliverable-recipient-address-cipher';
 
 export class PostgresResendWebhookReceiver
   implements ResendWebhookReceiverPort
@@ -38,9 +30,15 @@ export class PostgresResendWebhookReceiver
     private readonly client: AuthRepositoryClient,
     private readonly emailOutboxSecrets: EmailOutboxRuntimeSecrets | undefined,
     private readonly newListingId: (now: Date) => string,
+    private readonly recordClassification: (
+      classification: 'hard_bounce' | 'complaint' | 'unmatched',
+    ) => void = recordResendWebhookClassification,
   ) {}
 
   async receive(input: ResendWebhookEventInput): Promise<void> {
+    const classifications: Array<'hard_bounce' | 'complaint' | 'unmatched'> =
+      [];
+    let insertedNewEvent = false;
     try {
       await authTransaction(this.client, async (transaction) => {
         const inserted = await authQueryRows<{ readonly svix_id: string }>(
@@ -60,9 +58,21 @@ export class PostgresResendWebhookReceiver
           ],
         );
         if (inserted.length === 0) return;
+        insertedNewEvent = true;
 
         const reason = undeliverableReason(input);
         if (reason === undefined || input.recipient === undefined) return;
+        classifications.push(reason);
+        if (input.emailId === undefined) {
+          classifications.push('unmatched');
+        } else {
+          const matchingRequest = await authQueryRows<{ readonly id: string }>(
+            transaction,
+            'SELECT id FROM email_delivery_requests WHERE provider_message_id = $1 LIMIT 1',
+            [input.emailId],
+          );
+          if (matchingRequest.length === 0) classifications.push('unmatched');
+        }
         if (this.emailOutboxSecrets === undefined) {
           throw internalError('email outbox keyring is unavailable');
         }
@@ -115,7 +125,7 @@ export class PostgresResendWebhookReceiver
           this.emailOutboxSecrets,
           'self-describing',
           'v1',
-          ADDRESS_CIPHER_MESSAGES,
+          UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES,
         ).seal(input.recipient);
         const eventAt = input.occurredAt ?? input.receivedAt;
         if (active[0] !== undefined) {
@@ -157,6 +167,10 @@ export class PostgresResendWebhookReceiver
           ],
         );
       });
+      if (insertedNewEvent) recordResendWebhookValid();
+      for (const classification of classifications) {
+        this.recordClassification(classification);
+      }
     } catch (error) {
       throw databaseUnavailableError(
         error,
@@ -173,6 +187,10 @@ export class PostgresResendWebhookEventPurger
 
   prune(now: Date): Promise<number> {
     return pruneResendWebhookEvents(this.client, now);
+  }
+
+  pruneClosedRecipients(now: Date): Promise<number> {
+    return pruneClosedUndeliverableRecipients(this.client, now);
   }
 }
 
@@ -191,6 +209,28 @@ export async function pruneResendWebhookEvents(
        ELSE $1::timestamptz - INTERVAL '7 days'
      END
      RETURNING event.svix_id`,
+    [now],
+  );
+  return rows.length;
+}
+
+export async function pruneClosedUndeliverableRecipients(
+  client: AuthRepositoryClient,
+  now: Date,
+): Promise<number> {
+  const rows = await authQueryRows<{ readonly id: string }>(
+    client,
+    `WITH doomed AS (
+       SELECT id FROM undeliverable_recipients
+       WHERE removed_at IS NOT NULL
+         AND removed_at <= $1::timestamptz - INTERVAL '1 year'
+       ORDER BY removed_at, id
+       LIMIT 5000
+     )
+     DELETE FROM undeliverable_recipients listing
+     USING doomed
+     WHERE listing.id = doomed.id
+     RETURNING listing.id`,
     [now],
   );
   return rows.length;

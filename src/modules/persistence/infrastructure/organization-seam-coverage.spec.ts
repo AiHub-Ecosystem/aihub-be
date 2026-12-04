@@ -360,6 +360,7 @@ const groups: readonly Group[] = [
         speakingGradingJobs(client).createWithAdmission({
           job: gradingJob,
           monthlyQuota: 5,
+          backlogRefusal: () => undefined,
           hasQuotaRoom: (inFlight, monthlyUsage) => inFlight + monthlyUsage < 5,
           admit: async () => ({ admitted: true }),
         }),
@@ -403,7 +404,6 @@ const groups: readonly Group[] = [
       expireQueued: SWEEP,
       releaseSettledQuotaReservations: SWEEP,
       deleteCreatedBefore: SWEEP,
-      recoverKeyedJob: HELPER,
       scoped: HELPER,
       run: HELPER,
     },

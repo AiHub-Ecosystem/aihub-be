@@ -5,6 +5,7 @@
 - Related: [#402](https://github.com/AiHub-Ecosystem/aihub-be/issues/402), [#75](https://github.com/AiHub-Ecosystem/aihub-be/issues/75), [ADR-0091](0091-bounded-cancellable-jwks-resolution.md)
 - Amended by: [ADR-0174](0174-bounded-uncached-api-key-lookups.md); negative misses stay in bounded L1 and are no longer written to Redis
 - Amended 2026-12-03: a JWKS this process fetched but could not write to Redis stays ahead of the Redis entry ([#2111](https://github.com/AiHub-Ecosystem/aihub-be/issues/2111)).
+- Amended by: [ADR-0226](0226-fence-api-key-cache-invalidation.md); positive L1 hits confirm no invalidation tombstone in Redis and stale API-key cache writes are fenced ([#2284](https://github.com/AiHub-Ecosystem/aihub-be/issues/2284)).
 
 ## Context
 

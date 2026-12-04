@@ -606,6 +606,7 @@ describe('operator CLI safety', () => {
         'avatar:sweep',
         'billing:adjust',
         'billing:statement',
+        'email:undeliverable:remove',
         'idempotency:cleanup',
         'identity:release',
         'identity:set',

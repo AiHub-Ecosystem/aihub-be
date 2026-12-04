@@ -278,15 +278,11 @@ jobs:
       - name: Check generated artifacts match the committed tree
         run: node scripts/ci/generated-drift/check-generated-drift.mjs
 
-      # The release gate runs on pushes to main too (#1398): work lands there
-      # directly, and CD deploys whatever contract a push carries. A push
-      # compares with the last revision CD deployed, not the commit before it:
-      # a red push never deploys, so the next push still owes the whole change
-      # since production and a per-push base would call its bump the wrong size.
-      # A repository CD has never succeeded in falls back to the commit before
-      # the push; a new branch has none to compare.
+      # #1398: PRs compare against their base revision. Pushes to main run the
+      # separate api-compatibility-release job against active Production host
+      # state (#2112), including changes inherited from undeployed revisions.
       - name: Install oasdiff
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -302,24 +298,16 @@ jobs:
 
       - name: Resolve the base contract revision
         id: base
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
           PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            sha="$PULL_REQUEST_BASE"
-          else
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cd.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
-            sha="${sha:-$PUSH_BEFORE}"
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=$PULL_REQUEST_BASE" >> "$GITHUB_OUTPUT"
 
       - name: Check out the base contract
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.base.outputs.sha }}
@@ -327,11 +315,11 @@ jobs:
           persist-credentials: false
 
       - name: Test API compatibility checker
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        if: github.event_name == 'pull_request'
         run: bun run test:api-compatibility
 
       - name: Check public API compatibility
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        if: github.event_name == 'pull_request'
         run: bun run check:api-compatibility -- base-contract . CHANGELOG.md
 
       - name: Install nginx for the edge compression check
@@ -342,6 +330,73 @@ jobs:
 
       - name: Check nginx configuration headers
         run: bun run check:nginx-headers
+
+  api-compatibility-release:
+    name: Release API compatibility
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: resolve-active-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        run: npm install --global bun@1.4.4-canary.20261109.1
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download active release revisions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: active-release-revisions
+          path: ${{ runner.temp }}
+
+      - name: Resolve the active Production baseline
+        id: base
+        env:
+          AIHUB_API_COMPAT_BOOTSTRAP: ${{ vars.AIHUB_API_COMPAT_BOOTSTRAP }}
+        run: node scripts/ci/api-compatibility/resolve-baseline.mjs "$RUNNER_TEMP/active-release.txt" "$AIHUB_API_COMPAT_BOOTSTRAP"
+
+      - name: Check out the base contract
+        if: steps.base.outputs.bootstrap != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base-contract
+          persist-credentials: false
+
+      - name: Install oasdiff
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.34.1 --repo oasdiff/oasdiff --pattern "oasdiff_1.34.1_linux_amd64.tar.gz" --output "$RUNNER_TEMP/oasdiff.tar.gz" || \
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            --output "$RUNNER_TEMP/oasdiff.tar.gz" \
+            https://github.com/oasdiff/oasdiff/releases/download/v1.34.1/oasdiff_1.34.1_linux_amd64.tar.gz
+          echo '75775f65b0adebd26a8e013af51a799342dfdc6262d89efa9e3b7bdf89657d90  '"$RUNNER_TEMP/oasdiff.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/oasdiff"
+          tar -xzf "$RUNNER_TEMP/oasdiff.tar.gz" -C "$RUNNER_TEMP/oasdiff" oasdiff
+          echo "$RUNNER_TEMP/oasdiff" >> "$GITHUB_PATH"
+
+      - name: Test API compatibility checker
+        run: bun run test:api-compatibility
+
+      - name: Check public API compatibility
+        if: steps.base.outputs.bootstrap != 'true'
+        run: bun run check:api-compatibility -- base-contract . CHANGELOG.md
 
   test:
     name: Unit tests
@@ -1173,7 +1228,12 @@ jobs:
           done
           printf 'Active host state:\n%s\n' "$state"
           production_sha="$(sed -nE 's/^production active_slot=[ab] sha=([a-f0-9]{40}) service=.*/\1/p' <<< "$state")"
-          [[ "$production_sha" =~ ^[a-f0-9]{40}$ ]] || {
+          # Preserve an observed unknown slot for the opt-in API bootstrap.
+          # An unreadable host or an unavailable revision still fails closed.
+          if [[ -z "$production_sha" ]] && grep -Fxq 'production active_slot=unknown sha=unavailable' <<< "$state"; then
+            production_sha=unknown
+          fi
+          [[ "$production_sha" == unknown || "$production_sha" =~ ^[a-f0-9]{40}$ ]] || {
             printf 'Production active revision is missing or unknown\n' >&2
             exit 1
           }
@@ -1415,6 +1475,7 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
             mapfile -t active_revisions < "$RUNNER_TEMP/active-release.txt"
+            # N-1 still requires a real predecessor, even during API bootstrap.
             if [[ ${#active_revisions[@]} -ne 2 || ! "${active_revisions[0]}" =~ ^[a-f0-9]{40}$ || ! "${active_revisions[1]}" =~ ^(disabled|[a-f0-9]{40})$ ]]; then
               printf 'Active release artifact must contain the Production SHA and the Sandbox SHA or disabled\n' >&2
               exit 1
@@ -1747,6 +1808,7 @@ jobs:
       - affected-jobs
       - secret-scan
       - static
+      - api-compatibility-release
       - test
       - unit-repeatability
       - shell-specs
@@ -1777,6 +1839,7 @@ jobs:
           AFFECTED_IMAGE: ${{ needs.affected-jobs.outputs.image }}
           SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
           STATIC_RESULT: ${{ needs.static.result }}
+          API_COMPATIBILITY_RELEASE_RESULT: ${{ needs.api-compatibility-release.result }}
           TEST_RESULT: ${{ needs.test.result }}
           UNIT_REPEATABILITY_RESULT: ${{ needs.unit-repeatability.result }}
           RUN_UNIT_REPEATABILITY: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'repeatability') }}
@@ -1824,8 +1887,10 @@ jobs:
           test "$DEV_RESTART_BUDGET_RESULT" = success
           test "$CUSTOMER_WEB_CONTRACT_RESULT" = success
           if [ "$EVENT_NAME" = push ] && [ "$REF" = refs/heads/main ]; then
+            test "$API_COMPATIBILITY_RELEASE_RESULT" = success
             test "$PUBLISH_IMAGE_RESULT" = success
           else
+            test "$API_COMPATIBILITY_RELEASE_RESULT" = skipped
             test "$PUBLISH_IMAGE_RESULT" = skipped
           fi
           if [ "$RUN_OUTBOX_EVALUATION" = true ]; then

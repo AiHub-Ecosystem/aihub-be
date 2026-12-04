@@ -3,7 +3,7 @@ import {
   recordJwksRefreshFailure,
 } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import { shortenedTtl } from '@/modules/identity/shared/infrastructure/local-cache-policy';
+import { shortenedTtl } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import type {
   JwksCacheEntry,
   JwksCachePort,

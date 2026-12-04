@@ -1,6 +1,6 @@
 # ADR-0173: The gateway sheds load by request tier and keeps the tier local
 
-- Status: Accepted
+- Status: Accepted; single-Organization downshift denominator amended by [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md)
 - Date: 2026-11-17
 - Related issue: [#1591](https://github.com/AiHub-Ecosystem/aihub-be/issues/1591)
 - Related: [ADR-0185](0185-adaptive-concurrency-limit-for-ai-service-dispatch.md), [ADR-0192](0192-gateway-multi-instance-admission.md), [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398), [#581](https://github.com/AiHub-Ecosystem/aihub-be/issues/581)

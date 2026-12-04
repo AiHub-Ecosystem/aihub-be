@@ -871,7 +871,7 @@ await test('the shell-spec gate selects test/ suites for blue-green and log wrap
   assert.deepEqual(
     gateInvocation(
       'test:shell-specs',
-      ['scripts/ops/blue-green/blue-green-host.sh'],
+      ['scripts/ops/blue-green/rate-counter-cutover.sh'],
       () => true,
       listDir,
     ),

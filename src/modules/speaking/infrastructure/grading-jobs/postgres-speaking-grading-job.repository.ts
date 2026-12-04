@@ -1,5 +1,4 @@
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
-import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type {
@@ -10,7 +9,6 @@ import type {
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
-  SpeakingGradingJobAdmission,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
@@ -20,12 +18,9 @@ import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import {
   type InFlightCountInput,
-  SPEAKING_GRADING_QUOTA_LOCK_SQL,
   type SpeakingGradingJobClassifiedRow,
   type SpeakingGradingJobRow,
-  clearExpiredKeyedJobs,
   countInFlight,
-  isKeyUniquenessViolation,
   mapIdEnvironment,
   mapJob,
   requiredClassifiedJob,
@@ -35,8 +30,8 @@ import {
   settleQuotaReservation as settleQuotaReservationRow,
 } from './speaking-grading-job-row';
 
+import { createSpeakingJobWithAdmission } from './create-speaking-job-with-admission';
 import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
-import { releaseSpeakingGradingJobAdmission } from './release-speaking-grading-job-admission';
 import { jobColumns } from './speaking-grading-job-columns';
 import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
 
@@ -70,155 +65,11 @@ export class PostgresSpeakingGradingJobRepository
       SpeakingGradingJobRepositoryPort['createWithAdmission']
     >[0],
   ): Promise<SpeakingGradingJobCreationOutcome> {
-    const unexpiredSince = new Date(
-      input.job.createdAt.getTime() - IDEMPOTENCY_RETENTION_MS,
+    return createSpeakingJobWithAdmission(
+      this.client,
+      input,
+      this.quotaCounter,
     );
-    if (input.job.idempotencyKey !== undefined) {
-      const idempotencyKey = input.job.idempotencyKey;
-      const keyed = {
-        organizationId: input.job.organizationId,
-        endUserId: input.job.endUserId,
-        idempotencyKey,
-      };
-      const existing = await this.scoped(keyed.organizationId, (transaction) =>
-        selectKeyedJob(transaction, { ...keyed, unexpiredSince }),
-      );
-      if (existing !== undefined) {
-        return { created: false, existingJobId: existing.jobId };
-      }
-      await this.scoped(keyed.organizationId, (transaction) =>
-        clearExpiredKeyedJobs(transaction, {
-          ...keyed,
-          expiredBefore: unexpiredSince,
-        }),
-      );
-    }
-
-    if (input.monthlyQuota === null) {
-      // The Sandbox dispatch reservation and the job insert use two separate
-      // transactions by design: `reserve` commits and releases its month lock
-      // before `create` opens this one, so there is no nesting or lock-ordering
-      // overlap. Both still wait on Redis with no transaction open.
-      const admission = await input.admit(null);
-      if (!admission.admitted) {
-        return { created: false, existingJobId: input.job.jobId };
-      }
-      try {
-        await this.create(input.job);
-      } catch (error) {
-        // The row did not commit, so what admission spent is given back.
-        await releaseSpeakingGradingJobAdmission(admission.release);
-        if (!isKeyUniquenessViolation(error)) throw error;
-        return this.recoverKeyedJob(error, input.job, unexpiredSince);
-      }
-      return { created: true };
-    }
-
-    const monthlyQuota = input.monthlyQuota;
-    // Graded admission runs with no transaction or advisory lock open. Lua
-    // receives the full quota; the authoritative check follows under the lock.
-    let admission: SpeakingGradingJobAdmission;
-    try {
-      admission = await input.admit(monthlyQuota);
-    } catch (error) {
-      throwStoreUnavailable(error);
-    }
-    if (!admission.admitted) {
-      return { created: false, existingJobId: input.job.jobId };
-    }
-
-    // Held outside the transaction: a commit failure can be reported after the
-    // callback settled, so compensation works from either side and runs once.
-    let admissionRelease = admission.release;
-    const compensate = async (): Promise<void> => {
-      const release = admissionRelease;
-      admissionRelease = undefined;
-      await releaseSpeakingGradingJobAdmission(release);
-    };
-    try {
-      return await organizationTransaction(
-        this.client,
-        input.job.organizationId,
-        async (transaction): Promise<SpeakingGradingJobCreationOutcome> => {
-          // Serialization point: one lock per Organization, not per month,
-          // serializes the authoritative in-flight count with the job insert.
-          // Reservations carry over a month boundary, so admissions on either
-          // side of it must serialize here.
-          // arch-check: the shared advisory-lock statement lives in speaking-grading-job-row
-          await transaction.$executeRawUnsafe(
-            SPEAKING_GRADING_QUOTA_LOCK_SQL,
-            `speaking-grading-quota:${input.job.organizationId}`,
-          );
-          // Settlement takes this same Organization lock around Metering.
-          // Lua gets the full quota to avoid false refusals; this locked
-          // counter-plus-reservation check is authoritative.
-          const inFlight = await countInFlight(transaction, {
-            organizationId: input.job.organizationId,
-            environment: input.job.environment,
-          });
-          // The counter can be unreadable while admission has already let the
-          // request through as `quota_unverified` (degraded-mode matrix,
-          // ADR-0116). That is a fail-open decision, so an unreadable counter
-          // must not turn it into a 500 here: skip the numeric half of the
-          // check and keep the reservation count authoritative.
-          let monthlyUsage: number | undefined;
-          try {
-            monthlyUsage = await this.quotaCounter.read({
-              organizationId: input.job.organizationId,
-              occurredAt: input.job.createdAt,
-            });
-          } catch {
-            monthlyUsage = undefined;
-          }
-          if (
-            monthlyUsage !== undefined &&
-            !input.hasQuotaRoom(inFlight, monthlyUsage)
-          ) {
-            await compensate();
-            return {
-              created: false,
-              existingJobId: input.job.jobId,
-              inFlightRefused: true,
-            };
-          }
-          // Any insert failure, including a unique violation, reaches the
-          // outer catch. Compensation belongs there, after the transaction has
-          // released its advisory lock.
-          await insertSpeakingGradingJob(transaction, input.job);
-          return { created: true };
-        },
-      );
-    } catch (error) {
-      // Any throw from here means the row did not commit, including a commit
-      // that failed after the callback returned (transaction timeout).
-      await compensate();
-      if (!isKeyUniquenessViolation(error)) throwStoreUnavailable(error);
-      return this.recoverKeyedJob(error, input.job, unexpiredSince);
-    }
-  }
-
-  /** Returns the job a concurrent submission with the same key committed. */
-  private async recoverKeyedJob(
-    error: unknown,
-    job: NewSpeakingGradingJob,
-    unexpiredSince: Date,
-  ): Promise<SpeakingGradingJobCreationOutcome> {
-    const idempotencyKey = job.idempotencyKey;
-    const existing =
-      idempotencyKey === undefined
-        ? undefined
-        : await this.scoped(job.organizationId, (transaction) =>
-            selectKeyedJob(transaction, {
-              organizationId: job.organizationId,
-              endUserId: job.endUserId,
-              idempotencyKey,
-              unexpiredSince,
-            }),
-          );
-    if (existing !== undefined) {
-      return { created: false, existingJobId: existing.jobId };
-    }
-    throwStoreUnavailable(error);
   }
 
   async findOwned(
@@ -270,11 +121,11 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async findByIdempotencyKey(
-    input: Parameters<
-      SpeakingGradingJobRepositoryPort['findByIdempotencyKey']
-    >[0],
-  ): Promise<SpeakingGradingJob | undefined> {
+  async findByIdempotencyKey(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+    readonly idempotencyKey: string;
+  }): Promise<SpeakingGradingJob | undefined> {
     return this.scoped(input.organizationId, (transaction) =>
       selectKeyedJob(transaction, input),
     );
@@ -436,9 +287,10 @@ export class PostgresSpeakingGradingJobRepository
     return this.run(() => selectOldestQueuedCreatedAt(this.client));
   }
 
-  async listStaleQueued(
-    input: Parameters<SpeakingGradingJobRepositoryPort['listStaleQueued']>[0],
-  ): Promise<
+  async listStaleQueued(input: {
+    readonly createdBefore: Date;
+    readonly limit: number;
+  }): Promise<
     readonly {
       readonly jobId: string;
       readonly environment: SpeakingAudioEnvironment;
@@ -473,11 +325,11 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async interruptStaleDispatches(
-    input: Parameters<
-      SpeakingGradingJobRepositoryPort['interruptStaleDispatches']
-    >[0],
-  ): Promise<readonly SpeakingGradingJob[]> {
+  async interruptStaleDispatches(input: {
+    readonly startedBefore: Date;
+    readonly error: SpeakingGradingJobError;
+    readonly completedAt: Date;
+  }): Promise<readonly SpeakingGradingJob[]> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly SpeakingGradingJobRow[]
@@ -493,9 +345,11 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async expireQueued(
-    input: Parameters<SpeakingGradingJobRepositoryPort['expireQueued']>[0],
-  ): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
+  async expireQueued(input: {
+    readonly createdBefore: Date;
+    readonly error: SpeakingGradingJobError;
+    readonly completedAt: Date;
+  }): Promise<readonly SpeakingGradingJobWithOrganizationClass[]> {
     return this.run(async () => {
       const rows = await this.client.$queryRawUnsafe<
         readonly SpeakingGradingJobClassifiedRow[]

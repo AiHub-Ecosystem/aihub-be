@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-14
 - Related issue: [#1571](https://github.com/AiHub-Ecosystem/aihub-be/issues/1571)
+- Amended by: [ADR-0228](0228-gateway-rate-window-clock-and-format-cutover.md) for the authoritative rate-window clock and counter-format transition (#2243; implemented locally, production pending)
 - Related: [ADR-0006](0006-redis-scoped-role-fail-open.md), [ADR-0056](0056-customer-sandbox-test-tier.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0113](0113-organization-and-service-retry-budgets.md), [ADR-0116](0116-post-result-grading-completion-timing.md), [ADR-0144](0144-in-process-singleflight-request-coalescing.md)
 - Amends: [ADR-0006](0006-redis-scoped-role-fail-open.md) for non-graded rate-limit outages
 

@@ -147,6 +147,7 @@ async function admitProbe(
   const outcome = await submitRepository.createWithAdmission({
     job,
     monthlyQuota,
+    backlogRefusal: () => undefined,
     hasQuotaRoom: (inFlight, monthlyUsage) =>
       hasSpeakingQuotaRoom(inFlight, monthlyQuota, monthlyUsage),
     admit: async (quota) => {

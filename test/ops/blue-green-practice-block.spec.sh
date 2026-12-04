@@ -21,6 +21,8 @@ require_runtime="${PRACTICE_BLOCK_REQUIRE_RUNTIME:-0}"
 
 # shellcheck source=test/ops/blue-green-spec-helpers.sh
 source test/ops/blue-green-spec-helpers.sh
+source scripts/ops/blue-green/rate-counter-cutover.sh
+rate_transition_required() { printf 'false\n'; }
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
   service_for_slot slot_target retarget_config config_source render_config \

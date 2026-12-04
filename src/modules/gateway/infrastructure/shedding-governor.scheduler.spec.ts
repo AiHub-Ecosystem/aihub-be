@@ -34,8 +34,16 @@ function sample(
   origin: string,
   inFlight: number,
   limit: number,
+  sheddingDenominator?: number,
 ): DownstreamConcurrencySample {
-  return { origin, inFlight, limit, rttMinMs: 10, rttAvgMs: 20 };
+  return {
+    origin,
+    inFlight,
+    limit,
+    ...(sheddingDenominator === undefined ? {} : { sheddingDenominator }),
+    rttMinMs: 10,
+    rttAvgMs: 20,
+  };
 }
 
 const noLogger = { warn: () => undefined, log: () => undefined };
@@ -82,7 +90,7 @@ describe('SheddingGovernorScheduler', () => {
   it('ignores an origin with no live limit instead of dividing by zero', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
     const scheduler = new SheddingGovernorScheduler(
-      () => [sample('ai-writing', 7, 0)],
+      () => [sample('ai-writing', 7, 0, 8)],
       level,
       () => 0,
     );
@@ -90,6 +98,42 @@ describe('SheddingGovernorScheduler', () => {
     scheduler.runPass();
 
     expect(level.current()).toBe(0);
+  });
+
+  it('uses sheddingDenominator so single-Organization drain after a downshift does not shed', () => {
+    const level = new SheddingLevelStore(undefined, noLogger);
+    const scheduler = new SheddingGovernorScheduler(
+      () => [sample('ai-writing', 15, 16, 17)],
+      level,
+      () => 0,
+    );
+
+    scheduler.runPass();
+
+    expect(level.current()).toBe(0);
+  });
+
+  it('does not start shedding recovery while legacy holds remain at or above 75% of sheddingDenominator', () => {
+    const level = new SheddingLevelStore(undefined, noLogger);
+    let current = sample('ai-writing', 16, 16, 16);
+    const scheduler = new SheddingGovernorScheduler(
+      () => [current],
+      level,
+      () => now,
+    );
+    let now = 0;
+
+    scheduler.runPass();
+    expect(level.current()).toBe(1);
+
+    // Competing holder leaves while 14 legacy holds drain at target 2 (14 / 16 = 87.5%).
+    current = sample('ai-writing', 14, 2, 16);
+    now = 1_000;
+    scheduler.runPass();
+    now = 30_000;
+    scheduler.runPass();
+
+    expect(level.current()).toBe(1);
   });
 
   it('waits for the initial Redis connection before polling its shared level', async () => {

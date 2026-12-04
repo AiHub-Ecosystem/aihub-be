@@ -28,9 +28,11 @@ describe('Email Outbox webhook cleanup lifecycle', () => {
           finish = () => resolve(0);
         }),
     );
+    const closedCleanup = jest.fn().mockResolvedValue(0);
     subject = new EmailOutboxPollerScheduler({
       poller,
       pruneResendWebhookEvents: cleanup,
+      pruneUndeliverableRecipients: closedCleanup,
     });
     await subject.onModuleInit();
     expect(cleanup).toHaveBeenCalledTimes(1);
@@ -48,6 +50,7 @@ describe('Email Outbox webhook cleanup lifecycle', () => {
     expect(drained).toBe(false);
     finish?.();
     await drain;
+    expect(closedCleanup).toHaveBeenCalledTimes(1);
     expect(drained).toBe(true);
     expect(jest.getTimerCount()).toBe(0);
     await jest.advanceTimersByTimeAsync(
@@ -67,6 +70,7 @@ describe('Email Outbox webhook cleanup lifecycle', () => {
         throw new Error('private-counter-value');
       },
       pruneResendWebhookEvents: cleanup,
+      pruneUndeliverableRecipients: async () => 0,
     });
     await subject.onModuleInit();
     await Promise.resolve();

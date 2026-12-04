@@ -59,6 +59,7 @@ import { SpeakingGradingJobSweep } from '@/modules/speaking/application/grading-
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/submit-speaking-grading-job';
 import {
   ASSET_ID,
+  BACKLOG_BOUNDS,
   FakeAudioRepository,
   FakeJobRepository,
   FakeQueue,
@@ -87,6 +88,9 @@ describe('Speaking grading jobs HTTP flow', () => {
   let sandboxReservations: string[];
   let sandboxFailure: AppError | undefined;
   let nextKey = 0;
+  let monthlyQuota: number | null = 2;
+  let clock = new Date();
+  const backlogBounds = { ...BACKLOG_BOUNDS };
 
   beforeAll(async () => {
     repository = new FakeJobRepository();
@@ -116,7 +120,9 @@ describe('Speaking grading jobs HTTP flow', () => {
         sandboxReservations.push(input.requestId);
         return true;
       },
-      release: async () => undefined,
+      release: async (_organizationId, jobId) => {
+        sandboxReservations.splice(sandboxReservations.indexOf(jobId), 1);
+      },
       allowanceFor: async () => null,
     };
     const authenticatedGuard = {
@@ -142,7 +148,7 @@ describe('Speaking grading jobs HTTP flow', () => {
           scopes: ['speaking.grade'],
           rateLimitRpm: 60,
           maxConcurrent: 4,
-          monthlyRequestQuota: 2,
+          monthlyRequestQuota: monthlyQuota,
           hardStopOnQuota: true,
           allowedEnvironments: [environment],
         };
@@ -169,6 +175,8 @@ describe('Speaking grading jobs HTTP flow', () => {
             idempotency,
             { isSuspended: async () => false },
             jest.fn(),
+            backlogBounds,
+            () => clock,
           ),
         },
         {
@@ -213,6 +221,12 @@ describe('Speaking grading jobs HTTP flow', () => {
 
   beforeEach(() => {
     repository.jobs.clear();
+    repository.quotaReservations.clear();
+    repository.refuseBacklog = false;
+    repository.backlogFailure = undefined;
+    monthlyQuota = 2;
+    clock = new Date();
+    Object.assign(backlogBounds, BACKLOG_BOUNDS);
     repository.roomChecks.length = 0;
     repository.refuseInFlight = false;
     audioRepository.assets.clear();
@@ -474,6 +488,12 @@ describe('Speaking grading jobs HTTP flow', () => {
       expect(first.statusCode).toBe(500);
       expect(repository.jobs.size).toBe(1);
       const originalJobId = [...repository.jobs.values()][0]?.jobId;
+
+      repository.backlogFailure = new AppError({
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'unavailable',
+        retryable: true,
+      });
 
       const retry = await submit(
         REQUEST_BODY,

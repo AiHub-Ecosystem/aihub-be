@@ -88,6 +88,13 @@ declares. It is distinct from Request admission and Organization admission; the
 Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
+**API-key rate limit**:
+The maximum number of requests admitted for one **API key** in each of its
+fixed 60-second windows, shared across every application instance. Each key
+keeps its own stable reset schedule; requests on opposite sides of a reset
+belong to different windows.
+_Avoid_: rolling 60-second allowance, per-instance allowance
+
 **Bearer Request Rate Limit**:
 The maximum number of authenticated requests one AIHUB User Account may send
 across the Bearer boundary in a time window, whatever Organization they name.
@@ -114,6 +121,12 @@ Speaking grading jobs whose job quota reservation is still active: queued,
 running, or succeeded before the metering handoff.
 _Avoid_: Concurrency permit, HTTP stream
 
+**Speaking job backlog**:
+The Speaking grading jobs accepted in one **Environment** that are waiting to
+start or are still being processed. Completed jobs are outside the backlog
+even while a **Job quota reservation** remains active.
+_Avoid_: In-flight jobs, monthly quota usage, Concurrency permit
+
 **Concurrency permit**:
 The right for one execution of graded work to occupy one of its Organization's
 in-flight dispatch slots until settlement, acquired after Graded admission.
@@ -127,6 +140,13 @@ may occupy while other Organizations are waiting for it. It is separate from
 the Organization's own **Concurrency permit** ceiling, which applies whether or
 not anyone else is waiting.
 _Avoid_: ingress queue, tenant tier, Email Dispatch Fair Share
+
+**Dispatch demand episode**:
+An occurrence of eligible AI Service demand held back by **AI Service Dispatch
+Fair Share**, including demand whose permitted wait ended before capacity became
+available. It is evidence for capacity recovery, not a right to resume the
+original dispatch.
+_Avoid_: queued request, retry allowance
 
 **Organization retry budget**:
 The Organization-wide allowance for same-key repeats of operations that
@@ -230,6 +250,31 @@ The provider-assigned identifier for one attempted delivery of a **Resend
 Delivery Event**. AIHUB treats it as the identity of that delivery for
 deduplication, so replaying the same delivery cannot apply its effect twice.
 _Avoid_: **Provider Message ID**, which identifies the accepted email itself.
+
+**Webhook Silence Window**:
+A bounded period in which AIHUB has accepted enough outbound email handoffs but
+has received no newly committed valid signed **Resend Delivery Event**. It is
+evidence that the provider path may be silent, not evidence that no recipient
+events exist.
+_Avoid_: idle webhook, zero bounce rate.
+
+**Bounce Rate**:
+The share of first `provider_accepted` email handoffs with a newly committed
+verified permanent-bounce **Resend Delivery Event** in the same rolling window.
+It is evaluated only after the configured minimum handoff and event counts.
+_Avoid_: bounced-recipient ratio, unique-address bounce rate.
+
+**Complaint Rate**:
+The share of first `provider_accepted` email handoffs with a newly committed
+verified complaint **Resend Delivery Event** in the same rolling window. It is
+evaluated only after the configured minimum handoff and event counts.
+_Avoid_: spam-list ratio, unique-address complaint rate.
+
+**Undeliverable Recipient Removal**:
+An operator action that closes one active **Undeliverable Recipient** row with
+a reason, request ID, actor source, and removal time. It preserves the closed
+audit row and does not erase the address ciphertext immediately.
+_Avoid_: delete recipient, unblock address, automatic recovery.
 
 **Email Dispatch Fair Share**:
 A maximum share of invitation sends attributable to one Organization or inviter

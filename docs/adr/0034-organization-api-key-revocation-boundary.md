@@ -1,6 +1,6 @@
 # Organization API key revocation boundary
 
-Status: accepted
+Status: accepted; amended by [ADR-0226](0226-fence-api-key-cache-invalidation.md) ([#2284](https://github.com/AiHub-Ecosystem/aihub-be/issues/2284))
 
 Revocation withdraws one credential and keeps its row. One Bearer-authenticated request names the key; owners and admins may revoke, members may not, and a suspended Organization is denied as for every other key mutation. The request carries no body, and the response returns the withdrawn key's metadata in the shared shape, which makes this the only place the published `revoked` status is ever reachable — listing deliberately omits revoked keys, and creation and rotation only ever return active ones. An unknown key and a key belonging to another Organization are both reported as not found, deliberately indistinguishable, as they are for rotation.
 

@@ -4,7 +4,7 @@ import type {
   OrganizationIdentityConfig,
   PublicJsonWebKeySet,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import { putBounded } from '@/modules/identity/shared/infrastructure/local-cache-policy';
+import { putBounded } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import type { JwksCacheEntry } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 

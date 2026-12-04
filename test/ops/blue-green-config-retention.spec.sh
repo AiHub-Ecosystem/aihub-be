@@ -13,6 +13,7 @@ trap 'rm -rf -- "$test_root"' EXIT
 
 # shellcheck source=test/ops/blue-green-spec-helpers.sh
 source test/ops/blue-green-spec-helpers.sh
+source scripts/ops/blue-green/rate-counter-cutover.sh
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \
   service_for_slot slot_target retarget_config config_source render_config \

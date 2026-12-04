@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -43,6 +44,64 @@ function remoteScript(stepText: string): string {
 
 const TARGET = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
+
+it.each([false, true])(
+  'restores the sourced rate helper after failed sync (previously present: %s)',
+  (previouslyPresent) => {
+    const root = mkdtempSync(join(tmpdir(), 'cd-rate-sync-'));
+    const backup = join(root, '.aihub-host-jobs-state/sync-backup');
+    const helperDir = join(root, 'scripts/ops/blue-green');
+    const rateHelper = join(helperDir, 'rate-counter-cutover.sh');
+    try {
+      mkdirSync(backup, { recursive: true });
+      mkdirSync(helperDir, { recursive: true });
+      mkdirSync(join(root, '.aihub-host-jobs-candidate'));
+      writeFileSync(join(backup, 'ready'), '');
+      writeFileSync(
+        join(backup, 'blue-green-host.path'),
+        'scripts/ops/blue-green/blue-green-host.sh\n',
+      );
+      writeFileSync(join(backup, 'blue-green-host.sh'), 'old host helper\n');
+      writeFileSync(
+        join(backup, 'docker-compose.production.yml'),
+        'old compose\n',
+      );
+      writeFileSync(rateHelper, 'new rate helper\n');
+      if (previouslyPresent)
+        writeFileSync(
+          join(backup, 'rate-counter-cutover.sh'),
+          'old rate helper\n',
+        );
+      const finish = join(
+        root,
+        '.aihub-host-jobs-candidate/finish-host-jobs.sh',
+      );
+      writeFileSync(finish, '#!/usr/bin/env bash\nexit 0\n');
+      chmodSync(finish, 0o755);
+      const result = spawnSync(bashExecutable(), ['-se'], {
+        input: remoteScript(
+          step(
+            'Restore host files and schedule after sync failure',
+            'Deploy Production and verify caller IP',
+          ),
+        ),
+        env: { ...process.env, APP_DIR: root, TARGET_SHA: TARGET },
+        encoding: 'utf8',
+      });
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(readFileSync(join(helperDir, 'blue-green-host.sh'), 'utf8')).toBe(
+        'old host helper\n',
+      );
+      expect(existsSync(rateHelper)).toBe(previouslyPresent);
+      expect(previouslyPresent ? readFileSync(rateHelper, 'utf8') : '').toBe(
+        previouslyPresent ? 'old rate helper\n' : '',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 function status(lines: readonly string[]): string {
   return `${lines.join('\n')}\n`;

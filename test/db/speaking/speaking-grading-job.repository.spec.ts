@@ -833,6 +833,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const duringMetering = makeJob({ organizationId });
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job: duringMetering,
         monthlyQuota: 1,
         hasQuotaRoom: roomFor(1),
@@ -853,6 +854,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const afterMetering = makeJob({ organizationId });
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job: afterMetering,
         monthlyQuota: 1,
         hasQuotaRoom: roomFor(1),
@@ -875,6 +877,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       repository.createWithAdmission({
         job,
         monthlyQuota: 2,
+        backlogRefusal: () => undefined,
         hasQuotaRoom: roomFor(2),
         admit,
       }),
@@ -893,6 +896,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const beforeMeter = makeJob({ organizationId });
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job: beforeMeter,
         monthlyQuota: 1,
         hasQuotaRoom: roomFor(1),
@@ -932,6 +936,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const afterMeter = makeJob({ organizationId });
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job: afterMeter,
         monthlyQuota: 1,
         hasQuotaRoom: roomFor(1),
@@ -1000,6 +1005,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     });
 
     const submission = repository.createWithAdmission({
+      backlogRefusal: () => undefined,
       job,
       monthlyQuota: 1,
       hasQuotaRoom: roomFor(1),
@@ -1051,6 +1057,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       unreadableCounter.createWithAdmission({
         job,
         monthlyQuota: 5,
+        backlogRefusal: () => undefined,
         hasQuotaRoom: roomFor(5),
         admit: async () => ({ admitted: true }),
       }),
@@ -1067,6 +1074,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const results = await Promise.all(
       jobs.map((job) =>
         repository.createWithAdmission({
+          backlogRefusal: () => undefined,
           job,
           monthlyQuota: 1,
           hasQuotaRoom: roomFor(1),
@@ -1100,6 +1108,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const submissions = jobs.map((job, index) => {
       const release = releases[index];
       return repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job,
         monthlyQuota: 1,
         hasQuotaRoom: roomFor(1),
@@ -1140,6 +1149,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const first = await repository.createWithAdmission({
       job: firstJob,
       monthlyQuota: 10,
+      backlogRefusal: () => undefined,
       hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
@@ -1149,6 +1159,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const second = await repository.createWithAdmission({
       job: duplicateJob,
       monthlyQuota: 10,
+      backlogRefusal: () => undefined,
       hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
@@ -1174,6 +1185,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job,
         monthlyQuota: 5,
         hasQuotaRoom: roomFor(5),
@@ -1204,6 +1216,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job,
         monthlyQuota: null,
         hasQuotaRoom: roomFor(null),
@@ -1227,6 +1240,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
 
     await expect(
       repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job,
         monthlyQuota: 5,
         hasQuotaRoom: roomFor(5),
@@ -1270,6 +1284,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       const winnerJob = makeJob(jobOverrides);
       const duplicateJob = makeJob(jobOverrides);
       const outcome = await repository.createWithAdmission({
+        backlogRefusal: () => undefined,
         job: duplicateJob,
         monthlyQuota,
         hasQuotaRoom: roomFor(monthlyQuota),
@@ -1315,6 +1330,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const first = await repository.createWithAdmission({
       job: firstJob,
       monthlyQuota: 10,
+      backlogRefusal: () => undefined,
       hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
@@ -1327,6 +1343,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       createdAt: secondCreatedAt,
     });
     const second = await repository.createWithAdmission({
+      backlogRefusal: () => undefined,
       job: secondJob,
       monthlyQuota: 10,
       hasQuotaRoom: roomFor(10),
