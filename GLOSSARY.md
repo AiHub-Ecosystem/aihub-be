@@ -286,11 +286,15 @@ from an Organization and its API keys, and may belong to zero or more
 Organizations through Organization Membership.
 _Avoid_: customer account (ambiguous between a person and an Organization)
 
+<a id="verification-sign-in"></a>
+
 **Verification Sign-in**:
 The one-time sign-in a **Verification Token** may authorize for the browser
 holding its **Signup Browser Binding**, creating either a **Refresh Session**
 or a **Web Session**. It is separate from **Email Verification** and spends the
 token's **Verification Sign-in capability**.
+
+<a id="verification-sign-in-capability"></a>
 
 **Verification Sign-in capability**:
 The unused permission associated with a **Verification Token** to perform one
