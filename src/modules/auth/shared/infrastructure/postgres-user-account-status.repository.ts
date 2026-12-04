@@ -17,6 +17,7 @@ import {
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import {
+  cancelVerificationSignIn,
   findActiveActorId,
   lockActorAndTarget,
   recordStatusAudit,
@@ -122,6 +123,12 @@ export class PostgresUserAccountStatusRepository
           data: { status: 'active', updatedAt: input.occurredAt },
         });
 
+        const verificationSignIns = await cancelVerificationSignIn(
+          transaction,
+          target.id,
+          input.occurredAt,
+        );
+
         await recordStatusAudit(transaction, {
           userAccountId: target.id,
           actorUserAccountId: actorId,
@@ -134,6 +141,7 @@ export class PostgresUserAccountStatusRepository
           kind: 'restored',
           userId: target.id,
           username: target.username,
+          verificationSignIns,
         };
       });
     } catch (error) {

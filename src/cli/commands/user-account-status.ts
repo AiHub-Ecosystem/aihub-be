@@ -90,9 +90,10 @@ export async function runDisableUserAccountCommand(
     webSessions,
     verificationTokens,
     passwordResetTokens,
+    verificationSignIns,
   } = result.revokedSessions;
   emit(
-    `Disabled User Account ${result.username} (${result.userId}) and revoked ${refreshTokens} refresh sessions, ${webSessions} web sessions, ${verificationTokens} verification tokens, and ${passwordResetTokens} password reset tokens; recorded as ${requestId}.`,
+    `Disabled User Account ${result.username} (${result.userId}) and revoked ${refreshTokens} refresh sessions, ${webSessions} web sessions, ${verificationTokens} verification tokens, ${passwordResetTokens} password reset tokens, and ${verificationSignIns} verification sign-ins; recorded as ${requestId}.`,
   );
   return result.kind;
 }
@@ -149,7 +150,7 @@ export async function runRestoreUserAccountCommand(
   }
 
   emit(
-    `Restored User Account ${result.username} (${result.userId}) to active without restoring revoked sessions; recorded as ${requestId}.`,
+    `Restored User Account ${result.username} (${result.userId}) to active without restoring revoked sessions, and cancelled ${result.verificationSignIns} verification sign-ins; recorded as ${requestId}.`,
   );
   return result.kind;
 }

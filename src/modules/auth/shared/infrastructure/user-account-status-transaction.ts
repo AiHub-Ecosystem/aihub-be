@@ -141,6 +141,24 @@ export async function recordStatusAudit(
   });
 }
 
+/** Cancels verified, bound, unused Verification Sign-ins under the account lock. */
+export async function cancelVerificationSignIn(
+  transaction: AuthTransactionClient,
+  userAccountId: string,
+  at: Date,
+): Promise<number> {
+  const result = await transaction.emailVerificationToken.updateMany({
+    where: {
+      userAccountId,
+      consumedReason: 'verified',
+      browserBindingHash: { not: null },
+      signedInAt: null,
+    },
+    data: { signedInAt: at },
+  });
+  return result.count;
+}
+
 /** Ends every session and open credential of one account (ADR-0158). */
 export async function revokeAccountSessions(
   transaction: AuthTransactionClient,
@@ -164,10 +182,16 @@ export async function revokeAccountSessions(
     where: { userAccountId, consumedAt: null },
     data: { consumedAt: at },
   });
+  const verificationSignIns = await cancelVerificationSignIn(
+    transaction,
+    userAccountId,
+    at,
+  );
   return {
     refreshTokens: refreshResult.count,
     webSessions: webSessionResult.count,
     verificationTokens: verificationResult.count,
     passwordResetTokens: passwordResetResult.count,
+    verificationSignIns,
   };
 }

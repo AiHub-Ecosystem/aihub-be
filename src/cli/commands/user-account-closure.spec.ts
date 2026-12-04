@@ -84,6 +84,7 @@ const CLOSED = {
     webSessions: 1,
     verificationTokens: 0,
     passwordResetTokens: 1,
+    verificationSignIns: 4,
   },
   disabledMemberships: 3,
 };
@@ -109,7 +110,7 @@ describe('runCloseUserAccountCommand', () => {
     expect(erasedIds).toEqual(['usr_target']);
     expect(lines).toContain('auth_identities: erased');
     expect(lines[0]).toMatch(
-      /^Closed User Account targetuser \(usr_target\): revoked 2 refresh sessions, 1 web sessions, 0 verification tokens, and 1 password reset tokens, and disabled 3 memberships; recorded as req_/,
+      /^Closed User Account targetuser \(usr_target\): revoked 2 refresh sessions, 1 web sessions, 0 verification tokens, 1 password reset tokens, and 4 verification sign-ins, and disabled 3 memberships; recorded as req_/,
     );
   });
 
@@ -123,7 +124,7 @@ describe('runCloseUserAccountCommand', () => {
     expect(calls[0]?.dryRun).toBe(true);
     expect(erasedIds).toEqual([]);
     expect(lines[0]).toBe(
-      'Dry run: would close User Account targetuser (usr_target), revoking 2 refresh sessions, 1 web sessions, 0 verification tokens, and 1 password reset tokens, and disabling 3 memberships; nothing was changed.',
+      'Dry run: would close User Account targetuser (usr_target), revoking 2 refresh sessions, 1 web sessions, 0 verification tokens, 1 password reset tokens, and 4 verification sign-ins, and disabling 3 memberships; nothing was changed.',
     );
   });
 

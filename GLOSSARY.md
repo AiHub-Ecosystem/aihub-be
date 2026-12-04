@@ -286,6 +286,18 @@ from an Organization and its API keys, and may belong to zero or more
 Organizations through Organization Membership.
 _Avoid_: customer account (ambiguous between a person and an Organization)
 
+**Verification Sign-in**:
+The one-time sign-in a **Verification Token** may authorize for the browser
+holding its **Signup Browser Binding**, creating either a **Refresh Session**
+or a **Web Session**. It is separate from **Email Verification**.
+
+**Verification Sign-in capability**:
+The unused permission associated with a **Verification Token** to perform one
+**Verification Sign-in**. Acknowledging **Email Verification** alone does not
+spend this permission. Only a **Verification Sign-in** spends it; a password
+reset, password change, operator disable or restore, or **Account closure**
+cancels it.
+
 **Account closure**:
 The one-way act that ends an **AIHUB User Account**, stops sign-in, and ends
 every session. It begins **Account erasure**, which can finish after the account

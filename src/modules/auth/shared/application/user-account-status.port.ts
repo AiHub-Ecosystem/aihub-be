@@ -12,6 +12,7 @@ export interface RevokedSessionsCount {
   readonly webSessions: number;
   readonly verificationTokens: number;
   readonly passwordResetTokens: number;
+  readonly verificationSignIns: number;
 }
 
 export type DisableUserAccountResult =
@@ -46,6 +47,7 @@ export type RestoreUserAccountResult =
       readonly kind: 'restored';
       readonly userId: string;
       readonly username: string;
+      readonly verificationSignIns: number;
     }
   | {
       readonly kind: 'unchanged';

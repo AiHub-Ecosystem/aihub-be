@@ -214,6 +214,7 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
         webSessions: 1,
         verificationTokens: 1,
         passwordResetTokens: 1,
+        verificationSignIns: 0,
       },
     });
 
@@ -320,6 +321,7 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
       kind: 'restored',
       userId: targetUserId,
       username: 'target_bob',
+      verificationSignIns: 0,
     });
 
     // Revoked refresh tokens remain revoked and STILL refused

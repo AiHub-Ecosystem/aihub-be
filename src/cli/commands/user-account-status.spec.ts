@@ -29,12 +29,14 @@ class UserAccountStatusFake implements UserAccountStatusPort {
         webSessions: 1,
         verificationTokens: 1,
         passwordResetTokens: 1,
+        verificationSignIns: 3,
       },
     },
     private readonly restoreResult: RestoreUserAccountResult = {
       kind: 'restored',
       userId: 'usr_target',
       username: 'targetuser',
+      verificationSignIns: 2,
     },
     private readonly revokeAllResult: RevokeAllRefreshSessionsResult = {
       kind: 'revoked',
@@ -87,7 +89,7 @@ describe('runDisableUserAccountCommand', () => {
     expect(repository.disableCalls[0]?.actorUsername).toBe('operator_alice');
     expect(repository.closed).toBe(true);
     expect(lines[0]).toMatch(
-      /Disabled User Account targetuser \(usr_target\) and revoked 2 refresh sessions, 1 web sessions, 1 verification tokens, and 1 password reset tokens; recorded as req_/,
+      /Disabled User Account targetuser \(usr_target\) and revoked 2 refresh sessions, 1 web sessions, 1 verification tokens, 1 password reset tokens, and 3 verification sign-ins; recorded as req_/,
     );
   });
 
@@ -161,7 +163,7 @@ describe('runRestoreUserAccountCommand', () => {
     expect(repository.restoreCalls).toHaveLength(1);
     expect(repository.closed).toBe(true);
     expect(lines[0]).toMatch(
-      /Restored User Account targetuser \(usr_target\) to active without restoring revoked sessions; recorded as req_/,
+      /Restored User Account targetuser \(usr_target\) to active without restoring revoked sessions, and cancelled 2 verification sign-ins; recorded as req_/,
     );
   });
 
