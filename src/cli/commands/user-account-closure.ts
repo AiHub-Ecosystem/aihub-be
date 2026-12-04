@@ -107,7 +107,7 @@ export async function runEraseUserAccountCommand(
 }
 
 function sessions(counts: RevokedSessionsCount): string {
-  return `${counts.refreshTokens} refresh sessions, ${counts.webSessions} web sessions, ${counts.verificationTokens} verification tokens, and ${counts.passwordResetTokens} password reset tokens`;
+  return `${counts.refreshTokens} refresh sessions, ${counts.webSessions} web sessions, ${counts.verificationTokens} verification tokens, ${counts.passwordResetTokens} password reset tokens, and ${counts.verificationSignIns} verification sign-ins`;
 }
 
 /**

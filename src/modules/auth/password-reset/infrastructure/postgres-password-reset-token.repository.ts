@@ -18,6 +18,7 @@ import {
   lockIssuableIdentity,
   lockOwningAccount,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import { cancelVerificationSignIn } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
 
 /** The password-reset token and its account, as the two reads project them. */
@@ -218,22 +219,14 @@ export class PostgresPasswordResetTokenRepository
       await revokeUserWebSessions(transaction, inspection.userId, input.now);
       // A reset closes every way into the account it was meant to close. An
       // open verification token is superseded, and a verified token that has
-      // not signed in yet spends its one claim by recording the sign-in
+      // not signed in yet loses its one claim by recording signedInAt
       // (#437 TM-05). Only a bound token can ever sign in, so a token without
       // a binding is left as verification alone.
       await transaction.emailVerificationToken.updateMany({
         where: { userAccountId: inspection.userId, consumedAt: null },
         data: { consumedAt: input.now, consumedReason: 'superseded' },
       });
-      await transaction.emailVerificationToken.updateMany({
-        where: {
-          userAccountId: inspection.userId,
-          consumedReason: 'verified',
-          signedInAt: null,
-          browserBindingHash: { not: null },
-        },
-        data: { signedInAt: input.now },
-      });
+      await cancelVerificationSignIn(transaction, inspection.userId, input.now);
       return { kind: 'reset', userId: inspection.userId };
     });
   }

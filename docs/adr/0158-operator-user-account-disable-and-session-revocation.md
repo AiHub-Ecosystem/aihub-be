@@ -32,3 +32,25 @@ Prior to this decision, responding to an abusive or compromised AIHUB User Accou
 - All sessions and open tokens are invalidated atomically upon disable.
 - Restoring an account restores access permissions without reviving revoked sessions.
 - Pre-disable User Access JWTs carry an accepted residual window of at most 15 minutes upon reactivation, documented and tested.
+
+## Amended 2026-12-04 — Verification Sign-in containment (#2127)
+
+Operator disable and **Account closure** cancel every unused **Verification
+Sign-in capability** in the same transaction as the account status change,
+session revocation, and status audit. `user:restore` also cancels any that remain
+in its existing account-locked transaction, including capabilities left by an
+account disable performed before this amendment. No deploy-time sweep is needed.
+
+The shared `cancelVerificationSignIn(transaction, userAccountId, at)` helper
+sets `signedInAt = at` on every account token with `consumedReason = 'verified'`,
+a non-null `browserBindingHash`, and a null `signedInAt`. It returns a separate
+`verificationSignIns` count for operator reporting. This is the password-reset
+mechanism, reused without a new column or migration; the parallel password-change
+rule in [#2170](https://github.com/AiHub-Ecosystem/aihub-be/issues/2170) uses the
+same helper.
+
+An old, unexpired verified token still receives the normal verification-only
+acknowledgement without Refresh Session or Web Session credentials. This leaves
+unchanged the pre-existing User Access JWT tail accepted above, account-lock
+serialization, ordinary deferred Verification Sign-in outside containment,
+single-claim atomicity, and current MFA checks. No new fence or recheck is added.

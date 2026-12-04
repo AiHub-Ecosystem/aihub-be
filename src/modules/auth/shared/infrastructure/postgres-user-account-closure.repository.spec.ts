@@ -49,6 +49,7 @@ describe('PostgresUserAccountClosureRepository', () => {
       { count: 1 }, // webSession.updateMany
       { count: 0 }, // emailVerificationToken.updateMany
       { count: 1 }, // passwordResetToken.updateMany
+      { count: 3 }, // unused Verification Sign-ins
       { id: 'uasa_1' }, // userAccountStatusAudit.create
     ];
     const memberships = releasing({
@@ -71,6 +72,7 @@ describe('PostgresUserAccountClosureRepository', () => {
         webSessions: 1,
         verificationTokens: 0,
         passwordResetTokens: 1,
+        verificationSignIns: 3,
       },
       disabledMemberships: 2,
     });
@@ -201,6 +203,7 @@ describe('PostgresUserAccountClosureRepository', () => {
       { count: 0 },
       { count: 0 },
       { count: 0 },
+      { count: 0 },
       { id: 'uasa_1' },
     ];
     const repository = new PostgresUserAccountClosureRepository(
@@ -222,6 +225,7 @@ describe('PostgresUserAccountClosureRepository', () => {
         webSessions: 0,
         verificationTokens: 0,
         passwordResetTokens: 0,
+        verificationSignIns: 0,
       },
       disabledMemberships: 1,
     });

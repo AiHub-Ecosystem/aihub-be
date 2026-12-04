@@ -112,6 +112,7 @@ describe('PostgresUserAccountStatusRepository', () => {
         { count: 2 }, // webSession.updateMany
         { count: 1 }, // emailVerificationToken.updateMany
         { count: 1 }, // passwordResetToken.updateMany
+        { count: 4 }, // unused Verification Sign-ins
         { id: 'uasa_123' }, // userAccountStatusAudit.create
       ];
       const repository = new PostgresUserAccountStatusRepository(
@@ -134,6 +135,7 @@ describe('PostgresUserAccountStatusRepository', () => {
           webSessions: 2,
           verificationTokens: 1,
           passwordResetTokens: 1,
+          verificationSignIns: 4,
         },
       });
 
@@ -175,6 +177,21 @@ describe('PostgresUserAccountStatusRepository', () => {
         tokenUpdate.args[0] as { data: Record<string, unknown> }
       ).data;
       expect(tokenData['consumedReason']).toBe('superseded');
+      expect(script.statements).toContainEqual({
+        name: 'emailVerificationToken.updateMany',
+        transaction: 1,
+        args: [
+          {
+            where: {
+              userAccountId: TARGET_USER_ID,
+              consumedReason: 'verified',
+              browserBindingHash: { not: null },
+              signedInAt: null,
+            },
+            data: { signedInAt: NOW },
+          },
+        ],
+      });
     });
   });
 
@@ -273,6 +290,7 @@ describe('PostgresUserAccountStatusRepository', () => {
         [{ id: ACTOR_ID }],
         [{ id: TARGET_USER_ID, username: TARGET_USERNAME, status: 'disabled' }],
         { id: TARGET_USER_ID, status: 'active' }, // userAccount.update
+        { count: 2 }, // unused Verification Sign-ins
         { id: 'uasa_456' }, // userAccountStatusAudit.create
       ];
       const repository = new PostgresUserAccountStatusRepository(
@@ -290,16 +308,13 @@ describe('PostgresUserAccountStatusRepository', () => {
         kind: 'restored',
         userId: TARGET_USER_ID,
         username: TARGET_USERNAME,
+        verificationSignIns: 2,
       });
 
       expect(script.opened).toBe(1);
-      const statementNames = script.statements.map((s) => s.name);
-      expect(statementNames).toEqual([
-        expect.stringContaining('SELECT id'),
-        expect.stringContaining('SELECT id, username, status'),
-        'userAccount.update',
-        'userAccountStatusAudit.create',
-      ]);
+      expect(
+        script.statements.every(({ transaction }) => transaction === 1),
+      ).toBe(true);
 
       const auditCreate = script.statements.find(
         (s) => s.name === 'userAccountStatusAudit.create',

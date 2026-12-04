@@ -260,6 +260,7 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
         webSessions: 1,
         verificationTokens: 1,
         passwordResetTokens: 1,
+        verificationSignIns: 0,
       },
       disabledMemberships: 2,
     });
