@@ -6,6 +6,11 @@ import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { hashOpaqueToken } from '@/common/security/opaque-token-issuer';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
+import {
+  EmailDeliverabilityModule,
+  RESEND_WEBHOOK_EVENT_PURGER,
+  type ResendWebhookEventPurger,
+} from '@/modules/auth/email-deliverability/public';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import {
   AUTH_RATE_LIMITER,
@@ -103,6 +108,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
     PersistenceModule,
     SecretsModule,
     AuthRateLimitModule,
+    EmailDeliverabilityModule,
   ],
   providers: [
     {
@@ -279,6 +285,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         providerOutageCircuit: EmailProviderOutageCircuitPort,
         secrets: RuntimeSecretProvider,
         connections: RuntimeConnectionConfigurationPort,
+        resendWebhookEvents: ResendWebhookEventPurger,
       ): EmailOutboxPollerScheduler => {
         const walSlotName = emailDeliveryWalSlot(
           configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
@@ -296,6 +303,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           walDispatchEnabled: connections.emailWalDatabaseUrl !== undefined,
           pruneExpiredRecipientLimits: () =>
             pruneExpiredAddressCounterWindows(runtime.prisma, new Date()),
+          pruneResendWebhookEvents: () => resendWebhookEvents.prune(new Date()),
           cancellations: () => store.cancellationTimestamps(),
           dailyBudget: () => dailyBudget.usage(),
           walSlotHealth: () => store.readWalSlotHealth(),
@@ -322,6 +330,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         EMAIL_PROVIDER_OUTAGE_CIRCUIT,
         RUNTIME_SECRET_PROVIDER,
         RUNTIME_CONNECTION_CONFIGURATION,
+        RESEND_WEBHOOK_EVENT_PURGER,
       ],
     },
     {

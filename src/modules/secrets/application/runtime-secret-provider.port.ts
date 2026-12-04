@@ -14,6 +14,7 @@ export interface SeaweedFsRuntimeSecrets {
 
 export interface ResendRuntimeSecrets {
   readonly apiKey: string;
+  readonly webhookSecret?: string;
 }
 
 export interface EmailOutboxRuntimeSecrets {

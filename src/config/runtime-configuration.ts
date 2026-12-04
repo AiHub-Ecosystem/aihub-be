@@ -320,6 +320,10 @@ const fields = {
     secret: true,
     requiredWhenSecretSource: true,
   },
+  RESEND_WEBHOOK_SECRET: {
+    kind: 'string',
+    secret: true,
+  },
   RESEND_FROM: { kind: 'string', requiredIn: PROD_MODES },
   CUSTOMER_WEB_BASE_URL: {
     kind: 'string',
@@ -505,6 +509,7 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'DOWNSTREAM_AI_SPEAKING_CLIENT_ID',
     'DOWNSTREAM_AI_SPEAKING_SECRET_KEY',
     'RESEND_API_KEY',
+    'RESEND_WEBHOOK_SECRET',
     'RESEND_FROM',
     'CUSTOMER_WEB_BASE_URL',
   ],

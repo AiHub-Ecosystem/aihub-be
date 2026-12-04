@@ -579,6 +579,58 @@ Three states an operator will meet need attention outside the poller:
 The `id` is safe to quote in a ticket. It is the correlation handle between the
 alert, this row, and the instance that emitted the event.
 
+## Resend Delivery Event receiver
+
+`POST /internal/webhooks/resend` authenticates the original request bytes
+with the three Svix headers and a five-minute clock window. A committed event
+or duplicate receives `204`. Signature refusal receives `401`, malformed event
+data receives `400`, and the 1 MiB body ceiling receives `413`. Missing webhook
+configuration and post-verification persistence or encryption failures receive
+`503` so Resend retries. Keep host time synchronized.
+
+Release N accepts the optional `resend.webhook_secret` bundle field and
+`RESEND_WEBHOOK_SECRET` in env mode. The CI boot document keeps the existing
+bundle shape to exercise an unprovisioned receiver. Deploy the reader before
+release N+1 adds `webhook_secret` to the Resend Vault bundle, provisioner and
+`ops/vault/templates/runtime-secrets.json.ctmpl`. Configure the Production and
+Sandbox endpoints in Resend for `email.bounced`, `email.complained` and
+`email.delivered` and provision each endpoint's own signing secret. This is the
+reader-first rollout required by ADR-0128 and ADR-0223.
+
+The captures in `test/fixtures/resend/*.capture.json` came from three live
+Resend test-address messages on 2026-12-04. Each fixture preserves the raw bytes
+as base64 and the received Svix headers. Its signing key belongs to the
+temporary capture webhook, which was deleted after verification. The retained
+fixture key allows deterministic signature replay at the captured time.
+
+Permanent bounces and complaints list the normalized recipient deployment-wide.
+Distinct delivery IDs update event count and minimum/maximum occurrence times.
+The earliest occurrence determines the reason, with the first commit winning a
+tie. Operator removal preserves its closed audit row, and a later qualifying
+event creates a fresh active listing. The writer finds active entries through
+every retained key fingerprint and re-encrypts matched entries under the current
+key. Retain earlier key material while rows still reference it and coordinate
+key retirement with the operator lifecycle work in #2240.
+
+For one outbox request, bind its ID as `$1` to correlate current event metadata.
+
+```sql
+SELECT event.svix_id, event.event_type, event.bounce_type,
+       event.occurred_at, event.received_at
+FROM resend_webhook_events event
+JOIN email_delivery_requests request
+  ON request.provider_message_id = event.email_id
+WHERE request.id = $1
+ORDER BY event.occurred_at, event.received_at;
+```
+
+The hourly scheduler purges joined events 30 days after receipt and unmatched
+events after 7 days. A provider ID committed later is considered by the next
+read or purge. Cleanup failures emit `resend_webhook_event_cleanup_failed`.
+`aihub_resend_webhook_total` counts responses with bounded `event_type`,
+`outcome`, `failure_class` and `http_status` labels. Inspect these signals and
+database rows when diagnosing retries. [ADR-0223](../adr/0223-resend-delivery-event-receiver.md)
+
 ## Authentication recipient counters
 
 The authentication email ceiling in [ADR-0096](../adr/0096-authentication-rate-limits-by-caller-and-address.md)

@@ -18,6 +18,7 @@ import type {
   UserAccessJwtRuntimeSecrets,
   WebSessionRuntimeSecrets,
 } from '@/modules/secrets/application/runtime-secret-provider.port';
+import { readResendSecrets } from './resend-runtime-secrets';
 
 type RuntimeSecretSource = 'env' | 'agent-file';
 type SecretValues = Readonly<Record<string, string | undefined>>;
@@ -161,6 +162,9 @@ function loadFromEnvironment(
   };
   const resend: ResendRuntimeSecrets = {
     apiKey: getRequired('RESEND_API_KEY', 'Resend API key'),
+    ...(hasValue(options.values['RESEND_WEBHOOK_SECRET'])
+      ? { webhookSecret: options.values['RESEND_WEBHOOK_SECRET'] }
+      : {}),
   };
   const userAccessJwt: UserAccessJwtRuntimeSecrets = {
     privateKeyPem: getRequired(
@@ -255,11 +259,7 @@ function loadFromAgentFile(
   const aiWriting: AiWritingRuntimeSecrets = {
     token: requiredRecordString(aiWritingRecord, 'token', 'ai-writing token'),
   };
-  const resendRecord = asRecord(root['resend'], 'Resend runtime secret bundle');
-  assertAllowedKeys(resendRecord, ['api_key'], 'Resend runtime secret bundle');
-  const resend: ResendRuntimeSecrets = {
-    apiKey: requiredRecordString(resendRecord, 'api_key', 'Resend API key'),
-  };
+  const resend = readResendSecrets(root['resend'], configurationError);
 
   const userAccessJwtRecord = asRecord(
     root['user-access-jwt'],

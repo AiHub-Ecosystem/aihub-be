@@ -1,0 +1,13 @@
+{
+  "source": "Live Resend Sandbox test-address webhook",
+  "captured_at": "2026-12-04T02:39:36.402Z",
+  "verified_at_capture": true,
+  "raw_body_base64": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wNFQwMjozOTozNC45MDFaIiwiZGF0YSI6eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wNFQwMjozOTozMy43NTVaIiwiZW1haWxfaWQiOiIwMWEyM2VlYi1kOGY4LTdjOGEtYWFlNi01ZDIzZDI4ZTIxNWEiLCJmcm9tIjoiYWlodWItdGVhbUBuZ29jYW5oMjAwNWl0LnNpdGUiLCJtZXNzYWdlX2lkIjoiPDAxMDYwMWEyM2VlYmRiNDUtNTU1NTMyOWYtYzMwZi00ZDEwLTkwM2ItM2FmYmE5ODY1MDNmLTAwMDAwMEBhcC1ub3J0aGVhc3QtMS5hbWF6b25zZXMuY29tPiIsInN1YmplY3QiOiJBSUhVQiBpc3N1ZSAyMjM5IHNpZ25lZCB3ZWJob29rIGZpeHR1cmUiLCJ0byI6WyJkZWxpdmVyZWQrYWlodWItMjIzOS0xNzk2MzUxOTMyMDAyQHJlc2VuZC5kZXYiXX0sInR5cGUiOiJlbWFpbC5kZWxpdmVyZWQifQ==",
+  "headers": {
+    "svix-id": "msg_3MzSbiPZ6NkfiGaHB3gcBFtXcPH",
+    "svix-timestamp": "1796351975",
+    "svix-signature": "v1,ygmZLUjSLAc6OvM4jfaQNPshKieduVE8MDc9320DXEg="
+  },
+  "retired_signing_secret": "whsec_bq2aS+gHxt8Je9Zt8I8j/BrYF2Z6ubDq",
+  "signing_secret_status": "Temporary fixture-only webhook deleted after capture"
+}

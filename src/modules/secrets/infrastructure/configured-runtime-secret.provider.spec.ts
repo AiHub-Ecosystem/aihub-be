@@ -8,6 +8,7 @@ const speakingClient = 'speaking-client';
 const speakingSecret = 'speaking-secret';
 const writingToken = 'writing-token';
 const resendApiKey = 'resend-api-key';
+const resendWebhookSecret = 'whsec_test-secret';
 const userAccessPrivateKey = 'user-access-private-key';
 const userAccessKeyId = 'user-access-key-id';
 const emailOutboxCurrentKeyId = '2026-10';
@@ -85,6 +86,38 @@ describe('ConfiguredRuntimeSecretProvider', () => {
         keyId: userAccessKeyId,
       },
       emailOutbox: emailOutboxSnapshot,
+    });
+  });
+
+  it('loads the optional Resend webhook secret from either source', () => {
+    expect(
+      new ConfiguredRuntimeSecretProvider(
+        options({
+          values: {
+            ...options().values,
+            RESEND_WEBHOOK_SECRET: resendWebhookSecret,
+          },
+        }),
+      ).getSnapshot().resend,
+    ).toEqual({ apiKey: resendApiKey, webhookSecret: resendWebhookSecret });
+
+    const provider = new ConfiguredRuntimeSecretProvider(
+      options({
+        source: 'agent-file',
+        secretsFile: 'runtime-secrets.json',
+        readFile: () =>
+          agentDocument({
+            'web-session': { client_secret: bffClientSecret },
+            resend: {
+              api_key: resendApiKey,
+              webhook_secret: resendWebhookSecret,
+            },
+          }),
+      }),
+    );
+    expect(provider.getSnapshot().resend).toEqual({
+      apiKey: resendApiKey,
+      webhookSecret: resendWebhookSecret,
     });
   });
 

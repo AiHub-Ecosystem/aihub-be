@@ -39,6 +39,7 @@ function runtimeSecrets() {
   return {
     'ai-speaking': { client_id: FAKE, secret_key: FAKE },
     'ai-writing': { token: FAKE },
+    // Release N boots with the existing Vault shape before N+1 renders the key.
     resend: { api_key: FAKE },
     'user-access-jwt': {
       private_key_pem: privateKeyPem(

@@ -168,6 +168,23 @@ model EmailDeliveryRequest {
   @@map("email_delivery_requests")
 }
 
+/// Verified Resend webhook metadata retained for deduplication and later
+/// provider-message correlation. The provider payload and recipient are not
+/// stored.
+/// @owner auth
+model ResendWebhookEvent {
+  svixId      String    @id @map("svix_id")
+  emailId     String?   @map("email_id")
+  eventType   String    @map("event_type")
+  bounceType  String?   @map("bounce_type")
+  occurredAt  DateTime? @map("occurred_at") @db.Timestamptz(6)
+  receivedAt  DateTime  @map("received_at") @db.Timestamptz(6)
+
+  @@index([emailId], map: "resend_webhook_events_email_id_idx")
+  @@index([receivedAt], map: "resend_webhook_events_received_at_idx")
+  @@map("resend_webhook_events")
+}
+
 /// A short-lived keyed fingerprint budget for authentication email recipients.
 /// The retained keyring lets writers find an active window after rotation.
 /// @owner auth

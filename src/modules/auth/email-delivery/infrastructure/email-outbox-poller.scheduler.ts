@@ -53,6 +53,7 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly walDispatchEnabled?: boolean;
   readonly backlog?: () => Promise<readonly EmailOutboxBacklogSample[]>;
   readonly pruneExpiredRecipientLimits?: () => Promise<number>;
+  readonly pruneResendWebhookEvents?: () => Promise<number>;
   readonly cancellations?: () => Promise<
     readonly EmailOutboxCancellationSample[]
   >;
@@ -93,6 +94,9 @@ export class EmailOutboxPollerScheduler
   private readonly pruneExpiredRecipientLimits?:
     | (() => Promise<number>)
     | undefined;
+  private readonly pruneResendWebhookEvents?:
+    | (() => Promise<number>)
+    | undefined;
   private readonly cancellations?:
     | (() => Promise<readonly EmailOutboxCancellationSample[]>)
     | undefined;
@@ -126,6 +130,7 @@ export class EmailOutboxPollerScheduler
     this.walDispatchEnabled = options.walDispatchEnabled ?? true;
     this.backlog = options.backlog;
     this.pruneExpiredRecipientLimits = options.pruneExpiredRecipientLimits;
+    this.pruneResendWebhookEvents = options.pruneResendWebhookEvents;
     this.cancellations = options.cancellations;
     this.dailyBudget = options.dailyBudget;
     this.providerOutageDuration = options.providerOutageDuration;
@@ -171,7 +176,10 @@ export class EmailOutboxPollerScheduler
     await this.reportMissingQueuedKeyVersions();
     await this.runRecipientKeyGate(true);
     this.timer.start();
-    if (this.pruneExpiredRecipientLimits !== undefined) {
+    if (
+      this.pruneExpiredRecipientLimits !== undefined ||
+      this.pruneResendWebhookEvents !== undefined
+    ) {
       // The startup prune already ran, so the first cleanup tick waits a
       // jittered full interval rather than a stagger within one.
       void this.pruneExpiredRecipientCounters();
@@ -317,12 +325,22 @@ export class EmailOutboxPollerScheduler
     this.pruning = true;
     backgroundWorkStarted();
     try {
-      await this.pruneExpiredRecipientLimits?.();
-    } catch (error: unknown) {
-      this.logger.error({
-        event: 'authentication_email_recipient_counter_cleanup_failed',
-        failure_class: emailOutboxFailureClass(error),
-      });
+      for (const [cleanup, event] of [
+        [
+          this.pruneExpiredRecipientLimits,
+          'authentication_email_recipient_counter_cleanup_failed',
+        ],
+        [this.pruneResendWebhookEvents, 'resend_webhook_event_cleanup_failed'],
+      ] as const) {
+        try {
+          await cleanup?.();
+        } catch (error: unknown) {
+          this.logger.error({
+            event,
+            failure_class: emailOutboxFailureClass(error),
+          });
+        }
+      }
     } finally {
       this.pruning = false;
       backgroundWorkSettled();

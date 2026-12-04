@@ -21,6 +21,7 @@ import {
   bootstrapConfiguration,
 } from './config/bootstrap-configuration';
 import { getRuntimeConfiguration } from './config/runtime-configuration';
+import { registerResendWebhookRawBodyHook } from './modules/auth/public/resend-webhook';
 import {
   SHEDDING_LEVEL,
   type SheddingLevelPort,
@@ -31,6 +32,10 @@ import {
   PUBLIC_API_MAJOR_USAGE_BUFFER,
   type PublicApiMajorUsageBuffer,
 } from './modules/metering/public/public-api-major-usage';
+import {
+  RUNTIME_SECRET_PROVIDER,
+  type RuntimeSecretProvider,
+} from './modules/secrets/application/runtime-secret-provider.port';
 import { registerSpeakingJsonBodyCancellation } from './modules/speaking/public/fastify-speaking-json-body.hook';
 import { registerSpeakingMultipartParser } from './modules/speaking/public/fastify-speaking-multipart.parser';
 import { registerRequestHooks } from './register-request-hooks';
@@ -111,6 +116,11 @@ export async function bootstrap(): Promise<void> {
 
   registerSpeakingMultipartParser(fastify);
   registerSpeakingJsonBodyCancellation(fastify);
+  const secrets = app.get<RuntimeSecretProvider>(RUNTIME_SECRET_PROVIDER);
+  registerResendWebhookRawBodyHook(
+    fastify,
+    () => secrets.getSnapshot().resend.webhookSecret,
+  );
 
   // Registered after the hooks so the scrape itself is counted on response;
   // its increment appears in the following scrape, after this body is sent.

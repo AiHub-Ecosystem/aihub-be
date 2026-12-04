@@ -11,6 +11,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | NotificationEvent                   | identity    | 8       |
 | AuthIdentity                        | auth        | 8       |
 | EmailDeliveryRequest                | auth        | 19      |
+| ResendWebhookEvent                  | auth        | 6       |
 | AuthEmailRecipientRateLimit         | auth        | 5       |
 | UndeliverableRecipient              | auth        | 13      |
 | AuthRegistrationAttemptCounter      | auth        | 5       |
@@ -151,6 +152,19 @@ Owner: `auth`
 | credentialId                | String?   | @map("credential_id")                                                                       |
 | firstProviderHandoffAt      | DateTime? | @map("first_provider_handoff_at") @db.Timestamptz(6)                                        |
 | providerMessageId           | String?   | @unique(map: "email_delivery_requests_provider_message_id_key") @map("provider_message_id") |
+
+## ResendWebhookEvent
+
+Owner: `auth`
+
+| Column     | Type      | Attributes                             |
+| ---------- | --------- | -------------------------------------- |
+| svixId     | String    | @id @map("svix_id")                    |
+| emailId    | String?   | @map("email_id")                       |
+| eventType  | String    | @map("event_type")                     |
+| bounceType | String?   | @map("bounce_type")                    |
+| occurredAt | DateTime? | @map("occurred_at") @db.Timestamptz(6) |
+| receivedAt | DateTime  | @map("received_at") @db.Timestamptz(6) |
 
 ## AuthEmailRecipientRateLimit
 

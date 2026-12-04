@@ -225,6 +225,27 @@ ship with #2240. The list is deployment-wide and not tied to an AIHUB User
 Account. Whether User Account erasure must also remove a matching entry is open
 and tracked in #2240; until then only an operator removes one.
 
+### Resend Delivery Events (A9)
+
+Postgres `resend_webhook_events` retains the Webhook Delivery ID,
+Provider Message ID, event type, bounce type, provider occurrence time and
+AIHUB receive time. The opaque identifiers are pseudonymous metadata that can
+be linked to a recipient through Resend and the Email Delivery Request. Their
+purpose is authenticated delivery deduplication, sender-reputation protection
+and operator correlation. Resend supplies this metadata, authorized AIHUB
+operators can read it, and database backups carry copies under the backup
+retention below. The verified recipient is processed transiently and a
+permanent bounce or complaint feeds the encrypted Undeliverable Recipient List.
+
+Retention starts at `received_at`. An event joined to
+`email_delivery_requests.provider_message_id` expires after 30 days, and an
+unmatched event expires after 7 days. Correlation is evaluated when read, so a
+later-committed outbox ID can join an earlier event. The existing hourly Email
+Outbox cleanup deletes expired events with up to one hour of scheduling lag
+while cleanup is healthy. Receiver telemetry uses bounded outcome, event-type,
+failure-class and HTTP-status fields. The retained event fields and rollout are
+defined in ADR-0223. [ADR-0223](../adr/0223-resend-delivery-event-receiver.md)
+
 ## Backup copies
 
 - Since [#281](https://github.com/AiHub-Ecosystem/aihub-be/issues/281), an

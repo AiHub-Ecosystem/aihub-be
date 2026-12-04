@@ -129,6 +129,7 @@ export async function resetIdentityTables(pool: Pool): Promise<void> {
       auth_email_recipient_rate_limits,
       auth_registration_attempt_counters,
       undeliverable_recipients,
+      resend_webhook_events,
       email_delivery_requests,
       user_mfa_recovery_codes,
       user_mfa_factors,
