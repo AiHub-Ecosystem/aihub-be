@@ -54,6 +54,7 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly backlog?: () => Promise<readonly EmailOutboxBacklogSample[]>;
   readonly pruneExpiredRecipientLimits?: () => Promise<number>;
   readonly pruneResendWebhookEvents?: () => Promise<number>;
+  readonly pruneUndeliverableRecipients?: () => Promise<number>;
   readonly cancellations?: () => Promise<
     readonly EmailOutboxCancellationSample[]
   >;
@@ -97,6 +98,9 @@ export class EmailOutboxPollerScheduler
   private readonly pruneResendWebhookEvents?:
     | (() => Promise<number>)
     | undefined;
+  private readonly pruneUndeliverableRecipients?:
+    | (() => Promise<number>)
+    | undefined;
   private readonly cancellations?:
     | (() => Promise<readonly EmailOutboxCancellationSample[]>)
     | undefined;
@@ -131,6 +135,7 @@ export class EmailOutboxPollerScheduler
     this.backlog = options.backlog;
     this.pruneExpiredRecipientLimits = options.pruneExpiredRecipientLimits;
     this.pruneResendWebhookEvents = options.pruneResendWebhookEvents;
+    this.pruneUndeliverableRecipients = options.pruneUndeliverableRecipients;
     this.cancellations = options.cancellations;
     this.dailyBudget = options.dailyBudget;
     this.providerOutageDuration = options.providerOutageDuration;
@@ -178,7 +183,8 @@ export class EmailOutboxPollerScheduler
     this.timer.start();
     if (
       this.pruneExpiredRecipientLimits !== undefined ||
-      this.pruneResendWebhookEvents !== undefined
+      this.pruneResendWebhookEvents !== undefined ||
+      this.pruneUndeliverableRecipients !== undefined
     ) {
       // The startup prune already ran, so the first cleanup tick waits a
       // jittered full interval rather than a stagger within one.
@@ -331,9 +337,19 @@ export class EmailOutboxPollerScheduler
           'authentication_email_recipient_counter_cleanup_failed',
         ],
         [this.pruneResendWebhookEvents, 'resend_webhook_event_cleanup_failed'],
+        [
+          this.pruneUndeliverableRecipients,
+          'undeliverable_recipient_cleanup_failed',
+        ],
       ] as const) {
         try {
-          await cleanup?.();
+          const deleted = await cleanup?.();
+          if (event === 'undeliverable_recipient_cleanup_failed') {
+            this.logger.log({
+              event: 'undeliverable_recipient_cleanup_completed',
+              deleted_count: deleted ?? 0,
+            });
+          }
         } catch (error: unknown) {
           this.logger.error({
             event,

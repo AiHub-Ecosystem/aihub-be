@@ -284,6 +284,18 @@ const revokeAllRefreshSessionsDescriptor = cliRunnerDescriptor(
   'runRevokeAllRefreshSessionsCommand',
   'revoke all refresh sessions command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientListCommand>} */
+const undeliverableRecipientListDescriptor = cliRunnerDescriptor(
+  'commands/undeliverable-recipient',
+  'runUndeliverableRecipientListCommand',
+  'Undeliverable Recipient list command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRemoveCommand>} */
+const undeliverableRecipientRemoveDescriptor = cliRunnerDescriptor(
+  'commands/undeliverable-recipient',
+  'runUndeliverableRecipientRemoveCommand',
+  'Undeliverable Recipient removal command is unavailable',
+);
 
 /** @template {CliRunner} T @param {CliRunnerDescriptor<T>} descriptor @param {Parameters<T>} args */
 async function runCliCommand(descriptor, ...args) {
@@ -314,6 +326,16 @@ async function runRestoreUserAccount(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
 async function runRevokeAllRefreshSessions(input) {
   return runCliCommand(revokeAllRefreshSessionsDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientListCommand>[0]} input */
+async function runUndeliverableRecipientList(input) {
+  return runCliCommand(undeliverableRecipientListDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRemoveCommand>[0]} input */
+async function runUndeliverableRecipientRemove(input) {
+  return runCliCommand(undeliverableRecipientRemoveDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>[0]} input */
@@ -1282,6 +1304,56 @@ async function userAccountErasureCommand(options) {
   if (outcome !== 'erased') throw new Error('user:erase did not complete');
 }
 
+/** @param {CliOptions} options */
+async function undeliverableRecipientListCommand(options) {
+  const requestedTarget = requiredOption(options, 'target');
+  const status = options.get('status') ?? 'active';
+  if (status !== 'active' && status !== 'removed' && status !== 'all') {
+    usageError();
+  }
+  const limit = positiveIntegerOption(options, 'limit', '100');
+  if (limit > 1000) usageError();
+  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+  requireTargetConfirmation(target.deployment, requestedTarget);
+  console.error(formatOperatorTarget(target));
+  await runUndeliverableRecipientList({
+    databaseUrl,
+    status,
+    limit,
+    ...(options.get('cursor') === undefined
+      ? {}
+      : { cursor: options.get('cursor') }),
+  });
+}
+
+/** @param {CliOptions} options */
+async function undeliverableRecipientRemoveCommand(options) {
+  const id = requiredOption(options, 'id');
+  requiredOption(options, 'target');
+  const reason = options.get('reason');
+  if (reason === undefined || reason.trim().length === 0) usageError();
+  if (
+    reason.length > 500 ||
+    Array.from(reason).some((character) => {
+      const code = character.codePointAt(0);
+      return code !== undefined && (code <= 0x1f || code === 0x7f);
+    })
+  ) {
+    usageError();
+  }
+  const safety = requireOperatorSafety(
+    await prepareOperatorMutation('email:undeliverable:remove', options),
+  );
+  await runUndeliverableRecipientRemove({
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    id,
+    reason,
+    dryRun: options.get('dry-run')?.trim().toLowerCase() === 'true',
+  });
+  void safety;
+}
+
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
 /** @param {CliOptions} options */
 async function revokeAllRefreshSessionsCommand(options) {
@@ -1628,6 +1700,7 @@ async function main() {
   }
   if (
     !isMutatingCommand(command, options) &&
+    command !== 'email:undeliverable:list' &&
     (options.has('target') || options.has('dry-run'))
   ) {
     usageError();
@@ -1708,6 +1781,14 @@ async function main() {
   }
   if (command === 'user:erase') {
     await userAccountErasureCommand(options);
+    return;
+  }
+  if (command === 'email:undeliverable:list') {
+    await undeliverableRecipientListCommand(options);
+    return;
+  }
+  if (command === 'email:undeliverable:remove') {
+    await undeliverableRecipientRemoveCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {

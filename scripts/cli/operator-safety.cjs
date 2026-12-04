@@ -49,6 +49,10 @@ const MUTATION_ACTIONS = {
   'session:revoke-all-refresh': [
     'revoke all refresh sessions for all accounts',
   ],
+  'email:undeliverable:remove': [
+    'remove an Undeliverable Recipient listing',
+    'id',
+  ],
 };
 /** @type {Readonly<Record<string, readonly string[]>>} */
 const MUTATION_PREVIEW_OPTIONS = {
@@ -108,6 +112,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user'],
   'session:revoke-all-refresh': ['actor'],
+  'email:undeliverable:remove': ['id', 'reason'],
 };
 /**
  * Options each Operator command accepts, beyond the `--target` / `--dry-run`
@@ -177,6 +182,8 @@ const COMMAND_OPTIONS = {
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user'],
   'session:revoke-all-refresh': ['actor'],
+  'email:undeliverable:list': ['status', 'limit', 'cursor'],
+  'email:undeliverable:remove': ['id', 'reason'],
 };
 const MUTATING_COMMANDS = new Set(Object.keys(MUTATION_ACTIONS));
 const CONTROL_PLANE_COMMANDS = new Set([
@@ -204,6 +211,7 @@ const NATIVE_DRY_RUN_COMMANDS = new Set([
   'usage:prune',
   'quota:reconcile',
   'user:close',
+  'email:undeliverable:remove',
 ]);
 
 /** @param {string | undefined} command @param {ReadonlyMap<string, string>} options @returns {boolean} */

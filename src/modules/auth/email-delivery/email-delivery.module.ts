@@ -304,6 +304,8 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           pruneExpiredRecipientLimits: () =>
             pruneExpiredAddressCounterWindows(runtime.prisma, new Date()),
           pruneResendWebhookEvents: () => resendWebhookEvents.prune(new Date()),
+          pruneUndeliverableRecipients: () =>
+            resendWebhookEvents.pruneClosedRecipients(new Date()),
           cancellations: () => store.cancellationTimestamps(),
           dailyBudget: () => dailyBudget.usage(),
           walSlotHealth: () => store.readWalSlotHealth(),

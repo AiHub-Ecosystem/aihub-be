@@ -5,6 +5,7 @@ import type { ResendWebhookEventInput } from '@/modules/auth/email-deliverabilit
 import {
   PostgresResendWebhookEventPurger,
   PostgresResendWebhookReceiver,
+  pruneClosedUndeliverableRecipients,
 } from '@/modules/auth/email-deliverability/infrastructure/postgres-resend-webhook-receiver';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
@@ -297,5 +298,28 @@ describe('verified Resend delivery persistence', () => {
         )
       ).rows.map((row) => row.svix_id),
     ).toEqual(['joined-live', 'unmatched-live']);
+  });
+
+  it('purges only closed listings after one year and keeps active rows', async () => {
+    await receiver.receive(
+      event('active', { recipient: 'active@example.com' }),
+    );
+    await receiver.receive(
+      event('closed', { recipient: 'closed@example.com' }),
+    );
+    await pool.query(
+      `UPDATE undeliverable_recipients
+       SET removed_at = $1, removed_reason = 'operator review',
+           removed_request_id = 'req_purge', removed_actor_source = 'self_declared_operator'
+       WHERE id = (SELECT id FROM undeliverable_recipients ORDER BY id DESC LIMIT 1)`,
+      [new Date(NOW.getTime() - 366 * 86400000)],
+    );
+    expect(await pruneClosedUndeliverableRecipients(client, NOW)).toBe(1);
+    expect(
+      (await listings()).filter((row) => row.removed_at === null),
+    ).toHaveLength(1);
+    expect(
+      (await listings()).filter((row) => row.removed_at !== null),
+    ).toHaveLength(0);
   });
 });

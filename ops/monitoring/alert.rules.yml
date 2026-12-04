@@ -279,7 +279,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "8e1743b179202e5b1a447a84bd4d2f66644e4450c7f56c56089e189e864ece58"
+          rules_sha256: "20d744c530086ecb039fda9505aa950caf7ae7c6d91e10da9eb8de3bd4f7e63b"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -450,6 +450,92 @@ groups:
           summary: "An AIHUB email credential expired before dispatch"
           description: "A {{ $labels.kind }} credential expired while queued. Check the outbox backlog and shared rate limiter."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#credential-expiry-alerts-other-cancellations-do-not
+
+      - alert: AIHUBEmailHardBounceRateHigh
+        expr: |
+          (
+            sum by (job) (increase(aihub_resend_webhook_classified_total{classification="hard_bounce"}[24h]))
+            / sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) > 0.02
+            and sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) >= 100
+            and sum by (job) (increase(aihub_resend_webhook_classified_total{classification="hard_bounce"}[24h])) >= 3
+          )
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB hard-bounce rate is above 2%"
+          description: "The verified hard-bounce rate on {{ $labels.job }} is above 2% over the last 24 hours with sufficient volume. Check Resend delivery attempts and the email-outbox runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+      - alert: AIHUBEmailHardBounceRateHigh
+        expr: |
+          (
+            sum by (job) (increase(aihub_resend_webhook_classified_total{classification="hard_bounce"}[24h]))
+            / sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) > 0.04
+            and sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) >= 100
+            and sum by (job) (increase(aihub_resend_webhook_classified_total{classification="hard_bounce"}[24h])) >= 3
+          )
+        for: 5m
+        labels:
+          severity: critical
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB hard-bounce rate is above 4%"
+          description: "The verified hard-bounce rate on {{ $labels.job }} is above 4% over the last 24 hours with sufficient volume. Pause risky sends and follow the email-outbox runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+      - alert: AIHUBEmailComplaintRateHigh
+        expr: |
+          (
+            sum by (job) (increase(aihub_resend_webhook_classified_total{classification="complaint"}[24h]))
+            / sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) > 0.001
+            and sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) >= 100
+            and sum by (job) (increase(aihub_resend_webhook_classified_total{classification="complaint"}[24h])) >= 2
+          )
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB complaint rate is above 0.1%"
+          description: "The verified complaint rate on {{ $labels.job }} is above 0.1% over the last 24 hours with sufficient volume. Check Resend delivery attempts and the email-outbox runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+      - alert: AIHUBEmailComplaintRateHigh
+        expr: |
+          (
+            sum by (job) (increase(aihub_resend_webhook_classified_total{classification="complaint"}[24h]))
+            / sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) > 0.003
+            and sum by (job) (increase(aihub_email_outbox_provider_accepted_total[24h])) >= 100
+            and sum by (job) (increase(aihub_resend_webhook_classified_total{classification="complaint"}[24h])) >= 2
+          )
+        for: 5m
+        labels:
+          severity: critical
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB complaint rate is above 0.3%"
+          description: "The verified complaint rate on {{ $labels.job }} is above 0.3% over the last 24 hours with sufficient volume. Pause risky sends and follow the email-outbox runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+      - alert: AIHUBEmailResendWebhookSilent
+        expr: |
+          sum by (job) (increase(aihub_email_outbox_provider_accepted_total[6h])) >= 20
+          and on (job) sum by (job) (increase(aihub_resend_webhook_valid_total[6h])) == 0
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB Resend webhook has been silent"
+          description: "{{ $labels.job }} accepted at least 20 email handoffs in six hours but received no valid signed webhook event. Check the endpoint, Vault secret, Resend delivery attempts and replay path."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
 
   - name: aihub-certificates-and-clock
     rules:

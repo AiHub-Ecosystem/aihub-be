@@ -3,6 +3,7 @@ import { sample } from '../../../../../../test/support/metrics/metric-sample';
 import {
   recordEmailDeliveryFailed,
   recordEmailOutboxBackpressureRefusal,
+  recordEmailOutboxFirstHandoff,
   recordEmailOutboxUnrecognisedPayload,
   recordEmailProviderMessageIdParseError,
   registerEmailDeliveryMetrics,
@@ -65,6 +66,20 @@ describe('email delivery failure metric', () => {
     expect(await getMetrics()).not.toContain(
       'aihub_email_delivery_failed_total{kind="cancelled"}',
     );
+  });
+});
+
+describe('provider acceptance metric', () => {
+  it('counts first provider handoffs by bounded email kind', async () => {
+    recordEmailOutboxFirstHandoff({
+      kind: 'verification_email',
+      latencyMs: 100,
+    });
+    expect(
+      await sample('aihub_email_outbox_provider_accepted_total', {
+        kind: 'verification_email',
+      }),
+    ).toBe('1');
   });
 });
 

@@ -631,6 +631,57 @@ read or purge. Cleanup failures emit `resend_webhook_event_cleanup_failed`.
 `outcome`, `failure_class` and `http_status` labels. Inspect these signals and
 database rows when diagnosing retries. [ADR-0223](../adr/0223-resend-delivery-event-receiver.md)
 
+### Resend delivery event operations
+
+The receiver exposes three bounded alert families in the `aihub-email-outbox`
+group. `AIHUBEmailHardBounceRateHigh` uses first provider handoffs and verified
+permanent-bounce events over 24 hours. It requires 100 handoffs and 3 events,
+then warns above 2% and becomes critical above 4%. `AIHUBEmailComplaintRateHigh`
+uses the same denominator, requires 2 events, warns above 0.1% and becomes
+critical above 0.3%. `AIHUBEmailResendWebhookSilent` warns when a tier has at
+least 20 provider handoffs in six hours and no valid signed webhook event in
+that window. Missing series and an idle tier do not fire these alerts.
+
+Start with the alert's `job` and the bounded metrics. A rising `unmatched`
+classification means Resend supplied a verified event before or without a
+matching `provider_message_id`; it still contributes to sender-reputation
+rates. A zero event count with no accepted handoffs is idle traffic. A zero
+valid-event count with accepted handoffs is a webhook path problem.
+
+Check the Resend dashboard's webhook delivery attempts for the endpoint and
+confirm the endpoint is the active Production or enabled Sandbox URL. Verify
+the Vault `resend.webhook_secret` bundle field is rendered in the runtime
+secret document without printing it. Check the application health and the
+`aihub_resend_webhook_total` response outcomes. A `401` indicates signature or
+clock mismatch, `400` indicates a signed payload boundary failure, and `503`
+indicates missing secret or a post-verification persistence failure.
+
+Restore the route, clock, Vault field or database dependency before replaying a
+delivery. Use Resend's delivery-attempt retry or provider-supported replay so
+the request passes the same signature verification, body validation and
+`svix-id` deduplication path. Do not insert rows directly or use a local bypass.
+
+Operators inspect listings with:
+
+```text
+bun run cli email:undeliverable:list --target production
+```
+
+The command defaults to active rows. Use `--status removed|all`, `--limit` up
+to 1000, and the returned opaque `--cursor` for subsequent pages. It prints
+decrypted addresses only as deliberate operator stdout. To close an active
+listing after verifying the provider evidence:
+
+```text
+bun run cli email:undeliverable:remove --target production --id <urc_id> --reason "mailbox restored"
+```
+
+Add `--dry-run true` to preview the close without writing. Removal stores the
+operator request ID and `self_declared_operator` actor source, preserves the
+closed audit row, and does not erase its ciphertext immediately. A later
+permanent bounce or complaint creates a new active listing. Closed rows older
+than one year are removed by the hourly email cleanup in batches of 5,000.
+
 ## Authentication recipient counters
 
 The authentication email ceiling in [ADR-0096](../adr/0096-authentication-rate-limits-by-caller-and-address.md)

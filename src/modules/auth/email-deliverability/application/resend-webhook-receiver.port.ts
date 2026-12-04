@@ -16,6 +16,7 @@ export const RESEND_WEBHOOK_RECEIVER = Symbol('RESEND_WEBHOOK_RECEIVER');
 
 export interface ResendWebhookEventPurger {
   prune(now: Date): Promise<number>;
+  pruneClosedRecipients(now: Date): Promise<number>;
 }
 
 export const RESEND_WEBHOOK_EVENT_PURGER = Symbol(

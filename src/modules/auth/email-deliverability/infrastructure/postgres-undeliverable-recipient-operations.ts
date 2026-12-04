@@ -1,0 +1,164 @@
+import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
+import type {
+  Cursor,
+  ListingRow,
+  ListingStatus,
+  UndeliverableRecipientRepository,
+} from '@/modules/auth/email-deliverability/application/undeliverable-recipient-operations.port';
+import {
+  authQueryRows,
+  authTransaction,
+} from '@/modules/auth/shared/infrastructure/auth-prisma';
+import {
+  EnvelopeCipher,
+  type EnvelopeKeyring,
+} from '@/modules/auth/shared/infrastructure/envelope-cipher';
+import type { Prisma, PrismaClient } from '@prisma-client/client';
+import { UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES } from './undeliverable-recipient-address-cipher';
+
+export class PostgresUndeliverableRecipientRepository
+  implements UndeliverableRecipientRepository
+{
+  constructor(
+    private readonly client: PrismaClient & {
+      readonly close?: () => Promise<void>;
+    },
+    private readonly secrets: EnvelopeKeyring,
+  ) {}
+
+  close(): Promise<void> {
+    return this.client.close?.() ?? Promise.resolve();
+  }
+
+  decrypt(ciphertext: string): string {
+    try {
+      return new EnvelopeCipher(
+        this.secrets,
+        'self-describing',
+        'v1',
+        UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES,
+      ).open(ciphertext, undefined);
+    } catch (error) {
+      throw internalError('Undeliverable Recipient address is unavailable', {
+        cause: error,
+      });
+    }
+  }
+
+  async list(input: {
+    readonly status: ListingStatus;
+    readonly limit: number;
+    readonly cursor?: string;
+  }): Promise<{
+    readonly rows: readonly ListingRow[];
+    readonly nextCursor?: string;
+  }> {
+    const values: unknown[] = [];
+    const clauses: string[] = [];
+    if (input.status === 'active') clauses.push('removed_at IS NULL');
+    if (input.status === 'removed') clauses.push('removed_at IS NOT NULL');
+    if (input.cursor !== undefined) {
+      const cursor = decodeCursor(input.cursor);
+      values.push(new Date(cursor.createdAt), cursor.id);
+      clauses.push(
+        `(created_at, id) < ($${values.length - 1}, $${values.length})`,
+      );
+    }
+    values.push(input.limit + 1);
+    const rows = await authQueryRows<ListingRow>(
+      this.client,
+      `SELECT id, address_ciphertext, reason, first_event_at, last_event_at,
+              event_count, created_at, removed_at, removed_reason,
+              removed_request_id, removed_actor_source
+       FROM undeliverable_recipients
+       ${clauses.length === 0 ? '' : `WHERE ${clauses.join(' AND ')}`}
+       ORDER BY created_at DESC, id DESC
+       LIMIT $${values.length}`,
+      values,
+    );
+    const page = rows.slice(0, input.limit);
+    const last = page.at(-1);
+    return {
+      rows: page,
+      ...(rows.length > input.limit && last !== undefined
+        ? { nextCursor: encodeCursor(last.created_at, last.id) }
+        : {}),
+    };
+  }
+
+  async remove(input: {
+    readonly id: string;
+    readonly reason: string;
+    readonly requestId: string;
+    readonly occurredAt: Date;
+    readonly dryRun: boolean;
+  }): Promise<
+    | 'removed'
+    | 'already_removed'
+    | 'not_found'
+    | 'would_remove'
+    | 'would_already_removed'
+  > {
+    const apply = async (transaction: Prisma.TransactionClient) => {
+      const rows = await authQueryRows<{ readonly removed_at: Date | null }>(
+        transaction,
+        'SELECT removed_at FROM undeliverable_recipients WHERE id = $1 FOR UPDATE',
+        [input.id],
+      );
+      const row = rows[0];
+      if (row === undefined) return 'not_found' as const;
+      if (row.removed_at !== null) return 'already_removed' as const;
+      if (!input.dryRun) {
+        await authQueryRows(
+          transaction,
+          `UPDATE undeliverable_recipients
+           SET removed_at = $2, removed_reason = $3,
+               removed_request_id = $4, removed_actor_source = 'self_declared_operator'
+           WHERE id = $1`,
+          [input.id, input.occurredAt, input.reason, input.requestId],
+        );
+      }
+      return input.dryRun ? ('would_remove' as const) : ('removed' as const);
+    };
+    if (input.dryRun) {
+      const rows = await authQueryRows<{ readonly removed_at: Date | null }>(
+        this.client,
+        'SELECT removed_at FROM undeliverable_recipients WHERE id = $1',
+        [input.id],
+      );
+      const row = rows[0];
+      if (row === undefined) return 'not_found';
+      return row.removed_at === null ? 'would_remove' : 'would_already_removed';
+    }
+    return authTransaction(this.client, apply);
+  }
+}
+
+function encodeCursor(createdAt: Date, id: string): string {
+  return Buffer.from(
+    JSON.stringify({ createdAt: createdAt.toISOString(), id }),
+  ).toString('base64url');
+}
+
+function decodeCursor(value: string): Cursor {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(value, 'base64url').toString('utf8'),
+    );
+    if (
+      !isRecord(parsed) ||
+      typeof parsed['createdAt'] !== 'string' ||
+      typeof parsed['id'] !== 'string'
+    )
+      throw internalError('operator cursor is invalid');
+    const createdAt = parsed['createdAt'];
+    const id = parsed['id'];
+    const date = new Date(createdAt);
+    if (Number.isNaN(date.getTime()) || id.length === 0)
+      throw internalError('operator cursor is invalid');
+    return { createdAt, id };
+  } catch {
+    throw internalError('operator cursor is invalid');
+  }
+}

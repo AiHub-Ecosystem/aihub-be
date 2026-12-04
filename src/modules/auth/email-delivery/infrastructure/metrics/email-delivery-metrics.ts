@@ -57,6 +57,13 @@ const emailProviderMessageIdParseErrorTotal = new Counter({
   registers: [registry],
 });
 
+const emailProviderAcceptedTotal = new Counter({
+  name: 'aihub_email_outbox_provider_accepted_total',
+  help: 'Email Delivery Requests accepted by the provider on their first handoff, by kind.',
+  labelNames: ['kind'],
+  registers: [registry],
+});
+
 /**
  * Counts WAL messages for a kind only a newer release knows (#2005). No label:
  * the kind is outside this release's bounded label domain.
@@ -88,6 +95,7 @@ export function recordEmailOutboxFirstHandoff(handoff: {
   readonly kind: EmailDeliveryKindLabel;
   readonly latencyMs: number;
 }): void {
+  emailProviderAcceptedTotal.inc({ kind: handoff.kind });
   emailOutboxFirstHandoffSeconds.observe(
     { kind: handoff.kind },
     Math.max(0, handoff.latencyMs) / 1_000,
@@ -145,6 +153,7 @@ export function registerEmailDeliveryMetrics(
 ): void {
   emailOutboxBacklogMetric.setLabels(kinds);
   for (const kind of kinds) {
+    emailProviderAcceptedTotal.inc({ kind }, 0);
     emailDeliveryFailedTotal.inc({ kind }, 0);
     emailOutboxUnrecognisedPayloadTotal.inc({ kind }, 0);
     emailProviderMessageIdParseErrorTotal.inc({ kind, reason: 'missing' }, 0);

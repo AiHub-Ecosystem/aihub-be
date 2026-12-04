@@ -5,6 +5,82 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="hard_bounce"}'
+        values: "0 3 5"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailHardBounceRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB hard-bounce rate is above 2%"
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="hard_bounce"}'
+        values: "0 5 10"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailHardBounceRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 100 200"
+      - series: 'aihub_resend_webhook_classified_total{job="aihub-production-app",classification="complaint"}'
+        values: "0 1 2"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AIHUBEmailComplaintRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+
+  - interval: 1h
+    input_series:
+      - series: 'aihub_email_outbox_provider_accepted_total{job="aihub-production-app",kind="verification_email"}'
+        values: "0 20"
+      - series: 'aihub_resend_webhook_valid_total{job="aihub-production-app"}'
+        values: "0 0"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: AIHUBEmailResendWebhookSilent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+
   - interval: 1m
     input_series:
       - series: 'up{job="aihub-pgbouncer",instance="172.27.0.1:19105"}'
