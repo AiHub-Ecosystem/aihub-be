@@ -321,6 +321,33 @@ export async function previousDeployedRelease({
       const alternate = await correlatedRun(activeSha);
       const viaCi = alternate === null ? null : await scan([alternate]);
       if (viaCi !== null) return viaCi;
+
+      // A reviewed host recovery can put the CI-published image back in
+      // service after the corresponding CD cutover was superseded. The host
+      // revision is the active-source proof, while the CD artifact still
+      // supplies the immutable digest for N-1.
+      if (alternate !== null) {
+        const deployJob = (await jobsFor(alternate.id)).find(
+          (job) => job.name === 'Blue-green deploy to VPS',
+        );
+        const tierDeploy = deployJob?.steps?.find(
+          (step) => step.name === stepName,
+        );
+        const finalHealthWindow = deployJob?.steps?.find(
+          (step) => step.name === 'Final public health window',
+        );
+        if (
+          deployJob?.conclusion === 'success' &&
+          tierDeploy?.conclusion === 'skipped' &&
+          finalHealthWindow?.conclusion === 'skipped'
+        ) {
+          return {
+            runId: alternate.id,
+            sha: activeSha,
+            digestRunId: await digestArtifactRunFor(alternate, activeSha),
+          };
+        }
+      }
     }
     throw new Error(
       activeSha === undefined

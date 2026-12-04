@@ -198,6 +198,46 @@ describe('previousDeployedRelease', () => {
     });
   });
 
+  it('recovers a host revision whose superseded CD cutover was skipped', async () => {
+    const activeProductionSha = '2'.repeat(40);
+    const fetchImpl = queuedFetch(
+      {
+        workflow_runs: [
+          {
+            ...workflowRun(7, '9'.repeat(40)),
+            created_at: '2026-10-28T03:00:05Z',
+          },
+        ],
+      },
+      {
+        workflow_runs: [ciRun(1, activeProductionSha, '2026-10-28T03:00:00Z')],
+      },
+      {
+        jobs: [
+          {
+            name: 'Blue-green deploy to VPS',
+            conclusion: 'success',
+            steps: [productionStep('skipped'), finalHealth('skipped')],
+          },
+        ],
+      },
+      { artifacts: [{ name: 'image-digest', expired: false }] },
+    );
+
+    await expect(
+      previousDeployedRelease({
+        repository: 'AiHub-Ecosystem/aihub-be',
+        token: 'test-token',
+        activeProductionSha,
+        activeSandboxDisabled: true,
+        fetchImpl,
+      }),
+    ).resolves.toEqual({
+      production: { runId: 7, sha: activeProductionSha, digestRunId: 7 },
+      sandbox: null,
+    });
+  });
+
   it('uses the CI revision when CD run head moved after its image build', async () => {
     const deployedSha = '2'.repeat(40);
     const fetchImpl = queuedFetch(
