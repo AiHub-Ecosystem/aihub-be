@@ -217,6 +217,20 @@ and does not identify the recipient or expose message content.
 _Avoid_: delivery status, which describes whether the provider or recipient
 accepted the message.
 
+**Resend Delivery Event**:
+A signed notification from Resend about the delivery state of one email. AIHUB
+uses it to maintain the **Undeliverable Recipient List** and to correlate a
+provider outcome with an **Email Delivery Request** when a **Provider Message
+ID** is available.
+_Avoid_: webhook payload, which describes transport rather than the domain
+event.
+
+**Webhook Delivery ID**:
+The provider-assigned identifier for one attempted delivery of a **Resend
+Delivery Event**. AIHUB treats it as the identity of that delivery for
+deduplication, so replaying the same delivery cannot apply its effect twice.
+_Avoid_: **Provider Message ID**, which identifies the accepted email itself.
+
 **Email Dispatch Fair Share**:
 A maximum share of invitation sends attributable to one Organization or inviter
 while other Organizations or inviters have queued invitation sends.

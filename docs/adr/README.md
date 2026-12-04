@@ -66,3 +66,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0220](0220-authenticate-practice-content-with-organization-api-keys.md) | Authenticate Practice Content with Organization API keys                | Accepted. Amends ADR-0168.                               |
 | [0221](0221-suspend-model-operations.md)                                 | Suspend model operations through the Production control plane           | Accepted. Implementation pending. Amends ADR-0057.       |
 | [0222](0222-sandbox-dispatch-budget-creator-account-cap.md)              | Cap self-serve Sandbox dispatches by creating User Account              | Accepted. Amends ADR-0095.                               |
+| [0223](0223-resend-delivery-event-receiver.md)                           | Receive and deduplicate Resend delivery events                          | Accepted. Receiver implementation pending (#2239).       |
