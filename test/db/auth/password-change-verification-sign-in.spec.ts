@@ -208,6 +208,13 @@ function changePassword(
   });
 }
 
+/** A precondition, not the subject: a change that does not commit fails the test. */
+async function changePasswordOrFail(account: Account): Promise<void> {
+  if (!(await changePassword(account))) {
+    throw new Error('the password change did not commit');
+  }
+}
+
 type SignInKind = ConsumeVerificationTokenInput['signInSession']['kind'];
 
 /** The session a Verification Sign-in commits together with its claim. */
@@ -320,6 +327,7 @@ function verificationServices(
   accessTokens: UserAccessTokenIssuerPort = {
     issue: async () => ({ token: 'user-access-token', expiresIn: 900 }),
   },
+  requireVerificationPassword = false,
 ) {
   const credentials = {
     userAccounts: new PostgresUserAccountRepository(
@@ -350,7 +358,7 @@ function verificationServices(
       UNUSED_EMAIL_OUTBOX,
       { accessTokens, refreshTokens: new CryptoRefreshToken() },
       clock,
-      false,
+      requireVerificationPassword,
       NO_SECURITY_EVENTS,
     ),
     bff: new WebSessionService(
@@ -475,20 +483,29 @@ describe('password change cancels unused Verification Sign-in capabilities', () 
     },
   );
 
-  it('succeeds for a caller whose session is already revoked, without reviving it', async () => {
-    const account = await seedAccount();
-    const token = await seedVerifiedToken(account.userId);
-    await pool.query(
-      'UPDATE refresh_tokens SET revoked_at = $2 WHERE family_id = $1',
-      [account.callerFamilyId, NOW],
-    );
+  it.each(['refresh', 'web'] as const)(
+    'succeeds for a caller %s session that is already revoked, without reviving it',
+    async (kind) => {
+      const account = await seedAccount();
+      const token = await seedVerifiedToken(account.userId);
+      const session = callerSession(account, kind);
+      await pool.query(
+        kind === 'refresh'
+          ? 'UPDATE refresh_tokens SET revoked_at = $2 WHERE family_id = $1'
+          : 'UPDATE web_sessions SET revoked_at = $2 WHERE id = $1',
+        [session.id, NOW],
+      );
 
-    await expect(changePassword(account)).resolves.toBe(true);
+      await expect(changePassword(account, { session })).resolves.toBe(true);
 
-    expect(await liveSessions(account.userId)).toEqual([]);
-    await expect(redeem(token)).resolves.toEqual({ kind: 'verified' });
-  });
+      expect(await liveSessions(account.userId)).toEqual([]);
+      await expect(redeem(token)).resolves.toEqual({ kind: 'verified' });
+    },
+  );
 
+  // The notice is the transaction's last step, so failing it rolls back the
+  // cancellation before it. That no notice row survives the rollback is
+  // asserted against the real outbox in local-auth-email-outbox.spec.ts.
   it('keeps the capability, password and sessions when the change rolls back', async () => {
     const account = await seedAccount();
     const token = await seedVerifiedToken(account.userId);
@@ -506,7 +523,7 @@ describe('password change cancels unused Verification Sign-in capabilities', () 
     });
   });
 
-  it('keeps the capability when the current password no longer matches', async () => {
+  it('changes nothing when the current password no longer matches', async () => {
     const account = await seedAccount();
     const token = await seedVerifiedToken(account.userId);
 
@@ -516,6 +533,8 @@ describe('password change cancels unused Verification Sign-in capabilities', () 
       }),
     ).resolves.toBe(false);
 
+    expect(await storedPasswordHash(account.userId)).toBe(STORED_PASSWORD_HASH);
+    expect(await liveSessions(account.userId)).toHaveLength(2);
     await expect(redeem(token)).resolves.toEqual({
       kind: 'signed_in',
       userId: account.userId,
@@ -530,22 +549,28 @@ describe('password change cancels unused Verification Sign-in capabilities', () 
     ['an enabled MFA factor', { mfa: true }, { kind: 'verified' }],
   ] as const;
 
-  it.each(CONTROLS)(
-    'answers %s the same with or without a password change',
-    async (_case, setup, expected) => {
-      for (const changed of [false, true]) {
-        const account = await seedAccount();
-        if ('mfa' in setup) await seedEnabledMfaFactor(account.userId);
-        const token = await seedVerifiedToken(account.userId, {
-          ...('expiresAt' in setup ? { expiresAt: setup.expiresAt } : {}),
-          ...('signedInAt' in setup ? { signedInAt: setup.signedInAt } : {}),
-        });
-        expect(changed ? await changePassword(account) : true).toBe(true);
+  // Each case runs once without and once after a password change, which must
+  // leave its existing outcome alone.
+  it.each(
+    CONTROLS.flatMap(([name, setup, expected]) =>
+      (['without', 'after'] as const).map(
+        (change) => [name, change, setup, expected] as const,
+      ),
+    ),
+  )(
+    'answers %s the same %s a password change',
+    async (_case, change, setup, expected) => {
+      const account = await seedAccount();
+      if ('mfa' in setup) await seedEnabledMfaFactor(account.userId);
+      const token = await seedVerifiedToken(account.userId, {
+        ...('expiresAt' in setup ? { expiresAt: setup.expiresAt } : {}),
+        ...('signedInAt' in setup ? { signedInAt: setup.signedInAt } : {}),
+      });
+      if (change === 'after') await changePasswordOrFail(account);
 
-        await expect(
-          redeem(token, 'binding' in setup ? { binding: setup.binding } : {}),
-        ).resolves.toEqual(expected);
-      }
+      await expect(
+        redeem(token, 'binding' in setup ? { binding: setup.binding } : {}),
+      ).resolves.toEqual(expected);
     },
   );
 });
@@ -569,10 +594,16 @@ describe('browser and BFF verification after a password change', () => {
     expect(await liveSessions(bffAccount.userId)).toHaveLength(3);
   });
 
+  // Enforcement decides whether a token is issued requiring the registration
+  // password (ADR-0123), so both the service flag and the token it would have
+  // issued vary together. An active account's verified token needs no proof.
   it.each([false, true])(
-    'acknowledges an old bound token without session credentials (registration password required: %s)',
+    'acknowledges an old bound token without session credentials (registration-password enforcement: %s)',
     async (requiresPassword) => {
-      const { browser, bff } = verificationServices();
+      const { browser, bff } = verificationServices(
+        undefined,
+        requiresPassword,
+      );
       const account = await seedAccount();
       const token = await seedVerifiedToken(account.userId, {
         requiresPassword,

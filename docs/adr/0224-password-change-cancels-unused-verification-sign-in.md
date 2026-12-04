@@ -1,6 +1,7 @@
 # ADR-0224: Password change cancels unused Verification Sign-in capabilities
 
 - Status: Accepted; implemented, production verification pending (#2170)
+- Date: 2026-12-04
 - Related: [#2170](https://github.com/AiHub-Ecosystem/aihub-be/issues/2170), [#437](https://github.com/AiHub-Ecosystem/aihub-be/issues/437)
 - Amends: [ADR-0160](0160-password-change-preserves-the-current-session.md) (password-change containment), [ADR-0054](0054-verification-sign-in-bound-to-signup-browser.md) (deferred sign-in across password change)
 - Builds on: [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md) (one shared claim for either session kind)
