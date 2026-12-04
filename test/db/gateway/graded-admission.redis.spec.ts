@@ -231,9 +231,9 @@ describe('graded admission script on a real Redis', () => {
       code: 'REDIS_UNAVAILABLE',
     });
 
-    await expect(
-      redis.keys(`aihub:v1:rl:${input.apiKeyId}:*`),
-    ).resolves.toEqual([]);
+    await expect(redis.keys(`aihub:v2:rl:${input.apiKeyId}`)).resolves.toEqual(
+      [],
+    );
     await expect(
       redis.exists(`${retryPrefix(input.organizationId)}:first`),
     ).resolves.toBe(0);
@@ -275,7 +275,7 @@ describe('graded admission retry ledger', () => {
   function scriptKeys(organizationId: string, apiKeyId: string): string[] {
     const prefix = retryPrefix(organizationId);
     return [
-      `aihub:v1:rl:${apiKeyId}:ledger`,
+      `aihub:v2:rl:${apiKeyId}`,
       `${prefix}:first`,
       `${prefix}:repeats`,
       `${prefix}:seen`,
@@ -305,6 +305,7 @@ describe('graded admission retry ledger', () => {
       String(policy.retentionTtlSeconds),
       String(policy.repeatAllowanceRatio),
       '',
+      '0',
     );
   }
 

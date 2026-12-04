@@ -6,7 +6,7 @@ import type { RateLimitDecision, RateLimitStanding } from './rate-limiter.port';
 export const RATE_WINDOW_MS = 60_000;
 
 export interface RateLimitWindow {
-  /** The window's number, used in the counter key. */
+  /** The fixed window's number. */
   readonly index: number;
   /** Time until this key's window resets, in `(0, RATE_WINDOW_MS]`. */
   readonly resetInMs: number;
@@ -30,7 +30,7 @@ export function rateLimitWindow(keyId: string, now: number): RateLimitWindow {
 export function rateLimitStanding(
   limit: number,
   count: number,
-  window: RateLimitWindow,
+  window: Pick<RateLimitWindow, 'resetInMs'>,
 ): RateLimitStanding {
   return {
     limit,
@@ -46,7 +46,7 @@ export function rateLimitStanding(
 export function rateLimitDecision(
   limit: number,
   count: number,
-  window: RateLimitWindow,
+  window: Pick<RateLimitWindow, 'resetInMs'>,
   random: () => number,
 ): RateLimitDecision {
   const standing = rateLimitStanding(limit, count, window);

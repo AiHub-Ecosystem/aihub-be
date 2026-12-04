@@ -378,12 +378,17 @@ jobs:
           test -f "$APP_DIR/$helper_path"
           mkdir -p "$sync_candidate" "$sync_backup"
           rm -f -- "$sync_candidate/blue-green-host.sh" \
+            "$sync_candidate/rate-counter-cutover.sh" \
             "$sync_candidate/docker-compose.production.yml" \
             "$sync_backup/blue-green-host.sh" \
+            "$sync_backup/rate-counter-cutover.sh" \
             "$sync_backup/blue-green-host.path" \
             "$sync_backup/docker-compose.production.yml" \
             "$sync_backup/ready"
           cp -p -- "$APP_DIR/$helper_path" "$sync_backup/blue-green-host.sh"
+          if [[ -f "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh" ]]; then
+            cp -p -- "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh" "$sync_backup/rate-counter-cutover.sh"
+          fi
           printf '%s\n' "$helper_path" >"$sync_backup/blue-green-host.path"
           cp -p -- "$APP_DIR/docker-compose.production.yml" "$sync_backup/docker-compose.production.yml"
           : >"$sync_backup/ready"
@@ -401,6 +406,7 @@ jobs:
             "$target:$VPS_APP_DIR/.aihub-host-jobs-sync-candidate/"
           scp "${scp_opts[@]}" \
             scripts/ops/blue-green/blue-green-host.sh \
+            scripts/ops/blue-green/rate-counter-cutover.sh \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-sync-candidate/"
           scp "${scp_opts[@]}" \
             scripts/ops/logs/request-log-lookup.sh \
@@ -457,6 +463,7 @@ jobs:
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/finish-host-jobs.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh"
+          test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/host-scheduled-job.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/aihub.crontab"
           test -s "$APP_DIR/ops/nginx/aihub-api.conf"
@@ -477,21 +484,26 @@ jobs:
           test -s "$APP_DIR/ops/vault/templates/pgbouncer-metrics-credentials.json.ctmpl"
           compose_next="$(mktemp "$APP_DIR/.aihub-compose.XXXXXX")"
           helper_next="$(mktemp "$APP_DIR/scripts/ops/.blue-green-host.XXXXXX")"
+          rate_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.rate-counter.XXXXXX")"
           installer_next="$(mktemp "$APP_DIR/scripts/ops/.install-host-jobs.XXXXXX")"
           finish_installer_next="$(mktemp "$APP_DIR/scripts/ops/host-jobs/.finish-host-jobs.XXXXXX")"
           install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" "$compose_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" "$helper_next"
+          install -m 644 "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" "$rate_helper_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" "$installer_next"
           install -m 755 "$APP_DIR/.aihub-host-jobs-sync-candidate/finish-host-jobs.sh" "$finish_installer_next"
           mv -f -- "$installer_next" "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh"
           mv -f -- "$finish_installer_next" "$APP_DIR/scripts/ops/host-jobs/finish-host-jobs.sh"
           mv -f -- "$compose_next" "$APP_DIR/docker-compose.production.yml"
+          mv -f -- "$rate_helper_next" "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
           mv -f -- "$helper_next" "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
           test -s "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" \
             "$APP_DIR/docker-compose.production.yml"
           cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" \
             "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"
+          cmp -s "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
+            "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
           rm -f -- "$APP_DIR/scripts/ops/blue-green-host.sh"
           REMOTE
 
@@ -521,6 +533,13 @@ jobs:
             helper_next="$(mktemp "$APP_DIR/scripts/ops/.blue-green-restore.XXXXXX")"
             install -m 644 "$backup/docker-compose.production.yml" "$compose_next"
             install -m 755 "$backup/blue-green-host.sh" "$helper_next"
+            if [[ -f "$backup/rate-counter-cutover.sh" ]]; then
+              rate_helper_next="$(mktemp "$APP_DIR/scripts/ops/blue-green/.rate-counter-restore.XXXXXX")"
+              install -m 644 "$backup/rate-counter-cutover.sh" "$rate_helper_next"
+              mv -f -- "$rate_helper_next" "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+            else
+              rm -f -- "$APP_DIR/scripts/ops/blue-green/rate-counter-cutover.sh"
+            fi
             mv -f -- "$compose_next" "$APP_DIR/docker-compose.production.yml"
             mv -f -- "$helper_next" "$APP_DIR/$helper_path"
             cmp -s "$backup/docker-compose.production.yml" "$APP_DIR/docker-compose.production.yml"
@@ -531,6 +550,7 @@ jobs:
             fi
           fi
           rm -f -- "$APP_DIR/.aihub-host-jobs-sync-candidate/blue-green-host.sh" \
+            "$APP_DIR/.aihub-host-jobs-sync-candidate/rate-counter-cutover.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/docker-compose.production.yml" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/install-host-jobs.sh" \
             "$APP_DIR/.aihub-host-jobs-sync-candidate/finish-host-jobs.sh"

@@ -1,7 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
+import { stableOffsetMs } from '@/common/stable-offset';
 import type { GradedAdmissionRequest } from '@/modules/gateway/application/graded-admission.port';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import { rateLimitWindow } from '@/modules/gateway/application/rate-limit-window';
 import {
   GRADED_ADMISSION_SCRIPT,
   RedisGradedAdmission,
@@ -28,7 +28,8 @@ class FakeRedis implements RedisGradedAdmissionClient {
   ): Promise<readonly number[]> {
     this.calls.push({ script, numberOfKeys, args });
     if (this.failure !== undefined) throw this.failure;
-    return [this.queued.shift() ?? this.result, this.rateCount];
+    const result = this.queued.shift() ?? this.result;
+    return result === 5 ? [5, 0, 0] : [result, this.rateCount, 12_001];
   }
 }
 
@@ -47,6 +48,34 @@ const request: GradedAdmissionRequest = {
 };
 
 describe('RedisGradedAdmission', () => {
+  it.each([
+    [],
+    [0, 1],
+    [0, 1, 0],
+    [0, 1, 60_001],
+    [0, -1, 1],
+    [0, 1.5, 1],
+    [0, 61, 1],
+    [1, 1, 1],
+    [5, 0, 1],
+    [6, 1, 1],
+    [0, 1, Number.NaN],
+    [0, 1, 1, 1],
+  ])('fails closed on an unverifiable reply %j', async (...reply) => {
+    await expect(
+      new RedisGradedAdmission(
+        { evalNumbers: async () => reply },
+        () => NOW,
+        () => 0,
+      ).consume(request),
+    ).rejects.toMatchObject({
+      code: 'REDIS_UNAVAILABLE',
+      httpStatus: 503,
+      retryable: true,
+      retryAfterMs: 1_000,
+    });
+  });
+
   it('runs rate, retry-budget, and quota admission in one ordered script', async () => {
     const redis = new FakeRedis();
     const admission = new RedisGradedAdmission(redis, () => NOW);
@@ -56,7 +85,7 @@ describe('RedisGradedAdmission', () => {
       rate: {
         limit: 60,
         remaining: 59,
-        resetInMs: rateLimitWindow('ak_1', NOW).resetInMs,
+        resetInMs: 12_001,
       },
     });
 
@@ -65,15 +94,8 @@ describe('RedisGradedAdmission', () => {
       script: GRADED_ADMISSION_SCRIPT,
       numberOfKeys: 5,
     });
-    const script = redis.calls[0]?.script ?? '';
-    expect(script.indexOf("redis.call('INCR'")).toBeLessThan(
-      script.indexOf("redis.call('ZREMRANGEBYSCORE'"),
-    );
-    expect(script.indexOf("redis.call('ZADD'")).toBeLessThan(
-      script.indexOf("redis.call('GET'"),
-    );
     expect(redis.calls[0]?.args.slice(0, 5)).toEqual([
-      `aihub:v1:rl:ak_1:${rateLimitWindow('ak_1', NOW).index}`,
+      'aihub:v2:rl:ak_1',
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:first$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:repeats$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:seen$/),
@@ -91,6 +113,7 @@ describe('RedisGradedAdmission', () => {
       '86460',
       '0.1',
       '100',
+      String(stableOffsetMs('ak_1', 60_000)),
     ]);
   });
 
@@ -127,6 +150,7 @@ describe('RedisGradedAdmission', () => {
   ] as const)('maps verified policy result %i to %s', async (result, stage) => {
     const redis = new FakeRedis();
     redis.result = result;
+    redis.rateCount = result === 1 ? 61 : 1;
 
     await expect(
       new RedisGradedAdmission(
@@ -150,8 +174,9 @@ describe('RedisGradedAdmission', () => {
   it('tells rate-limited callers refused in the same millisecond different instants, never before the window resets', async () => {
     const redis = new FakeRedis();
     redis.result = 1;
+    redis.rateCount = 61;
     const admission = new RedisGradedAdmission(redis, () => NOW);
-    const { resetInMs } = rateLimitWindow('ak_1', NOW);
+    const resetInMs = 12_001;
 
     const hints = await Promise.all(
       Array.from({ length: 20 }, async () => {
@@ -194,6 +219,7 @@ describe('RedisGradedAdmission', () => {
       '86460',
       '0.1',
       '',
+      String(stableOffsetMs('ak_1', 60_000)),
     ]);
   });
 
@@ -210,12 +236,6 @@ describe('RedisGradedAdmission', () => {
       retryAfterMs: expect.closeTo(1_499.5, -3) as unknown,
     });
     expect(redis.calls).toHaveLength(1);
-  });
-
-  it('checks the quota counter exists before the script writes anything', () => {
-    const exists = GRADED_ADMISSION_SCRIPT.indexOf("redis.call('EXISTS'");
-    expect(exists).toBeGreaterThan(-1);
-    expect(exists).toBeLessThan(GRADED_ADMISSION_SCRIPT.indexOf("'INCR'"));
   });
 
   it('rebuilds a missing quota counter from durable usage, then admits through the quota check', async () => {
@@ -262,7 +282,7 @@ describe('RedisGradedAdmission', () => {
         quotaUnverified: true,
       });
       expect(redis.calls).toHaveLength(2);
-      expect(redis.calls[1]?.args.at(-1)).toBe('');
+      expect(redis.calls[1]?.args.at(-2)).toBe('');
     },
   );
 

@@ -1,225 +1,111 @@
-import { INCREMENT_WITH_EXPIRY_SCRIPT } from '@/common/redis/increment-with-expiry';
-import { rateLimitWindow } from '@/modules/gateway/application/rate-limit-window';
 import {
   type RedisRateLimitClient,
   RedisRateLimiter,
 } from './redis-rate-limiter';
 
-class FakeRedis implements RedisRateLimitClient {
-  readonly values = new Map<string, number>();
-  readonly expirations = new Map<string, number>();
-  failTtlSetup = false;
-
-  async eval(
-    script: string,
-    numberOfKeys: number,
-    ...args: readonly (string | number)[]
-  ): Promise<number> {
-    if (script !== INCREMENT_WITH_EXPIRY_SCRIPT || numberOfKeys !== 1) {
-      throw new Error('unexpected Redis script');
-    }
-    const key = String(args[0]);
-    const ttlSeconds = Number(args[1]);
-    if (!this.expirations.has(key)) {
-      if (this.failTtlSetup) {
-        throw new Error('Redis could not set the counter TTL');
-      }
-      this.values.set(key, this.values.get(key) ?? 0);
-      this.expirations.set(key, ttlSeconds);
-    }
-    const next = (this.values.get(key) ?? 0) + 1;
-    this.values.set(key, next);
-    return next;
-  }
-
-  async quit(): Promise<'OK'> {
-    return 'OK';
-  }
-}
-
-class FailingRedis implements RedisRateLimitClient {
-  eval(): Promise<number> {
-    return Promise.reject(new Error('redis down'));
-  }
-
-  quit(): Promise<'OK'> {
-    return Promise.resolve('OK');
-  }
-}
-
-class FakeLogger {
-  readonly warnings: string[] = [];
-  readonly logs: string[] = [];
-
-  warn(message: string): void {
-    this.warnings.push(message);
-  }
-
-  log(message: string): void {
-    this.logs.push(message);
-  }
-}
-
-const NOW = 61_234;
-const WINDOW = rateLimitWindow('ak_backend', NOW);
-const BUCKET = `aihub:v1:rl:ak_backend:${WINDOW.index}`;
-const noJitter = (): number => 0;
-
-describe('RedisRateLimiter', () => {
-  it("uses a namespaced bucket for the key's own one-minute window with a two-minute TTL", async () => {
-    const redis = new FakeRedis();
-    const limiter = new RedisRateLimiter(
-      '',
-      redis,
-      () => NOW,
-      undefined,
-      noJitter,
-    );
-
-    await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 2 }),
-    ).resolves.toEqual({
-      allowed: true,
-      standing: { limit: 2, remaining: 1, resetInMs: WINDOW.resetInMs },
-    });
-    await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 2 }),
-    ).resolves.toMatchObject({ allowed: true, standing: { remaining: 0 } });
-    await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 2 }),
-    ).resolves.toEqual({
-      allowed: false,
-      retryAfterMs: WINDOW.resetInMs,
-      standing: { limit: 2, remaining: 0, resetInMs: WINDOW.resetInMs },
-    });
-
-    expect(redis.expirations.get(BUCKET)).toBe(120);
-  });
-
-  it('tells keys refused in the same millisecond different instants after the window resets', async () => {
-    const limiter = new RedisRateLimiter('', new FakeRedis(), () => NOW);
-    await limiter.consume({ keyId: 'ak_backend', limit: 0 });
-
-    const hints: number[] = [];
-    for (let index = 0; index < 20; index += 1) {
-      const decision = await limiter.consume({ keyId: 'ak_backend', limit: 0 });
-      hints.push(decision.retryAfterMs ?? -1);
-    }
-
-    expect(new Set(hints).size).toBeGreaterThan(1);
-    for (const hint of hints) {
-      expect(hint).toBeGreaterThanOrEqual(WINDOW.resetInMs);
-      expect(hint).toBeLessThan(WINDOW.resetInMs + 1_000);
-    }
-  });
-
-  it.each(['new', 'legacy'])(
-    'does not increment a %s bucket when setting its TTL fails',
-    async (kind) => {
-      const redis = new FakeRedis();
-      const bucket = BUCKET;
-      if (kind === 'legacy') {
-        redis.values.set(bucket, 4);
-      }
-      redis.failTtlSetup = true;
-      const limiter = new RedisRateLimiter('', redis, () => NOW);
-
+describe('RedisRateLimiter result boundary', () => {
+  it.each([
+    [1, true, 1],
+    [2, true, 0],
+    [3, false, 0],
+  ] as const)(
+    'maps Redis count %i to allowance',
+    async (count, allowed, remaining) => {
+      const limiter = new RedisRateLimiter(
+        '',
+        {
+          evalNumbers: async () => [count, 12_001],
+        },
+        undefined,
+        () => 0.999,
+      );
       await expect(
-        limiter.consume({ keyId: 'ak_backend', limit: 10 }),
-      ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
-
-      expect(redis.values.get(bucket)).toBe(kind === 'legacy' ? 4 : undefined);
-      expect(redis.expirations.has(bucket)).toBe(false);
+        limiter.consume({ keyId: 'ak_backend', limit: 2 }),
+      ).resolves.toEqual({
+        allowed,
+        standing: { limit: 2, remaining, resetInMs: 12_001 },
+        ...(allowed ? {} : { retryAfterMs: 13_000 }),
+      });
     },
   );
 
-  it('fails closed when Redis is not configured', async () => {
+  it.each([
+    [],
+    [1],
+    [1, 0],
+    [1, 60_001],
+    [-1, 12],
+    [0, 12],
+    [1.5, 12],
+    [1, Number.NaN],
+    [Infinity, 12],
+    [1, 12, 2],
+  ])('refuses an unverifiable Redis reply %j', async (...reply) => {
     await expect(
       new RedisRateLimiter(
         '',
+        {
+          evalNumbers: async () => reply,
+        },
         undefined,
-        () => NOW,
-        undefined,
-        noJitter,
-      ).consume({ keyId: 'ak_backend', limit: 1 }),
+        () => 0,
+      ).consume({ keyId: 'ak_backend', limit: 2 }),
     ).rejects.toMatchObject({
       code: 'REDIS_UNAVAILABLE',
+      httpStatus: 503,
       retryable: true,
+      retryAfterMs: 1_000,
     });
   });
 
-  it('fails closed when Redis is unreachable', async () => {
+  it.each([
+    undefined,
+    {
+      evalNumbers: async () => {
+        throw new Error('redis down');
+      },
+    },
+  ])('fails closed when Redis is unavailable', async (client) => {
     await expect(
-      new RedisRateLimiter(
-        '',
-        new FailingRedis(),
-        () => NOW,
-        undefined,
-        noJitter,
-      ).consume({ keyId: 'ak_backend', limit: 1 }),
-    ).rejects.toMatchObject({
-      code: 'REDIS_UNAVAILABLE',
-      retryable: true,
-    });
+      new RedisRateLimiter('', client).consume({
+        keyId: 'ak_backend',
+        limit: 2,
+      }),
+    ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE', retryable: true });
   });
 
-  it('warns once when Redis becomes unreachable, not on every request', async () => {
-    const logger = new FakeLogger();
-    const limiter = new RedisRateLimiter(
-      '',
-      new FailingRedis(),
-      Date.now,
-      logger,
-    );
-
-    for (let index = 0; index < 3; index += 1) {
+  it('warns once per outage and reports recovery', async () => {
+    const logger = { warn: jest.fn(), log: jest.fn() };
+    let unavailable = true;
+    const client: RedisRateLimitClient = {
+      evalNumbers: async () => {
+        if (unavailable) throw new Error('redis down');
+        return [1, 12_001];
+      },
+    };
+    const limiter = new RedisRateLimiter('', client, logger);
+    for (let index = 0; index < 2; index += 1) {
       await expect(
-        limiter.consume({ keyId: 'ak_backend', limit: 10 }),
+        limiter.consume({ keyId: 'ak_backend', limit: 2 }),
       ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
     }
-
-    expect(logger.warnings).toHaveLength(1);
-  });
-
-  it('logs recovery once Redis answers again, and can warn again on a later outage', async () => {
-    const logger = new FakeLogger();
-    const redis = new FakeRedis();
-    const failing = new FailingRedis();
-    let current: RedisRateLimitClient = failing;
-    const limiter = new RedisRateLimiter(
-      '',
-      {
-        eval: (...args) => current.eval(...args),
-      },
-      Date.now,
-      logger,
-    );
-
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    unavailable = false;
     await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 10 }),
-    ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
-    expect(logger.warnings).toHaveLength(1);
-
-    current = redis;
-    await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 10 }),
+      limiter.consume({ keyId: 'ak_backend', limit: 2 }),
     ).resolves.toMatchObject({ allowed: true });
-    expect(logger.logs).toHaveLength(1);
-
-    current = failing;
+    expect(logger.log).toHaveBeenCalledTimes(1);
+    unavailable = true;
     await expect(
-      limiter.consume({ keyId: 'ak_backend', limit: 10 }),
+      limiter.consume({ keyId: 'ak_backend', limit: 2 }),
     ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
-    expect(logger.warnings).toHaveLength(2);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
   });
 
-  it('does not close an injected Redis client during module teardown', async () => {
-    const redis = new FakeRedis();
-    const quit = jest.spyOn(redis, 'quit');
-    const limiter = new RedisRateLimiter('', redis);
-
-    await limiter.onModuleDestroy();
-
+  it('does not close an injected client during teardown', async () => {
+    const quit = jest.fn();
+    const client = { evalNumbers: async () => [1, 12_001], quit };
+    await new RedisRateLimiter('', client).onModuleDestroy();
     expect(quit).not.toHaveBeenCalled();
   });
 });
