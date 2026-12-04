@@ -1,15 +1,11 @@
-import { apiKeyRecordFromRow } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
-
 import { isRecord } from '@/common/is-record';
 import {
   type ApiKeyCacheInvalidationSeam,
   recordRedisUnavailable,
 } from '@/common/observability/metrics/redis-unavailable-metric';
-import {
-  type ApiKeyCachePort,
-  type ApiKeyRecord,
-  apiKeyCacheKey,
-  apiKeyCacheMissKey,
+import type {
+  ApiKeyCachePort,
+  ApiKeyRecord,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import { parsePublicJsonWebKeySet } from '@/modules/identity/domain/organization-identity-config';
 import type {
@@ -20,12 +16,13 @@ import type {
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
+import { ApiKeyRedisCache } from './api-key-cache/api-key-redis-cache';
 import {
   signIdentityCacheEntry,
   verifyIdentityCacheEntry,
 } from './identity-cache-envelope';
 import { recordIdentityCacheIntegrityRejection } from './identity-cache-integrity-metric';
-import { putBounded, shortenedTtl } from './local-cache-policy';
+import { putBounded } from './local-cache-policy';
 import {
   type RedisIdentityClient,
   connectRedisIdentityClient,
@@ -47,9 +44,6 @@ function jwksRefreshKey(organizationId: string): string {
   return `aihub:v1:jwks-refresh:${organizationId}`;
 }
 
-const API_KEY_CACHE_POSITIVE_TTL_SECONDS = 60;
-const API_KEY_CACHE_NEGATIVE_TTL_SECONDS = 30;
-const MAX_LOCAL_API_KEY_ENTRIES = 1_024;
 const MAX_LOCAL_JWKS_ENTRIES = 128;
 // Claim checks and expiry use the same Redis wall clock, with no app-clock gap.
 const RESERVE_USER_ASSERTION_SCRIPT = `
@@ -60,40 +54,12 @@ if result then return 1 end
 return 0
 `;
 
-interface LocalApiKeyEntry {
-  readonly value: ApiKeyRecord | null;
-  readonly expiresAt: number;
-}
-
 interface LocalJwksEntry {
   readonly generation: string;
   readonly entry: JwksCacheEntry;
   readonly expiresAt: number;
   // A keyset this process fetched but could not write; it outranks Redis (#2111).
   readonly unpersisted: boolean;
-}
-
-interface ApiKeyCacheData {
-  readonly type: 'record' | 'miss';
-  readonly freshUntil: number;
-  readonly record?: unknown;
-}
-
-function parseApiKeyCacheData(value: unknown): ApiKeyCacheData | undefined {
-  if (!isRecord(value)) return undefined;
-  if (
-    (value['type'] !== 'record' && value['type'] !== 'miss') ||
-    typeof value['freshUntil'] !== 'number' ||
-    !Number.isSafeInteger(value['freshUntil']) ||
-    (value['type'] === 'record' && value['record'] === undefined)
-  ) {
-    return undefined;
-  }
-  return {
-    type: value['type'],
-    freshUntil: value['freshUntil'],
-    record: value['record'],
-  };
 }
 
 function localJwksKey(organizationId: string, configVersion: string): string {
@@ -124,12 +90,13 @@ export class RedisIdentityStore
 {
   private readonly client: RedisIdentityClient | undefined;
   private readonly hmacKey: Buffer | undefined;
-  private readonly localApiKeys = new Map<string, LocalApiKeyEntry>();
+  private readonly apiKeyCache: ApiKeyRedisCache;
   private readonly localJwks = new Map<string, LocalJwksEntry>();
 
   constructor(url: string, client?: RedisIdentityClient, hmacKey?: Buffer) {
     this.client = client ?? connectRedisIdentityClient(url);
     this.hmacKey = hmacKey;
+    this.apiKeyCache = new ApiKeyRedisCache(this.client, this.hmacKey);
   }
 
   async currentTimeSeconds(): Promise<number> {
@@ -168,162 +135,31 @@ export class RedisIdentityStore
     return result === 1;
   }
 
-  async get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
-    const local = this.localApiKeys.get(hashHex);
-    if (local !== undefined) {
-      if (local.expiresAt > performance.now()) return local.value;
-      this.localApiKeys.delete(hashHex);
-    }
-
-    if (this.client === undefined || this.hmacKey === undefined) {
-      return undefined;
-    }
-
-    try {
-      const cacheKey = apiKeyCacheKey(hashHex);
-      const serialized = await this.client.get(cacheKey);
-      if (serialized !== null) {
-        const verification = verifyIdentityCacheEntry({
-          key: this.hmacKey as Buffer,
-          kind: 'api_key',
-          redisKey: cacheKey,
-          serialized,
-        });
-        if (!verification.authenticated) {
-          recordIdentityCacheIntegrityRejection('api_key');
-          await this.client.del(cacheKey);
-          return undefined;
-        }
-        const data = parseApiKeyCacheData(verification.data);
-        if (data === undefined) {
-          await this.client.del(cacheKey);
-          return undefined;
-        }
-        const record =
-          data['type'] === 'record' && data['freshUntil'] > Date.now()
-            ? apiKeyRecordFromRow(data['record'])
-            : undefined;
-        if (record === undefined) {
-          await this.client.del(cacheKey);
-          return undefined;
-        }
-        const lookupStartedAt = performance.now();
-        const remainingMs = Math.min(
-          await this.client.pttl(cacheKey),
-          data['freshUntil'] - Date.now(),
-        );
-        if (remainingMs <= 0) {
-          await this.client.del(cacheKey);
-          return undefined;
-        }
-        this.rememberApiKey(hashHex, record, lookupStartedAt + remainingMs);
-        return record;
-      }
-
-      const missKey = apiKeyCacheMissKey(hashHex);
-      const serializedMiss = await this.client.get(missKey);
-      if (serializedMiss === null) return undefined;
-      const missVerification = verifyIdentityCacheEntry({
-        key: this.hmacKey as Buffer,
-        kind: 'api_key',
-        redisKey: missKey,
-        serialized: serializedMiss,
-      });
-      if (!missVerification.authenticated) {
-        recordIdentityCacheIntegrityRejection('api_key');
-        await this.client.del(missKey);
-        return undefined;
-      }
-      const missData = parseApiKeyCacheData(missVerification.data);
-      if (missData === undefined) {
-        await this.client.del(missKey);
-        return undefined;
-      }
-      if (missData.type !== 'miss' || missData.freshUntil <= Date.now()) {
-        await this.client.del(missKey);
-        return undefined;
-      }
-      const lookupStartedAt = performance.now();
-      const remainingMs = Math.min(
-        await this.client.pttl(missKey),
-        missData.freshUntil - Date.now(),
-      );
-      if (remainingMs <= 0) {
-        await this.client.del(missKey);
-        return undefined;
-      }
-      this.rememberApiKey(hashHex, null, lookupStartedAt + remainingMs);
-      return null;
-    } catch {
-      recordRedisUnavailable('api_key_cache');
-      return undefined;
-    }
+  get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
+    return this.apiKeyCache.get(hashHex);
   }
 
   newPositiveFreshUntil(): number {
-    return (
-      Date.now() + shortenedTtl(API_KEY_CACHE_POSITIVE_TTL_SECONDS) * 1_000
-    );
+    return this.apiKeyCache.newPositiveFreshUntil();
   }
 
-  async set(
+  set(
     hashHex: string,
     record: ApiKeyRecord,
-    freshUntil = this.newPositiveFreshUntil(),
+    freshUntil?: number,
   ): Promise<void> {
-    const lifetimeStartedAt = performance.now();
-    const remainingMs = freshUntil - Date.now();
-    if (remainingMs <= 0) return;
-    const ttlSeconds = Math.ceil(remainingMs / 1_000);
-    this.rememberApiKey(hashHex, record, lifetimeStartedAt + remainingMs);
-    if (this.client === undefined || this.hmacKey === undefined) return;
-
-    const cacheKey = apiKeyCacheKey(hashHex);
-    const data = {
-      type: 'record',
-      freshUntil,
-      record: {
-        ...record,
-        expiresAt: record.expiresAt?.toISOString() ?? null,
-      },
-    };
-    await this.client
-      .set(
-        cacheKey,
-        signIdentityCacheEntry(
-          this.hmacKey as Buffer,
-          'api_key',
-          cacheKey,
-          data,
-        ),
-        'EX',
-        ttlSeconds,
-      )
-      .catch(() => {
-        recordRedisUnavailable('api_key_cache');
-      });
+    return this.apiKeyCache.set(hashHex, record, freshUntil);
   }
 
   setMiss(hashHex: string): Promise<void> {
-    const ttlSeconds = shortenedTtl(API_KEY_CACHE_NEGATIVE_TTL_SECONDS);
-    this.rememberApiKey(hashHex, null, performance.now() + ttlSeconds * 1_000);
-    // Keep misses in bounded L1; Redis eviction could reset the shared admission bucket.
-    return Promise.resolve();
+    return this.apiKeyCache.setMiss(hashHex);
   }
 
-  async delete(
+  delete(
     hashHex: string,
     invalidationSeam?: ApiKeyCacheInvalidationSeam,
   ): Promise<void> {
-    this.localApiKeys.delete(hashHex);
-    if (this.client === undefined) return;
-
-    await this.client
-      .del(apiKeyCacheKey(hashHex), apiKeyCacheMissKey(hashHex))
-      .catch(() => {
-        recordRedisUnavailable(invalidationSeam ?? 'api_key_cache');
-        return 0;
-      });
+    return this.apiKeyCache.delete(hashHex, invalidationSeam);
   }
 
   async getJwks(
@@ -476,20 +312,6 @@ export class RedisIdentityStore
 
   async onModuleDestroy(): Promise<void> {
     await this.client?.quit().catch(() => undefined);
-  }
-
-  private rememberApiKey(
-    hashHex: string,
-    value: ApiKeyRecord | null,
-    expiresAt: number,
-  ): void {
-    if (expiresAt <= performance.now()) return;
-    putBounded(
-      this.localApiKeys,
-      hashHex,
-      { value, expiresAt },
-      MAX_LOCAL_API_KEY_ENTRIES,
-    );
   }
 
   private rememberJwks(

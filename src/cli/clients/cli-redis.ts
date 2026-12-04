@@ -1,9 +1,6 @@
 import Redis from 'ioredis';
 
-import {
-  apiKeyCacheKey,
-  apiKeyCacheMissKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import { invalidateApiKeyCacheInRedis } from '@/modules/identity/shared/infrastructure/api-key-cache/api-key-cache-fence';
 
 /**
  * The one Redis connection every operator command opens: bounded timeouts, no
@@ -29,7 +26,7 @@ export async function connectCliRedis(url: string): Promise<Redis> {
   return redis;
 }
 
-/** Drops the cached lookup and miss entries for each API-key hash. */
+/** Drops the cached lookup and miss entries and writes a 120 s tombstone for each API-key hash. */
 export async function purgeApiKeyCache(
   redisUrl: string,
   keyHashes: readonly string[],
@@ -39,11 +36,10 @@ export async function purgeApiKeyCache(
   }
   const redis = await connectCliRedis(redisUrl);
   try {
-    await redis.del(
-      ...keyHashes.flatMap((hash) => [
-        apiKeyCacheKey(hash),
-        apiKeyCacheMissKey(hash),
-      ]),
+    await invalidateApiKeyCacheInRedis(
+      (script, numberOfKeys, ...args) =>
+        redis.eval(script, numberOfKeys, ...args),
+      keyHashes,
     );
   } finally {
     redis.disconnect();

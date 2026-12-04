@@ -8,6 +8,7 @@ import {
   type AuthFailureCounterPort,
   apiKeyCacheKey,
   apiKeyCacheMissKey,
+  apiKeyCacheTombstoneKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
@@ -39,10 +40,17 @@ let readerRedis: Redis;
 function clientFor(
   client: Redis,
   beforePttl?: (key: string) => Promise<void>,
-  failDelete = false,
+  options: { readonly failDelete?: boolean; readonly failReads?: boolean } = {},
 ): RedisIdentityClient {
   return {
-    get: (key) => client.get(key),
+    get: (key) =>
+      options.failReads
+        ? Promise.reject(new Error('Redis read unavailable'))
+        : client.get(key),
+    mget: (...keys) =>
+      options.failReads
+        ? Promise.reject(new Error('Redis read unavailable'))
+        : client.mget(...keys),
     pttl: async (key) => {
       await beforePttl?.(key);
       return client.pttl(key);
@@ -52,12 +60,14 @@ function clientFor(
         ? client.set(key, value, mode, seconds)
         : client.set(key, value, mode, seconds, condition),
     del: (...keys) =>
-      failDelete
+      options.failDelete
         ? Promise.reject(new Error('Redis delete unavailable'))
         : client.del(...keys),
     incr: (key) => client.incr(key),
     eval: (script, numberOfKeys, ...args) =>
-      client.eval(script, numberOfKeys, ...args).then(numberReply),
+      options.failDelete && script.includes("'DEL'")
+        ? Promise.reject(new Error('Redis invalidation unavailable'))
+        : client.eval(script, numberOfKeys, ...args).then(numberReply),
     expire: (key, seconds) => client.expire(key, seconds),
     quit: () => client.quit(),
   };
@@ -176,23 +186,49 @@ describe('API-key cache propagation across Redis-backed instances', () => {
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
-  it.each([
-    ['succeeds', false],
-    ['fails', true],
-  ] as const)(
-    'keeps another process local copy only through its original deadline when purge %s',
-    async (_label, failDelete) => {
+  it('refuses another process local copy as soon as the purge commits while Redis is reachable', async () => {
+    const clock = controlledClock(Date.now());
+    const hash = hashApiKey(VALID_KEY);
+    const deadline = clock.now() + 30_000;
+    const storeA = new RedisIdentityStore('', clientFor(redis), HMAC_KEY);
+    const storeB = new RedisIdentityStore('', clientFor(readerRedis), HMAC_KEY);
+    await storeA.set(hash, ACTIVE_RECORD, deadline);
+
+    await expect(storeB.get(hash)).resolves.toEqual(ACTIVE_RECORD);
+    await expect(storeA.delete(hash)).resolves.toBeUndefined();
+    await expect(readerRedis.get(apiKeyCacheKey(hash))).resolves.toBeNull();
+    await expect(readerRedis.get(apiKeyCacheTombstoneKey(hash))).resolves.toBe(
+      '1',
+    );
+    await expect(storeB.get(hash)).resolves.toBeUndefined();
+  });
+
+  it.each(['purge_fails', 'redis_down_on_reader'] as const)(
+    'keeps another process local copy only through its original deadline when %s',
+    async (mode) => {
       const clock = controlledClock(Date.now());
       const hash = hashApiKey(VALID_KEY);
       const deadline = clock.now() + 30_000;
+      const failDelete = mode === 'purge_fails';
+      const readerOptions = { failReads: false };
       const storeA = new RedisIdentityStore(
         '',
-        clientFor(redis, undefined, failDelete),
+        clientFor(redis, undefined, { failDelete }),
         HMAC_KEY,
       );
       const storeB = new RedisIdentityStore(
         '',
-        clientFor(readerRedis),
+        {
+          ...clientFor(readerRedis),
+          get: (key) =>
+            readerOptions.failReads
+              ? Promise.reject(new Error('Redis read unavailable'))
+              : readerRedis.get(key),
+          mget: (...keys) =>
+            readerOptions.failReads
+              ? Promise.reject(new Error('Redis read unavailable'))
+              : readerRedis.mget(...keys),
+        },
         HMAC_KEY,
       );
       await storeA.set(hash, ACTIVE_RECORD, deadline);
@@ -201,6 +237,10 @@ describe('API-key cache propagation across Redis-backed instances', () => {
       await expect(storeA.delete(hash)).resolves.toBeUndefined();
       const sharedEntryAfterPurge = await readerRedis.get(apiKeyCacheKey(hash));
       expect(sharedEntryAfterPurge !== null).toBe(failDelete);
+
+      if (mode === 'redis_down_on_reader') {
+        readerOptions.failReads = true;
+      }
       await expect(storeB.get(hash)).resolves.toEqual(ACTIVE_RECORD);
 
       clock.advance(deadline - clock.now() + 1);

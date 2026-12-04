@@ -17,6 +17,11 @@ import {
   generateOrganizationApiKey,
   hashApiKey,
 } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import { evalApiKeyCacheFenceScript } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
+import {
+  API_KEY_CACHE_FENCED_SET_SCRIPT,
+  API_KEY_CACHE_INVALIDATE_SCRIPT,
+} from './api-key-cache/api-key-cache-fence';
 import {
   signIdentityCacheEntry,
   verifyIdentityCacheEntry,
@@ -73,6 +78,7 @@ function createKeylessStore(redis: RedisIdentityClient) {
 /** Every command fails, as a refused or dead Redis answers. */
 const DEAD_REDIS: RedisIdentityClient = {
   get: () => Promise.reject(new Error('redis down')),
+  mget: () => Promise.reject(new Error('redis down')),
   pttl: () => Promise.reject(new Error('redis down')),
   set: () => Promise.reject(new Error('redis down')),
   del: () => Promise.reject(new Error('redis down')),
@@ -107,6 +113,7 @@ class FakeRedis implements RedisIdentityClient {
   readonly expirations = new Map<string, number>();
   readonly expiresAt = new Map<string, number>();
   getCalls = 0;
+  mgetCalls = 0;
   clock = Date.now();
   failReads = false;
   failWrites = false;
@@ -130,6 +137,24 @@ class FakeRedis implements RedisIdentityClient {
       return Promise.resolve(null);
     }
     return Promise.resolve(this.values.get(key) ?? null);
+  }
+
+  mget(...keys: string[]): Promise<(string | null)[]> {
+    this.mgetCalls += 1;
+    if (this.failReads) {
+      return Promise.reject(new Error('redis down'));
+    }
+    return Promise.resolve(
+      keys.map((key) => {
+        const expiresAt = this.expiresAt.get(key);
+        if (expiresAt !== undefined && expiresAt <= Date.now()) {
+          this.values.delete(key);
+          this.expiresAt.delete(key);
+          return null;
+        }
+        return this.values.get(key) ?? null;
+      }),
+    );
   }
 
   set(
@@ -185,6 +210,19 @@ class FakeRedis implements RedisIdentityClient {
     numberOfKeys: number,
     ...args: readonly (string | number)[]
   ): Promise<number> {
+    const fenced = evalApiKeyCacheFenceScript(
+      this,
+      script,
+      numberOfKeys,
+      args,
+      {
+        invalidateScript: API_KEY_CACHE_INVALIDATE_SCRIPT,
+        fencedSetScript: API_KEY_CACHE_FENCED_SET_SCRIPT,
+        failDeletes: this.failDeletes,
+        failWrites: this.failWrites,
+      },
+    );
+    if (fenced !== undefined) return fenced;
     if (
       script === "return tonumber(redis.call('TIME')[1])" &&
       numberOfKeys === 0
@@ -508,7 +546,8 @@ describe('RedisIdentityStore', () => {
 
       jest.advanceTimersByTime(15_001);
       await expect(store.get(hash)).resolves.toBeUndefined();
-      expect(redis.getCalls).toBe(2);
+      expect(redis.mgetCalls).toBe(1);
+      expect(redis.getCalls).toBe(1);
     } finally {
       jest.useRealTimers();
       jest.restoreAllMocks();
@@ -526,7 +565,8 @@ describe('RedisIdentityStore', () => {
     }
 
     await expect(store.get(oldestHash)).resolves.toBeUndefined();
-    expect(redis.getCalls).toBe(2);
+    expect(redis.mgetCalls).toBe(1);
+    expect(redis.getCalls).toBe(1);
     expect(
       [...redis.values.keys()].filter((key) => key.includes(':miss:')),
     ).toHaveLength(0);
@@ -544,11 +584,12 @@ describe('RedisIdentityStore', () => {
     await expect(store.get(hash)).resolves.toEqual(record);
     jest.advanceTimersByTime(20_000);
     await expect(store.get(hash)).resolves.toEqual(record);
-    expect(redis.getCalls).toBe(0);
+    expect(redis.mgetCalls).toBe(0);
+    expect(redis.getCalls).toBe(2);
 
     jest.advanceTimersByTime(10_001);
     await expect(store.get(hash)).resolves.toBeUndefined();
-    expect(redis.getCalls).toBeGreaterThan(0);
+    expect(redis.mgetCalls).toBeGreaterThan(0);
   });
 
   it('uses a valid local API-key entry when Redis becomes unavailable', async () => {
@@ -559,7 +600,7 @@ describe('RedisIdentityStore', () => {
     redis.failReads = true;
 
     await expect(store.get(hash)).resolves.toEqual(record);
-    expect(redis.getCalls).toBe(0);
+    expect(redis.mgetCalls).toBe(0);
   });
 
   it('purges a key from the local tier and Redis on deletion', async () => {
@@ -568,13 +609,13 @@ describe('RedisIdentityStore', () => {
     const hash = 'c'.repeat(64);
     await store.set(hash, record);
     await expect(store.get(hash)).resolves.toEqual(record);
-    expect(redis.getCalls).toBe(0);
+    expect(redis.mgetCalls).toBe(0);
 
     await store.delete(hash);
 
     expect(redis.values.has(`aihub:v1:key:${hash}`)).toBe(false);
     await expect(store.get(hash)).resolves.toBeUndefined();
-    expect(redis.getCalls).toBe(2);
+    expect(redis.mgetCalls).toBe(0);
   });
 
   it('counts failed authentication by IP for five minutes', async () => {

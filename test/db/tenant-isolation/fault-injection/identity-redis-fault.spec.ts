@@ -66,6 +66,7 @@ function redisIdentityClient(
 ): RedisIdentityClient {
   return {
     get: (key) => client.get(key),
+    mget: (...keys) => client.mget(...keys),
     pttl: (key) => client.pttl(key),
     set: (key, value, mode, seconds, condition) =>
       condition === undefined

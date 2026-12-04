@@ -30,6 +30,10 @@ class JwksWriteFailingRedis implements RedisIdentityClient {
     return Promise.resolve(stored.value);
   }
 
+  mget(...keys: string[]): Promise<(string | null)[]> {
+    return Promise.all(keys.map((key) => this.get(key)));
+  }
+
   pttl(key: string): Promise<number> {
     const stored = this.values.get(key);
     return Promise.resolve(

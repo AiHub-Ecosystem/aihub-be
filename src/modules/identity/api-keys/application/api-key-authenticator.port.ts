@@ -87,6 +87,19 @@ export function apiKeyCacheMissKey(hashHex: string): string {
   return `aihub:v1:key:miss:${hashHex}`;
 }
 
+/**
+ * Presence-only invalidation tombstone for one API-key hash. Its value is an
+ * unsigned `'1'` because forging one can only refuse caching and force fresh
+ * PostgreSQL reads, never admit a key. Lives 120 s (twice the 60 s positive
+ * TTL) to outlast any in-flight fill across processes and clock skew.
+ */
+export const API_KEY_CACHE_TOMBSTONE_TTL_SECONDS = 120;
+export const API_KEY_CACHE_TOMBSTONE_VALUE = '1';
+
+export function apiKeyCacheTombstoneKey(hashHex: string): string {
+  return `aihub:v1:key:tombstone:${hashHex}`;
+}
+
 /** Deployment-wide uncached lookup rate and burst (#1511). */
 export const API_KEY_LOOKUP_BUDGET_PER_SECOND = 100;
 export const API_KEY_LOOKUP_BUDGET_BURST = 50;
