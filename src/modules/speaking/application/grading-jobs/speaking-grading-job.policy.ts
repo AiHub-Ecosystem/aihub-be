@@ -1,6 +1,42 @@
+import { AppError } from '@/common/errors/app-error';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 import type { SpeakingGradingJobError } from './speaking-grading-job';
-import type { SpeakingGradingJobOrganizationClass } from './speaking-grading-job.port';
+import type {
+  SpeakingGradingJobBacklog,
+  SpeakingGradingJobOrganizationClass,
+} from './speaking-grading-job.port';
+
+export interface SpeakingGradingJobBacklogBounds {
+  readonly organizationLimit: number;
+  readonly environmentLimit: number;
+  readonly durationEstimateSeconds: number;
+}
+
+export function speakingGradingJobBacklogRefusal(
+  backlog: SpeakingGradingJobBacklog,
+  bounds: SpeakingGradingJobBacklogBounds,
+  now: Date,
+): AppError | undefined {
+  if (
+    backlog.organizationCount < bounds.organizationLimit &&
+    backlog.environmentCount < bounds.environmentLimit
+  )
+    return undefined;
+  const remainingSeconds =
+    backlog.oldestRunningAt === null
+      ? 120
+      : Math.ceil(
+          bounds.durationEstimateSeconds -
+            (now.getTime() - backlog.oldestRunningAt.getTime()) / 1_000,
+        );
+  return new AppError({
+    code: 'RATE_LIMITED',
+    message: 'Speaking grading job backlog is full',
+    retryable: true,
+    retryAfterMs: Math.max(30, Math.min(120, remainingSeconds)) * 1_000,
+    localRefusal: true,
+  });
+}
 
 /** Whether another job may use the Organization's monthly request quota. */
 export function hasSpeakingJobInFlightRoom(

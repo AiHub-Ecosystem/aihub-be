@@ -9,6 +9,16 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.18.1] - 2026-12-04
+
+### Changed
+
+- Document Speaking grading-job admission bounds: initially 6 queued or running
+  jobs per Organization and 12 per Environment. Saturation returns retryable
+  `429 RATE_LIMITED` with a 30–120-second `Retry-After`; unavailable backlog
+  verification returns retryable `503 DATABASE_UNAVAILABLE`. A `202` confirms
+  durable acceptance without guaranteeing success or a completion deadline.
+
 ## [2.18.0] - 2026-12-03
 
 ### Added

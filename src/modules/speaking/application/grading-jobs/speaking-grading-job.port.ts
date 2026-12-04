@@ -1,3 +1,4 @@
+import type { AppError } from '@/common/errors/app-error';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
 
@@ -48,13 +49,20 @@ export type SpeakingGradingJobAdmission =
       readonly release?: SpeakingGradingJobAdmissionRelease;
     };
 
+export interface SpeakingGradingJobBacklog {
+  readonly organizationCount: number;
+  readonly environmentCount: number;
+  readonly oldestRunningAt: Date | null;
+}
+
 export interface SpeakingGradingJobRepositoryPort {
   /** Commits a new job as `queued`. */
   create(job: NewSpeakingGradingJob): Promise<void>;
 
   /**
    * Runs graded admission outside PostgreSQL, then serializes the authoritative
-   * in-flight re-check and job insert for one Organization. Admission returns
+   * backlog and in-flight re-checks with insertion across the Environment.
+   * Admission returns
    * its own compensation, which this method runs whenever the job row does not
    * commit: a late in-flight refusal, a unique-violation recovery, or a
    * rollback the driver reports.
@@ -79,8 +87,14 @@ export interface SpeakingGradingJobRepositoryPort {
   createWithAdmission(input: {
     readonly job: NewSpeakingGradingJob;
     readonly monthlyQuota: number | null;
+    /** Pure capacity policy, evaluated before admission and again under the insert lock. */
+    readonly backlogRefusal: (
+      backlog: SpeakingGradingJobBacklog,
+    ) => AppError | undefined;
     readonly admit: (
       monthlyQuota: number | null,
+      /** Early backlog refusals charge rate/retry admission only. */
+      repeatOnly?: true,
     ) => Promise<SpeakingGradingJobAdmission>;
     /** Pure application policy for the authoritative in-flight re-check. */
     readonly hasInFlightRoom: (inFlight: number) => boolean;

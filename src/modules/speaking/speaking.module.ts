@@ -224,6 +224,7 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       IDEMPOTENCY_SERVICE,
       OPERATION_SUSPENSION,
       OPERATION_SUSPENSION_REFUSAL_RECORDER,
+      appConfig.KEY,
     ],
     useFactory: (
       repository: SpeakingGradingJobRepositoryPort,
@@ -234,6 +235,7 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
       idempotency: IdempotencyServicePort,
       operationSuspension: OperationSuspensionPort,
       recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
+      configuration: ConfigType<typeof appConfig>,
     ) =>
       new SubmitSpeakingGradingJob(
         repository,
@@ -244,6 +246,14 @@ const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
         idempotency,
         operationSuspension,
         recordSuspensionRefusal,
+        {
+          organizationLimit:
+            configuration.AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT,
+          environmentLimit:
+            configuration.AIHUB_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT,
+          durationEstimateSeconds:
+            configuration.AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS,
+        },
       ),
   },
   {

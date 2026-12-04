@@ -1290,6 +1290,35 @@ answers `202` with `{ "job_id", "status": "queued" }` without calling the AI
 Service. You may send an `Idempotency-Key` to replay that acceptance after a
 lost response; reusing it with a different body answers `409`.
 
+A `202` confirms durable acceptance; it does not guarantee success or completion
+within 15 minutes. A job expires with `JOB_EXPIRED` while still queued for 15
+minutes. A running job has no 15-minute completion deadline.
+
+The Speaking job backlog counts `queued + running` jobs, initially allowing
+**6 per Organization** and **12 across each Environment**, separately in
+Production and Sandbox. The Organization bound spans its API keys and End-User
+IDs. Completed jobs do not count, even while metering handoff is pending.
+Queued jobs past expiry still count until normal worker or sweep recovery settles
+them. Lowering a bound preserves accepted jobs and refuses new work while full.
+
+When either bound is full, new submissions return retryable `429 RATE_LIMITED`
+with `Retry-After` between **30 and 120 seconds**. AIHUB estimates the remaining
+duration of your Organization's oldest running job and rounds up to seconds;
+for example, an estimated 79.9 seconds gives `Retry-After: 80`. Estimates below
+30 seconds use 30, estimates above 120 use 120, and an Organization with no
+running job receives 120, even if other Organizations fill the Environment.
+This advice does not reserve a place or guarantee acceptance on retry.
+
+API-key rate limits and the Organization retry budget still apply before a
+backlog refusal and keep their existing retry hints. If those checks pass, a
+backlog refusal precedes monthly quota refusal. Early refusal creates no job or
+reservation; a late capacity race loser creates no job or Job quota reservation
+and compensates any temporary Sandbox dispatch reservation. Crash or failed
+compensation recovery remains tracked in #851. If backlog cannot be verified,
+AIHUB returns retryable `503 DATABASE_UNAVAILABLE`, rather than assuming capacity.
+Replaying an accepted job requires no new backlog place and retains existing
+idempotency and rate/retry admission behavior.
+
 Poll `GET /v2/ielts/speaking/grading-jobs/{job_id}` until `status` is
 `succeeded` or `failed`. A successful job includes the usual v2 question result
 and its `response_id`; a failed job includes a safe `error` object. Jobs must

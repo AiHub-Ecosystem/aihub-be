@@ -16,9 +16,11 @@ import type {
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import {
   SPEAKING_GRADING_JOB_EXPIRED,
+  SPEAKING_GRADING_JOB_POLICY,
   speakingGradingJobOrganizationClass,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
+  SpeakingGradingJobBacklog,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
@@ -48,6 +50,12 @@ export const REQUEST_BODY = {
   question_id: 'p1_hometown',
 };
 
+export const BACKLOG_BOUNDS = {
+  organizationLimit: 6,
+  environmentLimit: 12,
+  durationEstimateSeconds: 300,
+};
+
 function ownerKey(owner: SpeakingGradingJobOwner): string {
   return JSON.stringify([
     owner.organizationId,
@@ -62,6 +70,34 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
   readonly roomChecks: number[] = [];
   /** Simulates losing the authoritative in-flight re-check under the lock. */
   refuseInFlight = false;
+  refuseBacklog = false;
+  backlogFailure: AppError | undefined;
+
+  private backlog(input: NewSpeakingGradingJob): SpeakingGradingJobBacklog {
+    if (this.backlogFailure !== undefined) throw this.backlogFailure;
+    const jobs = [...this.jobs.values()].filter(
+      (job) =>
+        job.environment === input.environment &&
+        (job.status === 'queued' || job.status === 'running'),
+    );
+    const owned = jobs.filter(
+      (job) => job.organizationId === input.organizationId,
+    );
+    const running = owned
+      .filter((job) => job.status === 'running')
+      .map((job) =>
+        job.leaseExpiresAt === undefined
+          ? (job.dispatchStartedAt ?? job.createdAt).getTime()
+          : job.leaseExpiresAt.getTime() -
+            SPEAKING_GRADING_JOB_POLICY.claimLeaseMs,
+      );
+    return {
+      organizationCount: owned.length,
+      environmentCount: jobs.length,
+      oldestRunningAt:
+        running.length === 0 ? null : new Date(Math.min(...running)),
+    };
+  }
 
   seed(job: SpeakingGradingJob): void {
     this.jobs.set(job.jobId, job);
@@ -101,6 +137,13 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     if (existing !== undefined) {
       return { created: false, existingJobId: existing.jobId };
     }
+    const earlyRefusal = input.backlogRefusal(this.backlog(input.job));
+    if (earlyRefusal !== undefined) {
+      const admission = await input.admit(null, true);
+      if (!admission.admitted)
+        return { created: false, existingJobId: input.job.jobId };
+      throw earlyRefusal;
+    }
     const inFlight =
       input.monthlyQuota === null
         ? 0
@@ -129,6 +172,13 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
       };
     }
     try {
+      const backlog = this.backlog(input.job);
+      const refusal = input.backlogRefusal(
+        this.refuseBacklog
+          ? { ...backlog, environmentCount: Number.MAX_SAFE_INTEGER }
+          : backlog,
+      );
+      if (refusal !== undefined) throw refusal;
       await this.create(input.job);
     } catch (error) {
       await admission.release?.().catch(() => undefined);
