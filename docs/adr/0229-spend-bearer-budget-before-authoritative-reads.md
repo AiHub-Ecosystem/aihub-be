@@ -1,4 +1,4 @@
-# ADR-0228: Spend the Bearer budget before the authoritative authorization reads
+# ADR-0229: Spend the Bearer budget before the authoritative authorization reads
 
 - Status: Accepted
 - Date: 2026-12-04
