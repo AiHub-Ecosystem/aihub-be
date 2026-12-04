@@ -3,14 +3,15 @@ import { operatorPostgresApplicationName } from './operator-postgres-application
 
 export async function createOperatorAuthClient(
   databaseUrl: string,
+  role: 'control-plane' | 'runtime' = 'control-plane',
 ): Promise<PrismaClientHolder['prisma'] & { close(): Promise<void> }> {
   const { createOperatorPrismaClient } = await import(
     '@/modules/persistence/infrastructure/prisma-client'
   );
   const holder = createOperatorPrismaClient(
-    'control-plane',
+    role,
     databaseUrl,
-    operatorPostgresApplicationName('control-plane'),
+    operatorPostgresApplicationName(role),
   );
   return Object.assign(holder.prisma, {
     close: () => holder.close(),

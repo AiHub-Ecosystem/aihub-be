@@ -18,7 +18,7 @@ export function createCliAvatarStorage(): AvatarStoragePort & {
       ? {}
       : { bucket: process.env['SEAWEEDFS_USER_ASSET_BUCKET'] }),
     environment:
-      process.env['AIHUB_RUNTIME_DATABASE_SCOPE'] === 'sandbox'
+      process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() === 'sandbox'
         ? 'sandbox'
         : 'production',
     ...(process.env['SEAWEEDFS_USER_ASSET_STAGING_BUCKET'] === undefined
