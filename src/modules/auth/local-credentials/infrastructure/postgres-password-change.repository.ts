@@ -6,6 +6,7 @@ import {
   authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import { cancelVerificationSignIn } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
 
 interface PasswordIdentityRow {
@@ -86,6 +87,8 @@ export class PostgresPasswordChangeRepository
         input.now,
         input.session.kind === 'web' ? input.session.id : undefined,
       );
+      // An old verification token keeps only its acknowledgement (ADR-0224).
+      await cancelVerificationSignIn(transaction, input.userId, input.now);
       await insertEmailDelivery(
         transaction,
         this.emailOutbox,
