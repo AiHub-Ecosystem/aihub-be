@@ -61,6 +61,14 @@ import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/s
 import { parseOrganizationInvitationQuery } from './organization-invitation-query';
 
 /**
+ * The durable replay snapshot. It omits the recipient email (#2217): the
+ * request fingerprint binds the normalized address, so a matching replay was
+ * created for the address the request names, and the response takes it from
+ * there. A record written before #2217 still carries `email`; it is ignored.
+ */
+type InvitationReplay = Omit<InvitedOrganizationMember, 'email'>;
+
+/**
  * ADR-0038 keeps a completed record replayable for its whole 24-hour
  * retention, so a record written before the outbox existed is still read here.
  * It carries no delivery status: that invitation was emailed synchronously and
@@ -70,21 +78,19 @@ import { parseOrganizationInvitationQuery } from './organization-invitation-quer
  * window. A stored value that is present but is not the one the response can
  * carry is still refused.
  */
-function decodeInvitationReplay(value: unknown): InvitedOrganizationMember {
+function decodeInvitationReplay(value: unknown): InvitationReplay {
   if (!isRecord(value)) {
     throw internalError('stored invitation replay is invalid');
   }
 
   const invitationId = value['invitationId'];
   const organizationId = value['organizationId'];
-  const email = value['email'];
   const role = value['role'];
   const expiresAt = value['expiresAt'];
   const emailDeliveryStatus = value['emailDeliveryStatus'];
   if (
     typeof invitationId !== 'string' ||
     typeof organizationId !== 'string' ||
-    typeof email !== 'string' ||
     (role !== 'owner' && role !== 'admin' && role !== 'member') ||
     typeof expiresAt !== 'string' ||
     (emailDeliveryStatus !== undefined && emailDeliveryStatus !== 'queued')
@@ -100,7 +106,6 @@ function decodeInvitationReplay(value: unknown): InvitedOrganizationMember {
   return {
     invitationId,
     organizationId,
-    email,
     role,
     expiresAt: parsedExpiresAt,
     emailDeliveryStatus: emailDeliveryStatus ?? 'queued',
@@ -207,15 +212,18 @@ export class OrganizationInvitationController {
         signal: context.signal,
         deadlineAt: context.deadlineAt,
       },
-      (workContext) =>
-        this.inviteMember.invite({
-          ...command,
-          context: {
-            ...context,
-            signal: workContext.signal,
-            deadlineAt: workContext.deadlineAt,
-          },
-        }),
+      async (workContext): Promise<InvitationReplay> => {
+        const { email: _recipient, ...snapshot } =
+          await this.inviteMember.invite({
+            ...command,
+            context: {
+              ...context,
+              signal: workContext.signal,
+              deadlineAt: workContext.deadlineAt,
+            },
+          });
+        return snapshot;
+      },
       decodeInvitationReplay,
     );
 
@@ -229,7 +237,7 @@ export class OrganizationInvitationController {
       data: {
         invitation_id: created.invitationId,
         organization_id: created.organizationId,
-        email: created.email,
+        email,
         role: created.role,
         status: 'pending',
         expires_at: created.expiresAt.toISOString(),

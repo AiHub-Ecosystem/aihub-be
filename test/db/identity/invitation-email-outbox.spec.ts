@@ -23,6 +23,10 @@ import {
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {
+  createOperatorUserAccountClosureRepository,
+  createUserAccountErasure,
+} from '@/modules/auth/public/user-account-status';
+import {
   AUTH_RATE_LIMITER,
   type AuthRateLimitScope,
   type AuthRateLimiterPort,
@@ -32,17 +36,29 @@ import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
 } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   ORGANIZATION_INVITATION_CREATION_RECORD,
   type OrganizationInvitationCreationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
+import {
+  eraseAccountInvitations,
+  findInvitationCredentials,
+  lockInvitationRecipient,
+} from '@/modules/identity/invitations/infrastructure/postgres-invitation-erasure';
 import { PostgresOrganizationInvitationCreateRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-create.repository';
+import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
 import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
+import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import type { PrismaClient } from '@prisma-client/client';
+import {
+  type PostgresAuthClient,
+  createPostgresAuthClient,
+} from '../auth/postgres-auth.client';
 import { createDatabaseTestEmailOutbox } from '../shared/email-outbox';
 
 import {
@@ -128,6 +144,8 @@ let identityClient: SwitchableIdentityClient;
 let sender: RecordingSender;
 let rateLimiter: CountingRateLimiter;
 let cipher: EmailPayloadCipherPort;
+let outboxSecrets: EmailOutboxRuntimeSecrets;
+let authClient: PostgresAuthClient;
 const ownerId = `usr_${ulid()}`;
 
 beforeAll(async () => {
@@ -140,7 +158,9 @@ beforeAll(async () => {
     createPostgresIdentityClient(testDatabaseUrl()),
   );
   const secrets = createCliRuntimeSecretProvider().getSnapshot().emailOutbox;
+  outboxSecrets = secrets;
   cipher = createEmailPayloadCipher(secrets);
+  authClient = createPostgresAuthClient(testDatabaseUrl());
 
   const invitations: OrganizationInvitationCreationRecordPort =
     new PostgresOrganizationInvitationCreateRepository(
@@ -177,6 +197,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await identityClient?.close();
+  await authClient?.close();
   await pool?.end();
 });
 
@@ -215,12 +236,12 @@ beforeEach(async () => {
   rateLimiter.denyEmailKey = undefined;
 });
 
-function invite(headers: Record<string, string> = {}) {
+function invite(headers: Record<string, string> = {}, email = INVITEE) {
   return app.inject({
     method: 'POST',
     url: INVITE_URL,
     headers: { authorization: BEARER, ...headers },
-    payload: { email: INVITEE, role: 'member' },
+    payload: { email, role: 'member' },
   });
 }
 
@@ -402,5 +423,103 @@ describe('organization invitation email outbox over HTTP', () => {
       ...consumedAfterFirst,
       bearer_user: 2,
     });
+  });
+});
+
+describe('invitation replay after the recipient is erased (#2217)', () => {
+  /** The invited person holds an account, so closure and erasure reach them. */
+  async function seedRecipient(): Promise<string> {
+    const id = `usr_${ulid()}`;
+    await pool.query(
+      `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+       VALUES ($1, $2, 'active', now(), now())`,
+      [id, `invitee-${id.slice(4, 16).toLowerCase()}`],
+    );
+    await pool.query(
+      `INSERT INTO auth_identities (
+         id, user_account_id, provider, canonical_email, password_hash,
+         created_at, updated_at
+       ) VALUES ($1, $2, 'password', $3, $4, now(), now())`,
+      [`auth_${ulid()}`, id, INVITEE, ARGON2ID_DUMMY_HASH],
+    );
+    return id;
+  }
+
+  async function closeAndErase(userAccountId: string): Promise<void> {
+    await expect(
+      createOperatorUserAccountClosureRepository(
+        authClient,
+        releaseClosingAccountMemberships,
+      ).closeUserAccount({
+        user: userAccountId,
+        actorUsername: `owner-${ownerId.slice(4, 16).toLowerCase()}`,
+        reason: 'subject_request',
+        requestId: `req_${ulid()}`,
+        occurredAt: new Date(),
+        dryRun: false,
+      }),
+    ).resolves.toMatchObject({ kind: 'closed' });
+    await expect(
+      createUserAccountErasure(
+        authClient,
+        () => outboxSecrets,
+        {
+          lockInvitationRecipient,
+          findInvitationCredentials,
+          redactAccountAudit,
+          eraseAccountInvitations,
+        },
+        async () => 'already absent',
+      ).erase(userAccountId),
+    ).resolves.toMatchObject({ kind: 'erased' });
+  }
+
+  async function storedReplays(key: string): Promise<readonly unknown[]> {
+    const result = await pool.query<{ response_body: unknown }>(
+      `SELECT response_body FROM idempotency_records
+       WHERE operation = 'organizations.invitations.create'
+         AND idempotency_key = $1`,
+      [key],
+    );
+    return result.rows.map((row) => row.response_body);
+  }
+
+  it('keeps no recipient email and replays the original result without a send', async () => {
+    const recipientId = await seedRecipient();
+    const keyValue = 'invite-erased-recipient';
+    const key = { 'idempotency-key': keyValue };
+
+    const first = await invite(key);
+    expect(first.statusCode).toBe(201);
+    await closeAndErase(recipientId);
+
+    const replays = await storedReplays(keyValue);
+    expect(replays).toHaveLength(1);
+    expect(JSON.stringify(replays)).not.toContain(INVITEE);
+    const invitationsBefore = await countRows('organization_invitations');
+    const requestsBefore = await countRows('email_delivery_requests');
+
+    const retry = await invite(key);
+
+    expect(retry.statusCode).toBe(201);
+    expect(retry.headers['idempotent-replay']).toBe('true');
+    expect(retry.json<{ data: unknown }>().data).toEqual(
+      first.json<{ data: unknown }>().data,
+    );
+    // The replay creates no invitation or delivery request.
+    expect(await countRows('organization_invitations')).toBe(invitationsBefore);
+    expect(await countRows('email_delivery_requests')).toBe(requestsBefore);
+  });
+
+  it('refuses the same key for another address, since the snapshot no longer names one', async () => {
+    const key = { 'idempotency-key': 'invite-other-address' };
+    expect((await invite(key)).statusCode).toBe(201);
+
+    const other = await invite(key, 'someone-else@example.com');
+
+    expect(other.statusCode).toBe(409);
+    expect(other.headers['idempotent-replay']).toBeUndefined();
+    expect(other.body).not.toContain(INVITEE);
+    expect(await countRows('organization_invitations')).toBe(1);
   });
 });
