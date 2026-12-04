@@ -10,11 +10,11 @@ import {
   apiKeyCacheMissKey,
   apiKeyCacheTombstoneKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
-import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import {
   putBounded,
   shortenedTtl,
-} from '@/modules/identity/shared/infrastructure/local-cache-policy';
+} from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
+import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import {
   invalidateApiKeyCacheInRedis,

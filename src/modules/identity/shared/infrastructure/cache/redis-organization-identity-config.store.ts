@@ -6,7 +6,6 @@ import {
   verifyIdentityCacheEntry,
 } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import { recordIdentityCacheIntegrityRejection } from '@/modules/identity/shared/infrastructure/identity-cache-integrity-metric';
-import { putBounded } from '@/modules/identity/shared/infrastructure/local-cache-policy';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import type {
   JwksCacheEntry,
@@ -14,6 +13,7 @@ import type {
   JwksCacheSnapshot,
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
+import { putBounded } from './local-cache-policy';
 
 function jwksKey(
   organizationId: string,
@@ -97,7 +97,8 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         true,
       );
       if (unpersisted !== undefined) return unpersisted;
-      if (this.hmacKey === undefined) {
+      const hmacKey = this.hmacKey;
+      if (hmacKey === undefined) {
         // Generation is invalidation metadata, not an unsigned cached entry.
         return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
@@ -109,7 +110,7 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
       }
 
       const verification = verifyIdentityCacheEntry({
-        key: this.hmacKey as Buffer,
+        key: hmacKey,
         kind: 'jwks',
         redisKey: cacheKey,
         serialized,
@@ -158,9 +159,10 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     // to Redis stays hidden here, and eviction from the bounded map loses this
     // one; carry a fetch time in the entry if that bites (#2111).
     this.rememberJwks(organizationId, configVersion, generation, entry, true);
+    const hmacKey = this.hmacKey;
     if (
       this.client === undefined ||
-      this.hmacKey === undefined ||
+      hmacKey === undefined ||
       entry.staleUntil <= Date.now()
     ) {
       return;
@@ -174,7 +176,7 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     try {
       await this.client.set(
         cacheKey,
-        signIdentityCacheEntry(this.hmacKey as Buffer, 'jwks', cacheKey, entry),
+        signIdentityCacheEntry(hmacKey, 'jwks', cacheKey, entry),
         'EX',
         ttlSeconds,
       );

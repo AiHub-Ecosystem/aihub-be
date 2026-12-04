@@ -11,8 +11,8 @@ import type {
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
-import { RedisOrganizationIdentityConfigStore } from '@/modules/identity/user-assertions/infrastructure/redis-organization-identity-config.store';
 import { ApiKeyRedisCache } from './api-key-cache/api-key-redis-cache';
+import { RedisOrganizationIdentityConfigStore } from './cache/redis-organization-identity-config.store';
 import {
   type RedisIdentityClient,
   connectRedisIdentityClient,
