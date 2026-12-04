@@ -15,7 +15,7 @@ export interface DownstreamConcurrencySample {
    * Effective shedding denominator when single-Organization drain exceeds a
    * lowered target's share; omitted when callers do not distinguish it from `limit`.
    */
-  readonly sheddingLimit?: number;
+  readonly sheddingDenominator?: number;
   readonly inFlight: number;
   readonly rttMinMs: number;
   readonly rttAvgMs: number;

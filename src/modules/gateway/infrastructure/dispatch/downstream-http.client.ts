@@ -453,13 +453,16 @@ export class DownstreamHttpClient {
 
   /**
    * The live adaptive capacity per origin. Read by the shedding governor: the
-   * adaptive `limit` remains the target, while `sheddingLimit` coordinates
+   * adaptive `limit` remains the target, while `sheddingDenominator` coordinates
    * single-Organization drain across a downshift with Fair Share.
    */
   concurrencySnapshot(): readonly DownstreamConcurrencySample[] {
     return this.concurrencyLimiter.snapshot().map((sample) => ({
       ...sample,
-      sheddingLimit: this.fairShare.sheddingLimit(sample.origin, sample.limit),
+      sheddingDenominator: this.fairShare.sheddingDenominator(
+        sample.origin,
+        sample.limit,
+      ),
     }));
   }
 

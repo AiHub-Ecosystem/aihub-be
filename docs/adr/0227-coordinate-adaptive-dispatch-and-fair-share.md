@@ -1,10 +1,10 @@
 # ADR-0227: Coordinate adaptive dispatch and Fair Share
 
-- Status: Proposed; the downshift transition needs correction before implementation
+- Status: Accepted
 - Date: 2026-12-04
-- Approval: Q1–Q10 accepted in the local issue #2219 design discussion; Q6 reopened after the counterexample below
+- Approval: Q1–Q10 accepted in the local issue #2219 design discussion; reopened Q6 resolved by accepting the downshift denominator
 - Related issue: [#2219](https://github.com/AiHub-Ecosystem/aihub-be/issues/2219)
-- Proposed amendments: [ADR-0218](0218-ai-service-dispatch-fair-share.md), [ADR-0173](0173-gateway-prioritized-load-shedding.md)
+- Amends: [ADR-0218](0218-ai-service-dispatch-fair-share.md), [ADR-0173](0173-gateway-prioritized-load-shedding.md)
 - Builds on: [ADR-0185](0185-adaptive-concurrency-limit-for-ai-service-dispatch.md)
 
 ## Context
@@ -27,7 +27,7 @@ does not grow from a one-request sample.
 
 These are source-level findings, not runtime or Production observations.
 
-## Settled decisions
+## Decision
 
 The adaptive target remains the sole limit for new dispatch admission and for
 the per-Organization ceiling. Existing dispatches finish normally; an
@@ -36,10 +36,10 @@ below that ceiling. Another Organization can still use available target
 capacity. The hard origin ceiling remains 20.
 
 The governor must distinguish a compliant Organization's work draining after
-a downshift from real saturation across Organizations. A separate internal
-shedding value was accepted in principle. The current
-`aihub_downstream_concurrency_limit` metric continues to report the adaptive
-target; no new public metric or Organization label is required.
+a downshift from real saturation across Organizations. An internal shedding
+denominator (`sheddingDenominator`) carries that adjustment to the governor. The
+current `aihub_downstream_concurrency_limit` metric continues to report the
+adaptive target; no new public metric or Organization label is required.
 
 `DispatchFairShare` owns evidence of eligible demand. Live waiters inform
 completion samples as they do today. A waiter that actually entered the
@@ -61,56 +61,68 @@ from ADR-0218. This decision remains process-local; cross-origin/shared-host
 shedding, mixed-operation latency and recovery-ramp policy remain separate
 work in #1983, #1884 and #631 respectively.
 
-## Downshift transition still to resolve
+## Downshift shedding denominator (Q6)
 
-The initially accepted transition retained the previous shedding limit only
-while `inFlight > target`, then collapsed to the target. It fails the original
-example: `15 <= 16` collapses the denominator to 16 immediately and recreates
-the 93.75% ratio. At target 16, the single-Organization ceiling is 14, so 15
-held slots are still draining despite the total being below the target.
+Reopened Q6 is resolved in favour of deriving the shedding denominator from
+current holders and queued competitors rather than retaining an earlier limit.
+Retaining the previous limit only while `inFlight > target` failed the original
+counterexample: `15 <= 16` collapsed the denominator to 16 immediately and
+recreated the 93.75% ratio even though 15 held slots were still draining above
+target 16's single-Organization ceiling of 14.
 
-The replacement must end protection by reference to the Organization's
-current ceiling and must preserve ordinary shedding when Organizations
-jointly saturate the origin. It must also define the signal when a competing
-Organization arrives or leaves. This transition requires a revised decision;
-this proposed record does not supersede accepted runtime policy yet.
+When exactly one Organization holds slots and no competing Organization is
+waiting in the fair-share queue, the shedding denominator is
+`max(target, floor(held / enterShedLevel1) + 1)`; otherwise it is `target`:
 
-The proposed correction derives the shedding denominator from current holders
-instead of retaining an earlier limit. With exactly one Organization holding
-slots, use `max(target, floor(held / enterShedLevel1) + 1)`; otherwise use the
-target. For target 16 and A holding 15 slots, the denominator is 17 and
-utilization is about 88.24%. If B takes the remaining slot, the denominator
-becomes 16 and utilization is 100%. A holding 14 slots alongside B holding one
-still yields 93.75% and ordinary shedding. This is an accounting adjustment,
-not an estimate of provider capacity or authorization to admit more work.
+- **Single Organization draining:** For target 16 and A holding 15 slots, the
+  denominator is 17 and utilization is about 88.24%, below the 90% shedding
+  entry. Additional queued requests from A itself do not count as a competing
+  Organization.
+- **Competing Organization takes a slot:** If B takes the remaining 16th slot,
+  two Organizations hold slots, so the denominator becomes `target` (16) and
+  utilization is 100%, triggering ordinary shedding. A holding 14 slots
+  alongside B holding one still yields 93.75% and ordinary shedding.
+- **Competing Organization arrives and queues:** If target is already at or
+  below A's draining holds (for example target 10 with A holding 11) and a
+  competing Organization B arrives and enters the fair-share queue because no
+  slot is free, `DispatchFairShare` counts B as an active competitor and
+  returns `target` as the shedding denominator (`11 / 10 = 110%`), so real
+  multi-Organization saturation sheds normally.
+- **Competing Organization leaves:** When B departs the queue (timeout or abort
+  without taking a slot) or completes and releases its slot, and only A remains
+  in held slots and queues, the denominator reverts to
+  `max(target, floor(held / enterShedLevel1) + 1)`. This stops new escalation
+  caused solely by A draining; it does not reset an existing shedding level. The
+  existing below-75% recovery window still applies: at target 2 with 14 legacy
+  holds, the derived denominator is 16 and utilization is 87.5%, so that window
+  cannot begin yet.
 
-This correction needs no historical limit state and also handles a competing
-holder leaving. It prevents new escalation caused solely by one Organization
-exceeding its lowered share; it does not reset an existing shedding level.
-The existing below-75% recovery window still applies. At target 2 with 14
-legacy holds, the derived denominator is 16 and utilization is 87.5%, so that
-window cannot begin yet. Clipping counted work to the current share would
-instead produce 50% and allow early recovery; that is a different policy.
-
-ADR-0218 previously rejected ignoring one Organization's excess because the
-ingress hook does not yet know its caller's Organization. The proposed
-correction uses the identities of work already dispatched, which Fair Share
-already tracks. The ingress hook still need not authenticate the incoming
-caller. Acceptance would narrowly reopen that rejected option, while keeping
-the original admission and multi-Organization saturation policy.
+This is an accounting adjustment for the governor, not an estimate of provider
+capacity or authorization to admit more work. ADR-0218 previously rejected
+ignoring one Organization's excess because the `onRequest` ingress hook runs
+before caller authentication. Reopening that option narrowly is sound here
+because the per-Organization ceiling is checked when taking a slot, so the
+denominator only counts truly held slots and queued competitors that
+`DispatchFairShare` already tracks; the ingress hook still need not authenticate
+the caller, and a compliant single-Organization load no longer crosses the 90%
+threshold while its admitted work drains.
 
 ## Required evidence
 
 - A compliant Organization's held work spans a limit reduction without
   triggering broad shedding solely because of the reduction; a second
   Organization dispatches into the usable slot.
+- A competing Organization queuing against a draining Organization switches the
+  shedding denominator to `target` while queued and restores the single-holder
+  denominator upon departure.
 - Real saturation across Organizations still triggers ordinary shedding, and
   neither adaptive admission nor the hard origin ceiling is bypassed.
 - Continued healthy demand recovers capacity when service time exceeds the
-  queue wait. Live demand, consumed historical demand, aborts, queue-full
-  refusals and a fully idle origin have distinct regression cases.
+  queue wait. Live demand, consumed historical demand, zero-held timeouts,
+  aborts, queue-full refusals and a fully idle origin have distinct regression
+  cases.
 - Queue bounds, reservation ownership, refusal semantics and already-running
   work remain covered by the existing regression lane.
 
-Implementation and final verification follow the corrected downshift
-decision. A green unit test alone is not Production evidence.
+Verification covers unit and local HTTP dispatch lanes; a green unit test alone
+is not Production evidence.

@@ -147,9 +147,7 @@ export class DispatchFairShare {
         if (queue.length === 0 && share.queues.get(owner) === queue) {
           share.queues.delete(owner);
         }
-        if (share.held.size === 0 && share.queues.size === 0) {
-          share.expiredDemand = false;
-        }
+        this.clearExpiredDemandWhenIdle(share);
         resolve(outcome);
       };
       const waiter: Waiter = {
@@ -182,9 +180,7 @@ export class DispatchFairShare {
     if (held > 0) share.held.set(owner, held);
     else share.held.delete(owner);
     this.drain(share);
-    if (share.held.size === 0 && share.queues.size === 0) {
-      share.expiredDemand = false;
-    }
+    this.clearExpiredDemandWhenIdle(share);
   }
 
   /**
@@ -204,15 +200,19 @@ export class DispatchFairShare {
    * Effective shedding denominator for `origin` given the adaptive `target`.
    *
    * When one Organization alone is draining holds above a lowered target's
-   * share, scaling the denominator keeps single-Organization drain below the
+   * share and no competing Organization is waiting in the fair-share queue,
+   * scaling the denominator keeps single-Organization drain below the
    * shedding threshold while leaving `target` intact as soon as another
-   * Organization holds a slot.
+   * Organization holds a slot or waits in the queue.
    */
-  sheddingLimit(origin: string, target: number): number {
+  sheddingDenominator(origin: string, target: number): number {
     if (target <= 0) return target;
     const share = this.origins.get(origin);
     if (share === undefined || share.held.size !== 1) return target;
-    const onlyHeld = share.held.values().next().value ?? 0;
+    const first = share.held.entries().next();
+    if (first.done) return target;
+    const [onlyOwner, onlyHeld] = first.value;
+    if (this.hasCompetingWaiter(share, onlyOwner)) return target;
     return Math.max(
       target,
       Math.floor(onlyHeld / SHEDDING_POLICY.enterShedLevel1) + 1,
@@ -284,6 +284,19 @@ export class DispatchFairShare {
 
   private ceiling(share: OriginShare): number {
     return organizationSlotCeiling(share.slots.limit());
+  }
+
+  private hasCompetingWaiter(share: OriginShare, onlyOwner: string): boolean {
+    for (const owner of share.queues.keys()) {
+      if (owner !== onlyOwner) return true;
+    }
+    return false;
+  }
+
+  private clearExpiredDemandWhenIdle(share: OriginShare): void {
+    if (share.held.size === 0 && share.queues.size === 0) {
+      share.expiredDemand = false;
+    }
   }
 
   private held(share: OriginShare, owner: string): number {

@@ -34,13 +34,13 @@ function sample(
   origin: string,
   inFlight: number,
   limit: number,
-  sheddingLimit?: number,
+  sheddingDenominator?: number,
 ): DownstreamConcurrencySample {
   return {
     origin,
     inFlight,
     limit,
-    ...(sheddingLimit === undefined ? {} : { sheddingLimit }),
+    ...(sheddingDenominator === undefined ? {} : { sheddingDenominator }),
     rttMinMs: 10,
     rttAvgMs: 20,
   };
@@ -100,7 +100,7 @@ describe('SheddingGovernorScheduler', () => {
     expect(level.current()).toBe(0);
   });
 
-  it('uses sheddingLimit so single-Organization drain after a downshift does not shed', () => {
+  it('uses sheddingDenominator so single-Organization drain after a downshift does not shed', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
     const scheduler = new SheddingGovernorScheduler(
       () => [sample('ai-writing', 15, 16, 17)],
@@ -113,7 +113,7 @@ describe('SheddingGovernorScheduler', () => {
     expect(level.current()).toBe(0);
   });
 
-  it('does not start shedding recovery while legacy holds remain at or above 75% of sheddingLimit', () => {
+  it('does not start shedding recovery while legacy holds remain at or above 75% of sheddingDenominator', () => {
     const level = new SheddingLevelStore(undefined, noLogger);
     let current = sample('ai-writing', 16, 16, 16);
     const scheduler = new SheddingGovernorScheduler(

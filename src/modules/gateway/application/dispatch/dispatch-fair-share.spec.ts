@@ -51,14 +51,14 @@ function acquireFor(
 }
 
 describe('DispatchFairShare', () => {
-  describe('sheddingLimit', () => {
+  describe('sheddingDenominator', () => {
     const origin = 'https://ai.test';
 
     it('returns the target when nothing is held or the target is zero', () => {
       const fairShare = new DispatchFairShare();
 
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(16);
-      expect(fairShare.sheddingLimit(origin, 0)).toBe(0);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(16);
+      expect(fairShare.sheddingDenominator(origin, 0)).toBe(0);
     });
 
     it('keeps the target when a single Organization is within its ceiling', () => {
@@ -69,7 +69,7 @@ describe('DispatchFairShare', () => {
         expect(acquireFor(fairShare, slots, 'org_a')).toBe('admitted');
       }
 
-      expect(fairShare.sheddingLimit(origin, 20)).toBe(20);
+      expect(fairShare.sheddingDenominator(origin, 20)).toBe(20);
     });
 
     it('raises the shedding denominator while a single Organization drains above a lowered target ceiling', () => {
@@ -86,8 +86,8 @@ describe('DispatchFairShare', () => {
       fairShare.release(origin, 'org_a');
 
       // 15 held by org_a alone against target 16 (ceiling 14): 15 / 17 < 0.9.
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(17);
-      expect(15 / fairShare.sheddingLimit(origin, 16)).toBeLessThan(0.9);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(17);
+      expect(15 / fairShare.sheddingDenominator(origin, 16)).toBeLessThan(0.9);
     });
 
     it('drops back to the target as soon as a second Organization holds a slot', () => {
@@ -102,15 +102,63 @@ describe('DispatchFairShare', () => {
         slots.release();
         fairShare.release(origin, 'org_a');
       }
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(17);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(17);
 
       expect(acquireFor(fairShare, slots, 'org_b')).toBe('admitted');
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(16);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(16);
 
       // Releasing org_b while org_a still holds 15 restores single-holder protection.
       slots.release();
       fairShare.release(origin, 'org_b');
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(17);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(17);
+    });
+
+    it('drops to target while a competing Organization queues and restores on departure', async () => {
+      jest.useFakeTimers();
+      try {
+        const fairShare = new DispatchFairShare();
+        const slots = new FakeSlots(15);
+
+        for (let i = 0; i < 12; i += 1) {
+          expect(acquireFor(fairShare, slots, 'org_a')).toBe('admitted');
+        }
+        // Target drops below org_a's held slots (12 >= 10), leaving no free slot.
+        slots.setLimit(10);
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(14);
+
+        // org_a's own queued waiter is not a competing Organization.
+        const selfController = new AbortController();
+        const selfQueued = acquireFor(fairShare, slots, 'org_a', {
+          signal: selfController.signal,
+        });
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(14);
+
+        // Competing org_b arrives and queues because no slot is available.
+        const competitorController = new AbortController();
+        const competitorQueued = acquireFor(fairShare, slots, 'org_b', {
+          signal: competitorController.signal,
+        });
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(10);
+
+        // When org_b departs by abort without taking a slot, org_a is alone again.
+        competitorController.abort();
+        expect(await competitorQueued).toBe('saturated');
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(14);
+
+        // A second competing arrival switches back to target and restores on timeout.
+        const competitorTimed = acquireFor(fairShare, slots, 'org_c', {
+          maxWaitMs: 500,
+        });
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(10);
+        await jest.advanceTimersByTimeAsync(500);
+        expect(await competitorTimed).toBe('saturated');
+        expect(fairShare.sheddingDenominator(origin, 10)).toBe(14);
+
+        selfController.abort();
+        expect(await selfQueued).toBe('over-share');
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('keeps utilization at or above recovery threshold while many legacy holds drain at a low target', () => {
@@ -122,7 +170,7 @@ describe('DispatchFairShare', () => {
       }
       slots.setLimit(2);
 
-      const denominator = fairShare.sheddingLimit(origin, 2);
+      const denominator = fairShare.sheddingDenominator(origin, 2);
       expect(denominator).toBe(16);
       expect(14 / denominator).toBe(0.875);
     });
@@ -136,9 +184,9 @@ describe('DispatchFairShare', () => {
       }
       slots.setLimit(16);
 
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(17);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(17);
       expect(acquireFor(fairShare, slots, 'org_b')).toBe('admitted');
-      expect(fairShare.sheddingLimit(origin, 16)).toBe(16);
+      expect(fairShare.sheddingDenominator(origin, 16)).toBe(16);
     });
   });
 
@@ -260,6 +308,39 @@ describe('DispatchFairShare', () => {
         // A later lone request in a quiet period sees no leftover demand.
         expect(acquireFor(fairShare, slots, 'org_a')).toBe('admitted');
         expect(fairShare.consumeDemand(origin)).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('does not record demand or retain waiters when a wait times out with zero held slots', async () => {
+      jest.useFakeTimers();
+      try {
+        const fairShare = new DispatchFairShare();
+        const blockedSlots: DispatchSlots = {
+          limit: () => 2,
+          tryTake: () => false,
+        };
+
+        const waiter = fairShare.acquire({
+          origin,
+          organizationId: 'org_a',
+          environment: 'production',
+          maxWaitMs: DISPATCH_FAIR_SHARE_POLICY.maxWaitMs,
+          signal: new AbortController().signal,
+          slots: blockedSlots,
+        });
+        expect(waiter).toBeInstanceOf(Promise);
+        expect(fairShare.depth()).toEqual([
+          { origin, environment: 'production', queued: 1 },
+        ]);
+
+        await jest.advanceTimersByTimeAsync(
+          DISPATCH_FAIR_SHARE_POLICY.maxWaitMs,
+        );
+        expect(await waiter).toBe('saturated');
+        expect(fairShare.consumeDemand(origin)).toBe(false);
+        expect(fairShare.depth()).toEqual([]);
       } finally {
         jest.useRealTimers();
       }
