@@ -306,8 +306,7 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
     );
 
     it('fails closed for non-graded rate limits, then admits after recovery', async () => {
-      const now = 61_234;
-      const limiter = new RedisRateLimiter('', client, () => now, NOOP_LOGGER);
+      const limiter = new RedisRateLimiter('', client, NOOP_LOGGER);
       const keyId = `ak_${randomUUID()}`;
       await redisAnswers(client);
       const before = await redisUnavailableCount('rate_limit');
@@ -449,24 +448,28 @@ it.each([
 );
 
 it('does not replay a rate-limit mutation when reconnect follows a lost reply', async () => {
-  const now = 61_234;
-  const keyId = `ak_${randomUUID()}`;
-  const key = rateLimitKey(keyId, rateLimitWindow(keyId, now).index);
-  const limiter = new RedisRateLimiter('', client, () => now, NOOP_LOGGER);
+  const [seconds, micros] = await raw.time();
+  const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+  let keyId: string;
+  do {
+    keyId = `ak_${randomUUID()}`;
+  } while (rateLimitWindow(keyId, now).resetInMs < 15_000);
+  const key = rateLimitKey(keyId);
+  const limiter = new RedisRateLimiter('', client, NOOP_LOGGER);
   await raw.del(key);
 
   await proxy.setMode('slow');
   const pending = timed(() => limiter.consume({ keyId, limit: 1 }));
-  await eventually(async () => (await raw.get(key)) === '1');
+  await eventually(async () => (await raw.hget(key, 'count')) === '1');
   await proxy.setMode('refuse');
 
   const result = await pending;
   expect(rejection(result.result)).toMatchObject(REDIS_UNAVAILABLE);
 
   await proxy.setMode('normal');
-  await eventually(async () => (await client.get(key)) !== null);
+  await eventually(async () => (await client.ping()) === 'PONG');
 
-  expect(await raw.get(key)).toBe('1');
+  expect(await raw.hget(key, 'count')).toBe('1');
   await expect(limiter.consume({ keyId, limit: 1 })).resolves.toMatchObject({
     allowed: false,
   });

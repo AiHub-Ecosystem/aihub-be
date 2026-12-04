@@ -184,7 +184,7 @@ export function selectShellSpecs(files, listDir = listDirEntries) {
   /** @type {Set<string>} */
   const specs = new Set();
   for (const file of files) {
-    if (file === 'scripts/ops/blue-green/blue-green-host.sh') {
+    if (file.startsWith('scripts/ops/blue-green/') && file.endsWith('.sh')) {
       for (const entry of listDir('test/ops')) {
         if (entry.startsWith('blue-green-') && entry.endsWith('.spec.sh')) {
           specs.add(`test/ops/${entry}`);

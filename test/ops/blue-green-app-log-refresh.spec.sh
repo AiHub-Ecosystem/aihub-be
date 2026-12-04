@@ -24,6 +24,7 @@ eval "$(extract write_app_logging_override "$repository_root/scripts/ops/blue-gr
 eval "$(extract replace_app_container_baseline "$repository_root/scripts/ops/blue-green/blue-green-host.sh")"
 eval "$(extract compose_override_supported "$repository_root/scripts/ops/blue-green/blue-green-host.sh")"
 eval "$(extract deploy_tier "$repository_root/scripts/ops/blue-green/blue-green-host.sh")"
+rate_transition_required() { printf 'false\n'; }
 
 STATE_DIR="$test_root/state"
 OLD_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

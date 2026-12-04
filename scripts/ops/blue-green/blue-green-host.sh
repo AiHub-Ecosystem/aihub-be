@@ -48,6 +48,7 @@ rollback_compose_file=docker-compose.production.yml
 skip_candidate_pull=false
 
 cd "$APP_DIR"
+source scripts/ops/blue-green/rate-counter-cutover.sh
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 exec 9>"$LOCK_FILE"
@@ -886,8 +887,10 @@ apply_slots() {
   api_tmp="$(mktemp)"
   sandbox_tmp="$(mktemp)"
   render_config production "$api_slot" "$api_tmp" "$api_source"
+  render_rate_maintenance production "$api_tmp" || return 1
   if [[ "$include_sandbox" == true ]]; then
     render_config sandbox "$sandbox_slot" "$sandbox_tmp" "$sandbox_source"
+    render_rate_maintenance sandbox "$sandbox_tmp" || return 1
     # Decided before the one reload that switches the slot, so the route never
     # reaches a pre-assignment image unblocked.
     practice_block="$(render_practice_policy "$sandbox_slot" "$sandbox_tmp")" || {
@@ -1249,7 +1252,14 @@ prepare_candidate() {
   if [[ -n "$previous_id" ]]; then
     previous_restart_count="$(sudo -n docker inspect --format '{{.RestartCount}}' "$previous_id")"
   fi
-  capture_running_app_baseline || return 1
+  if [[ "$expected_count" -eq 1 && -e "$STATE_DIR/rate-maintenance-production" &&
+    "${AIHUB_RATE_FORMAT_MAINTENANCE:-false}" == true ]]; then
+    # Production is the only tier: maintenance deliberately stopped its writers.
+    app_container_baseline_ids=()
+    app_container_baseline_restarts=()
+  else
+    capture_running_app_baseline || return 1
+  fi
   save_service_logs "$service" || return 1
   [[ "$skip_candidate_pull" == true ]] || "${compose[@]}" pull "$service" || return 1
   assert_container_count "$((expected_count - 1))" || return 1
@@ -1325,7 +1335,7 @@ rollback_current_tier() {
 
 deploy_tier() {
   local tier="$1" inject_failure="${2:-false}" api_slot sandbox_slot old_slot new_slot old_service new_service
-  local old_id old_sha new_id failed drain_status
+  local old_id old_sha new_id failed drain_status rate_transition
   api_slot="$(active_slot production "$API_CONFIG")"
   sandbox_slot=a
   if [[ "$sandbox_routed" == true ]]; then
@@ -1337,11 +1347,12 @@ deploy_tier() {
   old_service="$(service_for_slot "$tier" "$old_slot")"
   new_service="$(service_for_slot "$tier" "$new_slot")"
   old_id="$(container_id "$old_service")"
-  if [[ -z "$old_id" ]] || ! container_running "$old_id"; then
+  if [[ -z "$old_id" ]] || { ! container_running "$old_id" && [[ ! -e "$STATE_DIR/rate-maintenance-$tier" ]]; }; then
     printf 'active %s slot %s is not running\n' "$tier" "$old_slot" >&2
     return 1
   fi
   old_sha="$(container_revision "$old_id")"
+  rate_transition="$(rate_transition_required "$tier" "$old_id" "$AIHUB_IMAGE")" || return 1
   # Before anything changes: the policy the old release serves with is kept, so a
   # rollback has a known-good one to return to even if no earlier deploy kept it.
   if ! retain_live_nginx "$tier" "$old_sha"; then
@@ -1349,6 +1360,10 @@ deploy_tier() {
     return 1
   fi
   write_pending "$tier" "$old_slot" "$old_sha" "$new_slot" "$AIHUB_IMAGE"
+  if [[ "$rate_transition" == true ]]; then
+    rate_format_cutover deploy "$tier" "$old_slot" "$new_slot" "$old_sha" "$AIHUB_IMAGE" template
+    return $?
+  fi
 
   local expected_count=3
   [[ "$sandbox_routed" == false ]] && expected_count=2
@@ -1669,6 +1684,11 @@ gate_state() {
 }
 
 assert_gate_transition() {
+  if { [[ -e "$STATE_DIR/rate-maintenance-production" ]] || [[ -e "$STATE_DIR/rate-maintenance-sandbox" ]]; } &&
+    [[ "${AIHUB_RATE_FORMAT_MAINTENANCE:-false}" != true && "$COMMAND" != status ]]; then
+    printf 'rate-counter maintenance remains active; use the guarded maintenance procedure\n' >&2
+    return 1
+  fi
   local gate
   gate="$(gate_state)"
   if [[ -z "$gate" ]]; then
@@ -1893,14 +1913,13 @@ rollback() {
   skip_candidate_pull=true
   snapshot_live_configs || return 1
   AIHUB_IMAGE="$rollback_target"
-  write_image_env "$AIHUB_IMAGE"
   # The release's own Compose file; --project-directory keeps its relative paths
   # and the project name on this directory, as they are for the current file.
   compose=(sudo -n docker compose --env-file .env.production --env-file "$DEPLOY_ENV" --project-directory "$PWD" -f "$rollback_compose_file" --profile blue-green)
   compose+=(--profile sandbox)
 
   local current_api current_sandbox current_slot candidate_service active_service active_id candidate_id
-  local active_api active_sandbox expected_count failed
+  local active_api active_sandbox expected_count failed rate_transition
   local -a rollback_compose
   current_api="$(active_slot production "$API_CONFIG")"
   current_sandbox=a
@@ -1916,11 +1935,18 @@ rollback() {
   candidate_service="$(service_for_slot "$tier" "$old_slot")"
   active_service="$(service_for_slot "$tier" "$new_slot")"
   active_id="$(container_id "$active_service")"
-  if [[ -z "$active_id" ]] || ! container_running "$active_id"; then
+  if [[ -z "$active_id" ]] || { ! container_running "$active_id" && [[ ! -e "$STATE_DIR/rate-maintenance-$tier" ]]; }; then
     printf 'active %s slot %s is not running; refusing manual rollback\n' "$tier" "$new_slot" >&2
     return 1
   fi
   active_api="$current_api"
+  rate_transition="$(rate_transition_required "$tier" "$active_id" "$AIHUB_IMAGE")" || return 1
+  if [[ "$rate_transition" == true ]]; then
+    write_image_env "$AIHUB_IMAGE"
+    rate_format_cutover rollback "$tier" "$new_slot" "$old_slot" "$new_sha" "$AIHUB_IMAGE" "$rollback_nginx_config"
+    return $?
+  fi
+  write_image_env "$AIHUB_IMAGE"
   active_sandbox="$current_sandbox"
   expected_count=3
   [[ "$sandbox_routed" == true ]] || expected_count=2
@@ -2041,6 +2067,12 @@ status() {
   if [[ -s "$PENDING_FILE" ]]; then
     printf 'pending=%s\n' "$(tr '\t' ' ' <"$PENDING_FILE")"
   fi
+  local tier
+  for tier in production sandbox; do
+    if [[ -e "$STATE_DIR/rate-maintenance-$tier" ]]; then
+      printf 'rate_counter_maintenance=%s\n' "$tier"
+    fi
+  done
 }
 
 case "$COMMAND" in
@@ -2057,7 +2089,7 @@ case "$COMMAND" in
     expected=2
     [[ "$sandbox_routed" == false ]] && expected=1
     active_count="$(printf '%s\n' "$(app_container_names)" | sed '/^[[:space:]]*$/d' | wc -l | tr -d ' ')"
-    if [[ "$active_count" -ne "$expected" ]]; then
+    if [[ "$active_count" -ne "$expected" && !( "${AIHUB_RATE_FORMAT_MAINTENANCE:-false}" == true && -e "$STATE_DIR/rate-maintenance-$TIER" && "$active_count" -eq "$((expected - 1))" ) ]]; then
       printf 'refusing rollout before migrations: found %s AIHUB application containers, expected %s active tier container(s)\n' \
         "$active_count" "$expected" >&2
       app_container_names >&2

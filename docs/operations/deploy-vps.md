@@ -3078,6 +3078,71 @@ Only use `rollback <tier>` after that tier has a successful blue-green deploy
 record in `releases.tsv`; the direct-Compose history above is not input to this
 helper.
 
+### Rate-counter format maintenance (#2243)
+
+[ADR-0228](../adr/0228-gateway-rate-window-clock-and-format-cutover.md) changes
+Gateway rate counters from legacy per-window strings to stable hashes. Runtime
+images declare `io.aihub.rate-counter-format=2`; an unlabelled legacy image is
+format 1. Unknown labels are refused. Ordinary blue-green deployment and manual
+rollback refuse a format change unless the operator explicitly selects the
+maintenance procedure. Same-format releases keep the ordinary blue-green path.
+
+After release authorization, sync both `blue-green-host.sh` and its sourced
+`rate-counter-cutover.sh`, together with the reviewed deployment inputs. From the
+deployment directory, use the immutable digest CI verified:
+
+```bash
+APP_DIR="$PWD" AIHUB_RATE_FORMAT_MAINTENANCE=true \
+  AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:REPLACE_WITH_64_CHAR_CI_DIGEST \
+  ./scripts/ops/blue-green/blue-green-host.sh deploy production
+
+# A cross-format rollback uses the same maintenance boundary.
+APP_DIR="$PWD" AIHUB_RATE_FORMAT_MAINTENANCE=true \
+  ./scripts/ops/blue-green/blue-green-host.sh rollback production
+```
+
+Repeat for Sandbox when enabled. Existing caller-IP release gates still apply;
+complete the established external proof/finalization between tier releases.
+Automated CD does not set the maintenance flag and therefore cannot perform an
+unguarded format transition.
+
+The helper first installs and verifies an nginx gate for every business route of
+the affected tier, including Bearer routes. Responses carry retryable `503`,
+`Retry-After: 120`, and `X-AIHUB-Rate-Maintenance: true`. `/health` remains public;
+readiness remains on the private application port/socket (`/ready` stays hidden
+at the public edge). The other tier retains its live policy. Both affected-tier
+slots stop with the existing 630-second graceful drain budget. A forced kill,
+nonzero exit, unknown state, or unexpected application container prevents
+reopening. The deployment inventory is the two Compose slots per tier; do not
+run unmanaged writers against either tier's Redis.
+
+After confirming both outgoing slots stopped, the helper boots the candidate
+privately and waits **at least 120 seconds measured using that tier's Redis
+TIME**. Redis failure or observed backward time aborts the transition. It checks
+the candidate format, readiness, dependencies, and maintained edge before
+reopening through the candidate alone. This minimum wait excludes drain and
+candidate startup time. It never flushes Redis or clears quota/retry state.
+
+On failure, keep `.aihub-deploy-state/rate-maintenance-<tier>` and `pending.tsv`.
+`status` reports the maintenance tier. Do not clear either marker just to retry
+CD, restart an outgoing writer, or use the ordinary automatic rollback path.
+Inspect the live nginx gate, both container states and image digests, retained
+inputs, pending row, and release history. If reopening itself failed, verify the
+gate on the public edge before proceeding. Repair an uncertain nginx reload
+while keeping business traffic closed. An interrupted transition requires an
+operator-reviewed recovery: select the intended digest and configuration,
+reconcile the pending/history records, then repeat the entire guarded sequence,
+including stopping all writers and a fresh Redis-measured wait. There is no
+automatic shortcut for an uncertain transition. Legacy rollback restores the
+application-clock limitation; Redis clock steps and lost/evicted counters are
+outside the aggregate allowance guarantee.
+
+Local evidence comes from the two-process real-Redis adapter proof, existing
+HTTP/fault lanes, and deploy/rollback boundary scenarios. Run
+`RATE_FORMAT_REQUIRE_RUNTIME=1 bash test/ops/blue-green-rate-format.spec.sh` for
+the real nginx HTTP gate proof (requires Docker and `nginx:1.28.3-alpine`). These
+checks do not constitute production rollout evidence.
+
 ## GitHub Actions CD
 
 The `CI` workflow publishes the image it booted to GHCR under the commit SHA.

@@ -71,3 +71,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0225](0225-undeliverable-recipient-operations.md)                       | Operate and alert on Undeliverable Recipients                                      | Accepted; implementation pending (#2240).                |
 | [0226](0226-fence-api-key-cache-invalidation.md)                         | Fence stale API-key cache writes and guard local hits with invalidation tombstones | Accepted; amends ADR-0114 and ADR-0034.                  |
 | [0227](0227-coordinate-adaptive-dispatch-and-fair-share.md)              | Coordinate adaptive dispatch and Fair Share                                        | Accepted. Amends ADR-0173 and ADR-0218 (#2219).          |
+| [0228](0228-gateway-rate-window-clock-and-format-cutover.md)             | Use Redis time for Gateway rate windows and gate the format cutover                | Implemented locally; production pending (#2243).         |

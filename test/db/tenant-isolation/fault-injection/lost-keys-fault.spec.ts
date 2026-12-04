@@ -162,20 +162,25 @@ describe('Redis keys lost under load', () => {
     expect(await raw.get(quotaKey(ORGANIZATION_A))).toBe(String(DURABLE_USAGE));
   });
 
-  it('keeps rate-limit admission bounded when its window key is deleted mid-minute', async () => {
-    const minuteStart = Math.floor(Date.now() / 60_000) * 60_000 + 1_000;
+  it('reopens one allowance when its retained rate key is deleted', async () => {
+    const [seconds, micros] = await raw.time();
+    const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+    let apiKeyId: string;
+    do {
+      apiKeyId = `ak_${randomUUID()}`;
+    } while (rateLimitWindow(apiKeyId, now).resetInMs < 30_000);
     const fixedMinute = new RedisGradedAdmission(
       gatewayRedis,
-      () => minuteStart,
+      () => now,
       Math.random,
       NOOP_LOGGER,
       new RedisQuotaSeeder(gatewayRedis, { billableCount: async () => 0 }),
     );
     const limited = request({
-      apiKeyId: `ak_${randomUUID()}`,
+      apiKeyId,
       rateLimitRpm: 10,
     });
-    const rateKey = `aihub:v1:rl:${limited.apiKeyId}:${rateLimitWindow(limited.apiKeyId, minuteStart).index}`;
+    const rateKey = `aihub:v2:rl:${limited.apiKeyId}`;
 
     const admitted: string[] = [];
     for (let index = 0; index < 30; index += 1) {

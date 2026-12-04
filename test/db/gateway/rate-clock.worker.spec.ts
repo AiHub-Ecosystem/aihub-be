@@ -1,0 +1,53 @@
+import { createInterface } from 'node:readline';
+
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
+import { createRedisGatewayClient } from '@/modules/gateway/infrastructure/redis-gateway.client';
+import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
+import { RedisRateLimiter } from '@/modules/gateway/infrastructure/redis-rate-limiter';
+import { sandboxTestRedisUrl } from '../shared/database';
+
+describe('rate clock worker', () => {
+  it('serves real adapter decisions until the parent stops it', async () => {
+    const client = createRedisGatewayClient(sandboxTestRedisUrl());
+    if (client === undefined) throw new Error('Redis client is required');
+    await client.waitUntilReady(AbortSignal.timeout(10_000));
+    const ordinary = new RedisRateLimiter('', client);
+    const graded = new RedisGradedAdmission(client);
+    const lines = createInterface({ input: process.stdin });
+    expect(await client.ping()).toBe('PONG');
+    process.stdout.write('RATE_READY\n');
+    for await (const line of lines) {
+      const command: unknown = JSON.parse(line);
+      if (!Array.isArray(command)) throw new Error('Invalid worker command');
+      const fields: readonly unknown[] = command;
+      const [keyId, path, clock] = fields;
+      if (
+        typeof keyId !== 'string' ||
+        typeof clock !== 'number' ||
+        (path !== 'ordinary' && path !== 'graded')
+      ) {
+        throw new Error('Invalid worker command');
+      }
+      Date.now = () => clock;
+      try {
+        const decision =
+          path === 'ordinary'
+            ? await ordinary.consume({ keyId, limit: 4 })
+            : await graded.consume({
+                apiKeyId: keyId,
+                rateLimitRpm: 4,
+                organizationId: 'org_clock',
+                requestId: 'req_clock',
+                operation: 'writing.task1.grade',
+                monthlyRequestQuota: null,
+                hardStopOnQuota: false,
+                retryBudgetPolicy: ORGANIZATION_RETRY_BUDGET_POLICY,
+              });
+        process.stdout.write(`RATE_RESULT:${JSON.stringify(decision)}\n`);
+      } catch (error) {
+        process.stdout.write(`RATE_RESULT:${JSON.stringify(error)}\n`);
+      }
+    }
+    await client.quit();
+  }, 120_000);
+});

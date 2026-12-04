@@ -31,7 +31,8 @@ FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec
 # which commit is live, and an incident starts with guessing.
 ARG VCS_REF
 LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-be" \
-      org.opencontainers.image.revision="${VCS_REF}"
+      org.opencontainers.image.revision="${VCS_REF}" \
+      io.aihub.rate-counter-format="2"
 
 ENV NODE_ENV=production \
     OTEL_NODE_EXPERIMENTAL_SDK_METRICS=true \

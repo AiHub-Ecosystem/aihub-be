@@ -88,6 +88,13 @@ declares. It is distinct from Request admission and Organization admission; the
 Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
+**API-key rate limit**:
+The maximum number of requests admitted for one **API key** in each of its
+fixed 60-second windows, shared across every application instance. Each key
+keeps its own stable reset schedule; requests on opposite sides of a reset
+belong to different windows.
+_Avoid_: rolling 60-second allowance, per-instance allowance
+
 **Bearer Request Rate Limit**:
 The maximum number of authenticated requests one AIHUB User Account may send
 across the Bearer boundary in a time window, whatever Organization they name.

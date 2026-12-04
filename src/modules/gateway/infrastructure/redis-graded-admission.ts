@@ -8,14 +8,15 @@ import {
   outageRetryAfterMs,
 } from '@/common/errors/retry-jitter';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
+import { stableOffsetMs } from '@/common/stable-offset';
 import type {
   GradedAdmissionDecision,
   GradedAdmissionPort,
   GradedAdmissionRequest,
 } from '@/modules/gateway/application/graded-admission.port';
 import {
+  RATE_WINDOW_MS,
   rateLimitStanding,
-  rateLimitWindow,
 } from '@/modules/gateway/application/rate-limit-window';
 import {
   type QuotaCounterSeedPort,
@@ -24,18 +25,23 @@ import {
   quotaUnverifiableError,
 } from '@/modules/metering/public/quota-counter';
 import type { RedisGatewayClient } from './redis-gateway.client';
-import { rateLimitKey } from './redis-rate-limiter';
+import {
+  REDIS_RATE_WINDOW,
+  rateLimitKey,
+  verifiedRateReply,
+} from './redis-rate-limiter';
 
 const QUOTA_COUNTER_MISSING = 5;
 
-// Returns {result, rate_count}: the count feeds the RateLimit header fields.
+// The count and authoritative reset feed the RateLimit header fields.
 export const GRADED_ADMISSION_SCRIPT = `
+${REDIS_RATE_WINDOW}
 local rate_count = 0
+local rate_reset = 0
 local function admit()
 if ARGV[11] ~= '' and redis.call('EXISTS', KEYS[5]) == 0 then return 5 end
 
-rate_count = redis.call('INCR', KEYS[1])
-if rate_count == 1 then redis.call('EXPIRE', KEYS[1], 120) end
+rate_count, rate_reset = consume_rate(KEYS[1], tonumber(ARGV[12]))
 if rate_count > tonumber(ARGV[1]) then return 1 end
 
 if ARGV[2] == '1' then
@@ -84,7 +90,7 @@ return 0
 end
 
 local result = admit()
-return {result, rate_count}
+return {result, rate_count, rate_reset}
 `;
 
 export type RedisGradedAdmissionClient = Pick<
@@ -143,11 +149,10 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
     }
 
     const now = this.now();
-    const window = rateLimitWindow(request.apiKeyId, now);
     const quota = request.monthlyRequestQuota;
     const evaluate = (checkedQuota: number | null) =>
-      this.evaluate(client, request, window.index, now, checkedQuota);
-    let [result, rateCount] = await evaluate(quota);
+      this.evaluate(client, request, now, checkedQuota);
+    let [result, rateCount, resetInMs] = await evaluate(quota);
     let quotaUnverified = false;
     // The script stops before any write when the quota counter is missing,
     // so it can run again once the counter is rebuilt (#371).
@@ -155,23 +160,25 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
       if (this.seeder !== undefined) {
         try {
           await this.seeder.seed(request.organizationId, new Date(now));
-          [result, rateCount] = await evaluate(quota);
+          [result, rateCount, resetInMs] = await evaluate(quota);
         } catch (cause) {
           if (cause instanceof AppError) throw cause;
           if (request.hardStopOnQuota) throw quotaUnverifiableError();
-          [result, rateCount] = await evaluate(null);
+          [result, rateCount, resetInMs] = await evaluate(null);
           quotaUnverified = true;
         }
       }
       if (result === QUOTA_COUNTER_MISSING) {
         if (request.hardStopOnQuota) throw quotaUnverifiableError();
-        [result, rateCount] = await evaluate(null);
+        [result, rateCount, resetInMs] = await evaluate(null);
         quotaUnverified = true;
       }
     }
 
     this.health.reportRecovered();
-    const rate = rateLimitStanding(request.rateLimitRpm, rateCount, window);
+    const rate = rateLimitStanding(request.rateLimitRpm, rateCount, {
+      resetInMs,
+    });
     switch (result) {
       case 0:
         return quotaUnverified
@@ -180,7 +187,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
       case 1:
         return {
           stage: 'rate_limit',
-          retryAfterMs: jitteredRetryAfterMs(window.resetInMs, this.random),
+          retryAfterMs: jitteredRetryAfterMs(resetInMs, this.random),
           rate,
         };
       case 2:
@@ -207,10 +214,9 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
   private async evaluate(
     client: RedisGradedAdmissionClient,
     request: GradedAdmissionRequest,
-    window: number,
     now: number,
     quota: number | null,
-  ): Promise<readonly [number, number]> {
+  ): Promise<readonly [number, number, number]> {
     const retryPrefix = `aihub:v1:org-retry:{${digest(request.organizationId)}}`;
     const applyRetryBudget = request.idempotencyKey !== undefined;
     const policy = request.retryBudgetPolicy;
@@ -219,7 +225,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
       reply = await client.evalNumbers(
         GRADED_ADMISSION_SCRIPT,
         5,
-        rateLimitKey(request.apiKeyId, window),
+        rateLimitKey(request.apiKeyId),
         `${retryPrefix}:first`,
         `${retryPrefix}:repeats`,
         `${retryPrefix}:seen`,
@@ -240,19 +246,42 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
         String(policy.retentionTtlSeconds),
         String(policy.repeatAllowanceRatio),
         quota === null ? '' : String(quota),
+        String(stableOffsetMs(request.apiKeyId, RATE_WINDOW_MS)),
       );
     } catch (cause) {
       this.health.reportDegraded();
       throw redisUnavailable(cause, this.random);
     }
-    const [result, rateCount] = reply;
-    if (result === undefined || rateCount === undefined) {
+    const [result, rateCount, resetInMs] = reply;
+    try {
+      if (
+        reply.length !== 3 ||
+        result === undefined ||
+        !Number.isInteger(result) ||
+        result < 0 ||
+        result > 5
+      ) {
+        throw internalError('Redis graded admission result is invalid');
+      }
+      if (result === QUOTA_COUNTER_MISSING) {
+        if (rateCount !== 0 || resetInMs !== 0)
+          throw internalError('Missing quota result wrote rate state');
+      } else {
+        verifiedRateReply(reply.slice(1));
+        if ((result === 1) !== (rateCount ?? 0) > request.rateLimitRpm) {
+          throw internalError('Redis rate result contradicts admission');
+        }
+      }
+    } catch (cause) {
       this.health.reportDegraded();
-      throw redisUnavailable(
-        internalError('Redis graded admission result is invalid'),
-        this.random,
-      );
+      throw redisUnavailable(cause, this.random);
     }
-    return [result, rateCount];
+    if (
+      result === undefined ||
+      rateCount === undefined ||
+      resetInMs === undefined
+    )
+      throw redisUnavailable(undefined, this.random);
+    return [result, rateCount, resetInMs];
   }
 }
