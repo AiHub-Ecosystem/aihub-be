@@ -267,7 +267,8 @@ model EmailVerificationToken {
 ///
 /// `CHECK` constraints are owned by migrations 0004 (idempotency key,
 /// fingerprint, state) and the primary key added by 0013; the scope key unique
-/// constraint is added by 0014.
+/// constraint is added by 0014. Migrations 0090 and 0091 own the check that an
+/// invitation replay snapshot carries no recipient email (#2217).
 /// @owner idempotency
 model IdempotencyRecord {
   organizationId     String? @map("organization_id")
