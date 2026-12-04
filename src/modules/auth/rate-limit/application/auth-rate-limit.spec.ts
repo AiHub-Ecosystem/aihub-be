@@ -17,6 +17,12 @@ const EMAIL_LIMIT: Limit = {
   limit: 5,
   windowMs: 15 * 60_000,
 };
+const PREFIX_LIMIT: Limit = {
+  scope: 'auth_argon2_prefix',
+  key: '2001:db8:1234::',
+  limit: 100,
+  windowMs: 5 * 60_000,
+};
 
 class FakeLimiter implements AuthRateLimiterPort {
   readonly checked: string[] = [];
@@ -55,6 +61,53 @@ async function refusalOf(
  * forgets the header flag, fails here rather than at an integrator.
  */
 describe('authentication rate-limit refusals', () => {
+  describe('Argon2 aggregate retry hints', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([0, 0.5, 1])(
+      'jitters the remaining window by ±20%% with random %s',
+      async (random) => {
+        jest.spyOn(Math, 'random').mockReturnValue(random);
+        const refusal = await refusalOf(
+          (limiter) => checkAuthRateLimits(limiter, [IP_LIMIT, PREFIX_LIMIT]),
+          new Map([
+            ['auth_argon2_prefix', { allowed: false, retryAfterMs: 240_000 }],
+          ]),
+        );
+        expect(refusal).toMatchObject({
+          code: 'RATE_LIMITED',
+          httpStatus: 429,
+        });
+        expect(refusal.retryAfterMs).toBe(
+          Math.round(240_000 * (0.8 + random * 0.4)),
+        );
+      },
+    );
+
+    it('keeps the aggregate retry hint at least one second', async () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      const refusal = await refusalOf(
+        (limiter) => enforceAuthRateLimits(limiter, [PREFIX_LIMIT]),
+        new Map([
+          ['auth_argon2_prefix', { allowed: false, retryAfterMs: 200 }],
+        ]),
+      );
+      expect(refusal.retryAfterMs).toBe(1_000);
+    });
+
+    it('preserves the longest exact wait when another dimension also refuses', async () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      const refusal = await refusalOf(
+        (limiter) => checkAuthRateLimits(limiter, [IP_LIMIT, PREFIX_LIMIT]),
+        new Map([
+          ['auth_argon2_prefix', { allowed: false, retryAfterMs: 240_000 }],
+          ['login_ip', { allowed: false, retryAfterMs: 60_000 }],
+        ]),
+      );
+      expect(refusal.retryAfterMs).toBe(240_000);
+    });
+  });
+
   describe('the refusal itself', () => {
     it('answers with the public code, message and retryable flag', async () => {
       const refusal = await refusalOf(

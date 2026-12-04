@@ -169,12 +169,16 @@ describe('AuthMfaService', () => {
       code: 'AUTH_CREDENTIALS_INVALID',
       httpStatus: 401,
     });
-    expect(limiter.calls).toHaveLength(2);
+    expect(limiter.calls).toHaveLength(3);
     expect(limiter.calls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           scope: 'login_ip',
           key: '2001:db8:1234:5678::',
+        }),
+        expect.objectContaining({
+          scope: 'auth_argon2_prefix',
+          key: '2001:db8:1234::',
         }),
         expect.objectContaining({
           scope: 'login_email',

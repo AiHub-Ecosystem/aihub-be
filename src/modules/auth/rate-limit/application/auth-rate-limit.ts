@@ -6,7 +6,8 @@ import type { AuthRateLimiterPort } from './auth-rate-limiter.port';
 type AuthRateLimit = Parameters<AuthRateLimiterPort['consume']>[0];
 type AuthRateLimitDecision = Awaited<
   ReturnType<AuthRateLimiterPort['consume']>
->;
+> &
+  Pick<AuthRateLimit, 'scope'>;
 
 /**
  * The one refusal every authentication budget answers with, because ADR-0096
@@ -52,8 +53,17 @@ function longestWaitStanding(
 function refuseIfRateLimited(
   decisions: readonly AuthRateLimitDecision[],
 ): void {
-  if (decisions.some((decision) => !decision.allowed)) {
-    throw authRateLimited(longestWaitStanding(decisions));
+  const refused = decisions.filter((decision) => !decision.allowed);
+  if (refused.length > 0) {
+    const wait = longestWaitStanding(refused);
+    const prefixOnly = refused.every(
+      (decision) => decision.scope === 'auth_argon2_prefix',
+    );
+    throw authRateLimited(
+      prefixOnly && wait !== undefined
+        ? Math.max(1_000, Math.round(wait * (0.8 + Math.random() * 0.4)))
+        : wait,
+    );
   }
 }
 
@@ -64,7 +74,7 @@ async function applyRateLimits(
 ): Promise<void> {
   const decisions: AuthRateLimitDecision[] = [];
   for (const limit of limits) {
-    decisions.push(await limiter[verb](limit));
+    decisions.push({ ...(await limiter[verb](limit)), scope: limit.scope });
   }
   refuseIfRateLimited(decisions);
 }

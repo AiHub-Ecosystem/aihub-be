@@ -230,6 +230,7 @@ export function localAuth(
   options: {
     readonly requireVerificationPassword?: boolean;
     readonly queueAge?: EmailOutboxQueueAgePort['oldestQueuedAgeSeconds'];
+    readonly rateLimiter?: AuthRateLimiterPort;
   } = {},
 ) {
   const refusals: BackpressureEmailKind[] = [];
@@ -281,7 +282,7 @@ export function localAuth(
   const credentials = {
     userAccounts,
     passwordHasher: hasher,
-    rateLimiter: limiter,
+    rateLimiter: options.rateLimiter ?? limiter,
   };
   const sessionIssuers = {
     accessTokens: new FakeAccessTokenIssuer(),
@@ -303,7 +304,7 @@ export function localAuth(
     passwordResetTokenIssuer,
     hasher,
     emailOutbox,
-    limiter,
+    options.rateLimiter ?? limiter,
     clock,
     securityEventRecorder,
   );
