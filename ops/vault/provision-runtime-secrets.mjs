@@ -57,10 +57,11 @@ if (secretIdFile === undefined || secretIdFile.length === 0) {
   fail('AIHUB_VAULT_SECRET_ID_FILE is required for the Agent Secret ID');
 }
 
-/** @param {string[]} args @param {string} label @returns {string} */
-function runVault(args, label) {
+/** @param {string[]} args @param {string} label @param {NodeJS.ProcessEnv} [env] @returns {string} */
+function runVault(args, label, env = process.env) {
   const result = spawnSync('vault', args, {
     encoding: 'utf8',
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -115,8 +116,9 @@ function installSecretId(roleName, destination) {
   }
 
   const unwrapped = runVault(
-    ['unwrap', '-format=json', wrapToken],
+    ['unwrap', '-format=json'],
     'AppRole Secret ID unwrap',
+    { ...process.env, VAULT_TOKEN: wrapToken },
   );
   /** @type {unknown} */
   let unwrappedDocument;

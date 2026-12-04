@@ -14,6 +14,21 @@ AIHUB workloads but is not trusted with host-root authority; host maintenance
 and shared-host configuration remain operator responsibilities.
 _Avoid_: root deploy account
 
+**Wrapping token**:
+A short-lived Vault bearer token that authorizes one response unwrap. It protects
+the delivery of a **Secret ID** and is separate from the **Operator token**.
+_Avoid_: unwrap credential, Secret ID
+
+**Secret ID**:
+The durable per-Agent factor used with a role ID for Vault AppRole login. It is
+kept in the deployment secret channel and is distinct from a **Wrapping token**.
+_Avoid_: response-wrapping token, operator credential
+
+**Operator token**:
+The Vault credential held by an operator session while provisioning runtime
+secrets. It authorizes provisioning commands and is distinct from a **Secret ID**.
+_Avoid_: Agent token, wrapping token
+
 **Business module**:
 A capability area of the application under `src/modules`: auth, avatar,
 content-proxy, gateway, idempotency, identity, metering, persistence, secrets,

@@ -137,8 +137,11 @@ Provision this bundle and render the file before deploying the writer release.
 The role is provisioned with `bind_secret_id=true` and no Secret ID TTL or use
 limit. The helper mints the Secret ID under a five-minute response wrap and
 unwraps it directly into `AIHUB_VAULT_SECRET_ID_FILE` (and the PgBouncer file
-when applicable), so the value is never printed. The Agent mounts both files
-and re-authenticates on its own after a restart or a revoked token.
+when applicable), so the value is never printed. The wrapping token is supplied
+through `VAULT_TOKEN` only to the `vault unwrap` child process; it is not a
+process argument, and the operator session keeps its original token. The Agent
+mounts both files and re-authenticates on its own after a restart or a revoked
+token.
 `secret_id_bound_cidrs` stays as a second, off-host boundary. Each runtime and
 PgBouncer role also has a 12-per-minute login quota with a one-minute block;
 the `role` parameter on `sys/quotas/rate-limit` works in Vault Community

@@ -1,0 +1,322 @@
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const repositoryRoot = join(__dirname, '..', '..');
+const temporaryRoot = join(repositoryRoot, 'temp');
+const provisioner = join(
+  repositoryRoot,
+  'ops',
+  'vault',
+  'provision-runtime-secrets.mjs',
+);
+const mockVaultPreload = join(
+  repositoryRoot,
+  'test',
+  'fixtures',
+  'vault',
+  'mock-vault-preload.mjs',
+);
+
+const wrappingTokenSentinels = [
+  'wrap-runtime-sentinel',
+  'wrap-pgbouncer-sentinel',
+];
+
+interface CapturedVaultCall {
+  readonly args: readonly string[];
+  readonly argvContainsWrappingToken: boolean;
+  readonly operatorTokenRetained: boolean;
+  readonly wrappingTokenScopedToChild: boolean;
+}
+
+interface ProvisionResult {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly calls: readonly CapturedVaultCall[];
+  readonly runtimeSecretExists: boolean;
+  readonly runtimeSecretContents: string | null;
+  readonly runtimeSecretMode: number | null;
+  readonly poolerSecretExists: boolean;
+  readonly poolerSecretContents: string | null;
+  readonly poolerSecretMode: number | null;
+}
+
+function applicationBudget(application: string) {
+  return {
+    application,
+    host: 'db.example.invalid',
+    port: 5432,
+    database: 'aihub',
+    max_db_connections: 4,
+    max_db_client_connections: 6,
+    client_pool_max: 2,
+    max_process_overlap: 3,
+    approved_by: 'fixture-owner',
+    evidence: 'fixture application cap',
+    approved_at: '2026-11-01',
+    users: [
+      {
+        username: `user_${application.replaceAll('-', '_')}`,
+        password: `fixture-${application}-password`,
+      },
+    ],
+  };
+}
+
+function credentials() {
+  const runtimeBundles: Record<string, Record<string, string>> = {
+    'ai-speaking.json': { client_id: 'fixture', secret_key: 'fixture' },
+    'ai-writing.json': { token: 'fixture' },
+    'resend.json': { api_key: 'fixture' },
+    'user-access-jwt.json': { private_key_pem: 'fixture', key_id: 'fixture' },
+    'seaweedfs.json': {
+      access_key_id: 'fixture',
+      secret_access_key: 'fixture',
+    },
+    'database.json': {
+      url: 'fixture',
+      sandbox_url: 'fixture',
+      sandbox_control_plane_read_url: 'fixture',
+      email_send_budget_url: 'fixture',
+      email_wal_url: 'fixture',
+      sandbox_email_wal_url: 'fixture',
+    },
+    'redis.json': {
+      url: 'fixture',
+      sandbox_url: 'fixture',
+      email_send_rate_url: 'fixture',
+    },
+    'sandbox-assertion.json': { private_key_pem: 'fixture', key_id: 'fixture' },
+    'email-outbox.json': { current_key_id: 'fixture', keys: '{}' },
+    'web-session.json': { client_secret: 'fixture' },
+    'auth-mfa.json': { current_key_id: 'fixture', keys: '{}' },
+    'legacy-content-backend.json': { internal_key: 'fixture' },
+  };
+
+  const databases = {
+    aihub_be: applicationBudget('aihub-be'),
+    aihub_be_read: applicationBudget('aihub-be'),
+    ai_writing: applicationBudget('ai-writing'),
+    ai_speaking: applicationBudget('ai-speaking'),
+    ai_portal: applicationBudget('ai-portal'),
+  };
+  return {
+    ...runtimeBundles,
+    'database-pooler.json': {
+      max_connections: 100,
+      max_connections_evidence: 'fixture cluster snapshot',
+      max_connections_measured_at: '2026-11-01',
+      reserved_slots: 3,
+      reserved_slots_evidence: 'fixture cluster snapshot',
+      reserved_slots_measured_at: '2026-11-01',
+      operational_headroom: 5,
+      headroom_approved_by: 'fixture-owner',
+      headroom_evidence: 'fixture approval',
+      headroom_approved_at: '2026-11-01',
+      cluster_client_inventory_approved_by: 'fixture-owner',
+      cluster_client_inventory_evidence: 'fixture complete inventory',
+      cluster_client_inventory_approved_at: '2026-11-01',
+      capacity_evidence_valid_through: new Date(Date.now() + 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+      max_client_conn: 32,
+      admin_password: 'fixture-admin-password',
+      stats_password: 'fixture-stats-password',
+      direct_clients: [
+        {
+          name: 'speaking_app',
+          pool_max: 2,
+          process_overlap: 1,
+          approved_by: 'fixture-owner',
+          evidence: 'fixture direct-client cap',
+          approved_at: '2026-11-01',
+        },
+      ],
+      databases,
+    },
+  };
+}
+
+function runProvision(
+  scenario = 'success',
+  existingRuntimeSecret = false,
+): ProvisionResult {
+  mkdirSync(temporaryRoot, { recursive: true });
+  const workspace = mkdtempSync(join(temporaryRoot, 'vault-provision-'));
+  try {
+    const credentialsDirectory = join(workspace, 'credentials');
+    mkdirSync(credentialsDirectory);
+    for (const [fileName, value] of Object.entries(credentials())) {
+      writeFileSync(
+        join(credentialsDirectory, fileName),
+        JSON.stringify(value),
+      );
+    }
+
+    const runtimeSecretFile = join(workspace, 'runtime-secret-id');
+    const poolerSecretFile = join(workspace, 'pooler-secret-id');
+    if (existingRuntimeSecret) {
+      writeFileSync(runtimeSecretFile, 'existing-secret-id');
+    }
+
+    const captureFile = join(workspace, 'captured-vault-calls.json');
+    const result = spawnSync(
+      'node',
+      [
+        '--import',
+        pathToFileURL(mockVaultPreload).href,
+        '-e',
+        'import(process.argv[1])',
+        pathToFileURL(provisioner).href,
+      ],
+      {
+        cwd: repositoryRoot,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          AIHUB_VAULT_PROVISION_ALLOW: 'true',
+          AIHUB_VAULT_ENVIRONMENT: 'development',
+          AIHUB_VAULT_CREDENTIALS_DIR: credentialsDirectory,
+          AIHUB_VAULT_AGENT_CIDR: '172.16.2.1/32',
+          AIHUB_VAULT_SECRET_ID_FILE: runtimeSecretFile,
+          AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE: poolerSecretFile,
+          AIHUB_POSTGRES_POOL_MAX_RUNTIME: '1',
+          AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: '1',
+          AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ: '1',
+          AIHUB_POSTGRES_POOL_MAX_EMAIL_DAILY_BUDGET: '1',
+          MOCK_VAULT_CAPTURE_FILE: captureFile,
+          MOCK_VAULT_SCENARIO: scenario,
+          VAULT_TOKEN: 'operator-token-sentinel',
+        },
+      },
+    );
+
+    const calls = existsSync(captureFile)
+      ? (JSON.parse(readFileSync(captureFile, 'utf8')) as CapturedVaultCall[])
+      : [];
+    const runtimeSecretExists = existsSync(runtimeSecretFile);
+    const poolerSecretExists = existsSync(poolerSecretFile);
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      calls,
+      runtimeSecretExists,
+      runtimeSecretContents: runtimeSecretExists
+        ? readFileSync(runtimeSecretFile, 'utf8')
+        : null,
+      runtimeSecretMode: runtimeSecretExists
+        ? statSync(runtimeSecretFile).mode & 0o777
+        : null,
+      poolerSecretExists,
+      poolerSecretContents: poolerSecretExists
+        ? readFileSync(poolerSecretFile, 'utf8')
+        : null,
+      poolerSecretMode: poolerSecretExists
+        ? statSync(poolerSecretFile).mode & 0o777
+        : null,
+    };
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+    try {
+      rmdirSync(temporaryRoot);
+    } catch {
+      // Another test may still be using the shared temp directory.
+    }
+  }
+}
+
+function expectNoSecretSentinels(output: string): void {
+  for (const sentinel of [
+    ...wrappingTokenSentinels,
+    'operator-token-sentinel',
+    'runtime-secret-id-sentinel',
+    'pgbouncer-secret-id-sentinel',
+  ]) {
+    expect(output.includes(sentinel)).toBe(false);
+  }
+}
+
+describe('Vault runtime Secret ID provisioning', () => {
+  it('unwraps runtime and PgBouncer Secret IDs through the child environment', () => {
+    const result = runProvision();
+    const unwrapCalls = result.calls.filter(
+      (call) => call.args[0] === 'unwrap',
+    );
+
+    expect(result.status).toBe(0);
+    expect(unwrapCalls.length).toBe(2);
+    for (const call of unwrapCalls) {
+      expect(call.args.join(' ') === 'unwrap -format=json').toBe(true);
+      expect(call.argvContainsWrappingToken).toBe(false);
+      expect(call.wrappingTokenScopedToChild).toBe(true);
+    }
+    expect(
+      result.calls
+        .filter((call) => call.args[0] !== 'unwrap')
+        .every((call) => call.operatorTokenRetained),
+    ).toBe(true);
+    expect(result.runtimeSecretContents === 'runtime-secret-id-sentinel').toBe(
+      true,
+    );
+    expect(result.poolerSecretContents === 'pgbouncer-secret-id-sentinel').toBe(
+      true,
+    );
+    expect(
+      process.platform === 'win32' || result.runtimeSecretMode === 0o600,
+    ).toBe(true);
+    expect(
+      process.platform === 'win32' || result.poolerSecretMode === 0o600,
+    ).toBe(true);
+    expectNoSecretSentinels(result.stdout + result.stderr);
+  });
+
+  it.each([
+    ['failed-unwrap', 'Vault command failed: AppRole Secret ID unwrap'],
+    [
+      'malformed-wrapped-json',
+      'wrapped AppRole Secret ID response did not return JSON',
+    ],
+    [
+      'missing-wrap-token',
+      'wrapped AppRole Secret ID response has no wrapping token',
+    ],
+    [
+      'malformed-unwrapped-json',
+      'unwrapped AppRole Secret ID response did not return JSON',
+    ],
+    [
+      'missing-secret-id',
+      'unwrapped AppRole Secret ID response has no secret_id',
+    ],
+  ] as const)('fails closed for %s', (scenario, message) => {
+    const result = runProvision(scenario);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr.includes(message)).toBe(true);
+    expect(result.runtimeSecretExists).toBe(false);
+    expect(result.poolerSecretExists).toBe(false);
+    expectNoSecretSentinels(result.stdout + result.stderr);
+  });
+
+  it('preserves an existing Secret ID file when unwrap fails', () => {
+    const result = runProvision('failed-unwrap', true);
+
+    expect(result.status).toBe(1);
+    expect(result.runtimeSecretContents === 'existing-secret-id').toBe(true);
+    expect(result.poolerSecretExists).toBe(false);
+    expectNoSecretSentinels(result.stdout + result.stderr);
+  });
+});
