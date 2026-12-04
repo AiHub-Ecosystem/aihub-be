@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -264,6 +266,7 @@ await test('the CI aggregate requires success from the selected unit lane', () =
       RUN_UNIT_REPEATABILITY: 'false',
       UNIT_REPEATABILITY_RESULT: 'skipped',
       PUBLISH_IMAGE_RESULT: 'skipped',
+      API_COMPATIBILITY_RELEASE_RESULT: 'skipped',
       RUN_OUTBOX_EVALUATION: 'false',
       OUTBOX_EVALUATION_RESULT: 'skipped',
       EVENT_NAME: 'pull_request',
@@ -291,6 +294,56 @@ await test('the CI aggregate requires success from the selected unit lane', () =
         result.stdout,
         new RegExp(`lane test finished ${unitResult}`),
       );
+  }
+});
+
+await test('the CI aggregate requires release compatibility on main and a skip on other events', () => {
+  const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
+  const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
+  assert.ok(run);
+  const input = run.replace(/^ {10}/gm, '');
+  for (const [event, ref] of [
+    ['push', 'refs/heads/main'],
+    ['push', 'refs/heads/topic'],
+    ['pull_request', 'refs/pull/1/merge'],
+    ['workflow_dispatch', 'refs/heads/main'],
+  ]) {
+    for (const laneResult of ['success', 'failure', 'cancelled', 'skipped']) {
+      const releaseRequired = event === 'push' && ref === 'refs/heads/main';
+      /** @type {NodeJS.ProcessEnv} */
+      const env = {
+        ...process.env,
+        AFFECTED_JOBS_RESULT: 'success',
+        SECRET_SCAN_RESULT: 'success',
+        SHELL_SPECS_RESULT: 'success',
+        DEV_RESTART_BUDGET_RESULT: 'success',
+        CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+        RUN_UNIT_REPEATABILITY: 'false',
+        UNIT_REPEATABILITY_RESULT: 'skipped',
+        PUBLISH_IMAGE_RESULT: releaseRequired ? 'success' : 'skipped',
+        API_COMPATIBILITY_RELEASE_RESULT: laneResult,
+        RUN_OUTBOX_EVALUATION: 'false',
+        OUTBOX_EVALUATION_RESULT: 'skipped',
+        EVENT_NAME: event,
+        REF: ref,
+      };
+      for (const job of CI_JOBS) {
+        const key = job.toUpperCase().replace('-', '_');
+        env[`AFFECTED_${key}`] = 'true';
+        env[`${key}_RESULT`] = 'success';
+      }
+      const result = spawnSync(bashExecutable(), ['-e', '-o', 'pipefail'], {
+        input,
+        env,
+        encoding: 'utf8',
+      });
+      assert.ifError(result.error);
+      assert.equal(
+        result.status,
+        laneResult === (releaseRequired ? 'success' : 'skipped') ? 0 : 1,
+        `${event} ${ref} ${laneResult}: ${result.stderr}`,
+      );
+    }
   }
 });
 

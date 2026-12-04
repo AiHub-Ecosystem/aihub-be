@@ -295,22 +295,35 @@ void test('allows aligning a path parameter name with its URL template placehold
   assert.equal(result.status, 0, result.stderr);
 });
 
-void test('runs the versioned release checker against the pull request base or the last deployed revision', () => {
-  assert.ok(WORKFLOW.includes('ref: ${{ steps.base.outputs.sha }}'));
-  assert.ok(
-    WORKFLOW.includes('workflows/cd.yml/runs?branch=main&status=success'),
+void test('keeps static API compatibility comparisons on the pull request base', () => {
+  const workflow = WORKFLOW.replaceAll('\r\n', '\n');
+  const staticJob = workflow
+    .split('\n  static:\n')[1]
+    .split('\n  api-compatibility-release:\n')[0];
+  assert.match(
+    staticJob,
+    /PULL_REQUEST_BASE: \$\{\{ github.event.pull_request.base.sha \}\}/,
   );
-  assert.ok(WORKFLOW.includes('sha="${sha:-$PUSH_BEFORE}"'));
-  assert.ok(
-    WORKFLOW.includes(
-      "if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')",
-    ),
+  assert.match(staticJob, /echo "sha=\$PULL_REQUEST_BASE"/);
+  for (const name of [
+    'Install oasdiff',
+    'Resolve the base contract revision',
+    'Check out the base contract',
+    'Test API compatibility checker',
+    'Check public API compatibility',
+  ]) {
+    const step = staticJob
+      .split(`      - name: ${name}\n`)[1]
+      .split('\n      - name:')[0];
+    assert.match(step, /if: github.event_name == 'pull_request'/, name);
+    assert.doesNotMatch(step, /github.event.before|PUSH_BEFORE|cd.yml/);
+  }
+  assert.match(staticJob, /ref: \$\{\{ steps.base.outputs.sha \}\}/);
+  assert.match(staticJob, /path: base-contract/);
+  assert.match(
+    staticJob,
+    /bun run check:api-compatibility -- base-contract \. CHANGELOG.md/,
   );
-  assert.ok(WORKFLOW.includes('path: base-contract'));
-  assert.ok(
-    WORKFLOW.includes(
-      'bun run check:api-compatibility -- base-contract . CHANGELOG.md',
-    ),
-  );
-  assert.ok(WORKFLOW.includes('run: bun run test:api-compatibility'));
+  assert.match(staticJob, /run: bun run test:api-compatibility/);
+  assert.doesNotMatch(workflow, /workflows\/cd.yml\/runs|PUSH_BEFORE/);
 });
