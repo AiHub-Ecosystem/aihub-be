@@ -244,10 +244,10 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     readonly jobId: string;
     readonly organizationId: string;
     readonly settle: () => Promise<MeteringStatus | undefined>;
-  }): Promise<boolean> {
+  }): Promise<void> {
     const status = await input.settle();
-    if (status === undefined || status === 'quota_unverified') return false;
-    return this.releaseQuotaReservation(input.jobId);
+    if (status === undefined || status === 'quota_unverified') return;
+    await this.releaseQuotaReservation(input.jobId);
   }
 
   async fail(input: {

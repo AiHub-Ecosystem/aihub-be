@@ -23,6 +23,7 @@ import type {
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
+import { settleSuccessfulSpeakingJob } from './settle-successful-speaking-job';
 import {
   SPEAKING_GRADING_JOB_ERRORS,
   type SpeakingGradingJob,
@@ -467,21 +468,11 @@ export class ProcessSpeakingGradingJob {
           ? {}
           : { aiProcessingMs: result.aiProcessingMs }),
       });
-    if (job.environment === 'production' && job.quotaTracked) {
-      await this.dependencies.repository
-        .settleQuotaReservation({
-          jobId: job.jobId,
-          organizationId: job.organizationId,
-          settle: finalizeSuccess,
-        })
-        .catch(() => undefined);
-    } else {
-      await finalizeSuccess();
-      // Sandbox and quota-untracked jobs keep the existing best-effort release.
-      await this.dependencies.repository
-        .releaseQuotaReservation(job.jobId)
-        .catch(() => undefined);
-    }
+    await settleSuccessfulSpeakingJob({
+      job,
+      repository: this.dependencies.repository,
+      finalize: finalizeSuccess,
+    });
   }
 
   private async finalize(

@@ -129,7 +129,7 @@ export async function settleQuotaReservation(
     readonly organizationId: string;
     readonly settle: () => Promise<MeteringStatus | undefined>;
   },
-): Promise<boolean> {
+): Promise<void> {
   // Admission and settlement share the Organization lock. Settlement holds
   // one connection while Metering writes on another; the runtime pool has
   // 44–75 connections, the bounded trade-off that closes the double-count gap.
@@ -137,19 +137,30 @@ export async function settleQuotaReservation(
     SPEAKING_GRADING_QUOTA_LOCK_SQL,
     `speaking-grading-quota:${input.organizationId}`,
   );
-  const status = await input.settle();
-  if (status === undefined || status === 'quota_unverified') return false;
-  const rows = await transaction.$queryRawUnsafe<
-    readonly { readonly jobId: string }[]
-  >(
+  // Release before the counter can move. If this update fails, the
+  // transaction rolls back before Metering runs, so a successful increment
+  // never coexists with an active reservation; that is the window AC4 names.
+  await transaction.$queryRawUnsafe(
     `UPDATE speaking_grading_jobs SET quota_reservation_active = false
      WHERE job_id = $1 AND organization_id = $2 AND environment = 'production'
        AND quota_tracked = true AND status = 'succeeded'
-       AND quota_reservation_active = true RETURNING job_id AS "jobId"`,
+       AND quota_reservation_active = true`,
     input.jobId,
     input.organizationId,
   );
-  return rows.length === 1;
+  const status = await input.settle();
+  if (status !== undefined && status !== 'quota_unverified') return;
+  // Metering did not confirm the live counter: either its handoff was lost or
+  // the counter was unreadable. Restore the reservation so the sweep keeps its
+  // grace-window meaning. A `quota_unverified` usage row already counts as
+  // durable usage, so this flag does not add to the in-flight count.
+  await transaction.$queryRawUnsafe(
+    `UPDATE speaking_grading_jobs SET quota_reservation_active = true
+     WHERE job_id = $1 AND organization_id = $2 AND status = 'succeeded'
+       AND quota_reservation_active = false`,
+    input.jobId,
+    input.organizationId,
+  );
 }
 
 export async function selectKeyedJob(

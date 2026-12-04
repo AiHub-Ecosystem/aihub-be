@@ -11,7 +11,6 @@ import type {
 import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobAdmission,
-  SpeakingGradingJobAdmissionRelease,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
@@ -21,6 +20,7 @@ import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import {
   type InFlightCountInput,
+  SPEAKING_GRADING_QUOTA_LOCK_SQL,
   type SpeakingGradingJobClassifiedRow,
   type SpeakingGradingJobRow,
   clearExpiredKeyedJobs,
@@ -36,26 +36,9 @@ import {
 } from './speaking-grading-job-row';
 
 import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
+import { releaseSpeakingGradingJobAdmission } from './release-speaking-grading-job-admission';
 import { jobColumns } from './speaking-grading-job-columns';
 import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
-
-const SPEAKING_GRADING_QUOTA_LOCK_SQL =
-  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-/**
- * Gives back what admission spent outside Postgres, on every path where the
- * job row did not commit (holding order: spend, then commit, then compensate).
- * A failed release is swallowed: the caller must see why it was refused.
- */
-async function releaseAdmission(
-  release: SpeakingGradingJobAdmissionRelease | undefined,
-): Promise<void> {
-  try {
-    await release?.();
-  } catch {
-    // A compensation failure cannot replace the reason the submission was refused.
-  }
-}
 
 export class PostgresSpeakingGradingJobRepository
   implements SpeakingGradingJobRepositoryPort
@@ -124,7 +107,7 @@ export class PostgresSpeakingGradingJobRepository
         await this.create(input.job);
       } catch (error) {
         // The row did not commit, so what admission spent is given back.
-        await releaseAdmission(admission.release);
+        await releaseSpeakingGradingJobAdmission(admission.release);
         if (!isKeyUniquenessViolation(error)) throw error;
         return this.recoverKeyedJob(error, input.job, unexpiredSince);
       }
@@ -150,7 +133,7 @@ export class PostgresSpeakingGradingJobRepository
     const compensate = async (): Promise<void> => {
       const release = admissionRelease;
       admissionRelease = undefined;
-      await releaseAdmission(release);
+      await releaseSpeakingGradingJobAdmission(release);
     };
     try {
       return await organizationTransaction(
@@ -161,6 +144,7 @@ export class PostgresSpeakingGradingJobRepository
           // serializes the authoritative in-flight count with the job insert.
           // Reservations carry over a month boundary, so admissions on either
           // side of it must serialize here.
+          // arch-check: the shared advisory-lock statement lives in speaking-grading-job-row
           await transaction.$executeRawUnsafe(
             SPEAKING_GRADING_QUOTA_LOCK_SQL,
             `speaking-grading-quota:${input.job.organizationId}`,
@@ -172,11 +156,24 @@ export class PostgresSpeakingGradingJobRepository
             organizationId: input.job.organizationId,
             environment: input.job.environment,
           });
-          const monthlyUsage = await this.quotaCounter.read({
-            organizationId: input.job.organizationId,
-            occurredAt: input.job.createdAt,
-          });
-          if (!input.hasQuotaRoom(inFlight, monthlyUsage)) {
+          // The counter can be unreadable while admission has already let the
+          // request through as `quota_unverified` (degraded-mode matrix,
+          // ADR-0116). That is a fail-open decision, so an unreadable counter
+          // must not turn it into a 500 here: skip the numeric half of the
+          // check and keep the reservation count authoritative.
+          let monthlyUsage: number | undefined;
+          try {
+            monthlyUsage = await this.quotaCounter.read({
+              organizationId: input.job.organizationId,
+              occurredAt: input.job.createdAt,
+            });
+          } catch {
+            monthlyUsage = undefined;
+          }
+          if (
+            monthlyUsage !== undefined &&
+            !input.hasQuotaRoom(inFlight, monthlyUsage)
+          ) {
             await compensate();
             return {
               created: false,
@@ -398,7 +395,7 @@ export class PostgresSpeakingGradingJobRepository
 
   async settleQuotaReservation(
     input: Parameters<typeof settleQuotaReservationRow>[1],
-  ): Promise<boolean> {
+  ): Promise<void> {
     return this.scoped(input.organizationId, (transaction) =>
       settleQuotaReservationRow(transaction, input),
     );

@@ -3,7 +3,7 @@ import type { SpeakingGradingJobError } from './speaking-grading-job';
 import type { SpeakingGradingJobOrganizationClass } from './speaking-grading-job.port';
 
 /** Whether another job may use the Organization's monthly request quota. */
-export function hasSpeakingJobInFlightRoom(
+export function hasSpeakingQuotaRoom(
   inFlight: number,
   monthlyQuota: number,
   monthlyUsage = 0,

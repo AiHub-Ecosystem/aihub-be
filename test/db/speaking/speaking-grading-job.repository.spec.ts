@@ -1027,6 +1027,39 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     ).resolves.toBe(1);
   });
 
+  it('keeps a quota_unverified admission admitted when the counter cannot be read', async () => {
+    const organizationId = 'org_' + ulid();
+    const job = makeJob({ organizationId });
+    // Admission already let the request through as `quota_unverified`, the
+    // fail-open direction of the degraded-mode matrix (ADR-0116). An
+    // unreadable counter must not turn that into a 500 under the lock.
+    const unreadableCounter = new PostgresSpeakingGradingJobRepository(
+      client,
+      releaseSandboxDispatchReservations,
+      {
+        read: async () => {
+          throw new AppError({
+            code: 'REDIS_UNAVAILABLE',
+            message: 'quota counter unreadable',
+            retryable: true,
+          });
+        },
+      },
+    );
+
+    await expect(
+      unreadableCounter.createWithAdmission({
+        job,
+        monthlyQuota: 5,
+        hasQuotaRoom: roomFor(5),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
+    await expect(
+      repository.countInFlight({ organizationId, environment: 'production' }),
+    ).resolves.toBe(1);
+  });
+
   it('serializes concurrent admission against monthly in-flight quota', async () => {
     const organizationId = 'org_' + ulid();
     const jobs = [makeJob({ organizationId }), makeJob({ organizationId })];

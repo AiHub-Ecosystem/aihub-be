@@ -43,7 +43,7 @@ import {
   type SpeakingGradingJobOwner,
   type SpeakingGradingJobRequest,
 } from './speaking-grading-job';
-import { hasSpeakingJobInFlightRoom } from './speaking-grading-job.policy';
+import { hasSpeakingQuotaRoom } from './speaking-grading-job.policy';
 import type {
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
@@ -237,7 +237,7 @@ export class SubmitSpeakingGradingJob {
       job,
       monthlyQuota: environment === 'sandbox' ? null : quota,
       hasQuotaRoom: (inFlight, monthlyUsage) =>
-        hasSpeakingJobInFlightRoom(inFlight, quota ?? 0, monthlyUsage),
+        hasSpeakingQuotaRoom(inFlight, quota ?? 0, monthlyUsage),
       admit: async (monthlyRequestQuota) => {
         const admissionDecision = await admitGradedRequest(this.admission, {
           ...admissionInput,

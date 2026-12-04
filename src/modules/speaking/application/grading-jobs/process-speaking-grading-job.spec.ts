@@ -146,7 +146,6 @@ function harness(
         >[0],
       ) => {
         await input.settle();
-        return true;
       },
     ),
     fail: jest.fn(async (): Promise<boolean> => {
@@ -765,7 +764,7 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
   });
 
-  it('leaves a failed quota settlement to the sweep instead of failing the worker', async () => {
+  it('meters outside the lock when quota settlement cannot start, instead of failing the worker', async () => {
     const subject = harness({
       claimed: { ...productionJob, status: 'running' },
       audioAsset: productionAsset,
@@ -784,6 +783,9 @@ describe('ProcessSpeakingGradingJob', () => {
 
     expect(subject.repository.settleQuotaReservation).toHaveBeenCalledTimes(1);
     expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
+    // The settlement lock could not be taken, which skips the callback, so the
+    // attempt must still meter outside the lock rather than vanish.
+    expect(subject.finalize).toHaveBeenCalledTimes(1);
     expect(subject.release).toHaveBeenCalledTimes(1);
   });
 

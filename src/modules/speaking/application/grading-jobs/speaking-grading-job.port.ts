@@ -140,7 +140,7 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly jobId: string;
     readonly organizationId: string;
     readonly settle: () => Promise<MeteringStatus | undefined>;
-  }): Promise<boolean>;
+  }): Promise<void>;
 
   /** Fails a non-terminal job, optionally only while its dispatch mark is unset. */
   fail(input: {

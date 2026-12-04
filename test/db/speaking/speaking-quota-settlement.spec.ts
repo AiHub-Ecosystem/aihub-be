@@ -21,7 +21,7 @@ import type {
   MeteringStatus,
 } from '@/modules/metering/public/metering-finalizer';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
-import { hasSpeakingJobInFlightRoom } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
+import { hasSpeakingQuotaRoom } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
 
 import { speakingResult } from '../../support/speaking/speaking-grading-jobs.fixtures';
@@ -148,7 +148,7 @@ async function admitProbe(
     job,
     monthlyQuota,
     hasQuotaRoom: (inFlight, monthlyUsage) =>
-      hasSpeakingJobInFlightRoom(inFlight, monthlyQuota, monthlyUsage),
+      hasSpeakingQuotaRoom(inFlight, monthlyQuota, monthlyUsage),
     admit: async (quota) => {
       const decision = await admitGradedRequest(gradedAdmission, {
         apiKeyId: `key_${ulid()}`,
@@ -356,7 +356,8 @@ describe('Speaking quota settlement', () => {
       job,
       2,
     );
-    // Metering's 100 ms deadline must elapse while the real usage write stays held.
+    // real-timer-ok: Metering's 100 ms deadline must elapse while the real
+    // usage write stays held, because that deadline is the behaviour under test.
     await settlement;
     expect(await during).toBe(true);
     await expect(releaseAtGraceElapsed(119_999)).resolves.toBe(0);
@@ -387,7 +388,7 @@ describe('Speaking quota settlement', () => {
         organizationId,
         settle: () => finalizeSuccessfulUsage(finalizer, job),
       }),
-    ).resolves.toBe(true);
+    ).resolves.toBeUndefined();
     await writer.inserted.promise;
     await expect(
       quotaCounter.read({ organizationId, occurredAt: NOW }),
@@ -418,7 +419,7 @@ describe('Speaking quota settlement', () => {
         organizationId,
         settle: async () => 'quota_unverified',
       }),
-    ).resolves.toBe(false);
+    ).resolves.toBeUndefined();
     await expect(
       workerRepository.countInFlight({
         organizationId,
