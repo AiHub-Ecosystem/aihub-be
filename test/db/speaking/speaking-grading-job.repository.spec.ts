@@ -18,6 +18,7 @@ const client = createFixturePrismaClient(
 const repository = new PostgresSpeakingGradingJobRepository(
   client,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 const ownership = new PostgresSpeakingV2ResultOwnershipRepository(client);
 const workerClient = createFixturePrismaClient(
@@ -28,6 +29,7 @@ const workerClient = createFixturePrismaClient(
 const workerRepository = new PostgresSpeakingGradingJobRepository(
   workerClient,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 const observerPool = new Pool({
   connectionString: testDatabaseUrl(),
@@ -169,8 +171,11 @@ function deferred(): {
   return { promise, resolve: () => resolve() };
 }
 
-function roomFor(monthlyQuota: number | null): (inFlight: number) => boolean {
-  return (inFlight) => monthlyQuota !== null && inFlight < monthlyQuota;
+function roomFor(
+  monthlyQuota: number | null,
+): (inFlight: number, monthlyUsage: number) => boolean {
+  return (inFlight, monthlyUsage) =>
+    monthlyQuota !== null && inFlight + monthlyUsage < monthlyQuota;
 }
 
 async function expectNoAdmissionLockDuringAdmission(
@@ -831,7 +836,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job: duringMetering,
         monthlyQuota: 1,
-        hasInFlightRoom: roomFor(1),
+        hasQuotaRoom: roomFor(1),
         admit: async (monthlyQuota) => ({
           admitted: monthlyQuota !== null && monthlyQuota > 0,
         }),
@@ -839,6 +844,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     ).resolves.toEqual({
       created: false,
       existingJobId: duringMetering.jobId,
+      inFlightRefused: true,
     });
 
     await expect(repository.releaseQuotaReservation(job.jobId)).resolves.toBe(
@@ -851,12 +857,33 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job: afterMetering,
         monthlyQuota: 1,
-        hasInFlightRoom: roomFor(1),
+        hasQuotaRoom: roomFor(1),
         admit: async (monthlyQuota) => ({
           admitted: monthlyQuota !== null && monthlyQuota > 0,
         }),
       }),
     ).resolves.toEqual({ created: true });
+  });
+
+  it('passes the full monthly quota to pre-lock graded admission', async () => {
+    const organizationId = 'org_' + ulid();
+    await createClaimedSucceededJob(organizationId);
+    const job = makeJob({ organizationId });
+    const admit = jest.fn(async (monthlyQuota: number | null) => ({
+      admitted: monthlyQuota !== null && monthlyQuota > 0,
+    }));
+
+    await expect(
+      repository.createWithAdmission({
+        job,
+        monthlyQuota: 2,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(2),
+        admit,
+      }),
+    ).resolves.toEqual({ created: true });
+
+    expect(admit).toHaveBeenCalledWith(2);
   });
 
   it('stops counting a succeeded job once its meter has charged it, before the release (#1950)', async () => {
@@ -872,10 +899,14 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job: beforeMeter,
         monthlyQuota: 1,
-        hasInFlightRoom: roomFor(1),
+        hasQuotaRoom: roomFor(1),
         admit,
       }),
-    ).resolves.toEqual({ created: false, existingJobId: beforeMeter.jobId });
+    ).resolves.toEqual({
+      created: false,
+      existingJobId: beforeMeter.jobId,
+      inFlightRefused: true,
+    });
 
     // The meter increments the live counter before it writes this row, and the
     // release can still fail and wait for the sweep, so admission must see the
@@ -908,7 +939,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job: afterMeter,
         monthlyQuota: 1,
-        hasInFlightRoom: roomFor(1),
+        hasQuotaRoom: roomFor(1),
         admit,
       }),
     ).resolves.toEqual({ created: true });
@@ -977,7 +1008,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       backlogRefusal: () => undefined,
       job,
       monthlyQuota: 1,
-      hasInFlightRoom: roomFor(1),
+      hasQuotaRoom: roomFor(1),
       admit: async () => {
         announceAdmission();
         await gate.promise;
@@ -1002,6 +1033,40 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     ).resolves.toBe(1);
   });
 
+  it('keeps a quota_unverified admission admitted when the counter cannot be read', async () => {
+    const organizationId = 'org_' + ulid();
+    const job = makeJob({ organizationId });
+    // Admission already let the request through as `quota_unverified`, the
+    // fail-open direction of the degraded-mode matrix (ADR-0116). An
+    // unreadable counter must not turn that into a 500 under the lock.
+    const unreadableCounter = new PostgresSpeakingGradingJobRepository(
+      client,
+      releaseSandboxDispatchReservations,
+      {
+        read: async () => {
+          throw new AppError({
+            code: 'REDIS_UNAVAILABLE',
+            message: 'quota counter unreadable',
+            retryable: true,
+          });
+        },
+      },
+    );
+
+    await expect(
+      unreadableCounter.createWithAdmission({
+        job,
+        monthlyQuota: 5,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(5),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
+    await expect(
+      repository.countInFlight({ organizationId, environment: 'production' }),
+    ).resolves.toBe(1);
+  });
+
   it('serializes concurrent admission against monthly in-flight quota', async () => {
     const organizationId = 'org_' + ulid();
     const jobs = [makeJob({ organizationId }), makeJob({ organizationId })];
@@ -1012,7 +1077,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
           backlogRefusal: () => undefined,
           job,
           monthlyQuota: 1,
-          hasInFlightRoom: roomFor(1),
+          hasQuotaRoom: roomFor(1),
           admit: async (monthlyQuota) => ({
             admitted: monthlyQuota !== null && monthlyQuota > 0,
           }),
@@ -1046,7 +1111,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job,
         monthlyQuota: 1,
-        hasInFlightRoom: roomFor(1),
+        hasQuotaRoom: roomFor(1),
         admit: async () => {
           admissionsStarted += 1;
           if (admissionsStarted === jobs.length) announceBoth();
@@ -1082,20 +1147,20 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     const firstJob = makeJob({ organizationId, idempotencyKey });
 
     const first = await repository.createWithAdmission({
-      backlogRefusal: () => undefined,
       job: firstJob,
       monthlyQuota: 10,
-      hasInFlightRoom: roomFor(10),
+      backlogRefusal: () => undefined,
+      hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
     expect(first).toEqual({ created: true });
 
     const duplicateJob = makeJob({ organizationId, idempotencyKey });
     const second = await repository.createWithAdmission({
-      backlogRefusal: () => undefined,
       job: duplicateJob,
       monthlyQuota: 10,
-      hasInFlightRoom: roomFor(10),
+      backlogRefusal: () => undefined,
+      hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
     expect(second).toEqual({ created: false, existingJobId: firstJob.jobId });
@@ -1123,7 +1188,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job,
         monthlyQuota: 5,
-        hasInFlightRoom: roomFor(5),
+        hasQuotaRoom: roomFor(5),
         admit: async () => ({ admitted: true, release }),
       }),
     ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
@@ -1154,7 +1219,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job,
         monthlyQuota: null,
-        hasInFlightRoom: roomFor(null),
+        hasQuotaRoom: roomFor(null),
         admit: async () => ({ admitted: true, release }),
       }),
     ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
@@ -1178,7 +1243,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job,
         monthlyQuota: 5,
-        hasInFlightRoom: roomFor(5),
+        hasQuotaRoom: roomFor(5),
         admit: async () => {
           await redisTimeout();
           throw new AppError({
@@ -1222,7 +1287,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         backlogRefusal: () => undefined,
         job: duplicateJob,
         monthlyQuota,
-        hasInFlightRoom: roomFor(monthlyQuota),
+        hasQuotaRoom: roomFor(monthlyQuota),
         admit: async () => {
           await repository.create(winnerJob);
           return {
@@ -1263,10 +1328,10 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     });
 
     const first = await repository.createWithAdmission({
-      backlogRefusal: () => undefined,
       job: firstJob,
       monthlyQuota: 10,
-      hasInFlightRoom: roomFor(10),
+      backlogRefusal: () => undefined,
+      hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
     expect(first).toEqual({ created: true });
@@ -1281,7 +1346,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       backlogRefusal: () => undefined,
       job: secondJob,
       monthlyQuota: 10,
-      hasInFlightRoom: roomFor(10),
+      hasQuotaRoom: roomFor(10),
       admit: async () => ({ admitted: true }),
     });
     expect(second).toEqual({ created: true });

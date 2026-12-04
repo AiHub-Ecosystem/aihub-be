@@ -241,6 +241,7 @@ import { HttpExceptionFilter } from './presentation/http-exception.filter';
     METERING_FINALIZER,
     METERING_TELEMETRY,
     DISPATCH_ATTEMPT_RECORD,
+    QUOTA_COUNTER,
     QUOTA_COUNTER_SEED,
     HttpExceptionFilter,
   ],

@@ -28,6 +28,7 @@ const prisma = createFixturePrismaClient(testDatabaseUrl());
 const repository = new PostgresSpeakingGradingJobRepository(
   prisma,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 
 function deferred() {

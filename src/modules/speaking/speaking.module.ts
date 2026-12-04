@@ -95,10 +95,6 @@ import {
   type OutstandingQuotaReservationRegistry,
 } from '@/modules/gateway/public/outstanding-quota-reservations';
 import {
-  RELEASE_SANDBOX_DISPATCH_RESERVATIONS,
-  type ReleaseSandboxDispatchReservationsPort,
-} from '@/modules/gateway/public/sandbox-dispatch-budget';
-import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
@@ -123,12 +119,12 @@ import { SpeakingGradingJobSweep } from './application/grading-jobs/speaking-gra
 import { SubmitSpeakingGradingJob } from './application/grading-jobs/submit-speaking-grading-job';
 import { BullmqSpeakingGradingJobConsumer } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.consumer';
 import { BullmqSpeakingGradingJobQueue } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.queue';
-import { PostgresSpeakingGradingJobRepository } from './infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
 import {
   SpeakingGradingJobQueueAgeRegistrar,
   recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
 } from './infrastructure/grading-jobs/speaking-grading-job-metrics';
+import { SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER } from './infrastructure/grading-jobs/speaking-grading-job-repository.provider';
 import { SpeakingGradingJobSweepScheduler } from './infrastructure/grading-jobs/speaking-grading-job-sweep-scheduler';
 import { SpeakingQuotaReservationRegistration } from './infrastructure/grading-jobs/speaking-quota-reservation-registration';
 import { EraseSpeakingGradingJobs } from './public/speaking-grading-job-erasure';
@@ -161,18 +157,7 @@ function backgroundEnabled(
 
 /** Providers for the async Speaking grading job (ADR-0159). */
 const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
-  {
-    provide: SPEAKING_GRADING_JOB_REPOSITORY,
-    inject: [RUNTIME_PRISMA_CLIENT, RELEASE_SANDBOX_DISPATCH_RESERVATIONS],
-    useFactory: (
-      runtime: PrismaClientHolder,
-      releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort,
-    ): SpeakingGradingJobRepositoryPort =>
-      new PostgresSpeakingGradingJobRepository(
-        runtime.prisma,
-        releaseSandboxDispatchReservations,
-      ),
-  },
+  SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER,
   {
     provide: SpeakingGradingJobQueueAgeRegistrar,
     inject: [SPEAKING_GRADING_JOB_REPOSITORY],

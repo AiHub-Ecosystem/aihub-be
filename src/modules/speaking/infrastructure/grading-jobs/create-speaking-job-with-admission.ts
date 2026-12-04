@@ -1,4 +1,5 @@
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
+import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
 import type {
@@ -51,6 +52,7 @@ async function releaseAdmission(
 export async function createSpeakingJobWithAdmission(
   client: PrismaClient,
   input: Parameters<SpeakingGradingJobRepositoryPort['createWithAdmission']>[0],
+  quotaCounter: Pick<QuotaCounterPort, 'read'>,
 ): Promise<SpeakingGradingJobCreationOutcome> {
   const unexpiredSince = new Date(
     input.job.createdAt.getTime() - IDEMPOTENCY_RETENTION_MS,
@@ -94,28 +96,11 @@ export async function createSpeakingJobWithAdmission(
       return { created: false, existingJobId: input.job.jobId };
     throw earlyRefusal;
   }
-  // Graded admission runs with no transaction or advisory lock open. The
-  // pre-read only supplies the remaining quota to the Lua decision; the
-  // authoritative re-check happens under the lock below.
-  const inFlightBeforeAdmission =
-    input.monthlyQuota === null
-      ? 0
-      : await withOrganizationTransaction(
-          client,
-          input.job.organizationId,
-          (transaction) =>
-            countInFlight(transaction, {
-              organizationId: input.job.organizationId,
-              environment: input.job.environment,
-            }),
-        );
+  // Graded admission runs with no transaction or advisory lock open. Lua
+  // receives the full quota; the authoritative check follows under the lock.
   let admission: SpeakingGradingJobAdmission;
   try {
-    admission = await input.admit(
-      input.monthlyQuota === null
-        ? null
-        : Math.max(0, input.monthlyQuota - inFlightBeforeAdmission),
-    );
+    admission = await input.admit(input.monthlyQuota);
   } catch (error) {
     throwStoreUnavailable(error);
   }
@@ -162,11 +147,31 @@ export async function createSpeakingJobWithAdmission(
         const refusal = input.backlogRefusal(backlog);
         if (refusal !== undefined) throw refusal;
         if (input.monthlyQuota !== null) {
+          // Settlement takes this same Organization lock around Metering.
+          // Lua gets the full quota to avoid false refusals; this locked
+          // counter-plus-reservation check is authoritative.
           const inFlight = await countInFlight(transaction, {
             organizationId: input.job.organizationId,
             environment: input.job.environment,
           });
-          if (!input.hasInFlightRoom(inFlight)) {
+          // The counter can be unreadable while admission has already let the
+          // request through as `quota_unverified` (degraded-mode matrix,
+          // ADR-0116). That is a fail-open decision, so an unreadable counter
+          // must not turn it into a 500 here: skip the numeric half of the
+          // check and keep the reservation count authoritative.
+          let monthlyUsage: number | undefined;
+          try {
+            monthlyUsage = await quotaCounter.read({
+              organizationId: input.job.organizationId,
+              occurredAt: input.job.createdAt,
+            });
+          } catch {
+            monthlyUsage = undefined;
+          }
+          if (
+            monthlyUsage !== undefined &&
+            !input.hasQuotaRoom(inFlight, monthlyUsage)
+          ) {
             return {
               created: false,
               existingJobId: input.job.jobId,

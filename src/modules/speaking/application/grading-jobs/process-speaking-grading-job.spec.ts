@@ -74,6 +74,12 @@ const asset: SpeakingAudioAsset = {
   acceptedAt: NOW,
   retentionExpiresAt: new Date('2026-12-08T01:00:00.000Z'),
 };
+const productionJob = {
+  ...job,
+  environment: 'production',
+  organizationClass: 'provisioned',
+} as const;
+const productionAsset = { ...asset, environment: 'production' } as const;
 const soonExpiringAsset = {
   ...asset,
   retentionExpiresAt: new Date(NOW.getTime() + 10),
@@ -133,6 +139,15 @@ function harness(
       return options.succeed ?? true;
     }),
     releaseQuotaReservation: jest.fn(async () => true),
+    settleQuotaReservation: jest.fn(
+      async (
+        input: Parameters<
+          SpeakingGradingJobRepositoryPort['settleQuotaReservation']
+        >[0],
+      ) => {
+        await input.settle();
+      },
+    ),
     fail: jest.fn(async (): Promise<boolean> => {
       clock = new Date(
         clock.getTime() + (options.advanceSettlementClockMs ?? 0),
@@ -147,6 +162,7 @@ function harness(
     | 'findOwned'
     | 'succeed'
     | 'releaseQuotaReservation'
+    | 'settleQuotaReservation'
     | 'fail'
   >;
   const queue = {
@@ -652,11 +668,15 @@ describe('ProcessSpeakingGradingJob', () => {
   });
 
   it('settles the captured provider result and finalizes metering once', async () => {
-    const subject = harness({ advanceClockMs: 321 });
+    const subject = harness({
+      claimed: { ...productionJob, status: 'running' },
+      audioAsset: productionAsset,
+      advanceClockMs: 321,
+    });
 
     await subject.processor.execute({
-      jobId: job.jobId,
-      environment: job.environment,
+      jobId: productionJob.jobId,
+      environment: productionJob.environment,
     });
 
     expect(subject.repository.succeed).toHaveBeenCalledWith({
@@ -675,7 +695,7 @@ describe('ProcessSpeakingGradingJob', () => {
         apiKeyId: job.apiKeyId,
         actorId: job.endUserId,
         operation: 'speaking.v2.question-grading',
-        environment: job.environment,
+        environment: productionJob.environment,
         outcome: 'success',
         quotaTracked: true,
         occurredAt: NOW,
@@ -683,36 +703,47 @@ describe('ProcessSpeakingGradingJob', () => {
         totalMs: 321,
       }),
     );
-    expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledWith(
-      job.jobId,
-    );
+    const settlement =
+      subject.repository.settleQuotaReservation.mock.calls[0]?.[0];
+    expect(settlement).toMatchObject({
+      jobId: job.jobId,
+      organizationId: job.organizationId,
+    });
+    expect(typeof settlement?.settle).toBe('function');
+    expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
     expect(subject.release).toHaveBeenCalledTimes(1);
     expect(subject.recordOutcome).toHaveBeenCalledTimes(1);
     expect(subject.recordOutcome).toHaveBeenCalledWith('succeeded', 1);
   });
 
   it('finalizes a dispatched success when erasure removed the job before completion', async () => {
-    const subject = harness({ succeed: false, jobAfterSucceed: null });
+    const subject = harness({
+      claimed: { ...productionJob, status: 'running' },
+      audioAsset: productionAsset,
+      succeed: false,
+      jobAfterSucceed: null,
+    });
 
     await subject.processor.execute({
-      jobId: job.jobId,
-      environment: job.environment,
+      jobId: productionJob.jobId,
+      environment: productionJob.environment,
     });
 
     expect(subject.repository.findOwned).toHaveBeenCalledWith(
       {
-        organizationId: job.organizationId,
-        endUserId: job.endUserId,
-        environment: job.environment,
+        organizationId: productionJob.organizationId,
+        endUserId: productionJob.endUserId,
+        environment: productionJob.environment,
       },
       job.jobId,
     );
     expect(subject.finalize).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: 'success', modelCalled: true }),
     );
-    expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledWith(
-      job.jobId,
+    expect(subject.repository.settleQuotaReservation).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: job.jobId }),
     );
+    expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
     expect(subject.finalize).toHaveBeenCalledTimes(1);
     expect(subject.execute).toHaveBeenCalledTimes(1);
     expect(subject.queue.enqueue).not.toHaveBeenCalled();
@@ -733,20 +764,28 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
   });
 
-  it('leaves a failed reservation release to the sweep instead of failing the worker', async () => {
-    const subject = harness({ advanceClockMs: 321 });
-    subject.repository.releaseQuotaReservation.mockRejectedValueOnce(
+  it('meters outside the lock when quota settlement cannot start, instead of failing the worker', async () => {
+    const subject = harness({
+      claimed: { ...productionJob, status: 'running' },
+      audioAsset: productionAsset,
+      advanceClockMs: 321,
+    });
+    subject.repository.settleQuotaReservation.mockRejectedValueOnce(
       new Error('store unavailable'),
     );
 
     await expect(
       subject.processor.execute({
-        jobId: job.jobId,
-        environment: job.environment,
+        jobId: productionJob.jobId,
+        environment: productionJob.environment,
       }),
     ).resolves.toBeUndefined();
 
-    expect(subject.repository.releaseQuotaReservation).toHaveBeenCalledTimes(1);
+    expect(subject.repository.settleQuotaReservation).toHaveBeenCalledTimes(1);
+    expect(subject.repository.releaseQuotaReservation).not.toHaveBeenCalled();
+    // The settlement lock could not be taken, which skips the callback, so the
+    // attempt must still meter outside the lock rather than vanish.
+    expect(subject.finalize).toHaveBeenCalledTimes(1);
     expect(subject.release).toHaveBeenCalledTimes(1);
   });
 

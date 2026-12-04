@@ -11,6 +11,7 @@
 - Clarified 2026-12-03 for #2110. Queued Sandbox jobs use the dispatch month's allowance under ADR-0095.
 - Amended 2026-12-04 for #2142: see the fair-claiming and admission-bounds amendment below. #2271 delivers the metrics; #2272 the admission bound; #2273 the fair claim.
 - Amended 2026-12-04 for #2272: see the admission-semantics amendment below, approved in the owner's local design discussion (Q1–Q10). The submission implementation follows this amendment; deployment remains a separate action.
+- Amended 2026-12-04 for #1950: serialize monthly quota admission with successful Production job metering settlement on the Organization advisory lock; see the amendment below.
 
 ## Amended 2026-12-04 — issue #2142: fair claiming and admission bounds
 
@@ -108,6 +109,16 @@ Rollback to the older release also removes that guarantee. Keep accepted
 jobs processable and do not add a database constraint that prevents the older
 release from inserting merely to enforce the bound during overlap. This
 records rollout conditions, not authorization to deploy.
+
+## Amended 2026-12-04 — issue #1950: serialize quota admission and settlement
+
+The 2026-11-25 audit found a false-refusal window after Metering increments the Redis quota counter but before its usage row commits. Admission and settlement now serialize on `SPEAKING_GRADING_QUOTA_LOCK_SQL`, keyed by Organization.
+
+Graded Lua admission receives the full monthly quota without subtracting in-flight jobs. Under the Organization lock, Speaking reads the current monthly counter and adds the active in-flight reservations; it admits only when that total is below the quota. A refusal keeps the existing `QUOTA_EXCEEDED` response and compensates admission spends through the existing release path. The application policy owns this decision; the repository supplies the counter and reservation counts.
+
+After a quota-tracked Production job succeeds, Speaking opens the Organization transaction, takes the same lock, clears that job's active reservation, and then runs Metering finalization before commit. Releasing first means a release that fails rolls back before the counter can move, so a successful increment never coexists with an active reservation; that is the window AC4 names. This uses `onStatusWritten`: when Metering does not confirm the counter (`quota_unverified`, or no status because its handoff was lost), the same transaction restores the reservation for the existing two-minute sweep. A `quota_unverified` usage row already counts as durable usage, so the restored flag does not add to the in-flight count. Sandbox jobs, quota-untracked jobs, and failure paths keep their prior settlement behavior, and Metering's finalization behavior is unchanged.
+
+Settlement holds one PostgreSQL connection and the Organization lock while Metering writes on another connection. This is the accepted trade-off; the runtime pool has 44–75 connections. Because the release commits with the same transaction, later admission observes the charge once whenever Metering confirms the counter. The remaining window is a usage write that never lands while its Redis increment did: the transaction restores the reservation, admission sees both until the sweep releases it, and closing it needs Metering to write its usage row before the increment, which is a separate change to shared finalization.
 
 ## Context
 

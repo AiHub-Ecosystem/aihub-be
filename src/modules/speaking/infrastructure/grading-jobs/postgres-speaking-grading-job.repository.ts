@@ -1,4 +1,5 @@
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
+import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type {
   NewSpeakingGradingJob,
@@ -26,6 +27,7 @@ import {
   requiredJob,
   selectKeyedJob,
   selectOldestQueuedCreatedAt,
+  settleQuotaReservation as settleQuotaReservationRow,
 } from './speaking-grading-job-row';
 
 import { createSpeakingJobWithAdmission } from './create-speaking-job-with-admission';
@@ -39,6 +41,7 @@ export class PostgresSpeakingGradingJobRepository
   constructor(
     private readonly client: PrismaClient,
     private readonly releaseSandboxDispatchReservations: ReleaseSandboxDispatchReservationsPort,
+    private readonly quotaCounter: Pick<QuotaCounterPort, 'read'>,
   ) {}
 
   /** Request-serving access declares its Organization before any statement. */
@@ -62,7 +65,11 @@ export class PostgresSpeakingGradingJobRepository
       SpeakingGradingJobRepositoryPort['createWithAdmission']
     >[0],
   ): Promise<SpeakingGradingJobCreationOutcome> {
-    return createSpeakingJobWithAdmission(this.client, input);
+    return createSpeakingJobWithAdmission(
+      this.client,
+      input,
+      this.quotaCounter,
+    );
   }
 
   async findOwned(
@@ -235,6 +242,14 @@ export class PostgresSpeakingGradingJobRepository
       );
       return rows.length === 1;
     });
+  }
+
+  async settleQuotaReservation(
+    input: Parameters<typeof settleQuotaReservationRow>[1],
+  ): Promise<void> {
+    return this.scoped(input.organizationId, (transaction) =>
+      settleQuotaReservationRow(transaction, input),
+    );
   }
 
   async fail(input: {

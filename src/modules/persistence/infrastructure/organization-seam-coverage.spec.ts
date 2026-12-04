@@ -41,6 +41,7 @@ function speakingGradingJobs(
   return new PostgresSpeakingGradingJobRepository(
     client,
     releaseSandboxDispatchReservations,
+    { read: async () => 0 },
   );
 }
 
@@ -360,7 +361,7 @@ const groups: readonly Group[] = [
           job: gradingJob,
           monthlyQuota: 5,
           backlogRefusal: () => undefined,
-          hasInFlightRoom: (inFlight) => inFlight < 5,
+          hasQuotaRoom: (inFlight, monthlyUsage) => inFlight + monthlyUsage < 5,
           admit: async () => ({ admitted: true }),
         }),
       findOwned: (client) =>
@@ -380,6 +381,12 @@ const groups: readonly Group[] = [
         speakingGradingJobs(client).countInFlight({
           organizationId: ORG,
           environment: 'production',
+        }),
+      settleQuotaReservation: (client) =>
+        speakingGradingJobs(client).settleQuotaReservation({
+          jobId: gradingJob.jobId,
+          organizationId: ORG,
+          settle: async () => 'complete',
         }),
     },
     unscoped: {

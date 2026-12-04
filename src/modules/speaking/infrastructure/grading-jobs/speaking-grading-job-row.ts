@@ -2,6 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import { findPostgresErrorLink } from '@/common/postgres/postgres-error-chain';
 import { SpeakingV2QuestionResultSchema } from '@/contracts/speaking/v2/question-result';
 import type { SpeakingV2TestType } from '@/contracts/speaking/v2/response.shared';
+import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
 import type {
   SpeakingGradingJob,
   SpeakingGradingJobError,
@@ -15,6 +16,9 @@ import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 import { jobColumns } from './speaking-grading-job-columns';
+
+export const SPEAKING_GRADING_QUOTA_LOCK_SQL =
+  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
 export async function selectOldestQueuedCreatedAt(
   client: PrismaClient,
@@ -116,6 +120,47 @@ export async function countInFlight(
     input.environment,
   );
   return Number(rows[0]?.count ?? 0n);
+}
+
+export async function settleQuotaReservation(
+  transaction: Prisma.TransactionClient,
+  input: {
+    readonly jobId: string;
+    readonly organizationId: string;
+    readonly settle: () => Promise<MeteringStatus | undefined>;
+  },
+): Promise<void> {
+  // Admission and settlement share the Organization lock. Settlement holds
+  // one connection while Metering writes on another; the runtime pool has
+  // 44–75 connections, the bounded trade-off that closes the double-count gap.
+  await transaction.$executeRawUnsafe(
+    SPEAKING_GRADING_QUOTA_LOCK_SQL,
+    `speaking-grading-quota:${input.organizationId}`,
+  );
+  // Release before the counter can move. If this update fails, the
+  // transaction rolls back before Metering runs, so a successful increment
+  // never coexists with an active reservation; that is the window AC4 names.
+  await transaction.$queryRawUnsafe(
+    `UPDATE speaking_grading_jobs SET quota_reservation_active = false
+     WHERE job_id = $1 AND organization_id = $2 AND environment = 'production'
+       AND quota_tracked = true AND status = 'succeeded'
+       AND quota_reservation_active = true`,
+    input.jobId,
+    input.organizationId,
+  );
+  const status = await input.settle();
+  if (status !== undefined && status !== 'quota_unverified') return;
+  // Metering did not confirm the live counter: either its handoff was lost or
+  // the counter was unreadable. Restore the reservation so the sweep keeps its
+  // grace-window meaning. A `quota_unverified` usage row already counts as
+  // durable usage, so this flag does not add to the in-flight count.
+  await transaction.$queryRawUnsafe(
+    `UPDATE speaking_grading_jobs SET quota_reservation_active = true
+     WHERE job_id = $1 AND organization_id = $2 AND status = 'succeeded'
+       AND quota_reservation_active = false`,
+    input.jobId,
+    input.organizationId,
+  );
 }
 
 export async function selectKeyedJob(

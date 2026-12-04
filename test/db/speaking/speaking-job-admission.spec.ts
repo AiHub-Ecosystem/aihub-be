@@ -27,10 +27,12 @@ const observer = createTestPool();
 const repository = new PostgresSpeakingGradingJobRepository(
   client,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 const otherRepository = new PostgresSpeakingGradingJobRepository(
   otherClient,
   releaseSandboxDispatchReservations,
+  { read: async () => 0 },
 );
 const NOW = new Date('2026-12-04T12:00:00.000Z');
 const budget = sandboxBudgetFixture(client, () => NOW);
@@ -68,7 +70,8 @@ function admissionInput(
   return {
     job: newJob,
     monthlyQuota,
-    hasInFlightRoom: (count) => monthlyQuota === null || count < monthlyQuota,
+    hasQuotaRoom: (count, usage) =>
+      monthlyQuota === null || count + usage < monthlyQuota,
     backlogRefusal: (backlog) =>
       speakingGradingJobBacklogRefusal(backlog, bounds, NOW),
     admit: async () => ({ admitted: true }),
@@ -331,6 +334,7 @@ it.each([1, 2])(
           throw new Error('backlog unavailable');
       }),
       releaseSandboxDispatchReservations,
+      { read: async () => 0 },
     );
     const candidate = job({ environment: 'sandbox', quotaTracked: false });
     await client.$executeRawUnsafe(
@@ -379,6 +383,7 @@ it('recovers an accepted keyed job without reading capacity or spending admissio
         throw new Error('backlog unavailable');
     }),
     releaseSandboxDispatchReservations,
+    { read: async () => 0 },
   );
   const admit = jest.fn(async () => ({ admitted: true as const }));
   await expect(

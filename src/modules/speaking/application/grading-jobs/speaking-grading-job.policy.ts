@@ -39,11 +39,12 @@ export function speakingGradingJobBacklogRefusal(
 }
 
 /** Whether another job may use the Organization's monthly request quota. */
-export function hasSpeakingJobInFlightRoom(
+export function hasSpeakingQuotaRoom(
   inFlight: number,
   monthlyQuota: number,
+  monthlyUsage = 0,
 ): boolean {
-  return inFlight < monthlyQuota;
+  return monthlyUsage + inFlight < monthlyQuota;
 }
 
 export function speakingGradingJobOrganizationClass(

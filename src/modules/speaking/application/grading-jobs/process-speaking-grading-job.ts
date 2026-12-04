@@ -15,10 +15,15 @@ import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox
 import type { MeteringFinalizerPort } from '@/modules/metering/application/usage-recording/metering-finalizer.port';
 import type { MeteringTelemetryPort } from '@/modules/metering/application/usage-recording/metering-telemetry.port';
 import type {
+  MeteringFinalizeInput,
+  MeteringStatus,
+} from '@/modules/metering/public/metering-finalizer';
+import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speaking-audio-asset';
+import { settleSuccessfulSpeakingJob } from './settle-successful-speaking-job';
 import {
   SPEAKING_GRADING_JOB_ERRORS,
   type SpeakingGradingJob,
@@ -56,6 +61,11 @@ const AUDIO_ASSET_EXPIRED: SpeakingGradingJobError = {
   retryable: SPEAKING_GRADING_JOB_ERRORS.AUDIO_ASSET_EXPIRED.retryable,
 };
 
+type SpeakingJobFinalizeInput = Partial<MeteringFinalizeInput> &
+  Required<
+    Pick<MeteringFinalizeInput, 'outcome' | 'httpStatus' | 'modelCalled'>
+  >;
+
 export interface ProcessSpeakingGradingJobDependencies {
   readonly repository: Pick<
     SpeakingGradingJobRepositoryPort,
@@ -65,6 +75,7 @@ export interface ProcessSpeakingGradingJobDependencies {
     | 'findOwned'
     | 'succeed'
     | 'releaseQuotaReservation'
+    | 'settleQuotaReservation'
     | 'fail'
   >;
   readonly queue: Pick<SpeakingGradingJobQueuePort, 'enqueue'>;
@@ -406,6 +417,7 @@ export class ProcessSpeakingGradingJob {
       );
       return;
     }
+    const dispatchStartedAtForSettlement = dispatchStartedAt;
 
     const owner = {
       organizationId: job.organizationId,
@@ -444,49 +456,31 @@ export class ProcessSpeakingGradingJob {
       return;
     }
 
-    await this.finalize(job, dispatchStartedAt, {
-      outcome: 'success',
-      httpStatus: 200,
-      modelCalled: true,
-      ...(result.usage === undefined ? {} : { usage: result.usage }),
-      ...(result.models === undefined ? {} : { models: result.models }),
-      downstreamMs: result.downstreamMs,
-      ...(result.aiProcessingMs === undefined
-        ? {}
-        : { aiProcessingMs: result.aiProcessingMs }),
+    const finalizeSuccess = () =>
+      this.finalize(job, dispatchStartedAtForSettlement, {
+        outcome: 'success',
+        httpStatus: 200,
+        modelCalled: true,
+        ...(result.usage === undefined ? {} : { usage: result.usage }),
+        ...(result.models === undefined ? {} : { models: result.models }),
+        downstreamMs: result.downstreamMs,
+        ...(result.aiProcessingMs === undefined
+          ? {}
+          : { aiProcessingMs: result.aiProcessingMs }),
+      });
+    await settleSuccessfulSpeakingJob({
+      job,
+      repository: this.dependencies.repository,
+      finalize: finalizeSuccess,
     });
-    // A failed release is not fatal: the sweep releases a settled reservation
-    // once the grace window passes.
-    await this.dependencies.repository
-      .releaseQuotaReservation(job.jobId)
-      .catch(() => undefined);
   }
 
   private async finalize(
     job: SpeakingGradingJob,
     dispatchStartedAt: Date,
-    input: {
-      readonly outcome:
-        | 'success'
-        | 'client_error'
-        | 'downstream_error'
-        | 'internal_error';
-      readonly httpStatus: number;
-      readonly errorCode?: string;
-      readonly modelCalled: boolean;
-      readonly usage?: {
-        readonly inputTokens?: number;
-        readonly outputTokens?: number;
-        readonly totalTokens?: number;
-      };
-      readonly models?: readonly {
-        readonly provider: string;
-        readonly name: string;
-      }[];
-      readonly downstreamMs?: number;
-      readonly aiProcessingMs?: number;
-    },
-  ): Promise<void> {
+    input: SpeakingJobFinalizeInput,
+  ): Promise<MeteringStatus | undefined> {
+    let meteringStatus: MeteringStatus | undefined;
     await this.dependencies.finalizer
       .finalize({
         requestId: job.jobId,
@@ -516,7 +510,11 @@ export class ProcessSpeakingGradingJob {
         ...(input.aiProcessingMs === undefined
           ? {}
           : { aiProcessingMs: input.aiProcessingMs }),
+        onStatusWritten: (status) => {
+          meteringStatus = status;
+        },
       })
       .catch(() => undefined);
+    return meteringStatus;
   }
 }
