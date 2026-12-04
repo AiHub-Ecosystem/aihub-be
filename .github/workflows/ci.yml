@@ -362,7 +362,6 @@ jobs:
         with:
           name: active-release-revisions
           path: ${{ runner.temp }}
-          digest-mismatch: info
 
       - name: Resolve the active Production baseline
         id: base
@@ -1466,7 +1465,6 @@ jobs:
         with:
           name: active-release-revisions
           path: ${{ runner.temp }}
-          digest-mismatch: info
 
       - name: Select active per-tier release revisions
         id: previous_release
