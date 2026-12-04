@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,12 +36,22 @@ function mergeStatePaths(cwd) {
  * @returns {number}
  */
 export function runKeepingMergeState(command, args, cwd = process.cwd()) {
-  const saved = mergeStatePaths(cwd)
-    .filter((path) => existsSync(path))
-    .map((path) => [path, readFileSync(path)]);
+  const saved = mergeStatePaths(cwd).flatMap((path) => {
+    try {
+      return [[path, readFileSync(path)]];
+    } catch (error) {
+      if (error?.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
   for (const [path, content] of saved) {
-    if (!existsSync(path)) writeFileSync(path, content);
+    // `wx` creates the file only if it is still missing, in one step.
+    try {
+      writeFileSync(path, content, { flag: 'wx' });
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+    }
   }
   if (result.error) throw result.error;
   return result.status ?? 1;
