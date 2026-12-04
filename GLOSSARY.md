@@ -289,7 +289,8 @@ _Avoid_: customer account (ambiguous between a person and an Organization)
 **Verification Sign-in**:
 The one-time sign-in a **Verification Token** may authorize for the browser
 holding its **Signup Browser Binding**, creating either a **Refresh Session**
-or a **Web Session**. It is separate from **Email Verification**.
+or a **Web Session**. It is separate from **Email Verification** and spends the
+token's **Verification Sign-in capability**.
 
 **Verification Sign-in capability**:
 The unused permission associated with a **Verification Token** to perform one

@@ -141,7 +141,7 @@ export async function recordStatusAudit(
   });
 }
 
-/** Cancels verified, bound, unused Verification Sign-ins under the account lock. */
+/** Cancels unused capabilities under the account lock with signedInAt; only sign-in spends them. */
 export async function cancelVerificationSignIn(
   transaction: AuthTransactionClient,
   userAccountId: string,
