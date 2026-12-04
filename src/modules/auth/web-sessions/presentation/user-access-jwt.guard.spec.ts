@@ -1,5 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common';
 
+import { AppError } from '@/common/errors/app-error';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
   createInMemoryAuthState,
@@ -200,7 +201,7 @@ describe('UserAccessJwtGuard', () => {
     const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
     const guard = makeGuard({
       status: 'disabled',
-      limiter: rateLimiter(calls, false),
+      limiter: rateLimiter(calls),
     });
 
     await expect(
@@ -211,7 +212,8 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
-    expect(calls).toEqual([]);
+    // ADR-0228: the unit is spent before the status read, so a refused request costs one.
+    expect(calls).toHaveLength(1);
   });
 
   it('rejects a validly signed token whose account no longer exists', async () => {
@@ -222,7 +224,7 @@ describe('UserAccessJwtGuard', () => {
       new InMemoryUserAccountAdapter(state),
       new InMemoryUserAccessTokenRevocationAdapter(),
       DPOP_OFF_POLICY,
-      rateLimiter(calls, false),
+      rateLimiter(calls),
     );
 
     await expect(
@@ -233,7 +235,7 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
   });
 
   it('rejects a JWT found in durable revocation state', async () => {
@@ -246,7 +248,7 @@ describe('UserAccessJwtGuard', () => {
     });
     const guard = makeGuard({
       revocations,
-      limiter: rateLimiter(calls, false),
+      limiter: rateLimiter(calls),
     });
 
     await expect(
@@ -257,7 +259,8 @@ describe('UserAccessJwtGuard', () => {
       code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
       httpStatus: 401,
     });
-    expect(calls).toEqual([]);
+    // A revoked token is a verified credential, so ADR-0228 spends its unit first.
+    expect(calls).toHaveLength(1);
   });
 
   it('does not spend the budget when token verification fails', async () => {
@@ -285,7 +288,7 @@ describe('UserAccessJwtGuard', () => {
     const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
     const guard = makeGuard({
       revocations,
-      limiter: rateLimiter(calls, false),
+      limiter: rateLimiter(calls),
     });
 
     await expect(
@@ -297,6 +300,80 @@ describe('UserAccessJwtGuard', () => {
       httpStatus: 503,
       retryable: true,
     });
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('bounds authoritative reads for requests the budget refuses', async () => {
+    let statusReads = 0;
+    let revocationReads = 0;
+    let verifications = 0;
+    let consumes = 0;
+    let count = 0;
+    const guard = new UserAccessJwtGuard(
+      {
+        verify: async () => {
+          verifications += 1;
+          return verified;
+        },
+      },
+      {
+        findUserAccountStatus: async () => {
+          statusReads += 1;
+          return 'active';
+        },
+      },
+      {
+        revoke: async () => undefined,
+        isRevoked: async () => {
+          revocationReads += 1;
+          return false;
+        },
+        listActiveRevocations: async () => [],
+      },
+      DPOP_OFF_POLICY,
+      {
+        check: async () => ({ allowed: true }),
+        consume: async (input) => {
+          consumes += 1;
+          count += 1;
+          return count <= input.limit
+            ? { allowed: true }
+            : { allowed: false, retryAfterMs: 60_000 };
+        },
+      },
+    );
+
+    let accepted = 0;
+    let rateLimited = 0;
+    for (let attempt = 0; attempt < 125; attempt += 1) {
+      try {
+        await guard.canActivate(
+          context({ headers: { authorization: 'Bearer compact.token.value' } }),
+        );
+        accepted += 1;
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'RATE_LIMITED') {
+          rateLimited += 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    expect({
+      accepted,
+      rateLimited,
+      verifications,
+      statusReads,
+      revocationReads,
+      consumes,
+    }).toEqual({
+      accepted: 120,
+      rateLimited: 5,
+      verifications: 125,
+      statusReads: 120,
+      revocationReads: 120,
+      consumes: 125,
+    });
   });
 });

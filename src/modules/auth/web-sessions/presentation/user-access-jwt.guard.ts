@@ -182,6 +182,13 @@ export class UserAccessJwtGuard implements CanActivate {
       throw invalidUserAccessToken();
     }
 
+    // ADR-0228: spend as soon as the token and proof are accepted, before the
+    // authoritative reads below. A refused request then costs no database round
+    // trip, while a token that never verified still spends nothing.
+    await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
+      { ...BEARER_REQUEST_RATE_LIMIT, key: verified.userId },
+    ]);
+
     let status: LocalAccountStatus | undefined;
     try {
       status = await this.userAccounts.findUserAccountStatus(verified.userId);
@@ -217,9 +224,6 @@ export class UserAccessJwtGuard implements CanActivate {
         ? { proofKeyJkt: verified.jkt }
         : {}),
     };
-    await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
-      { ...BEARER_REQUEST_RATE_LIMIT, key: verified.userId },
-    ]);
 
     return true;
   }

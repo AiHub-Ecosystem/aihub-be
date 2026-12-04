@@ -1,5 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common';
 
+import { AppError } from '@/common/errors/app-error';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { invalidUserAccessToken } from '@/modules/auth/shared/application/local-auth-errors';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
@@ -225,6 +226,82 @@ describe('UserAccessJwtGuard token use accounting', () => {
     ).rejects.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
 
     expect(rateLimitCalls).toEqual([]);
+  });
+
+  it('bounds authoritative reads but still verifies the proof for requests the budget refuses', async () => {
+    let statusReads = 0;
+    let revocationReads = 0;
+    let proofs = 0;
+    let count = 0;
+    const guard = new UserAccessJwtGuard(
+      { verify: async () => webToken },
+      {
+        findUserAccountStatus: async () => {
+          statusReads += 1;
+          return 'active';
+        },
+      },
+      {
+        revoke: async () => undefined,
+        isRevoked: async () => {
+          revocationReads += 1;
+          return false;
+        },
+        listActiveRevocations: async () => [],
+      },
+      {
+        mode: 'verify',
+        verifier: {
+          verify: async () => {
+            proofs += 1;
+            return undefined;
+          },
+        },
+      },
+      {
+        check: async () => ({ allowed: true }),
+        consume: async (input) => {
+          count += 1;
+          return count <= input.limit
+            ? { allowed: true }
+            : { allowed: false, retryAfterMs: 60_000 };
+        },
+      },
+    );
+
+    let accepted = 0;
+    let rateLimited = 0;
+    for (let attempt = 0; attempt < 125; attempt += 1) {
+      try {
+        await guard.canActivate(
+          context(
+            requestWith({ authorization: `DPoP ${TOKEN}`, dpop: 'the-proof' }),
+            { header: jest.fn() },
+          ),
+        );
+        accepted += 1;
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'RATE_LIMITED') {
+          rateLimited += 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    expect({
+      accepted,
+      rateLimited,
+      proofs,
+      statusReads,
+      revocationReads,
+    }).toEqual({
+      accepted: 120,
+      rateLimited: 5,
+      proofs: 125,
+      statusReads: 120,
+      revocationReads: 120,
+    });
   });
 });
 

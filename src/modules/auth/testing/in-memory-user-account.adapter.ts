@@ -8,6 +8,9 @@ import { AuthIdentityConflictError } from '@/modules/auth/shared/application/aut
 import type { InMemoryAuthState } from './in-memory-auth.state';
 
 export class InMemoryUserAccountAdapter implements UserAccountRepositoryPort {
+  /** Authoritative reads actually performed, so a bound regression can count them. */
+  readonly reads = { status: 0, username: 0 };
+
   constructor(private readonly state: InMemoryAuthState) {}
 
   async register(
@@ -105,10 +108,12 @@ export class InMemoryUserAccountAdapter implements UserAccountRepositoryPort {
   async findUserAccountStatus(
     userId: string,
   ): Promise<LocalAccountStatus | undefined> {
+    this.reads.status += 1;
     return this.state.accounts.get(userId)?.status;
   }
 
   async findActiveUsername(userId: string): Promise<string | undefined> {
+    this.reads.username += 1;
     const account = this.state.accounts.get(userId);
     return account?.status === 'active' ? account.username : undefined;
   }

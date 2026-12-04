@@ -397,6 +397,8 @@ export interface LocalAuthTestContext {
   refreshSessions: InMemoryRefreshSessionAdapter;
   hasher: HasherFake;
   limiter: LimiterFake;
+  /** The clock `limiter` reads; advance it to cross a window boundary. */
+  clock: { now: number };
   queueAge: QueueAgeFake;
   tokenIssuer: TokenFake;
   passwordResetTokenIssuer: PasswordResetTokenFake;
@@ -431,7 +433,9 @@ export async function createLocalAuthTestContext(
   const passwordChanges = new InMemoryPasswordChangeAdapter(state);
   const refreshSessions = new InMemoryRefreshSessionAdapter(state);
   const hasher = new HasherFake();
-  const limiter = new LimiterFake();
+  // Advanceable so a test can cross a rate-limit window boundary.
+  const clock = { now: Date.now() };
+  const limiter = new LimiterFake(() => clock.now);
   const queueAge = new QueueAgeFake();
   const tokenIssuer = new TokenFake();
   const passwordResetTokenIssuer = new PasswordResetTokenFake();
@@ -539,6 +543,7 @@ export async function createLocalAuthTestContext(
     hasher.result = true;
     hasher.verifyByHash = false;
     limiter.reset();
+    clock.now = Date.now();
     queueAge.reset();
     accessTokenIssuer.fail = false;
     accessTokenIssuer.lastSession = undefined;
@@ -561,6 +566,7 @@ export async function createLocalAuthTestContext(
     refreshSessions,
     hasher,
     limiter,
+    clock,
     queueAge,
     tokenIssuer,
     passwordResetTokenIssuer,
