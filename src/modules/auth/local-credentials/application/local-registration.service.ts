@@ -8,6 +8,7 @@ import {
   normalizeRegistration,
 } from '@/modules/auth/local-credentials/public/local-auth';
 import {
+  authArgon2Prefix,
   authCallerGroup,
   enforceAuthRateLimits,
 } from '@/modules/auth/rate-limit/public/auth-rate-limit';
@@ -30,7 +31,10 @@ import {
   AUTH_EMAIL_REQUEST_LIMIT,
   emailDeliveryRequest,
 } from './auth-email-request';
-import type { CredentialCheckPorts } from './local-credentials';
+import {
+  ARGON2_PREFIX_RATE_LIMIT,
+  type CredentialCheckPorts,
+} from './local-credentials';
 import type {
   LocalRegistrationPort,
   RegisteredLocalAccount,
@@ -90,6 +94,7 @@ export class LocalRegistrationService implements LocalRegistrationPort {
       // Before the limits are spent: an outage is not the caller's fault.
       await enforceAuthRateLimits(this.credentials.rateLimiter, [
         { ...REGISTRATION_RATE_LIMITS.register.ip, key: authCallerGroup(ip) },
+        { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
         {
           ...AUTH_EMAIL_REQUEST_LIMIT,
           key: JSON.stringify([authCallerGroup(ip), normalized.email]),

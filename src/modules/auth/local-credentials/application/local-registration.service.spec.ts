@@ -63,7 +63,7 @@ describe('LocalRegistrationService', () => {
       );
 
       expect(state.emailDeliveryRequests).toHaveLength(1);
-      expect(limiter.calls).toHaveLength(2);
+      expect(limiter.calls).toHaveLength(3);
       expect(refusals).toEqual([]);
     });
 
@@ -124,7 +124,7 @@ describe('LocalRegistrationService', () => {
       token: 'opaque-token-1',
       expiresAt: issuedVerificationExpiresAt(tokenIssuer),
     });
-    expect(limiter.calls).toHaveLength(2);
+    expect(limiter.calls).toHaveLength(3);
   });
 
   it('reports an active account or a username held by another account as the one generic identity conflict', async () => {

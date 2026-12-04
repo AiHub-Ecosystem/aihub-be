@@ -124,3 +124,60 @@ those keys. Unchanged IPv4 keys need not reset. Do not flush unrelated counters.
 
 BFF owner confirmation remains external evidence to collect under #2069.
 This accepted design is not implementation or deployment evidence.
+
+## Amended 2026-12-04 — issue #2149: aggregate Argon2 caller ceiling
+
+The per-/64 budgets above do not bound an anonymous flood distributed across
+many /64s. Add one shared `auth_argon2_prefix` dimension, grouping IPv6 by /48
+and IPv4 by /24. IPv4-mapped IPv6 addresses share the plain IPv4 /24 key.
+Reuse `authCallerGroup` canonicalization, including stripping zone identifiers;
+invalid or unavailable values such as `unknown` remain unchanged opaque keys.
+Keep the existing /64 and whole-IPv4 caller keys and their budgets.
+
+The aggregate allows 100 counted attempts per fixed five-minute window, defined
+beside `LOGIN_RATE_LIMITS`, without a runtime setting. Share this counter across
+login, Customer Web BFF password login, password change, MFA enrollment,
+password-based MFA removal, MFA recovery-code regeneration, and registration:
+
+- Routes using the login limits check the aggregate without consuming it before
+  hashing, including the unknown-email `ARGON2ID_DUMMY_HASH`, and consume it
+  with the existing failed-proof budgets on failure. Successful authentication
+  and a login awaiting a second factor spend nothing. A successful login's hash
+  upgrade needs no separate check. MFA confirmation and code-based removal keep
+  using these same shared login checks and failure budgets.
+- Registration consumes the aggregate on every attempt admitted by the existing
+  email-outbox admission gate, alongside `register_ip`, before hashing.
+- Preserve each route's existing caller address selection. Customer Web password
+  login uses the validated BFF-forwarded visitor address already used by
+  `login_ip`, never the BFF peer address (ADR-0086, #622).
+
+Password reset, email verification (browser and BFF), and own-account closure
+are outside the aggregate: each computes a hash only after a valid emailed token
+or an authenticated session, which the anonymous flood does not hold, and each
+keeps its existing budgets. Reset requires a valid unexpired reset token;
+verification returns before hashing when no live verification credential exists;
+closure requires a live authenticated session and retains its user/IP budgets.
+The BFF verification address contract remains unchanged.
+
+The arithmetic is 100 / 300 seconds = 0.33 hashes/second, about 2.8% of one
+process's measured 11.7 verifies/second at the ADR-0080 profile (64 MiB, three
+passes, one lane, two slots). About 35 aggregates are needed to fill both slots,
+instead of about 175 /64 groups. Checks remain non-consuming snapshots:
+concurrent requests admitted before the aggregate fills can overshoot by the
+work already admitted to the two slots and bounded eight-entry Argon2 queue.
+
+Legitimate users behind one /48 or /24 share 100 failed proofs per five minutes;
+registration attempts also spend that shared allowance. This collateral can
+refuse a correct proof until the fixed window expires. Refuse with the existing
+`429 RATE_LIMITED` error. For a refusal caused only by `auth_argon2_prefix`, jitter
+the remaining-window retry hint by ±20%, with a minimum of one second; the
+envelope and `Retry-After` header carry that same hint (the header rounds up to
+whole seconds). If another dimension also refuses, retain the longest exact
+remaining wait and its existing behavior.
+
+An attacker with more than about 35 aggregates can still fill the slots; the
+human challenge in [#1082](https://github.com/AiHub-Ecosystem/aihub-be/issues/1082)
+covers that residual risk. This ceiling is the minimum bound independent of that
+challenge. The Redis outage fallback remains best-effort per process, and a
+mixed-version rollout or rollback to a version without this aggregate does not
+provide the new shared ceiling until all traffic-serving processes run it.

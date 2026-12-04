@@ -57,6 +57,7 @@ describe('web session HTTP boundary', () => {
       expect(suite.context.limiter.calls.map((call) => call.scope)).toEqual([
         'login_ip',
         'login_email',
+        'auth_argon2_prefix',
       ]);
     } finally {
       verifying.mockRestore();
@@ -183,6 +184,7 @@ describe('web session HTTP boundary', () => {
     expect(suite.context.limiter.calls.map((call) => call.scope)).toEqual([
       'login_ip',
       'login_email',
+      'auth_argon2_prefix',
     ]);
     expect(suite.context.state.webSessions.size).toBe(0);
   });
@@ -244,6 +246,32 @@ describe('web session HTTP boundary', () => {
       error: { code: 'RATE_LIMITED' },
     });
     expect(suite.context.state.webSessions.size).toBe(0);
+  });
+
+  it('uses the validated BFF visitor address for the Argon2 aggregate', async () => {
+    const checks = jest.spyOn(suite.context.limiter, 'check');
+    try {
+      const response = await webSessionHelpers.create({
+        endUserIp: '2001:db8:1234:5678::1',
+      });
+      expect(response.statusCode).toBe(401);
+      expect(checks).toHaveBeenCalledWith({
+        scope: 'auth_argon2_prefix',
+        key: '2001:db8:1234::',
+        limit: 100,
+        windowMs: 300_000,
+      });
+      expect(suite.context.limiter.calls).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            scope: 'auth_argon2_prefix',
+            key: '2001:db8:1234::',
+          }),
+        ]),
+      );
+    } finally {
+      checks.mockRestore();
+    }
   });
 
   it('fails closed with a 503 and no token when the durable write fails', async () => {

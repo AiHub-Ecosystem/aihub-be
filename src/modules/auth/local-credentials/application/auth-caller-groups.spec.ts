@@ -22,7 +22,7 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
       '2001:db8:1234:5678::3',
     );
 
-    expect(limiter.calls).toHaveLength(6);
+    expect(limiter.calls).toHaveLength(7);
     expect(
       limiter.calls
         .filter(({ scope }) => scope === 'auth_email_request')
@@ -98,10 +98,14 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
         ip: IP,
       }),
     ).rejects.toMatchObject({ code: 'AUTH_CREDENTIALS_INVALID' });
-    expect(context.limiter.calls).toHaveLength(2);
+    expect(context.limiter.calls).toHaveLength(3);
     expect(context.limiter.calls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ scope: 'login_ip', key: GROUP }),
+        expect.objectContaining({
+          scope: 'auth_argon2_prefix',
+          key: '2001:db8:1234::',
+        }),
         expect.objectContaining({
           scope: 'login_email',
           key: '["2001:db8:1234:5678::","person@example.com"]',

@@ -6,6 +6,7 @@ export type AuthRateLimitScope =
   | 'verify_ip'
   | 'web_session_verification_token'
   | 'login_ip'
+  | 'auth_argon2_prefix'
   | 'login_email'
   | 'account_closure_user'
   | 'account_closure_ip'

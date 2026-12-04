@@ -3,6 +3,7 @@ import { type UserAccountRepositoryPort } from '@/modules/auth/accounts/applicat
 import { normalizeLogin } from '@/modules/auth/local-credentials/public/local-auth';
 import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
+  authArgon2Prefix,
   authCallerGroup,
   checkAuthRateLimits,
   enforceAuthRateLimits,
@@ -28,6 +29,12 @@ export const LOGIN_RATE_LIMITS = {
   }
 >;
 
+export const ARGON2_PREFIX_RATE_LIMIT = {
+  scope: 'auth_argon2_prefix',
+  limit: 100,
+  windowMs: 5 * 60 * 1000,
+} as const;
+
 /** The ports the credential check needs, passed so each service names its own. */
 export interface CredentialCheckPorts {
   readonly userAccounts: UserAccountRepositoryPort;
@@ -44,6 +51,7 @@ export async function checkLoginLimits(
   await checkAuthRateLimits(rateLimiter, [
     { ...LOGIN_RATE_LIMITS.ip, key: callerGroup },
     { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },
+    { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
   ]);
 }
 
@@ -56,6 +64,7 @@ async function consumeLoginFailureLimits(
   await enforceAuthRateLimits(rateLimiter, [
     { ...LOGIN_RATE_LIMITS.ip, key: callerGroup },
     { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },
+    { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
   ]);
 }
 

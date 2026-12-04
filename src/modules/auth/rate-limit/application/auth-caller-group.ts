@@ -31,3 +31,16 @@ export function authCallerGroup(ip: string): string {
     -1,
   );
 }
+
+export function authArgon2Prefix(ip: string): string {
+  const callerGroup = authCallerGroup(ip);
+  if (isIP(callerGroup) === 4) {
+    return `${callerGroup.split('.').slice(0, 3).join('.')}.0`;
+  }
+  if (isIP(callerGroup) !== 6) return callerGroup;
+
+  const head = callerGroup.split('::')[0] ?? '';
+  return new URL(
+    `http://[${head.split(':').slice(0, 3).join(':')}::]`,
+  ).hostname.slice(1, -1);
+}

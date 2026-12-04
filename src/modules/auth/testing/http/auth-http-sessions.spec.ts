@@ -90,6 +90,29 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     );
   });
 
+  it('sends the aggregate-only jittered Retry-After before password verification', async () => {
+    c.limiter.blockedKeys.add('auth_argon2_prefix:198.51.100.0');
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const verify = jest.spyOn(c.hasher, 'verify');
+    try {
+      const response = await c.app.inject({
+        method: 'POST',
+        url: '/v1/auth/login',
+        remoteAddress: '198.51.100.10',
+        payload: { email: EMAIL, password: 'correct horse battery' },
+      });
+      expect(response.statusCode).toBe(429);
+      expect(response.headers['retry-after']).toBe('48');
+      expect(response.json<unknown>()).toMatchObject({
+        error: { code: 'RATE_LIMITED', retry_after_ms: 48_000 },
+      });
+      expect(verify).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+      verify.mockRestore();
+    }
+  });
+
   it('returns MFA_REQUIRED without setting a refresh cookie or creating a session', async () => {
     seedActiveAccount();
     c.mfa.loginResult = { kind: 'required' };
