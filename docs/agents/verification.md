@@ -27,6 +27,18 @@ Run one full loop at a time on a machine. Concurrent agents double the resident 
 
 Specs that need Redis fail with `ECONNREFUSED` when no throwaway Redis exists; that is the environment, not the code. Do not run the lane while `bun run verify` runs, since both write `dist/generated/prisma`.
 
+`test/db/auth/user-account-closure-proof.spec.ts` is the User Account closure
+and erasure proof for [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288)
+and [#656](https://github.com/AiHub-Ecosystem/aihub-be/issues/656). It discovers
+account references from the live schema, checks documented opaque-ID retention,
+checks invitation replay JSON separately (#2217), and preserves an unrelated
+account. A transient foreign-key table, dropped in `finally`, proves the discovery
+guard detects a new unhandled reference. It uses a regular table because PostgreSQL
+temporary tables cannot reference permanent tables. Run it with
+`bun run test:db -- test/db/auth/user-account-closure-proof.spec.ts` against
+dedicated marked Postgres and Redis services, then `bun run verify` for the
+default verification loop.
+
 ## Multi-commit branch verification
 
 When a pull request delivers multiple ordered commits, every intermediate commit must remain bisect-friendly and compile independently. Run `git rebase --exec "bunx tsc --noEmit" <base>` across the branch range before opening the pull request to verify that intermediate commits do not have broken imports.
