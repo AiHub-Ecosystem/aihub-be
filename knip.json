@@ -138,6 +138,9 @@
     // knip does not parse.
     "scripts/checks/hooks/issue-triage-hook.mjs",
     "scripts/checks/hooks/issue-triage-hook.spec.mjs",
+    // Second file of `test:check-staged`'s `node --test` list; knip reads only
+    // the first file of that command as an entry.
+    "scripts/checks/staged/keep-merge-state.spec.mjs",
     // Child Jest config for the Postgres crash-durability worker process.
     "jest.config.db-worker.cjs"
   ],
