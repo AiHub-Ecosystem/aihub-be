@@ -110,7 +110,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:close': ['user', 'actor', 'reason'],
-  'user:erase': ['user'],
+  'user:erase': ['user', 'reviewed'],
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:remove': ['id', 'reason'],
 };
@@ -180,7 +180,7 @@ const COMMAND_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:close': ['user', 'actor', 'reason'],
-  'user:erase': ['user'],
+  'user:erase': ['user', 'reviewed'],
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:list': ['status', 'limit', 'cursor'],
   'email:undeliverable:remove': ['id', 'reason'],
@@ -201,7 +201,6 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'user:disable',
   'user:restore',
   'user:close',
-  'user:erase',
   'session:revoke-all-refresh',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([

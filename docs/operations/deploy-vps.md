@@ -1090,18 +1090,37 @@ already closed account reports it and records nothing.
 
 If erasure is incomplete, the account stays closed and the command reports the
 account ID and the status of each store. Once the failed store is available or
-the dispatch lease ends, resume using that ID. Run the real close and erasure
-from the active Production service on the host so the CLI has the outbox
-keyring rendered by Vault Agent, including the retained key versions.
+the dispatch lease ends, resume using that ID. Run `user:close` from the active
+Production service. Run `user:erase` from the active service in the tier that
+committed the closure so the CLI uses that tier's runtime database, Vault Agent
+outbox keyring including retained key versions, and Avatar bucket (#2214).
+
+For a Sandbox self-closure, choose its active Sandbox service and
+`--target sandbox`. For a Production closure, choose the active Production
+service and `--target production`. Preview first, review the account ID,
+connected database, runtime scope and Avatar bucket, then run erasure with the
+same target. Supply the explicit review confirmation on both calls.
 
 ```sh
 docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.mjs \
   --timeout-seconds 180 scripts/cli/cli.mjs user:erase --user <account-id> \
-  --target production
+  --target <production-or-sandbox> --reviewed true --dry-run true
+docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.mjs \
+  --timeout-seconds 180 scripts/cli/cli.mjs user:erase --user <account-id> \
+  --target <production-or-sandbox> --reviewed true
 ```
 
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
+
+`user:erase` selects `DATABASE_URL`, including when a control-plane URL is
+configured. It refuses a missing or mismatched runtime scope, a mismatched
+target, and an unset or foreign Avatar bucket before any mutation. Preview
+validates the target configuration without contacting S3 or decrypting mail.
+Execution loads the outbox keyring and storage credentials before erasure.
+Network failures and unavailable retained outbox keys appear in the per-store
+results. Restore the dependency or retained key version in the same service's
+configuration and retry. Avoid exposing secret values in incident logs.
 
 Customer Web self-closure returns `202` when the closure transaction committed
 and the shared erasure pass is incomplete. Look for `account_erasure_incomplete`
@@ -1109,8 +1128,24 @@ with `user_account_id`, `request_id`, and any per-store outcomes. If the process
 stopped before logging the result, recover the same account ID from the
 `user_account.closed` status audit using the request ID or the incident time
 range. For a time-range lookup, filter for `actor_source = 'authenticated_user'`
-and `reason = 'subject_request'`. Run `user:erase` as
-above and retry any incomplete stores until the command confirms completion.
+and `reason = 'subject_request'`. Query the runtime database of that tier
+(`aihub_sandbox` or `aihub`) using a read-only SQL session. With a known request
+ID, use its exact value in place of the incident time predicates below.
+
+```sql
+SELECT user_account_id, request_id, occurred_at
+FROM user_account_status_audits
+WHERE action = 'user_account.closed'
+  AND actor_source = 'authenticated_user'
+  AND reason = 'subject_request'
+  AND occurred_at >= TIMESTAMPTZ '<incident-start-UTC>'
+  AND occurred_at < TIMESTAMPTZ '<incident-end-UTC>'
+ORDER BY occurred_at, user_account_id;
+```
+
+Take `user_account_id` from the matching audit and run `user:erase` as above
+from that same tier. Retry any incomplete stores until the command confirms
+completion. The account remains permanently closed throughout recovery.
 Deploy the [closure confirmation reader](email-outbox.md#credential-expiry-alerts-other-cancellations-do-not)
 before releasing the route that queues the email. The writer also requires
 Customer Web DPoP to be active in `verify` or `enforce` mode (ADR-0176).
@@ -1154,7 +1189,7 @@ updated writer, drain the old slots again and repeat the backfill and count.
 
 After rollout, drain older Avatar upload handlers before using this step so
 admitted requests serialize with closure and erasure. Run it from the active
-Production service with its own Avatar bucket credentials. The step reports
+service in the closure's tier with that tier's Avatar bucket credentials. The step reports
 `avatar` independently from identity erasure. It checks up to 20 objects and
 uses a 20-second storage deadline per pass. Retry with the same account ID on
 `in progress` or `failed`.
@@ -1170,7 +1205,7 @@ has settled.
 
 For rollout evidence, publish a synthetic test account's Avatar and record the
 public GET result and its `Cache-Control` header. Close and erase that account.
-Use an authenticated S3 `HeadObject` against the Production origin to confirm
+Use an authenticated S3 `HeadObject` against that tier's origin to confirm
 the recorded key returns `NotFound` or HTTP 404. Also GET the original public
 URL from a fresh client without a cached copy and confirm it no longer returns
 the image. The response policy is `Cache-Control: public, max-age=3600`, so a

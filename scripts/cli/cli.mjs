@@ -266,6 +266,12 @@ const closeUserAccountDescriptor = cliRunnerDescriptor(
   'runCloseUserAccountCommand',
   'close user account command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').userAccountErasureScope>} */
+const erasureScopeDescriptor = cliRunnerDescriptor(
+  'commands/user-account-closure',
+  'userAccountErasureScope',
+  'account erasure scope validation is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').runEraseUserAccountCommand>} */
 const eraseUserAccountDescriptor = cliRunnerDescriptor(
   'commands/user-account-closure',
@@ -884,6 +890,22 @@ async function prepareOperatorMutation(command, options) {
     CONTROL_PLANE_COMMANDS.has(command) ? 'control-plane' : 'runtime',
   );
   requireTargetConfirmation(target.deployment, requestedTarget);
+  if (command === 'user:erase') {
+    if (target.deployment !== 'test' && requestedTarget === undefined) {
+      throw new Error('user:erase requires an explicit --target');
+    }
+    const scope = process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '';
+    if (target.deployment !== 'test') {
+      requireStorageDeployment(target.deployment, scope);
+    }
+    const validateErasureScope = await loadCliRunner(erasureScopeDescriptor);
+    console.error(
+      JSON.stringify({
+        event: 'operator_cli_erasure_scope',
+        ...validateErasureScope(scope),
+      }),
+    );
+  }
   if (CONTROL_PLANE_COMMANDS.has(command)) {
     requireControlPlaneDatabase(target.deployment);
   }
@@ -1269,7 +1291,10 @@ async function userAccountClosureCommand(options) {
 
   const outcome = await runCliCommand(closeUserAccountDescriptor, {
     databaseUrl: controlPlaneDatabaseUrl(),
-    productionStorage: safety.target.deployment === 'production',
+    runtimeScope:
+      safety.target.deployment === 'test'
+        ? process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production'
+        : safety.target.deployment,
     user,
     actorUsername,
     reason: /** @type {'subject_request' | 'operator_decision'} */ (reason),
@@ -1292,13 +1317,16 @@ async function userAccountClosureCommand(options) {
 async function userAccountErasureCommand(options) {
   const userAccountId = requiredOption(options, 'user');
   if (!/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(userAccountId)) usageError();
+  if (!booleanOption(options, 'reviewed')) {
+    throw new Error('user:erase requires --reviewed true');
+  }
   const safety = requireOperatorSafety(
     await prepareOperatorMutation('user:erase', options),
   );
   if (safety.previewed) return;
   const outcome = await runCliCommand(eraseUserAccountDescriptor, {
-    databaseUrl: controlPlaneDatabaseUrl(),
-    productionStorage: safety.target.deployment === 'production',
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    runtimeScope: process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '',
     userAccountId,
   });
   if (outcome !== 'erased') throw new Error('user:erase did not complete');

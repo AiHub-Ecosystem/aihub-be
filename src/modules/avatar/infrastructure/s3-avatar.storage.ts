@@ -11,6 +11,12 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Logger } from '@nestjs/common';
 
 import { AppError } from '@/common/errors/app-error';
+import {
+  AVATAR_BUCKETS,
+  AVATAR_STAGING_BUCKETS,
+  type AvatarStorageEnvironment,
+  avatarBucketFor,
+} from '@/modules/avatar/application/avatar-storage.policy';
 import type {
   AvatarStoragePort,
   AvatarUploadUrl,
@@ -31,12 +37,6 @@ import {
   objectStorageUnavailable,
 } from '@/modules/secrets/public/object-storage';
 import { isSafeObjectKey } from '@/modules/uploads/public';
-import {
-  AVATAR_BUCKETS,
-  AVATAR_STAGING_BUCKETS,
-  type AvatarStorageEnvironment,
-  avatarBucketFor,
-} from './avatar-storage.policy';
 const DEFAULT_ORIGIN = new URL(DEFAULT_SEAWEEDFS_ENDPOINT).origin;
 
 export interface AvatarStorageOptions {

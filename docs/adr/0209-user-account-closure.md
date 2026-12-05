@@ -31,8 +31,11 @@ Facts this decision relies on, as of HEAD `23fa11f3f`:
   about one hour.
 - The Email Outbox does not atomically exclude a concurrent revocation after
   the final credential check before provider handoff (#1034).
-- User Accounts live only in the Production control-plane database;
-  `aihub_sandbox` holds no account rows.
+- At that revision, User Accounts were assumed to live only in the Production
+  control-plane database. The runtime binding used by self-closure also writes
+  Sandbox account rows. The 2026-12-04 amendment to
+  [ADR-0213](0213-resumable-user-account-erasure.md#retry-from-the-closure-tier)
+  corrects this assumption and places recovery in the closure's tier (#2214).
 
 ## Decision
 
