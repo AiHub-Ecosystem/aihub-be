@@ -20,24 +20,15 @@ function migrationPath(number: number, label = 'example'): string {
  * and the migration directories it names. The gate takes its root from cwd, so
  * pointing it at this tree exercises the real parse and the real evaluation.
  */
-function runCheck(
-  excludedPaths: string[],
-  existingMigrations: readonly number[],
+function runCheckWithSource(
+  source: string,
+  existingMigrationDirs: readonly string[],
 ): { status: number | null; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'migration-exemptions-'));
   try {
-    const list = excludedPaths.map((path) => `  "${path}",`).join('\n');
-    writeFileSync(
-      join(root, '.squawk.toml'),
-      `pg_version = "16"\n\nexcluded_paths = [\n${list}\n]\n`,
-    );
-    for (const number of existingMigrations) {
-      const dir = join(
-        root,
-        'prisma',
-        'migrations',
-        `${String(number).padStart(4, '0')}_example`,
-      );
+    writeFileSync(join(root, '.squawk.toml'), source);
+    for (const name of existingMigrationDirs) {
+      const dir = join(root, 'prisma', 'migrations', name);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'migration.sql'), '-- fixture\n');
     }
@@ -53,6 +44,19 @@ function runCheck(
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+function runCheck(
+  excludedPaths: string[],
+  existingMigrations: readonly number[],
+): { status: number | null; output: string } {
+  const list = excludedPaths.map((path) => `  "${path}",`).join('\n');
+  return runCheckWithSource(
+    `pg_version = "16"\n\nexcluded_paths = [\n${list}\n]\n`,
+    existingMigrations.map(
+      (number) => `${String(number).padStart(4, '0')}_example`,
+    ),
+  );
 }
 
 describe('check-migration-exemptions', () => {
@@ -131,5 +135,115 @@ describe('check-migration-exemptions', () => {
     const { status } = runCheck([], []);
 
     expect(status).toBe(0);
+  });
+
+  it('fails a post-baseline exemption written with single quotes', () => {
+    const inFlight = migrationPath(63, 'speaking_grading_jobs');
+
+    const { status, output } = runCheckWithSource(
+      `pg_version = "16"\n\nexcluded_paths = [\n  '${inFlight}',\n]\n`,
+      ['0063_speaking_grading_jobs'],
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain('newer than the declared historical baseline');
+    expect(output).toContain(inFlight);
+  });
+
+  it('fails a post-baseline exemption in a fully inline array on the opening line', () => {
+    const opening = migrationPath(41);
+    const inline = migrationPath(63, 'speaking_grading_jobs');
+
+    const { status, output } = runCheckWithSource(
+      `pg_version = "16"\n\nexcluded_paths = ["${opening}", "${inline}"]\n`,
+      ['0041_example', '0063_speaking_grading_jobs'],
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain(opening);
+    expect(output).toContain(inline);
+  });
+
+  it('fails post-baseline exemptions in multiline strings and shared lines', () => {
+    const basic = migrationPath(41);
+    const literal = migrationPath(63, 'speaking_grading_jobs');
+    const shared = migrationPath(42);
+    const historical = migrationPath(1);
+    const source = [
+      'pg_version = "16"',
+      '',
+      'excluded_paths = [',
+      '  """',
+      `  ${basic}""",`,
+      "  '''",
+      `  ${literal}''',`,
+      `  "${shared}", '${historical}', # a comment with "quotes" in it`,
+      ']',
+      '',
+    ].join('\n');
+
+    const { status, output } = runCheckWithSource(source, [
+      '0001_example',
+      '0041_example',
+      '0042_example',
+      '0063_speaking_grading_jobs',
+    ]);
+
+    expect(status).toBe(1);
+    expect(output).toContain('newer than the declared historical baseline');
+    expect(output).toContain(basic);
+    expect(output).toContain(shared);
+    expect(output).toContain(literal);
+    expect(output).not.toContain(historical);
+  });
+
+  it('fails a post-baseline exemption whose path is written with an escape', () => {
+    const inFlight = migrationPath(63, 'speaking_grading_jobs');
+
+    const { status, output } = runCheckWithSource(
+      'pg_version = "16"\n\nexcluded_paths = [\n  "prisma/migrations/0063_speaking_grading_jobs/migration\\u002esql",\n]\n',
+      ['0063_speaking_grading_jobs'],
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain('newer than the declared historical baseline');
+    expect(output).toContain(inFlight);
+  });
+
+  it('fails closed on a malformed excluded_paths instead of skipping it', () => {
+    const malformed = [
+      'pg_version = "16"\n\nexcluded_paths = [42]\n',
+      'pg_version = "16"\n\nexcluded_paths = ["prisma/migrations/0001_example/migration.sql]\n',
+      'pg_version = "16"\n\nexcluded_paths = ["prisma/migrations/0001_example/migration.sql"\n',
+    ];
+
+    for (const source of malformed) {
+      const { status, output } = runCheckWithSource(source, ['0001_example']);
+
+      expect(status).toBe(1);
+      expect(output).toContain('malformed excluded_paths');
+    }
+  });
+
+  it('passes a deliberately empty inline list', () => {
+    const { status, output } = runCheckWithSource(
+      'pg_version = "16"\n\nexcluded_paths = []\n',
+      [],
+    );
+
+    expect(status).toBe(0);
+    expect(output).toContain('0 historical exclusions');
+  });
+
+  it('passes the repository .squawk.toml as it stands', () => {
+    const result = spawnSync(process.execPath, [script], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(0);
+    expect(`${result.stdout ?? ''}${result.stderr ?? ''}`).toContain(
+      'historical exclusions',
+    );
   });
 });

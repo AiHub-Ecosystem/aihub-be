@@ -50,28 +50,224 @@ function rootFor(root) {
 const MIGRATION_DIR = /^(?<number>\d+)_[a-z0-9_]+$/u;
 
 /**
- * The `excluded_paths` array of `.squawk.toml`, read as text because the file
- * is TOML with comments beside the values this gate must not lose.
+ * The `excluded_paths` array of `.squawk.toml`, read as TOML values rather
+ * than lines (#2188): Squawk deserializes the file, so a single-quoted or
+ * inline entry is as effective there as the one-double-quoted-entry-per-line
+ * shape this gate used to see. The line parser silently dropped such
+ * entries from this check while Squawk kept honouring them. This scan
+ * decodes the string forms TOML allows as array entries — basic and
+ * literal, single-line and multiline, with escapes and comments between
+ * entries — and rejects anything it cannot decode instead of skipping it,
+ * so a malformed list fails closed.
  * @param {string} source
  * @returns {string[]}
  */
 export function parseExcludedPaths(source) {
-  const lines = source.split(/\r?\n/u);
-  const start = lines.findIndex((line) =>
-    /^\s*excluded_paths\s*=\s*\[/u.test(line),
-  );
-  if (start === -1) throw new Error('.squawk.toml has no excluded_paths array');
+  let index = 0;
+  const length = source.length;
 
-  /** @type {string[]} */
-  const paths = [];
-  for (const line of lines.slice(start + 1)) {
-    const text = line.trim();
-    if (text.startsWith(']')) break;
-    // A trailing `#` comment may follow the closing quote.
-    const value = /^"(?<path>[^"]+)"/u.exec(text)?.groups?.['path'];
-    if (value !== undefined) paths.push(value);
+  /**
+   * @param {string} reason
+   * @returns {never}
+   */
+  const fail = (reason) => {
+    throw new Error(`.squawk.toml: malformed excluded_paths (${reason})`);
+  };
+
+  /**
+   * @param {number} [offset]
+   * @returns {string | undefined}
+   */
+  const at = (offset = 0) => source[index + offset];
+
+  /** @param {string | undefined} ch */
+  const isBareKeyChar = (ch) => ch !== undefined && /[A-Za-z0-9_-]/u.test(ch);
+
+  const skipTrivia = () => {
+    for (;;) {
+      const ch = at();
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+        index += 1;
+      } else if (ch === '#') {
+        while (index < length && at() !== '\n') index += 1;
+      } else return;
+    }
+  };
+
+  const skipInlineWhitespace = () => {
+    while (at() === ' ' || at() === '\t') index += 1;
+  };
+
+  /** @returns {string} */
+  const readEscape = () => {
+    index += 1; // the backslash
+    const ch = at();
+    index += 1;
+    switch (ch) {
+      case 'b':
+        return '\b';
+      case 'e':
+        return '\u001b';
+      case 't':
+        return '\t';
+      case 'n':
+        return '\n';
+      case 'f':
+        return '\f';
+      case 'r':
+        return '\r';
+      case '"':
+        return '"';
+      case '\\':
+        return '\\';
+      case 'x':
+      case 'u':
+      case 'U': {
+        const digits = ch === 'x' ? 2 : ch === 'u' ? 4 : 8;
+        const hex = source.slice(index, index + digits);
+        if (!new RegExp(`^[0-9A-Fa-f]{${String(digits)}}$`, 'u').test(hex)) {
+          fail(`invalid \\${ch} escape`);
+        }
+        index += digits;
+        try {
+          return String.fromCodePoint(Number.parseInt(hex, 16));
+        } catch {
+          return fail(`invalid \\${ch} escape`);
+        }
+      }
+      default:
+        return fail(`unsupported escape \\${ch ?? ''}`);
+    }
+  };
+
+  /** @returns {string} */
+  const readString = () => {
+    const quote = at();
+    if (quote === undefined) return fail('unterminated string');
+    let value = '';
+    if (source.startsWith(`${quote}${quote}${quote}`, index)) {
+      index += 3;
+      if (at() === '\r' && at(1) === '\n') index += 2;
+      else if (at() === '\n') index += 1;
+      for (;;) {
+        if (index >= length) fail('unterminated string');
+        if (source.startsWith(`${quote}${quote}${quote}`, index)) {
+          index += 3;
+          return value;
+        }
+        const ch = at();
+        if (quote === '"' && ch === '\\') {
+          // A backslash ending the line trims it and the next line's
+          // leading whitespace, per the TOML multiline basic string rule.
+          let lookahead = index + 1;
+          while (source[lookahead] === ' ' || source[lookahead] === '\t') {
+            lookahead += 1;
+          }
+          if (
+            source[lookahead] === '\n' ||
+            (source[lookahead] === '\r' && source[lookahead + 1] === '\n')
+          ) {
+            index = lookahead;
+            while (
+              at() === ' ' ||
+              at() === '\t' ||
+              at() === '\n' ||
+              at() === '\r'
+            ) {
+              index += 1;
+            }
+            continue;
+          }
+          value += readEscape();
+          continue;
+        }
+        value += ch;
+        index += 1;
+      }
+    }
+    index += 1; // the opening quote
+    for (;;) {
+      const ch = at();
+      if (ch === undefined || ch === '\n' || ch === '\r') {
+        fail('unterminated string');
+      }
+      if (ch === quote) {
+        index += 1;
+        return value;
+      }
+      if (quote === '"' && ch === '\\') {
+        value += readEscape();
+        continue;
+      }
+      value += ch;
+      index += 1;
+    }
+  };
+
+  /** @type {string[] | undefined} */
+  let found;
+  while (index < length) {
+    const ch = at();
+    if (ch === '#') {
+      while (index < length && at() !== '\n') index += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      readString();
+      continue;
+    }
+    if (isBareKeyChar(ch)) {
+      const start = index;
+      while (index < length && isBareKeyChar(at())) index += 1;
+      // A dotted key names a nested table, not the top-level list Squawk
+      // deserializes, so it is not the assignment this gate validates.
+      if (
+        source.slice(start, index) !== 'excluded_paths' ||
+        source[start - 1] === '.'
+      ) {
+        continue;
+      }
+      skipInlineWhitespace();
+      if (at() !== '=') continue;
+      index += 1;
+      if (found !== undefined) fail('the array is defined more than once');
+      skipTrivia();
+      if (at() !== '[') fail('expected an array');
+      index += 1;
+      /** @type {string[]} */
+      const paths = [];
+      for (;;) {
+        skipTrivia();
+        if (index >= length) fail('unterminated array');
+        if (at() === ']') {
+          index += 1;
+          break;
+        }
+        if (at() !== '"' && at() !== "'") {
+          fail(`expected a string entry, found ${JSON.stringify(at() ?? '')}`);
+        }
+        paths.push(readString());
+        skipTrivia();
+        if (index >= length) fail('unterminated array');
+        if (at() === ',') {
+          index += 1;
+          continue;
+        }
+        if (at() === ']') {
+          index += 1;
+          break;
+        }
+        fail('expected "," or "]" after an entry');
+      }
+      found = paths;
+      continue;
+    }
+    index += 1;
   }
-  return paths;
+  if (found === undefined) {
+    throw new Error('.squawk.toml has no excluded_paths array');
+  }
+  return found;
 }
 
 /**
@@ -202,14 +398,21 @@ const isMain =
   resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
-  const { failures, checked } = checkRepository();
-  if (failures.length > 0) {
-    for (const failure of failures) console.error(`\n${failure}`);
-    console.error('');
-    process.exitCode = 1;
-  } else {
-    console.log(
-      `Migration exemption check passed: ${String(checked)} historical exclusions, none beyond the baseline.`,
+  try {
+    const { failures, checked } = checkRepository();
+    if (failures.length > 0) {
+      for (const failure of failures) console.error(`\n${failure}`);
+      console.error('');
+      process.exitCode = 1;
+    } else {
+      console.log(
+        `Migration exemption check passed: ${String(checked)} historical exclusions, none beyond the baseline.`,
+      );
+    }
+  } catch (error) {
+    console.error(
+      `\n${error instanceof Error ? error.message : String(error)}`,
     );
+    process.exitCode = 1;
   }
 }
