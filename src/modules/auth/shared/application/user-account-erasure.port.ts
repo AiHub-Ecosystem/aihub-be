@@ -64,6 +64,12 @@ export type IdentityErasureStores = Readonly<
 export type UserAccountErasureStores = CredentialErasureStores &
   IdentityErasureStores & { readonly avatar: ErasureStoreStatus };
 
+export type UserAccountErasureStepName = keyof UserAccountErasureStores;
+
+export type UserAccountErasureStepClaim =
+  | { readonly kind: 'claimed'; readonly claimToken: string }
+  | { readonly kind: 'settled'; readonly status: ErasureStoreStatus };
+
 export type EraseAccountAvatar = (
   userAccountId: string,
 ) => Promise<ErasureStoreStatus>;
@@ -85,11 +91,22 @@ export const ERASE_USER_ACCOUNT = Symbol('ERASE_USER_ACCOUNT');
 export interface UserAccountErasureStore {
   accountStatus(userAccountId: string): Promise<string | undefined>;
   beginWorkflow(userAccountId: string): Promise<void>;
-  eraseCredentials(userAccountId: string): Promise<CredentialErasureStores>;
-  eraseIdentity(userAccountId: string): Promise<IdentityErasureStores>;
-  recordWorkflow(
+  claimStep(
     userAccountId: string,
-    stores: UserAccountErasureStores,
-  ): Promise<void>;
+    stepName: UserAccountErasureStepName,
+  ): Promise<UserAccountErasureStepClaim>;
+  recordStep(
+    userAccountId: string,
+    stepName: UserAccountErasureStepName,
+    claimToken: string,
+    status: ErasureStoreStatus,
+    errorCode?: string,
+  ): Promise<boolean>;
+  eraseCredential(
+    userAccountId: string,
+    stepName: keyof CredentialErasureStores,
+  ): Promise<ErasureStoreStatus>;
+  eraseIdentity(userAccountId: string): Promise<IdentityErasureStores>;
+  finalizeWorkflow(userAccountId: string): Promise<void>;
   close(): Promise<void>;
 }

@@ -4,7 +4,9 @@ import type {
   EraseUserAccountPort,
   ErasureStoreStatus,
   UserAccountErasureResult,
+  UserAccountErasureStepName,
   UserAccountErasureStore,
+  UserAccountErasureStores,
 } from './user-account-erasure.port';
 
 const PLACEHOLDER_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -40,19 +42,58 @@ export class EraseUserAccount implements EraseUserAccountPort {
     if (status === undefined) return { kind: 'not_found' };
     if (status !== 'closed') return { kind: 'not_closed' };
     await this.persistence.beginWorkflow(userAccountId);
-    const stores = {
-      avatar: await this.eraseAvatar(userAccountId).catch(
-        () => 'failed' as const,
-      ),
-      ...(await this.persistence.eraseCredentials(userAccountId)),
-      ...(await this.persistence.eraseIdentity(userAccountId)),
-    };
-    await this.persistence.recordWorkflow(userAccountId, stores);
+    const stores = {} as Record<UserAccountErasureStepName, ErasureStoreStatus>;
+    const avatarClaim = await this.persistence.claimStep(
+      userAccountId,
+      'avatar',
+    );
+    if (avatarClaim.kind === 'settled') {
+      stores.avatar = avatarClaim.status;
+    } else {
+      let avatarStatus: ErasureStoreStatus;
+      try {
+        avatarStatus = await this.eraseAvatar(userAccountId);
+      } catch {
+        avatarStatus = 'failed';
+      }
+      const recorded = await this.persistence.recordStep(
+        userAccountId,
+        'avatar',
+        avatarClaim.claimToken,
+        avatarStatus,
+        avatarStatus === 'failed' ? 'effect_failed' : undefined,
+      );
+      if (recorded) {
+        stores.avatar = avatarStatus;
+      } else {
+        const current = await this.persistence.claimStep(
+          userAccountId,
+          'avatar',
+        );
+        stores.avatar =
+          current.kind === 'settled' ? current.status : 'in progress';
+      }
+    }
+    for (const stepName of [
+      'user_mfa_factors',
+      'user_mfa_recovery_codes',
+      'refresh_tokens',
+      'web_sessions',
+      'email_verification_tokens',
+      'password_reset_tokens',
+    ] as const) {
+      stores[stepName] = await this.persistence.eraseCredential(
+        userAccountId,
+        stepName,
+      );
+    }
+    Object.assign(stores, await this.persistence.eraseIdentity(userAccountId));
+    await this.persistence.finalizeWorkflow(userAccountId);
     return {
       kind: Object.values(stores).every(confirmedErasure)
         ? 'erased'
         : 'incomplete',
-      stores,
+      stores: stores as UserAccountErasureStores,
     };
   }
 

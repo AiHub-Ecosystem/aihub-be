@@ -17,6 +17,7 @@ import {
   createUserAccountErasure,
 } from '@/modules/auth/public/user-account-status';
 import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-closure.repository';
+import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-erasure.repository';
 import {
   eraseAccountInvitations,
   findInvitationCredentials,
@@ -63,20 +64,24 @@ beforeEach(async () => {
   await resetIdentityTables(pool);
 });
 
-async function account(status: 'active' | 'closed') {
+async function account(
+  status: 'active' | 'closed',
+  username = USERNAME,
+  email = EMAIL,
+) {
   const userAccountId = `usr_${ulid()}`;
   await client.userAccount.create({
     data: {
       id: userAccountId,
       status,
-      username: USERNAME,
+      username,
       createdAt: new Date(),
       updatedAt: new Date(),
       authIdentities: {
         create: {
           id: `auth_${ulid()}`,
           provider: 'password',
-          canonicalEmail: EMAIL,
+          canonicalEmail: email,
           passwordHash: ARGON2ID_DUMMY_HASH,
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -327,9 +332,13 @@ function erase(
 
 it('persists one durable erasure operation and its per-store evidence', async () => {
   const userAccountId = await account('closed');
+  let avatarErasureCalls = 0;
 
   await expect(
-    erase(userAccountId, secrets, async () => 'already absent'),
+    erase(userAccountId, secrets, async () => {
+      avatarErasureCalls += 1;
+      return 'already absent';
+    }),
   ).resolves.toMatchObject({ kind: 'erased' });
 
   const workflows = await client.$queryRaw<
@@ -369,8 +378,12 @@ it('persists one durable erasure operation and its per-store evidence', async ()
   ).toBe(true);
 
   await expect(
-    erase(userAccountId, secrets, async () => 'already absent'),
+    erase(userAccountId, secrets, async () => {
+      avatarErasureCalls += 1;
+      return 'already absent';
+    }),
   ).resolves.toMatchObject({ kind: 'erased' });
+  expect(avatarErasureCalls).toBe(1);
   await expect(
     client.$queryRaw<readonly { operation_id: string; status: string }[]>`
       SELECT operation_id, status
@@ -386,6 +399,67 @@ it('persists one durable erasure operation and its per-store evidence', async ()
       WHERE operation_id = ${workflows[0]?.operation_id}
       ORDER BY step_name`,
   ).resolves.toEqual(steps);
+});
+
+it('fences an expired Avatar claim from recording over its replacement', async () => {
+  const userAccountId = await account('closed');
+  const repository = new PostgresUserAccountErasureRepository(
+    client,
+    async () => 'already absent' as const,
+    {
+      lockInvitationRecipient,
+      findInvitationCredentials,
+      redactAccountAudit,
+      eraseAccountInvitations,
+    },
+  );
+  await repository.beginWorkflow(userAccountId);
+  const first = await repository.claimStep(userAccountId, 'avatar');
+  expect(first.kind).toBe('claimed');
+  if (first.kind !== 'claimed') throw new Error('Avatar step was not claimed');
+  await repository.finalizeWorkflow(userAccountId);
+  await expect(
+    client.userAccountErasureWorkflow.findUnique({ where: { userAccountId } }),
+  ).resolves.toMatchObject({ status: 'in_progress' });
+
+  const workflow = await client.userAccountErasureWorkflow.findUniqueOrThrow({
+    where: { userAccountId },
+  });
+  await client.userAccountErasureWorkflowStep.updateMany({
+    where: { operationId: workflow.operationId, stepName: 'avatar' },
+    data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
+  });
+
+  const replacement = await repository.claimStep(userAccountId, 'avatar');
+  expect(replacement.kind).toBe('claimed');
+  if (replacement.kind !== 'claimed')
+    throw new Error('Expired Avatar step was not reclaimed');
+
+  await expect(
+    repository.recordStep(userAccountId, 'avatar', first.claimToken, 'erased'),
+  ).resolves.toBe(false);
+  await expect(
+    repository.recordStep(
+      userAccountId,
+      'avatar',
+      replacement.claimToken,
+      'already absent',
+    ),
+  ).resolves.toBe(true);
+  await repository.finalizeWorkflow(userAccountId);
+
+  const completed = await client.userAccountErasureWorkflow.findUniqueOrThrow({
+    where: { userAccountId },
+    include: { steps: true },
+  });
+  expect(
+    completed.steps.find(({ stepName }) => stepName === 'avatar'),
+  ).toMatchObject({
+    status: 'completed',
+    attempts: 2,
+    claimToken: 2n,
+    completionEvidence: { status: 'already absent' },
+  });
 });
 
 async function owner() {
@@ -615,8 +689,11 @@ it('keeps the denial event without restoring a redacted invitation email', async
 it('retries failed historical audit redaction after the username is reused', async () => {
   const closedActor = await account('closed');
   const recipient = await owner();
-  await expect(erase(closedActor)).resolves.toMatchObject({ kind: 'erased' });
-  const activeActor = await account('active');
+  const activeActor = await account(
+    'active',
+    'alice_reused',
+    'alice_reused@example.test',
+  );
   for (const [actor, outcome] of [
     [closedActor, 'applied'],
     [closedActor, 'denied'],
@@ -647,6 +724,22 @@ it('retries failed historical audit redaction after the username is reused', asy
     kind: 'incomplete',
     stores: { organization_audit_labels: 'failed' },
   });
+  const failedWorkflow =
+    await client.userAccountErasureWorkflow.findUniqueOrThrow({
+      where: { userAccountId: closedActor },
+      include: { steps: true },
+    });
+  expect(
+    failedWorkflow.steps.find(
+      ({ stepName }) => stepName === 'organization_audit_labels',
+    ),
+  ).toMatchObject({
+    status: 'failed',
+    attempts: 1,
+    lastErrorCode: 'identity_erasure_failed',
+    completionEvidence: { status: 'failed' },
+  });
+  expect(failedWorkflow.status).toBe('action_required');
   const legacyTransfers = () =>
     client.organizationAuditEvent.findMany({
       where: { actorUserAccountId: closedActor },
@@ -681,7 +774,7 @@ it('retries failed historical audit redaction after the username is reused', asy
   ).resolves.toMatchObject({ detail: { previousOwnerUsername: USERNAME } });
   await expect(erase(closedActor)).resolves.toMatchObject({
     kind: 'erased',
-    stores: { organization_audit_labels: 'already absent' },
+    stores: { organization_audit_labels: 'erased' },
   });
 });
 
@@ -914,7 +1007,10 @@ it('keeps the identifiers for retry when a key is unavailable or a matching requ
     erase(userAccountId, bothKeys, async () => 'erased'),
   ).resolves.toMatchObject({
     kind: 'incomplete',
-    stores: { avatar: 'erased', email_delivery_requests: 'in progress' },
+    stores: {
+      avatar: 'already absent',
+      email_delivery_requests: 'in progress',
+    },
   });
   await expect(
     client.authIdentity.findFirst({ where: { userAccountId } }),
