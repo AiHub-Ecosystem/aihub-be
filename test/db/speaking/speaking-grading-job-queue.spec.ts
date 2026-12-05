@@ -54,7 +54,7 @@ describe('Speaking grading job BullMQ integration', () => {
     const redisUrl = testRedisUrl();
     const environment = 'production' as const;
     const jobId = 'sgj_' + ulid();
-    const processed: { jobId: string; environment: string }[] = [];
+    const processed: { environment: string }[] = [];
     queue = new BullmqSpeakingGradingJobQueue(redisUrl);
     inspector = new Queue(SPEAKING_GRADING_JOB_QUEUE_NAMES.production, {
       connection: { url: redisUrl, maxRetriesPerRequest: null },
@@ -98,9 +98,6 @@ describe('Speaking grading job BullMQ integration', () => {
       'The same BullMQ job id was not accepted after removal',
     );
 
-    expect(processed).toEqual([
-      { jobId, environment },
-      { jobId, environment },
-    ]);
+    expect(processed).toEqual([{ environment }, { environment }]);
   }, 30_000);
 });

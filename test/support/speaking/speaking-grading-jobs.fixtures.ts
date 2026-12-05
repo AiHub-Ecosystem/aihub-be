@@ -242,6 +242,46 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return { ...claimed, organizationClass };
   }
 
+  async claimNext(
+    input: Parameters<SpeakingGradingJobRepositoryPort['claimNext']>[0],
+  ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
+    const queued = [...this.jobs.values()].filter(
+      (job) => job.environment === input.environment && job.status === 'queued',
+    );
+    const expired = queued
+      .filter((job) => job.createdAt < input.expireBefore)
+      .sort(
+        (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),
+      )
+      .at(0);
+    const runningCount = (organizationId: string): number =>
+      [...this.jobs.values()].filter(
+        (job) =>
+          job.organizationId === organizationId &&
+          job.environment === input.environment &&
+          job.status === 'running',
+      ).length;
+    const candidate =
+      expired ??
+      queued
+        .filter((job) => job.createdAt >= input.expireBefore)
+        .filter((job) => runningCount(job.organizationId) < job.maxConcurrent)
+        .sort(
+          (left, right) =>
+            runningCount(left.organizationId) -
+              runningCount(right.organizationId) ||
+            left.createdAt.getTime() - right.createdAt.getTime(),
+        )
+        .at(0);
+    if (candidate === undefined) return undefined;
+    return this.claim({
+      jobId: candidate.jobId,
+      now: input.now,
+      leaseExpiresAt: input.leaseExpiresAt,
+      expireBefore: input.expireBefore,
+    });
+  }
+
   async returnToQueue(jobId: string): Promise<boolean> {
     const job = this.jobs.get(jobId);
     if (

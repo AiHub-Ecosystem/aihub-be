@@ -391,6 +391,8 @@ const groups: readonly Group[] = [
     },
     unscoped: {
       claim: SWEEP,
+      claimNext:
+        'worker selects one fair job across Organizations in its Environment',
       returnToQueue: SWEEP,
       markDispatchStarted: SWEEP,
       succeed: SWEEP,

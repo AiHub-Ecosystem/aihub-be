@@ -227,8 +227,8 @@ it.each(['zero override', 'missing policy', 'exhausted shared ceiling'])(
       );
     }
     now = DISPATCHED_AT;
-    await worker.execute({ jobId, environment: 'sandbox' });
-    await worker.execute({ jobId, environment: 'sandbox' });
+    await worker.execute({ environment: 'sandbox' });
+    await worker.execute({ environment: 'sandbox' });
 
     expect(providerRequest).not.toHaveBeenCalled();
     expect(beginAttempt).not.toHaveBeenCalled();
@@ -306,10 +306,10 @@ it('reuses a moved reservation after pre-mark lease recovery', async () => {
   expect(await repository.releaseExpiredLeases(now)).toEqual([
     { jobId, environment: 'sandbox' },
   ]);
-  await worker.execute({ jobId, environment: 'sandbox' });
+  await worker.execute({ environment: 'sandbox' });
   expect(providerRequest).toHaveBeenCalledTimes(1);
   expect((await budget.allowanceFor(OWNER.organizationId))?.reserved).toBe(1);
-  await worker.execute({ jobId, environment: 'sandbox' });
+  await worker.execute({ environment: 'sandbox' });
   expect(providerRequest).toHaveBeenCalledTimes(1);
 });
 
@@ -329,7 +329,7 @@ it('keeps the moved unit consumed and never redispatches after a durable dispatc
   await expect(repository.markDispatchStarted(jobId, now)).resolves.toBe(true);
   now = new Date(now.getTime() + 360_001);
   expect(await repository.releaseExpiredLeases(now)).toEqual([]);
-  await worker.execute({ jobId, environment: 'sandbox' });
+  await worker.execute({ environment: 'sandbox' });
   expect(
     await repository.interruptStaleDispatches({
       startedBefore: now,
@@ -341,7 +341,7 @@ it('keeps the moved unit consumed and never redispatches after a durable dispatc
       },
     }),
   ).toHaveLength(1);
-  await worker.execute({ jobId, environment: 'sandbox' });
+  await worker.execute({ environment: 'sandbox' });
 
   expect(providerRequest).not.toHaveBeenCalled();
   expect((await budget.allowanceFor(OWNER.organizationId))?.reserved).toBe(1);

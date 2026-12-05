@@ -69,7 +69,7 @@ type SpeakingJobFinalizeInput = Partial<MeteringFinalizeInput> &
 export interface ProcessSpeakingGradingJobDependencies {
   readonly repository: Pick<
     SpeakingGradingJobRepositoryPort,
-    | 'claim'
+    | 'claimNext'
     | 'returnToQueue'
     | 'markDispatchStarted'
     | 'findOwned'
@@ -110,12 +110,11 @@ export class ProcessSpeakingGradingJob {
   }
 
   async execute(input: {
-    readonly jobId: string;
     readonly environment: SpeakingAudioEnvironment;
   }): Promise<void> {
     const now = this.now();
-    const job = await this.dependencies.repository.claim({
-      jobId: input.jobId,
+    const job = await this.dependencies.repository.claimNext({
+      environment: input.environment,
       now,
       leaseExpiresAt: new Date(
         now.getTime() + SPEAKING_GRADING_JOB_POLICY.claimLeaseMs,
@@ -143,11 +142,6 @@ export class ProcessSpeakingGradingJob {
       return;
     }
 
-    if (job.environment !== input.environment) {
-      await this.returnJobToQueue(job);
-      return;
-    }
-
     const permit = await this.dependencies.concurrencyLimiter.acquire({
       organizationId: job.organizationId,
       maxConcurrent: job.maxConcurrent,
@@ -161,7 +155,10 @@ export class ProcessSpeakingGradingJob {
         this.dependencies.recordMetrics,
         job.environment,
       );
-      await this.returnJobToQueue(job, true);
+      // Returning the claim keeps it out of its Organization's running count,
+      // so another worker can take it as soon as capacity frees. No wake-up is
+      // enqueued: the 60 s sweep does that, so this cannot become a hot retry.
+      await this.dependencies.repository.returnToQueue(job.jobId);
       return;
     }
 
@@ -178,17 +175,12 @@ export class ProcessSpeakingGradingJob {
     }
   }
 
-  private async returnJobToQueue(
-    job: SpeakingGradingJob,
-    retry = false,
-  ): Promise<void> {
+  private async returnJobToQueue(job: SpeakingGradingJob): Promise<void> {
     if (await this.dependencies.repository.returnToQueue(job.jobId)) {
       await this.dependencies.queue.enqueue({
         jobId: job.jobId,
         environment: job.environment,
-        ...(retry
-          ? { delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs }
-          : {}),
+        delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
       });
     }
   }
@@ -210,7 +202,7 @@ export class ProcessSpeakingGradingJob {
       );
     } catch (error) {
       if (error instanceof OperationSuspensionRefusalError) {
-        await this.returnJobToQueue(job, true);
+        await this.returnJobToQueue(job);
         return;
       }
       throw error;
@@ -390,7 +382,7 @@ export class ProcessSpeakingGradingJob {
         error instanceof OperationSuspensionRefusalError &&
         dispatchStartedAt === undefined
       ) {
-        await this.returnJobToQueue(job, true);
+        await this.returnJobToQueue(job);
         return;
       }
       if (dispatchStartedAt === undefined) {

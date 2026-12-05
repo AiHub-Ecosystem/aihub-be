@@ -41,7 +41,8 @@ export class BullmqSpeakingGradingJobQueue
     // A delayed reschedule (permit denied) can be enqueued while the BullMQ
     // job carrying the same durable id is still active, so it must not set a
     // custom job id: BullMQ would dedupe against the active job and silently
-    // drop the retry. The consumer reads the durable id from the payload.
+    // drop the retry. The payload still names the job, but the consumer treats
+    // the message as a wake-up and claims the next fair job from Postgres.
     await this.queues[input.environment].add(
       'grade',
       { jobId: input.jobId },
