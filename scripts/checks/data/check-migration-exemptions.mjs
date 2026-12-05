@@ -83,13 +83,21 @@ export function parseExcludedPaths(source) {
   /** @param {string | undefined} ch */
   const isBareKeyChar = (ch) => ch !== undefined && /[A-Za-z0-9_-]/u.test(ch);
 
+  /** @param {string | undefined} ch */
+  const isWhitespace = (ch) =>
+    ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
+
+  const skipComment = () => {
+    while (index < length && at() !== '\n') index += 1;
+  };
+
   const skipTrivia = () => {
     for (;;) {
       const ch = at();
-      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      if (isWhitespace(ch)) {
         index += 1;
       } else if (ch === '#') {
-        while (index < length && at() !== '\n') index += 1;
+        skipComment();
       } else return;
     }
   };
@@ -168,12 +176,7 @@ export function parseExcludedPaths(source) {
             (source[lookahead] === '\r' && source[lookahead + 1] === '\n')
           ) {
             index = lookahead;
-            while (
-              at() === ' ' ||
-              at() === '\t' ||
-              at() === '\n' ||
-              at() === '\r'
-            ) {
+            while (isWhitespace(at())) {
               index += 1;
             }
             continue;
@@ -205,11 +208,11 @@ export function parseExcludedPaths(source) {
   };
 
   /** @type {string[] | undefined} */
-  let found;
+  let excludedPaths;
   while (index < length) {
     const ch = at();
     if (ch === '#') {
-      while (index < length && at() !== '\n') index += 1;
+      skipComment();
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -221,16 +224,20 @@ export function parseExcludedPaths(source) {
       while (index < length && isBareKeyChar(at())) index += 1;
       // A dotted key names a nested table, not the top-level list Squawk
       // deserializes, so it is not the assignment this gate validates.
+      let before = start - 1;
+      while (source[before] === ' ' || source[before] === '\t') before -= 1;
       if (
         source.slice(start, index) !== 'excluded_paths' ||
-        source[start - 1] === '.'
+        source[before] === '.'
       ) {
         continue;
       }
       skipInlineWhitespace();
       if (at() !== '=') continue;
       index += 1;
-      if (found !== undefined) fail('the array is defined more than once');
+      if (excludedPaths !== undefined) {
+        fail('the array is defined more than once');
+      }
       skipTrivia();
       if (at() !== '[') fail('expected an array');
       index += 1;
@@ -259,15 +266,15 @@ export function parseExcludedPaths(source) {
         }
         fail('expected "," or "]" after an entry');
       }
-      found = paths;
+      excludedPaths = paths;
       continue;
     }
     index += 1;
   }
-  if (found === undefined) {
+  if (excludedPaths === undefined) {
     throw new Error('.squawk.toml has no excluded_paths array');
   }
-  return found;
+  return excludedPaths;
 }
 
 /**

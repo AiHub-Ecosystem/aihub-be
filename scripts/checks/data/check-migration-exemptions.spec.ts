@@ -174,9 +174,9 @@ describe('check-migration-exemptions', () => {
       '',
       'excluded_paths = [',
       '  """',
-      `  ${basic}""",`,
+      `${basic}""",`,
       "  '''",
-      `  ${literal}''',`,
+      `${literal}''',`,
       `  "${shared}", '${historical}', # a comment with "quotes" in it`,
       ']',
       '',
@@ -195,6 +195,9 @@ describe('check-migration-exemptions', () => {
     expect(output).toContain(shared);
     expect(output).toContain(literal);
     expect(output).not.toContain(historical);
+    // The multiline values decode to the exact paths, so they are reported
+    // as beyond the baseline rather than as unrecognised entries.
+    expect(output).not.toContain('are not prisma/migrations');
   });
 
   it('fails a post-baseline exemption whose path is written with an escape', () => {
@@ -245,5 +248,18 @@ describe('check-migration-exemptions', () => {
     expect(`${result.stdout ?? ''}${result.stderr ?? ''}`).toContain(
       'historical exclusions',
     );
+  });
+
+  it('ignores a spaced dotted excluded_paths, which Squawk does not read as the top-level list', () => {
+    const nested = migrationPath(63, 'speaking_grading_jobs');
+    const historical = migrationPath(1);
+
+    const { status, output } = runCheckWithSource(
+      `pg_version = "16"\n\nfoo . excluded_paths = ["${nested}"]\n\nexcluded_paths = ["${historical}"]\n`,
+      ['0001_example', '0063_speaking_grading_jobs'],
+    );
+
+    expect(status).toBe(0);
+    expect(output).toContain('1 historical exclusions');
   });
 });
