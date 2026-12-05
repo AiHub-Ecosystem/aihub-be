@@ -407,9 +407,24 @@ it('refuses an active account and releases the identifiers of a closed account o
   const userAccountId = await account('active');
   const command = promisify(execFile)(
     process.execPath,
-    ['scripts/cli/cli.mjs', 'user:erase', '--user', userAccountId],
+    [
+      'scripts/cli/cli.mjs',
+      'user:erase',
+      '--user',
+      userAccountId,
+      '--reviewed',
+      'true',
+    ],
     {
-      env: { ...process.env, CONTROL_PLANE_DATABASE_URL: testDatabaseUrl() },
+      env: {
+        ...process.env,
+        DATABASE_URL: testDatabaseUrl(),
+        AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: '',
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+        SEAWEEDFS_USER_ASSET_BUCKET: 'aihub-user-assets',
+        SEAWEEDFS_ACCESS_KEY_ID: 'fixture-access',
+        SEAWEEDFS_SECRET_ACCESS_KEY: 'fixture-secret',
+      },
     },
   );
   await expect(command).rejects.toHaveProperty('code', 1);

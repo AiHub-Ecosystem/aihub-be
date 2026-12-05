@@ -3,6 +3,7 @@ import { createCliAvatarStorage } from '@/cli/clients/avatar-storage';
 import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { internalError } from '@/common/errors/app-error';
 import {
   createOperatorUserAccountClosureRepository,
   createUserAccountErasure,
@@ -17,7 +18,10 @@ import type {
   UserAccountErasureResult,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
-import { createOperatorAvatarErasure } from '@/modules/avatar/public/avatar-erasure';
+import {
+  avatarBucketFor,
+  createOperatorAvatarErasure,
+} from '@/modules/avatar/public/avatar-erasure';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,
@@ -28,7 +32,7 @@ import { releaseClosingAccountMemberships } from '@/modules/identity/membership/
 
 export interface CloseUserAccountCliInput {
   readonly databaseUrl: string;
-  readonly productionStorage?: boolean;
+  readonly runtimeScope?: string;
   readonly user: string;
   readonly actorUsername: string;
   readonly reason: UserAccountClosureReason;
@@ -45,47 +49,79 @@ export type CloseUserAccountCliOutcome =
 
 interface EraseUserAccountCliInput {
   readonly databaseUrl: string;
-  readonly productionStorage?: boolean;
+  readonly runtimeScope?: string;
   readonly userAccountId: string;
   readonly erasureRepository?: EraseUserAccountPort;
   readonly emit?: (line: string) => void;
 }
 
-async function createErasure(
-  input: EraseUserAccountCliInput,
-): Promise<EraseUserAccountPort> {
-  const client = await createOperatorAuthClient(input.databaseUrl);
-  return createUserAccountErasure(
-    client,
-    () => createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
-    {
-      lockInvitationRecipient,
-      findInvitationCredentials,
-      redactAccountAudit,
-      eraseAccountInvitations,
-    },
-    async (userId) => {
-      const scope =
-        process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() || 'production';
-      if (input.productionStorage !== true || scope !== 'production')
-        return 'failed';
-      const storage = createCliAvatarStorage();
-      try {
-        return await createOperatorAvatarErasure(client, storage).erase(userId);
-      } finally {
-        await storage.close();
-      }
-    },
+export function userAccountErasureScope(runtimeScope: string): {
+  runtime_scope: 'production' | 'sandbox';
+  bucket: string;
+} {
+  if (
+    (runtimeScope !== 'production' && runtimeScope !== 'sandbox') ||
+    process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() !== runtimeScope
+  ) {
+    throw internalError(
+      'Account erasure requires a matching explicit runtime scope',
+    );
+  }
+  const bucket = avatarBucketFor(
+    runtimeScope,
+    process.env['SEAWEEDFS_USER_ASSET_BUCKET'],
   );
+  if (bucket === undefined) {
+    throw internalError(
+      'Account erasure Avatar bucket does not match runtime scope',
+    );
+  }
+  return { runtime_scope: runtimeScope, bucket };
+}
+
+async function createErasure(input: EraseUserAccountCliInput): Promise<{
+  repository: EraseUserAccountPort;
+  storage: ReturnType<typeof createCliAvatarStorage>;
+}> {
+  userAccountErasureScope(input.runtimeScope ?? '');
+  const secrets = createCliRuntimeSecretProvider().getSnapshot();
+  if (secrets.seaweedfs === undefined) {
+    throw internalError('Account erasure requires Avatar storage credentials');
+  }
+  const storage = createCliAvatarStorage();
+  try {
+    const client = await createOperatorAuthClient(input.databaseUrl, 'runtime');
+    const repository = createUserAccountErasure(
+      client,
+      () => secrets.emailOutbox,
+      {
+        lockInvitationRecipient,
+        findInvitationCredentials,
+        redactAccountAudit,
+        eraseAccountInvitations,
+      },
+      (userId) => createOperatorAvatarErasure(client, storage).erase(userId),
+    );
+    return { repository, storage };
+  } catch (error) {
+    await storage.close();
+    throw error;
+  }
 }
 
 export async function runEraseUserAccountCommand(
   input: EraseUserAccountCliInput,
 ): Promise<UserAccountErasureResult['kind']> {
   const emit = input.emit ?? console.log;
-  const repository = input.erasureRepository ?? (await createErasure(input));
-  const { result } = await runOperatorCommand(repository, undefined, () =>
-    repository.erase(input.userAccountId),
+  const { repository, storage } =
+    input.erasureRepository === undefined
+      ? await createErasure(input)
+      : { repository: input.erasureRepository, storage: undefined };
+  const { result } = await runOperatorCommand(
+    repository,
+    undefined,
+    () => repository.erase(input.userAccountId),
+    storage,
   );
   switch (result.kind) {
     case 'not_found':

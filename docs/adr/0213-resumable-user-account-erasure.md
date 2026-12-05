@@ -68,3 +68,37 @@ person receives a successful closure response and Operations owns recovery.
 Report the stable account ID and available per-store outcomes to Operations
 for `user:erase`. If the process stops before reporting, the committed
 `user_account.closed` audit event identifies the account for an idempotent retry.
+
+## Retry from the closure tier
+
+Accepted on 2026-12-04 for [#2214](https://github.com/AiHub-Ecosystem/aihub-be/issues/2214).
+Implementation and release evidence are recorded with that issue.
+
+`user:erase` uses the runtime `DATABASE_URL` and runs from the service whose
+tier committed the closure. Its outbox keyring and Avatar storage configuration
+come from that same service. Sandbox self-closure and its recovery use Sandbox
+account rows. This corrects the Production-only assumption recorded in
+[ADR-0209](0209-user-account-closure.md). `user:close` continues to select the
+Production control-plane database.
+
+Both preview and execution require `--reviewed true`. Production and Sandbox
+also require an explicit matching `--target`. Before erasure starts, inspect
+the connected database and require its deployment, an explicit runtime scope,
+and the scope-owned Avatar bucket to agree. Unknown databases are refused.
+The named local database lanes may omit `--target`, while retaining scope and
+bucket validation.
+
+Preview reports the account ID, connected database, runtime scope, bucket and
+proposed action. It makes no S3 request and decrypts no outbox payloads. Actual
+erasure first loads a valid outbox keyring and configured storage credentials.
+An unreadable retained key version remains a per-store failure, with the
+identity needed for retry retained under the existing transaction guarantee.
+Storage availability is established by the existing Avatar erasure pass.
+
+The tests in `src/cli/commands/user-account-erasure-cli.spec.ts` cover preflight
+and target confirmation. The database-lane scenario in
+`test/db/auth/user-account-erasure-cli.spec.ts` commits self-closure, retries
+through the normal CLI with an unavailable outbox key version, restores the
+key version, and checks idempotent completion in each scope. It uses isolated
+databases and an S3 boundary fixture. Production and Sandbox service smoke
+evidence is still required at release.
