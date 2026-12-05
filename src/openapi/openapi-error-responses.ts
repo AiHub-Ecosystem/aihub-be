@@ -22,6 +22,7 @@ export function errorsByStatus(): ReadonlyMap<
     if (
       code === 'API_VERSION_RETIRED' ||
       code === 'AUTH_RECOVERY_CODES_STALE' ||
+      code === 'AUTH_MFA_UNAVAILABLE' ||
       code === 'AUTH_ACCOUNT_CLOSURE_SOLE_OWNER'
     )
       continue;
@@ -109,6 +110,21 @@ export function buildStatusErrorResponse(
       'application/json': { schema: errorResponseSchema(codes) },
     },
   };
+}
+
+export function routeSpecificErrorResponse(
+  status: HttpStatus,
+  routeCodes: readonly ErrorCode[] = [],
+): Record<string, unknown> | undefined {
+  const codes = routeCodes.filter(
+    (code) => httpStatusForErrorCode(code) === status,
+  );
+  return codes.length === 0
+    ? undefined
+    : buildStatusErrorResponse(status, [
+        ...(errorsByStatus().get(status) ?? []),
+        ...codes,
+      ]);
 }
 
 export function buildErrorResponses(

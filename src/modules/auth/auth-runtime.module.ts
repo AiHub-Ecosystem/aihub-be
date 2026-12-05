@@ -51,6 +51,7 @@ import {
 } from './mfa/application/auth-mfa-repository.port';
 import { AuthMfaService } from './mfa/application/auth-mfa.service';
 import { createAuthMfaCipher } from './mfa/infrastructure/auth-mfa-secret.cipher';
+import { MfaKeyringStartupLogger } from './mfa/infrastructure/mfa-keyring-startup.logger';
 import { PostgresAuthMfaRepository } from './mfa/infrastructure/postgres-auth-mfa.repository';
 import { MfaController } from './mfa/presentation/mfa.controller';
 import { PASSWORD_RESET_TOKEN_REPOSITORY } from './password-reset/application/password-reset-token-repository.port';
@@ -250,6 +251,7 @@ function createUserAccessTokenCrypto(
         }),
     },
     { provide: AUTH_MFA_ID, useFactory: () => prefixedIdGenerator('mfa_') },
+    MfaKeyringStartupLogger,
     {
       provide: AUTH_MFA_SERVICE,
       useFactory: (...ports: ConstructorParameters<typeof AuthMfaService>) =>

@@ -171,6 +171,120 @@ it could have read. The credential inventory is #365; who operates each shared
 component is in the [shared infrastructure register](shared-infrastructure.md)
 (#362).
 
+## TOTP seed or MFA key exposure
+
+**Re-sealing is not recovery:** it preserves the seed and therefore every OTP
+an attacker can generate from it. Routine key rotation is in the
+[Vault runbook](vault-runtime-secrets.md#mfa-keyring-rotation).
+
+1. Preserve evidence first. Assess whether the actor obtained plaintext seeds,
+   could invoke decryption in a running process, or had both the encryption key
+   and factor ciphertext (including backups). Key-only access is not proof that
+   a seed was read, and ciphertext-only access is not decryption capability;
+   investigate their possible overlap rather than assuming either is harmless.
+   Record affected key IDs, accounts, times, and access paths in the private
+   incident record. Never copy keys, seeds, or ciphertext into logs or tickets.
+2. Contain exposed host/Vault/database access with the component owners (#365).
+   Do not remove the compromised MFA key while it is `current_key_id`: the
+   keyring loader rejects a bundle whose current ID is absent, so every instance
+   would refuse to start. Add a new independent 32-byte key, distribute it to
+   every instance, and confirm from each `mfa_keyring_loaded` line that the old
+   ID is still current and `loaded_key_ids` contains both. Then switch
+   `current_key_id` to the new key and restart every instance. Confirm the new
+   current ID on all of them, then capture the affected accounts from each tier's database
+   with a read-only query, because re-sealing overwrites the key reference the
+   query matches. The table and columns are `user_mfa_factors.user_account_id`
+   and `user_mfa_factors.secret_key_id`:
+
+   ```sql
+   SELECT user_account_id, status
+   FROM user_mfa_factors
+   WHERE secret_key_id = '<compromised-key-id>'
+   ORDER BY user_account_id;
+   ```
+
+   Run it against the Production (`aihub`) and Sandbox (`aihub_sandbox`)
+   databases and keep the result in the private incident record as sensitive
+   data. `mfa:key-status` reports only counts and cannot recover this list after
+   a re-seal. Before any re-seal, choose exactly one of these mutually exclusive
+   branches:
+
+   - **A. Preserve MFA access, then contain.** Run `mfa:reseal` in both tiers
+     to move factors off the compromised key. This keeps holders signed in
+     and preserves TOTP access until account containment in step 3. Re-sealing
+     preserves each seed: a stolen seed still generates accepted OTPs even
+     after the old key is removed. The old key is safe to remove only after
+     the new current ID is confirmed on every instance and `mfa:key-status`
+     confirms zero references in both tiers. Remove it, restart every instance,
+     and proceed to step 3; removal does not invalidate the re-sealed seeds.
+   - **B. Stop affected TOTP sign-ins immediately.** Do not run `mfa:reseal`.
+     Once the new current ID is confirmed on every instance and the affected
+     accounts are captured, the old key is safe to remove if the incident lead
+     accepts the resulting lockout. Remove it without re-sealing and restart
+     every instance. The affected factors then answer retryable HTTP `503`
+     (`AUTH_MFA_UNAVAILABLE`) on TOTP sign-in, so those seeds can no longer
+     complete sign-in. A holder without an unused Recovery Code cannot obtain
+     a session to remove the factor; there is no operator invalidation command
+     yet (#2309). Key removal does not revoke existing sessions; continue to
+     step 3 for account containment.
+
+   In either branch, treat factors restored from a backup under the compromised
+   key as invalid; never reload it to regain access. A missing key is not a
+   durable invalidation marker.
+
+3. Disable each affected account through the command available today:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T <active production service> \
+     node scripts/runtime/runtime-entrypoint.mjs scripts/cli/cli.mjs \
+     user:disable --user <id-or-username> \
+     --actor <active-operator-username> --target production
+   ```
+
+   Replace `<active production service>` with the service
+   `scripts/ops/blue-green/blue-green-host.sh status` reports. `user:disable`
+   is a control-plane command, so it targets the control-plane database, not a
+   Sandbox runtime database. There is no equivalent containment command for
+   Sandbox factors today: from a Sandbox container the command refuses unless
+   `CONTROL_PLANE_DATABASE_URL` names the Production control plane, and even
+   then it cannot reach the separate Sandbox user accounts or factors.
+   This revokes that account's Refresh Sessions, Web Sessions, and open
+   verification/reset tokens; it **does not remove its factor**. Broad
+   `session:revoke-all-refresh --actor <active-operator-username> --target production`
+   only ends Refresh Sessions, not all Web Sessions or factors. Coordinate User
+   Access JWT key containment separately under #365; do not overstate a
+   refresh-only revocation as complete containment.
+
+4. There is no safe order that removes or replaces a factor while the account
+   remains disabled. Login, Forgot Password, factor removal, and Recovery Code
+   regeneration all need an active account or an authenticated session, and a
+   disabled account can obtain neither. The disabled account therefore keeps
+   its old factor until a reviewed recovery path exists (#2309, #666); do not
+   invent a SQL deletion and do not claim that re-sealing repairs exposure.
+   Recovery Codes remain independent of the keyring, but they only complete a
+   login for an active account; they do not authorize removal on their own.
+5. Decide recovery only after the holder is verified through a trusted
+   independent channel and password and Recovery Code exposure is assessed.
+   - If the password may be exposed, keep the account disabled and escalate.
+     A disabled account cannot change or reset its password, and restoring it
+     would let the old password and seed sign in again.
+   - If the password is confirmed uncompromised and the seed alone is the
+     exposure, `user:restore` is the only route in. The holder signs in with
+     the old seed after branch A, or an unused Recovery Code after either
+     branch, removes the factor with a fresh
+     password through `DELETE /v1/auth/mfa`, enrolls and confirms a genuinely
+     new seed, and saves the new Recovery Codes. The seed alone does not sign
+     in without the password, which is why this is acceptable only while the
+     password is trusted. Re-enrollment and Recovery Code regeneration are not
+     substitutes for removal.
+     After branch B, if the holder has no unused Recovery Code, TOTP
+     sign-in answers `503 AUTH_MFA_UNAVAILABLE`, no session can be created to
+     remove the factor, and the account stays disabled pending #2309.
+     Removal revokes all Refresh Sessions and Web Sessions; stateless User Access
+     JWTs already issued can remain valid for up to 15 minutes (ADR-0087).
+     Confirm the new factor and session containment before closing the incident.
+
 ## Customer messages
 
 Send from the support mailbox to the owner contact of each affected

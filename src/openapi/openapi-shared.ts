@@ -18,6 +18,7 @@ import { isRecord } from '@/common/is-record';
 import {
   WRITING_SESSION_CONFLICT_CODES,
   buildStatusErrorResponse,
+  routeSpecificErrorResponse,
 } from './openapi-error-responses';
 import { toOpenApiPath } from './openapi-path';
 
@@ -148,7 +149,7 @@ export function routeErrorResponsesOf(
   routeId: PublicRouteId,
   groupedErrors?: ReadonlyMap<HttpStatus, readonly ErrorCode[]>,
 ): Record<string, unknown> {
-  const { errorStatuses, errorResponses } = PUBLIC_ROUTES[
+  const { errorStatuses, errorResponses, errorCodes } = PUBLIC_ROUTES[
     routeId
   ] as PublicRouteDef;
 
@@ -175,6 +176,10 @@ export function routeErrorResponsesOf(
   return Object.fromEntries(
     errorStatuses.map((status) => {
       const response = errorResponses?.[status];
+      if (response === undefined) {
+        const specific = routeSpecificErrorResponse(status, errorCodes);
+        if (specific !== undefined) return [String(status), specific];
+      }
       return [
         String(status),
         response === undefined

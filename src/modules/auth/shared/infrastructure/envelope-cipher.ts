@@ -21,7 +21,7 @@ export interface EnvelopeCipherMessages {
   readonly unreadable: string;
 }
 
-const DEFAULT_KEY_ID_RULE = /^[A-Za-z0-9_-]{1,64}$/u;
+export const AUTH_KEY_ID_RULE = /^[A-Za-z0-9_-]{1,64}$/u;
 
 /**
  * One AES-256-GCM envelope for the whole module. The segment layout is the only
@@ -166,7 +166,7 @@ function validateKeyring(
   }
   const ring = new Map<string, Buffer>();
   for (const [id, encoded] of entries) {
-    if (!DEFAULT_KEY_ID_RULE.test(id)) {
+    if (!AUTH_KEY_ID_RULE.test(id)) {
       throw new EnvelopeCipherError('malformed', messages.keyId);
     }
     const key = Buffer.from(encoded, 'base64');
@@ -177,7 +177,7 @@ function validateKeyring(
   }
   if (
     keyring.currentKeyId.length === 0 ||
-    !DEFAULT_KEY_ID_RULE.test(keyring.currentKeyId)
+    !AUTH_KEY_ID_RULE.test(keyring.currentKeyId)
   ) {
     throw new EnvelopeCipherError('malformed', messages.keyId);
   }

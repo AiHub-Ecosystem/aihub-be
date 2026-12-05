@@ -1068,6 +1068,32 @@ describe('buildOpenApiDocument', () => {
     });
   });
 
+  it('documents unreadable-seed failures only on routes that can read a seed', () => {
+    const doc = build();
+    const seedReadingRoutes = [
+      doc.paths['/v1/auth/login']?.post,
+      doc.paths['/v1/auth/web-sessions']?.post,
+      doc.paths['/v1/auth/mfa/enrollment/confirm']?.post,
+      doc.paths['/v1/auth/mfa']?.delete,
+      doc.paths['/v1/auth/mfa/recovery-codes/regenerate']?.post,
+      doc.paths['/v1/auth/close-account']?.post,
+    ];
+    for (const route of seedReadingRoutes) {
+      expect(JSON.stringify(route?.responses['503'])).toContain(
+        'AUTH_MFA_UNAVAILABLE',
+      );
+      expect(JSON.stringify(route?.responses['503'])).toContain(
+        'AUTH_ARGON2_CAPACITY',
+      );
+    }
+    expect(JSON.stringify(doc.components.responses['Error503'])).not.toContain(
+      'AUTH_MFA_UNAVAILABLE',
+    );
+    expect(doc.paths['/v1/auth/register']?.post?.responses['503']).toEqual({
+      $ref: '#/components/responses/Error503',
+    });
+  });
+
   it('documents Argon2 capacity refusals on every password hashing route', () => {
     const doc = build();
     const routes = [

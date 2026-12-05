@@ -5,7 +5,11 @@ import {
   type AuthSecurityEvent,
   type AuthSecurityEventRecorderPort,
 } from '@/modules/auth/shared/application/auth-security-event.port';
-import { incrementAuthSecurityEvent } from './auth-security-event-metric';
+import {
+  incrementAuthSecurityEvent,
+  incrementMfaSeedFailure,
+} from './auth-security-event-metric';
+import { AUTH_KEY_ID_RULE } from './envelope-cipher';
 
 @Injectable()
 export class AuthSecurityEventRecorder
@@ -23,6 +27,14 @@ export class AuthSecurityEventRecorder
     };
     if ('userAccountId' in event) {
       fields['user_account_id'] = event.userAccountId;
+    }
+    if (event.event === 'mfa_seed_unreadable') {
+      const keyId = AUTH_KEY_ID_RULE.test(event.keyId)
+        ? event.keyId
+        : '_invalid';
+      incrementMfaSeedFailure(keyId, event.failureKind);
+      fields['key_id'] = keyId;
+      fields['failure_kind'] = event.failureKind;
     }
 
     this.logger.logger

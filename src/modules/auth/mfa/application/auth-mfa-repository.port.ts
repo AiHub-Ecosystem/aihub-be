@@ -73,6 +73,8 @@ export const AUTH_MFA_REPOSITORY = Symbol('AUTH_MFA_REPOSITORY');
 export const AUTH_MFA_ID = Symbol('AUTH_MFA_ID');
 
 export interface AuthMfaCipherPort {
+  readonly currentKeyId: string;
+  readonly keyIds: readonly string[];
   encrypt(
     plaintext: string,
     binding: { readonly userId: string; readonly factorId: string },
