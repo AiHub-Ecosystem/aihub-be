@@ -6,9 +6,10 @@ import {
   type GatewayRedisReadiness,
 } from './public/redis-readiness';
 
+import type { OperationId } from '@/catalog/operation-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import { speakingGradingJsonAdapter } from '@/downstream/speaking/speaking-grading-json.adapter';
 import { speakingGradingAdapter } from '@/downstream/speaking/speaking-grading.adapter';
 import {
@@ -162,7 +163,7 @@ export const PRODUCTION_ADAPTERS = [
   speakingV2ResponseGetAdapter,
   speakingV2PartGetAdapter,
   speakingV2TestGetAdapter,
-] satisfies readonly DownstreamAdapter<unknown, unknown>[];
+] satisfies readonly DownstreamAdapterFor<OperationId>[];
 
 @Module({
   imports: [

@@ -9,21 +9,15 @@ import { isRecord } from '@/common/is-record';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { MODEL_TEXT_MAX_LENGTH } from '@/contracts/model-text';
 import {
-  type CreateLongWritingExerciseRequest,
-  type CreateMicroExerciseRequest,
-  type CreatePracticeSessionExerciseInput,
-  type GradeMicroExerciseRequest,
   type LongWritingExerciseResponse,
   LongWritingExerciseResponseSchema,
   MICRO_EXERCISE_RESPONSE_SCHEMAS,
-  type MicroExerciseGradeResponse,
   MicroExerciseGradeResponseSchema,
   type MicroExerciseResponse,
   PlannedMicroExerciseTypesSchema,
-  type PracticeSessionExerciseResponse,
 } from '@/contracts/writing/v2/exercises';
 import { contractViolation } from '@/downstream/contract-violation';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type {
   DownstreamErrorHint,
   DownstreamRequest,
@@ -149,157 +143,141 @@ function parseWritingExerciseError(
     : undefined;
 }
 
-export const createMicroExerciseAdapter: DownstreamAdapter<
-  CreateMicroExerciseRequest,
-  MicroExerciseResponse
-> = {
-  operation: 'writing.v2.micro-exercises.create',
-  downstream: 'ai-writing',
+export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-exercises.create'> =
+  {
+    operation: 'writing.v2.micro-exercises.create',
+    downstream: 'ai-writing',
 
-  buildRequest(input, context): DownstreamRequest {
-    return jsonRequest(
-      OPERATION_CATALOG['writing.v2.micro-exercises.create'].downstreamPath,
-      context,
-      {
-        topic: input.topic,
-        writing_task: input.writing_task,
-        criterion: providerCriterion(input.criterion),
-        error_code: input.error_code,
-        ...(input.exercise_type == null
-          ? {}
-          : { exercise_type: input.exercise_type }),
-        references: [providerReference(input)],
-      },
-    );
-  },
+    buildRequest(input, context): DownstreamRequest {
+      return jsonRequest(
+        OPERATION_CATALOG['writing.v2.micro-exercises.create'].downstreamPath,
+        context,
+        {
+          topic: input.topic,
+          writing_task: input.writing_task,
+          criterion: providerCriterion(input.criterion),
+          error_code: input.error_code,
+          ...(input.exercise_type == null
+            ? {}
+            : { exercise_type: input.exercise_type }),
+          references: [providerReference(input)],
+        },
+      );
+    },
 
-  parseResponse: (response) => parseMicroExerciseResponse(response.body),
-  parseError: parseWritingExerciseError,
-};
+    parseResponse: (response) => parseMicroExerciseResponse(response.body),
+    parseError: parseWritingExerciseError,
+  };
 
 const SESSION_EXERCISE_CREATE =
   'writing.v2.practice-sessions.micro-exercises.create';
 
-export const createPracticeSessionExerciseAdapter: DownstreamAdapter<
-  CreatePracticeSessionExerciseInput,
-  PracticeSessionExerciseResponse
-> = {
-  operation: SESSION_EXERCISE_CREATE,
-  downstream: 'ai-writing',
+export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing.v2.practice-sessions.micro-exercises.create'> =
+  {
+    operation: SESSION_EXERCISE_CREATE,
+    downstream: 'ai-writing',
 
-  buildRequest(input, context): DownstreamRequest {
-    const { environment, organizationId, userId } = context;
-    if (
-      environment === undefined ||
-      organizationId === undefined ||
-      userId === undefined
-    ) {
-      throw internalError('Writing practice session context is incomplete');
-    }
-    const sessionId = createHash('sha256')
-      .update(
-        JSON.stringify([environment, organizationId, userId, input.session_id]),
-      )
-      .digest('hex');
-    return jsonRequest(
-      OPERATION_CATALOG[SESSION_EXERCISE_CREATE].downstreamPath,
-      context,
-      {
-        session_id: sessionId,
-        exercise_index: input.exercise_index,
-        topic: input.topic,
-        writing_task: input.writing_task,
-        criterion: providerCriterion(input.criterion),
-        error_code: input.error_code,
-        references:
-          input.reference === undefined
-            ? []
-            : [providerReference(input.reference)],
-      },
-    );
-  },
+    buildRequest(input, context): DownstreamRequest {
+      const { environment, organizationId, userId } = context;
+      if (
+        environment === undefined ||
+        organizationId === undefined ||
+        userId === undefined
+      ) {
+        throw internalError('Writing practice session context is incomplete');
+      }
+      const sessionId = createHash('sha256')
+        .update(
+          JSON.stringify([
+            environment,
+            organizationId,
+            userId,
+            input.session_id,
+          ]),
+        )
+        .digest('hex');
+      return jsonRequest(
+        OPERATION_CATALOG[SESSION_EXERCISE_CREATE].downstreamPath,
+        context,
+        {
+          session_id: sessionId,
+          exercise_index: input.exercise_index,
+          topic: input.topic,
+          writing_task: input.writing_task,
+          criterion: providerCriterion(input.criterion),
+          error_code: input.error_code,
+          references:
+            input.reference === undefined
+              ? []
+              : [providerReference(input.reference)],
+        },
+      );
+    },
 
-  parseResponse({ body }) {
-    const data = parseMicroExerciseResponse(body);
-    const plan = isRecord(body) ? body['planned_types'] : undefined;
-    if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
-      throw contractViolation('response has an invalid micro-exercise plan');
-    }
-    return { ...data, planned_types: plan };
-  },
+    parseResponse({ body }) {
+      const data = parseMicroExerciseResponse(body);
+      const plan = isRecord(body) ? body['planned_types'] : undefined;
+      if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
+        throw contractViolation('response has an invalid micro-exercise plan');
+      }
+      return { ...data, planned_types: plan };
+    },
 
-  parseError(status, body) {
-    const code = isRecord(body) ? body['error_code'] : undefined;
-    if (status === 403 && code === 'forbidden') {
-      return {
-        code: 'NOT_FOUND',
-        message: 'Writing practice session not found',
-        retryable: false,
-      };
-    }
-    if (status === 409 && code === 'conflict') {
-      return {
-        code: 'WRITING_SESSION_CONFLICT',
-        message: 'Request conflicts with the Writing practice session',
-        retryable: false,
-      };
-    }
-    return parseWritingExerciseError(status, body);
-  },
-};
+    parseError(status, body) {
+      const code = isRecord(body) ? body['error_code'] : undefined;
+      if (status === 403 && code === 'forbidden') {
+        return {
+          code: 'NOT_FOUND',
+          message: 'Writing practice session not found',
+          retryable: false,
+        };
+      }
+      if (status === 409 && code === 'conflict') {
+        return {
+          code: 'WRITING_SESSION_CONFLICT',
+          message: 'Request conflicts with the Writing practice session',
+          retryable: false,
+        };
+      }
+      return parseWritingExerciseError(status, body);
+    },
+  };
 
-export const createLongWritingExerciseAdapter: DownstreamAdapter<
-  CreateLongWritingExerciseRequest,
-  LongWritingExerciseResponse
-> = {
-  operation: 'writing.v2.long-writing-exercises.create',
-  downstream: 'ai-writing',
+export const createLongWritingExerciseAdapter: DownstreamAdapterFor<'writing.v2.long-writing-exercises.create'> =
+  {
+    operation: 'writing.v2.long-writing-exercises.create',
+    downstream: 'ai-writing',
 
-  buildRequest(input, context): DownstreamRequest {
-    return jsonRequest(
-      OPERATION_CATALOG['writing.v2.long-writing-exercises.create']
-        .downstreamPath,
-      context,
-      {
-        topic: input.topic,
-        writing_task: input.writing_task,
-        errors: input.errors.map((error, index) => ({
-          error_no: index + 1,
-          criterion: providerCriterion(error.criterion),
-          error_code: error.error_code,
-          references: [providerReference(error)],
-        })),
-      },
-    );
-  },
+    buildRequest(input, context): DownstreamRequest {
+      return jsonRequest(
+        OPERATION_CATALOG['writing.v2.long-writing-exercises.create']
+          .downstreamPath,
+        context,
+        {
+          topic: input.topic,
+          writing_task: input.writing_task,
+          errors: input.errors.map((error, index) => ({
+            error_no: index + 1,
+            criterion: providerCriterion(error.criterion),
+            error_code: error.error_code,
+            references: [providerReference(error)],
+          })),
+        },
+      );
+    },
 
-  parseResponse: (response) => parseLongWritingExerciseResponse(response.body),
-  parseError: parseWritingExerciseError,
-};
+    parseResponse: (response) =>
+      parseLongWritingExerciseResponse(response.body),
+    parseError: parseWritingExerciseError,
+  };
 
-export const gradeMicroExerciseAdapter: DownstreamAdapter<
-  GradeMicroExerciseRequest,
-  MicroExerciseGradeResponse
-> = {
-  operation: 'writing.v2.micro-exercises.grade',
-  downstream: 'ai-writing',
+export const gradeMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-exercises.grade'> =
+  {
+    operation: 'writing.v2.micro-exercises.grade',
+    downstream: 'ai-writing',
 
-  buildRequest(input, context): DownstreamRequest {
-    const {
-      instruction,
-      question_no,
-      question_text,
-      question_image,
-      hint,
-      sample_answer,
-      ai_grading_rubric,
-      note,
-      user_answer,
-    } = input;
-    return jsonRequest(
-      OPERATION_CATALOG['writing.v2.micro-exercises.grade'].downstreamPath,
-      context,
-      {
+    buildRequest(input, context): DownstreamRequest {
+      const {
         instruction,
         question_no,
         question_text,
@@ -307,13 +285,27 @@ export const gradeMicroExerciseAdapter: DownstreamAdapter<
         hint,
         sample_answer,
         ai_grading_rubric,
-        note: note ?? null,
+        note,
         user_answer,
-      },
-    );
-  },
+      } = input;
+      return jsonRequest(
+        OPERATION_CATALOG['writing.v2.micro-exercises.grade'].downstreamPath,
+        context,
+        {
+          instruction,
+          question_no,
+          question_text,
+          question_image,
+          hint,
+          sample_answer,
+          ai_grading_rubric,
+          note: note ?? null,
+          user_answer,
+        },
+      );
+    },
 
-  parseResponse: (response) =>
-    parseData(MicroExerciseGradeResponseSchema, response.body),
-  parseError: parseWritingExerciseError,
-};
+    parseResponse: (response) =>
+      parseData(MicroExerciseGradeResponseSchema, response.body),
+    parseError: parseWritingExerciseError,
+  };

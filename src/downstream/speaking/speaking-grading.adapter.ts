@@ -10,7 +10,7 @@ import type {
   SpeakingGradeInput,
   SpeakingGradeResponse,
 } from '@/contracts/speaking/grading';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type {
   DownstreamErrorHint,
   DownstreamIdentityHeaders,
@@ -107,49 +107,47 @@ function appendOptional(
   }
 }
 
-export const speakingGradingAdapter: DownstreamAdapter<
-  SpeakingGradeInput,
-  SpeakingGradeResponse
-> = {
-  operation: 'speaking.grading',
-  downstream: 'ai-speaking',
+export const speakingGradingAdapter: DownstreamAdapterFor<'speaking.grading'> =
+  {
+    operation: 'speaking.grading',
+    downstream: 'ai-speaking',
 
-  buildRequest(
-    input: SpeakingGradeInput,
-    context: RequestContext,
-  ): DownstreamRequest {
-    const fields: Record<string, string> = {
-      user_id: requiredSpeakingUserId(context),
-      part: String(input.part),
-      question_id: input.questionId,
-    };
-    appendOptional(fields, 'prompt_text', input.promptText);
-    appendOptional(fields, 'test_type', input.testType);
-    appendOptional(fields, 'test_code', input.testCode);
-    appendOptional(fields, 'transcript', input.transcript);
+    buildRequest(
+      input: SpeakingGradeInput,
+      context: RequestContext,
+    ): DownstreamRequest {
+      const fields: Record<string, string> = {
+        user_id: requiredSpeakingUserId(context),
+        part: String(input.part),
+        question_id: input.questionId,
+      };
+      appendOptional(fields, 'prompt_text', input.promptText);
+      appendOptional(fields, 'test_type', input.testType);
+      appendOptional(fields, 'test_code', input.testCode);
+      appendOptional(fields, 'transcript', input.transcript);
 
-    const body: DownstreamMultipartBody = {
-      kind: 'multipart',
-      fields,
-      file: {
-        fieldName: 'audio',
-        blob: input.audio.blob,
-        filename: input.audio.filename,
-        contentType: input.audio.contentType || 'application/octet-stream',
-      },
-    };
+      const body: DownstreamMultipartBody = {
+        kind: 'multipart',
+        fields,
+        file: {
+          fieldName: 'audio',
+          blob: input.audio.blob,
+          filename: input.audio.filename,
+          contentType: input.audio.contentType || 'application/octet-stream',
+        },
+      };
 
-    return {
-      method: 'POST',
-      path: OPERATION_CATALOG['speaking.grading'].downstreamPath,
-      headers: requiredSpeakingIdentityHeaders(context),
-      body,
-    };
-  },
+      return {
+        method: 'POST',
+        path: OPERATION_CATALOG['speaking.grading'].downstreamPath,
+        headers: requiredSpeakingIdentityHeaders(context),
+        body,
+      };
+    },
 
-  parseResponse(response): SpeakingGradeResponse {
-    return parseSpeakingGradeResponse(response.body);
-  },
+    parseResponse(response): SpeakingGradeResponse {
+      return parseSpeakingGradeResponse(response.body);
+    },
 
-  parseError: parseSpeakingGradingError,
-};
+    parseError: parseSpeakingGradingError,
+  };

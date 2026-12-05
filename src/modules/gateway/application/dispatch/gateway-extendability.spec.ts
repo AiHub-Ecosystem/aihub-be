@@ -1,5 +1,5 @@
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationContractMap } from '@/catalog/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingGradeResponse } from '@/contracts/speaking/grading';
 import type { GradeResponse } from '@/contracts/writing/grading';
@@ -17,9 +17,25 @@ import type {
 } from '@/modules/idempotency/application/idempotency-service.port';
 import {
   type DispatchResult,
-  type RequestFor,
-  type ResponseFor,
+  type OperationDispatcherPort,
 } from './operation-dispatcher.port';
+
+/**
+ * Test-only contract extension (#2260): the synthetic echo operations join
+ * the production map as typed entries, so the orchestrator and its fake
+ * dispatcher dispatch them through the same correlated seam as real
+ * operations — no cast carries a synthetic operation into `OperationId`.
+ */
+type EchoContracts = OperationContractMap & {
+  readonly 'writing.echo.grade': {
+    readonly input: { readonly essay: string };
+    readonly output: GradeResponse;
+  };
+  readonly 'speaking.echo': {
+    readonly input: { readonly text: string };
+    readonly output: SpeakingGradeResponse;
+  };
+};
 
 const writingData: GradeResponse = {
   overall_band: 7,
@@ -48,17 +64,17 @@ function metadata(signal: AbortSignal): GradingRequestMetadata {
 
 function fixture(catalog: CatalogLookup) {
   const calls: Array<{
-    operation: OperationId;
+    operation: string;
     input: unknown;
     context: RequestContext;
   }> = [];
   const executions: IdempotencyExecutionInput[] = [];
   const workSignal = new AbortController().signal;
   const workDeadline = new Date('2026-09-27T04:02:00.000Z');
-  const dispatcher = {
-    dispatch: async <O extends OperationId>(
+  const dispatcher: OperationDispatcherPort<EchoContracts> = {
+    dispatch: async <O extends keyof EchoContracts>(
       operation: O,
-      input: RequestFor<O>,
+      input: EchoContracts[O]['input'],
       context: RequestContext,
     ) => {
       calls.push({ operation, input, context });
@@ -66,7 +82,7 @@ function fixture(catalog: CatalogLookup) {
         operation,
         data: operation.startsWith('writing.') ? writingData : speakingData,
         downstreamMs: 23,
-      } as DispatchResult<ResponseFor<O>>;
+      } as DispatchResult<EchoContracts[O]['output']>;
     },
   };
   const idempotency: IdempotencyServicePort = {
@@ -83,7 +99,7 @@ function fixture(catalog: CatalogLookup) {
       return { result, replay: false };
     },
   };
-  const orchestrator = new GradingOrchestrator(
+  const orchestrator = new GradingOrchestrator<EchoContracts>(
     dispatcher,
     idempotency,
     catalog,
@@ -106,9 +122,9 @@ describe('Gateway operation extensibility', () => {
 
     const result = await orchestrator.execute({
       ...metadata(signal),
-      operation: 'writing.echo.grade' as OperationId,
+      operation: 'writing.echo.grade',
       input: { essay: 'x' },
-    } as Parameters<typeof orchestrator.execute>[0]);
+    });
 
     expect(result).toMatchObject({ operation: 'writing.echo.grade' });
     expect(executions).toHaveLength(1);
@@ -139,9 +155,9 @@ describe('Gateway operation extensibility', () => {
 
     const result = await orchestrator.execute({
       ...metadata(signal),
-      operation: 'speaking.echo' as OperationId,
-      input: {},
-    } as Parameters<typeof orchestrator.execute>[0]);
+      operation: 'speaking.echo',
+      input: { text: 'x' },
+    });
 
     expect(result).toMatchObject({ operation: 'speaking.echo' });
     expect(executions).toHaveLength(0);

@@ -3,14 +3,11 @@ import type {
   GradeResponse,
   GradeTask2Request,
 } from '@/contracts/writing/grading';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
 import { parseGradeResponse } from './grade-response.adapter';
 
-export const task2GradeAdapter: DownstreamAdapter<
-  GradeTask2Request,
-  GradeResponse
-> = {
+export const task2GradeAdapter: DownstreamAdapterFor<'writing.task2.grade'> = {
   operation: 'writing.task2.grade',
   downstream: 'ai-writing',
 

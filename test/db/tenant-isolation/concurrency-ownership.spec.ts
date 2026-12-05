@@ -2,8 +2,9 @@ import { Blob } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { ulid } from 'ulid';
 
+import type { OperationId } from '@/catalog/operation-id';
 import { AppError } from '@/common/errors/app-error';
-import type { BaseGradingCommand } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+import type { CommandFor } from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import {
   CONCURRENCY_STALE_LEASE_MS,
   RedisConcurrencyLimiter,
@@ -80,17 +81,19 @@ it.each([0, 1] as const)(
     const finalizing = deferred();
     const settleFinalization = deferred();
     const downstreamSend = jest.fn();
-    const dispatch = jest.fn(async (command: BaseGradingCommand) => {
-      await command.onBeforeDownstreamSend?.();
-      dispatching.resolve();
-      downstreamSend();
-      await settleDispatch.promise;
-      throw new AppError({
-        code: 'AI_SERVICE_UNAVAILABLE',
-        message: 'test dispatch settled',
-        retryable: true,
-      });
-    });
+    const dispatch = jest.fn(
+      async <K extends OperationId>(command: CommandFor<K>) => {
+        await command.onBeforeDownstreamSend?.();
+        dispatching.resolve();
+        downstreamSend();
+        await settleDispatch.promise;
+        throw new AppError({
+          code: 'AI_SERVICE_UNAVAILABLE',
+          message: 'test dispatch settled',
+          retryable: true,
+        });
+      },
+    );
     const worker = (index: 0 | 1) =>
       new ProcessSpeakingGradingJob({
         repository,

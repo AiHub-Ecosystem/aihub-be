@@ -1,10 +1,11 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { UserIdentityMode } from '@/common/request-context/request-context';
 import {
   type DispatchResult,
   type ObserveAiServiceAttempt,
-  type RequestFor,
-  type ResponseFor,
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
@@ -28,21 +29,33 @@ export interface GradingRequestMetadata {
 }
 
 /**
- * The minimal shape every dispatch command satisfies. `OperationId` is the
- * union of the operation keys in the catalog, so adding a catalog entry
- * widens this automatically — no edit here.
+ * The command for one operation `K` of contract map `M`: the operation
+ * literal and that operation's own input type travel together (#2260), so a
+ * command cannot name one operation and carry another operation's input.
  */
-export type BaseGradingCommand = GradingRequestMetadata & {
-  readonly operation: OperationId;
-  readonly input: RequestFor<OperationId>;
+export type CommandFor<
+  K extends keyof M,
+  M extends OperationContractShape = OperationContractMap,
+> = GradingRequestMetadata & {
+  readonly operation: K;
+  readonly input: M[K]['input'];
   readonly idempotencyKey?: string;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 
-export type ResponseForCommand<C extends BaseGradingCommand> = ResponseFor<
-  C['operation']
->;
+/**
+ * The minimal shape every dispatch command satisfies, correlated by the
+ * contract map `M`: the union of `CommandFor<K, M>` over every key of `M`.
+ * The default `M` is the production contract map, whose keys are exactly
+ * the catalog's `OperationId` set, so adding a catalog entry widens this
+ * automatically once its contract entry exists — no edit here.
+ */
+export type BaseGradingCommand<
+  M extends OperationContractShape = OperationContractMap,
+> = {
+  readonly [K in keyof M]: CommandFor<K, M>;
+}[keyof M];
 
 /**
  * The grading port both feature modules dispatch through. Declared and bound
@@ -53,10 +66,12 @@ export type ResponseForCommand<C extends BaseGradingCommand> = ResponseFor<
  * AGENTS.md puts pure adapters in `src/downstream` rather than in a feature
  * module.
  */
-export interface GradingOrchestratorPort {
-  execute<C extends BaseGradingCommand>(
-    command: C,
-  ): Promise<DispatchResult<ResponseForCommand<C>>>;
+export interface GradingOrchestratorPort<
+  M extends OperationContractShape = OperationContractMap,
+> {
+  execute<K extends keyof M>(
+    command: CommandFor<K, M>,
+  ): Promise<DispatchResult<M[K]['output']>>;
 }
 
 export const GRADING_ORCHESTRATOR = Symbol('GRADING_ORCHESTRATOR');

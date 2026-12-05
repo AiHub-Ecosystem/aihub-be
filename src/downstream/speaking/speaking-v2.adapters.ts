@@ -1,18 +1,7 @@
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { RequestContext } from '@/common/request-context/request-context';
-import type {
-  SpeakingV2PartGradeInput,
-  SpeakingV2PartPath,
-  SpeakingV2QuestionGradeInput,
-  SpeakingV2ResponsePath,
-  SpeakingV2TestGradeInput,
-  SpeakingV2TestPath,
-} from '@/contracts/speaking/v2/inputs';
-import type { SpeakingV2PartResult } from '@/contracts/speaking/v2/part-result';
-import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
-import type { SpeakingV2TestResult } from '@/contracts/speaking/v2/test-result';
 import { toProviderSpeakingTestType } from '@/contracts/speaking/v2/test-type';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type {
   DownstreamMultipartBody,
   DownstreamRequest,
@@ -61,132 +50,120 @@ function withProviderTestType<
     : { ...rest, test_type: toProviderSpeakingTestType(test_type) };
 }
 
-export const speakingV2QuestionGradingAdapter: DownstreamAdapter<
-  SpeakingV2QuestionGradeInput,
-  SpeakingV2QuestionResult
-> = {
-  operation: 'speaking.v2.question-grading',
-  downstream: 'ai-speaking',
+export const speakingV2QuestionGradingAdapter: DownstreamAdapterFor<'speaking.v2.question-grading'> =
+  {
+    operation: 'speaking.v2.question-grading',
+    downstream: 'ai-speaking',
 
-  buildRequest(input, context): DownstreamRequest {
-    const fields: Record<string, string> = {
-      part: String(input.part),
-      question_id: input.questionId,
-    };
-    if (input.promptText !== undefined)
-      fields['prompt_text'] = input.promptText;
-    if (input.testType !== undefined) {
-      fields['test_type'] = toProviderSpeakingTestType(input.testType);
-    }
-    if (input.testCode !== undefined) fields['test_code'] = input.testCode;
-    if (input.partResultId !== undefined) {
-      fields['part_result_id'] = input.partResultId;
-    }
+    buildRequest(input, context): DownstreamRequest {
+      const fields: Record<string, string> = {
+        part: String(input.part),
+        question_id: input.questionId,
+      };
+      if (input.promptText !== undefined)
+        fields['prompt_text'] = input.promptText;
+      if (input.testType !== undefined) {
+        fields['test_type'] = toProviderSpeakingTestType(input.testType);
+      }
+      if (input.testCode !== undefined) fields['test_code'] = input.testCode;
+      if (input.partResultId !== undefined) {
+        fields['part_result_id'] = input.partResultId;
+      }
 
-    const body: DownstreamMultipartBody = {
-      kind: 'multipart',
-      fields,
-      file: {
-        fieldName: 'audio',
-        blob: input.audio.blob,
-        filename: input.audio.filename,
-        contentType: input.audio.contentType || 'application/octet-stream',
-      },
-    };
-    return {
-      method: 'POST',
-      path: OPERATION_CATALOG['speaking.v2.question-grading'].downstreamPath,
-      headers: requiredSpeakingIdentityHeaders(context),
-      body,
-    };
-  },
+      const body: DownstreamMultipartBody = {
+        kind: 'multipart',
+        fields,
+        file: {
+          fieldName: 'audio',
+          blob: input.audio.blob,
+          filename: input.audio.filename,
+          contentType: input.audio.contentType || 'application/octet-stream',
+        },
+      };
+      return {
+        method: 'POST',
+        path: OPERATION_CATALOG['speaking.v2.question-grading'].downstreamPath,
+        headers: requiredSpeakingIdentityHeaders(context),
+        body,
+      };
+    },
 
-  parseResponse: (response) => parseSpeakingV2QuestionResult(response.body),
-  parseError,
-};
+    parseResponse: (response) => parseSpeakingV2QuestionResult(response.body),
+    parseError,
+  };
 
-export const speakingV2PartGradingAdapter: DownstreamAdapter<
-  SpeakingV2PartGradeInput,
-  SpeakingV2PartResult
-> = {
-  operation: 'speaking.v2.part-grading',
-  downstream: 'ai-speaking',
-  buildRequest: (input, context) =>
-    jsonRequest(
-      OPERATION_CATALOG['speaking.v2.part-grading'].downstreamPath,
-      context,
-      withProviderTestType(input),
-    ),
-  parseResponse: (response) => parseSpeakingV2PartResult(response.body),
-  parseError,
-};
-
-export const speakingV2TestGradingAdapter: DownstreamAdapter<
-  SpeakingV2TestGradeInput,
-  SpeakingV2TestResult
-> = {
-  operation: 'speaking.v2.test-grading',
-  downstream: 'ai-speaking',
-  buildRequest: (input, context) =>
-    jsonRequest(
-      OPERATION_CATALOG['speaking.v2.test-grading'].downstreamPath,
-      context,
-      withProviderTestType(input),
-    ),
-  parseResponse: (response) => parseSpeakingV2TestResult(response.body),
-  parseError,
-};
-
-export const speakingV2ResponseGetAdapter: DownstreamAdapter<
-  SpeakingV2ResponsePath,
-  SpeakingV2QuestionResult
-> = {
-  operation: 'speaking.v2.response-get',
-  downstream: 'ai-speaking',
-  buildRequest: (input, context) =>
-    readRequest(
-      OPERATION_CATALOG['speaking.v2.response-get'].downstreamPath.replace(
-        '{response_id}',
-        encodeURIComponent(input.response_id),
+export const speakingV2PartGradingAdapter: DownstreamAdapterFor<'speaking.v2.part-grading'> =
+  {
+    operation: 'speaking.v2.part-grading',
+    downstream: 'ai-speaking',
+    buildRequest: (input, context) =>
+      jsonRequest(
+        OPERATION_CATALOG['speaking.v2.part-grading'].downstreamPath,
+        context,
+        withProviderTestType(input),
       ),
-      context,
-    ),
-  parseResponse: (response) => parseSpeakingV2QuestionResult(response.body),
-  parseError,
-};
+    parseResponse: (response) => parseSpeakingV2PartResult(response.body),
+    parseError,
+  };
 
-export const speakingV2PartGetAdapter: DownstreamAdapter<
-  SpeakingV2PartPath,
-  SpeakingV2PartResult
-> = {
-  operation: 'speaking.v2.part-get',
-  downstream: 'ai-speaking',
-  buildRequest: (input, context) =>
-    readRequest(
-      OPERATION_CATALOG['speaking.v2.part-get'].downstreamPath.replace(
-        '{part_result_id}',
-        encodeURIComponent(input.part_result_id),
+export const speakingV2TestGradingAdapter: DownstreamAdapterFor<'speaking.v2.test-grading'> =
+  {
+    operation: 'speaking.v2.test-grading',
+    downstream: 'ai-speaking',
+    buildRequest: (input, context) =>
+      jsonRequest(
+        OPERATION_CATALOG['speaking.v2.test-grading'].downstreamPath,
+        context,
+        withProviderTestType(input),
       ),
-      context,
-    ),
-  parseResponse: (response) => parseSpeakingV2PartResult(response.body),
-  parseError,
-};
+    parseResponse: (response) => parseSpeakingV2TestResult(response.body),
+    parseError,
+  };
 
-export const speakingV2TestGetAdapter: DownstreamAdapter<
-  SpeakingV2TestPath,
-  SpeakingV2TestResult
-> = {
-  operation: 'speaking.v2.test-get',
-  downstream: 'ai-speaking',
-  buildRequest: (input, context) =>
-    readRequest(
-      OPERATION_CATALOG['speaking.v2.test-get'].downstreamPath.replace(
-        '{test_id}',
-        encodeURIComponent(input.test_id),
+export const speakingV2ResponseGetAdapter: DownstreamAdapterFor<'speaking.v2.response-get'> =
+  {
+    operation: 'speaking.v2.response-get',
+    downstream: 'ai-speaking',
+    buildRequest: (input, context) =>
+      readRequest(
+        OPERATION_CATALOG['speaking.v2.response-get'].downstreamPath.replace(
+          '{response_id}',
+          encodeURIComponent(input.response_id),
+        ),
+        context,
       ),
-      context,
-    ),
-  parseResponse: (response) => parseSpeakingV2TestResult(response.body),
-  parseError,
-};
+    parseResponse: (response) => parseSpeakingV2QuestionResult(response.body),
+    parseError,
+  };
+
+export const speakingV2PartGetAdapter: DownstreamAdapterFor<'speaking.v2.part-get'> =
+  {
+    operation: 'speaking.v2.part-get',
+    downstream: 'ai-speaking',
+    buildRequest: (input, context) =>
+      readRequest(
+        OPERATION_CATALOG['speaking.v2.part-get'].downstreamPath.replace(
+          '{part_result_id}',
+          encodeURIComponent(input.part_result_id),
+        ),
+        context,
+      ),
+    parseResponse: (response) => parseSpeakingV2PartResult(response.body),
+    parseError,
+  };
+
+export const speakingV2TestGetAdapter: DownstreamAdapterFor<'speaking.v2.test-get'> =
+  {
+    operation: 'speaking.v2.test-get',
+    downstream: 'ai-speaking',
+    buildRequest: (input, context) =>
+      readRequest(
+        OPERATION_CATALOG['speaking.v2.test-get'].downstreamPath.replace(
+          '{test_id}',
+          encodeURIComponent(input.test_id),
+        ),
+        context,
+      ),
+    parseResponse: (response) => parseSpeakingV2TestResult(response.body),
+    parseError,
+  };

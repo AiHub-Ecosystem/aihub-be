@@ -1,6 +1,10 @@
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { OperationId } from '@/catalog/operation-id';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type {
+  DownstreamAdapter,
+  DownstreamAdapterFor,
+} from '@/downstream/downstream-adapter';
+import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 
 import { PRODUCTION_ADAPTERS } from './gateway.module';
 
@@ -51,5 +55,34 @@ describe('production dispatch adapter registry (#2047)', () => {
     expect(() =>
       assertOneAdapterPerOperation([...PRODUCTION_ADAPTERS, first]),
     ).toThrow(`${first.operation}: expected 1 adapter, found 2`);
+  });
+
+  it('names an adapter whose operation has no catalog entry', () => {
+    const [first] = PRODUCTION_ADAPTERS;
+    if (first === undefined) throw new Error('production registry is empty');
+
+    const unknown = {
+      ...first,
+      operation: 'writing.unknown.grade' as OperationId,
+    };
+    expect(() =>
+      assertOneAdapterPerOperation([...PRODUCTION_ADAPTERS, unknown]),
+    ).toThrow('writing.unknown.grade: adapter has no catalog entry');
+  });
+
+  it('checks a declared operation against its contract entry', () => {
+    // Compile-time (#2260): an adapter cannot satisfy another operation's
+    // contract entry; `bun run type-check` reports the assignment below as
+    // an unused `@ts-expect-error` if that correlation is lost.
+    // @ts-expect-error task2 adapter does not satisfy the task1 contract entry
+    const mismatched: DownstreamAdapterFor<'writing.task1.grade'> =
+      task2GradeAdapter;
+    void mismatched;
+
+    expect(
+      PRODUCTION_ADAPTERS.every((adapter) =>
+        Object.hasOwn(OPERATION_CATALOG, adapter.operation),
+      ),
+    ).toBe(true);
   });
 });

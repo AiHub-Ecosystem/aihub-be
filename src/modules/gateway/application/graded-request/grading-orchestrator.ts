@@ -7,6 +7,10 @@ import {
   OPERATION_CATALOG,
   type OperationDef,
 } from '@/catalog/operation-catalog';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { OperationId } from '@/catalog/operation-id';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
@@ -20,17 +24,14 @@ import {
 import {
   type DispatchResult,
   type OperationDispatcherPort,
-  type RequestFor,
-  type ResponseFor,
 } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import type {
   IdempotencyServicePort,
   IdempotencyWorkContext,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import type {
-  BaseGradingCommand,
+  CommandFor,
   GradingOrchestratorPort,
-  ResponseForCommand,
 } from './grading-orchestrator.port';
 
 export type CatalogLookup = Readonly<
@@ -42,7 +43,7 @@ export type CatalogLookup = Readonly<
 
 function isMalformed(
   value: Record<string, unknown>,
-  operation: OperationId,
+  operation: string,
 ): boolean {
   return (
     value['operation'] !== operation ||
@@ -53,11 +54,11 @@ function isMalformed(
   );
 }
 
-function decodeStoredResult<K extends OperationId>(
+function decodeStoredResult<TOutput>(
   value: unknown,
-  operation: K,
+  operation: string,
   def: Pick<OperationDef, 'responseContract'>,
-): DispatchResult<ResponseFor<K>> {
+): DispatchResult<TOutput> {
   const data =
     isRecord(value) &&
     !isMalformed(value, operation) &&
@@ -72,12 +73,12 @@ function decodeStoredResult<K extends OperationId>(
 
   return withDispatchTelemetry(
     {
-      operation,
+      operation: operation as OperationId,
       data,
       downstreamMs: value['downstreamMs'] as number,
     },
     readDispatchTelemetry(value),
-  ) as DispatchResult<ResponseFor<K>>;
+  ) as DispatchResult<TOutput>;
 }
 
 /**
@@ -88,7 +89,7 @@ function decodeStoredResult<K extends OperationId>(
 function parseStoredData(
   contract: TSchema,
   data: unknown,
-  operation: OperationId,
+  operation: string,
 ): unknown {
   // Older completed Writing v2 results lack this field; preserve their shape
   // on replay. Fresh provider responses remain strict in the adapter.
@@ -120,19 +121,23 @@ function parseStoredData(
   }
 }
 
-export class GradingOrchestrator implements GradingOrchestratorPort {
+export class GradingOrchestrator<
+  M extends OperationContractShape = OperationContractMap,
+> implements GradingOrchestratorPort<M>
+{
   constructor(
-    private readonly dispatcher: OperationDispatcherPort,
+    private readonly dispatcher: OperationDispatcherPort<M>,
     private readonly idempotency: IdempotencyServicePort,
     private readonly catalog: CatalogLookup = OPERATION_CATALOG,
   ) {}
 
-  async execute<C extends BaseGradingCommand>(
-    command: C,
-  ): Promise<DispatchResult<ResponseForCommand<C>>> {
-    const def = this.catalog[command.operation];
+  async execute<K extends keyof M>(
+    command: CommandFor<K, M>,
+  ): Promise<DispatchResult<M[K]['output']>> {
+    const operation = command.operation as string;
+    const def = this.catalog[operation];
     if (def === undefined) {
-      throw internalError(`Unknown operation: ${command.operation}`);
+      throw internalError(`Unknown operation: ${operation}`);
     }
     const context = createRequestContext({
       requestId: command.requestId,
@@ -154,20 +159,17 @@ export class GradingOrchestrator implements GradingOrchestratorPort {
 
     const dispatch = (
       work?: IdempotencyWorkContext,
-    ): Promise<DispatchResult<ResponseForCommand<C>>> => {
+    ): Promise<DispatchResult<M[K]['output']>> => {
       command.onDispatchStart?.();
       return (async () => {
-        const result = (await this.dispatcher.dispatch(
+        const result = await this.dispatcher.dispatch(
           command.operation,
-          // TS cannot correlate a generic command's `operation` with its own
-          // `input`; the constraint on `BaseGradingCommand` already ties them,
-          // so this narrows the union one generic command carries.
-          command.input as RequestFor<C['operation']>,
+          command.input,
           work === undefined
             ? context
             : { ...context, signal: work.signal, deadlineAt: work.deadlineAt },
           command.onAiServiceAttemptSettled,
-        )) as DispatchResult<ResponseForCommand<C>>;
+        );
         command.onAiServiceResultAvailable?.();
         return result;
       })();
@@ -188,20 +190,20 @@ export class GradingOrchestrator implements GradingOrchestratorPort {
         );
       }
       return {
-        ...decodeStoredResult(
+        ...decodeStoredResult<M[K]['output']>(
           preloadedReplay.responseBody,
-          command.operation,
+          operation,
           def,
         ),
         downstreamMs: 0,
         idempotentReplay: true,
-      } as DispatchResult<ResponseForCommand<C>>;
+      } as DispatchResult<M[K]['output']>;
     }
 
     const execution = await this.idempotency.execute(
       {
         organizationId: command.organizationId,
-        operation: command.operation,
+        operation: operation as OperationId,
         ...(command.idempotencyKey === undefined
           ? {}
           : { idempotencyKey: command.idempotencyKey }),
@@ -216,10 +218,7 @@ export class GradingOrchestrator implements GradingOrchestratorPort {
           : { backgroundLifecycle: command.backgroundLifecycle }),
       },
       dispatch,
-      (value) =>
-        decodeStoredResult(value, command.operation, def) as DispatchResult<
-          ResponseForCommand<C>
-        >,
+      (value) => decodeStoredResult<M[K]['output']>(value, operation, def),
     );
 
     return execution.replay

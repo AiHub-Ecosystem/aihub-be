@@ -1,10 +1,11 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   DispatchResult,
   ObserveAiServiceAttempt,
-  RequestFor,
-  ResponseFor,
 } from './operation-dispatcher.port';
 
 /** What the dispatch policy hands the transport for the one call it may make. */
@@ -18,9 +19,12 @@ export interface TransportCall {
   readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
 }
 
-export interface PreparedDispatch<O extends OperationId> {
+export interface PreparedDispatch<
+  O extends keyof M,
+  M extends OperationContractShape = OperationContractMap,
+> {
   /** Makes the one downstream call; maps status, parses, and logs a failure. */
-  send(call: TransportCall): Promise<DispatchResult<ResponseFor<O>>>;
+  send(call: TransportCall): Promise<DispatchResult<M[O]['output']>>;
 }
 
 /**
@@ -30,12 +34,14 @@ export interface PreparedDispatch<O extends OperationId> {
  * those and calls `prepare` first so a misconfigured operation fails before
  * anything is reserved or recorded.
  */
-export interface OperationTransportPort {
-  prepare<O extends OperationId>(
+export interface OperationTransportPort<
+  M extends OperationContractShape = OperationContractMap,
+> {
+  prepare<O extends keyof M>(
     operation: O,
-    input: RequestFor<O>,
+    input: M[O]['input'],
     context: RequestContext,
-  ): Promise<PreparedDispatch<O>>;
+  ): Promise<PreparedDispatch<O, M>>;
   /** True when `error` proves the request never left this process. */
   isUndelivered(error: unknown): boolean;
   /** True only for connection failures that prove the request was never sent. */
