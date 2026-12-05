@@ -5,4 +5,4 @@ export {
   type MeteringModel,
   type MeteringStatus,
   type MeteringUsage,
-} from '@/modules/metering/application/usage-recording/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/metering-finalizer.port';

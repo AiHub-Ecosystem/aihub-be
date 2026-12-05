@@ -1,0 +1,151 @@
+import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Counter, Gauge, Histogram } from '@prometheus-io/client';
+
+import { registry } from '@/common/observability/metrics/metrics';
+import { Singleflight } from '@/common/singleflight';
+import type {
+  RecordSpeakingGradingJobOutcome,
+  SpeakingGradingJobMetricsPort,
+  SpeakingGradingJobRepositoryPort,
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
+
+type QueueAgeSource = Pick<
+  SpeakingGradingJobRepositoryPort,
+  'oldestQueuedCreatedAt'
+>;
+
+const queueEnvironments = ['production', 'sandbox'] as const;
+const organizationClasses = ['self_serve', 'provisioned', 'sandbox'] as const;
+const queueScrapes = new Singleflight<QueueAgeSource, void>();
+let queueAgeSource: QueueAgeSource | undefined;
+
+const oldestQueueAge = new Gauge({
+  name: 'aihub_speaking_grading_job_oldest_queued_age_seconds',
+  help: 'Age of the oldest durable queued Speaking grading job per Environment.',
+  labelNames: ['queue_environment'],
+  registers: [registry],
+  collect(): Promise<void> | undefined {
+    const source = queueAgeSource;
+    if (source === undefined) return;
+    return queueScrapes.run(source, async () => {
+      try {
+        const oldest = await source.oldestQueuedCreatedAt();
+        if (source !== queueAgeSource) return;
+        const now = Date.now();
+        for (const environment of queueEnvironments) {
+          const createdAt = oldest[environment]?.getTime() ?? now;
+          this.set(
+            { queue_environment: environment },
+            Math.max(0, now - createdAt) / 1_000,
+          );
+        }
+      } catch {
+        if (source === queueAgeSource) this.reset();
+      }
+    });
+  },
+});
+
+export class SpeakingGradingJobQueueAgeRegistrar
+  implements OnModuleInit, OnModuleDestroy
+{
+  constructor(private readonly repository: QueueAgeSource) {}
+
+  onModuleInit(): void {
+    queueAgeSource = this.repository;
+  }
+
+  onModuleDestroy(): void {
+    if (queueAgeSource !== this.repository) return;
+    queueAgeSource = undefined;
+    oldestQueueAge.reset();
+  }
+}
+
+const jobOutcomes = new Counter({
+  name: 'aihub_speaking_grading_job_outcomes_total',
+  help: 'Speaking grading jobs reaching a committed terminal status.',
+  labelNames: ['outcome'],
+  registers: [registry],
+});
+
+for (const outcome of ['succeeded', 'failed'] as const) {
+  jobOutcomes.inc({ outcome }, 0);
+}
+
+export const recordSpeakingGradingJobOutcome: RecordSpeakingGradingJobOutcome =
+  (outcome, count) => {
+    if (count > 0) jobOutcomes.inc({ outcome }, count);
+  };
+
+const queueWait = new Histogram({
+  name: 'aihub_speaking_grading_job_queue_wait_seconds',
+  help: 'Time from Speaking grading job creation to a permitted claim.',
+  labelNames: ['queue_environment', 'organization_class'],
+  buckets: [1, 5, 15, 30, 60, 120, 300, 600, 900],
+  registers: [registry],
+});
+
+const jobDuration = new Histogram({
+  name: 'aihub_speaking_grading_job_duration_seconds',
+  help: 'Time from Speaking grading job claim to committed terminal status.',
+  labelNames: ['queue_environment'],
+  buckets: [15, 30, 60, 90, 120, 180, 240, 300, 600],
+  registers: [registry],
+});
+
+const expiredJobs = new Counter({
+  name: 'aihub_speaking_grading_job_expired_total',
+  help: 'Speaking grading jobs ending with JOB_EXPIRED.',
+  labelNames: ['queue_environment', 'organization_class'],
+  registers: [registry],
+});
+
+const permitRefusals = new Counter({
+  name: 'aihub_speaking_grading_job_permit_refusals_total',
+  help: 'Speaking grading jobs returned to the queue after permit refusal.',
+  labelNames: ['queue_environment'],
+  registers: [registry],
+});
+
+for (const environment of queueEnvironments) {
+  permitRefusals.inc({ queue_environment: environment }, 0);
+  for (const organizationClass of organizationClasses) {
+    expiredJobs.inc(
+      { queue_environment: environment, organization_class: organizationClass },
+      0,
+    );
+  }
+}
+
+export const recordSpeakingGradingJobMetrics: SpeakingGradingJobMetricsPort = {
+  recordQueueWait: ({ environment, organizationClass, seconds }) => {
+    queueWait.observe(
+      {
+        queue_environment: environment,
+        organization_class: organizationClass,
+      },
+      Math.max(0, seconds),
+    );
+  },
+  recordDuration: ({ environment, seconds }) => {
+    jobDuration.observe(
+      { queue_environment: environment },
+      Math.max(0, seconds),
+    );
+  },
+  recordExpired: ({ environment, organizationClass, count }) => {
+    if (count > 0) {
+      expiredJobs.inc(
+        {
+          queue_environment: environment,
+          organization_class: organizationClass,
+        },
+        count,
+      );
+    }
+  },
+  recordPermitRefusal: ({ environment }) => {
+    permitRefusals.inc({ queue_environment: environment }, 1);
+  },
+};

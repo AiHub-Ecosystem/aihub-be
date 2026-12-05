@@ -6,6 +6,7 @@ paths:
 # Domain layer rules
 
 - Domain code is pure TypeScript and contains entities, value objects, invariants, and domain errors only.
+- In a module with two or more features, keep owned rules and specs under `<module>/<feature>/domain/` and genuinely module-wide rules under `shared/domain/` (ADR-0232). A single-feature module may keep `<module>/domain/`; create no empty domain layer.
 - Do not import NestJS, Fastify, TypeBox, `undici`, `jose`, Prisma, Drizzle, Postgres, Redis, environment loaders, or filesystem/network APIs.
 - Do not import from `application`, `infrastructure`, or `presentation`; domain depends only on itself and standard-library value types.
 - Never read request headers or environment variables. Pass validated values explicitly.

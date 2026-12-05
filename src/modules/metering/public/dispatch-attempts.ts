@@ -4,4 +4,4 @@ export {
   type DispatchAttemptDrainPort,
   type DispatchAttemptRecordPort,
   type DispatchAttemptStart,
-} from '@/modules/metering/application/usage-recording/dispatch-attempt-record.port';
+} from '@/modules/metering/usage-recording/application/dispatch-attempt-record.port';

@@ -1,11 +1,11 @@
 import { AppError } from '@/common/errors/app-error';
 import { isEndUserId } from '@/common/security/end-user-id';
+import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
   type PublicJsonWebKey,
   type PublicJsonWebKeySet,
   parsePublicJsonWebKeySet,
-} from '@/modules/identity/domain/organization-identity-config';
-import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
 import { SANDBOX_ASSERTION_AUDIENCE } from './sandbox-assertion-signer.port';
 import type {

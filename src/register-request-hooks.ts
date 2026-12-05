@@ -1,13 +1,13 @@
 import type { Tracer } from '@opentelemetry/api';
 import type { FastifyInstance } from 'fastify';
 
+import type { SheddingLevelPort } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { registerRequestIdResponseHeader } from './common/http/hooks/request-id-response-header.hook';
 import { registerRequestLifecycle } from './common/http/hooks/request-lifecycle.hook';
 import { registerRequestTiming } from './common/http/hooks/request-timing.hook';
 import { registerRequestTracing } from './common/http/hooks/request-tracing.hook';
 import { registerSecurityHeaders } from './common/http/hooks/security-headers.hook';
-import type { SheddingLevelPort } from './modules/gateway/application/shedding/shedding-level.port';
 import {
   type RequestTier,
   registerSheddingGuard,

@@ -14,7 +14,7 @@ import {
   createWebSessionTestSuite,
   expectWebSessionUnavailable,
 } from '@/modules/auth/testing/web-session.spec-support';
-import { registerRequestCompletionLog } from '@/modules/metering/presentation/request-completion-log.hook';
+import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const URL = '/v1/auth/web-sessions';
 const RESET_PASSWORD_URL = '/v1/auth/reset-password';

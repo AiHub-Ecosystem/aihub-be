@@ -1,5 +1,5 @@
+import { SANDBOX_TRIAL_SCOPE } from '@/modules/identity/api-keys/domain/api-key';
 import { LOCK_ORGANIZATION_SQL } from '@/modules/identity/api-keys/infrastructure/organization-api-key-attribution';
-import { SANDBOX_TRIAL_SCOPE } from '@/modules/identity/domain/api-key';
 import {
   type SandboxTrialIssuanceOutcome,
   type SandboxTrialRecordPort,

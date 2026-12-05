@@ -1,6 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
-import type { TrialDispatchAuthorization } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
+import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import {
   sandboxTrialApprovedForMonth,
   sandboxTrialDenied,

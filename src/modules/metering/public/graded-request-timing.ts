@@ -5,4 +5,4 @@ export {
   requestGradedCompletionMs,
   requestGradedDimensions,
   setGradedRequestDimensions,
-} from '@/modules/metering/presentation/graded-request-timing';
+} from '@/modules/metering/usage-recording/presentation/graded-request-timing';

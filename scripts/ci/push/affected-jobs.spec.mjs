@@ -49,7 +49,7 @@ await test('a documentation-only change runs the static lane', () => {
 });
 
 await test('a source change runs every lane that compiles, tests or boots src', () => {
-  const { jobs } = plan(['src/modules/speaking/application/grade.ts']);
+  const { jobs } = plan(['src/modules/speaking/grading/application/grade.ts']);
   for (const job of [
     'static',
     'test',
@@ -65,7 +65,7 @@ await test('a source change runs every lane that compiles, tests or boots src', 
 
 await test('coverage runs only when all three coverage lanes ran', () => {
   assert.equal(
-    plan(['src/modules/speaking/application/grade.ts']).jobs.coverage,
+    plan(['src/modules/speaking/grading/application/grade.ts']).jobs.coverage,
     true,
   );
 
@@ -76,7 +76,7 @@ await test('coverage runs only when all three coverage lanes ran', () => {
   const partial = plan(['test/db/shared/database.ts']);
   assert.equal(partial.jobs.coverage, true);
   assert.equal(
-    plan(['src/modules/speaking/application/grade.ts']).jobs[
+    plan(['src/modules/speaking/grading/application/grade.ts']).jobs[
       'tenant-isolation'
     ],
     true,

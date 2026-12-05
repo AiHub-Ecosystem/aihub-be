@@ -1,14 +1,14 @@
 import { ulid } from 'ulid';
 
-import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
-import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
+import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import {
   type SpeakingGradingJobBacklogBounds,
   speakingGradingJobBacklogRefusal,
-} from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
-import type { SpeakingGradingJobRepositoryPort } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.port';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
+import type { SpeakingGradingJobRepositoryPort } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';

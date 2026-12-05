@@ -8,7 +8,7 @@
     "dist",
     "coverage",
     "temp",
-    "../../../src/modules/metering/infrastructure/billing/kysely-quota-reconciliation.ts",
-    "../../../src/modules/metering/infrastructure/billing/kysely-quota-reconciliation.spec.ts"
+    "../../../src/modules/metering/quota/infrastructure/kysely-quota-reconciliation.ts",
+    "../../../src/modules/metering/quota/infrastructure/kysely-quota-reconciliation.spec.ts"
   ]
 }

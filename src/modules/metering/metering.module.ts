@@ -6,6 +6,63 @@ import type { ConfigType } from '@nestjs/config';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import {
+  PUBLIC_API_MAJOR_USAGE_BUFFER,
+  PUBLIC_API_MAJOR_USAGE_REPOSITORY,
+  PublicApiMajorUsageBuffer,
+  type PublicApiMajorUsageRepositoryPort,
+} from '@/modules/metering/public-api-usage/application/public-api-major-usage';
+import { PublicApiMajorUsageFlusher } from '@/modules/metering/public-api-usage/application/public-api-major-usage-flusher';
+import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
+import { recordPublicApiMajorUsageDrop } from '@/modules/metering/public-api-usage/infrastructure/public-api-major-usage-drop-metric';
+import { PublicApiMajorUsageScheduler } from '@/modules/metering/public-api-usage/infrastructure/public-api-major-usage.scheduler';
+import {
+  MONTHLY_BILLABLE_USAGE,
+  type MonthlyBillableUsagePort,
+} from '@/modules/metering/quota/application/monthly-billable-usage.port';
+import {
+  QUOTA_COUNTER,
+  QUOTA_COUNTER_OVERWRITE,
+  QUOTA_COUNTER_SEED,
+  type QuotaCounterOverwritePort,
+  type QuotaCounterPort,
+} from '@/modules/metering/quota/application/quota-counter.port';
+import { QuotaReconciliationService } from '@/modules/metering/quota/application/quota-reconciliation';
+import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
+import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository';
+import { QuotaReconciliationScheduler } from '@/modules/metering/quota/infrastructure/quota-reconciliation.scheduler';
+import {
+  REDIS_METERING_CLIENT,
+  type RedisMeteringClient,
+  createRedisMeteringClient,
+} from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
+import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
+import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
+import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/usage-recording/application/dispatch-attempt-record.port';
+import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import {
+  METERING_FAILURE_LOGGER,
+  type MeteringFailureLoggerPort,
+} from '@/modules/metering/usage-recording/application/metering-logger.port';
+import {
+  METERING_TELEMETRY,
+  type MeteringTelemetryPort,
+} from '@/modules/metering/usage-recording/application/metering-telemetry.port';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import {
+  USAGE_REPOSITORY,
+  type UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/usage-repository.port';
+import { DispatchAttemptMetricsRegistrar } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics.registrar';
+import { NestMeteringFailureLogger } from '@/modules/metering/usage-recording/infrastructure/nest-metering-failure.logger';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
+import {
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -15,63 +72,6 @@ import {
   type RuntimeConnectionConfigurationPort,
 } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
-import {
-  MONTHLY_BILLABLE_USAGE,
-  type MonthlyBillableUsagePort,
-} from './application/billing/monthly-billable-usage.port';
-import {
-  PUBLIC_API_MAJOR_USAGE_BUFFER,
-  PUBLIC_API_MAJOR_USAGE_REPOSITORY,
-  PublicApiMajorUsageBuffer,
-  type PublicApiMajorUsageRepositoryPort,
-} from './application/billing/public-api-major-usage';
-import { PublicApiMajorUsageFlusher } from './application/billing/public-api-major-usage-flusher';
-import { QuotaReconciliationService } from './application/billing/quota-reconciliation';
-import {
-  QUOTA_COUNTER,
-  QUOTA_COUNTER_OVERWRITE,
-  QUOTA_COUNTER_SEED,
-  type QuotaCounterOverwritePort,
-  type QuotaCounterPort,
-} from './application/quota/quota-counter.port';
-import { DISPATCH_ATTEMPT_RECORD } from './application/usage-recording/dispatch-attempt-record.port';
-import {
-  METERING_FINALIZER,
-  type MeteringFinalizerPort,
-} from './application/usage-recording/metering-finalizer.port';
-import {
-  METERING_FAILURE_LOGGER,
-  type MeteringFailureLoggerPort,
-} from './application/usage-recording/metering-logger.port';
-import {
-  METERING_TELEMETRY,
-  type MeteringTelemetryPort,
-} from './application/usage-recording/metering-telemetry.port';
-import { MeteringService } from './application/usage-recording/metering.service';
-import {
-  USAGE_REPOSITORY,
-  type UsageRepositoryPort,
-} from './application/usage-recording/usage-repository.port';
-import { PostgresMonthlyBillableUsage } from './infrastructure/billing/postgres-monthly-billable-usage';
-import { PostgresPublicApiMajorUsageRepository } from './infrastructure/billing/postgres-public-api-major-usage.repository';
-import { PostgresQuotaReconciliationRepository } from './infrastructure/billing/postgres-quota-reconciliation.repository';
-import { recordPublicApiMajorUsageDrop } from './infrastructure/billing/public-api-major-usage-drop-metric';
-import { PublicApiMajorUsageScheduler } from './infrastructure/billing/public-api-major-usage.scheduler';
-import { QuotaReconciliationScheduler } from './infrastructure/billing/quota-reconciliation.scheduler';
-import {
-  REDIS_METERING_CLIENT,
-  type RedisMeteringClient,
-  createRedisMeteringClient,
-} from './infrastructure/quota/redis-metering.client';
-import { RedisQuotaCounter } from './infrastructure/quota/redis-quota-counter';
-import { RedisQuotaReconciliationCounter } from './infrastructure/quota/redis-quota-reconciliation.counter';
-import { RedisQuotaSeeder } from './infrastructure/quota/redis-quota-seed';
-import { DispatchAttemptMetricsRegistrar } from './infrastructure/usage-recording/dispatch-attempt-metrics.registrar';
-import { NestMeteringFailureLogger } from './infrastructure/usage-recording/nest-metering-failure.logger';
-import { PostgresDispatchAttemptRepository } from './infrastructure/usage-recording/postgres-dispatch-attempt.repository';
-import { PostgresUsageRepository } from './infrastructure/usage-recording/postgres-usage.repository';
-import { PrometheusMeteringTelemetryAdapter } from './infrastructure/usage-recording/prometheus-metering-telemetry.adapter';
-import { HttpExceptionFilter } from './presentation/http-exception.filter';
 
 @Module({
   imports: [RuntimeConfigurationModule, PersistenceModule, SecretsModule],

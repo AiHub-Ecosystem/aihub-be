@@ -1,14 +1,14 @@
-import type { GradedAdmissionRequest } from '@/modules/gateway/application/graded-admission.port';
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import { RedisConcurrencyLimiter } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import {
   RedisGradedAdmission,
   type RedisGradedAdmissionClient,
-} from '@/modules/gateway/infrastructure/redis-graded-admission';
+} from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis-quota-counter';
-import { RedisQuotaSeeder } from '@/modules/metering/infrastructure/quota/redis-quota-seed';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
 
 import { createTestPool } from '../shared/database';
 

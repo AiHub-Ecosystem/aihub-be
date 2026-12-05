@@ -8,6 +8,7 @@ paths:
 # Module wiring rules
 
 - Nest modules are composition roots: bind application ports to infrastructure implementations here and nowhere else.
+- ADR-0232 changes physical grouping, not Nest boundaries: module-wide composition files may stay at module level, and existing feature-local composition roots stay with their feature. Keep module-wide `public/` and `testing/` support at module level; do not extend Auth's special cross-feature import restrictions to other modules.
 - The composition root is a plugin, not a dependency. Nest and `src/cli` are two of them; a test wiring fakes is a third. Use cases and policies must be exercisable without Nest: if removing the DI container would require editing a use case, the wiring has leaked inward.
 - `src/cli` is a second composition root for the Operator surface. It owns Postgres client lifetimes and may bind adapters for other modules; Auth adapter construction goes through Auth's public operator facades. A command importing application logic directly is reported by `no-cli-module-internal-import`.
 - A module's public seam is its Nest `exports:` array. Before changing or ruling on a cross-module import, read the target module's `exports:` and confirm the symbol is listed: an exported guard is used deliberately and is not a coupling bug.

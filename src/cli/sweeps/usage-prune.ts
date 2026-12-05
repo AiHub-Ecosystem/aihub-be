@@ -1,6 +1,5 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
-import { PostgresUsageRetentionRepository } from '@/modules/metering/infrastructure/billing/postgres-usage-retention.repository';
 import {
   USAGE_PRUNE_BATCH_SIZE,
   UsagePruneError,
@@ -11,6 +10,7 @@ import {
   type UsageRetentionSummary,
   calculateUsageRetentionCutoff,
 } from '@/modules/metering/public/usage-retention';
+import { PostgresUsageRetentionRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository';
 import {
   WRITING_CHART_REVOCATION_AUDIT_BATCH_SIZE,
   type WritingChartRevocationAuditRepositoryPort,

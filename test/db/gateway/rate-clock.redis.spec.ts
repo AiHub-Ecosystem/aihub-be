@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-import { rateLimitWindow } from '@/modules/gateway/application/rate-limit-window';
+import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
 import { createSandboxTestRedis } from '../shared/database';
 
 async function startWorker(): Promise<{

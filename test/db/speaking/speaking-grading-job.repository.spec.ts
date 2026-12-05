@@ -3,10 +3,10 @@ import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
-import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
-import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
-import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 

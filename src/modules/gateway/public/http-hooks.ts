@@ -1,3 +1,3 @@
-export { registerSheddingGuard } from '@/modules/gateway/presentation/shedding.hook';
-export { recordTierOutcome } from '@/modules/gateway/presentation/shedding-metrics';
-export type { RequestTier } from '@/modules/gateway/application/shedding/request-tier';
+export { registerSheddingGuard } from '@/modules/gateway/admission/presentation/shedding.hook';
+export { recordTierOutcome } from '@/modules/gateway/admission/presentation/shedding-metrics';
+export type { RequestTier } from '@/modules/gateway/admission/application/shedding/request-tier';

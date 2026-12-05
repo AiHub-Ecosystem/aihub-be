@@ -1,11 +1,11 @@
 import { Agent, type Dispatcher, fetch as undiciFetch } from 'undici/index.js';
 
 import { AppError } from '@/common/errors/app-error';
+import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
   isSafeJwksUrl,
   parsePublicJsonWebKeySet,
-} from '@/modules/identity/domain/organization-identity-config';
-import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import {
   invalidJwks,
   unsafeJwksUrl,

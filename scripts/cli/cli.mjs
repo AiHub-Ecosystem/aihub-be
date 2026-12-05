@@ -74,7 +74,7 @@ import {
 /** @typedef {{database: string; host: string | null; port: number | null; database_now: Date}} OperatorDatabaseRow */
 /** @typedef {import('./load-cli-runner.d.cts').CliRunner} CliRunner */
 /** @template {CliRunner} T @typedef {import('./load-cli-runner.d.cts').CliRunnerDescriptor<T>} CliRunnerDescriptor */
-/** @typedef {import('../../src/modules/identity/domain/api-key.ts').GeneratedApiKey} GeneratedApiKey */
+/** @typedef {import('../../src/modules/identity/api-keys/domain/api-key.ts').GeneratedApiKey} GeneratedApiKey */
 /** @typedef {(id: string, environment?: string) => GeneratedApiKey} ApiKeyGenerator */
 /** @typedef {{generateApiKey?: ApiKeyGenerator; default?: {generateApiKey?: ApiKeyGenerator}}} ApiKeyGeneratorModule */
 /** @param {string} name @param {string} exportName @param {string} unavailableMessage */

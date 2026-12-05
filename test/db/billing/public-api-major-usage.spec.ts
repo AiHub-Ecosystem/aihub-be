@@ -3,9 +3,9 @@ import type { Pool } from 'pg';
 import type {
   PublicApiMajorUsageRow,
   PublicApiMajorUsageWrite,
-} from '@/modules/metering/application/billing/public-api-major-usage';
-import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/infrastructure/billing/postgres-public-api-major-usage.repository';
-import type { PrismaMeteringClient } from '@/modules/metering/infrastructure/usage-recording/prisma-metering.client';
+} from '@/modules/metering/public-api-usage/application/public-api-major-usage';
+import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
 

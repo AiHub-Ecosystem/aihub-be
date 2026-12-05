@@ -13,7 +13,7 @@ import type {
   OrganizationAuditActorSource,
   OrganizationAuditOutcome,
   OrganizationAuditTargetType,
-} from '@/modules/identity/domain/organization-audit-event';
+} from '@/modules/identity/audit/domain/organization-audit-event';
 
 import { isRecord } from '@/common/is-record';
 import {

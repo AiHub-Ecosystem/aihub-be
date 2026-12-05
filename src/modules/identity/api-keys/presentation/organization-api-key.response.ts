@@ -1,5 +1,5 @@
 import type { OrganizationApiKey } from '@/contracts/organization/api-key';
-import type { ApiKeyStatus } from '@/modules/identity/domain/api-key';
+import type { ApiKeyStatus } from '@/modules/identity/api-keys/domain/api-key';
 
 interface PublishedApiKey {
   readonly id: string;

@@ -19,7 +19,7 @@ import {
   getRuntimeConnectionConfiguration,
 } from '@/config/runtime-configuration';
 import { MintSandboxAssertionResponseSchema } from '@/contracts/sandbox/assertion';
-import { RATE_LIMITER } from '@/modules/gateway/application/rate-limiter.port';
+import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,

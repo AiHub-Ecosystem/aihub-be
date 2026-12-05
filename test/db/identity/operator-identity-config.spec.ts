@@ -4,7 +4,7 @@ import { ulid } from 'ulid';
 
 import { runSetIdentityConfigCommand } from '@/cli/commands/identity-config';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import type { PublicJsonWebKeySet } from '@/modules/identity/domain/organization-identity-config';
+import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
 import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
 import type {

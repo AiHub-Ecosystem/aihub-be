@@ -1,1 +1,1 @@
-export { SPEAKING_SAMPLE_ANSWER } from '@/modules/speaking/application/speaking-question-catalog';
+export { SPEAKING_SAMPLE_ANSWER } from '@/modules/speaking/questions/application/speaking-question-catalog';

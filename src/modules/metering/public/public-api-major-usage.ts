@@ -9,4 +9,4 @@ export {
   type PublicApiMajorWindow,
   buildPublicApiMajorReport,
   parsePublicApiMajorWindow,
-} from '@/modules/metering/application/billing/public-api-major-usage';
+} from '@/modules/metering/public-api-usage/application/public-api-major-usage';

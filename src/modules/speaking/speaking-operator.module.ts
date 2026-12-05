@@ -5,12 +5,12 @@ import type { PrismaClientHolder } from '@/modules/persistence/persistence.modul
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
-} from './application/audio/speaking-audio-upload.port';
-import { PostgresSpeakingAudioUploadRepository } from './infrastructure/postgres-speaking-audio-upload.repository';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import {
   S3SpeakingAudioAssetStorage,
   type SpeakingAudioAssetStorageOptions,
-} from './infrastructure/s3-speaking-audio-asset.storage';
+} from '@/modules/speaking/audio/infrastructure/s3-speaking-audio-asset.storage';
 
 /** Binds Speaking audio persistence for Operator commands. */
 export function createOperatorSpeakingAudioUploadRepository(

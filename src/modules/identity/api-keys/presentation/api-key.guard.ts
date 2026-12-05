@@ -28,7 +28,7 @@ import {
   type ApiKeyAuthenticatorPort,
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
-import { isAiServiceScope } from '@/modules/identity/domain/api-key';
+import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import {

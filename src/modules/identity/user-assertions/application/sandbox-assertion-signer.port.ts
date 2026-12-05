@@ -1,4 +1,4 @@
-import type { IdentityConfigAlgorithm } from '@/modules/identity/domain/organization-identity-config';
+import type { IdentityConfigAlgorithm } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 
 export const SANDBOX_ASSERTION_AUDIENCE = 'aihub:sandbox';
 

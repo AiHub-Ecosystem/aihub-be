@@ -280,7 +280,7 @@ await test('CodeRabbit config is generated and has disjoint owner scopes', async
       owner: 'identity role',
     },
     {
-      path: 'src/modules/identity/domain/api-key.ts',
+      path: 'src/modules/identity/api-keys/domain/api-key.ts',
       owner: 'identity role',
     },
     {
@@ -303,7 +303,7 @@ await test('CodeRabbit config is generated and has disjoint owner scopes', async
       path: 'scripts/checks/architecture/check-architecture.mjs',
       owner: 'For scripts/checks,',
     },
-    { path: 'src/modules/gateway/application/grade-request.ts' },
+    { path: 'src/modules/gateway/graded-request/application/grade-request.ts' },
   ];
 
   for (const { path, owner } of samplePaths) {

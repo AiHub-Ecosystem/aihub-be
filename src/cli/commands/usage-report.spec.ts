@@ -3,7 +3,7 @@ import type {
   UsageReportRepositoryPort,
   UsageReportSnapshotQuery,
   UsageReportSnapshotRow,
-} from '@/modules/metering/application/billing/usage-completeness-report';
+} from '@/modules/metering/usage-recording/application/usage-completeness-report';
 import {
   formatUsageReportResult,
   parseUsageReportWindow,

@@ -12,13 +12,13 @@ import { AppError } from '@/common/errors/app-error';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { generateRequestId } from '@/common/request-context/request-id';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
+import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import {
   type DispatchResult,
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
-} from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecution,

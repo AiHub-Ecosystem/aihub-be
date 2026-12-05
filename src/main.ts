@@ -6,6 +6,10 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger as PinoNestLogger } from 'nestjs-pino';
 
 import { isRecord } from '@/common/is-record';
+import {
+  SHEDDING_LEVEL,
+  type SheddingLevelPort,
+} from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { createAppFastifyProxyOptions } from './app-fastify-proxy-options';
 import { createAppFastifyErrorOptions } from './common/http/transport/framework-error-responses';
 import {
@@ -22,10 +26,6 @@ import {
 } from './config/bootstrap-configuration';
 import { getRuntimeConfiguration } from './config/runtime-configuration';
 import { registerResendWebhookRawBodyHook } from './modules/auth/public/resend-webhook';
-import {
-  SHEDDING_LEVEL,
-  type SheddingLevelPort,
-} from './modules/gateway/application/shedding/shedding-level.port';
 import { recordTierOutcome } from './modules/gateway/public/http-hooks';
 import { writeRequestCompletion } from './modules/metering/public/http-hooks';
 import {

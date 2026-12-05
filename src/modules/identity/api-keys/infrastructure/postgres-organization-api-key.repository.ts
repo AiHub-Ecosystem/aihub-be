@@ -18,7 +18,7 @@ import type {
   RotateOrganizationApiKeyRecordInput,
   RotateOrganizationApiKeyRecordResult,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { apiKeyStatus } from '@/modules/identity/domain/api-key';
+import { apiKeyStatus } from '@/modules/identity/api-keys/domain/api-key';
 import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
 import {
   dateValue,

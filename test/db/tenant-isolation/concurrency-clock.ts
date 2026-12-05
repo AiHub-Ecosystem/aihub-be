@@ -1,7 +1,7 @@
 import {
   type RedisConcurrencyClient,
   RedisConcurrencyLimiter,
-} from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+} from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 
 export function concurrencyClock(
   client: RedisConcurrencyClient,

@@ -2,14 +2,14 @@ import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { tryLockNonClosedUserAccount } from '@/modules/auth/public/user-account-status';
 import {
-  auditStamp,
-  recordOrganizationAuditDenial,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import {
   type MembershipMutationAuditDraft,
   type OrganizationAuditDenial,
   redactUnavailableMembershipAuditTarget,
-} from '@/modules/identity/domain/organization-audit-event';
+} from '@/modules/identity/audit/domain/organization-audit-event';
+import {
+  auditStamp,
+  recordOrganizationAuditDenial,
+} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import {
   forbidden,
   organizationSuspensionClosesSurface,

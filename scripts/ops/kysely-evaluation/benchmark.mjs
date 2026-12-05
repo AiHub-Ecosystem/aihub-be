@@ -22,7 +22,7 @@ const { QUOTA_RECONCILIATION_SQL } = /** @type {PrismaBenchmarkModule} */ (
   require(
     join(
       root,
-      'dist/modules/metering/infrastructure/billing/postgres-quota-reconciliation.repository.js',
+      'dist/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository.js',
     ),
   )
 );
@@ -33,7 +33,7 @@ function loadKyselyBenchmarkModule() {
     require(
       join(
         root,
-        'dist/modules/metering/infrastructure/billing/kysely-quota-reconciliation.js',
+        'dist/modules/metering/quota/infrastructure/kysely-quota-reconciliation.js',
       ),
     )
   );

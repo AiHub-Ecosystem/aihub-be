@@ -10,8 +10,8 @@ import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { SandboxDemoKeyValidationResponseSchema } from '@/contracts/sandbox/demo-key-validation';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
-import { RATE_LIMITER } from '@/modules/gateway/application/rate-limiter.port';
-import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
+import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
+import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
 import {
   API_KEY_AUTHENTICATOR,

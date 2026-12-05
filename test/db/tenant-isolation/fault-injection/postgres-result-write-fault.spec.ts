@@ -8,14 +8,14 @@ import {
 import {
   METERING_WRITE_TIMEOUT_MS,
   MeteringService,
-} from '@/modules/metering/application/usage-recording/metering.service';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
-import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/infrastructure/usage-recording/prometheus-metering-telemetry.adapter';
+} from '@/modules/metering/usage-recording/application/metering.service';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import {
   type PrismaClientHolder,
   createPrismaClient,
 } from '@/modules/persistence/persistence.module';
-import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 
 import { createTestPool } from '../../shared/database';
 import {

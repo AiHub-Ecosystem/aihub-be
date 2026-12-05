@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
 
-import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,

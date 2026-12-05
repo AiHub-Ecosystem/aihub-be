@@ -4,7 +4,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import {
   PostgresSandboxDispatchBudget,
   releaseSandboxDispatchReservations,
-} from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+} from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
@@ -16,12 +16,12 @@ import { PostgresOrganizationAuditReadRepository } from '@/modules/identity/audi
 import { PostgresOrganizationInvitationReadRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-read.repository';
 import { PostgresOrganizationMembershipReadRepository } from '@/modules/identity/membership/infrastructure/postgres-organization-membership-read.repository';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-dispatch-attempt.repository';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
-import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/infrastructure/postgres-speaking-audio-upload.repository';
-import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 
 /**

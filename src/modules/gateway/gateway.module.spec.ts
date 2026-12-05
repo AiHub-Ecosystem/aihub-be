@@ -7,6 +7,10 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { SpeakingGradeInput } from '@/contracts/speaking/grading';
 import type { GradeTask1Request } from '@/contracts/writing/grading';
+import {
+  OPERATION_DISPATCHER,
+  type OperationDispatcherPort,
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import {
@@ -14,10 +18,6 @@ import {
   type RuntimeSecretProvider,
 } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { useTestRuntimeConfiguration } from '../../../test/support/test-runtime-configuration';
-import {
-  OPERATION_DISPATCHER,
-  type OperationDispatcherPort,
-} from './application/dispatch/operation-dispatcher.port';
 import { GatewayModule } from './gateway.module';
 
 const FIXTURES = join(__dirname, '../../../test/fixtures');

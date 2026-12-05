@@ -27,7 +27,7 @@ function fixture(relativePath: string, contents: string): string {
 }
 
 function sourceFixture(contents: string): string {
-  return fixture('src/modules/identity/domain/api-key.ts', contents);
+  return fixture('src/modules/identity/api-keys/domain/api-key.ts', contents);
 }
 
 beforeEach(() => {

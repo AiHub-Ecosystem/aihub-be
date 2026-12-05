@@ -31,19 +31,19 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'User-scoped avatar rows, no Organization column',
   ],
   [
-    'src/modules/metering/infrastructure/billing/postgres-billing-statement.repository.ts',
+    'src/modules/metering/billing/infrastructure/postgres-billing-statement.repository.ts',
     'Operator billing snapshot, close and adjustment across Organizations',
   ],
   [
-    'src/modules/metering/infrastructure/billing/postgres-public-api-major-usage.repository.ts',
+    'src/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository.ts',
     'fleet-wide collector coverage, no Organization',
   ],
   [
-    'src/modules/metering/infrastructure/billing/postgres-usage-retention.repository.ts',
+    'src/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository.ts',
     'fleet-wide usage pruning job',
   ],
   [
-    'src/modules/gateway/infrastructure/operation-suspension/postgres-operation-suspension.ts',
+    'src/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension.ts',
     'Operator mutation of global control-plane state across Environments',
   ],
   [

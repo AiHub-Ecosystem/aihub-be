@@ -22,7 +22,7 @@ describe('isProductionCode', () => {
   it('keeps production sources', () => {
     expect(
       isProductionCode(
-        'src/modules/metering/application/quota/quota-period.ts',
+        'src/modules/metering/quota/application/quota-period.ts',
       ),
     ).toBe(true);
   });
@@ -32,7 +32,7 @@ describe('isProductionCode', () => {
   it('drops spec files', () => {
     expect(
       isProductionCode(
-        'src/modules/metering/application/quota/quota-period.spec.ts',
+        'src/modules/metering/quota/application/quota-period.spec.ts',
       ),
     ).toBe(false);
   });

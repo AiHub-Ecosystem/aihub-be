@@ -9,7 +9,7 @@ import {
   createWebSessionTestHelpers,
   createWebSessionTestSuite,
 } from '@/modules/auth/testing/web-session.spec-support';
-import { registerRequestCompletionLog } from '@/modules/metering/presentation/request-completion-log.hook';
+import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const VERIFICATION_URL = '/v1/auth/web-sessions/verification';
 const VERIFICATION_TOKEN = 'verified-token-the-reset-must-close';

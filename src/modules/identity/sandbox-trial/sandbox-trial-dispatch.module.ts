@@ -6,7 +6,7 @@ import { RuntimeConfigurationModule } from '@/config/runtime-configuration.modul
 import {
   SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
   type TrialDispatchAuthorization,
-} from '@/modules/gateway/application/sandbox-dispatch-budget.port';
+} from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import {
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,

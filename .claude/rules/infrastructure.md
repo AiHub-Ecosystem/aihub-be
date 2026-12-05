@@ -7,7 +7,7 @@ paths:
 # Infrastructure and downstream rules
 
 - Infrastructure implements application ports and owns I/O, retries, timeouts, cancellation, connection clients, and configuration access.
-- In Identity, keep repositories, adapters, and their specs in `src/modules/identity/<feature>/infrastructure/`; put cross-cutting identity persistence support in `shared/infrastructure/`.
+- In a module with two or more features, keep repositories, adapters, and their specs in `<module>/<feature>/infrastructure/`; put genuinely module-wide support in `shared/infrastructure/` (ADR-0232). A single-feature module may keep `<module>/infrastructure/`. An adapter alone does not establish another feature; create no empty layer and keep each layer and direct concern subfolder within 20 entries.
 - Downstream adapters are pure mappers. They receive a path from the operation catalog and must not choose a client-controlled host or call the network.
 - Keep explicit domain-to-persistence and persistence-to-domain mappers; unsafe casts are not a mapper.
 - Redact API keys, assertions, internal tokens, essays, and raw downstream bodies before logging or attaching error details.

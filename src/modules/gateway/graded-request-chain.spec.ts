@@ -40,19 +40,21 @@ import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/applicat
 import { REFRESH_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/refresh-token.port';
 import { USER_ACCESS_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/user-access-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
+import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import {
   GRADED_ADMISSION,
   type GradedAdmissionDecision,
   type GradedAdmissionRequest,
-} from '@/modules/gateway/application/graded-admission.port';
-import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
+} from '@/modules/gateway/admission/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
-import { SpeakingGradingController } from '@/modules/speaking/presentation/speaking-grading.controller';
-import { SpeakingV2Controller } from '@/modules/speaking/presentation/speaking-v2.controller';
+import { SpeakingGradingController } from '@/modules/speaking/grading/presentation/speaking-grading.controller';
+import { SpeakingV2Controller } from '@/modules/speaking/grading/presentation/speaking-v2.controller';
 import {
   WritingExerciseController,
   WritingGradingController,
@@ -66,8 +68,6 @@ import {
 } from '../../../test/support/cross-module-identity';
 import { fixtureJson } from '../../../test/support/json-fixtures';
 import { useTestRuntimeConfiguration } from '../../../test/support/test-runtime-configuration';
-import { DownstreamCircuitBreakers } from './infrastructure/dispatch/downstream-circuit-breakers';
-import { DownstreamHttpClient } from './infrastructure/dispatch/downstream-http.client';
 
 function operationsServedBy(controller: { prototype: object }): string[] {
   const prototype = controller.prototype as Record<string, unknown>;

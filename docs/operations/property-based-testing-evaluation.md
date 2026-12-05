@@ -31,7 +31,7 @@ property specs state invariants in their test names:
   round-trip and out-of-format values are rejected;
 - `src/modules/idempotency/application/idempotency-fingerprint.property.spec.ts` —
   semantically equal requests fingerprint identically;
-- `src/modules/metering/application/quota/quota-period.property.spec.ts` — every
+- `src/modules/metering/quota/application/quota-period.property.spec.ts` — every
   generated instant lands in a period bounded by UTC month edges, the count rolls at
   the first millisecond of the next month, and month labels round-trip.
 

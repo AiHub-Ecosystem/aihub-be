@@ -6,7 +6,7 @@ import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import { GatewayModule } from '@/modules/gateway/gateway.module';
-import { SuccessEnvelopeInterceptor } from '@/modules/gateway/presentation/success-envelope.interceptor';
+import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
 import { MeteringModule } from '@/modules/metering/metering.module';

@@ -1,11 +1,4 @@
 import { AppError } from '@/common/errors/app-error';
-import {
-  IDENTITY_CONFIG_ALGORITHMS,
-  type IdentityConfigAlgorithm,
-  type IdentityConfigStatus,
-  isSafeJwksUrl,
-  parsePublicJsonWebKeySet,
-} from '@/modules/identity/domain/organization-identity-config';
 import { identityConfigPreconditionHolds } from '@/modules/identity/organization-identity-configuration/application/identity-config-precondition.policy';
 import type {
   OrganizationIdentityConfig,
@@ -14,6 +7,13 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import {
+  IDENTITY_CONFIG_ALGORITHMS,
+  type IdentityConfigAlgorithm,
+  type IdentityConfigStatus,
+  isSafeJwksUrl,
+  parsePublicJsonWebKeySet,
+} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 
 import { isRecord } from '@/common/is-record';
 import {

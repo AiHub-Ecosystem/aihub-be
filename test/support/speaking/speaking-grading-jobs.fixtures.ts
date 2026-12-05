@@ -2,36 +2,36 @@ import { type AppError, internalError } from '@/common/errors/app-error';
 
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
-import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/infrastructure/usage-recording/prometheus-metering-telemetry.adapter';
 import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
+import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import type {
   SpeakingAudioUploadLookup,
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
-} from '@/modules/speaking/application/audio/speaking-audio-upload.port';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import type {
+  SpeakingAudioAsset,
+  SpeakingAudioEnvironment,
+  SpeakingAudioUploadIntent,
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   NewSpeakingGradingJob,
   SpeakingGradingJob,
   SpeakingGradingJobError,
   SpeakingGradingJobOwner,
-} from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import {
   SPEAKING_GRADING_JOB_EXPIRED,
   SPEAKING_GRADING_JOB_POLICY,
   speakingGradingJobOrganizationClass,
-} from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobBacklog,
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobQueuePort,
   SpeakingGradingJobRepositoryPort,
   SpeakingGradingJobWithOrganizationClass,
-} from '@/modules/speaking/application/grading-jobs/speaking-grading-job.port';
-import type {
-  SpeakingAudioAsset,
-  SpeakingAudioEnvironment,
-  SpeakingAudioUploadIntent,
-} from '@/modules/speaking/domain/speaking-audio-asset';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 
 import { fixtureJson } from '../json-fixtures';
 

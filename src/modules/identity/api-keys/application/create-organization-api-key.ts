@@ -5,14 +5,14 @@ import {
   type KeyEnvironment,
   entitlementOfScope,
   isAiServiceScope,
-} from '@/modules/identity/domain/api-key';
-import { isDisplayText } from '@/modules/identity/domain/display-text';
+} from '@/modules/identity/api-keys/domain/api-key';
 import {
   ORGANIZATION_API_KEY_ADMISSION,
   admitOrganizationApiKey,
 } from '@/modules/identity/membership/application/organization-admission';
 import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+import { isDisplayText } from '@/modules/identity/shared/domain/display-text';
 import { generateOrganizationApiKey } from './organization-api-key-generator';
 import type { OrganizationApiKeyPort } from './organization-api-key.port';
 

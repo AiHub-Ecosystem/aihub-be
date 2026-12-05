@@ -16,7 +16,7 @@ import { SpeakingV2QuestionGradeRequestSchema } from '@/contracts/speaking/v2/re
 import type {
   SpeakingMultipartPart,
   SpeakingMultipartSource,
-} from '@/modules/speaking/application/audio/speaking-multipart-parser.port';
+} from '@/modules/speaking/grading/application/speaking-multipart-parser.port';
 import { FastifySpeakingMultipartParser } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
 
 import { assertWithReproducer } from './assert-with-reproducer';

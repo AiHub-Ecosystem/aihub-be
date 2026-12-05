@@ -1,11 +1,11 @@
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,
-} from '@/modules/speaking/application/audio/speaking-audio-upload.port';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import {
   type SpeakingAudioUploadIntent,
   speakingAudioStagingObjectKey,
-} from '@/modules/speaking/domain/speaking-audio-asset';
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
 
 import { runSpeakingAudioUploadSweepCommand } from './speaking-audio-upload-sweep';
 

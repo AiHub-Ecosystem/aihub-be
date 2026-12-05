@@ -1,6 +1,6 @@
 # ADR-0232: Organize business modules by feature count
 
-- Status: Accepted — the complete design was confirmed on 2026-12-05; implementation remains pending under #1579.
+- Status: Accepted — implemented locally on 2026-12-05 under #1579.
 - Date: 2026-12-05
 - Related issue: [#1579](https://github.com/AiHub-Ecosystem/aihub-be/issues/1579)
 - Amends: [ADR-0082](0082-group-repository-files-by-feature-and-purpose.md), [ADR-0090](0090-adopt-layered-clean-architecture-dependency-rule.md), [ADR-0186](0186-graded-request-module-ownership-and-nest-import-direction.md)
@@ -193,8 +193,21 @@ configuration guidance.
    mechanical gates. Keep #1579 open until every required migration,
    documentation update, and final verification is complete.
 
-The complete design was accepted on 2026-12-05. The migrations and guidance
-updates above remain pending; acceptance does not complete #1579.
+The complete design was accepted and implemented locally on 2026-12-05. All
+twelve modules were reviewed against the classification above. Speaking,
+Gateway, and Metering now use their confirmed feature-first groups; Identity's
+domain files follow their owners, Writing's empty infrastructure placeholder
+is removed, and the six single-feature modules retain flat layers. Repository
+guidance, scaffold workflows, callers, public facades, specs, fixtures, and
+active path-based tooling follow the new locations.
+
+Speaking's public multipart parser and JSON hook paths remain re-export
+facades. Multipart field validation uses the standard `parseRequestBody`
+helper while preserving its fixed diagnostics and authenticated field details.
+The atomic job-success and result-ownership write remains unchanged.
+
+This local implementation does not record a production deployment or close
+#1579 on GitHub. Final handoff remains subject to the verification in step 6.
 
 ## Relationship to prior decisions
 
@@ -205,7 +218,7 @@ layout rule while preserving dependency direction and optional layers.
 
 ADR-0186's layer-first Quota paths are amended to
 `src/modules/metering/quota/application/` and
-`src/modules/metering/quota/infrastructure/` for the pending migration. Its
+`src/modules/metering/quota/infrastructure/` in the local implementation. Its
 module ownership and Nest dependency direction, including the #2034 amendment,
 remain in force. Historical decisions and their dated verification evidence
 remain intact.

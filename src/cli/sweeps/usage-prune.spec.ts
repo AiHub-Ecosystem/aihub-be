@@ -2,7 +2,7 @@ import { isRecord } from '@/common/is-record';
 import type {
   UsageRetentionBatch,
   UsageRetentionPort,
-} from '@/modules/metering/application/billing/usage-retention';
+} from '@/modules/metering/usage-recording/application/retention/usage-retention';
 import type { WritingChartRevocationAuditRepositoryPort } from '@/modules/writing/chart-uploads/application/writing-chart-revocation.port';
 import { effectiveMaintenanceTime } from '../../../scripts/cli/operator-safety.cjs';
 import {

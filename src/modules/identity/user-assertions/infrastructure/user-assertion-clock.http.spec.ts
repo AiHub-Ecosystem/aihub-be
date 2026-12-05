@@ -7,7 +7,7 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
-import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';
+import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import {
   API_KEY_AUTHENTICATOR,
   type AuthenticatedApiKey,
@@ -17,11 +17,11 @@ import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-asse
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
-import { HttpExceptionFilter } from '@/modules/metering/presentation/http-exception.filter';
+import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
-import { GetSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/get-speaking-grading-job';
-import { SubmitSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/submit-speaking-grading-job';
-import { SpeakingGradingJobsController } from '@/modules/speaking/presentation/speaking-grading-jobs.controller';
+import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
+import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
+import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
 import { JoseUserAssertionCrypto } from './jose-user-assertion-crypto';
 
 const START = 1_700_000_000;

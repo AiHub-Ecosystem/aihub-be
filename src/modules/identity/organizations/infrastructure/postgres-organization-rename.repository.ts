@@ -1,5 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
-import type { OrganizationAuditDraft } from '@/modules/identity/domain/organization-audit-event';
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/domain/organization-audit-event';
 import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type {
   OrganizationRenameRecordPort,

@@ -12,7 +12,7 @@ import {
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
 import { BloomFilterUserAccessTokenRevocationAdapter } from '@/modules/auth/user-access-tokens/infrastructure/bloom-filter/bloom-filter-user-access-token-revocation.adapter';
 import { JoseUserAccessTokenService } from '@/modules/auth/web-sessions/infrastructure/jose-user-access-token.service';
-import { registerRequestCompletionLog } from '@/modules/metering/presentation/request-completion-log.hook';
+import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const ISSUER = 'https://api.test.aihub.example.com';
 const AUDIENCE = 'aihub-user-api:production';

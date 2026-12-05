@@ -7,7 +7,7 @@ import {
   importJWK,
 } from 'jose';
 
-import type { PublicJsonWebKey } from '@/modules/identity/domain/organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import type {
   UserAssertionCryptoPort,
   UserAssertionProtectedHeader,

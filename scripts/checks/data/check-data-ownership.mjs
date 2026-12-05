@@ -121,23 +121,23 @@ const allowlist = new Map([
     'near-expiry notice reads the recipient email at dispatch (ADR-0120)',
   ],
   [
-    'src/modules/metering/infrastructure/billing/postgres-billing-statement.repository.ts::api_keys',
+    'src/modules/metering/billing/infrastructure/postgres-billing-statement.repository.ts::api_keys',
     'display key metadata on billing statement',
   ],
   [
-    'src/modules/metering/infrastructure/billing/postgres-quota-reconciliation.repository.ts::organizations',
+    'src/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository.ts::organizations',
     'quota reconciliation by org',
   ],
   [
-    'src/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository.ts::organizations',
+    'src/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository.ts::organizations',
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],
   [
-    'src/modules/speaking/infrastructure/grading-jobs/speaking-grading-job-worker-claims.ts::organizations',
+    'src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-worker-claims.ts::organizations',
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],
   [
-    'src/modules/speaking/infrastructure/grading-jobs/speaking-grading-job-row.ts::usage_records',
+    'src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-row.ts::usage_records',
     'excludes a job the meter already counted from the in-flight quota count (#1950)',
   ],
 ]);

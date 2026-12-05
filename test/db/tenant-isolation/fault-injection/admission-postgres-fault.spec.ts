@@ -5,12 +5,12 @@ import {
   QUERY_TIMEOUT_MARGIN_MS,
   REQUEST_POSTGRES_TIMEOUTS,
 } from '@/common/postgres/postgres-pool';
-import { RedisConcurrencyLimiter } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

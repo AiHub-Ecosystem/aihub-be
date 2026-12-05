@@ -1,16 +1,16 @@
 import { type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
+import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
 import {
   DownstreamHttpClient,
   MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
-} from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
+} from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   GRADIENT2_DEFAULT_CONFIG,
   type Gradient2Config,
-} from '@/modules/gateway/infrastructure/dispatch/gradient2-concurrency-limiter';
-import { SheddingGovernorScheduler } from '@/modules/gateway/infrastructure/shedding-governor.scheduler';
-import { SheddingLevelStore } from '@/modules/gateway/infrastructure/shedding-level.store';
+} from '@/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter';
 
 export interface HeldServer {
   readonly origin: string;

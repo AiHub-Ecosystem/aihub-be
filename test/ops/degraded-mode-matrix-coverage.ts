@@ -322,14 +322,14 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/speaking/presentation/speaking-v2.controller.spec.ts',
+        file: 'src/modules/speaking/grading/presentation/speaking-v2.controller.spec.ts',
         titles: [
           'fails closed with retryable DATABASE_UNAVAILABLE when a successful grade cannot be recorded',
           'fails closed without metering when an aggregation at %s cannot be recorded',
         ],
       },
       {
-        file: 'src/modules/speaking/application/grading-jobs/process-speaking-grading-job.spec.ts',
+        file: 'src/modules/speaking/grading-jobs/application/process-speaking-grading-job.spec.ts',
         titles: [
           'suppresses metering and fails the job when atomic settlement fails',
         ],
@@ -481,7 +481,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
           ],
         },
         {
-          file: 'src/modules/gateway/infrastructure/ai-service-response-fault.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/testing/ai-service-response-fault.spec.ts',
           titles: [
             'answers %s as a retryable 503 AI_SERVICE_UNAVAILABLE and counts a credential failure',
             'answers 429 as a retryable 503 AI_SERVICE_THROTTLED that keeps the provider retry hint',
@@ -495,14 +495,14 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: 'src/modules/gateway/infrastructure/dispatch/downstream-http.client.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/downstream-http.client.spec.ts',
           titles: [
             'refuses a full Organization queue with 429 without affecting another Organization',
             'ends a wait at the dispatch deadline, as 429 at the ceiling and 503 below it',
           ],
         },
         {
-          file: 'src/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers.spec.ts',
           titles: ['keeps %s refusals out of the breaker failure count'],
         },
       ],
@@ -517,7 +517,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
           ],
         },
         {
-          file: 'src/modules/gateway/infrastructure/ai-service-response-fault.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/testing/ai-service-response-fault.spec.ts',
           titles: [
             'answers %s as a retryable 502 AI_SERVICE_ERROR',
             'answers %s as a non-retryable 502 AI_SERVICE_ERROR',
@@ -530,7 +530,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: 'src/modules/gateway/infrastructure/ai-service-response-fault.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/testing/ai-service-response-fault.spec.ts',
           titles: [
             'answers %s as a non-retryable 502 AI_SERVICE_CONTRACT_VIOLATION',
           ],

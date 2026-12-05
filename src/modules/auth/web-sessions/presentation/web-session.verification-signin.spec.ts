@@ -11,7 +11,7 @@ import {
   createWebSessionTestSuite,
   expectWebSessionUnavailable,
 } from '@/modules/auth/testing/web-session.spec-support';
-import { registerRequestCompletionLog } from '@/modules/metering/presentation/request-completion-log.hook';
+import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const VERIFICATION_URL = '/v1/auth/web-sessions/verification';
 const VERIFY_EMAIL_URL = '/v1/auth/verify-email';

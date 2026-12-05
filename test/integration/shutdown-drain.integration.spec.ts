@@ -20,14 +20,14 @@ import { appConfig } from '@/config/runtime-configuration';
 import {
   CONCURRENCY_LIMITER,
   type ConcurrencyLimiterPort,
-} from '@/modules/gateway/application/concurrency-limiter.port';
+} from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
 import {
   type DispatchResult,
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
-} from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
-import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
 import type {
   CompleteIdempotencyInput,
   IdempotencyAttemptInput,
@@ -47,12 +47,12 @@ import {
 import {
   QUOTA_COUNTER,
   type QuotaCounterPort,
-} from '@/modules/metering/application/quota/quota-counter.port';
+} from '@/modules/metering/quota/application/quota-counter.port';
 import {
   USAGE_REPOSITORY,
   type UsageRecord,
   type UsageRepositoryPort,
-} from '@/modules/metering/application/usage-recording/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/usage-repository.port';
 import { registerRequestHooks } from '@/register-request-hooks';
 
 const GRADE_PATH = '/v1/ielts/writing/task1/grade';

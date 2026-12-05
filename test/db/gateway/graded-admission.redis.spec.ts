@@ -2,16 +2,16 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type Redis from 'ioredis';
 
-import type { GradedAdmissionRequest } from '@/modules/gateway/application/graded-admission.port';
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import {
-  type RedisGatewayClient,
-  createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
+import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
 import {
   GRADED_ADMISSION_SCRIPT,
   RedisGradedAdmission,
-} from '@/modules/gateway/infrastructure/redis-graded-admission';
+} from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
+import {
+  type RedisGatewayClient,
+  createRedisGatewayClient,
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import {
   quotaKeyForMonth,
   quotaPeriod,

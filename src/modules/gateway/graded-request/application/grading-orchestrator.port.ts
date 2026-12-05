@@ -1,0 +1,77 @@
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
+import type { UserIdentityMode } from '@/common/request-context/request-context';
+import {
+  type DispatchResult,
+  type ObserveAiServiceAttempt,
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
+import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
+
+export interface GradingRequestMetadata {
+  readonly requestId: string;
+  readonly receivedAt: Date;
+  readonly signal: AbortSignal;
+  /** Called only when work crosses the idempotency gate into dispatch. */
+  readonly onDispatchStart?: () => void;
+  /** Called when the AI Service result is available, before persistence and metering. */
+  readonly onAiServiceResultAvailable?: () => void;
+  readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
+  readonly onBeforeDownstreamSend?: () => Promise<void>;
+  readonly organizationId: string;
+  readonly apiKeyId: string;
+  readonly environment: string;
+  readonly userId: string;
+  readonly identityMode?: UserIdentityMode;
+  readonly scopes: readonly string[];
+}
+
+/**
+ * The command for one operation `K` of contract map `M`: the operation
+ * literal and that operation's own input type travel together (#2260), so a
+ * command cannot name one operation and carry another operation's input.
+ */
+export type CommandFor<
+  K extends keyof M,
+  M extends OperationContractShape = OperationContractMap,
+> = GradingRequestMetadata & {
+  readonly operation: K;
+  readonly input: M[K]['input'];
+  readonly idempotencyKey?: string;
+  readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
+  readonly completedReplay?: CompletedIdempotencyReplay;
+};
+
+/**
+ * The minimal shape every dispatch command satisfies, correlated by the
+ * contract map `M`: the union of `CommandFor<K, M>` over every key of `M`.
+ * The default `M` is the production contract map, whose keys are exactly
+ * the catalog's `OperationId` set, so adding a catalog entry widens this
+ * automatically once its contract entry exists — no edit here.
+ */
+export type BaseGradingCommand<
+  M extends OperationContractShape = OperationContractMap,
+> = {
+  readonly [K in keyof M]: CommandFor<K, M>;
+}[keyof M];
+
+/**
+ * The grading port both feature modules dispatch through. Declared and bound
+ * by the Gateway module: `GradingOrchestrator` (this folder) dispatches via
+ * `GuardedOperationDispatcher` over `HttpOperationTransport`, whose per-operation adapters live in
+ * `src/downstream/writing/` and `src/downstream/speaking/`. Feature modules
+ * deliberately own no adapter of their own — the source-boundary rule in
+ * AGENTS.md puts pure adapters in `src/downstream` rather than in a feature
+ * module.
+ */
+export interface GradingOrchestratorPort<
+  M extends OperationContractShape = OperationContractMap,
+> {
+  execute<K extends keyof M>(
+    command: CommandFor<K, M>,
+  ): Promise<DispatchResult<M[K]['output']>>;
+}
+
+export const GRADING_ORCHESTRATOR = Symbol('GRADING_ORCHESTRATOR');

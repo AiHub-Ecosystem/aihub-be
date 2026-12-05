@@ -13,9 +13,9 @@ import { ulid } from 'ulid';
 import {
   type RedisGatewayClient,
   integerArrayReply,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import { ORGANIZATION_INVITATION_CREATE_OPERATION } from '@/modules/idempotency/application/idempotency-operation';
-import type { GeneratedApiKey } from '@/modules/identity/domain/api-key';
+import type { GeneratedApiKey } from '@/modules/identity/api-keys/domain/api-key';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import { flushOwnedRedisDatabase } from '../../../scripts/checks/db-lane/ownership';

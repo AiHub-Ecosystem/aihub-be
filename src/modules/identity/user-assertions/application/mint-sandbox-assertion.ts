@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
-import { isSandboxUserId } from '@/modules/identity/domain/sandbox-user-id';
 import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { isSandboxUserId } from '@/modules/identity/user-assertions/domain/sandbox-user-id';
 import type {
   MintSandboxAssertionInput,
   MintedSandboxAssertion,

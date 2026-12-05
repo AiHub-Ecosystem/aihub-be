@@ -1,6 +1,6 @@
 import { invalidRequest } from '@/common/errors/invalid-request';
 import type { RequestContext } from '@/common/request-context/request-context';
-import { organizationName } from '@/modules/identity/domain/organization-name';
+import { organizationName } from '@/modules/identity/organizations/domain/organization-name';
 
 import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationRenameRecordPort } from './organization-rename-record.port';

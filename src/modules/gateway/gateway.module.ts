@@ -33,14 +33,88 @@ import {
   writingV3Task2GradeAdapter,
 } from '@/downstream/writing/writing-v3-grade.adapters';
 import {
+  CONCURRENCY_LIMITER,
+  type ConcurrencyLimiterPort,
+} from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import {
+  GRADED_ADMISSION,
+  type GradedAdmissionPort,
+} from '@/modules/gateway/admission/application/graded-admission.port';
+import {
+  OPERATION_SUSPENSION,
+  OPERATION_SUSPENSION_REFUSAL_RECORDER,
+  type OperationSuspensionPort,
+  type OperationSuspensionRefusalRecorder,
+} from '@/modules/gateway/admission/application/operation-suspension.port';
+import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
+import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
+import {
+  SANDBOX_DISPATCH_BUDGET,
+  SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
+  type SandboxDispatchBudgetPort,
+  type TrialDispatchAuthorization,
+} from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
+import { SHEDDING_LEVEL } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
+import { recordOperationSuspensionRefusal } from '@/modules/gateway/admission/infrastructure/operation-suspension/operation-suspension-metrics';
+import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { RedisRateLimiter } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
+import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
+import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
+import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/dispatch-attempt-policy';
+import {
+  DOWNSTREAM_RETRY_BUDGET,
+  type DownstreamRetryBudgetPort,
+} from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
+import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/guarded-operation-dispatcher';
+import { INTERNAL_TOKEN_ISSUER } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+import {
+  OPERATION_DISPATCHER,
+  type OperationDispatcherPort,
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import {
+  WRITING_PRACTICE_ROUTING,
+  type WritingPracticeRoutingPort,
+} from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
+import { ConfiguredTokenIssuer } from '@/modules/gateway/dispatch/infrastructure/configured-token-issuer';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import {
+  DISPATCHER_LOG_CONTEXT,
+  HttpOperationTransport,
+} from '@/modules/gateway/dispatch/infrastructure/http-operation-dispatcher';
+import { metricsDispatchObserver } from '@/modules/gateway/dispatch/infrastructure/metrics-dispatch-observer';
+import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
+import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/redis-downstream-retry-budget';
+import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
+import {
+  GRADED_PIPELINE_ENGINE,
+  type GradedPipelineEnginePort,
+} from '@/modules/gateway/graded-request/application/graded-pipeline.port';
+import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
+import {
+  GRADING_ORCHESTRATOR,
+  type GradingOrchestratorPort,
+} from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
+import {
+  OUTSTANDING_QUOTA_RESERVATIONS,
+  OutstandingQuotaReservationRegistry,
+  type OutstandingQuotaReservationsPort,
+} from '@/modules/gateway/graded-request/application/outstanding-quota-reservations';
+import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
+import {
+  REDIS_GATEWAY_CLIENT,
+  type RedisGatewayClient,
+  RedisGatewayClientLifecycle,
+  createRedisGatewayClient,
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
+import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
-import {
-  METERING_FINALIZER,
-  type MeteringFinalizerPort,
-} from '@/modules/metering/application/usage-recording/metering-finalizer.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
   DISPATCH_ATTEMPT_RECORD,
@@ -50,6 +124,10 @@ import {
   QUOTA_COUNTER_SEED,
   type QuotaCounterSeedPort,
 } from '@/modules/metering/public/quota-counter';
+import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
   PersistenceModule,
@@ -65,85 +143,7 @@ import {
   type RuntimeSecretProvider,
 } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
-import {
-  CONCURRENCY_LIMITER,
-  type ConcurrencyLimiterPort,
-} from './application/concurrency-limiter.port';
-import { DispatchAttemptPolicy } from './application/dispatch/dispatch-attempt-policy';
-import {
-  DOWNSTREAM_RETRY_BUDGET,
-  type DownstreamRetryBudgetPort,
-} from './application/dispatch/downstream-retry-budget.port';
-import { GuardedOperationDispatcher } from './application/dispatch/guarded-operation-dispatcher';
-import { INTERNAL_TOKEN_ISSUER } from './application/dispatch/internal-token-issuer.port';
-import {
-  OPERATION_DISPATCHER,
-  type OperationDispatcherPort,
-} from './application/dispatch/operation-dispatcher.port';
-import {
-  WRITING_PRACTICE_ROUTING,
-  type WritingPracticeRoutingPort,
-} from './application/dispatch/writing-practice-routing.port';
-import {
-  GRADED_ADMISSION,
-  type GradedAdmissionPort,
-} from './application/graded-admission.port';
-import { GradedPipelineEngine } from './application/graded-request/graded-pipeline-engine';
-import {
-  GRADED_PIPELINE_ENGINE,
-  type GradedPipelineEnginePort,
-} from './application/graded-request/graded-pipeline.port';
-import { GradingOrchestrator } from './application/graded-request/grading-orchestrator';
-import {
-  GRADING_ORCHESTRATOR,
-  type GradingOrchestratorPort,
-} from './application/graded-request/grading-orchestrator.port';
-import {
-  OUTSTANDING_QUOTA_RESERVATIONS,
-  OutstandingQuotaReservationRegistry,
-  type OutstandingQuotaReservationsPort,
-} from './application/graded-request/outstanding-quota-reservations';
-import {
-  OPERATION_SUSPENSION,
-  OPERATION_SUSPENSION_REFUSAL_RECORDER,
-  type OperationSuspensionPort,
-  type OperationSuspensionRefusalRecorder,
-} from './application/operation-suspension.port';
-import { RATE_LIMITER } from './application/rate-limiter.port';
-import { SandboxAdmission } from './application/sandbox-admission';
-import {
-  SANDBOX_DISPATCH_BUDGET,
-  SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
-  type SandboxDispatchBudgetPort,
-  type TrialDispatchAuthorization,
-} from './application/sandbox-dispatch-budget.port';
-import { SHEDDING_LEVEL } from './application/shedding/shedding-level.port';
 import { GatewaySandboxBudgetModule } from './gateway-sandbox-budget.module';
-import { ConfiguredTokenIssuer } from './infrastructure/dispatch/configured-token-issuer';
-import { DownstreamCircuitBreakers } from './infrastructure/dispatch/downstream-circuit-breakers';
-import { DownstreamHttpClient } from './infrastructure/dispatch/downstream-http.client';
-import {
-  DISPATCHER_LOG_CONTEXT,
-  HttpOperationTransport,
-} from './infrastructure/dispatch/http-operation-dispatcher';
-import { metricsDispatchObserver } from './infrastructure/dispatch/metrics-dispatch-observer';
-import { PostgresWritingPracticeRouting } from './infrastructure/dispatch/postgres-writing-practice-routing';
-import { recordOperationSuspensionRefusal } from './infrastructure/operation-suspension/operation-suspension-metrics';
-import { PostgresOperationSuspension } from './infrastructure/operation-suspension/postgres-operation-suspension';
-import { RedisConcurrencyLimiter } from './infrastructure/redis-concurrency-limiter';
-import { RedisDownstreamRetryBudget } from './infrastructure/redis-downstream-retry-budget';
-import {
-  REDIS_GATEWAY_CLIENT,
-  type RedisGatewayClient,
-  RedisGatewayClientLifecycle,
-  createRedisGatewayClient,
-} from './infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from './infrastructure/redis-graded-admission';
-import { RedisRateLimiter } from './infrastructure/redis-rate-limiter';
-import { SheddingGovernorScheduler } from './infrastructure/shedding-governor.scheduler';
-import { SheddingLevelStore } from './infrastructure/shedding-level.store';
-import { RateLimitGuard } from './presentation/rate-limit.guard';
-import { SuccessEnvelopeInterceptor } from './presentation/success-envelope.interceptor';
 
 /** The one production adapter registry, consumed by `OPERATION_DISPATCHER`. */
 export const PRODUCTION_ADAPTERS = [

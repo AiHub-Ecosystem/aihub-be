@@ -4,7 +4,7 @@ import type {
   OrganizationAuditActorSource,
   OrganizationAuditOutcome,
   OrganizationAuditTargetType,
-} from '@/modules/identity/domain/organization-audit-event';
+} from '@/modules/identity/audit/domain/organization-audit-event';
 
 /** The position a cursor resolves to: the last event of the previous page. */
 export interface OrganizationAuditEventPosition {

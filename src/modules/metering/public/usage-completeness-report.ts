@@ -7,4 +7,4 @@ export {
   type UsageReportOperationDefinition,
   type UsageReportRepositoryPort,
   type UsageReportWindow,
-} from '@/modules/metering/application/billing/usage-completeness-report';
+} from '@/modules/metering/usage-recording/application/usage-completeness-report';

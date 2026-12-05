@@ -2,27 +2,27 @@ import type Redis from 'ioredis';
 import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { admitGradedRequest } from '@/modules/gateway/application/graded-request/admit-graded-request';
-import { createRedisGatewayClient } from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
-import { releaseSandboxDispatchReservations } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
-import { quotaKeyForMonth } from '@/modules/metering/application/quota/quota-key';
-import { quotaPeriod } from '@/modules/metering/application/quota/quota-period';
-import { MeteringService } from '@/modules/metering/application/usage-recording/metering.service';
-import type {
-  UsageRecord,
-  UsageRepositoryPort,
-} from '@/modules/metering/application/usage-recording/usage-repository.port';
-import { createRedisMeteringClient } from '@/modules/metering/infrastructure/quota/redis-metering.client';
-import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis-quota-counter';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
+import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import type {
   MeteringFinalizeInput,
   MeteringStatus,
 } from '@/modules/metering/public/metering-finalizer';
-import type { NewSpeakingGradingJob } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
-import { hasSpeakingQuotaRoom } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository';
+import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
+import { quotaPeriod } from '@/modules/metering/quota/application/quota-period';
+import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import type {
+  UsageRecord,
+  UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/usage-repository.port';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
+import { hasSpeakingQuotaRoom } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
 
 import { speakingResult } from '../../support/speaking/speaking-grading-jobs.fixtures';
 import {

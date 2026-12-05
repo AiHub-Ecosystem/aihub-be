@@ -11,7 +11,7 @@ import {
   createWebSessionTestHelpers,
   createWebSessionTestSuite,
 } from '@/modules/auth/testing/web-session.spec-support';
-import { registerRequestCompletionLog } from '@/modules/metering/presentation/request-completion-log.hook';
+import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const URL = '/v1/auth/web-sessions';
 /** The issuer and audience this deployment publishes for User Access JWTs. */

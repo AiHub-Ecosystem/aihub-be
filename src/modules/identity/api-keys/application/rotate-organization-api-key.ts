@@ -5,7 +5,7 @@ import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/ap
 import {
   isKeyEnvironment,
   rotatedKeyEnvironments,
-} from '@/modules/identity/domain/api-key';
+} from '@/modules/identity/api-keys/domain/api-key';
 import {
   ORGANIZATION_API_KEY_ADMISSION,
   admitOrganizationApiKey,

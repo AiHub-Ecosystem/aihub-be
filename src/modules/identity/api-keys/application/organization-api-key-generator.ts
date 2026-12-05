@@ -5,7 +5,7 @@ import {
   type GeneratedApiKey,
   apiKeyDisplayPrefix,
   apiKeyPrefixForEnvironment,
-} from '@/modules/identity/domain/api-key';
+} from '@/modules/identity/api-keys/domain/api-key';
 
 const nextOrganizationApiKeyId = prefixedIdGenerator('ak_');
 

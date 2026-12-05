@@ -3,4 +3,4 @@ export {
   normalizeMeteringModels,
   normalizeMeteringTelemetry,
   normalizeMeteringUsage,
-} from '@/modules/metering/application/usage-recording/metering.telemetry';
+} from '@/modules/metering/usage-recording/application/metering.telemetry';

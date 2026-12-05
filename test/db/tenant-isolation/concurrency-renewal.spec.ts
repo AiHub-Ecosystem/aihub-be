@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { waitForBackgroundWork } from '@/common/background-work-tracker';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
-import { GradedPipelineEngine } from '@/modules/gateway/application/graded-request/graded-pipeline-engine';
-import { GradingOrchestrator } from '@/modules/gateway/application/graded-request/grading-orchestrator';
 import {
   ACQUIRE_CONCURRENCY_SCRIPT,
   CONCURRENCY_RENEWAL_INTERVAL_MS,
   CONCURRENCY_STALE_LEASE_MS,
-} from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+} from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
+import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 
 import { concurrencyClock } from './concurrency-clock';

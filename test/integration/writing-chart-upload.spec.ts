@@ -16,12 +16,12 @@ import {
   WritingChartAssetResponseSchema,
   WritingChartUploadGrantResponseSchema,
 } from '@/contracts/writing/chart-upload';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
-import { OPERATION_SUSPENSION } from '@/modules/gateway/application/operation-suspension.port';
-import { RATE_LIMITER } from '@/modules/gateway/application/rate-limiter.port';
-import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
-import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
+import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
+import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
+import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {

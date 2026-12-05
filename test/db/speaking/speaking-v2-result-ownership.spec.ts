@@ -3,8 +3,8 @@ import { ulid } from 'ulid';
 import type {
   SpeakingV2ResultKind,
   SpeakingV2ResultOwner,
-} from '@/modules/speaking/application/speaking-v2-result-ownership.port';
-import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/infrastructure/postgres-speaking-v2-result-ownership.repository';
+} from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 

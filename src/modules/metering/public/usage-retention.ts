@@ -7,4 +7,4 @@ export {
   type UsageRetentionPort,
   UsageRetentionService,
   type UsageRetentionSummary,
-} from '@/modules/metering/application/billing/usage-retention';
+} from '@/modules/metering/usage-recording/application/retention/usage-retention';

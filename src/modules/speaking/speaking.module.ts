@@ -7,7 +7,7 @@ import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import { GatewayModule } from '@/modules/gateway/gateway.module';
-import { SuccessEnvelopeInterceptor } from '@/modules/gateway/presentation/success-envelope.interceptor';
+import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
 import {
   GRADED_PIPELINE_ENGINE,
   type GradedPipelineEnginePort,
@@ -27,18 +27,10 @@ import {
 import { SEAWEEDFS_S3_CLIENT } from '@/modules/secrets/application/seaweedfs-s3-client.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
-  UPLOAD_SESSION_SERVICE,
-  UPLOAD_SESSION_SWEEP,
-  UploadSessionService,
-  type UploadSessionServicePort,
-  UploadSessionSweep,
-} from '@/modules/uploads/public';
-import { SPEAKING_AUDIO_STORAGE } from './application/audio/speaking-audio-storage.port';
-import {
   SpeakingAudioCoreRepositoryAdapter,
   SpeakingAudioCoreStorageAdapter,
-} from './application/audio/speaking-audio-upload-session.adapters';
-import { speakingAudioUploadSessionPolicy } from './application/audio/speaking-audio-upload-session.policy';
+} from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
+import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_CLOCK,
@@ -46,50 +38,58 @@ import {
   SPEAKING_AUDIO_UPLOAD_SERVICE,
   type SpeakingAudioAssetStoragePort,
   type SpeakingAudioUploadRepositoryPort,
-} from './application/audio/speaking-audio-upload.port';
-import { SpeakingAudioUploadService } from './application/audio/speaking-audio-upload.service';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { SpeakingAudioUploadService } from '@/modules/speaking/audio/application/speaking-audio-upload.service';
 import {
   DELETION_CEILING,
   SpeakingAudioUploadSweep,
-} from './application/audio/speaking-audio-upload.sweep';
-import { SPEAKING_AUDIO_URL_REJECTION_RECORDER } from './application/audio/speaking-audio-url-rejection-recorder.port';
-import { SPEAKING_MULTIPART_PARSER } from './application/audio/speaking-multipart-parser.port';
-import { SpeakingRecordingAccess } from './application/audio/speaking-recording-access';
-import {
-  InFlightCeiling,
-  SPEAKING_UPLOADS_IN_FLIGHT_MAX,
-  SPEAKING_UPLOAD_CEILING,
-} from './application/speaking-upload-ceiling';
-import {
-  SPEAKING_V2_RESULT_OWNERSHIP,
-  type SpeakingV2ResultOwnershipPort,
-} from './application/speaking-v2-result-ownership.port';
-import { SpeakingV2WorkflowEngine } from './application/speaking-v2-workflow-engine';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.sweep';
+import { SpeakingRecordingAccess } from '@/modules/speaking/audio/application/speaking-recording-access';
 import {
   SPEAKING_AUDIO_ORPHAN_GRACE_MS,
   type SpeakingAudioContentType,
   type SpeakingAudioEnvironment,
-} from './domain/speaking-audio-asset';
-import { PostgresSpeakingAudioUploadRepository } from './infrastructure/postgres-speaking-audio-upload.repository';
-import { PostgresSpeakingV2ResultOwnershipRepository } from './infrastructure/postgres-speaking-v2-result-ownership.repository';
-import { S3SpeakingAudioAssetStorage } from './infrastructure/s3-speaking-audio-asset.storage';
-import { S3SpeakingAudioStorage } from './infrastructure/s3-speaking-audio.storage';
-import { recordSpeakingAudioUrlRejection } from './infrastructure/speaking-audio-url-rejection-metric';
-import { SpeakingAudioUploadController } from './presentation/speaking-audio-upload.controller';
-import { SpeakingGradingJobsController } from './presentation/speaking-grading-jobs.controller';
-import { SpeakingGradingController } from './presentation/speaking-grading.controller';
-import { SpeakingQuestionsController } from './presentation/speaking-questions.controller';
-import { SpeakingV2Controller } from './presentation/speaking-v2.controller';
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
+import { S3SpeakingAudioAssetStorage } from '@/modules/speaking/audio/infrastructure/s3-speaking-audio-asset.storage';
+import { SpeakingAudioUploadController } from '@/modules/speaking/audio/presentation/speaking-audio-upload.controller';
+import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
+import { SPEAKING_AUDIO_URL_REJECTION_RECORDER } from '@/modules/speaking/grading/application/speaking-audio-url-rejection-recorder.port';
+import { SPEAKING_MULTIPART_PARSER } from '@/modules/speaking/grading/application/speaking-multipart-parser.port';
+import {
+  InFlightCeiling,
+  SPEAKING_UPLOADS_IN_FLIGHT_MAX,
+  SPEAKING_UPLOAD_CEILING,
+} from '@/modules/speaking/grading/application/speaking-upload-ceiling';
+import {
+  SPEAKING_V2_RESULT_OWNERSHIP,
+  type SpeakingV2ResultOwnershipPort,
+} from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
+import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application/speaking-v2-workflow-engine';
+import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { recordSpeakingAudioUrlRejection } from '@/modules/speaking/grading/infrastructure/speaking-audio-url-rejection-metric';
+import { SpeakingGradingController } from '@/modules/speaking/grading/presentation/speaking-grading.controller';
+import { SpeakingV2Controller } from '@/modules/speaking/grading/presentation/speaking-v2.controller';
+import { SPEAKING_AUDIO_STORAGE } from '@/modules/speaking/questions/application/speaking-audio-storage.port';
+import { S3SpeakingAudioStorage } from '@/modules/speaking/questions/infrastructure/s3-speaking-audio.storage';
+import { SpeakingQuestionsController } from '@/modules/speaking/questions/presentation/speaking-questions.controller';
+import {
+  UPLOAD_SESSION_SERVICE,
+  UPLOAD_SESSION_SWEEP,
+  UploadSessionService,
+  type UploadSessionServicePort,
+  UploadSessionSweep,
+} from '@/modules/uploads/public';
 import { FastifySpeakingMultipartParser } from './public/fastify-speaking-multipart.parser';
 
 import {
   GRADED_ADMISSION,
   type GradedAdmissionPort,
-} from '@/modules/gateway/application/graded-admission.port';
+} from '@/modules/gateway/admission/application/graded-admission.port';
 import {
   SANDBOX_DISPATCH_BUDGET,
   type SandboxDispatchBudgetPort,
-} from '@/modules/gateway/application/sandbox-dispatch-budget.port';
+} from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import {
   OUTSTANDING_QUOTA_RESERVATIONS,
   type OutstandingQuotaReservationRegistry,
@@ -103,8 +103,8 @@ import {
   type RuntimeConnectionConfigurationPort,
 } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
-import { GetSpeakingGradingJob } from './application/grading-jobs/get-speaking-grading-job';
-import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
+import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
+import { ProcessSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/process-speaking-grading-job';
 import {
   type RecordSpeakingGradingJobOutcome,
   SPEAKING_GRADING_JOB_METRICS_RECORDER,
@@ -114,19 +114,19 @@ import {
   type SpeakingGradingJobMetricsPort,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
-} from './application/grading-jobs/speaking-grading-job.port';
-import { SpeakingGradingJobSweep } from './application/grading-jobs/speaking-grading-job.sweep';
-import { SubmitSpeakingGradingJob } from './application/grading-jobs/submit-speaking-grading-job';
-import { BullmqSpeakingGradingJobConsumer } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.consumer';
-import { BullmqSpeakingGradingJobQueue } from './infrastructure/grading-jobs/bullmq-speaking-grading-job.queue';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
+import { SpeakingGradingJobSweep } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.sweep';
+import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
+import { BullmqSpeakingGradingJobConsumer } from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.consumer';
+import { BullmqSpeakingGradingJobQueue } from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.queue';
 import {
   SpeakingGradingJobQueueAgeRegistrar,
   recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
-} from './infrastructure/grading-jobs/speaking-grading-job-metrics';
-import { SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER } from './infrastructure/grading-jobs/speaking-grading-job-repository.provider';
-import { SpeakingGradingJobSweepScheduler } from './infrastructure/grading-jobs/speaking-grading-job-sweep-scheduler';
-import { SpeakingQuotaReservationRegistration } from './infrastructure/grading-jobs/speaking-quota-reservation-registration';
+} from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-metrics';
+import { SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER } from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-repository.provider';
+import { SpeakingGradingJobSweepScheduler } from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-sweep-scheduler';
+import { SpeakingQuotaReservationRegistration } from '@/modules/speaking/grading-jobs/infrastructure/speaking-quota-reservation-registration';
 import { EraseSpeakingGradingJobs } from './public/speaking-grading-job-erasure';
 import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership-erasure';
 import { speakingGradingJobWorkerProvider } from './speaking-grading-job-worker.provider';

@@ -3,9 +3,9 @@ import { type Server, createServer } from 'node:http';
 
 import { ulid } from 'ulid';
 
-import { calculateUsageRetentionCutoff } from '@/modules/metering/application/billing/usage-retention';
-import { PostgresUsageRetentionRepository } from '@/modules/metering/infrastructure/billing/postgres-usage-retention.repository';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-dispatch-attempt.repository';
+import { calculateUsageRetentionCutoff } from '@/modules/metering/usage-recording/application/retention/usage-retention';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
+import { PostgresUsageRetentionRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository';
 import {
   createSandboxTestRedis,
   createTestPool,

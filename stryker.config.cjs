@@ -3,7 +3,7 @@ const outputDir =
 
 module.exports = {
   mutate: [
-    'src/modules/identity/domain/api-key.ts',
+    'src/modules/identity/api-keys/domain/api-key.ts',
     'src/modules/idempotency/application/idempotency-fingerprint.ts',
     'src/common/serialization/canonical-json.ts',
     'src/common/errors/error-code.ts',

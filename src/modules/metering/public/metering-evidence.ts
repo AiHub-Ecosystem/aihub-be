@@ -2,8 +2,8 @@ export {
   getMeteringEvidence,
   openMeteringEvidence,
   addMeteringEvidence,
-} from '@/modules/metering/presentation/metering-evidence';
+} from '@/modules/metering/usage-recording/presentation/metering-evidence';
 export type {
   MeteringEvidence,
   MeteringGatheredEvidence,
-} from '@/modules/metering/application/usage-recording/metering-evidence';
+} from '@/modules/metering/usage-recording/application/metering-evidence';

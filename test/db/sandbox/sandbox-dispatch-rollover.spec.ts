@@ -1,4 +1,4 @@
-import { PostgresSandboxDispatchBudget } from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,

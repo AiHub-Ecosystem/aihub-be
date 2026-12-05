@@ -1,1 +1,1 @@
-export { EraseSpeakingGradingJobs } from '@/modules/speaking/application/grading-jobs/erase-speaking-grading-jobs';
+export { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';

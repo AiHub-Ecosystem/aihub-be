@@ -3,11 +3,11 @@ import type { FactoryProvider } from '@nestjs/common';
 import {
   CONCURRENCY_LIMITER,
   type ConcurrencyLimiterPort,
-} from '@/modules/gateway/application/concurrency-limiter.port';
+} from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import {
   GRADING_ORCHESTRATOR,
   type GradingOrchestratorPort,
-} from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
+} from '@/modules/gateway/graded-request/application/grading-orchestrator.port';
 import {
   OPERATION_SUSPENSION,
   OPERATION_SUSPENSION_REFUSAL_RECORDER,
@@ -21,18 +21,18 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/application/usage-recording/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
 import {
   METERING_TELEMETRY,
   type MeteringTelemetryPort,
-} from '@/modules/metering/application/usage-recording/metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/metering-telemetry.port';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,
   type SpeakingAudioAssetStoragePort,
   type SpeakingAudioUploadRepositoryPort,
-} from './application/audio/speaking-audio-upload.port';
-import { ProcessSpeakingGradingJob } from './application/grading-jobs/process-speaking-grading-job';
+} from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { ProcessSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/process-speaking-grading-job';
 import {
   type RecordSpeakingGradingJobOutcome,
   SPEAKING_GRADING_JOB_METRICS_RECORDER,
@@ -42,7 +42,7 @@ import {
   type SpeakingGradingJobMetricsPort,
   type SpeakingGradingJobQueuePort,
   type SpeakingGradingJobRepositoryPort,
-} from './application/grading-jobs/speaking-grading-job.port';
+} from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 
 export const speakingGradingJobWorkerProvider: FactoryProvider<ProcessSpeakingGradingJob> =
   {

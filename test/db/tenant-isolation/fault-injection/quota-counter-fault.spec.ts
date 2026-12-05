@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
-import { MeteringService } from '@/modules/metering/application/usage-recording/metering.service';
-import {
-  type RedisMeteringClient,
-  createRedisMeteringClient,
-} from '@/modules/metering/infrastructure/quota/redis-metering.client';
-import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis-quota-counter';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
 import {
   quotaKeyForMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
+import {
+  type RedisMeteringClient,
+  createRedisMeteringClient,
+} from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

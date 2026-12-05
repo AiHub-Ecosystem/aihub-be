@@ -20,7 +20,7 @@ import {
   type WritingChartAssetResponse,
   type WritingChartUploadGrantResponse,
 } from '@/contracts/writing/chart-upload';
-import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';
+import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import { RequireOperation } from '@/modules/identity/shared/presentation/require-operation.decorator';

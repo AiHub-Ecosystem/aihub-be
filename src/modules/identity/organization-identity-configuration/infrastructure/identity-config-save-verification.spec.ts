@@ -1,5 +1,4 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import type { PublicJsonWebKey } from '@/modules/identity/domain/organization-identity-config';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import type {
   OrganizationIdentityConfigRepositoryPort,
@@ -7,6 +6,7 @@ import type {
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { SetOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import type {
   JwksCacheEntry,
   JwksCachePort,

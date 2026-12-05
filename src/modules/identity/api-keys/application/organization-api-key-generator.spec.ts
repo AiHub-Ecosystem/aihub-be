@@ -1,7 +1,7 @@
 import {
   apiKeyDisplayPrefix,
   isApiKeyFormat,
-} from '@/modules/identity/domain/api-key';
+} from '@/modules/identity/api-keys/domain/api-key';
 import {
   generateApiKey,
   generateOrganizationApiKey,

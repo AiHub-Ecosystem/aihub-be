@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 
-import { isDisplayText } from '@/modules/identity/domain/display-text';
+import { isDisplayText } from '@/modules/identity/shared/domain/display-text';
 
 import { createTestPool, resetIdentityTables } from '../shared/database';
 

@@ -1,1 +1,1 @@
-export { HttpExceptionFilter } from '@/modules/metering/presentation/http-exception.filter';
+export { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';

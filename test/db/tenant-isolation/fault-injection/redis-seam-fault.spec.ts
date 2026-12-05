@@ -9,13 +9,13 @@ import {
 import { RedisEmailSendRateLimiter } from '@/modules/auth/email-delivery/infrastructure/redis-rate-limiter/redis-email-send-rate-limiter';
 import { RedisDpopReplayCache } from '@/modules/auth/web-sessions/infrastructure/redis-dpop-replay-cache';
 import {
-  type RedisGatewayClient,
-  createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
-import {
   SHEDDING_LEVEL_KEY,
   SheddingLevelStore,
-} from '@/modules/gateway/infrastructure/shedding-level.store';
+} from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
+import {
+  type RedisGatewayClient,
+  createRedisGatewayClient,
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
 import { createTenantIsolationRedis } from '../fixtures';
 

@@ -48,11 +48,11 @@ await test('finds a reintroduced manual no-store header in a route file', () => 
 
 await test('Speaking grading-job responses rely on the route catalog hook', () => {
   const source = readFileSync(
-    'src/modules/speaking/presentation/speaking-grading-jobs.controller.ts',
+    'src/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller.ts',
     'utf8',
   );
   const spec = readFileSync(
-    'src/modules/speaking/presentation/speaking-grading-jobs.controller.spec.ts',
+    'src/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller.spec.ts',
     'utf8',
   );
 

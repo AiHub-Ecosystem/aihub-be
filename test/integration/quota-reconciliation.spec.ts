@@ -1,17 +1,17 @@
+import {
+  type QuotaReconciliationEvent,
+  QuotaReconciliationService,
+} from '@/modules/metering/public/quota-reconciliation';
 import type {
   QuotaCounterOverwritePort,
   QuotaOrganizationSnapshot,
   QuotaReconciliationSnapshotPort,
   QuotaReconciliationTarget,
-} from '@/modules/metering/application/billing/quota-reconciliation.port';
+} from '@/modules/metering/quota/application/quota-reconciliation.port';
 import {
   type RedisQuotaReconciliationClient,
   RedisQuotaReconciliationCounter,
-} from '@/modules/metering/infrastructure/quota/redis-quota-reconciliation.counter';
-import {
-  type QuotaReconciliationEvent,
-  QuotaReconciliationService,
-} from '@/modules/metering/public/quota-reconciliation';
+} from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 
 class InMemoryRedis implements RedisQuotaReconciliationClient {
   readonly values = new Map<string, string>();

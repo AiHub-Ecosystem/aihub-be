@@ -11,11 +11,11 @@ import {
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import type {
   PublicJsonWebKey,
   PublicJsonWebKeySet,
-} from '@/modules/identity/domain/organization-identity-config';
-import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
 import type {
   UserAssertionCryptoPort,

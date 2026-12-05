@@ -82,14 +82,14 @@ describe('folder-entry ceiling check', () => {
     );
   });
 
-  it('caps a feature subfolder of a layer folder', () => {
+  it('caps a concern subfolder of a feature layer', () => {
     const result = runOnFixture({
-      'src/modules/metering/infrastructure/billing': 21,
+      'src/modules/metering/billing/infrastructure/statements': 21,
     });
 
     expect(result.status).not.toBe(0);
     expect(result.output).toMatch(
-      /src\/modules\/metering\/infrastructure\/billing holds 21 direct entries against the 20-entry ceiling/,
+      /src\/modules\/metering\/billing\/infrastructure\/statements holds 21 direct entries against the 20-entry ceiling/,
     );
   });
 

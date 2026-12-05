@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { admitGradedRequest } from '@/modules/gateway/application/graded-request/admit-graded-request';
-import { RedisDownstreamRetryBudget } from '@/modules/gateway/infrastructure/redis-downstream-retry-budget';
-import { createRedisGatewayClient } from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/redis-downstream-retry-budget';
+import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
+import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
 import { redisAnswers, redisThroughProxy } from './fault-targets';
 

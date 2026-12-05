@@ -1,1 +1,1 @@
-export { EraseSpeakingResultOwnership } from '@/modules/speaking/application/erase-speaking-result-ownership';
+export { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';

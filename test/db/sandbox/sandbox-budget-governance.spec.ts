@@ -5,7 +5,7 @@ import { ulid } from 'ulid';
 import {
   PostgresSandboxDispatchBudget,
   type SandboxDispatchBudgetConfiguration,
-} from '@/modules/gateway/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+} from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   createTestPool,

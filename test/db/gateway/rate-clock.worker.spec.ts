@@ -1,9 +1,9 @@
 import { createInterface } from 'node:readline';
 
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import { createRedisGatewayClient } from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
-import { RedisRateLimiter } from '@/modules/gateway/infrastructure/redis-rate-limiter';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { RedisRateLimiter } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
+import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import { sandboxTestRedisUrl } from '../shared/database';
 
 describe('rate clock worker', () => {

@@ -4,13 +4,13 @@ import { runBillingAdjustCommand } from '@/cli/commands/billing-statement';
 import {
   BillingStatementService,
   parseBillingMonth,
-} from '@/modules/metering/application/billing/billing-statement';
-import { MeteringService } from '@/modules/metering/application/usage-recording/metering.service';
-import { PostgresBillingStatementRepository } from '@/modules/metering/infrastructure/billing/postgres-billing-statement.repository';
-import { PostgresMonthlyBillableUsage } from '@/modules/metering/infrastructure/billing/postgres-monthly-billable-usage';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
+} from '@/modules/metering/billing/application/billing-statement';
+import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
+import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 
-import type { PrismaMeteringClient } from '@/modules/metering/infrastructure/usage-recording/prisma-metering.client';
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import {
   createTestPool,
   resetIdentityTables,

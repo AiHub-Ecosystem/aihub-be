@@ -17,9 +17,9 @@ import { FETCH_LEGACY_CONTENT_PORT } from '@/modules/content-proxy/application/l
 import { ContentProxyController } from '@/modules/content-proxy/presentation/content-proxy.controller';
 import { ContentRateLimitGuard } from '@/modules/content-proxy/presentation/content-rate-limit.guard';
 import { PracticeContentApiKeyGuard } from '@/modules/identity/public/practice-content-api-key-guard';
-import type { MeteringFinalizeInput } from '@/modules/metering/application/usage-recording/metering-finalizer.port';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { getMeteringEvidence } from '@/modules/metering/public/metering-evidence';
+import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import {
   API_KEY_AUTHENTICATOR,

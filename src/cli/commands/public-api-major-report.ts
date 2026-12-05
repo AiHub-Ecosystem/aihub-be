@@ -1,5 +1,5 @@
 import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
-import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/infrastructure/billing/postgres-public-api-major-usage.repository';
+import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
 import {
   type PublicApiMajorReport,
   PublicApiMajorUsageError,

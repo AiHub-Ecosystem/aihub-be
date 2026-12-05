@@ -13,9 +13,9 @@ import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.
 import { generateRequestId } from '@/common/request-context/request-id';
 import { WritingV2GradeResponseSchema } from '@/contracts/writing/v2/grading';
 import { providerOrganizationId } from '@/downstream/writing/writing-v3-organization-id';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/application/concurrency-limiter.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/application/graded-admission.port';
-import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
+import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/api-key-authenticator.port';

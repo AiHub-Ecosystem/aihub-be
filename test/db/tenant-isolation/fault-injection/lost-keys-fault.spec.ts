@@ -1,22 +1,22 @@
 import { randomUUID } from 'node:crypto';
 
-import type { GradedAdmissionRequest } from '@/modules/gateway/application/graded-admission.port';
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import { rateLimitWindow } from '@/modules/gateway/application/rate-limit-window';
-import { RedisConcurrencyLimiter } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
+import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
-import type { MonthlyBillableUsagePort } from '@/modules/metering/application/billing/monthly-billable-usage.port';
-import { PostgresMonthlyBillableUsage } from '@/modules/metering/infrastructure/billing/postgres-monthly-billable-usage';
-import { RedisQuotaSeeder } from '@/modules/metering/infrastructure/quota/redis-quota-seed';
-import { PostgresUsageRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-usage.repository';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import {
   quotaKeyForMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
+import type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';
+import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
+import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

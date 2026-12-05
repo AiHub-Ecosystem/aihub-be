@@ -4,19 +4,19 @@ import type { ConfigType } from '@nestjs/config';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import {
+  SANDBOX_DISPATCH_BUDGET,
+  type SandboxDispatchBudgetPort,
+} from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
+import {
+  PostgresSandboxDispatchBudget,
+  releaseSandboxDispatchReservations,
+} from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import {
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
-import {
-  SANDBOX_DISPATCH_BUDGET,
-  type SandboxDispatchBudgetPort,
-} from './application/sandbox-dispatch-budget.port';
-import {
-  PostgresSandboxDispatchBudget,
-  releaseSandboxDispatchReservations,
-} from './infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch-budget';
 
 @Module({

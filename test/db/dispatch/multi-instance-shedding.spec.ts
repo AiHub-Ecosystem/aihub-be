@@ -4,7 +4,7 @@ import { type Server, createServer } from 'node:http';
 import type Redis from 'ioredis';
 import { ulid } from 'ulid';
 
-import { SHEDDING_LEVEL_KEY } from '@/modules/gateway/infrastructure/shedding-level.store';
+import { SHEDDING_LEVEL_KEY } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
 
 import { createSandboxTestRedis, createTestPool } from '../shared/database';
 import {

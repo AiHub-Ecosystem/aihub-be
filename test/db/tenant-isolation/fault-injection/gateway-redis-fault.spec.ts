@@ -5,40 +5,40 @@ import type Redis from 'ioredis';
 import type { OperationId } from '@/catalog/operation-id';
 import { waitForBackgroundWork } from '@/common/background-work-tracker';
 import type { RequestContext } from '@/common/request-context/request-context';
+import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
+import {
+  LEASE_REMOVAL_RETRY_MS,
+  RedisConcurrencyLimiter,
+} from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import {
+  RedisRateLimiter,
+  rateLimitKey,
+} from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import type {
   DispatchResult,
   OperationDispatcherPort,
   RequestFor,
   ResponseFor,
-} from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
-import { GradedPipelineEngine } from '@/modules/gateway/application/graded-request/graded-pipeline-engine';
-import { type GradedPipelineContext } from '@/modules/gateway/application/graded-request/graded-pipeline.port';
-import { GradingOrchestrator } from '@/modules/gateway/application/graded-request/grading-orchestrator';
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
-import { rateLimitWindow } from '@/modules/gateway/application/rate-limit-window';
-import {
-  LEASE_REMOVAL_RETRY_MS,
-  RedisConcurrencyLimiter,
-} from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
+import { type GradedPipelineContext } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
+import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
-import {
-  RedisRateLimiter,
-  rateLimitKey,
-} from '@/modules/gateway/infrastructure/redis-rate-limiter';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import type {
   IdempotencyExecution,
   IdempotencyExecutionInput,
   IdempotencyServicePort,
   IdempotencyWork,
 } from '@/modules/idempotency/application/idempotency-service.port';
-import { createRedisMeteringClient } from '@/modules/metering/infrastructure/quota/redis-metering.client';
-import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis-quota-counter';
-import { RedisQuotaSeeder } from '@/modules/metering/infrastructure/quota/redis-quota-seed';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
+import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
 
 import {
   createTenantIsolationRedis,

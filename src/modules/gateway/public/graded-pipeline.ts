@@ -4,14 +4,14 @@ export {
   type GradedPipelineDispatchResult,
   type GradedPipelineEnginePort,
   completeGradedPipelineResponse,
-} from '@/modules/gateway/application/graded-request/graded-pipeline.port';
-export { createGradedPipelineContext } from '@/modules/gateway/presentation/graded-pipeline-context';
+} from '@/modules/gateway/graded-request/application/graded-pipeline.port';
+export { createGradedPipelineContext } from '@/modules/gateway/graded-request/presentation/graded-pipeline-context';
 export {
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
   type AdmitGradedRequestInput,
-} from '@/modules/gateway/application/graded-request/admit-graded-request';
+} from '@/modules/gateway/graded-request/application/admit-graded-request';
 export {
   OPERATION_SUSPENSION,
   OPERATION_SUSPENSION_REFUSAL_RECORDER,
@@ -23,8 +23,8 @@ export {
   type OperationSuspensionSnapshot,
   type SetOperationSuspensionInput,
   type SetOperationSuspensionResult,
-} from '@/modules/gateway/application/operation-suspension.port';
+} from '@/modules/gateway/admission/application/operation-suspension.port';
 export {
   OperationSuspensionRefusalError,
   requireOperationEnabled,
-} from '@/modules/gateway/application/require-operation-enabled';
+} from '@/modules/gateway/admission/application/require-operation-enabled';

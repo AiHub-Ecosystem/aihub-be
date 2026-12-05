@@ -3,7 +3,7 @@ import {
   IDENTITY_CONFIG_ALGORITHMS,
   isSafeJwksUrl,
   parsePublicJsonWebKeySet,
-} from '@/modules/identity/domain/organization-identity-config';
+} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import {
   invalidJwks,
   unsafeJwksUrl,

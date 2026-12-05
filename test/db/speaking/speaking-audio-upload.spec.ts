@@ -5,16 +5,16 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import {
   SpeakingAudioCoreRepositoryAdapter,
   SpeakingAudioCoreStorageAdapter,
-} from '@/modules/speaking/application/audio/speaking-audio-upload-session.adapters';
-import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/application/audio/speaking-audio-upload-session.policy';
-import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/application/audio/speaking-audio-upload.port';
-import { SpeakingAudioUploadService } from '@/modules/speaking/application/audio/speaking-audio-upload.service';
+} from '@/modules/speaking/audio/application/speaking-audio-upload-session.adapters';
+import { speakingAudioUploadSessionPolicy } from '@/modules/speaking/audio/application/speaking-audio-upload-session.policy';
+import type { SpeakingAudioAssetStoragePort } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { SpeakingAudioUploadService } from '@/modules/speaking/audio/application/speaking-audio-upload.service';
 import {
   type SpeakingAudioAsset,
   type SpeakingAudioUploadIntent,
   speakingAudioObjectKey,
-} from '@/modules/speaking/domain/speaking-audio-asset';
-import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/infrastructure/postgres-speaking-audio-upload.repository';
+} from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import {
   UploadSessionService,
   UploadSessionSweep,

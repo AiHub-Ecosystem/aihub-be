@@ -46,7 +46,7 @@ Every consumer of the shared client seam:
   maxRetriesPerRequest 1, enableOfflineQueue false, optional
   connectTimeout, optional autoResendUnfulfilledCommands, swallowed error
   event, returns a raw ioredis client.
-- Gateway `src/modules/gateway/infrastructure/redis-gateway.client.ts`
+- Gateway `src/modules/gateway/shared/infrastructure/redis-gateway.client.ts`
   (RedisGatewayClient): ping, get, set EX, incr, expire, eval,
   evalNumbers, zrem, quit with disconnect fallback. Consumers:
   concurrency limiter, graded admission, quota counter/seed/reconciliation,
@@ -212,7 +212,7 @@ adapted):
 
 - `src/common/redis/create-redis-client.spec.ts` (timeouts, offline
   queue, silent error listener).
-- `src/modules/gateway/infrastructure/redis-gateway.client.spec.ts`
+- `src/modules/gateway/shared/infrastructure/redis-gateway.client.spec.ts`
   (400 ms margins over the measured round trip).
 - Gateway seam specs on RedisGatewayClient: redis-graded-admission,
   redis-concurrency-limiter, redis-quota-counter, redis-quota-seed,

@@ -1,1 +1,1 @@
-export { completeRequestMetering } from '@/modules/metering/application/usage-recording/metering-completion';
+export { completeRequestMetering } from '@/modules/metering/usage-recording/application/metering-completion';

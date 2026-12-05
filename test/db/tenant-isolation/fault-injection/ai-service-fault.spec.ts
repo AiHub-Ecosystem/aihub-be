@@ -7,14 +7,14 @@ import type Redis from 'ioredis';
 import { AppError } from '@/common/errors/app-error';
 import type { GradeTask2Request } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
-import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/application/concurrency-limiter.port';
-import type { OperationDispatcherPort } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
-import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
-import { RedisConcurrencyLimiter } from '@/modules/gateway/infrastructure/redis-concurrency-limiter';
+import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import { createHttpOperationDispatcher } from '../../../support/gateway/http-operation-dispatcher.testing';
 
 import { createTenantIsolationRedis } from '../fixtures';

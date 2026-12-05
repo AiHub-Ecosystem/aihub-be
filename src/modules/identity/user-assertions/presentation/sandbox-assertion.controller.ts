@@ -18,7 +18,7 @@ import {
   MintSandboxAssertionRequestSchema,
   type MintSandboxAssertionResponse,
 } from '@/contracts/sandbox/assertion';
-import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';
+import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { SandboxApiKeyGuard } from '@/modules/identity/api-keys/presentation/sandbox-api-key.guard';
 import {
   type AuthenticatedRequest,

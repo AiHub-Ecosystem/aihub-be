@@ -1,4 +1,4 @@
-import { SANDBOX_TRIAL_SCOPE } from '@/modules/identity/domain/api-key';
+import { SANDBOX_TRIAL_SCOPE } from '@/modules/identity/api-keys/domain/api-key';
 import type { TrialKeyReader } from '@/modules/identity/sandbox-trial/application/authorize-trial-dispatch';
 import { identityStoreUnavailable } from '@/modules/identity/shared/infrastructure/identity-row';
 import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';

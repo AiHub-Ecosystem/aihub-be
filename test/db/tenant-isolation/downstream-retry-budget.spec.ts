@@ -7,13 +7,13 @@ import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { OperationId } from '@/catalog/operation-id';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { speakingV2ResponseGetAdapter } from '@/downstream/speaking/speaking-v2.adapters';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/infrastructure/dispatch/downstream-circuit-breakers';
-import { DownstreamHttpClient } from '@/modules/gateway/infrastructure/dispatch/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   RESERVE_DOWNSTREAM_RETRY_SCRIPT,
   RESERVE_DOWNSTREAM_SERVICE_TOKEN_SCRIPT,
   RedisDownstreamRetryBudget,
-} from '@/modules/gateway/infrastructure/redis-downstream-retry-budget';
+} from '@/modules/gateway/dispatch/infrastructure/redis-downstream-retry-budget';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { createHttpOperationDispatcher } from '../../support/gateway/http-operation-dispatcher.testing';
 import { createTestPool } from '../shared/database';

@@ -306,12 +306,15 @@ describe('cross-module import rules', () => {
       true,
     );
     expect(
-      matches(pathNot, 'src/modules/gateway/application/rate-limiter.port.ts'),
+      matches(
+        pathNot,
+        'src/modules/gateway/admission/application/rate-limiter.port.ts',
+      ),
     ).toBe(true);
     expect(
       matches(
         pathNot,
-        'src/modules/gateway/application/grading-orchestrator.ts',
+        'src/modules/gateway/graded-request/application/grading-orchestrator.ts',
       ),
     ).toBe(false);
     expect(
@@ -320,7 +323,7 @@ describe('cross-module import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/gateway/presentation/graded-pipeline-context.ts',
+        'src/modules/gateway/graded-request/presentation/graded-pipeline-context.ts',
       ),
     ).toBe(false);
   });
@@ -344,7 +347,10 @@ describe('cross-module import rules', () => {
     // #674: an application file no longer counts as a shared seam, even if it
     // declares module 'fastify'.
     expect(
-      matches(pathNot, 'src/modules/metering/application/metering-evidence.ts'),
+      matches(
+        pathNot,
+        'src/modules/metering/usage-recording/application/metering-evidence.ts',
+      ),
     ).toBe(false);
   });
 
@@ -446,7 +452,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         businessGatewayRule?.from.path ?? '',
-        'src/modules/speaking/presentation/speaking-grading.controller.ts',
+        'src/modules/speaking/grading/presentation/speaking-grading.controller.ts',
       ),
     ).toBe(true);
     // Identity owns its own restricted edge; metering's double edge is #1576's.
@@ -459,13 +465,13 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         businessGatewayRule?.from.path ?? '',
-        'src/modules/metering/application/quota-reconciliation.ts',
+        'src/modules/metering/quota/application/quota-reconciliation.ts',
       ),
     ).toBe(false);
     expect(
       matches(
         businessGatewayRule?.to.path ?? '',
-        'src/modules/gateway/application/dispatch/operation-dispatcher.port.ts',
+        'src/modules/gateway/dispatch/application/operation-dispatcher.port.ts',
       ),
     ).toBe(true);
   });
@@ -479,12 +485,15 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/gateway/application/dispatch/operation-dispatcher.port.ts',
+        'src/modules/gateway/dispatch/application/operation-dispatcher.port.ts',
       ),
     ).toBe(true);
     // GatewayModule exports RateLimitGuard, so the guard file is seam.
     expect(
-      matches(pathNot, 'src/modules/gateway/presentation/rate-limit.guard.ts'),
+      matches(
+        pathNot,
+        'src/modules/gateway/admission/presentation/rate-limit.guard.ts',
+      ),
     ).toBe(true);
     // The composition roots writing.module and speaking.module import.
     expect(matches(pathNot, 'src/modules/gateway/gateway.module.ts')).toBe(
@@ -495,11 +504,14 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/gateway/presentation/graded-pipeline-context.ts',
+        'src/modules/gateway/graded-request/presentation/graded-pipeline-context.ts',
       ),
     ).toBe(false);
     expect(
-      matches(pathNot, 'src/modules/gateway/application/sandbox-admission.ts'),
+      matches(
+        pathNot,
+        'src/modules/gateway/admission/application/sandbox-admission.ts',
+      ),
     ).toBe(false);
   });
 
@@ -541,7 +553,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         gatewayIdentityRule?.from.path ?? '',
-        'src/modules/gateway/presentation/graded-pipeline-context.ts',
+        'src/modules/gateway/graded-request/presentation/graded-pipeline-context.ts',
       ),
     ).toBe(true);
     expect(
@@ -575,7 +587,7 @@ describe('dependency-cruiser cache policy', () => {
       severity: 'error',
       comment: 'temporary policy cache regression fixture',
       from: { path: '^src/modules/identity/[.]tmp-policy-cache-[^/]+/application/probe[.]ts$' },
-      to: { path: '^src/modules/identity/domain/organization-name[.]ts$' },
+      to: { path: '^src/modules/identity/organizations/domain/organization-name[.]ts$' },
     },`,
     );
 
@@ -585,7 +597,7 @@ describe('dependency-cruiser cache policy', () => {
       mkdirSync(join(fixtureRoot, 'application'), { recursive: true });
       writeFileSync(
         join(fixtureRoot, 'application', 'probe.ts'),
-        "import { organizationName } from '@/modules/identity/domain/organization-name';\nexport const probe = organizationName('probe');\n",
+        "import { organizationName } from '@/modules/identity/organizations/domain/organization-name';\nexport const probe = organizationName('probe');\n",
       );
 
       expect(spawnArchCheck(projectRoot).status).toBe(0);
@@ -679,7 +691,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'writing',
       files: {
         'application/probe.ts':
-          "import { SandboxAdmission } from '@/modules/gateway/application/sandbox-admission';\nvoid SandboxAdmission;\n",
+          "import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';\nvoid SandboxAdmission;\n",
       },
     },
     {
@@ -689,7 +701,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'avatar',
       files: {
         'application/probe.ts':
-          "import { OPERATION_DISPATCHER } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';\nvoid OPERATION_DISPATCHER;\n",
+          "import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';\nvoid OPERATION_DISPATCHER;\n",
       },
     },
     {
@@ -905,7 +917,7 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/metering/application/quota-reconciliation.ts',
+        'src/modules/metering/quota/application/quota-reconciliation.ts',
       ),
     ).toBe(false);
   });
@@ -917,7 +929,10 @@ describe('cross-module import rule over the real tree', () => {
       matches(pathNot, 'src/modules/metering/public/usage-retention.ts'),
     ).toBe(true);
     expect(
-      matches(pathNot, 'src/modules/metering/application/usage-retention.ts'),
+      matches(
+        pathNot,
+        'src/modules/metering/usage-recording/application/retention/usage-retention.ts',
+      ),
     ).toBe(false);
   });
 
@@ -976,7 +991,10 @@ describe('cross-module import rule over the real tree', () => {
       matches(pathNot, 'src/modules/metering/public/usage-retention.ts'),
     ).toBe(true);
     expect(
-      matches(pathNot, 'src/modules/metering/application/usage-retention.ts'),
+      matches(
+        pathNot,
+        'src/modules/metering/usage-recording/application/retention/usage-retention.ts',
+      ),
     ).toBe(false);
   });
 
@@ -1050,17 +1068,17 @@ describe('Speaking and Avatar CLI facade boundary (#1509)', () => {
     expect(
       matches(
         toPath,
-        'src/modules/speaking/infrastructure/postgres-speaking-audio-upload.repository.ts',
+        'src/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository.ts',
       ),
     ).toBe(true);
     expect(
       matches(
         toPath,
-        'src/modules/speaking/infrastructure/grading-jobs/postgres-speaking-grading-job.repository.ts',
+        'src/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository.ts',
       ),
     ).toBe(true);
     expect(
-      matches(toPath, 'src/modules/metering/infrastructure/billing/usage.ts'),
+      matches(toPath, 'src/modules/metering/billing/infrastructure/usage.ts'),
     ).toBe(false);
     expect(matches(toPath, 'src/modules/avatar/public/avatar-sweep.ts')).toBe(
       false,
@@ -1088,7 +1106,7 @@ describe('non-module import boundary fixtures (#1827)', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/speaking/application/audio/speaking-audio-upload.port.ts',
+        'src/modules/speaking/audio/application/speaking-audio-upload.port.ts',
       ),
     ).toBe(true);
     expect(
@@ -2391,14 +2409,14 @@ describe('module directory runtime import cycles (#2034)', () => {
     source,
   ];
   const gateway = (source: string): [string, string] => [
-    'src/modules/gateway/presentation/rate-limit.ts',
+    'src/modules/gateway/admission/presentation/rate-limit.ts',
     source,
   ];
 
   it('fails on a two-directory cycle and names the participating files', () => {
     const result = checkFixtures([
       identity(
-        `import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\n`,
+        `import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\n`,
       ),
       gateway(
         `import { isEndUserId } from '@/modules/identity/public/end-user-id';\n`,
@@ -2409,17 +2427,17 @@ describe('module directory runtime import cycles (#2034)', () => {
     expect(result.output).toContain('Module directory import cycle');
     expect(result.output).toContain('identity -> gateway -> identity');
     expect(result.output).toContain(
-      'src/modules/identity/user-assertions/presentation/controller.ts -> src/modules/gateway/presentation/rate-limit.guard',
+      'src/modules/identity/user-assertions/presentation/controller.ts -> src/modules/gateway/admission/presentation/rate-limit.guard',
     );
     expect(result.output).toContain(
-      'src/modules/gateway/presentation/rate-limit.ts -> src/modules/identity/public/end-user-id',
+      'src/modules/gateway/admission/presentation/rate-limit.ts -> src/modules/identity/public/end-user-id',
     );
   });
 
   it('detects a cycle through a third module directory', () => {
     const result = checkFixtures([
       identity(
-        `import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\n`,
+        `import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\n`,
       ),
       gateway(`import { X } from '@/modules/metering/public/x';\n`),
       [
@@ -2437,17 +2455,17 @@ describe('module directory runtime import cycles (#2034)', () => {
   it('ignores type-only imports and spec files', () => {
     const result = checkFixtures([
       identity(
-        `import type { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\n`,
+        `import type { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\n`,
       ),
       [
         'src/modules/identity/shared/application/types.ts',
-        `import { type RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\nexport type { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\n`,
+        `import { type RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\nexport type { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\n`,
       ],
       gateway(
         `import { isEndUserId } from '@/modules/identity/public/end-user-id';\n`,
       ),
       [
-        'src/modules/gateway/presentation/rate-limit.spec.ts',
+        'src/modules/gateway/admission/presentation/rate-limit.spec.ts',
         `import { isEndUserId } from '@/modules/identity/public/end-user-id';\n`,
       ],
     ]);
@@ -2459,7 +2477,7 @@ describe('module directory runtime import cycles (#2034)', () => {
   it('stays silent on a one-way import', () => {
     const result = checkFixtures([
       identity(
-        `import { RateLimitGuard } from '@/modules/gateway/presentation/rate-limit.guard';\n`,
+        `import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';\n`,
       ),
     ]);
 
@@ -2575,7 +2593,7 @@ describe('request-serving persistence opens transactions through the Organizatio
   it('rejects a direct transaction in a module outside Identity', () => {
     const result = checkRepository(
       'export const run = (client: { $transaction: (cb: () => void) => void }) => client.$transaction(() => {});',
-      'src/modules/speaking/infrastructure/postgres-fixture.repository.ts',
+      'src/modules/speaking/grading-jobs/infrastructure/postgres-fixture.repository.ts',
     );
     expect(result.status).not.toBe(0);
     expect(result.output).toContain('use organizationTransaction');
@@ -2584,7 +2602,7 @@ describe('request-serving persistence opens transactions through the Organizatio
   it('keeps a named cross-Organization repository off the seam', () => {
     const result = checkRepository(
       'export const run = (client: { $transaction: (cb: () => void) => void }) => client.$transaction(() => {});',
-      'src/modules/metering/infrastructure/billing/postgres-usage-retention.repository.ts',
+      'src/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository.ts',
     );
     expect(result.output).not.toContain('use organizationTransaction');
   });

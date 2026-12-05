@@ -1,4 +1,4 @@
-import type { PrismaMeteringClient } from '@/modules/metering/infrastructure/usage-recording/prisma-metering.client';
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
 import { createFixturePrismaClient } from './fixture-prisma-client';
 

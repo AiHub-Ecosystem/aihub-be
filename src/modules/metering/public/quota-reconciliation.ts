@@ -3,5 +3,5 @@ export {
   type QuotaReconciliationEvent,
   QuotaReconciliationService,
   type QuotaReconciliationSummary,
-} from '@/modules/metering/application/billing/quota-reconciliation';
-export type { MonthlyBillableUsagePort } from '@/modules/metering/application/billing/monthly-billable-usage.port';
+} from '@/modules/metering/quota/application/quota-reconciliation';
+export type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';

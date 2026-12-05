@@ -1,7 +1,7 @@
 import {
   type ApiKeyStatus,
   apiKeyStatus,
-} from '@/modules/identity/domain/api-key';
+} from '@/modules/identity/api-keys/domain/api-key';
 import type { OrganizationApiKeyRecord } from './organization-api-key.port';
 
 /**

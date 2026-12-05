@@ -4,16 +4,16 @@ import { randomUUID } from 'node:crypto';
 import * as fc from 'fast-check';
 import type Redis from 'ioredis';
 
-import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/application/graded-request/retry-budget-policy';
+import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
   createRedisGatewayClient,
-} from '@/modules/gateway/infrastructure/redis-gateway.client';
-import { RedisGradedAdmission } from '@/modules/gateway/infrastructure/redis-graded-admission';
-import { createRedisMeteringClient } from '@/modules/metering/infrastructure/quota/redis-metering.client';
-import { RedisQuotaCounter } from '@/modules/metering/infrastructure/quota/redis-quota-counter';
-import { RedisQuotaReconciliationCounter } from '@/modules/metering/infrastructure/quota/redis-quota-reconciliation.counter';
+} from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
+import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
+import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
+import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 import { PROPERTY_OPTIONS } from '../../support/property-options';
 import { monthOf, startOfNextMonth } from '../../support/quota-months';
 import { sandboxTestRedisUrl } from '../shared/database';

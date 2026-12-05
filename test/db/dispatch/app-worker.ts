@@ -8,7 +8,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { generateApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import type { GeneratedApiKey } from '@/modules/identity/domain/api-key';
+import type { GeneratedApiKey } from '@/modules/identity/api-keys/domain/api-key';
 
 import {
   sandboxTestDatabaseUrl,

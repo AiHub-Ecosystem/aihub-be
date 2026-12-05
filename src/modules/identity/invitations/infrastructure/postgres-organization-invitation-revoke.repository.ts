@@ -1,11 +1,11 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/domain/organization-audit-event';
 import {
   auditStamp,
   recordOrganizationAuditDenial,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import type { OrganizationAuditDraft } from '@/modules/identity/domain/organization-audit-event';
 import type {
   OrganizationInvitationRevocationRecordPort,
   RevokeOrganizationInvitationInput,

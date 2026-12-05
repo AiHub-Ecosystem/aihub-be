@@ -2,13 +2,13 @@ import type { OperationId } from '@/catalog/operation-id';
 import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
-import { PostgresOperationSuspension } from '@/modules/gateway/infrastructure/operation-suspension/postgres-operation-suspension';
+import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
 import type {
   OperationEnvironment,
   OperationSuspensionOperatorPort,
 } from '@/modules/gateway/public/graded-pipeline';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/infrastructure/usage-recording/postgres-dispatch-attempt.repository';
 import type { DispatchAttemptDrainPort } from '@/modules/metering/public/dispatch-attempts';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
 
 export type OperatorOperationSuspensionClient =
   OperationSuspensionOperatorPort &

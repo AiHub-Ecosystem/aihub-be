@@ -6,7 +6,7 @@ import {
   SANDBOX_TRIAL_SCOPE,
   entitlementOfScope,
   isApiKeyFormat,
-} from '@/modules/identity/domain/api-key';
+} from '@/modules/identity/api-keys/domain/api-key';
 import {
   API_KEY_LAST_USED_THROTTLE_MS,
   type ApiKeyAuthenticatorPort,
@@ -22,7 +22,7 @@ import { hashApiKey } from './organization-api-key-generator';
 // The credential format lives in the domain so that the self-service endpoint,
 // this authenticator, and the operator CLI share one definition. Only
 // `isApiKeyFormat` is re-exported: the spec suite asserts through this module.
-export { isApiKeyFormat } from '@/modules/identity/domain/api-key';
+export { isApiKeyFormat } from '@/modules/identity/api-keys/domain/api-key';
 
 export const AUTH_FAILURE_LIMIT = 20;
 const MAX_API_KEY_LOOKUP_FLIGHTS = 1_024;

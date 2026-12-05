@@ -3,7 +3,7 @@ import { getMetrics } from '@/common/observability/metrics/metrics';
 import type {
   AuthenticatedApiKey as GatewayAuthenticatedApiKey,
   ResolvedUserIdentity as GatewayResolvedUserIdentity,
-} from '@/modules/gateway/application/graded-request/graded-pipeline.port';
+} from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import {
   API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT,
