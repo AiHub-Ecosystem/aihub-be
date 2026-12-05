@@ -20,7 +20,7 @@ import type {
   BaseGradingCommand,
   CommandFor,
   GradingRequestMetadata,
-} from '../graded-request/grading-orchestrator.port';
+} from '@/modules/gateway/application/graded-request/grading-orchestrator.port';
 import type { RequestFor, ResponseFor } from './operation-dispatcher.port';
 
 type Equal<Left, Right> = (<Value>() => Value extends Left ? 1 : 2) extends <
