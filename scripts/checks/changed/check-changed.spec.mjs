@@ -442,7 +442,11 @@ const pathCases = [
     path: '.github/workflows/sast.yml',
     gates: ['check:bun-toolchain', 'format:check'],
   },
-  { path: 'Dockerfile', gates: ['check:bun-toolchain'] },
+  { path: 'Dockerfile', gates: ['check:bun-toolchain', 'test'] },
+  {
+    path: '.github/actions/install-bun/action.yml',
+    gates: ['check:bun-toolchain', 'format:check'],
+  },
   {
     path: 'scripts/checks/structure/check-bun-toolchain.mjs',
     gates: [
@@ -1370,6 +1374,7 @@ await test('image inputs select no local gate and say so (#1766)', () => {
   // pin check reads it. The other image inputs still have no local gate.
   assert.deepEqual(planChangedFiles(['Dockerfile']).gates, [
     'check:bun-toolchain',
+    'test',
   ]);
   for (const path of [
     'ops/firewall/guard.Dockerfile',

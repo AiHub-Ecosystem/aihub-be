@@ -1,145 +1,157 @@
 #!/usr/bin/env node
 /**
- * Bun toolchain pin drift check (#2122, ADR-0230).
+ * Bun toolchain pin check (#2122, ADR-0230).
  *
- * One Bun release is recorded here and in ADR-0230: the version in
- * `packageManager`, and the sha512 of the `@oven/bun-linux-x64` platform
- * tarball that CI jobs and the Dockerfile fetch with `npm pack`, verify
- * against this digest, and only then extract. A bump updates this record,
- * `packageManager`, every workflow, and the `Dockerfile` together; any
- * site that drifts (or switches to an unreviewed acquisition path, such
- * as a global npm install of `bun` or an action that sets Bun up) fails
- * here instead of building with a different toolchain.
+ * Bun is acquired in exactly two places: the composite action every workflow
+ * uses, and one `RUN` in the `Dockerfile`. Both must match, character for
+ * character, the text built from the record below: download with `npm pack`,
+ * verify the recorded sha512, extract only the binary, assert the revision it
+ * reports. A bump edits the record, `packageManager` and both sites together.
+ *
+ * No other workflow, action or `Dockerfile` line may acquire Bun. That part is
+ * a pattern list, so it catches drift and mistakes, not an author determined
+ * to hide a download.
  */
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-/** @type {Readonly<{version: string, packageVersion: string, sha512: string}>} */
-export const BUN_TOOLCHAIN = Object.freeze({
-  version: '1.4.5-canary.20261204.1',
-  packageVersion: '1.4.5-canary.20261204.1+39b4945',
-  sha512:
-    'ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490',
-});
+const VERSION = '1.4.5-canary.20261204.1';
+const PACKAGE_SPEC = `@oven/bun-linux-x64@${VERSION}+39b4945`;
+const TARBALL = `oven-bun-linux-x64-${VERSION}.tgz`;
+const REVISION = '1.4.6-canary.1+97931a5cd';
+const SHA512 =
+  'ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490';
 
-/** Acquisition paths that bypass the recorded, verified tarball. @type {ReadonlyArray<{pattern: RegExp, message: string}>} */
+export const ACTION_PATH = '.github/actions/install-bun/action.yml';
+
+const ACTION = `name: Install Bun
+description: Fetch the pinned Bun tarball, verify its recorded sha512, then extract only the binary (ADR-0230).
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/bun-toolchain"
+        mkdir -p "$dir/bin"
+        npm pack --pack-destination "$dir" ${PACKAGE_SPEC}
+        echo "${SHA512}  $dir/${TARBALL}" | sha512sum -c -
+        tar -xzf "$dir/${TARBALL}" -C "$dir" package/bin/bun
+        install -m 0755 "$dir/package/bin/bun" "$dir/bin/bun"
+        ln -sf bun "$dir/bin/bunx"
+        test "$("$dir/bin/bun" --revision)" = "${REVISION}"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+`;
+
+const DOCKERFILE_RUN = `RUN npm pack --pack-destination /tmp ${PACKAGE_SPEC} \\
+  && echo "${SHA512}  /tmp/${TARBALL}" | sha512sum -c - \\
+  && tar -xzf /tmp/${TARBALL} -C /tmp package/bin/bun \\
+  && install -m 0755 /tmp/package/bin/bun /usr/local/bin/bun \\
+  && test "$(bun --revision)" = "${REVISION}" \\
+  && rm -rf /tmp/${TARBALL} /tmp/package
+`;
+
 const FORBIDDEN = [
-  {
-    pattern: /setup-bun/,
-    message: 'uses a Bun setup action instead of the recorded verified tarball',
-  },
-  {
-    pattern: /bun\.sh\/install/,
-    message: 'uses the bun.sh install script instead of the recorded tarball',
-  },
-  {
-    pattern: /npm\s+(?:install|i|add)\b[^\n]*\sbun(?:@|\s|$)/m,
-    message:
-      'installs Bun through `npm install`, which executes the package lifecycle without verifying the recorded digest first',
-  },
-  {
-    pattern: /oven\/bun:/,
-    message:
-      'references a Bun container image instead of the recorded verified tarball',
-  },
+  /setup-bun/,
+  /oven-sh\/|oven\/bun|@oven\//,
+  /bun\.(?:sh|com)\/install/,
+  /\bbun@/,
+  /\b(?:npm|npx|pnpm|yarn|corepack)\b.*?[\s"']bun(?=[\s"'@;&|)]|$)/,
+  /\/usr\/local\/bin\/bun\b/,
 ];
 
+/** @typedef {{packageManager: string, files: {path: string, content: string}[]}} ToolchainInput */
+
 /**
- * @param {{packageManager: string, files: ReadonlyArray<{path: string, content: string}>}} input
- * @param {Readonly<{version: string, packageVersion: string, sha512: string}>} [record]
+ * The lines that acquire Bun, ignoring comment lines and joining `\`
+ * continuations so a split command is read as one.
+ *
+ * @param {string} content
  * @returns {string[]}
  */
-export function findBunToolchainViolations(
-  { packageManager, files },
-  record = BUN_TOOLCHAIN,
-) {
+function acquisitionLines(content) {
+  return content
+    .replace(/^\s*#.*$/gm, '')
+    .replace(/\\\n\s*/g, ' ')
+    .split('\n')
+    .filter((line) => FORBIDDEN.some((pattern) => pattern.test(line)));
+}
+
+/**
+ * @param {ToolchainInput} input
+ * @returns {string[]}
+ */
+export function findBunToolchainViolations({ packageManager, files }) {
   /** @type {string[]} */
   const violations = [];
-  if (packageManager !== `bun@${record.version}`) {
+  if (packageManager !== `bun@${VERSION}`) {
     violations.push(
-      `package.json: packageManager "${packageManager}" does not match the recorded bun@${record.version}; bump the record, ADR-0230, and every acquisition site together`,
+      `package.json: packageManager "${packageManager}" is not the recorded bun@${VERSION}`,
     );
   }
+  if (!files.some((file) => file.path === ACTION_PATH)) {
+    violations.push(`${ACTION_PATH}: the verified install action is missing`);
+  }
   for (const { path, content } of files) {
-    for (const { pattern, message } of FORBIDDEN) {
-      if (pattern.test(content)) violations.push(`${path}: ${message}`);
+    let rest = content.replaceAll('\r\n', '\n');
+    if (path === ACTION_PATH) {
+      if (rest !== ACTION) {
+        violations.push(`${path}: differs from the recorded verified steps`);
+      }
+      continue;
     }
-    for (const match of content.matchAll(/\bbun@([^\s"']+)/g)) {
-      if (match[1] !== record.version) {
+    if (path === 'Dockerfile') {
+      const parts = rest.split(DOCKERFILE_RUN);
+      if (parts.length !== 2) {
         violations.push(
-          `${path}: bun@${match[1]} does not match the recorded bun@${record.version}`,
+          `${path}: the recorded verified RUN instruction must appear exactly once`,
         );
       }
+      rest = parts.join('');
     }
-    const specs = [...content.matchAll(/@oven\/bun-linux-x64@([^\s"']+)/g)];
-    for (const match of specs) {
-      if (match[1] !== record.packageVersion) {
-        violations.push(
-          `${path}: @oven/bun-linux-x64[${match[1]}] does not match the recorded ${record.packageVersion}`,
-        );
-      }
-    }
-    for (const match of content.matchAll(
-      /(?:oven-)?bun-linux-x64-([A-Za-z0-9.+~-]+)\.tgz/g,
-    )) {
-      if (match[1] !== record.version) {
-        violations.push(
-          `${path}: tarball ${match[0]} does not match the recorded ${record.version} tarball`,
-        );
-      }
-    }
-    const digests = [...content.matchAll(/\b[0-9a-f]{128}\b/g)];
-    for (const match of digests) {
-      if (match[0] !== record.sha512) {
-        violations.push(
-          `${path}: sha512 digest ${match[0]} does not match the recorded digest ${record.sha512}`,
-        );
-      }
-    }
-    if (specs.length !== digests.length) {
+    for (const line of acquisitionLines(rest)) {
       violations.push(
-        `${path}: ${specs.length} verified acquisition site(s) but ${digests.length} recorded sha512 digest(s); every site must verify the tarball against the recorded digest before extracting it`,
-      );
-    }
-    if ([...content.matchAll(/sha512sum -c/g)].length < specs.length) {
-      violations.push(
-        `${path}: a recorded digest is not checked with \`sha512sum -c\` before the tarball is extracted`,
-      );
-    }
-    if (path === 'Dockerfile' && specs.length === 0) {
-      violations.push(
-        'Dockerfile: no verified Bun acquisition site found; the build stage must fetch the recorded tarball',
+        `${path}: acquires Bun outside the verified sites: ${line.trim()}`,
       );
     }
   }
   return violations;
 }
 
-function main() {
+/** @returns {ToolchainInput} */
+export function readToolchainInput() {
   const { packageManager } = /** @type {{packageManager: string}} */ (
     JSON.parse(readFileSync('package.json', 'utf8'))
   );
-  const workflowsDir = '.github/workflows';
-  const files = [
-    { path: 'Dockerfile', content: readFileSync('Dockerfile', 'utf8') },
-    ...readdirSync(workflowsDir)
-      .filter((name) => name.endsWith('.yml'))
-      .sort()
-      .map((name) => ({
-        path: `${workflowsDir}/${name}`,
-        content: readFileSync(join(workflowsDir, name), 'utf8'),
-      })),
+  const paths = [
+    'Dockerfile',
+    ...readdirSync('.github/workflows')
+      .filter((name) => /\.ya?ml$/.test(name))
+      .map((name) => `.github/workflows/${name}`),
+    ...readdirSync('.github/actions')
+      .flatMap((name) => [
+        `.github/actions/${name}/action.yml`,
+        `.github/actions/${name}/action.yaml`,
+      ])
+      .filter((path) => existsSync(path)),
   ];
-  const violations = findBunToolchainViolations({ packageManager, files });
+  return {
+    packageManager,
+    files: paths.map((path) => ({ path, content: readFileSync(path, 'utf8') })),
+  };
+}
+
+function main() {
+  const violations = findBunToolchainViolations(readToolchainInput());
   if (violations.length > 0) {
     for (const violation of violations) console.error(violation);
     process.exitCode = 1;
     return;
   }
   console.log(
-    `Bun toolchain pin check passed: bun@${BUN_TOOLCHAIN.version} sha512 ${BUN_TOOLCHAIN.sha512}`,
+    `Bun toolchain pin check passed: ${PACKAGE_SPEC} sha512 ${SHA512}`,
   );
 }
 

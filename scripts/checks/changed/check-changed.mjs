@@ -444,8 +444,8 @@ function classifyPathGates(p) {
       'test:secret-scan',
     ];
   }
-  // #2122: every other workflow is a Bun acquisition site too.
-  if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) {
+  // #2122: the pin check reads every workflow and composite action.
+  if (/^\.github\/(?:workflows|actions)\/.+\.ya?ml$/.test(path)) {
     return ['check:bun-toolchain', 'format:check'];
   }
   // #1766: a compose change selects the validators CI runs over the rendered
@@ -459,9 +459,10 @@ function classifyPathGates(p) {
   ) {
     return ['check:compose', 'format:check'];
   }
-  // #2122: the root Dockerfile acquires Bun, so the pin check reads it.
+  // #2122: the root Dockerfile acquires Bun. The unit lane stays selected
+  // because specs read this file too.
   if (path === 'Dockerfile') {
-    return ['check:bun-toolchain'];
+    return ['check:bun-toolchain', 'test'];
   }
   // #1766: an image change has no local gate. The gate CI runs — build the
   // production image, check the shipped paths, boot it and wait for health —

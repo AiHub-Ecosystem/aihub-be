@@ -5,20 +5,16 @@ FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec
 
 WORKDIR /app
 
-# Bun installs the dependencies; Node stays the runtime. Bun is acquired as
-# the `@oven/bun-linux-x64` platform tarball: `npm pack` only downloads it
-# (the package has no lifecycle scripts), the sha512 recorded in
-# scripts/checks/structure/check-bun-toolchain.mjs is verified before the
-# tarball is extracted, and no package-manager lifecycle ever runs. Bump
-# the version and digest together (ADR-0230); the check fails on any drift
-# between this file, the workflows, and `packageManager`.
+# Bun installs the dependencies; Node stays the runtime. `npm pack` only
+# downloads the platform tarball, so no lifecycle script runs, and its recorded
+# sha512 is verified before the binary is extracted (ADR-0230). The instruction
+# below is matched exactly by scripts/checks/structure/check-bun-toolchain.mjs.
 RUN npm pack --pack-destination /tmp @oven/bun-linux-x64@1.4.5-canary.20261204.1+39b4945 \
   && echo "ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490  /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz" | sha512sum -c - \
-  && mkdir -p /tmp/bun-toolchain \
-  && tar -xzf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz -C /tmp/bun-toolchain package/bin/bun \
-  && install -m 0755 /tmp/bun-toolchain/package/bin/bun /usr/local/bin/bun \
-  && bun --version \
-  && rm -rf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz /tmp/bun-toolchain
+  && tar -xzf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz -C /tmp package/bin/bun \
+  && install -m 0755 /tmp/package/bin/bun /usr/local/bin/bun \
+  && test "$(bun --revision)" = "1.4.6-canary.1+97931a5cd" \
+  && rm -rf /tmp/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz /tmp/package
 
 # Keep production dependencies cached until package manifests change.
 FROM base AS prod-deps

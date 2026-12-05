@@ -1,164 +1,139 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { findBunToolchainViolations } from './check-bun-toolchain.mjs';
+import {
+  ACTION_PATH,
+  findBunToolchainViolations,
+  readToolchainInput,
+} from './check-bun-toolchain.mjs';
 
-// Independent literals, taken from the npm registry metadata for the pinned
-// release (ADR-0230). The check under test carries its own record; these
-// literals are the second source the record must agree with.
+// Independent literals, taken from the npm registry metadata and the binary of
+// the pinned release (ADR-0230). The check carries its own record; these are
+// the second source that record and the committed sites must agree with.
 const VERSION = '1.4.5-canary.20261204.1';
 const PACKAGE_SPEC = `@oven/bun-linux-x64@${VERSION}+39b4945`;
-const TARBALL = `oven-bun-linux-x64-${VERSION}.tgz`;
+const REVISION = '1.4.6-canary.1+97931a5cd';
 const SHA512 =
   'ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490';
 
-const validSite = [
-  `npm pack --pack-destination "/tmp" ${PACKAGE_SPEC}`,
-  `echo "${SHA512}  /tmp/${TARBALL}" | sha512sum -c -`,
-].join('\n');
+const repository = readToolchainInput();
+
+/** @param {string} path */
+function contentOf(path) {
+  const file = repository.files.find((entry) => entry.path === path);
+  assert.ok(file, `${path} must be read by the check`);
+  return file.content;
+}
 
 /**
- * @param {{path: string, content: string}[]} files
- * @param {string} [packageManager]
+ * The repository input with one file replaced or added.
+ * @param {string} path
+ * @param {string} content
  */
-const inputOf = (files, packageManager = `bun@${VERSION}`) => ({
-  packageManager,
-  files,
-});
+function withFile(path, content) {
+  return {
+    packageManager: repository.packageManager,
+    files: [
+      ...repository.files.filter((entry) => entry.path !== path),
+      { path, content },
+    ],
+  };
+}
 
-await test('accepts the pinned version and digest at every site', () => {
-  assert.deepEqual(
-    findBunToolchainViolations(
-      inputOf([
-        { path: 'Dockerfile', content: validSite },
-        { path: '.github/workflows/ci.yml', content: validSite },
-      ]),
-    ),
-    [],
-  );
+await test('the committed sites carry the pin and pass', () => {
+  assert.equal(repository.packageManager, `bun@${VERSION}`);
+  for (const path of [ACTION_PATH, 'Dockerfile']) {
+    for (const literal of [PACKAGE_SPEC, SHA512, REVISION]) {
+      assert.ok(contentOf(path).includes(literal), `${path} lacks ${literal}`);
+    }
+  }
+  assert.deepEqual(findBunToolchainViolations(repository), []);
 });
 
 await test('flags a packageManager that drifted from the record', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([{ path: 'Dockerfile', content: validSite }], 'bun@9.9.9'),
-  );
-  assert.equal(violations.length, 1);
-  assert.match(violations[0], /package\.json/);
+  const violations = findBunToolchainViolations({
+    ...repository,
+    packageManager: 'bun@9.9.9',
+  });
+  assert.match(violations.join('\n'), /package\.json/);
 });
 
-await test('flags a stale bun version in a workflow', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([
-      {
-        path: '.github/workflows/ci.yml',
-        content: 'run: npm install --global bun@1.4.4-canary.20261109.1\n',
-      },
-    ]),
-  );
-  assert.ok(
-    violations.some((violation) =>
-      violation.includes('1.4.4-canary.20261109.1'),
-    ),
-    violations.join('\n'),
-  );
-});
-
-await test('flags a digest that drifted from the record', () => {
-  const wrongDigest = '0'.repeat(128);
-  const violations = findBunToolchainViolations(
-    inputOf([
-      {
-        path: 'Dockerfile',
-        content: validSite.replace(SHA512, wrongDigest),
-      },
-    ]),
-  );
-  assert.ok(violations.length >= 1, violations.join('\n'));
-  assert.match(violations.join('\n'), /digest|sha512/i);
-});
-
-await test('flags an acquisition site with no recorded digest beside it', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([
-      {
-        path: '.github/workflows/ci.yml',
-        content: `npm pack ${PACKAGE_SPEC}\n`,
-      },
-    ]),
-  );
-  assert.ok(violations.length >= 1, violations.join('\n'));
-});
-
-await test('flags the legacy unreviewed npm install fallback', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([
-      {
-        path: '.github/workflows/ci.yml',
-        content: `run: npm install --global bun@${VERSION}\n`,
-      },
-    ]),
-  );
-  assert.ok(
-    violations.some((violation) => /npm install/.test(violation)),
-    violations.join('\n'),
-  );
-});
-
-await test('flags the short npm install spellings', () => {
-  for (const command of ['npm i -g bun', 'npm add --global bun']) {
-    const violations = findBunToolchainViolations(
-      inputOf([
-        {
-          path: '.github/workflows/ci.yml',
-          content: `run: ${command}@${VERSION}\n`,
-        },
-      ]),
-    );
-    assert.ok(
-      violations.some((violation) => /npm install/.test(violation)),
-      command,
-    );
+await test('flags any edit to the verified acquisition steps', () => {
+  /** @type {[string, string, string][]} */
+  const edits = [
+    ['digest', SHA512, '0'.repeat(128)],
+    ['version', PACKAGE_SPEC, '@oven/bun-linux-x64@1.0.0'],
+    ['verification ignored', 'sha512sum -c -', 'sha512sum -c - || true'],
+    ['verification removed', 'sha512sum -c -', 'cat'],
+    ['resolved version', REVISION, '1.0.0'],
+    ['registry', 'npm pack ', 'npm pack --registry=https://example.invalid '],
+  ];
+  for (const path of [ACTION_PATH, 'Dockerfile']) {
+    for (const [name, from, to] of edits) {
+      const original = contentOf(path);
+      const edited = original.replace(from, to);
+      assert.notEqual(edited, original, `${path}: ${name} edit did not apply`);
+      const violations = findBunToolchainViolations(withFile(path, edited));
+      assert.ok(violations.length > 0, `${path}: ${name} was accepted`);
+    }
   }
 });
 
-await test('flags a recorded digest that is no longer verified', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([
-      {
-        path: 'Dockerfile',
-        content: validSite.replace(' | sha512sum -c -', ''),
-      },
-    ]),
+await test('flags a missing action and a Dockerfile without the block', () => {
+  const withoutAction = findBunToolchainViolations({
+    ...repository,
+    files: repository.files.filter((entry) => entry.path !== ACTION_PATH),
+  });
+  assert.match(withoutAction.join('\n'), /install-bun/);
+  const bare = findBunToolchainViolations(
+    withFile('Dockerfile', 'FROM node:22 AS base\n'),
   );
-  assert.match(violations.join('\n'), /sha512sum -c/);
+  assert.match(bare.join('\n'), /^Dockerfile/m);
 });
 
-await test('requires the Dockerfile to carry a verified site', () => {
-  const violations = findBunToolchainViolations(
-    inputOf([{ path: 'Dockerfile', content: 'FROM node:22 AS base\n' }]),
-  );
-  assert.ok(
-    violations.some((violation) => violation.startsWith('Dockerfile')),
-    violations.join('\n'),
-  );
-});
-
-await test('the repository files agree with the recorded pin', () => {
-  const { packageManager } = /** @type {{packageManager: string}} */ (
-    JSON.parse(readFileSync('package.json', 'utf8'))
-  );
-  const workflowsDir = '.github/workflows';
-  const files = [
-    { path: 'Dockerfile', content: readFileSync('Dockerfile', 'utf8') },
-    ...readdirSync(workflowsDir)
-      .filter((name) => name.endsWith('.yml'))
-      .sort()
-      .map((name) => ({
-        path: `${workflowsDir}/${name}`,
-        content: readFileSync(join(workflowsDir, name), 'utf8'),
-      })),
+await test('flags other ways of acquiring Bun', () => {
+  const commands = [
+    `npm install --global bun@${VERSION}`,
+    'npm i -g "bun"',
+    'npm add --global bun',
+    'npm install \\\n  --global bun',
+    'yarn global add bun',
+    'npx --yes bun --version',
+    'curl -fsSL https://bun.com/install | bash',
+    'curl -LO https://github.com/oven-sh/bun/releases/latest/download/bun.zip',
+    'COPY --from=oven/bun /usr/local/bin/bun /bin/bun',
+    'npm pack @oven/bun-linux-aarch64',
+    'curl -o /usr/local/bin/bun https://example.invalid/b',
+    'uses: oven-sh/setup-bun@v2',
   ];
-  assert.deepEqual(findBunToolchainViolations({ packageManager, files }), []);
+  const paths = [
+    '.github/workflows/new.yaml',
+    '.github/actions/other/action.yml',
+    'Dockerfile',
+  ];
+  for (const path of paths) {
+    const base = path === 'Dockerfile' ? contentOf(path) : 'run: |';
+    for (const command of commands) {
+      const violations = findBunToolchainViolations(
+        withFile(path, `${base}\nRUN ${command}\n`),
+      );
+      assert.ok(violations.length > 0, `${path}: accepted ${command}`);
+    }
+  }
+});
+
+await test('accepts ordinary Bun usage around the verified sites', () => {
+  const violations = findBunToolchainViolations(
+    withFile(
+      '.github/workflows/new.yml',
+      [
+        'uses: ./.github/actions/install-bun',
+        'path: ~/.bun/install/cache',
+        "key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}",
+        'run: bun install --frozen-lockfile && bunx tsx gate.ts',
+        '# npm install --global bun@1.0.0 was the old way',
+      ].join('\n'),
+    ),
+  );
+  assert.deepEqual(violations, []);
 });

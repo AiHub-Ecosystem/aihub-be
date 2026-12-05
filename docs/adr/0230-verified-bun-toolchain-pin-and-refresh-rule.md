@@ -21,9 +21,9 @@ Pin the following toolchain:
 | CI and Docker artifact | `@oven/bun-linux-x64@1.4.5-canary.20261204.1+39b4945`                                                                              |
 | Tarball sha512         | `ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490` |
 
-Every CI job and the `Dockerfile` fetch that tarball with `npm pack`, check it with `sha512sum -c` against the digest above, and only then extract `package/bin/bun`. No package lifecycle script runs and there is no fallback to another source.
+Every CI job that runs Bun uses the composite action `.github/actions/install-bun`, and the `Dockerfile` has one equivalent `RUN` instruction. Both fetch that tarball with `npm pack`, check it with `sha512sum -c` against the digest above, extract only `package/bin/bun`, and fail unless `bun --revision` reports `1.4.6-canary.1+97931a5cd`. No package lifecycle script runs and there is no fallback to another source.
 
-`bun run check:bun-toolchain` holds the same record and fails when `packageManager`, a workflow, or the `Dockerfile` disagrees with it, when a site stops verifying the digest, or when a site uses another acquisition path (`npm install` of `bun`, a setup action, the install script, or a Bun image). It runs in `bun run verify` and in CI's static job.
+`bun run check:bun-toolchain` holds the same record. It fails when `packageManager` differs, or when the action or the `Dockerfile` instruction differs from the recorded text in any character. It also fails when another workflow, action, or `Dockerfile` line acquires Bun by a known route (npm, yarn, a setup action, the install script, a release download, or a Bun image). That second part is a pattern list: it catches drift and mistakes, not an author determined to hide a download. The check runs in `bun run verify` and in CI's static job.
 
 Developer machines install the same version with `npm install --global bun@1.4.5-canary.20261204.1`. The digest requirement applies to CI and the image build.
 
@@ -31,7 +31,7 @@ Developer machines install the same version with `npm install --global bun@1.4.5
 
 - Bump when Bun publishes a security release, to a build that includes its fixes.
 - Move to a stable release once stable ships `bun lint`.
-- A bump changes the check's record, `packageManager`, every acquisition site, and this table (or a successor ADR) together, and reruns `bun run verify`, including the lint rule parity that ADR-0161 requires.
+- A bump changes the check's record, `packageManager`, the action, the `Dockerfile`, and this table (or a successor ADR) together, and reruns `bun run verify`, including the lint rule parity that ADR-0161 requires.
 
 ## Security-fix evidence for this build
 
@@ -48,7 +48,11 @@ The npm version suffix (`39b4945`) is not the commit the binary reports. The pub
 | llhttp     | C parser replaced by a Rust parser (oven-sh/bun#49110)                     |
 | zlib, zstd | C libraries replaced by Rust codecs (oven-sh/bun#49187, oven-sh/bun#49205) |
 
-The remaining commits on the tag are release and CI changes. Fixes in Bun's own TLS, DNS, and HTTP code that 1.4.5 shipped predate the branch point. For the replaced libraries this shows that the vulnerable code is gone, not that the Rust replacement was separately audited.
+The remaining commits on the tag are release and CI changes. None of the 24 is a fix to Bun's own TLS, DNS, or HTTP code, so those 1.4.5 fixes predate the branch point and are in this build. For the replaced libraries this shows that the vulnerable code is gone, not that the Rust replacement was separately audited.
+
+## Verification evidence
+
+On 2026-12-05 a local production image build on Linux x64 printed `sha512sum: OK` for the tarball above, passed the revision assertion, installed dependencies with `bun install v1.4.6-canary.1 (97931a5cd)`, and completed. `bun run verify` passed with the same revision. No CI run has used this pin yet: the first run after the change is pushed is recorded on #2122.
 
 ## Consequences
 
