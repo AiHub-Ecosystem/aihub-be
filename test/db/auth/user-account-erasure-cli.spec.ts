@@ -282,3 +282,87 @@ it.each(['sandbox', 'production'] as const)(
     ).resolves.toBe(1);
   },
 );
+
+it('closes and erases through the CLI against a named test database', async () => {
+  const accountId = `usr_${ulid()}`;
+  const assetId = `ava_${ulid()}`;
+  await seed(production, accountId, assetId);
+  const now = new Date();
+  await production.userAccount.create({
+    data: {
+      id: `usr_${ulid()}`,
+      username: 'erasure_operator',
+      status: 'active',
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  const result = await new Promise<{
+    status: number;
+    stdout: string;
+    stderr: string;
+  }>((resolve) => {
+    execFile(
+      'node',
+      [
+        `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+        'scripts/cli/cli.mjs',
+        'user:close',
+        '--user',
+        'erasure_cli',
+        '--actor',
+        'erasure_operator',
+        '--reason',
+        'operator_decision',
+      ],
+      {
+        env: {
+          ...process.env,
+          DATABASE_URL: testDatabaseUrl(),
+          CONTROL_PLANE_DATABASE_URL: testDatabaseUrl(),
+          AIHUB_RUNTIME_DATABASE_SCOPE: ' production ',
+          AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: '',
+          AIHUB_RUNTIME_SECRET_SOURCE: 'env',
+          SEAWEEDFS_USER_ASSET_BUCKET: 'aihub-user-assets',
+          SEAWEEDFS_ENDPOINT_URL: 'https://s3.wispace.app',
+          SEAWEEDFS_REGION: 'us-east-1',
+          SEAWEEDFS_ACCESS_KEY_ID: 'fixture-access',
+          SEAWEEDFS_SECRET_ACCESS_KEY: 'fixture-secret',
+          CLI_EXPECTED_BUCKET: 'aihub-user-assets',
+          EMAIL_OUTBOX_CURRENT_KEY_ID: 'current',
+          EMAIL_OUTBOX_KEYS: JSON.stringify({
+            current: CURRENT_KEY,
+            old: OLD_KEY,
+          }),
+        },
+        timeout: 20_000,
+      },
+      (error, stdout, stderr) => {
+        resolve({
+          status:
+            typeof error?.code === 'number'
+              ? error.code
+              : error === null
+                ? 0
+                : 1,
+          stdout,
+          stderr,
+        });
+      },
+    );
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('email_delivery_requests: erased');
+  expect(result.stdout).toContain('avatar: erased');
+  const erasedAccount = await production.userAccount.findUniqueOrThrow({
+    where: { id: accountId },
+  });
+  expect(erasedAccount.status).toBe('closed');
+  expect(erasedAccount.username).toMatch(/^closed~/);
+  await expect(
+    production.authIdentity.count({ where: { userAccountId: accountId } }),
+  ).resolves.toBe(0);
+  await expect(
+    production.userAvatar.count({ where: { userAccountId: accountId } }),
+  ).resolves.toBe(0);
+});

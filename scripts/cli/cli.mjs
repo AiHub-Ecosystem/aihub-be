@@ -1291,7 +1291,10 @@ async function userAccountClosureCommand(options) {
 
   const outcome = await runCliCommand(closeUserAccountDescriptor, {
     databaseUrl: controlPlaneDatabaseUrl(),
-    runtimeScope: safety.target.deployment,
+    runtimeScope:
+      safety.target.deployment === 'test'
+        ? process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production'
+        : safety.target.deployment,
     user,
     actorUsername,
     reason: /** @type {'subject_request' | 'operator_decision'} */ (reason),
