@@ -1,5 +1,6 @@
 # Assertions and the function extractor shared by the blue-green shell specs.
 # Source it after `set -Eeuo pipefail`; it defines functions only.
+source scripts/ops/blue-green/route-withdrawal.sh
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2

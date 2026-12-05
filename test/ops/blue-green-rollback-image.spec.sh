@@ -9,6 +9,8 @@ set -Eeuo pipefail
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
+STATE_DIR="$test_root/state"
+mkdir -p "$STATE_DIR"
 trap 'rm -rf -- "$test_root"' EXIT
 
 fail() {

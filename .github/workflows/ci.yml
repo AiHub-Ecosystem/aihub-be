@@ -628,6 +628,16 @@ jobs:
       - name: Exercise blue-green readiness probes across image revisions
         run: bash test/ops/blue-green-readiness.spec.sh
 
+      - name: Exercise runtime route withdrawal and safe restoration
+        env:
+          ROUTE_WITHDRAWAL_REQUIRE_RUNTIME: "1"
+        run: |
+          bash test/ops/blue-green-route-command.spec.sh
+          bash test/ops/blue-green-route-withdrawal.spec.sh
+          bash test/ops/blue-green-route-review.spec.sh
+          bash test/ops/blue-green-route-ingress.spec.sh
+          bash test/ops/blue-green-route-interrupt.spec.sh
+
       - name: Exercise edge probe failure tolerance and sustained outage detection
         run: bash test/ops/blue-green-edge-monitor.spec.sh
 

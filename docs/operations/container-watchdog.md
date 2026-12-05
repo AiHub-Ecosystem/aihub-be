@@ -13,6 +13,135 @@ The same run checks that runtime secrets can still be rendered (#825); see
 It needs no access beyond what CD already uses: `sudo -n docker` as the
 deploy user.
 
+## Route withdrawal and restoration
+
+ADR-0235 (#544) adds optional per-tier withdrawal. In `.env.production`,
+`AIHUB_ROUTE_WITHDRAWAL_SANDBOX_ENABLED=true` enables Sandbox and
+`AIHUB_ROUTE_WITHDRAWAL_PRODUCTION_ENABLED=true` enables Production. Both are
+off when unset; enable Sandbox and complete the drill below before Production.
+Turning the switch off stops automatic decisions, not an existing withdrawal.
+
+The watchdog takes `.aihub-deploy.lock` nonblockingly only for an enabled tier's
+probe and route change; a busy deployment lock skips routing, not restarts or
+other monitoring. Route checks run after the unhealthy-only restart loop, so a
+slow or hung route command cannot delay those restarts. Blue-green commands wait
+at most 180 seconds for the lock. Each route command has a 150-second deadline
+and a five-second forced-stop grace, covering the worst withdrawal smoke
+(three attempts over four five-second requests, plus pauses) and rollback apply.
+Its child blue-green command
+inherits that same locked descriptor, so cron needs neither `AIHUB_IMAGE` nor
+deployment-only environment. It probes the active nginx upstream's `/health`
+once per enabled tier per run, with a five-second timeout: the published
+loopback port, or `/run/aihub-sock/<service>.sock` from inside that slot's
+container. It never probes `/ready`. PostgreSQL and Redis failures therefore
+keep the application's own errors and never withdraw a live process.
+
+Missing helpers or a lock-file error are logged as job failures without disabling
+restarts or other monitoring. CD publishes the watchdog only after its sourced
+helper, including on the first rollout.
+
+Each enabled tier first compares its flag with the withdrawal block in the live
+nginx config, allowing for planned maintenance's higher priority. A mismatch
+after TERM, KILL, reboot, or Ctrl-C is reconciled from the flag through the same
+locked blue-green path before probing. Internal `reconcile` applies the policy
+without changing the flag, counters, or requiring a healthy upstream, then
+returns so one locked step never runs two route changes; the next run's probe
+thresholds decide the transition. A flag for a slot that is not the live slot is
+removed under the lock, so it cannot keep the gauge at 1 without withdrawing the
+live route. TERM removes the route-change snapshot; the next lock holder removes
+stale `route-change.*` snapshots after KILL or reboot. When a change and its
+rollback both fail, the watchdog appends the route command output to its log and
+retains the snapshot as `route-change-repair.<suffix>`; `status` and stale
+cleanup leave that name alone for operator repair.
+
+Probes report `success`, `failed`, or `unknown`. Only a slot's failure advances
+the failure counter: a missing, exited, or restarting container, or an HTTP probe
+that runs but receives no 2xx within five seconds. Sudo/Docker errors and outer
+deadlines are `unknown`: counters remain unchanged, `route_probe_unknown` is
+logged, and the watchdog records a job failure. The socket probe's outer exec
+deadline is eight seconds, strictly longer than its own five-second deadline.
+
+Two consecutive failures withdraw the route, even if the slot is exited,
+restarting, stopped, or past the restart limit. Two consecutive successes restore
+it. A failed withdrawal does not prevent restarts. No other slot is started.
+
+The blue-green `withdraw` and `restore` commands own routing. A per-tier
+`.aihub-deploy-state/route-withdrawn-<tier>` flag records the withdrawn slot.
+Every nginx render preserves it, including renders for the other tier. A verified
+replacement slot does not inherit the old slot's withdrawal; a completed deploy
+or rollback removes the old flag. Removing or bootstrapping Sandbox clears its
+flag, probe counter, and gauge. Deploy preflight still rejects an unhealthy
+active slot. The existing allowlisted helper validates before reload. Failed
+validation or public smoke restores the previous flag and nginx policy; failed
+recovery reports that operator repair is required.
+Route commands preserve the exact live upstream and practice-session policy,
+even when a socket-mode container is absent. Manual commands reset the two-run
+counter. Their smoke checks retry three times with one-second pauses for nginx
+worker handover; a deploy smoke never treats withdrawal 503 as healthy.
+The host-scheduled-job `status` call can time out if it coincides with an actual
+route change and waits for the deployment lock.
+The route step runs after Docker event, kernel, secret, and metric collection and
+before the heartbeat: a slow route change can delay the heartbeat, but it cannot
+lose those samples, and its own failure still records a failed job.
+
+Every path on the withdrawn public HTTPS host, including `/health`, returns
+`503`, `Retry-After: 120`, and `X-AIHUB-Route-Withdrawn: true`, with this envelope:
+
+```json
+{
+  "error": {
+    "code": "AI_SERVICE_UNAVAILABLE",
+    "message": "Runtime slot temporarily unavailable",
+    "request_id": "<nginx request id>",
+    "retryable": true,
+    "retry_after_ms": 120000
+  }
+}
+```
+
+Planned rate-format maintenance takes precedence: only its 503 handler renders,
+and its existing `/health` and `/ready` exceptions remain. Removing maintenance
+reveals any still-withdrawn route. The practice-session block remains in the
+policy, but smoke verifies the higher-priority withdrawal/maintenance response.
+Withdrawal leaves the HTTP-to-HTTPS redirect and loopback metrics listeners
+unchanged; rate-maintenance rendering retains its existing behavior.
+
+`aihub_route_withdrawn{tier}` is written to `route-withdrawal.prom`; the critical
+`AIHUBRouteWithdrawn` alert fires immediately when it is 1 and clears at 0.
+It stays 1 throughout planned maintenance if a withdrawal flag also exists.
+The gauge is published before applying withdrawal and remains 1 while either
+the flag or live config is withdrawn, including interrupted restore or rollback.
+`AIHUBHostJobsSuspended` still signals suspended schedules: while host jobs are
+suspended (#709), there are no automatic probes or restoration, and a withdrawn
+route stays withdrawn. After repairing the slot, manually restore from the
+deployment directory as the deploy user:
+
+```sh
+APP_DIR="$PWD" bash scripts/ops/blue-green/blue-green-host.sh restore sandbox
+# Use restore production only for the Production tier.
+```
+
+The command proves public health before accepting the restoration. A pending
+rollout or caller-IP gate refuses a manual route change; recover that deployment
+state first. Never delete the flag by hand, since that does not reload nginx.
+
+### Sandbox drill (host operator; not performed locally)
+
+On the loaded host, time `docker exec` plus the probe for the socket-mode slot.
+The outer exec deadline is eight seconds and must stay longer than the probe's
+own five seconds.
+
+1. Enable Sandbox only and record the active service and timestamp. Use
+   `docker kill --signal=SIGSTOP <active-sandbox-container>` under supervision.
+2. Record both failed probe runs, withdrawal time, controlled 503 body/headers
+   (including `/health`), critical alert time, and any unhealthy restart time.
+   Resume the process with `SIGCONT` if required for recovery.
+3. Record two successful runs and restoration time. Separately keep the slot
+   stopped or down past three restarts/hour and confirm it remains withdrawn.
+4. Recover the same slot, record restoration and alert clearance, and test manual
+   `restore sandbox` while jobs are suspended. Retain the evidence before enabling
+   Production. No Production drill is authorized by these instructions.
+
 ## What it does each run
 
 1. It reads `docker ps` for the `aihub-production` Compose project and watches
@@ -56,6 +185,7 @@ The node-exporter textfile collector reads these from
 | `aihub_container_events_total{name,revision,event,exit_code}`                 | Events counted since the series first appeared                      |
 | `aihub_container_last_event_timestamp_seconds{name,revision,event,exit_code}` | Time of the latest such event                                       |
 | `aihub_container_unhealthy{name,revision}`                                    | 1 when unhealthy and not restarted in this run, otherwise 0         |
+| `aihub_route_withdrawn{tier}`                                                 | 1 while a tier has a withdrawal flag, otherwise 0                   |
 | `aihub_host_job_last_success_timestamp_seconds{task="container-watchdog"}`    | Heartbeat, 5-minute window (`AIHUBScheduledJobMissed`)              |
 | `aihub_secret_delivery_last_healthy_timestamp_seconds`                        | Last run at which runtime secrets could be rendered                 |
 | `aihub_secret_delivery_healthy{reason}`                                       | 1 with `reason="ok"`, otherwise 0 with the failure reason           |
