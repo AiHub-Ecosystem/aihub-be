@@ -22,6 +22,7 @@ References:
 - SLOs — https://sre.google/sre-book/service-level-objectives/
 - Monitoring / four golden signals — https://sre.google/sre-book/monitoring-distributed-systems/
 - Addressing cascading failures — https://sre.google/sre-book/addressing-cascading-failures/
+- Crash and restart recovery matrix — [docs/operations/crash-restart-matrix.md](operations/crash-restart-matrix.md)
 
 ---
 
