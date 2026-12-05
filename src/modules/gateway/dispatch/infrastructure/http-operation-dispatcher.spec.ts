@@ -3,7 +3,6 @@ import { MockAgent } from 'undici/index.js';
 
 import { AppError } from '@/common/errors/app-error';
 import { createInternalErrorEnvelope } from '@/common/errors/error-envelope';
-import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { SpeakingGradeJsonInput } from '@/contracts/speaking/grading';
@@ -12,245 +11,33 @@ import type {
   GradeTask1Request,
 } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
-import type { DownstreamRequest } from '@/downstream/downstream.types';
 import { speakingGradingJsonAdapter } from '@/downstream/speaking/speaking-grading-json.adapter';
-import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import type {
-  DownstreamRetryBudgetDecision,
-  DownstreamRetryBudgetPort,
-} from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
-import type {
-  DispatchAttemptOutcome,
-  DispatchAttemptRecordPort,
-  DispatchAttemptStart,
-} from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import {
+  FakeTokenIssuer,
+  context,
+  createDispatchFixture,
+  downstreamMs,
+  expectFailureLogLine,
+  fakeDispatchAttempts,
+  fakeDownstreamRetryBudget,
+  fakeGradeAdapter,
+  fakeSandboxBudget,
+  gradeInput,
+  gradeResponse,
+  metricCount,
+  readLogLine,
+  rejectWhenAborted,
+  sandboxContext,
+} from '../../../../../test/support/gateway/http-operation-dispatcher.spec-support';
 import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
 import {
   DownstreamHttpClient,
   markNotDispatched,
 } from './downstream-http.client';
 import { MAX_RETRY_AFTER_MS } from './http-operation-dispatcher';
-
-function fakeGradeAdapter(
-  path: string,
-  error = new AppError({
-    code: 'AI_SERVICE_CONTRACT_VIOLATION',
-    message: 'invalid response',
-    retryable: false,
-  }),
-): DownstreamAdapter<GradeTask1Request, GradeResponse> {
-  return {
-    operation: 'writing.task1.grade',
-    downstream: 'ai-writing',
-    buildRequest: (input): DownstreamRequest => ({
-      method: 'POST',
-      path,
-      body: {
-        question: input.question,
-        topic: input.chart_type,
-        essay: input.essay,
-        url: input.image_url,
-      },
-    }),
-    parseResponse: (): GradeResponse => {
-      throw error;
-    },
-  };
-}
-
-const gradeInput: GradeTask1Request = {
-  question: 'Describe the chart.',
-  chart_type: 'Bar Chart',
-  essay: 'A clear essay.',
-  image_url: 'https://example.com/chart.png',
-};
-
-const gradeResponse: GradeResponse = {
-  overall_band: 7,
-  language: 'vi',
-  criteria: (
-    [
-      'task_achievement',
-      'task_response',
-      'coherence_cohesion',
-      'lexical_resource',
-    ] satisfies GradeResponse['criteria'][number]['id'][]
-  ).map((id) => ({
-    id,
-    name: id,
-    band: 7,
-    band_reason: 'clear',
-    strengths: [],
-    improvements: [],
-  })),
-  summary: '',
-  suggestions: [],
-  next_steps: [],
-  annotations: [],
-};
-
-class FakeTokenIssuer implements InternalTokenIssuerPort {
-  constructor(private readonly token = 'token-abc') {}
-
-  mint(): Promise<string> {
-    return Promise.resolve(this.token);
-  }
-}
-
-function fakeDispatchAttempts() {
-  const starts: DispatchAttemptStart[] = [];
-  let nextAttempt = 0;
-  const outcomes: Array<{
-    readonly attemptId: string;
-    readonly outcome: DispatchAttemptOutcome;
-  }> = [];
-  const recordOutcome = jest.fn(
-    async (
-      _organizationId: string,
-      attemptId: string,
-      outcome: DispatchAttemptOutcome,
-    ) => {
-      outcomes.push({ attemptId, outcome });
-    },
-  );
-  const recorder: DispatchAttemptRecordPort = {
-    beginAttempt: jest.fn(async (input) => {
-      starts.push(input);
-      return `attempt-${++nextAttempt}`;
-    }),
-    recordOutcome,
-  };
-  return { recorder, starts, outcomes };
-}
-
-function context(deadlineMs = 5_000, signal?: AbortSignal) {
-  return createRequestContext({
-    requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
-    receivedAt: new Date(),
-    deadlineMs,
-    organizationId: 'org_test',
-    scopes: [],
-    ...(signal === undefined ? {} : { signal }),
-  });
-}
-
-function sandboxContext(signal?: AbortSignal) {
-  return {
-    ...context(5_000, signal),
-    organizationId: 'org_sandbox',
-    environment: 'sandbox',
-  };
-}
-
-function fakeSandboxBudget(admitted = true): SandboxDispatchBudgetPort & {
-  reserveCalls: unknown[];
-  releaseCalls: readonly string[][];
-} {
-  const budget = {
-    reserveCalls: [] as unknown[],
-    releaseCalls: [] as string[][],
-    async reserve(input: unknown) {
-      this.reserveCalls.push(input);
-      return admitted;
-    },
-    async release(organizationId: string, requestId: string) {
-      this.releaseCalls.push([organizationId, requestId]);
-    },
-    async allowanceFor() {
-      return {
-        monthlyLimit: 5,
-        reserved: 0,
-        sharedMonthlyLimit: 500,
-        sharedReserved: 0,
-      };
-    },
-  };
-  return budget;
-}
-
-function fakeDownstreamRetryBudget(
-  decision: DownstreamRetryBudgetDecision = 'admitted',
-) {
-  const recordFirstAttempt = jest.fn(
-    async (
-      _operation: Parameters<
-        DownstreamRetryBudgetPort['recordFirstAttempt']
-      >[0],
-      _requestId: string,
-    ) => true,
-  );
-  const reserveRetry = jest.fn(
-    async (
-      _operation: Parameters<DownstreamRetryBudgetPort['reserveRetry']>[0],
-      _requestId: string,
-      _retryNumber: number,
-    ): Promise<DownstreamRetryBudgetDecision> => decision,
-  );
-  const port: DownstreamRetryBudgetPort = {
-    isEnabled: () => true,
-    expectedAttemptMs: () => 100,
-    recordFirstAttempt,
-    reserveRetry,
-  };
-  return { port, recordFirstAttempt, reserveRetry };
-}
-
-function readLogLine(
-  loggerError: jest.SpiedFunction<Logger['error']>,
-): Record<string, unknown> {
-  expect(loggerError).toHaveBeenCalledTimes(1);
-  const call = loggerError.mock.calls[0];
-  expect(call).toHaveLength(1);
-  const payload: unknown = call?.[0];
-  if (!isRecord(payload)) {
-    throw new Error('the dispatcher failure log is not an object');
-  }
-  return payload;
-}
-
-function expectFailureLogLine(
-  payload: Record<string, unknown>,
-  expected: Record<string, unknown>,
-): void {
-  const { downstream_ms, ...fields } = payload;
-  expect(fields).toEqual(expected);
-  expect(typeof downstream_ms).toBe('number');
-}
-
-function downstreamMs(payload: Record<string, unknown>): number {
-  const downstreamMs = payload['downstream_ms'];
-  if (typeof downstreamMs !== 'number') {
-    throw new Error('downstream_ms is missing from the failure log');
-  }
-
-  return downstreamMs;
-}
-
-function rejectWhenAborted(signal: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
-    const rejectTimeout = (): void =>
-      reject(
-        new AppError({
-          code: 'AI_SERVICE_TIMEOUT',
-          message: 'AI service request timed out',
-          retryable: true,
-        }),
-      );
-    signal.addEventListener('abort', rejectTimeout, { once: true });
-    if (signal.aborted) rejectTimeout();
-  });
-}
-
-async function metricCount(name: string): Promise<number> {
-  const prefix = `${name}{operation="writing.task1.grade"} `;
-  const line = (await getMetrics())
-    .split('\n')
-    .find((candidate) => candidate.startsWith(prefix));
-  return Number(line?.slice(prefix.length) ?? 0);
-}
 
 describe('HttpOperationDispatcher', () => {
   let mockAgent: MockAgent;
@@ -315,16 +102,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(503, {});
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+    });
     const cancellationsBefore = await metricCount(
       'aihub_dispatch_cancelled_by_deadline_total',
     );
@@ -367,17 +147,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(503, {});
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      fakeDispatchAttempts().recorder,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: fakeDispatchAttempts().recorder,
+    });
 
     await dispatcher
       .dispatch('writing.task1.grade', gradeInput, {
@@ -636,20 +408,11 @@ describe('HttpOperationDispatcher', () => {
         .get('https://ai-writing.test')
         .intercept({ method: 'POST', path: '/task-one' })
         .reply(503, {}, { headers: { 'retry-after': value } });
-      const httpClient = new DownstreamHttpClient(
-        'https://ai-writing.test',
-        mockAgent,
-      );
       const retryBudget = fakeDownstreamRetryBudget();
-      const request = jest.spyOn(httpClient, 'request');
-      const dispatcher = createHttpOperationDispatcher(
-        httpClient,
-        new FakeTokenIssuer(),
-        [fakeGradeAdapter('/task-one')],
-        attempts.recorder,
-        undefined,
-        retryBudget.port,
-      );
+      const { dispatcher, request } = createDispatchFixture(mockAgent, {
+        dispatchAttempts: attempts.recorder,
+        retryBudget: retryBudget.port,
+      });
 
       await expect(
         dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
@@ -673,20 +436,11 @@ describe('HttpOperationDispatcher', () => {
         {},
         { headers: { 'retry-after': 'Sat, 06 Nov 2094 08:49:37 GMT' } },
       );
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
     const retryBudget = fakeDownstreamRetryBudget();
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-      undefined,
-      retryBudget.port,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+      retryBudget: retryBudget.port,
+    });
 
     const failure = await dispatcher
       .dispatch('writing.task1.grade', gradeInput, context())
@@ -707,20 +461,11 @@ describe('HttpOperationDispatcher', () => {
       const attempts = fakeDispatchAttempts();
       const pool = mockAgent.get('https://ai-writing.test');
       pool.intercept({ method: 'POST', path: '/task-one' }).reply(status, {});
-      const httpClient = new DownstreamHttpClient(
-        'https://ai-writing.test',
-        mockAgent,
-      );
       const retryBudget = fakeDownstreamRetryBudget();
-      const request = jest.spyOn(httpClient, 'request');
-      const dispatcher = createHttpOperationDispatcher(
-        httpClient,
-        new FakeTokenIssuer(),
-        [fakeGradeAdapter('/task-one')],
-        attempts.recorder,
-        undefined,
-        retryBudget.port,
-      );
+      const { dispatcher, request } = createDispatchFixture(mockAgent, {
+        dispatchAttempts: attempts.recorder,
+        retryBudget: retryBudget.port,
+      });
 
       await expect(
         dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
@@ -743,19 +488,11 @@ describe('HttpOperationDispatcher', () => {
         .get('https://ai-writing.test')
         .intercept({ method: 'POST', path: '/task-one' })
         .replyWithError(refused);
-      const httpClient = new DownstreamHttpClient(
-        'https://ai-writing.test',
-        mockAgent,
-      );
       const retryBudget = fakeDownstreamRetryBudget(decision);
-      const dispatcher = createHttpOperationDispatcher(
-        httpClient,
-        new FakeTokenIssuer(),
-        [fakeGradeAdapter('/task-one')],
-        attempts.recorder,
-        undefined,
-        retryBudget.port,
-      );
+      const { dispatcher } = createDispatchFixture(mockAgent, {
+        dispatchAttempts: attempts.recorder,
+        retryBudget: retryBudget.port,
+      });
 
       await expect(
         dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
@@ -997,20 +734,11 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .replyWithError(reset);
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
     const retryBudget = fakeDownstreamRetryBudget();
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-      undefined,
-      retryBudget.port,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+      retryBudget: retryBudget.port,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
@@ -1027,20 +755,11 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(503, {}, { headers: { 'retry-after': '1' } });
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
     const retryBudget = fakeDownstreamRetryBudget();
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-      undefined,
-      retryBudget.port,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+      retryBudget: retryBudget.port,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, context(1_050)),
@@ -1110,18 +829,10 @@ describe('HttpOperationDispatcher', () => {
       .fn()
       .mockRejectedValue(new Error('database unavailable'));
     const budget = fakeSandboxBudget();
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-      budget,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+      sandboxBudget: budget,
+    });
 
     const requestContext = sandboxContext();
     const error = await dispatcher
@@ -1147,17 +858,9 @@ describe('HttpOperationDispatcher', () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
       return 'attempt-test';
     });
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+    });
     const cancellationsBefore = await metricCount(
       'aihub_dispatch_cancelled_by_deadline_total',
     );
@@ -1421,18 +1124,10 @@ describe('HttpOperationDispatcher', () => {
     const abort = new AbortController();
     abort.abort();
     const budget = fakeSandboxBudget();
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-      budget,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+      sandboxBudget: budget,
+    });
 
     await expect(
       dispatcher.dispatch(
@@ -1455,18 +1150,10 @@ describe('HttpOperationDispatcher', () => {
       abort.abort();
       return true;
     });
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-      budget,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+      sandboxBudget: budget,
+    });
 
     await expect(
       dispatcher.dispatch(
@@ -1488,13 +1175,10 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(503, {});
-    const dispatcher = createHttpOperationDispatcher(
-      new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-      budget,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+      sandboxBudget: budget,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, sandboxContext()),
@@ -1505,18 +1189,10 @@ describe('HttpOperationDispatcher', () => {
 
   it('fails before calling downstream when durable monthly admission denies a reservation', async () => {
     const budget = fakeSandboxBudget(false);
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const request = jest.spyOn(httpClient, 'request');
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-      budget,
-    );
+    const { dispatcher, request } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+      sandboxBudget: budget,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, sandboxContext()),
@@ -1531,16 +1207,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(429, {});
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
@@ -1567,12 +1236,10 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(429, {}, { headers });
-    return createHttpOperationDispatcher(
-      new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-    ).dispatch('writing.task1.grade', gradeInput, context());
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+    });
+    return dispatcher.dispatch('writing.task1.grade', gradeInput, context());
   }
 
   it('carries the provider Retry-After on a downstream 429 without retrying it', async () => {
@@ -1601,12 +1268,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(status, {});
-    const dispatcher = createHttpOperationDispatcher(
-      new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      noOpDispatchAttemptRecord,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: noOpDispatchAttemptRecord,
+    });
     return dispatcher.dispatch('writing.task1.grade', gradeInput, context());
   }
 
@@ -1731,16 +1395,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .replyWithError(new Error(transportMarker));
-    const httpClient = new DownstreamHttpClient(
-      'https://ai-writing.test',
-      mockAgent,
-    );
-    const dispatcher = createHttpOperationDispatcher(
-      httpClient,
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+    });
     const cancellationsBefore = await metricCount(
       'aihub_dispatch_cancelled_by_deadline_total',
     );
@@ -1781,12 +1438,9 @@ describe('HttpOperationDispatcher', () => {
       .get('https://ai-writing.test')
       .intercept({ method: 'POST', path: '/task-one' })
       .reply(200, 'not-json');
-    const dispatcher = createHttpOperationDispatcher(
-      new DownstreamHttpClient('https://ai-writing.test', mockAgent),
-      new FakeTokenIssuer(),
-      [fakeGradeAdapter('/task-one')],
-      attempts.recorder,
-    );
+    const { dispatcher } = createDispatchFixture(mockAgent, {
+      dispatchAttempts: attempts.recorder,
+    });
 
     await expect(
       dispatcher.dispatch('writing.task1.grade', gradeInput, context()),
