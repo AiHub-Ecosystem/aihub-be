@@ -8,8 +8,9 @@ set -euo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 script="$repository_root/scripts/ops/host-jobs/container-watchdog.sh"
-test_root="$(mktemp -d)"
-trap 'rm -rf -- "$test_root"' EXIT
+mkdir -p "$repository_root/temp"
+test_root="$(mktemp -d "$repository_root/temp/container-watchdog.XXXXXX")"
+trap 'rm -rf -- "$test_root"; rmdir "$repository_root/temp" 2>/dev/null || true' EXIT
 
 bin_dir="$test_root/bin"
 home_dir="$test_root/home"
@@ -37,7 +38,7 @@ exec "$@"
 STUB
 cat >"$bin_dir/flock" <<'STUB'
 #!/usr/bin/env bash
-exit 0
+if [[ "${FAKE_DEPLOY_LOCK_BUSY:-0}:${*: -1}" == 1:8 ]]; then exit 75; fi
 STUB
 cat >"$bin_dir/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -69,6 +70,9 @@ STUB
 chmod 755 "$bin_dir"/*
 
 export PATH="$bin_dir:$PATH" HOME="$home_dir"
+export APP_DIR="$test_root/app"
+mkdir -p "$APP_DIR/scripts/ops/blue-green"
+cp "$repository_root/scripts/ops/blue-green/route-withdrawal.sh" "$APP_DIR/scripts/ops/blue-green/"
 export FAKE_DOCKER_CALLS="$test_root/docker-calls" FAKE_PS="$test_root/ps" FAKE_EVENTS="$test_root/events"
 export FAKE_KERNEL="$test_root/kernel"
 rev=0123456789abcdef0123456789abcdef01234567
@@ -224,4 +228,43 @@ assert_contains "$prom" 'aihub_ssh_auth_failures_total 3'
 assert_lines "$log" 'ssh_login reason=new_key user=kiet' 1
 assert_not_contains "$prom" 'knownKeyAAAAAAAA'
 
+assert_not_contains "$FAKE_DOCKER_CALLS" '/health'
+sed "s|/etc/nginx/conf.d/aihub-api.conf|$test_root/api.conf|g" "$script" >"$test_root/watchdog.sh"
+script="$test_root/watchdog.sh"
+printf 'AIHUB_ROUTE_WITHDRAWAL_PRODUCTION_ENABLED=true\n' >"$APP_DIR/.env.production"
+printf 'proxy_pass http://127.0.0.1:3021;\n' >"$test_root/api.conf"
+cat >"$bin_dir/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '000'
+exit 7
+STUB
+cat >"$APP_DIR/scripts/ops/blue-green/blue-green-host.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_ROUTE_CALLS"
+exit 1
+STUB
+chmod 755 "$bin_dir/curl"
+export FAKE_ROUTE_CALLS="$test_root/route-calls"
+for state_description in 'Exited (1) 2 minutes ago' 'Restarting (1) 10 seconds ago'; do
+  rm -f "$APP_DIR/.aihub-deploy-state/route-probe-production" "$FAKE_ROUTE_CALLS"
+  printf 'id-app|aihub-production-app-1|app|%s|%s\n' "$rev" "$state_description" >"$FAKE_PS"
+  bash "$script"
+  [[ ! -e "$FAKE_ROUTE_CALLS" ]] || { echo 'first failed run withdrew route' >&2; exit 1; }
+  if bash "$script"; then echo 'failed withdrawal was not reported' >&2; exit 1; fi
+  assert_contains "$FAKE_ROUTE_CALLS" 'withdraw production'
+done
+rm -f "$APP_DIR/.aihub-deploy-state/route-probe-production" "$state/restarts-aihub-production-app-1"
+printf 'id-app|aihub-production-app-1|app|%s|Up 3 hours (unhealthy)\n' "$rev" >"$FAKE_PS"
+bash "$script"
+restart_calls="$(grep -c '^restart ' "$FAKE_DOCKER_CALLS")"
+if bash "$script"; then echo 'failed withdrawal was not reported' >&2; exit 1; fi
+assert_lines "$FAKE_DOCKER_CALLS" '^restart ' "$((restart_calls + 1))"
+assert_contains "$log" 'route_withdraw_failed tier=production'
+
+rm -f "$state/restarts-aihub-production-app-1"
+restart_calls="$(grep -c '^restart ' "$FAKE_DOCKER_CALLS")"
+route_calls="$(wc -l <"$FAKE_ROUTE_CALLS")"
+FAKE_DEPLOY_LOCK_BUSY=1 bash "$script"
+assert_lines "$FAKE_DOCKER_CALLS" '^restart ' "$((restart_calls + 1))"
+[[ "$(wc -l <"$FAKE_ROUTE_CALLS")" == "$route_calls" ]] || { echo 'busy deploy lock did not skip route step' >&2; exit 1; }
 printf 'container-watchdog spec passed\n'

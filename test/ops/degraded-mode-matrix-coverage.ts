@@ -31,6 +31,32 @@ export const PROSE_OBLIGATIONS = [
 ] as const;
 
 export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
+  'Runtime slot ingress / Active slot hangs, exits, or crash-loops': {
+    tests: [
+      {
+        file: 'test/ops/blue-green-route-withdrawal.spec.sh',
+        titles: [
+          'withdrawal retains active upstream',
+          'second failure withdraws',
+          'second success restores',
+          'maintenance precedence',
+        ],
+      },
+    ],
+    gaps: '#544 leaves the Sandbox SIGSTOP/stopped-slot host drill to the operator before Production enablement.',
+  },
+  'Runtime slot ingress / PostgreSQL or Redis fails while the slot answers `/health`':
+    {
+      tests: [
+        {
+          file: 'test/ops/blue-green-route-ingress.spec.sh',
+          titles: [
+            'only static liveness is requested',
+            'one health request per probe',
+          ],
+        },
+      ],
+    },
   'Redis / Graded rate-limit decision is down, slow, ambiguous, or malformed': {
     tests: [
       {

@@ -49,13 +49,14 @@ skip_candidate_pull=false
 
 cd "$APP_DIR"
 source scripts/ops/blue-green/rate-counter-cutover.sh
+source scripts/ops/blue-green/route-withdrawal.sh
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
-exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
+if ! acquire_deploy_lock "$LOCK_FILE" 180; then
   printf 'another AIHUB deployment or rollback is already running\n' >&2
   exit 1
 fi
+cleanup_stale_route_snapshots || exit 1
 
 read_env() {
   local key="$1"
@@ -864,6 +865,8 @@ render_practice_policy() {
 # nginx returns before proxying, so the probe reaches neither AIHUB nor Writing.
 verify_practice_block() {
   local headers=""
+  if [[ -e "$STATE_DIR/rate-maintenance-sandbox" ]]; then verify_rate_maintenance sandbox; return $?; fi
+  if route_withdrawn sandbox "$(active_slot sandbox "$SANDBOX_CONFIG")"; then verify_route_withdrawal sandbox; return $?; fi
   if grep -Fq "$PRACTICE_BLOCK_MARKER" "$SANDBOX_CONFIG"; then
     headers="$(curl --silent --max-time 4 --output /dev/null --dump-header - --request POST \
       "https://${sandbox_host}/v2/ielts/writing/practice-sessions/00000000-0000-4000-8000-000000000000/micro-exercises" \
@@ -879,24 +882,30 @@ verify_practice_block() {
 
 apply_slots() {
   local api_slot="$1" sandbox_slot="$2" include_sandbox="${3:-$sandbox_routed}" api_tmp sandbox_tmp
-  local api_source sandbox_source helper_status practice_block=false
+  local api_source sandbox_source helper_status practice_block=false preserve_policy="${4:-false}"
   api_source="$(config_source production)"
   sandbox_source="$(config_source sandbox)"
   nginx_override_production=""
   nginx_override_sandbox=""
   api_tmp="$(mktemp)"
   sandbox_tmp="$(mktemp)"
-  render_config production "$api_slot" "$api_tmp" "$api_source"
+  if [[ "$preserve_policy" == true ]]; then cp "$api_source" "$api_tmp" || return 1;
+  else render_config production "$api_slot" "$api_tmp" "$api_source" || return 1; fi
+  render_route_withdrawal production "$api_slot" "$api_tmp" || return 1
   render_rate_maintenance production "$api_tmp" || return 1
   if [[ "$include_sandbox" == true ]]; then
-    render_config sandbox "$sandbox_slot" "$sandbox_tmp" "$sandbox_source"
+    if [[ "$preserve_policy" == true ]]; then cp "$sandbox_source" "$sandbox_tmp" || return 1;
+    else render_config sandbox "$sandbox_slot" "$sandbox_tmp" "$sandbox_source" || return 1; fi
+    render_route_withdrawal sandbox "$sandbox_slot" "$sandbox_tmp" || return 1
     render_rate_maintenance sandbox "$sandbox_tmp" || return 1
     # Decided before the one reload that switches the slot, so the route never
     # reaches a pre-assignment image unblocked.
-    practice_block="$(render_practice_policy "$sandbox_slot" "$sandbox_tmp")" || {
+    if [[ "$preserve_policy" != true ]]; then
+      practice_block="$(render_practice_policy "$sandbox_slot" "$sandbox_tmp")" || {
       rm -f "$api_tmp" "$sandbox_tmp"
       return 1
-    }
+      }
+    fi
     # A policy this reload leaves as it is was proven when it went live; a
     # Production deploy must not hinge on probing it again.
     if [[ "$practice_block" == true ]] && cmp -s "$sandbox_tmp" "$SANDBOX_CONFIG"; then
@@ -927,6 +936,8 @@ apply_slots() {
   if [[ "$include_sandbox" == true ]]; then
     [[ "$(active_slot sandbox "$SANDBOX_CONFIG")" == "$sandbox_slot" ]] || return 1
     [[ "$practice_block" == false ]] || verify_practice_block
+  else
+    clear_route_state sandbox || return 1
   fi
 }
 
@@ -981,6 +992,7 @@ reconcile_sandbox_configuration() {
     apply_slots "$api_slot" a false || return 1
   fi
   sandbox_routed=false
+  clear_route_state sandbox || return 1
   stop_sandbox_services || return 1
   assert_container_count 1
 }
@@ -1040,6 +1052,11 @@ record_release() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$(date -u +%FT%TZ)" "$operation" "$tier" "$old_slot" "$old_sha" "$new_slot" "$new_sha" "$image" >>"$HISTORY_FILE"
   chmod 600 "$HISTORY_FILE"
+  rm -f "$STATE_DIR/route-probe-$tier" || return 1
+  if [[ -e "$STATE_DIR/route-withdrawn-$tier" ]] && ! route_withdrawn "$tier" "$new_slot"; then
+    rm "$STATE_DIR/route-withdrawn-$tier" || return 1
+    record_route_metrics || return 1
+  fi
 }
 
 # The image digest reference of the release a rollback restores. A release
@@ -1460,6 +1477,7 @@ cleanup_sandbox_bootstrap() {
 
 bootstrap_sandbox() {
   local service=app-sandbox api_slot id failed=0
+  clear_route_state sandbox || return 1
   api_slot="$(active_slot production "$API_CONFIG")"
   write_pending sandbox disabled disabled a "$AIHUB_IMAGE"
   if ! start_candidate "$service" 2 false; then
@@ -2069,6 +2087,9 @@ status() {
   fi
   local tier
   for tier in production sandbox; do
+    if [[ -e "$STATE_DIR/route-withdrawn-$tier" ]]; then
+      printf 'route_withdrawn=%s slot=%s\n' "$tier" "$(cat "$STATE_DIR/route-withdrawn-$tier")"
+    fi
     if [[ -e "$STATE_DIR/rate-maintenance-$tier" ]]; then
       printf 'rate_counter_maintenance=%s\n' "$tier"
     fi
@@ -2076,6 +2097,10 @@ status() {
 }
 
 case "$COMMAND" in
+  withdraw | restore | reconcile)
+    [[ ! -s "$GATE_FILE" ]] || { printf 'caller-IP gate is set; refusing route change\n' >&2; exit 1; }
+    route_change "$COMMAND" "$TIER"
+    ;;
   deploy)
     assert_gate_transition || exit 1
     if [[ "$TIER" == sandbox && "$sandbox_enabled" != true ]]; then
@@ -2186,7 +2211,7 @@ case "$COMMAND" in
     deploy_tier sandbox true
     ;;
   *)
-    printf 'usage: %s deploy [production|sandbox|all] | rollback <production|sandbox> | resume production | rehearse sandbox | status | public-host <production|sandbox> | sandbox-enabled | finalize | recover-gate\n' "$0" >&2
+    printf 'usage: %s deploy [production|sandbox|all] | rollback <production|sandbox> | withdraw <production|sandbox> | restore <production|sandbox> | resume production | rehearse sandbox | status | public-host <production|sandbox> | sandbox-enabled | finalize | recover-gate\n' "$0" >&2
     exit 2
     ;;
 esac
