@@ -116,7 +116,7 @@ function harness(
   let clock = new Date(NOW);
   const release = jest.fn(async () => undefined);
   const repository = {
-    claim: jest.fn(async () =>
+    claimNext: jest.fn(async () =>
       options.claimed === null
         ? undefined
         : (options.claimed ?? { ...job, status: 'running' as const }),
@@ -156,7 +156,7 @@ function harness(
     }),
   } satisfies Pick<
     SpeakingGradingJobRepositoryPort,
-    | 'claim'
+    | 'claimNext'
     | 'returnToQueue'
     | 'markDispatchStarted'
     | 'findOwned'
@@ -311,11 +311,24 @@ async function dispatchMetrics(outcome: 'success' | 'downstream_error') {
 }
 
 describe('ProcessSpeakingGradingJob', () => {
+  it('processes the job the fair claim returned', async () => {
+    const subject = harness();
+
+    await subject.processor.execute({ environment: job.environment });
+
+    expect(subject.audioRepository.findUpload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assetId: job.audioAssetId,
+        organizationId: job.organizationId,
+        endUserId: job.endUserId,
+      }),
+    );
+  });
+
   it('keeps a suspended job queued with the same ID and delayed retry', async () => {
     const subject = harness({ suspended: true });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -337,7 +350,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -389,7 +401,6 @@ describe('ProcessSpeakingGradingJob', () => {
         subject.repository.fail.mockResolvedValueOnce(false);
 
       await subject.processor.execute({
-        jobId: job.jobId,
         environment: job.environment,
       });
 
@@ -413,7 +424,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -423,7 +433,6 @@ describe('ProcessSpeakingGradingJob', () => {
     const subject = harness({ claimed: null });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -432,11 +441,10 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.finalize).not.toHaveBeenCalled();
   });
 
-  it('returns a job to the queue with the policy delay when no permit is available', async () => {
+  it('returns the claim to queued without a wake-up when no Concurrency permit is available', async () => {
     const subject = harness({ permit: 'denied' });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -448,11 +456,7 @@ describe('ProcessSpeakingGradingJob', () => {
       environment: job.environment,
     });
     expect(subject.repository.returnToQueue).toHaveBeenCalledWith(job.jobId);
-    expect(subject.queue.enqueue).toHaveBeenCalledWith({
-      jobId: job.jobId,
-      environment: job.environment,
-      delayMs: SPEAKING_GRADING_JOB_POLICY.permitRetryDelayMs,
-    });
+    expect(subject.queue.enqueue).not.toHaveBeenCalled();
     expect(subject.audioRepository.findUpload).not.toHaveBeenCalled();
     expect(subject.release).not.toHaveBeenCalled();
     expect(subject.recordMetrics.recordPermitRefusal).toHaveBeenCalledWith({
@@ -476,7 +480,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: 'production',
     });
 
@@ -495,7 +498,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -512,7 +514,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -536,7 +537,6 @@ describe('ProcessSpeakingGradingJob', () => {
     const subject = harness({ claimed: expired });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -565,7 +565,6 @@ describe('ProcessSpeakingGradingJob', () => {
 
     await expect(
       subject.processor.execute({
-        jobId: job.jobId,
         environment: job.environment,
       }),
     ).rejects.toBe(unavailable);
@@ -583,7 +582,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -600,7 +598,6 @@ describe('ProcessSpeakingGradingJob', () => {
       });
 
       await subject.processor.execute({
-        jobId: job.jobId,
         environment: job.environment,
       });
 
@@ -617,7 +614,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -637,7 +633,6 @@ describe('ProcessSpeakingGradingJob', () => {
     subject.repository.fail.mockResolvedValueOnce(false);
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -659,7 +654,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -675,8 +669,7 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: productionJob.jobId,
-      environment: productionJob.environment,
+      environment: job.environment,
     });
 
     expect(subject.repository.succeed).toHaveBeenCalledWith({
@@ -725,8 +718,7 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: productionJob.jobId,
-      environment: productionJob.environment,
+      environment: job.environment,
     });
 
     expect(subject.repository.findOwned).toHaveBeenCalledWith(
@@ -756,7 +748,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -776,8 +767,7 @@ describe('ProcessSpeakingGradingJob', () => {
 
     await expect(
       subject.processor.execute({
-        jobId: productionJob.jobId,
-        environment: productionJob.environment,
+        environment: job.environment,
       }),
     ).resolves.toBeUndefined();
 
@@ -799,7 +789,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -828,7 +817,6 @@ describe('ProcessSpeakingGradingJob', () => {
     const subject = harness({ markDispatchStarted: false });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 
@@ -843,7 +831,6 @@ describe('ProcessSpeakingGradingJob', () => {
     });
 
     await subject.processor.execute({
-      jobId: job.jobId,
       environment: job.environment,
     });
 

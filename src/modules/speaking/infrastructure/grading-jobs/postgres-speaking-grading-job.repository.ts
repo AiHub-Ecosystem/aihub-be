@@ -7,7 +7,6 @@ import type {
   SpeakingGradingJobError,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/application/grading-jobs/speaking-grading-job';
-import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/application/grading-jobs/speaking-grading-job.policy';
 import type {
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
@@ -34,6 +33,10 @@ import { createSpeakingJobWithAdmission } from './create-speaking-job-with-admis
 import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
 import { jobColumns } from './speaking-grading-job-columns';
 import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
+import {
+  claimNextSpeakingGradingJob,
+  claimSpeakingGradingJob,
+} from './speaking-grading-job-worker-claims';
 
 export class PostgresSpeakingGradingJobRepository
   implements SpeakingGradingJobRepositoryPort
@@ -134,42 +137,13 @@ export class PostgresSpeakingGradingJobRepository
   async claim(
     input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
   ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
-    return this.run(async () => {
-      const rows = await this.client.$queryRawUnsafe<
-        readonly SpeakingGradingJobClassifiedRow[]
-      >(
-        `WITH expired AS (
-           UPDATE speaking_grading_jobs
-           SET status = 'failed', result = NULL, quota_reservation_active = false,
-               completed_at = $2, lease_expires_at = NULL, error_code = $4,
-               error_message = $5, error_retryable = $6
-           WHERE job_id = $1 AND status = 'queued' AND created_at < $3
-           RETURNING ${jobColumns()}
-         ), claimed AS (
-           UPDATE speaking_grading_jobs
-           SET status = 'running', lease_expires_at = $7
-           WHERE job_id = $1 AND status = 'queued' AND created_at >= $3
-           RETURNING ${jobColumns()}
-         ), claimed_or_expired AS (
-           SELECT * FROM claimed
-           UNION ALL
-           SELECT * FROM expired
-         )
-         SELECT claimed_or_expired.*,
-                organizations.created_by_user_account_id IS NOT NULL AS "selfServeOrganization"
-         FROM claimed_or_expired
-         LEFT JOIN organizations
-           ON organizations.id = claimed_or_expired."organizationId"`,
-        input.jobId,
-        input.now,
-        input.expireBefore,
-        SPEAKING_GRADING_JOB_EXPIRED.code,
-        SPEAKING_GRADING_JOB_EXPIRED.message,
-        SPEAKING_GRADING_JOB_EXPIRED.retryable,
-        input.leaseExpiresAt,
-      );
-      return rows[0] === undefined ? undefined : requiredClassifiedJob(rows[0]);
-    });
+    return this.run(() => claimSpeakingGradingJob(this.client, input));
+  }
+
+  async claimNext(
+    input: Parameters<SpeakingGradingJobRepositoryPort['claimNext']>[0],
+  ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
+    return this.run(() => claimNextSpeakingGradingJob(this.client, input));
   }
 
   async returnToQueue(jobId: string): Promise<boolean> {

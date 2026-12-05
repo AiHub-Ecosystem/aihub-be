@@ -134,7 +134,7 @@ it.each([0, 1] as const)(
         },
         sandboxBudget: { release: async () => undefined },
         now: () => now,
-      }).execute({ jobId: job.jobId, environment: job.environment });
+      }).execute({ environment: job.environment });
     jest.useFakeTimers({
       now: clockStart,
       doNotFake: ['nextTick', 'setImmediate'],

@@ -665,7 +665,6 @@ describe('Speaking grading jobs HTTP flow', () => {
     expect(summary.staleQueuedEnqueued).toBe(1);
     expect(queue.enqueued).toEqual([accepted.data.job_id]);
     await worker.execute({
-      jobId: accepted.data.job_id,
       environment: 'production',
     });
 

@@ -126,6 +126,15 @@ describe('data-ownership check', () => {
     expect(result.status).toBe(0);
   });
 
+  it('allows the Speaking worker claim to read Organization metric metadata', () => {
+    const result = runCheckInFixture(realSchema, {
+      'src/modules/speaking/infrastructure/grading-jobs/speaking-grading-job-worker-claims.ts':
+        'const x = `SELECT created_by_user_account_id FROM organizations`;\n',
+    });
+
+    expect(result.status).toBe(0);
+  });
+
   it('passes on the real tree', () => {
     expect(runCheck(process.cwd()).status).toBe(0);
   }, 15_000);

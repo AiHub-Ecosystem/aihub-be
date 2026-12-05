@@ -225,6 +225,215 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     Promise.all([client.close(), workerClient.close(), observerPool.end()]),
   );
 
+  it("claims Organization B's accepted job ahead of Organization A's 120 queued jobs", async () => {
+    const organizationA = 'org_' + ulid();
+    const organizationB = 'org_' + ulid();
+    const firstBacklogJob = makeJob({
+      organizationId: organizationA,
+      endUserId: 'learner-a',
+      createdAt: new Date(NOW.getTime()),
+    });
+    const backlog = [
+      firstBacklogJob,
+      ...Array.from({ length: 120 }, (_, index) =>
+        makeJob({
+          organizationId: organizationA,
+          endUserId: 'learner-a',
+          createdAt: new Date(NOW.getTime() + index + 1),
+        }),
+      ),
+    ];
+    const acceptedByB = makeJob({
+      organizationId: organizationB,
+      endUserId: 'learner-b',
+      createdAt: new Date(NOW.getTime() + 120_000),
+    });
+    await Promise.all([
+      createOrganization(organizationA),
+      createOrganization(organizationB),
+    ]);
+
+    try {
+      // One connection at a time: 121 concurrent creates exhaust the pool and
+      // fail with a P2024 acquisition timeout before the claim is exercised.
+      for (const job of backlog) {
+        await repository.create(job);
+      }
+      await claimJobForWorker(firstBacklogJob);
+      await repository.create(acceptedByB);
+
+      await expect(
+        workerRepository.claimNext({
+          environment: 'production',
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 120_000),
+          expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+        }),
+      ).resolves.toMatchObject({
+        jobId: acceptedByB.jobId,
+        status: 'running',
+      });
+      const acceptedJob = await repository.findOwned(
+        owner(acceptedByB),
+        acceptedByB.jobId,
+      );
+      expect(acceptedJob).toMatchObject({ status: 'running' });
+      expect(acceptedJob?.error).toBeUndefined();
+
+      // A queue-expiry pass past every backlog deadline must not turn B's
+      // accepted job into JOB_EXPIRED; it is running, not queued.
+      const expired = await repository.expireQueued({
+        createdBefore: new Date(NOW.getTime() + 130_000),
+        error: {
+          code: 'JOB_EXPIRED',
+          message: 'Queued Speaking grading job expired',
+          retryable: false,
+        },
+        completedAt: new Date(NOW.getTime() + 130_000),
+      });
+      expect(expired.map((job) => job.jobId)).not.toContain(acceptedByB.jobId);
+    } finally {
+      await Promise.all([
+        repository.eraseByEndUser(owner(firstBacklogJob)),
+        repository.eraseByEndUser(owner(acceptedByB)),
+      ]);
+    }
+  });
+
+  it('never returns the same job to two concurrent workers', async () => {
+    const first = makeJob({
+      createdAt: new Date(NOW.getTime()),
+    });
+    const second = makeJob({
+      createdAt: new Date(NOW.getTime() + 1),
+    });
+    await Promise.all([
+      createOrganization(first.organizationId),
+      createOrganization(second.organizationId),
+    ]);
+
+    try {
+      await Promise.all([repository.create(first), repository.create(second)]);
+      const claims = await Promise.all([
+        workerRepository.claimNext({
+          environment: 'production',
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 120_000),
+          expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+        }),
+        workerRepository.claimNext({
+          environment: 'production',
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 120_000),
+          expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+        }),
+      ]);
+
+      expect(
+        claims
+          .map((claimed) => claimed?.jobId)
+          .sort((left, right) => (left ?? '').localeCompare(right ?? '')),
+      ).toEqual(
+        [first.jobId, second.jobId].sort((left, right) =>
+          left.localeCompare(right),
+        ),
+      );
+    } finally {
+      await Promise.all([
+        repository.eraseByEndUser(owner(first)),
+        repository.eraseByEndUser(owner(second)),
+      ]);
+    }
+  });
+
+  it('skips an Organization at its copied concurrency limit', async () => {
+    const organizationA = 'org_' + ulid();
+    const organizationB = 'org_' + ulid();
+    const runningA = makeJob({
+      organizationId: organizationA,
+      endUserId: 'learner-a',
+      maxConcurrent: 1,
+      createdAt: new Date(NOW.getTime()),
+    });
+    const queuedA = makeJob({
+      organizationId: organizationA,
+      endUserId: 'learner-a',
+      maxConcurrent: 1,
+      createdAt: new Date(NOW.getTime() + 1),
+    });
+    const queuedB = makeJob({
+      organizationId: organizationB,
+      endUserId: 'learner-b',
+      maxConcurrent: 1,
+      createdAt: new Date(NOW.getTime() + 2),
+    });
+    await Promise.all([
+      createOrganization(organizationA),
+      createOrganization(organizationB),
+    ]);
+
+    try {
+      await Promise.all(
+        [runningA, queuedA, queuedB].map((job) => repository.create(job)),
+      );
+      await claimJobForWorker(runningA);
+
+      await expect(
+        workerRepository.claimNext({
+          environment: 'production',
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 120_000),
+          expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+        }),
+      ).resolves.toMatchObject({ jobId: queuedB.jobId, status: 'running' });
+      await expect(
+        repository.findOwned(owner(queuedA), queuedA.jobId),
+      ).resolves.toMatchObject({ status: 'queued' });
+    } finally {
+      await Promise.all([
+        repository.eraseByEndUser(owner(runningA)),
+        repository.eraseByEndUser(owner(queuedB)),
+      ]);
+    }
+  });
+
+  it('claims nothing while every eligible Organization is at its limit', async () => {
+    const organizationId = 'org_' + ulid();
+    const running = makeJob({
+      organizationId,
+      maxConcurrent: 1,
+      createdAt: new Date(NOW.getTime()),
+    });
+    const queued = makeJob({
+      organizationId,
+      maxConcurrent: 1,
+      createdAt: new Date(NOW.getTime() + 1),
+    });
+    await createOrganization(organizationId);
+
+    try {
+      await Promise.all([
+        repository.create(running),
+        repository.create(queued),
+      ]);
+      await claimJobForWorker(running);
+
+      await expect(
+        workerRepository.claimNext({
+          environment: 'production',
+          now: NOW,
+          leaseExpiresAt: new Date(NOW.getTime() + 120_000),
+          expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        repository.findOwned(owner(queued), queued.jobId),
+      ).resolves.toMatchObject({ status: 'queued' });
+    } finally {
+      await repository.eraseByEndUser(owner(running));
+    }
+  });
+
   it('reads the oldest queued creation time in each Environment', async () => {
     const production = makeJob();
     const sandbox = makeJob({

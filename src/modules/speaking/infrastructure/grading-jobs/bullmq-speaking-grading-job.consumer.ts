@@ -6,7 +6,6 @@ import type { SpeakingAudioEnvironment } from '@/modules/speaking/domain/speakin
 import { SPEAKING_GRADING_JOB_QUEUE_NAMES } from './bullmq-speaking-grading-job.queue';
 
 export interface SpeakingGradingJobHandlerInput {
-  readonly jobId: string;
   readonly environment: SpeakingAudioEnvironment;
 }
 
@@ -31,21 +30,11 @@ export class BullmqSpeakingGradingJobConsumer implements OnApplicationShutdown {
     this.workers = (['production', 'sandbox'] as const).map((environment) => {
       const worker = new Worker<{ jobId: string }>(
         SPEAKING_GRADING_JOB_QUEUE_NAMES[environment],
-        async (job) => {
-          const jobId =
-            typeof job?.data?.jobId === 'string' ? job.data.jobId : undefined;
+        async () => {
           try {
-            if (jobId === undefined || jobId.length === 0) {
-              this.logger.error(
-                JSON.stringify({ code: 'invalid_job_payload' }),
-              );
-              return;
-            }
-            await handler({ jobId, environment });
+            await handler({ environment });
           } catch {
-            this.logger.error(
-              JSON.stringify({ code: 'job_handler_failed', jobId }),
-            );
+            this.logger.error(JSON.stringify({ code: 'job_handler_failed' }));
           }
         },
         {

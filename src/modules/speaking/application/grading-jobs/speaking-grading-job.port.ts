@@ -133,6 +133,14 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly expireBefore: Date;
   }): Promise<SpeakingGradingJobWithOrganizationClass | undefined>;
 
+  /** Claims the fair next job under its copied Organization limit, or expires one old queued job. */
+  claimNext(input: {
+    readonly environment: SpeakingAudioEnvironment;
+    readonly now: Date;
+    readonly leaseExpiresAt: Date;
+    readonly expireBefore: Date;
+  }): Promise<SpeakingGradingJobWithOrganizationClass | undefined>;
+
   /** `running` without a dispatch mark -> `queued`, for a worker that must wait (no Concurrency permit). */
   returnToQueue(jobId: string): Promise<boolean>;
 

@@ -149,6 +149,13 @@ A permit controls admission; metering records usage, and a **Job quota
 reservation** reserves monthly quota.
 _Avoid_: job quota reservation, in-flight jobs
 
+**Speaking Fair Claim**:
+The way a Speaking worker picks the next queued grading job: among
+Organizations in the same Environment, the one with the fewest running jobs
+goes first, then the oldest job. This differs from taking the job named in a
+queue message, which only signals that work may be waiting.
+_Avoid_: fair share (AI Service Dispatch Fair Share), claim by message
+
 **AI Service Dispatch Fair Share**:
 The portion of one AI service's dispatch capacity that a single Organization
 may occupy while other Organizations are waiting for it. It is separate from
