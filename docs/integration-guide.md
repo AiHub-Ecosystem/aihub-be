@@ -270,6 +270,15 @@ for that interval before retrying the password operation.
 
 ### Manage Recovery Codes
 
+If the stored TOTP seed cannot be read, login (including Web Session creation),
+enrollment confirmation, removal by TOTP, and Recovery Code regeneration return
+`503 AUTH_MFA_UNAVAILABLE` with `error.retryable: true`, without consuming
+credential failure limits. Account closure uses the same second-factor proof
+and can return this code too. Do not repeatedly prompt for another TOTP in this
+state. Offer an unused Recovery Code for sign-in; Recovery Codes are independent
+of seed encryption and remain single-use. Removing the factor with a fresh
+password from an authenticated session also needs no seed decryption.
+
 Send a User Access JWT with `GET /v1/auth/mfa` to read your account's MFA
 status. The response reports `enabled` and `recovery_codes_remaining`.
 An enabled factor also returns `recovery_codes_version`, including when all

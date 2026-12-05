@@ -8,6 +8,8 @@ const TOTP_STEP_MS = 30_000;
 const TOTP_DIGITS = 6;
 const RECOVERY_CODE_COUNT = 8;
 
+export const TOTP_CODE_PATTERN = /^\d{6}$/u;
+
 export function generateTotpSecret(): string {
   return encodeBase32(randomBytes(20));
 }
@@ -21,7 +23,7 @@ export function matchingTotpStep(
   code: string,
   now: Date,
 ): number | undefined {
-  if (!/^\d{6}$/u.test(code)) return undefined;
+  if (!TOTP_CODE_PATTERN.test(code)) return undefined;
   const key = decodeBase32(secret);
   const counter = Math.floor(now.getTime() / TOTP_STEP_MS);
   let matchedStep: number | undefined;

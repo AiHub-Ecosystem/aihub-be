@@ -1,6 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import type { IdMinter } from '@/common/ids/prefixed-id';
 import type { UserAccountRepositoryPort } from '@/modules/auth/accounts/application/user-account.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import {
@@ -10,7 +11,10 @@ import {
 } from '@/modules/auth/local-credentials/public/credential-check';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
-import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
+import type {
+  AuthSecurityEventRecorderPort,
+  MfaSeedFailureKind,
+} from '@/modules/auth/shared/application/auth-security-event.port';
 import { invalidCredentials } from '@/modules/auth/shared/application/local-auth-errors';
 import type {
   AuthMfaCipherPort,
@@ -21,6 +25,7 @@ import type {
   RegenerateRecoveryCodesInput,
 } from './auth-mfa-repository.port';
 import {
+  TOTP_CODE_PATTERN,
   generateMfaRecoveryCodes,
   generateTotpSecret,
   hashMfaRecoveryCode,
@@ -37,6 +42,25 @@ function alreadyEnabled(): AppError {
       'A TOTP factor is already enabled; remove it before enrolling again',
     retryable: false,
   });
+}
+
+/**
+ * A seed the process cannot read is an operational failure, not a wrong code:
+ * it answers `503 AUTH_MFA_UNAVAILABLE` before any credential limit is spent
+ * and leaves the factor in place (ADR-0233).
+ */
+function mfaUnavailable(): AppError {
+  return new AppError({
+    code: 'AUTH_MFA_UNAVAILABLE',
+    message: 'The second factor is temporarily unavailable',
+    retryable: true,
+  });
+}
+
+function seedFailureKind(error: unknown): MfaSeedFailureKind {
+  if (!(error instanceof EnvelopeCipherError)) return 'unreadable';
+  if (error.kind === 'unknown-key') return 'unknown_key';
+  return error.kind;
 }
 
 export class AuthMfaService implements AuthMfaServicePort {
@@ -69,7 +93,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     if (factor === undefined) throw invalidCredentials();
 
     const now = this.clock.now();
-    const secret = this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
+    const secret = this.readSeed(factor);
     const totpStep = matchingTotpStep(secret, input.code, now);
     if (totpStep === undefined) {
       return rejectCredentials(this.rateLimiter, input.ip, credentials.email);
@@ -125,13 +149,19 @@ export class AuthMfaService implements AuthMfaServicePort {
     }
     if (code === undefined) return { kind: 'required' };
 
-    const secret = this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
-    const step = matchingTotpStep(secret, code, this.clock.now());
-    if (step !== undefined) {
-      return {
-        kind: 'proved',
-        proof: { kind: 'totp', factorId: factor.factorId, step },
-      };
+    // A six-digit code is the only TOTP shape this route accepts. Anything
+    // else can only be a Recovery Code, and those are verified against their
+    // hashes later, without the keyring. That keeps sign-in working when the
+    // seed itself is unreadable (ADR-0233).
+    if (TOTP_CODE_PATTERN.test(code)) {
+      const secret = this.readSeed(factor);
+      const step = matchingTotpStep(secret, code, this.clock.now());
+      if (step !== undefined) {
+        return {
+          kind: 'proved',
+          proof: { kind: 'totp', factorId: factor.factorId, step },
+        };
+      }
     }
     return {
       kind: 'proved',
@@ -202,7 +232,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     const factor = await this.repository.findPendingFactor(input.userId);
     if (factor === undefined) throw invalidCredentials();
     await checkLoginLimits(this.rateLimiter, input.ip, factor.email);
-    const secret = this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
+    const secret = this.readSeed(factor);
     if (!verifyTotp(secret, input.code, this.clock.now())) {
       return rejectCredentials(this.rateLimiter, input.ip, factor.email);
     }
@@ -245,11 +275,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     } else {
       if (factor === undefined) throw invalidCredentials();
       await checkLoginLimits(this.rateLimiter, input.ip, factor.email);
-      const secret = this.cipher.decrypt(
-        factor.keyId,
-        factor.ciphertext,
-        factor,
-      );
+      const secret = this.readSeed(factor);
       totpStep = matchingTotpStep(secret, input.proof.code, this.clock.now());
       if (totpStep === undefined) {
         return rejectCredentials(this.rateLimiter, input.ip, factor.email);
@@ -288,6 +314,30 @@ export class AuthMfaService implements AuthMfaServicePort {
       throw invalidCredentials();
     }
     return identity.email;
+  }
+
+  /**
+   * Reads one stored seed. A key the instance does not hold or a ciphertext
+   * that does not open is a bounded event naming the key and kind, never a
+   * value, and the caller answers `503` without spending a credential limit.
+   */
+  private readSeed(factor: {
+    readonly keyId: string;
+    readonly ciphertext: string;
+    readonly userId: string;
+    readonly factorId: string;
+  }): string {
+    try {
+      return this.cipher.decrypt(factor.keyId, factor.ciphertext, factor);
+    } catch (error) {
+      this.securityEvents.record({
+        event: 'mfa_seed_unreadable',
+        keyId: factor.keyId,
+        failureKind: seedFailureKind(error),
+        occurredAt: this.clock.now(),
+      });
+      throw mfaUnavailable();
+    }
   }
 
   private emailDelivery(

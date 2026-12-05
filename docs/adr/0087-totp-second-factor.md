@@ -1,6 +1,6 @@
 # ADR-0087: Add an optional TOTP second factor to local login
 
-- Status: Accepted. Recovery Code regeneration was added by [#665](https://github.com/AiHub-Ecosystem/aihub-be/issues/665).
+- Status: Accepted. Recovery Code regeneration was added by [#665](https://github.com/AiHub-Ecosystem/aihub-be/issues/665). Amended by [ADR-0233](0233-rotate-the-mfa-keyring-by-resealing-factors.md) for keyring rotation and unreadable seeds (#859; implemented, merging waits on AiHub-Frontend#132).
 - Date: 2026-10-10
 - Related: [#467](https://github.com/AiHub-Ecosystem/aihub-be/issues/467), [#461](https://github.com/AiHub-Ecosystem/aihub-be/issues/461), [#484](https://github.com/AiHub-Ecosystem/aihub-be/issues/484), [ADR-0074](0074-transactional-email-outbox.md), [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md)
 

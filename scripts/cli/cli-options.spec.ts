@@ -612,6 +612,7 @@ describe('operator CLI safety', () => {
         'identity:set',
         'key:create',
         'key:revoke',
+        'mfa:reseal',
         'notifications:sweep',
         'org:attach-owner',
         'org:create',
