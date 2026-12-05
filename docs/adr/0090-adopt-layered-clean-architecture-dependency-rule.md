@@ -1,6 +1,6 @@
 # ADR-0090: Adopt a layered Clean Architecture dependency rule
 
-- Status: Accepted
+- Status: Accepted; physical layout amended by [ADR-0232](0232-business-module-layout-by-feature-count.md), implementation pending under #1579.
 - Date: 2026-10-09
 - Renumbered: from ADR-0084 on 2026-10-12, because three records were created on 2026-10-09 under that number
 

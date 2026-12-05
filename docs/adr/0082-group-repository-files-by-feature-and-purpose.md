@@ -1,6 +1,6 @@
 # ADR-0082: Group repository files by feature and purpose
 
-- Status: Accepted
+- Status: Accepted; feature grouping amended by [ADR-0232](0232-business-module-layout-by-feature-count.md), implementation pending under #1579.
 - Date: 2026-10-08
 - Related: [#341](https://github.com/AiHub-Ecosystem/aihub-be/issues/341)
 
