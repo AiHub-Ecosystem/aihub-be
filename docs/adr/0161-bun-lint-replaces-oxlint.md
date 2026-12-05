@@ -1,6 +1,6 @@
 # ADR-0161: Bun lint replaces Oxlint; Biome keeps formatting
 
-- Status: Accepted
+- Status: Accepted; the pinned version and its acquisition are amended by [ADR-0230](0230-verified-bun-toolchain-pin-and-refresh-rule.md)
 - Date: 2026-11-11
 - Amends: [ADR-0037](0037-oxlint-lints-biome-formats.md) (linter), [ADR-0139](0139-bun-is-the-package-manager-node-stays-the-runtime.md) (Bun version pin)
 - Related: [#1815](https://github.com/AiHub-Ecosystem/aihub-be/issues/1815)

@@ -310,6 +310,7 @@ const pathCases = [
     // already selected. #1789: the generated-artifact drift check too.
     path: '.github/workflows/ci.yml',
     gates: [
+      'check:bun-toolchain',
       'format:check',
       'test:check-staged',
       'test:commit-message',
@@ -429,10 +430,27 @@ const pathCases = [
     // they control, so weakening one cannot produce a green run.
     path: 'package.json',
     gates: [
+      'check:bun-toolchain',
       'check:duplication',
       'knip',
       'test:check-changed',
       'test:duplication',
+    ],
+  },
+  // #2122: every Bun acquisition site selects the pin check.
+  {
+    path: '.github/workflows/sast.yml',
+    gates: ['check:bun-toolchain', 'format:check'],
+  },
+  { path: 'Dockerfile', gates: ['check:bun-toolchain'] },
+  {
+    path: 'scripts/checks/structure/check-bun-toolchain.mjs',
+    gates: [
+      'check:bun-toolchain',
+      'check:doc-drift',
+      'check:folder-entries',
+      'lint',
+      'test:bun-toolchain',
     ],
   },
   { path: '.jscpd.json', gates: ['check:duplication', 'test:duplication'] },
@@ -1348,13 +1366,11 @@ await test('check:compose runs the validators CI runs over the rendered config',
 // this repo is edited on. The no-gate answer is recorded instead of a gate
 // that fails everywhere; the full loop still answers for these files.
 await test('image inputs select no local gate and say so (#1766)', () => {
-  // The root Dockerfile is not a documentation-drift input, so its no-gate
-  // answer is observable as its own full-verify reason, distinct from an
-  // unclassified path naming the file.
-  assert.deepEqual(planChangedFiles(['Dockerfile']), {
-    fullVerify: true,
-    reason: 'no gate can break the changed files',
-  });
+  // The root Dockerfile is the exception since #2122: it acquires Bun, so the
+  // pin check reads it. The other image inputs still have no local gate.
+  assert.deepEqual(planChangedFiles(['Dockerfile']).gates, [
+    'check:bun-toolchain',
+  ]);
   for (const path of [
     'ops/firewall/guard.Dockerfile',
     'ops/monitoring/ssh-tunnel.Dockerfile',

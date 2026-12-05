@@ -29,7 +29,16 @@ jobs:
           node-version: 22
 
       - name: Set up Bun
-        run: npm install --global bun@1.4.4-canary.20261109.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/bun-toolchain/bin"
+          npm pack --pack-destination "$RUNNER_TEMP/bun-toolchain" @oven/bun-linux-x64@1.4.5-canary.20261204.1+39b4945
+          echo "ae2a337d2e68ad46194e4877c944cb356c6e293eb0ff899c5a2083461d326e513c6a57c6f07bd875dcf7aa3f63a01d300764fa407654b6874aadb8cb83c7e490  $RUNNER_TEMP/bun-toolchain/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz" | sha512sum -c -
+          tar -xzf "$RUNNER_TEMP/bun-toolchain/oven-bun-linux-x64-1.4.5-canary.20261204.1.tgz" -C "$RUNNER_TEMP/bun-toolchain" package/bin/bun
+          install -m 0755 "$RUNNER_TEMP/bun-toolchain/package/bin/bun" "$RUNNER_TEMP/bun-toolchain/bin/bun"
+          ln -s "$RUNNER_TEMP/bun-toolchain/bin/bun" "$RUNNER_TEMP/bun-toolchain/bin/bunx"
+          echo "$RUNNER_TEMP/bun-toolchain/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/bun-toolchain/bin:$PATH"
+          bun --version
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

@@ -86,6 +86,8 @@ export const GATE_COMMANDS = {
   'check:data-dictionary': 'check:data-dictionary',
   'check:app-errors': 'check:app-errors',
   'check:build-output': 'check:build-output',
+  'check:bun-toolchain': 'check:bun-toolchain',
+  'test:bun-toolchain': 'test:bun-toolchain',
   'check:deprecation': 'check:deprecation',
   'check:duplication': 'check:duplication',
   'check:domain-globals': 'check:domain-globals',
@@ -261,7 +263,9 @@ function classifyPathGates(p) {
   if (path === 'package.json') {
     // knip reads the entry and script configuration; `test:check-changed`
     // parses `scripts.verify` and asserts the gate map against it.
+    // `packageManager` is one side of the Bun toolchain pin (#2122).
     return [
+      'check:bun-toolchain',
       'check:duplication',
       'knip',
       'test:check-changed',
@@ -426,6 +430,7 @@ function classifyPathGates(p) {
   // drift check, so its spec runs as well.
   if (path === '.github/workflows/ci.yml') {
     return [
+      'check:bun-toolchain',
       'format:check',
       'test:commit-message',
       'test:commit-messages',
@@ -439,6 +444,10 @@ function classifyPathGates(p) {
       'test:secret-scan',
     ];
   }
+  // #2122: every other workflow is a Bun acquisition site too.
+  if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) {
+    return ['check:bun-toolchain', 'format:check'];
+  }
   // #1766: a compose change selects the validators CI runs over the rendered
   // production config, instead of falling through to the generic YAML rule or
   // the full loop. Both compose files map here: production is what the
@@ -450,6 +459,10 @@ function classifyPathGates(p) {
   ) {
     return ['check:compose', 'format:check'];
   }
+  // #2122: the root Dockerfile acquires Bun, so the pin check reads it.
+  if (path === 'Dockerfile') {
+    return ['check:bun-toolchain'];
+  }
   // #1766: an image change has no local gate. The gate CI runs — build the
   // production image, check the shipped paths, boot it and wait for health —
   // needs a docker daemon and a multi-minute production build, which proves
@@ -460,7 +473,6 @@ function classifyPathGates(p) {
   // references to them. #1482 strengthens what the boot check asserts, and
   // that stays a CI-only assertion too.
   if (
-    path === 'Dockerfile' ||
     /^ops\/.+\.Dockerfile$/.test(path) ||
     path === 'scripts/ci/image/image-boot-check.sh'
   ) {
@@ -505,6 +517,9 @@ function classifyPathGates(p) {
     return [];
   }
 
+  if (path.includes('check-bun-toolchain')) {
+    return ['check:bun-toolchain', 'lint', 'test:bun-toolchain'];
+  }
   if (path.includes('check-changed')) {
     return ['lint', 'test:check-changed'];
   }

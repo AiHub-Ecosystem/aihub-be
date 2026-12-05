@@ -2,7 +2,7 @@
   "name": "aihub-be",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "bun@1.4.4-canary.20261109.1",
+  "packageManager": "bun@1.4.5-canary.20261204.1",
   "engines": {
     "node": ">=22.22.3"
   },
@@ -98,6 +98,8 @@
     "test:migration-exemptions": "jest --runTestsByPath scripts/checks/data/check-migration-exemptions.spec.ts",
     "check:file-size": "node scripts/checks/structure/check-file-size.mjs",
     "check:folder-entries": "node scripts/checks/structure/check-folder-entries.mjs",
+    "check:bun-toolchain": "node scripts/checks/structure/check-bun-toolchain.mjs",
+    "test:bun-toolchain": "node --test scripts/checks/structure/check-bun-toolchain.spec.mjs",
     "check:nginx-headers": "node scripts/checks/check-nginx-headers.mjs",
     "check:compose": "AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-production-compose-logs.cjs && AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-trusted-proxy-compose.cjs",
     "check:deprecation": "bun scripts/checks/structure/check-deprecation.ts",
