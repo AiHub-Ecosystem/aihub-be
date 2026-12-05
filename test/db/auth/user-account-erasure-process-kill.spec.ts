@@ -109,7 +109,7 @@ describe('User Account erasure process termination', () => {
     await client.userAccount.create({
       data: {
         id: userAccountId,
-        username: `closed_${ulid()}`,
+        username: `closed_${ulid().slice(0, 24)}`,
         status: 'closed',
         createdAt: new Date(),
         updatedAt: new Date(),
