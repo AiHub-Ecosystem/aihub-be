@@ -325,6 +325,69 @@ function erase(
   ).erase(userAccountId);
 }
 
+it('persists one durable erasure operation and its per-store evidence', async () => {
+  const userAccountId = await account('closed');
+
+  await expect(
+    erase(userAccountId, secrets, async () => 'already absent'),
+  ).resolves.toMatchObject({ kind: 'erased' });
+
+  const workflows = await client.$queryRaw<
+    readonly { operation_id: string; status: string }[]
+  >`SELECT operation_id, status
+    FROM user_account_erasure_workflows
+    WHERE user_account_id = ${userAccountId}`;
+  expect(workflows).toHaveLength(1);
+  expect(workflows[0]?.status).toBe('completed');
+
+  const steps = await client.$queryRaw<
+    readonly { step_name: string; status: string; attempts: number }[]
+  >`SELECT step_name, status, attempts
+    FROM user_account_erasure_steps
+    WHERE operation_id = ${workflows[0]?.operation_id}
+    ORDER BY step_name`;
+  expect(steps.map(({ step_name }) => step_name)).toEqual(
+    expect.arrayContaining([
+      'avatar',
+      'user_mfa_factors',
+      'user_mfa_recovery_codes',
+      'refresh_tokens',
+      'web_sessions',
+      'email_verification_tokens',
+      'password_reset_tokens',
+      'email_delivery_requests',
+      'organization_audit_labels',
+      'organization_invitations',
+      'auth_identities',
+      'user_accounts',
+    ]),
+  );
+  expect(
+    steps.every(
+      ({ status, attempts }) => status === 'completed' && attempts === 1,
+    ),
+  ).toBe(true);
+
+  await expect(
+    erase(userAccountId, secrets, async () => 'already absent'),
+  ).resolves.toMatchObject({ kind: 'erased' });
+  await expect(
+    client.$queryRaw<readonly { operation_id: string; status: string }[]>`
+      SELECT operation_id, status
+      FROM user_account_erasure_workflows
+      WHERE user_account_id = ${userAccountId}`,
+  ).resolves.toEqual(workflows);
+  await expect(
+    client.$queryRaw<
+      readonly { step_name: string; status: string; attempts: number }[]
+    >`
+      SELECT step_name, status, attempts
+      FROM user_account_erasure_steps
+      WHERE operation_id = ${workflows[0]?.operation_id}
+      ORDER BY step_name`,
+  ).resolves.toEqual(steps);
+});
+
 async function owner() {
   const id = `usr_${ulid()}`;
   const now = new Date();

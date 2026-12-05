@@ -27,6 +27,8 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | RefreshToken                        | auth        | 9       |
 | UserAccessTokenRevocation           | auth        | 3       |
 | UserAccountStatusAudit              | auth        | 10      |
+| UserAccountErasureWorkflow          | auth        | 8       |
+| UserAccountErasureWorkflowStep      | auth        | 12      |
 | SandboxDispatchReservation          | gateway     | 8       |
 | SandboxAllowanceDefault             | gateway     | 2       |
 | SandboxAllowanceOverride            | gateway     | 3       |
@@ -49,7 +51,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | UsageRecord                         | metering    | 21      |
-| UserAccount                         | auth        | 25      |
+| UserAccount                         | auth        | 26      |
 | UserAvatar                          | avatar      | 7       |
 | AvatarPendingPublication            | avatar      | 2       |
 | UserAvatarUploadGrant               | avatar      | 7       |
@@ -421,6 +423,40 @@ Owner: `auth`
 | userAccount        | UserAccount? | @relation("target_status_audits", fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)     |
 | actor              | UserAccount  | @relation("actor_status_audits", fields: [actorUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
 
+## UserAccountErasureWorkflow
+
+Owner: `auth`
+
+| Column        | Type                             | Attributes                                                                                   |
+| ------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| operationId   | String                           | @id @map("operation_id")                                                                     |
+| userAccountId | String                           | @unique(map: "user_account_erasure_workflows_account_key") @map("user_account_id")           |
+| status        | String                           |                                                                                              |
+| createdAt     | DateTime                         | @default(now()) @map("created_at") @db.Timestamptz(6)                                        |
+| updatedAt     | DateTime                         | @default(now()) @map("updated_at") @db.Timestamptz(6)                                        |
+| completedAt   | DateTime?                        | @map("completed_at") @db.Timestamptz(6)                                                      |
+| userAccount   | UserAccount                      | @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+| steps         | UserAccountErasureWorkflowStep[] |                                                                                              |
+
+## UserAccountErasureWorkflowStep
+
+Owner: `auth`
+
+| Column             | Type                       | Attributes                                                                                         |
+| ------------------ | -------------------------- | -------------------------------------------------------------------------------------------------- |
+| operationId        | String                     | @map("operation_id")                                                                               |
+| stepName           | String                     | @map("step_name")                                                                                  |
+| status             | String                     |                                                                                                    |
+| attempts           | Int                        | @default(0)                                                                                        |
+| lastErrorCode      | String?                    | @map("last_error_code")                                                                            |
+| completionEvidence | Json?                      | @map("completion_evidence")                                                                        |
+| claimToken         | BigInt                     | @default(0) @map("claim_token")                                                                    |
+| claimedBy          | String?                    | @map("claimed_by")                                                                                 |
+| leaseExpiresAt     | DateTime?                  | @map("lease_expires_at") @db.Timestamptz(6)                                                        |
+| createdAt          | DateTime                   | @default(now()) @map("created_at") @db.Timestamptz(6)                                              |
+| updatedAt          | DateTime                   | @default(now()) @map("updated_at") @db.Timestamptz(6)                                              |
+| workflow           | UserAccountErasureWorkflow | @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction) |
+
 ## SandboxDispatchReservation
 
 Owner: `gateway`
@@ -786,6 +822,7 @@ Owner: `auth`
 | mfaFactor                        | UserMfaFactor?                |                                            |
 | mfaRecoveryCodes                 | UserMfaRecoveryCode[]         |                                            |
 | webSessions                      | WebSession[]                  |                                            |
+| erasureWorkflows                 | UserAccountErasureWorkflow[]  |                                            |
 | writingChartRevocationAudits     | WritingChartRevocationAudit[] |                                            |
 | operationSuspensionAuditsAsActor | OperationSuspensionAudit[]    |                                            |
 | statusAuditsAsTarget             | UserAccountStatusAudit[]      | @relation("target_status_audits")          |

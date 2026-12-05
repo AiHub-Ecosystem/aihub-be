@@ -39,7 +39,7 @@ export class EraseUserAccount implements EraseUserAccountPort {
     const status = await this.persistence.accountStatus(userAccountId);
     if (status === undefined) return { kind: 'not_found' };
     if (status !== 'closed') return { kind: 'not_closed' };
-
+    await this.persistence.beginWorkflow(userAccountId);
     const stores = {
       avatar: await this.eraseAvatar(userAccountId).catch(
         () => 'failed' as const,
@@ -47,6 +47,7 @@ export class EraseUserAccount implements EraseUserAccountPort {
       ...(await this.persistence.eraseCredentials(userAccountId)),
       ...(await this.persistence.eraseIdentity(userAccountId)),
     };
+    await this.persistence.recordWorkflow(userAccountId, stores);
     return {
       kind: Object.values(stores).every(confirmedErasure)
         ? 'erased'

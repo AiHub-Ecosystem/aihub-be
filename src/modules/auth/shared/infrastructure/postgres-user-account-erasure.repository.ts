@@ -5,6 +5,7 @@ import {
   identityAlreadyErased,
   newErasurePlaceholder,
 } from '@/modules/auth/shared/application/user-account-erasure';
+import { ulid } from 'ulid';
 
 import type {
   AccountErasureSubject,
@@ -13,6 +14,7 @@ import type {
   ErasureStoreStatus,
   IdentityErasureStores,
   UserAccountErasureStore,
+  UserAccountErasureStores,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import {
   type AuthRepositoryClient,
@@ -25,6 +27,21 @@ type EraseAccountEmail = (
   transaction: AuthTransactionClient,
   subject: AccountErasureSubject,
 ) => Promise<ErasureStoreStatus>;
+
+const ERASURE_STEP_NAMES = [
+  'avatar',
+  'user_mfa_factors',
+  'user_mfa_recovery_codes',
+  'refresh_tokens',
+  'web_sessions',
+  'email_verification_tokens',
+  'password_reset_tokens',
+  'email_delivery_requests',
+  'organization_audit_labels',
+  'organization_invitations',
+  'auth_identities',
+  'user_accounts',
+] as const;
 
 // shortcut: legacy outbox matching scans under a 60-second budget, add resumable matching if backlogs outgrow it.
 const ERASURE_TRANSACTION_OPTIONS = { maxWait: 1_000, timeout: 60_000 };
@@ -61,6 +78,41 @@ export class PostgresUserAccountErasureRepository
       select: { status: true },
     });
     return account?.status;
+  }
+
+  async beginWorkflow(userAccountId: string): Promise<void> {
+    await authTransaction(this.client, async (transaction) => {
+      const operationId = `uae_${ulid()}`;
+      await authQueryRows(
+        transaction,
+        `INSERT INTO user_account_erasure_workflows
+          (operation_id, user_account_id, status)
+         VALUES ($1, $2, 'in_progress')
+         ON CONFLICT (user_account_id) DO UPDATE SET
+           status = CASE
+             WHEN user_account_erasure_workflows.status = 'completed'
+               THEN 'in_progress'
+             ELSE user_account_erasure_workflows.status
+           END,
+           updated_at = now()`,
+        [operationId, userAccountId],
+      );
+      const [workflow] = await authQueryRows<{ operation_id: string }>(
+        transaction,
+        'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
+        [userAccountId],
+      );
+      if (workflow === undefined)
+        throw internalError('Account erasure workflow is unavailable');
+      await authQueryRows(
+        transaction,
+        `INSERT INTO user_account_erasure_steps (operation_id, step_name)
+         SELECT $1, step_name
+         FROM unnest($2::text[]) AS step_name
+         ON CONFLICT (operation_id, step_name) DO NOTHING`,
+        [workflow.operation_id, ERASURE_STEP_NAMES],
+      );
+    });
   }
 
   async eraseCredentials(
@@ -185,6 +237,75 @@ export class PostgresUserAccountErasureRepository
         [stage]: error instanceof UnconfirmedOutbox ? error.status : 'failed',
       };
     }
+  }
+
+  async recordWorkflow(
+    userAccountId: string,
+    stores: UserAccountErasureStores,
+  ): Promise<void> {
+    await authTransaction(this.client, async (transaction) => {
+      const existing = await authQueryRows<{ operation_id: string }>(
+        transaction,
+        'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
+        [userAccountId],
+      );
+      const candidateOperationId = existing[0]?.operation_id ?? `uae_${ulid()}`;
+      await authQueryRows(
+        transaction,
+        `INSERT INTO user_account_erasure_workflows
+          (operation_id, user_account_id, status, completed_at)
+         VALUES ($1, $2, 'accepted', NULL)
+         ON CONFLICT (user_account_id) DO NOTHING`,
+        [candidateOperationId, userAccountId],
+      );
+      const [workflow] = await authQueryRows<{ operation_id: string }>(
+        transaction,
+        'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1 FOR UPDATE',
+        [userAccountId],
+      );
+      if (workflow === undefined)
+        throw internalError('Account erasure workflow is unavailable');
+      const operationId = workflow.operation_id;
+      await authQueryRows(
+        transaction,
+        `UPDATE user_account_erasure_workflows
+         SET status = $2,
+             updated_at = now(),
+             completed_at = CASE WHEN $2 = 'completed' THEN now() ELSE NULL END
+         WHERE operation_id = $1`,
+        [
+          operationId,
+          Object.values(stores).every(confirmedErasure)
+            ? 'completed'
+            : 'action_required',
+        ],
+      );
+      for (const stepName of ERASURE_STEP_NAMES) {
+        const status = stores[stepName];
+        const durableStatus = status === 'in progress' ? 'unresolved' : status;
+        await authQueryRows(
+          transaction,
+          `INSERT INTO user_account_erasure_steps
+            (operation_id, step_name, status, attempts, completion_evidence)
+           VALUES ($1, $2, $3, 1, $4::jsonb)
+           ON CONFLICT (operation_id, step_name) DO UPDATE SET
+             status = EXCLUDED.status,
+             attempts = CASE
+               WHEN user_account_erasure_steps.status = 'completed'
+                 THEN user_account_erasure_steps.attempts
+               ELSE user_account_erasure_steps.attempts + 1
+             END,
+             completion_evidence = EXCLUDED.completion_evidence,
+             updated_at = now()`,
+          [
+            operationId,
+            stepName,
+            confirmedErasure(status) ? 'completed' : durableStatus,
+            JSON.stringify({ status }),
+          ],
+        );
+      }
+    });
   }
 
   async close(): Promise<void> {

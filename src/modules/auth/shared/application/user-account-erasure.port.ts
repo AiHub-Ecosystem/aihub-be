@@ -61,7 +61,7 @@ export type IdentityErasureStores = Readonly<
   >
 >;
 
-type ErasureStores = CredentialErasureStores &
+export type UserAccountErasureStores = CredentialErasureStores &
   IdentityErasureStores & { readonly avatar: ErasureStoreStatus };
 
 export type EraseAccountAvatar = (
@@ -72,7 +72,7 @@ export type UserAccountErasureResult =
   | { readonly kind: 'not_found' | 'not_closed' }
   | {
       readonly kind: 'erased' | 'incomplete';
-      readonly stores: ErasureStores;
+      readonly stores: UserAccountErasureStores;
     };
 
 export interface EraseUserAccountPort {
@@ -84,7 +84,12 @@ export const ERASE_USER_ACCOUNT = Symbol('ERASE_USER_ACCOUNT');
 
 export interface UserAccountErasureStore {
   accountStatus(userAccountId: string): Promise<string | undefined>;
+  beginWorkflow(userAccountId: string): Promise<void>;
   eraseCredentials(userAccountId: string): Promise<CredentialErasureStores>;
   eraseIdentity(userAccountId: string): Promise<IdentityErasureStores>;
+  recordWorkflow(
+    userAccountId: string,
+    stores: UserAccountErasureStores,
+  ): Promise<void>;
   close(): Promise<void>;
 }

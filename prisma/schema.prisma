@@ -514,6 +514,42 @@ model UserAccountStatusAudit {
   @@map("user_account_status_audits")
 }
 
+/// Durable parent progress for Account erasure recovery (ADR-0231).
+/// @owner auth
+model UserAccountErasureWorkflow {
+  operationId   String                           @id @map("operation_id")
+  userAccountId String                           @unique(map: "user_account_erasure_workflows_account_key") @map("user_account_id")
+  status        String
+  createdAt     DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt   DateTime?                        @map("completed_at") @db.Timestamptz(6)
+  userAccount   UserAccount                      @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  steps         UserAccountErasureWorkflowStep[]
+
+  @@map("user_account_erasure_workflows")
+}
+
+/// Durable per-store progress for Account erasure recovery (ADR-0231).
+/// @owner auth
+model UserAccountErasureWorkflowStep {
+  operationId         String                        @map("operation_id")
+  stepName            String                        @map("step_name")
+  status              String
+  attempts            Int                           @default(0)
+  lastErrorCode       String?                       @map("last_error_code")
+  completionEvidence  Json?                         @map("completion_evidence")
+  claimToken          BigInt                        @default(0) @map("claim_token")
+  claimedBy           String?                       @map("claimed_by")
+  leaseExpiresAt      DateTime?                     @map("lease_expires_at") @db.Timestamptz(6)
+  createdAt           DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  workflow            UserAccountErasureWorkflow    @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([operationId, stepName])
+  @@index([status, leaseExpiresAt], map: "user_account_erasure_steps_recovery_idx")
+  @@map("user_account_erasure_steps")
+}
+
 /// One Sandbox dispatch reservation; the advisory lock on this table's month
 /// serialises the budget.
 ///
@@ -975,6 +1011,7 @@ model UserAccount {
   mfaFactor         UserMfaFactor?
   mfaRecoveryCodes  UserMfaRecoveryCode[]
   webSessions       WebSession[]
+  erasureWorkflows  UserAccountErasureWorkflow[]
   writingChartRevocationAudits WritingChartRevocationAudit[]
   operationSuspensionAuditsAsActor OperationSuspensionAudit[]
   statusAuditsAsTarget UserAccountStatusAudit[] @relation("target_status_audits")
