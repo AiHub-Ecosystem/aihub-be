@@ -279,7 +279,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "20d744c530086ecb039fda9505aa950caf7ae7c6d91e10da9eb8de3bd4f7e63b"
+          rules_sha256: "027a3a0d58481c80141d83acb9bc27fca5abed0a04b0c17a4baa00049681a789"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -649,6 +649,17 @@ groups:
   # Each event alert stays active for 15 minutes after the event.
   - name: aihub-container-watchdog
     rules:
+      - alert: AIHUBRouteWithdrawn
+        expr: aihub_route_withdrawn == 1
+        for: 0m
+        labels:
+          severity: critical
+          owner: aihub-operations
+        annotations:
+          summary: "An AIHUB public route is withdrawn"
+          description: "{{ $labels.tier }} is serving a controlled 503 because its active runtime slot failed liveness. Recovery needs two successful watchdog runs or a verified manual restore."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/container-watchdog.md#route-withdrawal-and-restoration
+
       - alert: AIHUBContainerOOMKilled
         expr: time() - aihub_container_last_event_timestamp_seconds{event="oom"} < 900
         for: 0m

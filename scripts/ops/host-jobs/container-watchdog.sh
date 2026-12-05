@@ -29,6 +29,76 @@ readonly AGENT_ERROR_WINDOW_SECONDS=600
 # operator-managed (deploy-vps.md), so it reaches the still-unhealthy alert.
 readonly WATCHED_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b vault-agent '
 readonly RESTARTABLE_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b '
+readonly APP_DIR="${APP_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
+
+watchdog_route_step() {
+  local tier="$1" config="$2"
+  local probe_status outcome previous= count=0 flag
+  acquire_deploy_lock "$APP_DIR/.aihub-deploy.lock" || return $?
+  mkdir -p "$APP_DIR/.aihub-deploy-state" || return 1
+  cleanup_stale_route_snapshots "$APP_DIR/.aihub-deploy-state" || return 1
+  if route_flag_stale "$APP_DIR/.aihub-deploy-state" "$tier" "$config"; then
+    rm -f "$APP_DIR/.aihub-deploy-state/route-withdrawn-$tier" || return 1
+    log_line "route_flag_stale tier=$tier"
+  fi
+  if [[ "$tier" == sandbox && ! -f "$config" ]] &&
+    [[ "$(sed -n 's/^AIHUB_SANDBOX_ENABLED=//p' "$APP_DIR/.env.production" | tail -n 1 | tr -d '\r')" != true ]]; then return 0; fi
+  [[ -f "$config" ]] || { log_line "route_probe_failed tier=$tier reason=config_missing"; return 1; }
+  if route_state_mismatch "$APP_DIR/.aihub-deploy-state" "$tier" "$config"; then
+    log_line "route_state_mismatch tier=$tier"
+    route_command reconcile "$tier" >>"$LOG_FILE" 2>&1 ||
+      { log_line "route_reconcile_failed tier=$tier"; return 1; }
+    return 0
+  fi
+  outcome="$(probe_slot_health "$tier" "$config")"
+  probe_status=$?
+  case "$outcome" in
+    success | failed) ;;
+    *)
+      log_line "route_probe_unknown tier=$tier status=$probe_status"
+      return 1
+      ;;
+  esac
+  read -r previous count 2>/dev/null <"$APP_DIR/.aihub-deploy-state/route-probe-$tier" || true
+  [[ "$count" =~ ^[12]$ && "$previous" == "$outcome" ]] || count=0
+  ((count < 2)) && count=$((count + 1))
+  printf '%s %s\n' "$outcome" "$count" >"$APP_DIR/.aihub-deploy-state/route-probe-$tier" || return 1
+  flag="$APP_DIR/.aihub-deploy-state/route-withdrawn-$tier"
+  if [[ "$count" == 2 ]]; then
+    if [[ "$outcome" == failed && ! -e "$flag" ]]; then
+      route_command withdraw "$tier" >>"$LOG_FILE" 2>&1 ||
+        { log_line "route_withdraw_failed tier=$tier"; return 1; }
+      log_line "route_withdrawn tier=$tier"
+    elif [[ "$outcome" == success && -e "$flag" ]]; then
+      route_command restore "$tier" >>"$LOG_FILE" 2>&1 ||
+        { log_line "route_restore_failed tier=$tier"; return 1; }
+      log_line "route_restored tier=$tier"
+    fi
+  fi
+}
+
+watchdog_routes() {
+  local tier enabled config result
+  local production_config="${1:-/etc/nginx/conf.d/aihub-api.conf}"
+  local sandbox_config="${2:-/etc/nginx/conf.d/sandbox.conf}"
+  for tier in production sandbox; do
+    enabled="$(sed -n "s/^AIHUB_ROUTE_WITHDRAWAL_${tier^^}_ENABLED=//p" "$APP_DIR/.env.production" 2>/dev/null | tail -n 1 | tr -d '\r')"
+    case "$enabled" in
+      '' | false) rm -f "$APP_DIR/.aihub-deploy-state/route-probe-$tier"; continue ;;
+      true) ;;
+      *) log_line "route_probe_failed tier=$tier reason=invalid_enablement"; status=1; continue ;;
+    esac
+    config="$production_config"
+    [[ "$tier" != sandbox ]] || config="$sandbox_config"
+    result=0
+    (watchdog_route_step "$tier" "$config") || result=$?
+    if [[ "$result" != 0 && "$result" != 75 ]]; then
+      log_line "route_probe_failed tier=$tier reason=route_step status=$result"
+      status=1
+    fi
+  done
+  record_route_metrics "$APP_DIR/.aihub-deploy-state" "$production_config" "$sandbox_config" || status=1
+}
 
 log_line() {
   printf '%s container-watchdog %s\n' "$(date -u +%FT%TZ)" "$1" >>"$LOG_FILE" || true
@@ -292,6 +362,12 @@ if ((events_read)); then printf '%s\n' "$now" >"$STATE_DIR/events-until"; fi
 printf '%s' "$extra_lines" >>"$METRICS_DIR/container-watchdog-containers.prom.tmp"
 chmod 644 "$METRICS_DIR/container-watchdog-containers.prom.tmp"
 mv -f -- "$METRICS_DIR/container-watchdog-containers.prom.tmp" "$METRICS_DIR/container-watchdog-containers.prom"
+
+# Route checks stay after event, kernel, secret, and metric collection so a slow
+# change cannot lose them. They stay before the heartbeat so their failure is
+# recorded, even though a slow change delays that heartbeat.
+if source "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"; then watchdog_routes;
+else log_line 'route_probe_failed reason=helper_unavailable'; status=1; fi
 
 if [[ "$status" == 0 ]]; then
   record_job_result success

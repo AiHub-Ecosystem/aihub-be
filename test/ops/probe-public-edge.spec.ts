@@ -102,6 +102,24 @@ describe('public edge health probe', () => {
     );
     expect(workflow).toContain('helper=./scripts/ops/blue-green-host.sh');
     expect(workflow).toContain('blue-green-host.path');
+    const helperInstall = workflow.indexOf(
+      'mv -f -- "$helper_next" "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"',
+    );
+    const routeHelperInstall = workflow.indexOf(
+      'mv -f -- "$route_helper_next" "$APP_DIR/scripts/ops/blue-green/route-withdrawal.sh"',
+    );
+    expect(helperInstall).toBeGreaterThan(-1);
+    expect(routeHelperInstall).toBeGreaterThan(-1);
+    expect(helperInstall).toBeLessThan(
+      workflow.indexOf(
+        'mv -f -- "$watchdog_next" "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh"',
+      ),
+    );
+    expect(routeHelperInstall).toBeLessThan(
+      workflow.indexOf(
+        'mv -f -- "$watchdog_next" "$APP_DIR/scripts/ops/host-jobs/container-watchdog.sh"',
+      ),
+    );
     expect(
       workflow.indexOf(
         'mv -f -- "$helper_next" "$APP_DIR/scripts/ops/blue-green/blue-green-host.sh"',

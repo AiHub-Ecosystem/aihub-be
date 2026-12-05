@@ -46,15 +46,19 @@ const TARGET = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
 
 it.each([false, true])(
-  'restores the sourced rate helper after failed sync (previously present: %s)',
+  'restores sourced route helpers after failed sync (previously present: %s)',
   (previouslyPresent) => {
     const root = mkdtempSync(join(tmpdir(), 'cd-rate-sync-'));
     const backup = join(root, '.aihub-host-jobs-state/sync-backup');
     const helperDir = join(root, 'scripts/ops/blue-green');
     const rateHelper = join(helperDir, 'rate-counter-cutover.sh');
+    const routeHelper = join(helperDir, 'route-withdrawal.sh');
+    const hostJobsDir = join(root, 'scripts/ops/host-jobs');
+    const watchdog = join(hostJobsDir, 'container-watchdog.sh');
     try {
       mkdirSync(backup, { recursive: true });
       mkdirSync(helperDir, { recursive: true });
+      mkdirSync(hostJobsDir, { recursive: true });
       mkdirSync(join(root, '.aihub-host-jobs-candidate'));
       writeFileSync(join(backup, 'ready'), '');
       writeFileSync(
@@ -67,6 +71,15 @@ it.each([false, true])(
         'old compose\n',
       );
       writeFileSync(rateHelper, 'new rate helper\n');
+      writeFileSync(routeHelper, 'new route helper\n');
+      writeFileSync(watchdog, 'new watchdog\n');
+      if (previouslyPresent)
+        writeFileSync(join(backup, 'container-watchdog.sh'), 'old watchdog\n');
+      if (previouslyPresent)
+        writeFileSync(
+          join(backup, 'route-withdrawal.sh'),
+          'old route helper\n',
+        );
       if (previouslyPresent)
         writeFileSync(
           join(backup, 'rate-counter-cutover.sh'),
@@ -96,6 +109,14 @@ it.each([false, true])(
       expect(existsSync(rateHelper)).toBe(previouslyPresent);
       expect(previouslyPresent ? readFileSync(rateHelper, 'utf8') : '').toBe(
         previouslyPresent ? 'old rate helper\n' : '',
+      );
+      expect(existsSync(routeHelper)).toBe(previouslyPresent);
+      expect(previouslyPresent ? readFileSync(routeHelper, 'utf8') : '').toBe(
+        previouslyPresent ? 'old route helper\n' : '',
+      );
+      expect(existsSync(watchdog)).toBe(previouslyPresent);
+      expect(previouslyPresent ? readFileSync(watchdog, 'utf8') : '').toBe(
+        previouslyPresent ? 'old watchdog\n' : '',
       );
     } finally {
       rmSync(root, { recursive: true, force: true });

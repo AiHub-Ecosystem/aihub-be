@@ -300,6 +300,32 @@ tests:
               description: "aihub-production-vault-agent-1 (revision abc) has been unhealthy for three minutes. The watchdog never restarts vault-agent, and stops restarting an app container after three restarts in an hour."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/container-watchdog.md#still-unhealthy
 
+  - interval: 1m
+    input_series:
+      - series: 'aihub_route_withdrawn{job="aihub-production-node",tier="sandbox"}'
+        values: "0 1 1 0"
+      - series: 'aihub_route_withdrawn{job="aihub-production-node",tier="production"}'
+        values: "0x3"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBRouteWithdrawn
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: AIHUBRouteWithdrawn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-production-node
+              tier: sandbox
+            exp_annotations:
+              summary: "An AIHUB public route is withdrawn"
+              description: "sandbox is serving a controlled 503 because its active runtime slot failed liveness. Recovery needs two successful watchdog runs or a verified manual restore."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/container-watchdog.md#route-withdrawal-and-restoration
+      - eval_time: 3m
+        alertname: AIHUBRouteWithdrawn
+        exp_alerts: []
+
   # #825 secret delivery: last healthy at t=0, sealed from t=1m; one app
   # started before the bundle changed.
   - interval: 1m

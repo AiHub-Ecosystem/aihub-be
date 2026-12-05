@@ -76,3 +76,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0230](0230-verified-bun-toolchain-pin-and-refresh-rule.md)              | Acquire Bun as a digest-verified tarball and refresh the pin on security releases  | Accepted; amends ADR-0161 and ADR-0139 (#2122).          |
 | [0231](0231-durable-cross-store-erasure-recovery.md)                     | Run cross-store erasure through durable forward recovery                           | Accepted (#407).                                         |
 | [0232](0232-business-module-layout-by-feature-count.md)                  | Organize business modules by feature count                                         | Implemented locally (#1579).                             |
+| [0235](0235-withdraw-slot-local-failures-without-failover.md)            | Withdraw a runtime slot only for its own failure, without failover                 | Accepted; amends ADR-0085. Host drill pending (#544).    |
