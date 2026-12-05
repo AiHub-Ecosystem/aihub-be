@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { OperationId } from '@/catalog/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isDownstreamCredentialRejection } from '@/common/errors/downstream-fault';
@@ -12,11 +16,7 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
 import type { InternalTokenIssuerPort } from '@/modules/gateway/application/dispatch/internal-token-issuer.port';
-import type {
-  DispatchResult,
-  RequestFor,
-  ResponseFor,
-} from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
+import type { DispatchResult } from '@/modules/gateway/application/dispatch/operation-dispatcher.port';
 import type {
   OperationTransportPort,
   PreparedDispatch,
@@ -65,7 +65,7 @@ function mapDownstreamStatus(status: number, retryAfterMs?: number): AppError {
   });
 }
 
-function unconfiguredOperation(operation: OperationId): AppError {
+function unconfiguredOperation(operation: string): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
     message: 'Operation is not configured',
@@ -186,7 +186,10 @@ function downstreamResponseError(
  * the status mapping, and the `downstream_failed` log line. Admission, attempt
  * evidence, and the deadline belong to `GuardedOperationDispatcher`.
  */
-export class HttpOperationTransport implements OperationTransportPort {
+export class HttpOperationTransport<
+  M extends OperationContractShape = OperationContractMap,
+> implements OperationTransportPort<M>
+{
   // `unknown` on both sides is the one place a dispatch table for a
   // heterogeneous set of adapters has to erase the per-operation types the
   // public `OperationDispatcherPort` generic keeps precise. It is populated
@@ -195,7 +198,7 @@ export class HttpOperationTransport implements OperationTransportPort {
   // match that same literal — safe by construction, not by an unchecked
   // cast bypassing a boundary.
   private readonly adapters: ReadonlyMap<
-    OperationId,
+    string,
     DownstreamAdapter<unknown, unknown>
   >;
   private readonly logger = new Logger(DISPATCHER_LOG_CONTEXT);
@@ -229,15 +232,19 @@ export class HttpOperationTransport implements OperationTransportPort {
     return isRetryablePreSendConnectionError(error);
   }
 
-  async prepare<O extends OperationId>(
+  async prepare<O extends keyof M>(
     operation: O,
-    input: RequestFor<O>,
+    input: M[O]['input'],
     context: RequestContext,
-  ): Promise<PreparedDispatch<O>> {
-    const adapter = this.adapters.get(operation);
+  ): Promise<PreparedDispatch<O, M>> {
+    const adapter = this.adapters.get(String(operation));
     if (adapter === undefined) {
-      throw unconfiguredOperation(operation);
+      throw unconfiguredOperation(String(operation));
     }
+    // Token minting and circuit breaking are keyed by production catalog
+    // operation ids; extended contract maps exist only in tests, whose
+    // issuers and breakers see the same string under that key.
+    const operationId = String(operation) as OperationId;
 
     const builtRequest = adapter.buildRequest(input, context);
     const downstreamRequest =
@@ -252,13 +259,13 @@ export class HttpOperationTransport implements OperationTransportPort {
       context.environment === 'sandbox';
     const standardAuthorization =
       adapter.downstream === 'ai-writing' && !sandboxPractice
-        ? `Bearer ${await this.tokenIssuer.mint(context, operation)}`
+        ? `Bearer ${await this.tokenIssuer.mint(context, operationId)}`
         : undefined;
 
     // An operation whose adapter is registered before its catalog entry reads
     // with the client's default limit, so no response is ever read unbounded.
-    const responseLimit = Object.hasOwn(OPERATION_CATALOG, operation)
-      ? OPERATION_CATALOG[operation].maxResponseBytes
+    const responseLimit = Object.hasOwn(OPERATION_CATALOG, operationId)
+      ? OPERATION_CATALOG[operationId].maxResponseBytes
       : undefined;
 
     let useDev: boolean | undefined;
@@ -285,7 +292,7 @@ export class HttpOperationTransport implements OperationTransportPort {
             authorization =
               issuer === undefined
                 ? undefined
-                : `Bearer ${await issuer.mint(context, operation)}`;
+                : `Bearer ${await issuer.mint(context, operationId)}`;
             if (useDev) {
               downstream = 'ai-writing-practice-preview';
               await call.onAttemptAdmitted?.();
@@ -300,7 +307,7 @@ export class HttpOperationTransport implements OperationTransportPort {
             }
           }
           response = await this.circuitBreakers.execute(
-            operation,
+            operationId,
             async () => {
               if (!useDev) await call.onAttemptAdmitted?.();
               const deadlineMs = sandboxPractice
@@ -359,7 +366,7 @@ export class HttpOperationTransport implements OperationTransportPort {
           const telemetry = extractDownstreamTelemetry(response.body);
           // The one place the dispatch table's type erasure surfaces as a
           // cast: the adapter registered for this operation literal produced
-          // `data`, so its shape matches `ResponseFor<O>` by construction.
+          // `data`, so its shape matches `M[O]['output']` by construction.
           const data = adapter.parseResponse(response);
           succeeded = true;
           return {
@@ -375,7 +382,7 @@ export class HttpOperationTransport implements OperationTransportPort {
             ...(telemetry?.aiProcessingMs === undefined
               ? {}
               : { aiProcessingMs: telemetry.aiProcessingMs }),
-          } as DispatchResult<ResponseFor<O>>;
+          } as DispatchResult<M[O]['output']>;
         } catch (error) {
           if (
             responseStatus === undefined &&
@@ -386,7 +393,7 @@ export class HttpOperationTransport implements OperationTransportPort {
           }
           this.logDownstreamFailure(error, {
             requestId: context.requestId,
-            operation,
+            operation: operationId,
             downstream,
             path: downstreamRequest.path,
             status: response?.status ?? responseStatus ?? null,
@@ -399,7 +406,7 @@ export class HttpOperationTransport implements OperationTransportPort {
           if (attemptStartedAt !== undefined) {
             try {
               call.onAiServiceAttemptSettled?.({
-                operation,
+                operation: operationId,
                 outcome: succeeded ? 'success' : 'downstream_error',
                 downstreamMs: performance.now() - attemptStartedAt,
               });

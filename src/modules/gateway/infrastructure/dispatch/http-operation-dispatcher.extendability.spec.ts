@@ -1,12 +1,30 @@
 import { MockAgent } from 'undici/index.js';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationContractMap } from '@/catalog/operation-contract';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
+import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
 import { DownstreamHttpClient } from './downstream-http.client';
+
+/**
+ * Test-only contract extension (#2260): the synthetic echo operation joins
+ * the production map as a typed entry, so the full dispatcher stack routes
+ * it through the same correlated seam as a real operation — no cast carries
+ * it into `OperationId`.
+ */
+type EchoContracts = OperationContractMap & {
+  readonly 'writing.echo.grade': {
+    readonly input: {
+      readonly question: string;
+      readonly chart_type: string;
+      readonly essay: string;
+      readonly image_url: string;
+    };
+    readonly output: { readonly echoed: boolean };
+  };
+};
 
 describe('HttpOperationDispatcher fifth-operation extensibility', () => {
   it('routes a fifth operation when only its adapter is registered', async () => {
@@ -19,8 +37,11 @@ describe('HttpOperationDispatcher fifth-operation extensibility', () => {
       'https://ai-writing.test',
       mockAgent,
     );
-    const fifthAdapter: DownstreamAdapter<unknown, unknown> = {
-      operation: 'writing.echo.grade' as OperationId,
+    const fifthAdapter: DownstreamAdapterFor<
+      'writing.echo.grade',
+      EchoContracts
+    > = {
+      operation: 'writing.echo.grade',
       downstream: 'ai-writing',
       buildRequest: (input, _context): DownstreamRequest => {
         interceptedPath = '/echo';
@@ -28,7 +49,7 @@ describe('HttpOperationDispatcher fifth-operation extensibility', () => {
       },
       parseResponse: () => ({ echoed: true }),
     };
-    const dispatcher = createHttpOperationDispatcher(
+    const dispatcher = createHttpOperationDispatcher<EchoContracts>(
       httpClient,
       { mint: async () => 'token-abc' },
       [fifthAdapter],
@@ -36,10 +57,7 @@ describe('HttpOperationDispatcher fifth-operation extensibility', () => {
     );
 
     const result = await dispatcher.dispatch(
-      'writing.echo.grade' as OperationId,
-      // The fifth operation's id is not yet a member of the catalog's
-      // operation union, so the union-wide input type must be satisfied by a
-      // real member's shape; the adapter under test replaces the body anyway.
+      'writing.echo.grade',
       {
         question: 'Describe the chart.',
         chart_type: 'Bar Chart',

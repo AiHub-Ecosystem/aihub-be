@@ -13,7 +13,7 @@ const catalogOperations = Object.keys(OPERATION_CATALOG) as OperationId[];
 function assertOneAdapterPerOperation(
   adapters: readonly DownstreamAdapter<unknown, unknown>[],
 ): void {
-  const counts = new Map<OperationId, number>();
+  const counts = new Map<string, number>();
   for (const adapter of adapters) {
     counts.set(adapter.operation, (counts.get(adapter.operation) ?? 0) + 1);
   }
@@ -24,7 +24,7 @@ function assertOneAdapterPerOperation(
     }
   }
   for (const [operation, count] of counts) {
-    if (!catalogOperations.includes(operation)) {
+    if (!catalogOperations.includes(operation as OperationId)) {
       throw new Error(`${operation}: adapter has no catalog entry`);
     }
     if (count !== 1) {

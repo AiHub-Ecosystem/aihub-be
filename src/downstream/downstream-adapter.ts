@@ -1,5 +1,7 @@
-import type { OperationContractMap } from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   DownstreamErrorHint,
@@ -9,7 +11,10 @@ import type {
 } from './downstream.types';
 
 export interface DownstreamAdapter<TInput, TOutput> {
-  readonly operation: OperationId;
+  // Widened to string so `DownstreamAdapterFor` can narrow it to a contract
+  // key beyond the production catalog (test-extended maps); production
+  // adapters narrow it to their `OperationId` literal through that subtype.
+  readonly operation: string;
   readonly downstream: DownstreamId;
   buildRequest(input: TInput, context: RequestContext): DownstreamRequest;
   parseResponse(raw: InternalAIServiceResponse<unknown>): TOutput;
@@ -22,10 +27,9 @@ export interface DownstreamAdapter<TInput, TOutput> {
  * pair for `K`, so an adapter cannot declare one operation while mapping
  * another operation's input or output types.
  */
-export interface DownstreamAdapterFor<K extends OperationId>
-  extends DownstreamAdapter<
-    OperationContractMap[K]['input'],
-    OperationContractMap[K]['output']
-  > {
+export interface DownstreamAdapterFor<
+  K extends Extract<keyof M, string>,
+  M extends OperationContractShape = OperationContractMap,
+> extends DownstreamAdapter<M[K]['input'], M[K]['output']> {
   readonly operation: K;
 }

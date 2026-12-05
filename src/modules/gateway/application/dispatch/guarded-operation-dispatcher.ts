@@ -1,6 +1,10 @@
 import type { TrialDispatchAuthorization } from '@/modules/gateway/application/sandbox-dispatch-budget.port';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { OperationId } from '@/catalog/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
 import {
@@ -29,7 +33,6 @@ import type {
   DispatchResult,
   ObserveAiServiceAttempt,
   OperationDispatcherPort,
-  RequestFor,
   ResponseFor,
 } from './operation-dispatcher.port';
 import type {
@@ -41,7 +44,10 @@ import type {
  * One dispatch and what it has observed so far: the evidence its outcome is
  * read from.
  */
-interface DispatchRun<O extends OperationId = OperationId> {
+interface DispatchRun<
+  M extends OperationContractShape,
+  O extends keyof M = keyof M,
+> {
   readonly operation: O;
   readonly context: RequestContext;
   readonly reservation: SandboxReservation;
@@ -92,9 +98,12 @@ function classifyAttemptOutcome(
  * record, the deadline, and the outcome classification. Everything that needs
  * a network lives behind `OperationTransportPort`.
  */
-export class GuardedOperationDispatcher implements OperationDispatcherPort {
+export class GuardedOperationDispatcher<
+  M extends OperationContractShape = OperationContractMap,
+> implements OperationDispatcherPort<M>
+{
   constructor(
-    private readonly transport: OperationTransportPort,
+    private readonly transport: OperationTransportPort<M>,
     private readonly attempts: DispatchAttemptRecordPort,
     private readonly sandbox: SandboxAdmission,
     private readonly observer: DispatchObserverPort,
@@ -105,16 +114,16 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
   ) {}
 
-  async dispatch<O extends OperationId>(
+  async dispatch<O extends keyof M>(
     operation: O,
-    input: RequestFor<O>,
+    input: M[O]['input'],
     context: RequestContext,
     onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
-  ): Promise<DispatchResult<ResponseFor<O>>> {
+  ): Promise<DispatchResult<M[O]['output']>> {
     const prepared = await this.transport.prepare(operation, input, context);
     const reservation = await this.sandbox.admit(context);
 
-    const run: DispatchRun<O> = {
+    const run: DispatchRun<M, O> = {
       operation,
       context,
       reservation,
@@ -133,10 +142,10 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     }
   }
 
-  private async attempt<O extends OperationId>(
-    prepared: PreparedDispatch<O>,
-    run: DispatchRun<O>,
-  ): Promise<DispatchResult<ResponseFor<O>>> {
+  private async attempt<O extends keyof M>(
+    prepared: PreparedDispatch<O, M>,
+    run: DispatchRun<M, O>,
+  ): Promise<DispatchResult<M[O]['output']>> {
     const { context, operation } = run;
     requireTimeLeft(context);
     const organizationId = context.organizationId;
@@ -150,7 +159,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
       context.signal,
       AbortSignal.timeout(remainingMs),
     ]);
-    this.observer.deadlineMsRemaining(operation, remainingMs);
+    this.observer.deadlineMsRemaining(operation as OperationId, remainingMs);
 
     return this.call(prepared, run, {
       signal,
@@ -158,11 +167,11 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
     });
   }
 
-  private async call<O extends OperationId>(
-    prepared: PreparedDispatch<O>,
-    run: DispatchRun<O>,
+  private async call<O extends keyof M>(
+    prepared: PreparedDispatch<O, M>,
+    run: DispatchRun<M, O>,
     window: CallWindow,
-  ): Promise<DispatchResult<ResponseFor<O>>> {
+  ): Promise<DispatchResult<M[O]['output']>> {
     const { signal } = window;
     const organizationId = run.context.organizationId;
     if (organizationId === undefined) {
@@ -181,9 +190,13 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
       }
     };
     signal.addEventListener('abort', noteDeadlineAbort, { once: true });
+    // The retry policy, attempt records, and metering observer are keyed by
+    // production catalog operation ids; extended contract maps exist only in
+    // tests, whose fakes key by the same string.
+    const operationId = run.operation as OperationId;
     try {
-      return await this.attemptsPolicy.execute(
-        run.operation,
+      return (await this.attemptsPolicy.execute(
+        operationId,
         run.context.requestId,
         {
           ...window,
@@ -206,7 +219,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             attemptId = await this.attempts.beginAttempt({
               requestId: run.context.requestId,
               organizationId,
-              operation: run.operation,
+              operation: operationId,
               environment:
                 run.context.environment === 'sandbox'
                   ? 'sandbox'
@@ -223,14 +236,14 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
               deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
             }
             deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-            if (OPERATION_CATALOG[run.operation]?.meteringMode === 'model') {
+            if (OPERATION_CATALOG[operationId]?.meteringMode === 'model') {
               const environment: OperationEnvironment =
                 run.context.environment === 'sandbox'
                   ? 'sandbox'
                   : 'production';
               await requireOperationEnabled(
                 this.operationSuspension,
-                run.operation,
+                operationId,
                 environment,
                 this.recordSuspensionRefusal,
               );
@@ -255,7 +268,10 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             if (attemptId !== undefined) {
               await this.record(run, attemptId, 'response_received');
             }
-            return result;
+            // The retry policy is keyed by production catalog operations and
+            // types its send callback over the whole catalog union; this
+            // dispatch's own output type is restored by the cast on return.
+            return result as DispatchResult<ResponseFor<OperationId>>;
           } catch (error) {
             if (
               responseStatus === undefined &&
@@ -281,16 +297,16 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
             run.callInFlight = false;
           }
         },
-      );
+      )) as DispatchResult<M[O]['output']>;
     } finally {
       run.callInFlight = false;
       signal.removeEventListener('abort', noteDeadlineAbort);
     }
   }
 
-  private async settle(error: unknown, run: DispatchRun): Promise<void> {
+  private async settle(error: unknown, run: DispatchRun<M>): Promise<void> {
     if (run.deadlineAbortedCall) {
-      this.observer.cancelledByDeadline(run.operation);
+      this.observer.cancelledByDeadline(run.operation as OperationId);
     }
     const notDispatched =
       !run.callStarted ||
@@ -303,7 +319,7 @@ export class GuardedOperationDispatcher implements OperationDispatcherPort {
   }
 
   private async record(
-    run: DispatchRun,
+    run: DispatchRun<M>,
     attemptId: string,
     outcome: DispatchAttemptOutcome,
   ): Promise<void> {

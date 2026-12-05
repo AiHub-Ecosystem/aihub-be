@@ -132,7 +132,8 @@ export type OperationContractMap = {
   };
 };
 
-type AssertTrue<Value extends true> = Value;
+/** Fails to compile unless `Value` is exactly `true`; shared with specs. */
+export type AssertTrue<Value extends true> = Value;
 
 type ContractMapKeys = keyof OperationContractMap;
 

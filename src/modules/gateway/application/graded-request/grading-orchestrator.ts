@@ -54,23 +54,30 @@ function isMalformed(
   );
 }
 
-function decodeStoredResult<TOutput>(
+function decodeStoredResult<
+  K extends keyof M,
+  M extends OperationContractShape,
+>(
   value: unknown,
-  operation: string,
+  operation: K,
   def: Pick<OperationDef, 'responseContract'>,
-): DispatchResult<TOutput> {
+): DispatchResult<M[K]['output']> {
+  const operationName = String(operation);
   const data =
     isRecord(value) &&
-    !isMalformed(value, operation) &&
+    !isMalformed(value, operationName) &&
     def.responseContract !== 'unresolved'
-      ? parseStoredData(def.responseContract, value['data'], operation)
+      ? parseStoredData(def.responseContract, value['data'], operationName)
       : undefined;
   if (!isRecord(value) || data === undefined) {
-    const operationGroup = operation.split('.')[0] ?? 'graded';
+    const operationGroup = operationName.split('.')[0] ?? 'graded';
     const label = `${operationGroup[0]?.toUpperCase()}${operationGroup.slice(1)}`;
     throw internalError(`stored ${label} grading response is malformed`);
   }
 
+  // Stored bodies and idempotency records are keyed by production catalog
+  // operation ids; the result object is typed to that vocabulary even when
+  // a test-extended contract map dispatched the command.
   return withDispatchTelemetry(
     {
       operation: operation as OperationId,
@@ -78,7 +85,7 @@ function decodeStoredResult<TOutput>(
       downstreamMs: value['downstreamMs'] as number,
     },
     readDispatchTelemetry(value),
-  ) as DispatchResult<TOutput>;
+  ) as DispatchResult<M[K]['output']>;
 }
 
 /**
@@ -134,7 +141,7 @@ export class GradingOrchestrator<
   async execute<K extends keyof M>(
     command: CommandFor<K, M>,
   ): Promise<DispatchResult<M[K]['output']>> {
-    const operation = command.operation as string;
+    const operation = String(command.operation);
     const def = this.catalog[operation];
     if (def === undefined) {
       throw internalError(`Unknown operation: ${operation}`);
@@ -190,9 +197,9 @@ export class GradingOrchestrator<
         );
       }
       return {
-        ...decodeStoredResult<M[K]['output']>(
+        ...decodeStoredResult<K, M>(
           preloadedReplay.responseBody,
-          operation,
+          command.operation,
           def,
         ),
         downstreamMs: 0,
@@ -203,6 +210,7 @@ export class GradingOrchestrator<
     const execution = await this.idempotency.execute(
       {
         organizationId: command.organizationId,
+        // Idempotency records are keyed by production catalog operation ids.
         operation: operation as OperationId,
         ...(command.idempotencyKey === undefined
           ? {}
@@ -218,7 +226,7 @@ export class GradingOrchestrator<
           : { backgroundLifecycle: command.backgroundLifecycle }),
       },
       dispatch,
-      (value) => decodeStoredResult<M[K]['output']>(value, operation, def),
+      (value) => decodeStoredResult<K, M>(value, command.operation, def),
     );
 
     return execution.replay

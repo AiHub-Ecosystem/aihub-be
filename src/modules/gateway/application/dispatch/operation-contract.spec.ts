@@ -1,4 +1,10 @@
-import type { OperationContractCoverage } from '@/catalog/operation-contract';
+import type { Static, TSchema } from '@sinclair/typebox';
+
+import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import type {
+  AssertTrue,
+  OperationContractCoverage,
+} from '@/catalog/operation-contract';
 import type { OperationId } from '@/catalog/operation-id';
 import type {
   SpeakingGradeInput,
@@ -23,8 +29,6 @@ type Equal<Left, Right> = (<Value>() => Value extends Left ? 1 : 2) extends <
   ? true
   : false;
 
-type AssertTrue<Value extends true> = Value;
-
 type Task1InputIsExact = AssertTrue<
   Equal<RequestFor<'writing.task1.grade'>, GradeTask1Request>
 >;
@@ -41,10 +45,32 @@ type ContractMapCoversCatalog = AssertTrue<
   Equal<OperationContractCoverage, true>
 >;
 
+/** The output the catalog's runtime response contract describes. */
+type CatalogOutput<K extends OperationId> =
+  (typeof OPERATION_CATALOG)[K]['responseContract'] extends infer T
+    ? T extends TSchema
+      ? Static<T>
+      : never
+    : never;
+
+/**
+ * Every map output must equal the output its catalog `responseContract`
+ * describes, so a future catalog schema change that forgets the map (or a
+ * map entry that drifts from the schema) fails here instead of silently
+ * desyncing compile-time types from runtime validation.
+ */
+type AllOutputsMatchCatalog = AssertTrue<
+  Equal<
+    { readonly [K in OperationId]: ResponseFor<K> },
+    { readonly [K in OperationId]: CatalogOutput<K> }
+  >
+>;
+
 declare const metadata: GradingRequestMetadata;
 declare const task1Input: GradeTask1Request;
 declare const task2Input: GradeTask2Request;
 declare const speakingInput: SpeakingGradeInput;
+declare const speakingResponse: ResponseFor<'speaking.grading'>;
 
 declare function commandFor<K extends OperationId>(command: {
   readonly operation: K;
@@ -69,6 +95,7 @@ function compileTimeFixture(
     SpeakingResponseIsExact,
     GetInputIsPathParams,
     ContractMapCoversCatalog,
+    AllOutputsMatchCatalog,
   ],
 ): void {
   const task1Response: GradeResponse = commandFor({
@@ -96,12 +123,16 @@ function compileTimeFixture(
   const mismatchedBase: BaseGradingCommand = mismatchedCommand;
   void mismatchedBase;
 
-  const speakingResponse: SpeakingGradeResponse = executeCommand({
+  const speakingResponseResult: SpeakingGradeResponse = executeCommand({
     ...metadata,
     operation: 'speaking.grading',
     input: speakingInput,
   });
-  void speakingResponse;
+  void speakingResponseResult;
+
+  // @ts-expect-error speaking response cannot stand in for a writing grade response
+  const mismatchedResponse: GradeResponse = speakingResponse;
+  void mismatchedResponse;
 }
 
 describe('operation contract correlation (compile-time fixture)', () => {

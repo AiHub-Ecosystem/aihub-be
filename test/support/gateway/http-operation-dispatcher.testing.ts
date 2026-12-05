@@ -1,5 +1,9 @@
 import { Logger } from '@nestjs/common';
 
+import type {
+  OperationContractMap,
+  OperationContractShape,
+} from '@/catalog/operation-contract';
 import type { OperationId } from '@/catalog/operation-id';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { DispatchAttemptPolicy } from '@/modules/gateway/application/dispatch/dispatch-attempt-policy';
@@ -22,7 +26,9 @@ import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispat
  * The dispatcher `GatewayModule` provides, wired by hand for a test: the same
  * transport, policy, and metrics, with the HTTP client and stores faked.
  */
-export function createHttpOperationDispatcher(
+export function createHttpOperationDispatcher<
+  M extends OperationContractShape = OperationContractMap,
+>(
   httpClient: DownstreamHttpClient,
   tokenIssuer: InternalTokenIssuerPort,
   adapters: readonly DownstreamAdapter<unknown, unknown>[],
@@ -32,10 +38,10 @@ export function createHttpOperationDispatcher(
   random: () => number = Math.random,
   circuitBreakers = new DownstreamCircuitBreakers(),
   retryAfter503Safe?: (operation: OperationId) => boolean,
-): OperationDispatcherPort {
+): OperationDispatcherPort<M> {
   const logger = new Logger(DISPATCHER_LOG_CONTEXT);
   const warn = (event: string): void => logger.warn({ event });
-  const transport = new HttpOperationTransport(
+  const transport = new HttpOperationTransport<M>(
     httpClient,
     tokenIssuer,
     adapters,
@@ -51,7 +57,7 @@ export function createHttpOperationDispatcher(
     undefined,
     retryAfter503Safe,
   );
-  return new GuardedOperationDispatcher(
+  return new GuardedOperationDispatcher<M>(
     transport,
     dispatchAttempts,
     new SandboxAdmission(sandboxBudget, warn),
