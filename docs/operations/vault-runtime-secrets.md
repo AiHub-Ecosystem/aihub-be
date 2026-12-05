@@ -121,6 +121,105 @@ the application, and repeats the same checks. It never reintroduces a
 production `.env` fallback. Hot reload, per-request Vault reads, and automatic
 rotation orchestration remain out of scope.
 
+## MFA keyring rotation
+
+Routine rotation preserves each seed; it is not compromise recovery. For a
+possibly exposed seed, use the [incident procedure](incident-response.md#totp-seed-or-mfa-key-exposure)
+instead. Do not print a keyring, seed, or ciphertext. The following commands
+print only key IDs, counts, and the inspected database target.
+
+1. Coordinate with the credential inventory in #365. Add a new independent
+   32-byte base64 key to the `auth-mfa` bundle, keeping every old key and the
+   old `current_key_id`. Let Agent render and restart every instance gradually.
+   Match each instance's `mfa_keyring_loaded` start log to its container start
+   time and deployment: `current_key_id` must still be the old ID and
+   `loaded_key_ids` must include both IDs. Check Production and Sandbox, all
+   serving slots and any retained slot that may be reactivated; a CLI snapshot
+   is not proof of what the serving processes loaded.
+2. Only after all instances hold both keys, switch `current_key_id` to the new
+   ID and restart every instance again. Confirm the new current ID and both
+   loaded IDs in each new start log. Do not start re-sealing with mixed current
+   IDs or retire keys while an older process or operator command can write them.
+3. Resolve the active Production and Sandbox Compose services with
+   `APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status` as in
+   [deployment operations](deploy-vps.md#mfa-keyring-maintenance). Set
+   `production_service` and `sandbox_service` to those exact service names and
+   `new_key_id` to the new ID. Run from the deployment directory:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T "${production_service:?resolve the active Production service}" \
+     node scripts/runtime/runtime-entrypoint.mjs --timeout-seconds 1800 \
+     scripts/cli/cli.mjs mfa:key-status --deployment production
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T "${production_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+     --timeout-seconds 1800 scripts/cli/cli.mjs mfa:reseal \
+     --target "${new_key_id:?set the current MFA key ID}" --deployment production
+
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     --profile sandbox exec -T "${sandbox_service:?resolve the active Sandbox service}" \
+     node scripts/runtime/runtime-entrypoint.mjs --timeout-seconds 1800 \
+     scripts/cli/cli.mjs mfa:key-status --deployment sandbox
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     --profile sandbox exec -T "${sandbox_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+     --timeout-seconds 1800 scripts/cli/cli.mjs mfa:reseal \
+     --target "${new_key_id:?}" --deployment sandbox
+   ```
+
+   MFA commands use `DATABASE_URL`, not `CONTROL_PLANE_DATABASE_URL`.
+   The operator connection loader selects the direct `database.url` (`aihub`)
+   in a Production container and direct `database.sandbox_url`
+   (`aihub_sandbox`) in a Sandbox container, bypassing PgBouncer. Auth's factor
+   repository also uses that tier's runtime client, so both databases can hold
+   pending and enabled factors. `--deployment` checks the inspected database
+   name; it does not select or redirect a connection. Stop on a mismatch.
+
+4. Each pass uses 100-row batches by default (`--batch-size 1..1000`), with an
+   optional `--dry-run true` preview that decrypts but does not persist. It
+   preserves the factor ID, status, Recovery Code revision, and replay counter;
+   only key ID and ciphertext change, conditional on the factor ID and both
+   original encryption fields. Source key IDs are snapshotted at the start so
+   a further switch during the run is not followed backwards. Do not switch
+   `current_key_id` while a re-seal runs. Keep all keys during any overlap.
+   The final `remaining` count still includes references to a further key, so
+   such a run is not reported as successful.
+   `mfa_reseal` reports scanned, resealed, changed, unreadable, and remaining
+   counts. An unreadable row or a non-preview run with any remaining reference
+   exits non-zero. Investigate missing keys or corrupt rows; do not repeatedly
+   retry a bad seed as a credential failure. After a crash, timeout, or partial
+   run, rerun against the latest current ID; a `--timeout-seconds` expiry exits
+   `124` without a summary, and the rerun is safe: committed rows are skipped,
+   conditional writes cannot overwrite removal or re-enrollment, and
+   `mfa:key-status` shows the current references. No audit table or plaintext
+   export is created.
+5. Rerun `mfa:key-status` in **both** containers. `loaded: false` marks a
+   referenced ID absent from that command's loaded keyring. Record the UTC
+   time when the last reference to each old key ended, the two reports, and
+   every instance's loaded IDs in the private operator change record (#365).
+   Retire a non-compromised key only after both databases show zero references
+   and **365 days since the last reference ended**, covering the longest
+   PostgreSQL backup retention. Recheck both reports immediately before removal.
+   Any new reference restarts that clock; rows disappearing from the live
+   database do not invalidate ciphertext already in backups.
+
+Rollback switches `current_key_id` back to the previous ID and restarts every
+instance **while retaining both keys**, including the new one: already re-sealed
+factors need it. Do not restore a single-key snapshot. If a key is compromised,
+do not remove it while it is `current_key_id`. Follow the
+[incident procedure](incident-response.md#totp-seed-or-mfa-key-exposure):
+distribute a new key, confirm it from the start log, switch and confirm the
+current ID on every instance, and capture affected accounts in both databases.
+Before any re-seal, choose exactly one incident branch: **A**, re-seal in both
+tiers to preserve MFA access, remove the old key only after both show zero
+references, then contain the accounts; or **B**, remove the old key without
+re-sealing and restart every instance so the affected factors fail closed,
+accepting that holders without a Recovery Code are locked out (#2309).
+Branch A preserves the seed even after key removal; branch B must be chosen
+before any re-seal. Neither branch observes the 365-day hold for a compromised
+key. Treat factors restored from older backups under that compromised
+key as invalid; do not restore the key to make them readable. Factor
+invalidation tooling is still absent (#2309, #666).
+
 ## Failure matrix
 
 | Condition                                  | Expected behavior                                           |

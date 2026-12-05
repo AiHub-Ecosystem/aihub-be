@@ -879,6 +879,36 @@ retried. Do not redeploy between passes: a new container does not carry the
 state file, and an empty state is treated as a fresh review rather than a
 resumed one.
 
+### MFA keyring maintenance
+
+Follow [MFA rotation](vault-runtime-secrets.md#mfa-keyring-rotation) for the full
+distribute-before-switch sequence, re-sealing, rollback, and 365-day backup
+retention rule. This is a manual operator operation, not a scheduled sweep.
+Resolve the actual active services with
+`APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status`; do not assume
+slot A is serving. The Production service is `app` or `app-slot-b`; Sandbox is
+`app-sandbox` or `app-sandbox-slot-b`.
+
+Run `scripts/cli/cli.mjs mfa:key-status --deployment production` and
+`scripts/cli/cli.mjs mfa:reseal --target <current-key-id> --deployment production`
+through `node scripts/runtime/runtime-entrypoint.mjs --timeout-seconds 1800`
+inside the active Production service. Repeat both commands from the active
+Sandbox service with `--deployment sandbox`. The runtime connection file wins
+over an inherited `DATABASE_URL`: Production resolves direct `database.url`,
+Sandbox direct `database.sandbox_url`. These MFA commands deliberately do not
+use the control-plane connection; both runtime databases can contain factors.
+Read and confirm the `operator_cli_target` line before relying on the result.
+The rotation runbook contains the complete Compose invocations.
+
+At startup, `mfa_keyring_loaded` reports only `current_key_id` and
+`loaded_key_ids`. A missing historical key does not gate startup. Affected TOTP
+proofs return retryable `503 AUTH_MFA_UNAVAILABLE`; Recovery Codes remain usable.
+`mfa_seed_unreadable` names the key ID and failure kind (`unknown_key`,
+`malformed`, or `unreadable`). `aihub_auth_mfa_seed_failures_total` has those
+labels, with at most 32 distinct key-ID labels plus `_other` per process;
+invalid log IDs become `_invalid`. Use the log to locate a key folded into
+`_other`; no diagnostic includes seed data or ciphertext.
+
 ### Sweeping Writing Task 1 chart uploads
 
 Before enabling the managed schedule, inspect eligible records with a dry run:

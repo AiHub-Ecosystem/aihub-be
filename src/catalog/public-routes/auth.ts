@@ -68,6 +68,7 @@ export const AUTH_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: LoginRequestSchema,
     responseSchema: LoginResultResponseSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     errorStatuses: [400, 401, 429, 500, 503],
   },
   'auth.mfa.enrollment': {
@@ -93,6 +94,7 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: ConfirmMfaEnrollmentRequestSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     responseSchema: ConfirmMfaEnrollmentResponseSchema,
     errorStatuses: [400, 401, 429, 500, 503],
   },
@@ -106,6 +108,7 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: RemoveMfaFactorRequestSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     responseSchema: null,
     errorStatuses: [400, 401, 429, 500, 503],
   },
@@ -132,6 +135,7 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: RegenerateRecoveryCodesRequestSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     responseSchema: ConfirmMfaEnrollmentResponseSchema,
     errorStatuses: [400, 401, 409, 429, 500, 503],
   },
@@ -252,6 +256,7 @@ export const AUTH_PUBLIC_ROUTES = {
     publishedIdentityScope: 'none',
     idempotency: 'none',
     requestSchema: CloseOwnAccountRequestSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     responseSchema: null,
     errorStatuses: [400, 401, 409, 429, 500, 503],
     errorResponses: {
@@ -331,6 +336,7 @@ export const WEB_SESSION_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: CreateWebSessionRequestSchema,
     responseSchema: CreateWebSessionResultResponseSchema,
+    errorCodes: ['AUTH_MFA_UNAVAILABLE'],
     errorStatuses: [400, 401, 429, 500, 503],
   },
   'auth.web_sessions.verification': {

@@ -53,6 +53,7 @@ const MUTATION_ACTIONS = {
     'remove an Undeliverable Recipient listing',
     'id',
   ],
+  'mfa:reseal': ['re-seal TOTP factors under the current MFA key'],
 };
 /** @type {Readonly<Record<string, readonly string[]>>} */
 const MUTATION_PREVIEW_OPTIONS = {
@@ -113,6 +114,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:erase': ['user', 'reviewed'],
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:remove': ['id', 'reason'],
+  'mfa:reseal': ['deployment', 'batch-size'],
 };
 /**
  * Options each Operator command accepts, beyond the `--target` / `--dry-run`
@@ -184,6 +186,8 @@ const COMMAND_OPTIONS = {
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:list': ['status', 'limit', 'cursor'],
   'email:undeliverable:remove': ['id', 'reason'],
+  'mfa:reseal': ['deployment', 'batch-size'],
+  'mfa:key-status': ['deployment'],
 };
 const MUTATING_COMMANDS = new Set(Object.keys(MUTATION_ACTIONS));
 const CONTROL_PLANE_COMMANDS = new Set([
@@ -211,6 +215,7 @@ const NATIVE_DRY_RUN_COMMANDS = new Set([
   'quota:reconcile',
   'user:close',
   'email:undeliverable:remove',
+  'mfa:reseal',
 ]);
 
 /** @param {string | undefined} command @param {ReadonlyMap<string, string>} options @returns {boolean} */

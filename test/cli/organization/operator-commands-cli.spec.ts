@@ -14,6 +14,50 @@ function executeCli(args: readonly string[]) {
 }
 
 describe('operator commands CLI dispatch and validation', () => {
+  describe('MFA keyring commands', () => {
+    it.each(
+      [
+        [],
+        ['--target', 'next'],
+        ['--deployment', 'production'],
+        ['--target', 'next', '--deployment', 'invalid'],
+        [
+          '--target',
+          'next',
+          '--deployment',
+          'production',
+          '--batch-size',
+          '1001',
+        ],
+        ['--target', 'next', '--deployment', 'production', '--batch-size', '0'],
+        [
+          '--target',
+          'next',
+          '--deployment',
+          'production',
+          '--dry-run',
+          'invalid',
+        ],
+        ['--target', 'next', '--deployment', 'production', '--key', 'old'],
+      ].map((options) => ({ options })),
+    )('refuses invalid reseal arguments %j', ({ options }) => {
+      const result = executeCli(['mfa:reseal', ...options]);
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe('');
+    });
+
+    it.each([
+      ['mfa:reseal', '--target', 'next', '--deployment', 'production'],
+      ['mfa:key-status', '--deployment', 'sandbox'],
+    ])(
+      'dispatches %j to the selected runtime database preflight',
+      (...args) => {
+        const result = executeCli(args);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('operator database URL is required');
+      },
+    );
+  });
   describe('org:create', () => {
     it.each([
       ['empty options', []],
