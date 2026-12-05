@@ -387,6 +387,56 @@ _Avoid_: deleted account, inactive account
 The removal or anonymization of personal data belonging to a **Closed User
 Account**. The account remains as an opaque reference for retained records.
 
+**Durable erasure workflow**:
+A resumable operation that coordinates the approved erasure steps for one
+**Account closure** or one Organization-scoped End-User erasure. Its progress
+and incomplete outcomes remain available until every required step has
+completion evidence.
+_Avoid_: best-effort deletion, one-shot cleanup
+
+**Forward recovery**:
+The recovery of a partially applied cross-store operation by completing its
+remaining required effects. It does not restore an effect that has already
+been applied; a compensating action is a separate approved business operation.
+_Avoid_: rollback recovery
+
+**Completion evidence**:
+Durable proof that one required erasure effect was applied, or that the target
+was already absent under the effect's repeatability contract. A request being
+sent or acknowledged without that proof is not completion evidence.
+_Avoid_: dispatch acknowledgement
+
+**Unresolved outcome**:
+A state in which an external effect may have happened but AIHUB lacks enough
+evidence to decide whether it completed. An unresolved outcome remains visible
+and blocks reporting the enclosing erasure as complete.
+_Avoid_: transient failure, assumed success
+
+**Compensating action**:
+An explicitly approved business operation that counteracts a prior effect when
+the domain supports that operation. It must be safe for an absent, completed,
+or uncertain prior effect and remain recoverable if its own execution fails.
+_Avoid_: automatic rollback
+
+**Workflow abandonment**:
+The recorded decision to stop automatic recovery for a **Durable erasure
+workflow** while required work remains incomplete. Abandonment preserves the
+workflow's evidence and does not report complete erasure.
+_Avoid_: successful cancellation
+
+**Erasure admission fence**:
+A durable coordination rule that prevents new work for the subject covered by
+a **Durable erasure workflow** while accepted work drains and required erasure
+steps run. It is scoped to the Organization and subject, and its takeover or
+release is itself subject to the workflow's ownership rules.
+_Avoid_: permanent ban, account deletion lock
+
+**Logical operation identity**:
+The stable identity of one intended business effect across attempts, worker
+restarts, late responses, and recovery. It is distinct from a transport
+request ID and must remain unchanged when an effect is retried or queried.
+_Avoid_: attempt ID, HTTP request ID
+
 **Audit redaction**:
 The removal of permitted identifying values from an Organization Audit Event.
 The event remains evidence of the action, its actor, and when it happened.

@@ -74,3 +74,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0228](0228-gateway-rate-window-clock-and-format-cutover.md)             | Use Redis time for Gateway rate windows and gate the format cutover                | Implemented locally; production pending (#2243).         |
 | [0229](0229-spend-bearer-budget-before-authoritative-reads.md)           | Spend the Bearer budget before the authoritative authorization reads               | Accepted; amends ADR-0206 (#2267).                       |
 | [0230](0230-verified-bun-toolchain-pin-and-refresh-rule.md)              | Acquire Bun as a digest-verified tarball and refresh the pin on security releases  | Accepted; amends ADR-0161 and ADR-0139 (#2122).          |
+| [0231](0231-durable-cross-store-erasure-recovery.md)                     | Run cross-store erasure through durable forward recovery                           | Accepted (#407).                                         |
