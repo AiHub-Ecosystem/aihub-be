@@ -5,11 +5,16 @@ import {
   ReadMfaStatusResponseSchema,
 } from '@/contracts/auth/mfa';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import { PASSWORD_HASHER } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import {
   AUTH_MFA_CIPHER,
   AUTH_MFA_REPOSITORY,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
+import {
+  hashMfaRecoveryCode,
+  recoveryCodesVersion,
+} from '@/modules/auth/mfa/application/mfa-policy';
 import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
@@ -28,6 +33,7 @@ import {
   createInMemoryAuthState,
   seedAccount,
 } from '@/modules/auth/testing/in-memory-auth.state';
+import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory-refresh-session.adapter';
 import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
 import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
 import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory-web-session.adapter';
@@ -37,6 +43,7 @@ import {
 } from '@/modules/auth/testing/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 import { VERIFICATION_TOKEN_REPOSITORY } from '@/modules/auth/verification/application/verification-token-repository.port';
+import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
@@ -105,10 +112,14 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
       .useValue(new InMemoryVerificationTokenAdapter(state))
       .overrideProvider(WEB_SESSION_REPOSITORY)
       .useValue(new InMemoryWebSessionAdapter(state))
+      .overrideProvider(REFRESH_SESSION_REPOSITORY)
+      .useValue(new InMemoryRefreshSessionAdapter(state))
       .overrideProvider(AUTH_MFA_REPOSITORY)
       .useValue(new InMemoryAuthMfaAdapter(state))
       .overrideProvider(AUTH_MFA_CIPHER)
       .useValue({
+        currentKeyId: 'memory',
+        keyIds: ['memory'],
         encrypt: (plaintext: string) => ({
           keyId: 'memory',
           ciphertext: plaintext,
@@ -159,7 +170,8 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
     securityEvents.length = 0;
     limiter = new RedisAuthRateLimiter('', () => now, redisUnavailable);
     verifyPassword.mockClear();
-    decryptMfaSecret.mockClear();
+    decryptMfaSecret.mockReset();
+    decryptMfaSecret.mockImplementation((_keyId, ciphertext) => ciphertext);
     seedAccount(state, {
       userId: USER_ID,
       email: EMAIL,
@@ -197,6 +209,99 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
       secret: TOTP_SECRET,
     });
   }
+
+  it.each(['unknown-key', 'unreadable', 'malformed'] as const)(
+    'fails closed on %s without spending credential limits',
+    async (kind) => {
+      seedFactor('enabled');
+      decryptMfaSecret.mockImplementation(() => {
+        throw new EnvelopeCipherError(kind, 'private ciphertext sentinel');
+      });
+      const requests = [
+        () =>
+          app.inject({
+            method: 'POST',
+            url: LOGIN,
+            payload: { email: EMAIL, password: PASSWORD, mfa_code: TOTP_CODE },
+          }),
+        () =>
+          app.inject({
+            method: 'POST',
+            url: '/v1/auth/web-sessions',
+            headers: {
+              'x-aihub-client-secret': SECRET,
+              'x-aihub-end-user-ip': END_USER_IP,
+            },
+            payload: { email: EMAIL, password: PASSWORD, mfa_code: TOTP_CODE },
+          }),
+        () => mfa('DELETE', MFA_REMOVE, { code: TOTP_CODE }),
+        () =>
+          mfa('POST', '/v1/auth/mfa/recovery-codes/regenerate', {
+            password: PASSWORD,
+            code: TOTP_CODE,
+            recovery_codes_version: recoveryCodesVersion(FACTOR_ID, 0n),
+          }),
+        () => {
+          seedFactor('pending');
+          return mfa('POST', MFA_CONFIRM, { code: TOTP_CODE });
+        },
+      ];
+      for (const request of requests) {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const response = await request();
+          expect(response.statusCode).toBe(503);
+          expect(response.json()).toMatchObject({
+            error: { code: 'AUTH_MFA_UNAVAILABLE', retryable: true },
+          });
+          expect(response.body).not.toContain('private ciphertext sentinel');
+          expect(response.body).not.toContain(TOTP_SECRET);
+        }
+      }
+      expect(state.webSessions.size).toBe(0);
+      expect(state.refreshTokens.size).toBe(0);
+    },
+  );
+
+  it.each(['refresh', 'web'] as const)(
+    'creates exactly one %s session using a Recovery Code without decrypting the seed',
+    async (sessionKind) => {
+      seedFactor('enabled');
+      decryptMfaSecret.mockImplementation(() => {
+        throw new EnvelopeCipherError('unknown-key', 'seed unavailable');
+      });
+      const recoveryCode = 'ABCD-EFGH-IJKL-MNOP';
+      state.recoveryCodes.set(
+        USER_ID,
+        new Set([hashMfaRecoveryCode(recoveryCode)]),
+      );
+      const request = () =>
+        app.inject({
+          method: 'POST',
+          url: sessionKind === 'refresh' ? LOGIN : '/v1/auth/web-sessions',
+          headers:
+            sessionKind === 'web'
+              ? {
+                  'x-aihub-client-secret': SECRET,
+                  'x-aihub-end-user-ip': END_USER_IP,
+                }
+              : {},
+          payload: {
+            email: EMAIL,
+            password: PASSWORD,
+            mfa_code: recoveryCode.toLowerCase().replaceAll('-', ''),
+          },
+        });
+      const responses = await Promise.all([request(), request()]);
+      expect(
+        responses
+          .map((response) => response.statusCode)
+          .sort((left, right) => left - right),
+      ).toEqual([sessionKind === 'refresh' ? 200 : 201, 401]);
+      expect(decryptMfaSecret).not.toHaveBeenCalled();
+      expect(state.recoveryCodes.get(USER_ID)?.size).toBe(0);
+      expect(state.webSessions.size + state.refreshTokens.size).toBe(1);
+    },
+  );
 
   it('replaces the signed-in account code set only once for the same version', async () => {
     const unauthenticated = await app.inject({

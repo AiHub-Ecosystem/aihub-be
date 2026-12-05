@@ -19,6 +19,16 @@ out.
   verification returns retryable `503 DATABASE_UNAVAILABLE`. A `202` confirms
   durable acceptance without guaranteeing success or a completion deadline.
 
+## [1.26.0] - 2026-12-05
+
+### Added
+
+- `AUTH_MFA_UNAVAILABLE` (retryable HTTP `503`) distinguishes an unreadable
+  TOTP seed from an incorrect code during login, Web Session creation,
+  enrollment confirmation, removal by TOTP, Recovery Code regeneration,
+  and account closure. These operational failures do not consume credential
+  failure limits. Recovery Code sign-in and password-based removal remain usable.
+
 ## [2.18.0] - 2026-12-03
 
 ### Added

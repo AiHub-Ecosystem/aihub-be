@@ -1,3 +1,4 @@
+import type { ErrorCode } from '@/common/errors/error-code';
 import type { HttpStatus } from '@/common/errors/error-registry';
 /**
  * Public API Route registry: the aggregate of the route-group modules under
@@ -142,6 +143,7 @@ export interface PublicRouteDef {
    */
   readonly responseSchema: TSchema | null;
   readonly errorStatuses: ErrorStatuses;
+  readonly errorCodes?: readonly ErrorCode[];
   readonly errorResponses?: Partial<
     Record<
       HttpStatus,

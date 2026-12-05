@@ -31,9 +31,15 @@ const MFA_MESSAGES = {
 
 export class AuthMfaCipher implements AuthMfaCipherPort {
   private readonly cipher: EnvelopeCipher;
+  readonly keyIds: readonly string[];
 
   constructor(keyring: AuthMfaKeyring) {
     this.cipher = new EnvelopeCipher(keyring, 'compact', 'v1', MFA_MESSAGES);
+    this.keyIds = Object.freeze(Object.keys(keyring.keys));
+  }
+
+  get currentKeyId(): string {
+    return this.cipher.currentKeyId;
   }
 
   encrypt(

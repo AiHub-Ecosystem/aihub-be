@@ -1,5 +1,6 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { decodeJwt } from 'jose';
+import { LoggerModule } from 'nestjs-pino';
 
 import { appConfig } from '@/config/runtime-configuration';
 import { AuthRuntimeModule } from '@/modules/auth/auth-runtime.module';
@@ -34,7 +35,10 @@ describe('Auth runtime User Access JWT scope', () => {
   beforeAll(async () => {
     const configuration = appConfig();
     productionModuleRef = await Test.createTestingModule({
-      imports: [AuthRuntimeModule],
+      imports: [
+        LoggerModule.forRoot({ pinoHttp: { level: 'silent' } }),
+        AuthRuntimeModule,
+      ],
     })
       .overrideProvider(AUTH_SECURITY_EVENT_RECORDER)
       .useValue(securityEventRecorder)
@@ -49,7 +53,10 @@ describe('Auth runtime User Access JWT scope', () => {
     const runtimeSecretProvider =
       productionModuleRef.get<RuntimeSecretProvider>(RUNTIME_SECRET_PROVIDER);
     sandboxModuleRef = await Test.createTestingModule({
-      imports: [AuthRuntimeModule],
+      imports: [
+        LoggerModule.forRoot({ pinoHttp: { level: 'silent' } }),
+        AuthRuntimeModule,
+      ],
     })
       .overrideProvider(AUTH_SECURITY_EVENT_RECORDER)
       .useValue(securityEventRecorder)

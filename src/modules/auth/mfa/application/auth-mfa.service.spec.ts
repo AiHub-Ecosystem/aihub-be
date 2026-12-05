@@ -1,6 +1,8 @@
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory-auth-mfa.adapter';
 import {
   createInMemoryAuthState,
@@ -9,6 +11,7 @@ import {
 import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
 import type { AuthMfaCipherPort } from './auth-mfa-repository.port';
 import { AuthMfaService } from './auth-mfa.service';
+import { hashMfaRecoveryCode, recoveryCodesVersion } from './mfa-policy';
 
 const USER_ID = 'usr_01J00000000000000000000000';
 const EMAIL = 'person@example.com';
@@ -25,6 +28,14 @@ class FakeClock {
 }
 
 class FakeCipher implements AuthMfaCipherPort {
+  readonly currentKeyId = 'memory';
+  readonly keyIds = ['memory'];
+  private readonly failingKeyIds: ReadonlySet<string>;
+
+  constructor(failingKeyIds: readonly string[] = []) {
+    this.failingKeyIds = new Set(failingKeyIds);
+  }
+
   encrypt(plaintext: string) {
     return {
       keyId: 'memory',
@@ -32,7 +43,13 @@ class FakeCipher implements AuthMfaCipherPort {
     };
   }
 
-  decrypt(_keyId: string, ciphertext: string): string {
+  decrypt(keyId: string, ciphertext: string): string {
+    if (this.failingKeyIds.has(keyId)) {
+      throw new EnvelopeCipherError(
+        'unknown-key',
+        'Auth MFA ciphertext is invalid',
+      );
+    }
     return Buffer.from(
       ciphertext.slice('sealed:'.length),
       'base64url',
@@ -67,7 +84,12 @@ class FakeLimiter implements AuthRateLimiterPort {
   }
 }
 
-function harness() {
+function harness(
+  options: {
+    readonly cipher?: AuthMfaCipherPort;
+    readonly securityEvents?: AuthSecurityEventRecorderPort;
+  } = {},
+) {
   const state = createInMemoryAuthState();
   seedAccount(state, {
     userId: USER_ID,
@@ -76,17 +98,18 @@ function harness() {
     passwordHash: 'hash:correct password',
   });
   const limiter = new FakeLimiter();
+  const securityEvents = options.securityEvents ?? { record: jest.fn() };
   const service = new AuthMfaService(
     new InMemoryAuthMfaAdapter(state),
-    new FakeCipher(),
+    options.cipher ?? new FakeCipher(),
     new InMemoryUserAccountAdapter(state),
     new FakeHasher(),
     limiter,
     prefixedIdGenerator('mfa_'),
     new FakeClock(),
-    { record: jest.fn() },
+    securityEvents,
   );
-  return { service, state, limiter };
+  return { service, state, limiter, securityEvents };
 }
 
 describe('AuthMfaService', () => {
@@ -204,6 +227,114 @@ describe('AuthMfaService', () => {
     await expect(service.loginProof(USER_ID, '287082')).resolves.toEqual({
       kind: 'proved',
       proof: { kind: 'totp', factorId: FACTOR_ID, step: 1 },
+    });
+  });
+
+  describe('when the stored seed cannot be read', () => {
+    function unreadableHarness() {
+      const record = jest.fn();
+      const built = harness({
+        cipher: new FakeCipher(['memory']),
+        securityEvents: { record },
+      });
+      built.state.mfaFactors.set(USER_ID, {
+        factorId: FACTOR_ID,
+        status: 'enabled',
+        email: EMAIL,
+        secret: new FakeCipher().encrypt(RFC_TOTP_SECRET).ciphertext,
+      });
+      return { ...built, record };
+    }
+
+    it('answers 503 AUTH_MFA_UNAVAILABLE for a TOTP-shaped login without consuming limits', async () => {
+      const { service, record, limiter } = unreadableHarness();
+
+      await expect(service.loginProof(USER_ID, '287082')).rejects.toMatchObject(
+        {
+          code: 'AUTH_MFA_UNAVAILABLE',
+          httpStatus: 503,
+          retryable: true,
+        },
+      );
+      expect(limiter.calls).toHaveLength(0);
+      expect(record).toHaveBeenCalledWith({
+        event: 'mfa_seed_unreadable',
+        keyId: 'memory',
+        failureKind: 'unknown_key',
+        occurredAt: NOW,
+      });
+    });
+
+    it('still proves a Recovery Code and leaves consumption to the session write', async () => {
+      const { service, state, record } = unreadableHarness();
+      state.recoveryCodes.set(USER_ID, new Set(['a'.repeat(64)]));
+
+      await expect(
+        service.loginProof(USER_ID, 'ABCD-EFGH-IJKL-MNOP'),
+      ).resolves.toEqual({
+        kind: 'proved',
+        proof: {
+          kind: 'recovery',
+          codeHash: hashMfaRecoveryCode('ABCD-EFGH-IJKL-MNOP'),
+        },
+      });
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 AUTH_MFA_UNAVAILABLE when confirming enrollment', async () => {
+      const { service, state, record, limiter } = unreadableHarness();
+      state.mfaFactors.set(USER_ID, {
+        factorId: FACTOR_ID,
+        status: 'pending',
+        email: EMAIL,
+        secret: new FakeCipher().encrypt(RFC_TOTP_SECRET).ciphertext,
+      });
+
+      await expect(
+        service.confirmEnrollment({
+          userId: USER_ID,
+          code: '287082',
+          ip: '192.0.2.1',
+        }),
+      ).rejects.toMatchObject({ code: 'AUTH_MFA_UNAVAILABLE' });
+      expect(limiter.calls).toHaveLength(0);
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(state.mfaFactors.get(USER_ID)?.status).toBe('pending');
+    });
+
+    it('answers 503 AUTH_MFA_UNAVAILABLE when removing by TOTP, but not by password', async () => {
+      const { service, state } = unreadableHarness();
+
+      await expect(
+        service.removeFactor({
+          userId: USER_ID,
+          proof: { code: '287082' },
+          ip: '192.0.2.1',
+        }),
+      ).rejects.toMatchObject({ code: 'AUTH_MFA_UNAVAILABLE' });
+      expect(state.mfaFactors.has(USER_ID)).toBe(true);
+
+      await service.removeFactor({
+        userId: USER_ID,
+        proof: { password: 'correct password' },
+        ip: '192.0.2.1',
+      });
+      expect(state.mfaFactors.has(USER_ID)).toBe(false);
+    });
+
+    it('answers 503 AUTH_MFA_UNAVAILABLE when regenerating Recovery Codes', async () => {
+      const { service, record } = unreadableHarness();
+
+      await expect(
+        service.regenerateRecoveryCodes({
+          userId: USER_ID,
+          password: 'correct password',
+          code: '287082',
+          version: recoveryCodesVersion(FACTOR_ID, 0n),
+          ip: '192.0.2.1',
+        }),
+      ).rejects.toMatchObject({ code: 'AUTH_MFA_UNAVAILABLE' });
+      expect(record).toHaveBeenCalledTimes(1);
     });
   });
 

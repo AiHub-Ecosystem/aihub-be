@@ -302,6 +302,18 @@ const undeliverableRecipientRemoveDescriptor = cliRunnerDescriptor(
   'runUndeliverableRecipientRemoveCommand',
   'Undeliverable Recipient removal command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/mfa-keyring').runMfaResealCommand>} */
+const mfaResealDescriptor = cliRunnerDescriptor(
+  'commands/mfa-keyring',
+  'runMfaResealCommand',
+  'MFA keyring reseal command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/mfa-keyring').runMfaKeyStatusCommand>} */
+const mfaKeyStatusDescriptor = cliRunnerDescriptor(
+  'commands/mfa-keyring',
+  'runMfaKeyStatusCommand',
+  'MFA keyring status command is unavailable',
+);
 
 /** @template {CliRunner} T @param {CliRunnerDescriptor<T>} descriptor @param {Parameters<T>} args */
 async function runCliCommand(descriptor, ...args) {
@@ -342,6 +354,16 @@ async function runUndeliverableRecipientList(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRemoveCommand>[0]} input */
 async function runUndeliverableRecipientRemove(input) {
   return runCliCommand(undeliverableRecipientRemoveDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/mfa-keyring').runMfaResealCommand>[0]} input */
+async function runMfaReseal(input) {
+  return runCliCommand(mfaResealDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/mfa-keyring').runMfaKeyStatusCommand>[0]} input */
+async function runMfaKeyStatus(input) {
+  return runCliCommand(mfaKeyStatusDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>[0]} input */
@@ -1382,6 +1404,37 @@ async function undeliverableRecipientRemoveCommand(options) {
   void safety;
 }
 
+/** @param {CliOptions} options */
+async function resealMfaKeyringCommand(options) {
+  const targetKeyId = requiredOption(options, 'target');
+  const batchSize = positiveIntegerOption(options, 'batch-size', '100');
+  if (batchSize > 1000) usageError();
+  const dryRun = booleanOption(options, 'dry-run');
+  const deployment = requiredOption(options, 'deployment');
+  if (deployment !== 'production' && deployment !== 'sandbox') usageError();
+  const safetyOptions = new Map(options);
+  safetyOptions.set('target', deployment);
+  await prepareOperatorMutation('mfa:reseal', safetyOptions);
+  await runMfaReseal({
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    targetKeyId,
+    batchSize,
+    dryRun,
+  });
+}
+
+/** @param {CliOptions} options */
+async function mfaKeyStatusCommand(options) {
+  const requestedTarget = requiredOption(options, 'deployment');
+  if (requestedTarget !== 'production' && requestedTarget !== 'sandbox')
+    usageError();
+  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+  requireTargetConfirmation(target.deployment, requestedTarget);
+  console.error(formatOperatorTarget(target));
+  await runMfaKeyStatus({ databaseUrl });
+}
+
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
 /** @param {CliOptions} options */
 async function revokeAllRefreshSessionsCommand(options) {
@@ -1817,6 +1870,14 @@ async function main() {
   }
   if (command === 'email:undeliverable:remove') {
     await undeliverableRecipientRemoveCommand(options);
+    return;
+  }
+  if (command === 'mfa:reseal') {
+    await resealMfaKeyringCommand(options);
+    return;
+  }
+  if (command === 'mfa:key-status') {
+    await mfaKeyStatusCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {

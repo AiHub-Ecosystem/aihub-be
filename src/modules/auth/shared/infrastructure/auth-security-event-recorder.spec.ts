@@ -37,6 +37,13 @@ function eventFor(event: AuthSecurityEventName): AuthSecurityEvent {
   switch (event) {
     case 'login_failed':
       return { event, occurredAt: OCCURRED_AT, userAccountId: USER_ID };
+    case 'mfa_seed_unreadable':
+      return {
+        event,
+        occurredAt: OCCURRED_AT,
+        keyId: 'auth-mfa-2026-11',
+        failureKind: 'unknown_key',
+      };
     case 'refresh_reuse':
     case 'password_reset_completed':
     case 'login_succeeded':
@@ -90,6 +97,7 @@ describe('Auth security event recorder', () => {
       'login_failed',
       'verification_sign_in',
       'recovery_codes_regenerated',
+      'mfa_seed_unreadable',
     ]);
   });
 
@@ -123,6 +131,8 @@ describe('Auth security event recorder', () => {
             'occurred_at',
             'request_id',
             'user_account_id',
+            'key_id',
+            'failure_kind',
             'level',
             'time',
             'pid',
@@ -195,5 +205,55 @@ describe('Auth security event recorder', () => {
 
     expect(lines).toHaveLength(0);
     expect(await getMetrics()).not.toContain('unmapped_event');
+  });
+
+  it('records only the key ID and bounded failure kind, never arbitrary event properties', async () => {
+    recorder.record({
+      ...FORBIDDEN_PROPERTIES,
+      event: 'mfa_seed_unreadable',
+      occurredAt: OCCURRED_AT,
+      keyId: 'retired-key',
+      failureKind: 'unknown_key',
+    });
+    expect(JSON.parse(lines[0] ?? 'null')).toMatchObject({
+      event: 'mfa_seed_unreadable',
+      key_id: 'retired-key',
+      failure_kind: 'unknown_key',
+    });
+    const output = `${lines.join('\n')}\n${await getMetrics()}`;
+    expect(output).toContain(
+      'aihub_auth_mfa_seed_failures_total{key_id="retired-key",failure_kind="unknown_key"} 1',
+    );
+    for (const value of FORBIDDEN_VALUES) expect(output).not.toContain(value);
+  });
+
+  it('bounds metric key cardinality and refuses oversized or malformed key IDs in logs', async () => {
+    for (let index = 0; index < 40; index += 1) {
+      recorder.record({
+        event: 'mfa_seed_unreadable',
+        occurredAt: OCCURRED_AT,
+        keyId: `key-${index}`,
+        failureKind: 'unreadable',
+      });
+    }
+    recorder.record({
+      event: 'mfa_seed_unreadable',
+      occurredAt: OCCURRED_AT,
+      keyId: 'untrusted\n'.repeat(100),
+      failureKind: 'malformed',
+    });
+    expect(lines.join('\n')).not.toContain('untrusted');
+    expect(JSON.parse(lines.at(-1) ?? 'null')).toMatchObject({
+      key_id: '_invalid',
+    });
+    const metrics = await getMetrics();
+    expect(
+      metrics
+        .split('\n')
+        .filter((line) =>
+          line.startsWith('aihub_auth_mfa_seed_failures_total{'),
+        ).length,
+    ).toBeLessThanOrEqual(99);
+    expect(metrics).toContain('key_id="_other"');
   });
 });
