@@ -253,7 +253,7 @@ it.each(['sandbox', 'production'] as const)(
 
     const complete = await runCli(scope, accountId, true);
     expect(complete.status).toBe(0);
-    expect(complete.stdout).toContain('avatar: already absent');
+    expect(complete.stdout).toContain('avatar: erased');
     expect(complete.stdout).toContain('email_delivery_requests: erased');
     await expect(
       client.emailDeliveryRequest.findUniqueOrThrow({
@@ -267,7 +267,7 @@ it.each(['sandbox', 'production'] as const)(
     expect(erasedAccount.username).toMatch(/^closed~/);
     const repeated = await runCli(scope, accountId, true);
     expect(repeated.status).toBe(0);
-    expect(repeated.stdout).toContain('user_accounts: already absent');
+    expect(repeated.stdout).toContain('user_accounts: erased');
     expect(repeated.stdout).not.toContain('DeleteObjectCommand');
     await expect(
       other.userAccount.findUniqueOrThrow({ where: { id: accountId } }),

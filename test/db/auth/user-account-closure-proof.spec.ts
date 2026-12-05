@@ -68,6 +68,8 @@ const RETAINED: Readonly<Record<string, string>> = {
     'ADR-0213 §3: retain sent invitations; anonymize their sender payload.',
   'idempotency_records.actor_scope':
     'ADR-0209 §6: account scope records retain their existing expiry.',
+  'user_account_erasure_workflows.user_account_id':
+    'ADR-0231 §2: durable recovery retains the opaque account ID.',
 };
 
 interface Account {

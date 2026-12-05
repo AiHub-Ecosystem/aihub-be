@@ -427,35 +427,35 @@ Owner: `auth`
 
 Owner: `auth`
 
-| Column        | Type                             | Attributes                                                                                   |
-| ------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
-| operationId   | String                           | @id @map("operation_id")                                                                     |
-| userAccountId | String                           | @unique(map: "user_account_erasure_workflows_account_key") @map("user_account_id")           |
-| status        | String                           |                                                                                              |
-| createdAt     | DateTime                         | @default(now()) @map("created_at") @db.Timestamptz(6)                                        |
-| updatedAt     | DateTime                         | @default(now()) @map("updated_at") @db.Timestamptz(6)                                        |
-| completedAt   | DateTime?                        | @map("completed_at") @db.Timestamptz(6)                                                      |
-| userAccount   | UserAccount                      | @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
-| steps         | UserAccountErasureWorkflowStep[] |                                                                                              |
+| Column        | Type                             | Attributes                                                                                                                                     |
+| ------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| operationId   | String                           | @id @map("operation_id")                                                                                                                       |
+| userAccountId | String                           | @unique(map: "user_account_erasure_workflows_account_key") @map("user_account_id")                                                             |
+| status        | String                           | @default("accepted")                                                                                                                           |
+| createdAt     | DateTime                         | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                                          |
+| updatedAt     | DateTime                         | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                                          |
+| completedAt   | DateTime?                        | @map("completed_at") @db.Timestamptz(6)                                                                                                        |
+| userAccount   | UserAccount                      | @relation(fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "user_account_erasure_workflows_account_fk") |
+| steps         | UserAccountErasureWorkflowStep[] |                                                                                                                                                |
 
 ## UserAccountErasureWorkflowStep
 
 Owner: `auth`
 
-| Column             | Type                       | Attributes                                                                                         |
-| ------------------ | -------------------------- | -------------------------------------------------------------------------------------------------- |
-| operationId        | String                     | @map("operation_id")                                                                               |
-| stepName           | String                     | @map("step_name")                                                                                  |
-| status             | String                     |                                                                                                    |
-| attempts           | Int                        | @default(0)                                                                                        |
-| lastErrorCode      | String?                    | @map("last_error_code")                                                                            |
-| completionEvidence | Json?                      | @map("completion_evidence")                                                                        |
-| claimToken         | BigInt                     | @default(0) @map("claim_token")                                                                    |
-| claimedBy          | String?                    | @map("claimed_by")                                                                                 |
-| leaseExpiresAt     | DateTime?                  | @map("lease_expires_at") @db.Timestamptz(6)                                                        |
-| createdAt          | DateTime                   | @default(now()) @map("created_at") @db.Timestamptz(6)                                              |
-| updatedAt          | DateTime                   | @default(now()) @map("updated_at") @db.Timestamptz(6)                                              |
-| workflow           | UserAccountErasureWorkflow | @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction) |
+| Column             | Type                       | Attributes                                                                                                                                        |
+| ------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| operationId        | String                     | @map("operation_id")                                                                                                                              |
+| stepName           | String                     | @map("step_name")                                                                                                                                 |
+| status             | String                     | @default("pending")                                                                                                                               |
+| attempts           | Int                        | @default(0)                                                                                                                                       |
+| lastErrorCode      | String?                    | @map("last_error_code")                                                                                                                           |
+| completionEvidence | Json?                      | @map("completion_evidence")                                                                                                                       |
+| claimToken         | BigInt                     | @default(0) @map("claim_token")                                                                                                                   |
+| claimedBy          | String?                    | @map("claimed_by")                                                                                                                                |
+| leaseExpiresAt     | DateTime?                  | @map("lease_expires_at") @db.Timestamptz(6)                                                                                                       |
+| createdAt          | DateTime                   | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                                             |
+| updatedAt          | DateTime                   | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                                             |
+| workflow           | UserAccountErasureWorkflow | @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction, map: "user_account_erasure_steps_workflow_fk") |
 
 ## SandboxDispatchReservation
 
