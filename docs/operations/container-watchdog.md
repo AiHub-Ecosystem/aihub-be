@@ -49,10 +49,11 @@ returns so one locked step never runs two route changes; the next run's probe
 thresholds decide the transition. A flag for a slot that is not the live slot is
 removed under the lock, so it cannot keep the gauge at 1 without withdrawing the
 live route. TERM removes the route-change snapshot; the next lock holder removes
-stale `route-change.*` snapshots after KILL or reboot. When a change and its
-rollback both fail, the watchdog appends the route command output to its log and
-retains the snapshot as `route-change-repair.<suffix>`; `status` and stale
-cleanup leave that name alone for operator repair.
+stale `route-change.*` snapshots after KILL or reboot. The watchdog appends a
+route command's output to its log only when the command fails. When a change and
+its rollback both fail, it also retains the snapshot as
+`route-change-repair.<suffix>`; `status` and stale cleanup leave that name alone
+for operator repair.
 
 Probes report `success`, `failed`, or `unknown`. Only a slot's failure advances
 the failure counter: a missing, exited, or restarting container, or an HTTP probe
@@ -131,11 +132,25 @@ On the loaded host, time `docker exec` plus the probe for the socket-mode slot.
 The outer exec deadline is eight seconds and must stay longer than the probe's
 own five seconds.
 
-1. Enable Sandbox only and record the active service and timestamp. Use
-   `docker kill --signal=SIGSTOP <active-sandbox-container>` under supervision.
+1. Enable Sandbox only and record the active service and timestamp. Under
+   supervision, stop the application process, not the container: PID 1 is
+   `docker-init`, so `docker kill --signal=SIGSTOP` leaves the application
+   serving. Read the init process's only child, confirm it is one PID and the
+   application, then signal that PID:
+
+   ```sh
+   c=<active-sandbox-container>
+   pid=$(sudo -n docker exec "$c" node -p "require('fs').readFileSync('/proc/1/task/1/children','utf8').trim()")
+   sudo -n docker exec "$c" node -p "require('fs').readFileSync('/proc/$pid/cmdline','utf8')"
+   sudo -n docker exec "$c" node -e "process.kill($pid,'SIGSTOP')"
+   ```
+
+   Do not select the process by command name: scheduled jobs run in the same
+   container through the same entrypoint.
+
 2. Record both failed probe runs, withdrawal time, controlled 503 body/headers
    (including `/health`), critical alert time, and any unhealthy restart time.
-   Resume the process with `SIGCONT` if required for recovery.
+   Resume the process with `SIGCONT` on the same PID if required for recovery.
 3. Record two successful runs and restoration time. Separately keep the slot
    stopped or down past three restarts/hour and confirm it remains withdrawn.
 4. Recover the same slot, record restoration and alert clearance, and test manual
@@ -147,9 +162,22 @@ own five seconds.
 1. It reads `docker ps` for the `aihub-production` Compose project and watches
    `app`, `app-slot-b`, `app-sandbox`, `app-sandbox-slot-b`, and `vault-agent`.
 2. It restarts an app container that Docker reports `unhealthy`, with
-   `docker restart -t 30`. The app healthcheck fails 12 times, 10 s apart,
-   before Docker marks the container unhealthy. A container that stops
-   answering `/health` is therefore restarted about 2 to 3 minutes later.
+   `docker restart -t <seconds>`, where `<seconds>` is the container's own
+   `StopTimeout`, read with `docker inspect`. Compose sets that timeout from
+   the app service's `stop_grace_period`, so a watchdog restart gets the same
+   drain budget as a deploy stop through Compose rather than a second
+   hard-coded value (#832). If the timeout cannot be read as a positive
+   number, the watchdog does not restart the container on a guessed shorter
+   budget: it logs `restart_skipped ... reason=stop_timeout_unavailable` and
+   fails the run. The app healthcheck fails 12 times, 10 s apart, before
+   Docker marks the container unhealthy. A container that stops answering
+   `/health` is therefore restarted about 2 to 3 minutes later; that is when
+   the drain starts, and a saturated container still finishing work can use
+   the full budget before Docker sends SIGKILL. A hung event loop never
+   drains, so it waits out the whole budget instead — the healthcheck cannot
+   tell the two cases apart. The outer `timeout` around the restart allows
+   the stop timeout plus 60 s, and the watchdog holds its lock for that long,
+   so later one-minute cron runs exit immediately while a restart drains.
 3. It allows at most 3 restarts per container in any hour. After that it logs
    `restart_skipped ... reason=limit` and stops restarting that container.
    The container then stays unhealthy, which raises

@@ -1411,3 +1411,95 @@ tests:
       - eval_time: 362h
         alertname: AIHUBSandboxDispatchBudgetHalfUsed
         exp_alerts: []
+
+  - name: AI Writing contract route fails after five minutes of probe failure
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="aihub-ai-service-contract",instance="https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1"}'
+        values: "1 1 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: AIHUBAIServiceContractProbeFailed
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AIHUBAIServiceContractProbeFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-ai-service-contract
+              instance: https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1
+            exp_annotations:
+              summary: "An AI service contract route is unreachable or missing"
+              description: "https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1 did not answer 405 to GET for five minutes. The hostname may lack a DNS record, its TLS certificate may be invalid, or the contract route may be missing."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-contract-probe
+
+  - name: AI Writing contract route stays quiet while the probe succeeds
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="aihub-ai-service-contract",instance="https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AIHUBAIServiceContractProbeFailed
+        exp_alerts: []
+
+  - name: AI Writing hostname certificate expires within fourteen days
+    interval: 1h
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="aihub-certificate-expiry",instance="api-ielts-writing.aihubproduction.com:443"}'
+        values: "86400"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBCertificateExpiresWithin14Days
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-certificate-expiry
+              instance: api-ielts-writing.aihubproduction.com:443
+            exp_annotations:
+              summary: "An AIHUB or asset TLS certificate expires within 14 days"
+              description: "Certificate expiry probe target api-ielts-writing.aihubproduction.com:443 is within 14 days."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates
+
+  - name: AI Speaking contract route fails after five minutes of probe failure
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="aihub-ai-service-contract",instance="https://api-ielts-speaking.aihubproduction.com/api/v2/speaking/questions/grading"}'
+        values: "0x8"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIHUBAIServiceContractProbeFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AIHUBAIServiceContractProbeFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              job: aihub-ai-service-contract
+              instance: https://api-ielts-speaking.aihubproduction.com/api/v2/speaking/questions/grading
+            exp_annotations:
+              summary: "An AI service contract route is unreachable or missing"
+              description: "https://api-ielts-speaking.aihubproduction.com/api/v2/speaking/questions/grading did not answer 405 to GET for five minutes. The hostname may lack a DNS record, its TLS certificate may be invalid, or the contract route may be missing."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-contract-probe
+
+  - name: AI Speaking hostname certificate expires within fourteen days
+    interval: 1h
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="aihub-certificate-expiry",instance="api-ielts-speaking.aihubproduction.com:443"}'
+        values: "86400"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: AIHUBCertificateExpiresWithin14Days
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-certificate-expiry
+              instance: api-ielts-speaking.aihubproduction.com:443
+            exp_annotations:
+              summary: "An AIHUB or asset TLS certificate expires within 14 days"
+              description: "Certificate expiry probe target api-ielts-speaking.aihubproduction.com:443 is within 14 days."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates

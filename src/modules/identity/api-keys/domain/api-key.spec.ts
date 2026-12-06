@@ -1,5 +1,6 @@
 import {
   API_KEY_PREFIX,
+  SANDBOX_TRIAL_SCOPE,
   apiKeyDisplayPrefix,
   apiKeyPrefixForEnvironment,
   apiKeyStatus,
@@ -13,6 +14,10 @@ import {
 const SECRET = 'A'.repeat(43);
 
 describe('API key material', () => {
+  it('keeps the trial scope required by migration 0075_sandbox_trial_keys', () => {
+    expect(SANDBOX_TRIAL_SCOPE).toBe('trial.restricted');
+  });
+
   it('recognises the legacy and both environment prefixes and nothing else', () => {
     expect(isApiKeyFormat(`${API_KEY_PREFIX}${SECRET}`)).toBe(true);
     expect(isApiKeyFormat(`aihub_sandbox_${SECRET}`)).toBe(true);

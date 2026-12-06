@@ -1,26 +1,50 @@
 # Nightly mutation testing
 
-The nightly StrykerJS run checks whether tests detect changes in six pure-logic
-security and correctness areas: API keys, idempotency fingerprints, canonical
-JSON, error codes and their HTTP status registry, opaque tokens, and the email
-envelope cipher. The error-code and error-registry files are separate mutation
-targets for one issue-listed area. Stryker currently generates no mutants in
-`error-code.ts` because it contains constants and types only.
+The nightly StrykerJS run mutates 22 files covering the crypto core and every
+policy listed in [#2153](https://github.com/AiHub-Ecosystem/aihub-be/issues/2153).
+`stryker.config.cjs` owns the target paths. Its five independent nightly shards
+each enforce the same 95% mutation-score floor.
+
+| Shard        | Targets | Covered decisions                                                              |
+| ------------ | ------: | ------------------------------------------------------------------------------ |
+| `core`       |       7 | API keys, fingerprints, canonical JSON, errors, opaque tokens, envelopes       |
+| `admission`  |       6 | Graded admission, shedding, rate windows, Sandbox budgets, quotas, retry hints |
+| `dispatch`   |       1 | Gradient2 adaptive origin concurrency                                          |
+| `auth`       |       4 | Refresh rotation, MFA, caller groups, daily email budgets                      |
+| `boundaries` |       4 | Membership admission, provider text, cursors, End-User IDs                     |
+
+All 15 issue-listed policies extend the original seven targets. Their paths follow the current
+feature-first layout. `error-code.ts` contains only constants and types and
+generates no mutants.
 
 The workflow runs at 04:23 UTC and supports manual dispatch. It does not run on
 pull requests. Stryker writes JSON and HTML reports to `temp/mutation-testing/`,
 which the workflow uploads as a 90-day artifact even when the mutation step
-fails. The job has a 20-minute timeout.
+fails. Each shard has a 20-minute timeout and a separately named artifact.
 
 Before invoking the TypeScript checker, the job generates the Prisma and
 Kysely types consumed by the repository-wide `tsconfig.json`.
 
 Jest related-test selection runs tests associated with each mutated file.
-`coverageAnalysis` is disabled because the current Jest integration does not
-provide Stryker's per-test coverage map; this selection keeps the full run within
-the job budget. The post-triage run took 8 minutes.
+`coverageAnalysis` stays disabled. A local attempt with `perTest` on December 6,
+2026 failed during the dry run with missing coverage results for 38 test files.
+Sharding bounds the cold-run work.
 
-## Triaged baseline — 2026-11-11
+The sandbox excludes `temp/**`, which holds reports and transient operator-test
+fixtures. Those files are never mutation inputs and may disappear during a run.
+
+Incremental results are stored in `temp/mutation-testing/incremental.json` and
+cached separately for each shard. The cache key includes source, tests, scripts,
+TypeScript and Jest configuration, Stryker configuration, and the dependency
+lockfile. Changed inputs trigger a fresh run so a changed helper cannot leave a
+cached survivor or kill unexamined. An unchanged nightly reuses its results.
+
+Run `bun run test:mutation` locally for all targets. To run one nightly shard,
+set `AIHUB_MUTATION_SHARD` to a shard name before invoking that command. An
+unknown name fails at configuration load. Use Stryker's `--force` option when
+invoking Stryker directly to regenerate an incremental baseline.
+
+## Historical baseline — 2026-11-11
 
 The initial report generated 231 mutants. Tests killed 74 and 59 survived; the
 TypeScript checker rejected 98 mutants at compile time. The added API-key and
@@ -42,7 +66,7 @@ and had no timeouts.
 The nightly run fails if the overall score falls below 95%. The floor is below
 the triaged baseline while still detecting a meaningful regression.
 
-## Equivalent mutants
+## Historical equivalent mutants
 
 These four survivors were reviewed against the implementation and recorded as
 equivalent:
@@ -53,3 +77,5 @@ equivalent:
   unreachable.
 - `envelope-cipher.ts:154`, mutant 161: the key ID regex `{1,64}` already
   rejects an empty string, so the explicit `length === 0` check is redundant.
+  The redundant check was removed for #2153, with empty-ID rejection retained
+  in the cipher tests.

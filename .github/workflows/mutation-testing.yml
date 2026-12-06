@@ -14,9 +14,15 @@ concurrency:
 
 jobs:
   mutation-testing:
-    name: Mutate pure logic
+    name: Mutate pure logic (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, admission, dispatch, auth, boundaries]
+    env:
+      AIHUB_MUTATION_SHARD: ${{ matrix.shard }}
 
     steps:
       - name: Check out repository
@@ -45,7 +51,14 @@ jobs:
       - name: Generate Prisma and Kysely types
         run: bun run generate:prisma-client
 
-      # Related-test selection keeps the nightly run inside its 20-minute budget.
+      - name: Cache incremental mutation results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: temp/mutation-testing/incremental.json
+          key: mutation-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', '.swcrc', '.github/workflows/mutation-testing.yml', 'stryker.config.cjs', 'jest.config.cjs', 'tsconfig*.json', 'src/**', 'test/**', 'scripts/**') }}-${{ github.run_id }}
+          restore-keys: mutation-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('bun.lock', 'package.json', '.swcrc', '.github/workflows/mutation-testing.yml', 'stryker.config.cjs', 'jest.config.cjs', 'tsconfig*.json', 'src/**', 'test/**', 'scripts/**') }}-
+
+      # Independent shards and cached results bound the nightly runtime.
       - name: Run StrykerJS
         run: bun run test:mutation
 
@@ -53,7 +66,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-test-report-${{ github.run_id }}
+          name: mutation-test-report-${{ matrix.shard }}-${{ github.run_id }}
           path: temp/mutation-testing/
           if-no-files-found: warn
           retention-days: 90

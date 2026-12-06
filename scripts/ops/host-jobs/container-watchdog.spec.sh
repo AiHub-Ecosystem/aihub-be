@@ -55,7 +55,12 @@ case "$1" in
     esac
     ;;
   logs) cat "$FAKE_AGENT_LOG" 2>/dev/null; true ;;
-  inspect) printf '2026-10-19T07:03:16.163648952Z\n' ;;
+  inspect)
+    if [[ "$3" == '{{.Config.StopTimeout}}' ]]; then
+      printf '%s\n' "${FAKE_STOP_TIMEOUT_SECONDS:-}"
+    else
+      printf '2026-10-19T07:03:16.163648952Z\n'
+    fi ;;
   *) exit 9 ;;
 esac
 STUB
@@ -103,11 +108,16 @@ die|id-migrate|aihub-production-migrate-1|migrate|1|$rev|$((now - 20))
 health_status: healthy|id-app|aihub-production-app-1|app||$rev|$((now - 10))
 EVENTS
 
+# Expected stop timeout comes from the Compose file, not a literal here (#832).
+compose_stop_timeout=$(sed -n '/^x-app-service:/,/^services:/{s/^[[:space:]]*stop_grace_period:[[:space:]]*\([0-9]*\)s[[:space:]]*$/\1/p}' "$repository_root/docker-compose.production.yml" | head -n 1)
+[[ "$compose_stop_timeout" =~ ^[0-9]+$ ]] || { echo 'no stop_grace_period found in docker-compose.production.yml' >&2; exit 1; }
+export FAKE_STOP_TIMEOUT_SECONDS="$compose_stop_timeout"
+
 # First run: the unhealthy app is restarted, vault-agent only reported.
 bash "$script"
 prom="$metrics/container-watchdog-containers.prom"
 assert_lines "$FAKE_DOCKER_CALLS" '^restart ' 1
-assert_contains "$FAKE_DOCKER_CALLS" 'restart -t 30 aihub-production-app-1'
+assert_contains "$FAKE_DOCKER_CALLS" "restart -t $compose_stop_timeout aihub-production-app-1"
 assert_contains "$log" "restarted name=aihub-production-app-1 revision=$rev reason=unhealthy"
 assert_contains "$prom" "aihub_container_unhealthy{name=\"aihub-production-app-1\",revision=\"$rev\"} 0"
 assert_contains "$prom" "aihub_container_unhealthy{name=\"aihub-production-vault-agent-1\",revision=\"$rev\"} 1"
@@ -166,6 +176,12 @@ FAKE_RESTART_FAIL=aihub-production-app-1 bash "$script" && { echo 'expected a fa
 assert_contains "$log" "restart_failed name=aihub-production-app-1 revision=$rev"
 assert_not_contains "$prom" 'old-container'
 assert_not_contains "$state/events" 'old-container'
+
+# An unreadable StopTimeout never restarts on a guessed shorter budget (#832).
+restart_calls=$(grep -c '^restart ' "$FAKE_DOCKER_CALLS")
+FAKE_STOP_TIMEOUT_SECONDS=unavailable bash "$script" && { echo 'expected a failed run' >&2; exit 1; }
+assert_contains "$log" "restart_skipped name=aihub-production-app-1 revision=$rev reason=stop_timeout_unavailable"
+assert_lines "$FAKE_DOCKER_CALLS" '^restart ' "$restart_calls"
 
 # Secret delivery: healthy by default, then a sealed Vault, an Agent error,
 # and a bundle that changed after the apps started.

@@ -17,7 +17,6 @@ readonly STATE_DIR=${AIHUB_CONTAINER_WATCHDOG_STATE_DIR:-$HOME/.aihub-container-
 readonly LOG_FILE=${AIHUB_CONTAINER_WATCHDOG_LOG:-$HOME/aihub-container-watchdog.log}
 readonly RESTART_LIMIT=3
 readonly RESTART_WINDOW_SECONDS=3600
-readonly STOP_TIMEOUT_SECONDS=30
 readonly MAX_AGE_SECONDS=300
 # An event series is dropped this long after its last event, so the state
 # does not grow with every deployed revision.
@@ -30,6 +29,16 @@ readonly AGENT_ERROR_WINDOW_SECONDS=600
 readonly WATCHED_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b vault-agent '
 readonly RESTARTABLE_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b '
 readonly APP_DIR="${APP_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
+
+# A route change prints the whole nginx apply transcript; keep it only on failure.
+run_route_command() {
+  local output status=0
+  output="$(mktemp)" || return 1
+  route_command "$@" >"$output" 2>&1 || status=$?
+  ((status == 0)) || cat "$output" >>"$LOG_FILE"
+  rm -f "$output"
+  return "$status"
+}
 
 watchdog_route_step() {
   local tier="$1" config="$2"
@@ -46,7 +55,7 @@ watchdog_route_step() {
   [[ -f "$config" ]] || { log_line "route_probe_failed tier=$tier reason=config_missing"; return 1; }
   if route_state_mismatch "$APP_DIR/.aihub-deploy-state" "$tier" "$config"; then
     log_line "route_state_mismatch tier=$tier"
-    route_command reconcile "$tier" >>"$LOG_FILE" 2>&1 ||
+    run_route_command reconcile "$tier" ||
       { log_line "route_reconcile_failed tier=$tier"; return 1; }
     return 0
   fi
@@ -66,11 +75,11 @@ watchdog_route_step() {
   flag="$APP_DIR/.aihub-deploy-state/route-withdrawn-$tier"
   if [[ "$count" == 2 ]]; then
     if [[ "$outcome" == failed && ! -e "$flag" ]]; then
-      route_command withdraw "$tier" >>"$LOG_FILE" 2>&1 ||
+      run_route_command withdraw "$tier" ||
         { log_line "route_withdraw_failed tier=$tier"; return 1; }
       log_line "route_withdrawn tier=$tier"
     elif [[ "$outcome" == success && -e "$flag" ]]; then
-      route_command restore "$tier" >>"$LOG_FILE" 2>&1 ||
+      run_route_command restore "$tier" ||
         { log_line "route_restore_failed tier=$tier"; return 1; }
       log_line "route_restored tier=$tier"
     fi
@@ -161,8 +170,15 @@ while IFS='|' read -r id name service revision state; do
       recent=$(awk -v cutoff=$((now - RESTART_WINDOW_SECONDS)) '$1 > cutoff' "$history" 2>/dev/null)
       if (($(grep -c . <<<"$recent") >= RESTART_LIMIT)); then
         log_line "restart_skipped name=$name revision=${revision:-unknown} reason=limit restarts=$RESTART_LIMIT window_seconds=$RESTART_WINDOW_SECONDS"
-      elif timeout --signal=TERM --kill-after=5s $((STOP_TIMEOUT_SECONDS + 60))s \
-        sudo -n docker restart -t "$STOP_TIMEOUT_SECONDS" "$name" >/dev/null 2>&1; then
+      # Drain budget comes from the container's own stop timeout, which Compose
+      # sets from stop_grace_period, so a watchdog restart gets the same budget a
+      # deploy does (#832); never guess a shorter one when it cannot be read.
+      elif ! stop_timeout_seconds=$("${docker[@]}" inspect -f '{{.Config.StopTimeout}}' "$name" 2>/dev/null) \
+        || [[ ! "$stop_timeout_seconds" =~ ^[0-9]+$ ]] || ((stop_timeout_seconds == 0)); then
+        log_line "restart_skipped name=$name revision=${revision:-unknown} reason=stop_timeout_unavailable"
+        status=1
+      elif timeout --signal=TERM --kill-after=5s $((stop_timeout_seconds + 60))s \
+        sudo -n docker restart -t "$stop_timeout_seconds" "$name" >/dev/null 2>&1; then
         printf '%s\n' "$recent" "$now" | grep . >"$history"
         synthetic_events+="watchdog_restart|-|$name|$service||$revision|$now"$'\n'
         log_line "restarted name=$name revision=${revision:-unknown} reason=unhealthy"
