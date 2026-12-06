@@ -195,6 +195,12 @@ export class FakeStore implements EmailDispatchPollerPort {
     return 'reserved';
   }
 
+  unavailableListing = false;
+
+  async hasUnavailableUndeliverableListing(): Promise<boolean> {
+    return this.unavailableListing;
+  }
+
   async releaseUnspentAttempt(
     input: ReleaseUnspentEmailAttemptInput,
   ): Promise<void> {
@@ -460,6 +466,7 @@ export function harness(
       kind: EmailDeliveryKind,
       reason: 'missing' | 'malformed',
     ) => void;
+    onUndeliverableKeyHeld?: () => void;
   } = {},
 ): {
   poller: EmailDeliveryPoller;
@@ -468,6 +475,7 @@ export function harness(
   sender: RecordingSender;
   outageCircuit: FakeEmailProviderOutageCircuit;
   invitationEmailRateLimiter: AuthRateLimiterPort;
+  rateLimiter: FakeEmailSendRateLimiter;
 } {
   const store = new FakeStore();
   const credentials = new FakeCredentials();
@@ -520,6 +528,9 @@ export function harness(
             onProviderMessageIdParseError:
               options.onProviderMessageIdParseError,
           }),
+      ...(options.onUndeliverableKeyHeld === undefined
+        ? {}
+        : { onUndeliverableKeyHeld: options.onUndeliverableKeyHeld }),
     },
   );
   return {
@@ -529,6 +540,7 @@ export function harness(
     sender,
     outageCircuit,
     invitationEmailRateLimiter,
+    rateLimiter,
   };
 }
 

@@ -1485,6 +1485,8 @@ describe('email outbox dispatch poller', () => {
       const unreachable: EmailDispatchPollerPort = {
         claim: (input) => store.claim(input),
         reserveAttempt: (input) => store.reserveAttempt(input),
+        hasUnavailableUndeliverableListing: () =>
+          store.hasUnavailableUndeliverableListing(),
         recordFirstProviderHandoff: (input) =>
           store.recordFirstProviderHandoff(input),
         releaseUnspentAttempt: (input) => store.releaseUnspentAttempt(input),

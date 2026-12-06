@@ -231,9 +231,7 @@ function toRecord(value: unknown): EmailDeliveryRequestRecord {
 export class PostgresEmailDeliveryRequestRepository
   implements EmailDeliveryRequestWriterPort
 {
-  constructor(
-    private readonly emailOutboxSecrets?: EmailOutboxRuntimeSecrets,
-  ) {}
+  constructor(readonly emailOutboxSecrets?: EmailOutboxRuntimeSecrets) {}
 
   async reserveAuthenticationEmailRecipient(
     transaction: EmailDeliveryTransaction,

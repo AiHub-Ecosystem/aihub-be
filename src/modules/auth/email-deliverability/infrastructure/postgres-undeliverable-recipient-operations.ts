@@ -6,9 +6,19 @@ import type {
   ListingStatus,
   UndeliverableRecipientRepository,
 } from '@/modules/auth/email-deliverability/application/undeliverable-recipient-operations.port';
+import type {
+  RekeyActiveOutcome,
+  RekeyableListing,
+} from '@/modules/auth/email-deliverability/application/undeliverable-recipient-rekey';
+import {
+  UNDELIVERABLE_RECIPIENT_PURPOSE,
+  fingerprintAddresses,
+  lockUndeliverableRecipientFingerprints,
+} from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
   authQueryRows,
   authTransaction,
+  isUniqueViolation,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import {
   EnvelopeCipher,
@@ -43,6 +53,138 @@ export class PostgresUndeliverableRecipientRepository
       throw internalError('Undeliverable Recipient address is unavailable', {
         cause: error,
       });
+    }
+  }
+
+  fingerprintFor(keyVersion: string, address: string): string {
+    const fingerprint = fingerprintAddresses(
+      address,
+      this.secrets,
+      UNDELIVERABLE_RECIPIENT_PURPOSE,
+    ).find(({ keyVersion: version }) => version === keyVersion);
+    if (fingerprint === undefined) {
+      throw internalError('Undeliverable Recipient address is unavailable');
+    }
+    return fingerprint.addressHmac;
+  }
+
+  seal(address: string): string {
+    return new EnvelopeCipher(
+      this.secrets,
+      'self-describing',
+      'v1',
+      UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES,
+    ).seal(address);
+  }
+
+  currentKeyId(): string {
+    return this.secrets.currentKeyId;
+  }
+
+  async keyReferences(): Promise<
+    readonly {
+      readonly keyVersion: string;
+      readonly active: number;
+      readonly closed: number;
+    }[]
+  > {
+    const rows = await authQueryRows<{
+      readonly key_version: string;
+      readonly active: number;
+      readonly closed: number;
+    }>(
+      this.client,
+      `SELECT key_version,
+              count(*) FILTER (WHERE removed_at IS NULL)::int AS active,
+              count(*) FILTER (WHERE removed_at IS NOT NULL)::int AS closed
+       FROM undeliverable_recipients
+       GROUP BY key_version
+       ORDER BY key_version`,
+      [],
+    );
+    return rows.map((row) => ({
+      keyVersion: row.key_version,
+      active: row.active,
+      closed: row.closed,
+    }));
+  }
+
+  async listActiveOutsideKey(input: {
+    readonly keyId: string;
+    readonly afterId: string;
+    readonly limit: number;
+  }): Promise<readonly RekeyableListing[]> {
+    const rows = await authQueryRows<{
+      readonly id: string;
+      readonly key_version: string;
+      readonly address_ciphertext: string;
+      readonly address_hmac: string;
+    }>(
+      this.client,
+      `SELECT id, key_version, address_ciphertext, address_hmac
+       FROM undeliverable_recipients
+       WHERE removed_at IS NULL AND key_version <> $1 AND id > $2
+       ORDER BY id
+       LIMIT $3`,
+      [input.keyId, input.afterId, input.limit],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      keyVersion: row.key_version,
+      addressCiphertext: row.address_ciphertext,
+      addressHmac: row.address_hmac,
+    }));
+  }
+
+  async countActiveOutsideKey(keyId: string): Promise<number> {
+    const [row] = await authQueryRows<{ readonly count: number }>(
+      this.client,
+      `SELECT count(*)::int AS count
+       FROM undeliverable_recipients
+       WHERE removed_at IS NULL AND key_version <> $1`,
+      [keyId],
+    );
+    return row?.count ?? 0;
+  }
+
+  async rekeyActive(input: {
+    readonly id: string;
+    readonly sourceKeyVersion: string;
+    readonly sourceCiphertext: string;
+    readonly sourceHmac: string;
+    readonly keyVersion: string;
+    readonly addressHmac: string;
+    readonly addressCiphertext: string;
+  }): Promise<RekeyActiveOutcome> {
+    try {
+      return await authTransaction(this.client, async (transaction) => {
+        await lockUndeliverableRecipientFingerprints(transaction, [
+          { keyVersion: input.sourceKeyVersion, addressHmac: input.sourceHmac },
+          { keyVersion: input.keyVersion, addressHmac: input.addressHmac },
+        ]);
+        const rows = await authQueryRows<{ readonly id: string }>(
+          transaction,
+          `UPDATE undeliverable_recipients
+           SET key_version = $5, address_hmac = $6, address_ciphertext = $7
+           WHERE id = $1 AND removed_at IS NULL
+             AND key_version = $2 AND address_ciphertext = $3
+             AND address_hmac = $4
+           RETURNING id`,
+          [
+            input.id,
+            input.sourceKeyVersion,
+            input.sourceCiphertext,
+            input.sourceHmac,
+            input.keyVersion,
+            input.addressHmac,
+            input.addressCiphertext,
+          ],
+        );
+        return rows.length === 1 ? 'rekeyed' : 'changed';
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return 'duplicate_active';
+      throw error;
     }
   }
 

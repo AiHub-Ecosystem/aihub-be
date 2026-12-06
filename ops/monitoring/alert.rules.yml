@@ -279,7 +279,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "027a3a0d58481c80141d83acb9bc27fca5abed0a04b0c17a4baa00049681a789"
+          rules_sha256: "8174f56a42717e697782b755252a7cb4e050898c7a153c428dbc54866a8ff4e6"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -536,6 +536,22 @@ groups:
           summary: "AIHUB Resend webhook has been silent"
           description: "{{ $labels.job }} accepted at least 20 email handoffs in six hours but received no valid signed webhook event. Check the endpoint, Vault secret, Resend delivery attempts and replay path."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
+
+      # A dispatch held by an active listing under a key version this
+      # instance lacks (#2307). The gauge tracks the condition itself, so
+      # the alert stays firing for as long as mail is held, even when no
+      # dispatch is attempted and the counter stops rising.
+      - alert: AIHUBEmailDispatchHeldUnavailableListing
+        expr: max by (job) (aihub_email_outbox_undeliverable_key_held) == 1
+        for: 5m
+        labels:
+          severity: critical
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB email dispatch is held by an Undeliverable Recipient listing under a missing key version"
+          description: "{{ $labels.job }} held email dispatch because an active Undeliverable Recipient listing depends on a key version this instance does not hold. Restore the key or re-key the active listings; see the email-outbox runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#undeliverable-recipient-key-retirement-2307
 
   - name: aihub-certificates-and-clock
     rules:

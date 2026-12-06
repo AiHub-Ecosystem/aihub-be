@@ -60,6 +60,35 @@ const ADDRESS_COUNTER_TABLES = [
 
 export const ADDRESS_COUNTER_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The advisory lock key serializing one address across every retained
+ * fingerprint, shared by the webhook receiver and the rekey writer so both
+ * acquire in the same sorted order and cannot deadlock (#2307 review).
+ */
+export function undeliverableRecipientLockKey(
+  fingerprint: AuthAddressFingerprint,
+): string {
+  return `undeliverable-recipient:${fingerprint.keyVersion}:${fingerprint.addressHmac}`;
+}
+
+export async function lockUndeliverableRecipientFingerprints(
+  client: AuthSqlClient,
+  fingerprints: readonly AuthAddressFingerprint[],
+): Promise<void> {
+  const sorted = [...fingerprints].sort((a, b) =>
+    `${a.keyVersion}:${a.addressHmac}`.localeCompare(
+      `${b.keyVersion}:${b.addressHmac}`,
+    ),
+  );
+  for (const fingerprint of sorted) {
+    await authQueryRows(
+      client,
+      'WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) SELECT 1 AS locked FROM lock',
+      [undeliverableRecipientLockKey(fingerprint)],
+    );
+  }
+}
+
 export function fingerprintAddresses(
   address: string,
   secrets: EmailOutboxRuntimeSecrets | undefined,

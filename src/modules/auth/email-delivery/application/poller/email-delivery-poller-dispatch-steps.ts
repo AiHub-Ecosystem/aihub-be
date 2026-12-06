@@ -130,16 +130,11 @@ export class EmailDeliveryPollerDispatchSteps {
       // Both are failures to report, not cancellations: after the claim, fail
       // durably so the erased payload cannot sit in the queue unnoticed, and
       // the distinct codes carry each case to an operator.
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: now,
-        errorCode:
-          delivery === 'key_unavailable'
-            ? 'key_unavailable'
-            : 'payload_unreadable',
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failUnreadablePayload(
+        request,
+        now,
+        delivery === 'key_unavailable',
+      );
     }
     if (delivery === undefined) {
       // Nothing was left to send: the payload was erased before it was claimed.
@@ -189,6 +184,19 @@ export class EmailDeliveryPollerDispatchSteps {
     readonly message: EmailMessage;
     readonly now: Date;
   }): Promise<EmailDispatchOutcome | EmailProviderSendResult> {
+    // A held row must consume no send capacity, so this read-only check runs
+    // before the outage permit, the invitation recipient allowance, the rate
+    // slot and the daily budget are spent (#2307 review). A listing committed
+    // after it appears is still caught by the reservation statement, which
+    // then holds the row without spending an attempt; that one row may have
+    // taken capacity the ports cannot refund, which the next pass avoids.
+    if (await this.store.hasUnavailableUndeliverableListing()) {
+      return this.maintenance.deferHeldUndeliverableKeyDispatch(
+        input.request,
+        this.now(),
+        DEFER_RETRY_MS,
+      );
+    }
     const permit = await this.acquireProviderSendPermit({
       request: input.request,
       message: input.message,
@@ -344,12 +352,13 @@ export class EmailDeliveryPollerDispatchSteps {
       await this.pause.releaseProbe(permit.probeToken);
       throw error;
     }
-    if (reservation === 'recipient_undeliverable') {
+    if (reservation !== 'reserved') {
       await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.cancel(
+      return this.maintenance.settleReservationRefusal(
         request,
-        'recipient_undeliverable',
+        reservation,
         this.now(),
+        DEFER_RETRY_MS,
       );
     }
 
@@ -362,13 +371,11 @@ export class EmailDeliveryPollerDispatchSteps {
       handoffAt.getTime() - request.createdAt.getTime() >= policy.staleCutoffMs
     ) {
       await this.pause.releaseProbe(permit.probeToken);
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: handoffAt,
-        errorCode: policy.staleOutcome.errorCode,
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failRequest(
+        request,
+        handoffAt,
+        policy.staleOutcome.errorCode,
+      );
     }
     if (
       credential !== undefined &&
@@ -449,13 +456,11 @@ export class EmailDeliveryPollerDispatchSteps {
     }
 
     if (response.status === 400 || response.status === 422) {
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: responseReceivedAt,
-        errorCode: 'provider_permanent_rejection',
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failRequest(
+        request,
+        responseReceivedAt,
+        'provider_permanent_rejection',
+      );
     }
 
     if (response.status < 200 || response.status >= 300) {

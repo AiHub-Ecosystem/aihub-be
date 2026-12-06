@@ -9,6 +9,7 @@ import {
   registerEmailDeliveryMetrics,
   setEmailOutboxBacklogSource,
   setEmailOutboxCancellationSource,
+  setEmailOutboxUndeliverableKeyHeldSource,
   setEmailOutboxWalHealthSource,
   setEmailProviderOutageDurationSource,
 } from './email-delivery-metrics';
@@ -341,6 +342,31 @@ describe('email outbox cancellation metrics', () => {
 
     expect(await getMetrics()).not.toContain(
       'aihub_email_delivery_cancelled_timestamp_seconds{',
+    );
+  });
+});
+
+describe('email outbox undeliverable key held gauge', () => {
+  afterEach(() => {
+    setEmailOutboxUndeliverableKeyHeldSource(undefined);
+  });
+
+  it('keeps the last value when the held read fails instead of reporting not-held', async () => {
+    let healthy = true;
+    setEmailOutboxUndeliverableKeyHeldSource(async () => {
+      if (!healthy) throw new Error('database unavailable');
+      return true;
+    });
+    expect(await getMetrics()).toContain(
+      'aihub_email_outbox_undeliverable_key_held 1',
+    );
+    healthy = false;
+    expect(await getMetrics()).toContain(
+      'aihub_email_outbox_undeliverable_key_held 1',
+    );
+    setEmailOutboxUndeliverableKeyHeldSource(async () => false);
+    expect(await getMetrics()).toContain(
+      'aihub_email_outbox_undeliverable_key_held 0',
     );
   });
 });

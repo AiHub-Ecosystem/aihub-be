@@ -37,6 +37,7 @@ export interface EmailDeliveryPollerMaintenanceOptions {
     kind: EmailDeliveryKind,
     reason: 'missing' | 'malformed',
   ) => void;
+  readonly onUndeliverableKeyHeld?: () => void;
 }
 
 /** Keeps queued-row cleanup and terminal reporting active during provider outages. */
@@ -114,6 +115,55 @@ export class EmailDeliveryPollerMaintenance {
       retryAt: new Date(now.getTime() + retryAfterMs),
     });
     return 'deferred';
+  }
+
+  /** Hands a row back unsent while an active listing depends on a key version this instance lacks (#2307). */
+  async deferHeldUndeliverableKeyDispatch(
+    request: EmailDeliveryRequestRecord,
+    now: Date,
+    retryAfterMs: number,
+  ): Promise<'deferred'> {
+    this.options.onUndeliverableKeyHeld?.();
+    return this.defer(request, now, retryAfterMs);
+  }
+
+  async settleReservationRefusal(
+    request: EmailDeliveryRequestRecord,
+    reservation: 'recipient_undeliverable' | 'held_unavailable_listing',
+    now: Date,
+    retryAfterMs: number,
+  ): Promise<'cancelled' | 'deferred'> {
+    return reservation === 'recipient_undeliverable'
+      ? this.cancel(request, 'recipient_undeliverable', now)
+      : this.deferHeldUndeliverableKeyDispatch(request, now, retryAfterMs);
+  }
+
+  async failUnreadablePayload(
+    request: EmailDeliveryRequestRecord,
+    now: Date,
+    keyUnavailable: boolean,
+  ): Promise<'failed'> {
+    await this.store.markFailed({
+      id: request.id,
+      failedAt: now,
+      errorCode: keyUnavailable ? 'key_unavailable' : 'payload_unreadable',
+      owner: this.options.owner,
+    });
+    return 'failed';
+  }
+
+  async failRequest(
+    request: EmailDeliveryRequestRecord,
+    failedAt: Date,
+    errorCode: EmailDeliveryErrorCode,
+  ): Promise<'failed'> {
+    await this.store.markFailed({
+      id: request.id,
+      failedAt,
+      errorCode,
+      owner: this.options.owner,
+    });
+    return 'failed';
   }
 
   async recordProviderAccepted(

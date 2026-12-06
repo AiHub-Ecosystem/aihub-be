@@ -13,8 +13,16 @@ import type { EmailDeliveryKind } from './email-kind-handler.registry';
 /** A kind as persisted; it may be one only a newer release knows (ADR-0128). */
 export type PersistedEmailDeliveryKind = string;
 
-/** Whether `reserveAttempt` spent an attempt or refused an Undeliverable Recipient. */
-export type EmailAttemptReservation = 'reserved' | 'recipient_undeliverable';
+/**
+ * Whether `reserveAttempt` spent an attempt, refused an Undeliverable
+ * Recipient, or held the row because an active listing depends on a key
+ * version this instance does not hold (#2307). A held row stays queued:
+ * neither a cancellation nor a spent attempt is durable for it.
+ */
+export type EmailAttemptReservation =
+  | 'reserved'
+  | 'recipient_undeliverable'
+  | 'held_unavailable_listing';
 
 export interface EmailDispatchClaimPort {
   claim(
@@ -38,9 +46,13 @@ export interface EmailDispatchAttemptOutcomePort {
    *
    * The same statement refuses a recipient on the Undeliverable Recipient List
    * and spends nothing then. It is the point a listing and a send are ordered
-   * at: a listing committed before it stops the send, one committed after it
-   * leaves the call already under way to complete (#2237). A lookup that
-   * cannot run throws, so the request is never treated as sendable.
+   * at: a listing committed before it stops the send, one committed after
+   * it leaves the call already under way to complete (#2237). The same
+   * statement also holds the row, spending nothing and cancelling nothing,
+   * while any active listing carries a key version absent from this
+   * instance's keyring, so an unmatchable listing can never read as empty
+   * (#2307). A lookup that cannot run throws, so the request is never
+   * treated as sendable.
    */
   reserveAttempt(input: {
     readonly id: string;
@@ -48,6 +60,16 @@ export interface EmailDispatchAttemptOutcomePort {
     readonly owner: string;
     readonly recipient: string;
   }): Promise<EmailAttemptReservation>;
+  /**
+   * Read-only version of the held condition in `reserveAttempt`, checked
+   * before any send capacity is spent (#2307 review). True only while an
+   * active listing carries a key version absent from this instance's
+   * keyring. It spends no attempt and holds no lease, so the poller can
+   * defer without taking a rate slot, daily budget, or recipient allowance.
+   * The reservation statement remains the ordering point for a listing
+   * committed between this check and that statement.
+   */
+  hasUnavailableUndeliverableListing(): Promise<boolean>;
   /**
    * Every transition below carries the claimer's identity. A batch can outlive its
    * lease under a database stall or a paused process, and a claim that lapsed and

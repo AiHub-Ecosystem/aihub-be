@@ -81,6 +81,7 @@ import {
   emailOutboxLeaseOwner,
   reportEmailProviderConfigurationFailure,
   reportTerminalEmailDeliveryFailure,
+  reportUndeliverableKeyHeldDispatch,
   reportUnrecognisedEmailPayload,
 } from './infrastructure/email-outbox-poller.scheduler';
 import {
@@ -251,6 +252,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
             shouldStop: isShuttingDown,
             onTerminalFailure: reportTerminalEmailDeliveryFailure,
             onUnrecognisedPayload: reportUnrecognisedEmailPayload,
+            onUndeliverableKeyHeld: reportUndeliverableKeyHeldDispatch,
             onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
             onProviderMessageIdParseError:
               recordEmailProviderMessageIdParseError,
@@ -290,9 +292,9 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         const walSlotName = emailDeliveryWalSlot(
           configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
         );
-        const store = new PostgresEmailDispatchStore(
+        const store = PostgresEmailDispatchStore.withKeyring(
           runtime.prisma,
-          undefined,
+          secrets.getSnapshot().emailOutbox,
           walSlotName,
         );
         return new EmailOutboxPollerScheduler({
@@ -322,6 +324,12 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
               runtime.prisma,
               secrets.getSnapshot().emailOutbox,
             ),
+          hasUnavailableUndeliverableListing: () =>
+            store.hasUnavailableUndeliverableListing(),
+          emailOutboxKeyring: {
+            currentKeyId: secrets.getSnapshot().emailOutbox.currentKeyId,
+            loadedKeyIds: Object.keys(secrets.getSnapshot().emailOutbox.keys),
+          },
         });
       },
       inject: [

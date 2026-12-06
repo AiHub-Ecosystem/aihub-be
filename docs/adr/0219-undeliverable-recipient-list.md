@@ -1,6 +1,6 @@
 # ADR-0219: Undeliverable Recipient List
 
-- Status: Accepted; amended by ADR-0225
+- Status: Accepted; amended by ADR-0225; amended by [ADR-0234](0234-keep-recipient-protection-across-outbox-key-retirement.md) (#2307; implemented)
 - Date: 2026-12-02
 - Approval: User approval of the recommended options for Q1–Q26 in the #384 design discussion.
 - Related issues: [#384](https://github.com/AiHub-Ecosystem/aihub-be/issues/384), [#2237](https://github.com/AiHub-Ecosystem/aihub-be/issues/2237), [#750](https://github.com/AiHub-Ecosystem/aihub-be/issues/750)

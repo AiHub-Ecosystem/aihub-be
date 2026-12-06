@@ -9,6 +9,7 @@ import { undeliverableReason } from '@/modules/auth/email-deliverability/applica
 import {
   UNDELIVERABLE_RECIPIENT_PURPOSE,
   fingerprintAddresses,
+  lockUndeliverableRecipientFingerprints,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
   type AuthRepositoryClient,
@@ -91,18 +92,7 @@ export class PostgresResendWebhookReceiver
           );
         }
         // Every retained key participates so a rotation shares the same address lock.
-        for (const retained of fingerprints) {
-          await authQueryRows(
-            transaction,
-            'WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) SELECT 1 AS locked FROM lock',
-            [
-              'undeliverable-recipient:' +
-                retained.keyVersion +
-                ':' +
-                retained.addressHmac,
-            ],
-          );
-        }
+        await lockUndeliverableRecipientFingerprints(transaction, fingerprints);
         const parameters: string[] = [];
         const clauses = fingerprints.map(({ keyVersion, addressHmac }) => {
           parameters.push(keyVersion, addressHmac);

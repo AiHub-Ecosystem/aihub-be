@@ -314,6 +314,12 @@ const mfaKeyStatusDescriptor = cliRunnerDescriptor(
   'runMfaKeyStatusCommand',
   'MFA keyring status command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRekeyCommand>} */
+const undeliverableRecipientRekeyDescriptor = cliRunnerDescriptor(
+  'commands/undeliverable-recipient',
+  'runUndeliverableRecipientRekeyCommand',
+  'Undeliverable Recipient rekey command is unavailable',
+);
 
 /** @template {CliRunner} T @param {CliRunnerDescriptor<T>} descriptor @param {Parameters<T>} args */
 async function runCliCommand(descriptor, ...args) {
@@ -364,6 +370,11 @@ async function runMfaReseal(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/mfa-keyring').runMfaKeyStatusCommand>[0]} input */
 async function runMfaKeyStatus(input) {
   return runCliCommand(mfaKeyStatusDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRekeyCommand>[0]} input */
+async function runUndeliverableRecipientRekey(input) {
+  return runCliCommand(undeliverableRecipientRekeyDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>[0]} input */
@@ -1435,6 +1446,24 @@ async function mfaKeyStatusCommand(options) {
   await runMfaKeyStatus({ databaseUrl });
 }
 
+/** @param {CliOptions} options */
+async function undeliverableRecipientRekeyCommand(options) {
+  const toKey = requiredOption(options, 'to-key');
+  requiredOption(options, 'target');
+  const batchSize = positiveIntegerOption(options, 'batch-size', '100');
+  if (batchSize > 1000) usageError();
+  const safety = requireOperatorSafety(
+    await prepareOperatorMutation('email:undeliverable:rekey', options),
+  );
+  await runUndeliverableRecipientRekey({
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    toKey,
+    batchSize,
+    dryRun: options.get('dry-run')?.trim().toLowerCase() === 'true',
+  });
+  void safety;
+}
+
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
 /** @param {CliOptions} options */
 async function revokeAllRefreshSessionsCommand(options) {
@@ -1878,6 +1907,10 @@ async function main() {
   }
   if (command === 'mfa:key-status') {
     await mfaKeyStatusCommand(options);
+    return;
+  }
+  if (command === 'email:undeliverable:rekey') {
+    await undeliverableRecipientRekeyCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {
