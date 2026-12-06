@@ -56,7 +56,7 @@ case "$1" in
     ;;
   logs) cat "$FAKE_AGENT_LOG" 2>/dev/null; true ;;
   inspect)
-    if [[ "$3" == '{{.HostConfig.StopTimeout}}' ]]; then
+    if [[ "$3" == '{{.Config.StopTimeout}}' ]]; then
       printf '%s\n' "${FAKE_STOP_TIMEOUT_SECONDS:-}"
     else
       printf '2026-10-19T07:03:16.163648952Z\n'

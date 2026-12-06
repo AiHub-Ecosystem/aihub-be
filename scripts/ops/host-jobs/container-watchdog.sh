@@ -173,7 +173,7 @@ while IFS='|' read -r id name service revision state; do
       # Drain budget comes from the container's own stop timeout, which Compose
       # sets from stop_grace_period, so a watchdog restart gets the same budget a
       # deploy does (#832); never guess a shorter one when it cannot be read.
-      elif ! stop_timeout_seconds=$("${docker[@]}" inspect -f '{{.HostConfig.StopTimeout}}' "$name" 2>/dev/null) \
+      elif ! stop_timeout_seconds=$("${docker[@]}" inspect -f '{{.Config.StopTimeout}}' "$name" 2>/dev/null) \
         || [[ ! "$stop_timeout_seconds" =~ ^[0-9]+$ ]] || ((stop_timeout_seconds == 0)); then
         log_line "restart_skipped name=$name revision=${revision:-unknown} reason=stop_timeout_unavailable"
         status=1
