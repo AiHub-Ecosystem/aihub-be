@@ -49,10 +49,11 @@ returns so one locked step never runs two route changes; the next run's probe
 thresholds decide the transition. A flag for a slot that is not the live slot is
 removed under the lock, so it cannot keep the gauge at 1 without withdrawing the
 live route. TERM removes the route-change snapshot; the next lock holder removes
-stale `route-change.*` snapshots after KILL or reboot. When a change and its
-rollback both fail, the watchdog appends the route command output to its log and
-retains the snapshot as `route-change-repair.<suffix>`; `status` and stale
-cleanup leave that name alone for operator repair.
+stale `route-change.*` snapshots after KILL or reboot. The watchdog appends a
+route command's output to its log only when the command fails. When a change and
+its rollback both fail, it also retains the snapshot as
+`route-change-repair.<suffix>`; `status` and stale cleanup leave that name alone
+for operator repair.
 
 Probes report `success`, `failed`, or `unknown`. Only a slot's failure advances
 the failure counter: a missing, exited, or restarting container, or an HTTP probe
@@ -131,11 +132,25 @@ On the loaded host, time `docker exec` plus the probe for the socket-mode slot.
 The outer exec deadline is eight seconds and must stay longer than the probe's
 own five seconds.
 
-1. Enable Sandbox only and record the active service and timestamp. Use
-   `docker kill --signal=SIGSTOP <active-sandbox-container>` under supervision.
+1. Enable Sandbox only and record the active service and timestamp. Under
+   supervision, stop the application process, not the container: PID 1 is
+   `docker-init`, so `docker kill --signal=SIGSTOP` leaves the application
+   serving. Read the init process's only child, confirm it is one PID and the
+   application, then signal that PID:
+
+   ```sh
+   c=<active-sandbox-container>
+   pid=$(sudo -n docker exec "$c" node -p "require('fs').readFileSync('/proc/1/task/1/children','utf8').trim()")
+   sudo -n docker exec "$c" node -p "require('fs').readFileSync('/proc/$pid/cmdline','utf8')"
+   sudo -n docker exec "$c" node -e "process.kill($pid,'SIGSTOP')"
+   ```
+
+   Do not select the process by command name: scheduled jobs run in the same
+   container through the same entrypoint.
+
 2. Record both failed probe runs, withdrawal time, controlled 503 body/headers
    (including `/health`), critical alert time, and any unhealthy restart time.
-   Resume the process with `SIGCONT` if required for recovery.
+   Resume the process with `SIGCONT` on the same PID if required for recovery.
 3. Record two successful runs and restoration time. Separately keep the slot
    stopped or down past three restarts/hour and confirm it remains withdrawn.
 4. Recover the same slot, record restoration and alert clearance, and test manual

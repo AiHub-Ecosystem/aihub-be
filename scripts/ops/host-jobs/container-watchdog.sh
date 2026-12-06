@@ -31,6 +31,16 @@ readonly WATCHED_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b vault-
 readonly RESTARTABLE_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b '
 readonly APP_DIR="${APP_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
 
+# A route change prints the whole nginx apply transcript; keep it only on failure.
+run_route_command() {
+  local output status=0
+  output="$(mktemp)" || return 1
+  route_command "$@" >"$output" 2>&1 || status=$?
+  ((status == 0)) || cat "$output" >>"$LOG_FILE"
+  rm -f "$output"
+  return "$status"
+}
+
 watchdog_route_step() {
   local tier="$1" config="$2"
   local probe_status outcome previous= count=0 flag
@@ -46,7 +56,7 @@ watchdog_route_step() {
   [[ -f "$config" ]] || { log_line "route_probe_failed tier=$tier reason=config_missing"; return 1; }
   if route_state_mismatch "$APP_DIR/.aihub-deploy-state" "$tier" "$config"; then
     log_line "route_state_mismatch tier=$tier"
-    route_command reconcile "$tier" >>"$LOG_FILE" 2>&1 ||
+    run_route_command reconcile "$tier" ||
       { log_line "route_reconcile_failed tier=$tier"; return 1; }
     return 0
   fi
@@ -66,11 +76,11 @@ watchdog_route_step() {
   flag="$APP_DIR/.aihub-deploy-state/route-withdrawn-$tier"
   if [[ "$count" == 2 ]]; then
     if [[ "$outcome" == failed && ! -e "$flag" ]]; then
-      route_command withdraw "$tier" >>"$LOG_FILE" 2>&1 ||
+      run_route_command withdraw "$tier" ||
         { log_line "route_withdraw_failed tier=$tier"; return 1; }
       log_line "route_withdrawn tier=$tier"
     elif [[ "$outcome" == success && -e "$flag" ]]; then
-      route_command restore "$tier" >>"$LOG_FILE" 2>&1 ||
+      run_route_command restore "$tier" ||
         { log_line "route_restore_failed tier=$tier"; return 1; }
       log_line "route_restored tier=$tier"
     fi
