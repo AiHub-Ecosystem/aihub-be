@@ -87,6 +87,7 @@ record_release rollback sandbox a old b new image
 [[ ! -e "$STATE_DIR/route-withdrawn-sandbox" ]] || fail 'verified release did not clear flag'
 assert_contains "$METRICS_DIR/route-withdrawal.prom" 'aihub_route_withdrawn{tier="sandbox"} 0' 'release updates gauge'
 
+eval "$(extract run_route_command scripts/ops/host-jobs/container-watchdog.sh)"
 eval "$(extract watchdog_route_step scripts/ops/host-jobs/container-watchdog.sh)"
 eval "$(extract watchdog_routes scripts/ops/host-jobs/container-watchdog.sh)"
 acquire_deploy_lock() { :; }
@@ -106,6 +107,7 @@ probe_slot_health() {
 }
 route_command() {
   printf '%s\n' "$*" >>"$test_root/commands"
+  printf 'nginx transcript for %s\n' "$*"
   [[ "$route_failure" == false ]] || return 1
   if [[ "$1" == withdraw ]]; then
     echo a >"$APP_DIR/.aihub-deploy-state/route-withdrawn-$2"
@@ -126,6 +128,7 @@ watchdog_routes "$API_CONFIG" "$SANDBOX_CONFIG"
 assert_lacks "$test_root/commands" 'restore production' 'first success keeps withdrawal'
 watchdog_routes "$API_CONFIG" "$SANDBOX_CONFIG"
 assert_contains "$test_root/commands" 'restore production' 'second success restores'
+assert_lacks "$test_root/watchdog-log" 'nginx transcript' 'successful route change stays quiet'
 rm "$test_root/commands"
 for dependency in postgres redis; do
   liveness=up

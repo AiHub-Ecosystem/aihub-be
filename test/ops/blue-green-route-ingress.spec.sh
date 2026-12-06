@@ -121,12 +121,16 @@ render_rate_maintenance production "$test_root/site.conf"
 { printf 'events {}\nhttp {\n'; cat "$test_root/site.conf"; printf '}\n'; } >"$test_root/nginx.conf"
 MSYS_NO_PATHCONV=1 docker exec "$nginx_id" nginx -t
 docker exec "$nginx_id" nginx -s reload
+# Old and new nginx workers overlap during a reload, so assert on the responses
+# that satisfied the wait, never on a further request that may reach an old one.
 for attempt in {1..50}; do
   headers="$(curl -si -H 'Host: withdrawn.test' "http://127.0.0.1:$port/v1/auth/session")"
-  [[ "$headers" == *'X-AIHUB-Rate-Maintenance: true'* ]] && break
+  health="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: withdrawn.test' "http://127.0.0.1:$port/health")"
+  [[ "$headers" == *'X-AIHUB-Rate-Maintenance: true'* && "$health" == 200 ]] && break
   # real-timer-ok: wait for nginx reload to retire the old serving workers.
   sleep 0.1
 done
+assert_equals "$health" 200 'maintenance health exception'
+[[ "$headers" == *'X-AIHUB-Rate-Maintenance: true'* ]] || fail 'maintenance handler not served'
 [[ "$headers" != *X-AIHUB-Route-Withdrawn* ]] || fail 'both maintenance handlers rendered'
-assert_equals "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: withdrawn.test' "http://127.0.0.1:$port/health")" 200 'maintenance health exception'
 printf 'PASS ingress probes and real nginx withdrawal/maintenance\n'
