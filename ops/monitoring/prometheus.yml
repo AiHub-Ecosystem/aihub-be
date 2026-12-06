@@ -77,6 +77,8 @@ scrape_configs:
           - grafana.aihubproduction.com:443
           - otel.aihubproduction.com:443
           - s3.wispace.app:443
+          - api-ielts-writing.aihubproduction.com:443
+          - api-ielts-speaking.aihubproduction.com:443
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -97,6 +99,24 @@ scrape_configs:
           - https://api.aihubproduction.com/health
           - https://sandbox.aihubproduction.com/health
           - https://aihubproduction.com/
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: aihub-blackbox-exporter:9115
+
+  # #2320: probe the AI service contract routes; see the http_contract_route_405 module.
+  - job_name: aihub-ai-service-contract
+    scrape_interval: 1m
+    metrics_path: /probe
+    params:
+      module: [http_contract_route_405]
+    static_configs:
+      - targets:
+          - https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1
+          - https://api-ielts-speaking.aihubproduction.com/api/v2/speaking/questions/grading
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

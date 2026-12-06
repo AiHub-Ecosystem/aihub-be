@@ -315,7 +315,7 @@ flowchart LR
   Tunnel[Restricted SSH local forwards]
   Prod[Loopback node, cAdvisor, and PostgreSQL exporters on Production]
   AM[Existing Alertmanager]
-  Public[Five public AIHUB/asset TLS targets]
+  Public[Nine public AIHUB/asset TLS targets]
   Prom --> Net
   Net --> Mon
   Net --> AM
@@ -329,7 +329,7 @@ The `monitoring` Docker network is the existing `172.27.0.0/16` bridge; its obse
 
 On Production, node_exporter listens on `127.0.0.1:9100`, cAdvisor on `127.0.0.1:19101`, postgres_exporter on `127.0.0.1:9187`, and Nginx exposes app metrics on loopback ports `19103` (Production) and `19104` (Sandbox). Those Nginx listeners proxy only the exact `/metrics` path to the active app slot; all other paths return 404. Public API and Sandbox listeners continue to return 404 for `/metrics`. The restricted key's `authorized_keys` `permitopen` list must allow only the five approved loopback destinations `9100`, `19101`, `9187`, `19103`, and `19104`. The monitoring-host tunnel binds the forwards to `172.27.0.1:19100-19104`. The SSH host key is pinned in a separate `known_hosts` file.
 
-On the monitoring host, node_exporter listens on `172.27.0.1:9100`. Redis exporter and blackbox exporter have no published ports and join only their required private Docker networks. The certificate job probes `api.aihubproduction.com`, `sandbox.aihubproduction.com`, `aihubproduction.com`, `www.aihubproduction.com`, and `s3.wispace.app` once per hour.
+On the monitoring host, node_exporter listens on `172.27.0.1:9100`. Redis exporter and blackbox exporter have no published ports and join only their required private Docker networks. The certificate job probes `api.aihubproduction.com`, `sandbox.aihubproduction.com`, `aihubproduction.com`, `www.aihubproduction.com`, `grafana.aihubproduction.com`, `otel.aihubproduction.com`, `s3.wispace.app`, `api-ielts-writing.aihubproduction.com`, and `api-ielts-speaking.aihubproduction.com` once per hour.
 
 Run the PostgreSQL exporter as the Production host's unprivileged account, and the Redis exporter and SSH tunnel as the monitoring host's unprivileged account. Set `AIHUB_PRODUCTION_UID_GID` and `AIHUB_MONITORING_UID_GID` to the corresponding numeric `id -u:id -g` values so each process can read its mode-0600 secret without running as root.
 The SSH tunnel image creates a passwd entry for that monitoring UID/GID because OpenSSH requires one when run under a numeric account.
@@ -513,6 +513,49 @@ Inspect `/api/v1/targets` through the loopback Prometheus tunnel and check the a
 ### Certificates
 
 Inspect the `probe_success` and `probe_ssl_earliest_cert_expiry` series for the named hostname. The probe runs hourly; a failed probe is distinct from an expiry threshold alert.
+
+### AI service contract probe
+
+The `aihub-ai-service-contract` job (#2320) asks the monitoring host's blackbox
+exporter to send a bodyless, credential-free `GET` every minute to the contract
+route AIHUB calls on each private AI service hostname:
+
+| Target                                                                             | Success when                                                |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `https://api-ielts-writing.aihubproduction.com/v3/grading-feedback-task1`          | The route answers `405 Method Not Allowed` (`allow: POST`). |
+| `https://api-ielts-speaking.aihubproduction.com/api/v2/speaking/questions/grading` | The same.                                                   |
+
+The probe treats `405` as success and every other outcome, including `404`,
+DNS failure, and TLS failure, as failure. It sends no body and calls no grading
+logic. `AIHUBAIServiceContractProbeFailed` fires after five minutes without a
+`405`. A `404` means the service is serving a different path: on 2026-12-06 AI
+Writing answered `POST /v3/grading-feedback-task1` with `404` because it served
+`/grading-feedback-task1` without the version prefix. Check
+`probe_http_status_code` and the certificate series for the instance before
+assuming the route changed.
+
+On 2026-12-06, plain `GET` requests to both routes returned `405` with
+`allow: POST`, while a made-up path returned `404`. The provider contracts
+under `docs/contracts/ai-services/` do not describe wrong-method handling, so
+the `405` is observed behaviour, not a documented guarantee. A provider
+framework change that answers a different status breaks the probe; the alert then
+points at the provider, and the status must be re-checked before changing the
+module.
+
+Limits:
+
+- The probe runs on the monitoring host, which is the same machine as the AI
+  Writing VPS (`69.62.74.196`). It cannot report that host being down: a dead
+  host and a dead monitoring stack silence the probe together.
+- It resolves DNS as the public does, not through the resolver cache on the
+  AIHUB host. The Production CD dependency smoke
+  (`scripts/ops/monitoring/probe-runtime-dependencies.cjs`) remains the
+  AIHUB-side view of whether AIHUB can reach the service.
+- An external vantage point belongs to #1664.
+
+The rules reach Prometheus only after the monitoring snapshot is published
+([Alert rule changes](#alert-rule-changes)); until then the hourly drift check
+reports the difference.
 
 ### Edge probe
 
