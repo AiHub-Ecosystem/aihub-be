@@ -136,6 +136,7 @@ describe('nightly mutation testing', () => {
       ),
     );
     expect(targets).toHaveLength(MUTATION_TARGETS.length);
+    expect(new Set(targets)).toHaveSize(MUTATION_TARGETS.length);
     expect(targets).toEqual(expect.arrayContaining(MUTATION_TARGETS));
   });
 
