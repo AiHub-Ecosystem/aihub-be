@@ -1,7 +1,17 @@
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
-import { GradeTask1RequestSchema, GradeTask2RequestSchema } from './grading';
+import { WRITING_ESSAY_MAX_LENGTH } from '@/modules/writing/public/grading-policy';
+
+import {
+  EssaySchema,
+  GradeTask1RequestSchema,
+  GradeTask2RequestSchema,
+} from './grading';
+import {
+  WritingV2GradeTask1RequestSchema,
+  WritingV2GradeTask2RequestSchema,
+} from './v2/grading';
 
 const TASK1_GRADE = {
   question: 'Describe the chart',
@@ -147,5 +157,63 @@ describe.each(TEXT_FIELDS)('%s length', (_name, schema, base, field, limit) => {
     const properties: Record<string, TSchema> = schema.properties;
 
     expect(properties[field]?.description).toMatch(/UTF-16 code units/);
+  });
+});
+
+// #1980: one essay length ceiling behind both Writing majors. All four
+// request schemas must publish the same ceiling; /v2 only adds its word
+// limit to the description, because only /v2 enforces it.
+describe('one essay length ceiling for /v1 and /v2 (#1980)', () => {
+  const ESSAY_FIELDS = [
+    ['/v1 Task 1', GradeTask1RequestSchema, TASK1_GRADE, false],
+    ['/v1 Task 2', GradeTask2RequestSchema, TASK2_GRADE, false],
+    ['/v2 Task 1', WritingV2GradeTask1RequestSchema, TASK1_GRADE, true],
+    ['/v2 Task 2', WritingV2GradeTask2RequestSchema, TASK2_GRADE, true],
+  ] as const;
+
+  it('is owned by Writing policy at the current 20,000 code units', () => {
+    expect(WRITING_ESSAY_MAX_LENGTH).toBe(20_000);
+  });
+
+  it('builds every essay field from the one exported EssaySchema', () => {
+    expect(EssaySchema()).toMatchObject({
+      minLength: 1,
+      maxLength: WRITING_ESSAY_MAX_LENGTH,
+    });
+
+    for (const [, schema] of ESSAY_FIELDS) {
+      const essay = schema.properties.essay as {
+        description?: string;
+        maxLength?: number;
+        minLength?: number;
+      };
+
+      expect(essay.minLength).toBe(1);
+      expect(essay.maxLength).toBe(WRITING_ESSAY_MAX_LENGTH);
+      expect(essay.maxLength).toBe(EssaySchema().maxLength);
+    }
+  });
+
+  it('states the /v2 word limit only in the /v2 descriptions', () => {
+    for (const [, schema, , statesWordLimit] of ESSAY_FIELDS) {
+      const essay = schema.properties.essay as { description?: string };
+
+      expect(essay.description).toContain('UTF-16 code units');
+      expect(
+        essay.description?.includes(
+          'more than 1000 words, counted by whitespace',
+        ) ?? false,
+      ).toBe(statesWordLimit);
+    }
+  });
+
+  it('accepts an essay at the ceiling and refuses one unit over, on both majors', () => {
+    const atLimit = 'a'.repeat(WRITING_ESSAY_MAX_LENGTH);
+    const overLimit = `${atLimit}a`;
+
+    for (const [, schema, base] of ESSAY_FIELDS) {
+      expect(Value.Check(schema, { ...base, essay: atLimit })).toBe(true);
+      expect(Value.Check(schema, { ...base, essay: overLimit })).toBe(false);
+    }
   });
 });

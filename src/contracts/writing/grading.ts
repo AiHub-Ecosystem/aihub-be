@@ -1,9 +1,10 @@
-import { type Static, Type } from '@sinclair/typebox';
+import { type Static, type TString, Type } from '@sinclair/typebox';
 
 import { ModelQuote, ModelText } from '@/contracts/model-text';
 import {
   CRITERION_IDS,
   TASK1_IMAGE_URL_MAX_LENGTH,
+  WRITING_ESSAY_MAX_LENGTH,
 } from '@/modules/writing/public/grading-policy';
 
 import { ChartTypeSchema } from './task1';
@@ -39,6 +40,21 @@ const BandSchema = Type.Number({ minimum: 0, maximum: 9, multipleOf: 0.5 });
 const LENGTH_UNIT_NOTE =
   'The limit counts UTF-16 code units. A character outside the Basic Multilingual Plane, such as most emoji, counts as 2.';
 
+/**
+ * The one essay field both Writing majors publish (#1980). The /v1 and /v2
+ * Task 1 and Task 2 request contracts all build their `essay` from this
+ * schema, so the length ceiling cannot diverge between majors. /v2 passes
+ * its own description to state its additional word limit; the ceiling
+ * itself never varies.
+ */
+export function EssaySchema(description: string = LENGTH_UNIT_NOTE): TString {
+  return Type.String({
+    minLength: 1,
+    maxLength: WRITING_ESSAY_MAX_LENGTH,
+    description,
+  });
+}
+
 export const CriterionIdSchema = Type.Union(
   CRITERION_IDS.map((value) => Type.Literal(value)),
 );
@@ -51,11 +67,7 @@ export const GradeTask1RequestSchema = Type.Object(
       description: LENGTH_UNIT_NOTE,
     }),
     chart_type: ChartTypeSchema,
-    essay: Type.String({
-      minLength: 1,
-      maxLength: 20_000,
-      description: LENGTH_UNIT_NOTE,
-    }),
+    essay: EssaySchema(),
     image_url: Type.String({
       format: 'uri',
       pattern: '^[hH][tT][tT][pP][sS]://',
@@ -83,11 +95,7 @@ export const GradeTask2RequestSchema = Type.Object(
       maxLength: 200,
       description: LENGTH_UNIT_NOTE,
     }),
-    essay: Type.String({
-      minLength: 1,
-      maxLength: 20_000,
-      description: LENGTH_UNIT_NOTE,
-    }),
+    essay: EssaySchema(),
     language: Type.Optional(LanguageSchema),
   },
   { additionalProperties: false },

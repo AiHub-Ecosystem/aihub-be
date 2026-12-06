@@ -10,6 +10,7 @@ import {
 import {
   BandSchema,
   CriterionIdSchema,
+  EssaySchema,
   GradeTask1RequestSchema,
   GradeTask2RequestSchema,
 } from '@/contracts/writing/grading';
@@ -21,11 +22,9 @@ const ESSAY_WORD_NOTE = `An essay of more than ${WRITING_V2_ESSAY_MAX_WORDS} wor
 export const WritingV2GradeTask1RequestSchema = Type.Object(
   {
     ...GradeTask1RequestSchema.properties,
-    essay: Type.String({
-      minLength: 1,
-      maxLength: 20_000,
-      description: `The limit counts UTF-16 code units. ${ESSAY_WORD_NOTE}`,
-    }),
+    essay: EssaySchema(
+      `The limit counts UTF-16 code units. ${ESSAY_WORD_NOTE}`,
+    ),
   },
   { additionalProperties: false },
 );
@@ -33,11 +32,9 @@ export const WritingV2GradeTask1RequestSchema = Type.Object(
 export const WritingV2GradeTask2RequestSchema = Type.Object(
   {
     ...GradeTask2RequestSchema.properties,
-    essay: Type.String({
-      minLength: 1,
-      maxLength: 20_000,
-      description: `The limit counts UTF-16 code units. ${ESSAY_WORD_NOTE}`,
-    }),
+    essay: EssaySchema(
+      `The limit counts UTF-16 code units. ${ESSAY_WORD_NOTE}`,
+    ),
   },
   { additionalProperties: false },
 );
