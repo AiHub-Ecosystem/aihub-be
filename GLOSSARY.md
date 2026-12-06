@@ -37,14 +37,18 @@ adapters, and is meant to change without its neighbours changing.
 _Avoid_: service, package, bounded context
 
 **Module public seam**:
-What one business module exposes for another to use, which is exactly what its
-Nest module lists in `exports:` — plus the module class itself for wiring, and
-any file that declares `module 'fastify'` because it extends the request type
-every module shares. A Nest decorator is a seam too: `GradedRequest` and
-`RequireOperation` are composed across modules by applying them, not by
-resolving them, so no `exports:` array can ever list them. A dependency-cruiser
-rule recognises a seam by file path, so it exempts a whole file rather than one
-symbol within it (ADR-0066). Anything a module keeps to itself is its internals.
+What one business module exposes for another to use (ADR-0106, which supersedes
+ADR-0066): its module composition root, its `application/**.port.ts` contracts,
+a shared Fastify request primitive that declares `module 'fastify'`, a symbol
+its Nest module publishes through `exports:`, an explicit `public/` facade, or
+a Nest decorator. Plain TypeScript APIs — functions, constants, and types that
+are not providers — travel through the `public/` facade. A Nest decorator is a
+seam too: `GradedRequest` and `RequireOperation` are composed across modules by
+applying them, not by resolving them, so no `exports:` array can ever list
+them. A dependency-cruiser rule recognises a seam by file path, so it exempts a
+whole file rather than one symbol within it. Certain high-volume edges are
+pinned to a narrower subset of this set (ADR-0156). Anything a module keeps to
+itself is its internals.
 _Avoid_: public API, exported surface, barrel
 
 **Dependency seam**:
