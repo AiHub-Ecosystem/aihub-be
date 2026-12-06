@@ -17,7 +17,6 @@ readonly STATE_DIR=${AIHUB_CONTAINER_WATCHDOG_STATE_DIR:-$HOME/.aihub-container-
 readonly LOG_FILE=${AIHUB_CONTAINER_WATCHDOG_LOG:-$HOME/aihub-container-watchdog.log}
 readonly RESTART_LIMIT=3
 readonly RESTART_WINDOW_SECONDS=3600
-readonly STOP_TIMEOUT_SECONDS=30
 readonly MAX_AGE_SECONDS=300
 # An event series is dropped this long after its last event, so the state
 # does not grow with every deployed revision.
@@ -171,8 +170,15 @@ while IFS='|' read -r id name service revision state; do
       recent=$(awk -v cutoff=$((now - RESTART_WINDOW_SECONDS)) '$1 > cutoff' "$history" 2>/dev/null)
       if (($(grep -c . <<<"$recent") >= RESTART_LIMIT)); then
         log_line "restart_skipped name=$name revision=${revision:-unknown} reason=limit restarts=$RESTART_LIMIT window_seconds=$RESTART_WINDOW_SECONDS"
-      elif timeout --signal=TERM --kill-after=5s $((STOP_TIMEOUT_SECONDS + 60))s \
-        sudo -n docker restart -t "$STOP_TIMEOUT_SECONDS" "$name" >/dev/null 2>&1; then
+      # Drain budget comes from the container's own stop timeout, which Compose
+      # sets from stop_grace_period, so a watchdog restart gets the same budget a
+      # deploy does (#832); never guess a shorter one when it cannot be read.
+      elif ! stop_timeout_seconds=$("${docker[@]}" inspect -f '{{.HostConfig.StopTimeout}}' "$name" 2>/dev/null) \
+        || [[ ! "$stop_timeout_seconds" =~ ^[0-9]+$ ]] || ((stop_timeout_seconds == 0)); then
+        log_line "restart_skipped name=$name revision=${revision:-unknown} reason=stop_timeout_unavailable"
+        status=1
+      elif timeout --signal=TERM --kill-after=5s $((stop_timeout_seconds + 60))s \
+        sudo -n docker restart -t "$stop_timeout_seconds" "$name" >/dev/null 2>&1; then
         printf '%s\n' "$recent" "$now" | grep . >"$history"
         synthetic_events+="watchdog_restart|-|$name|$service||$revision|$now"$'\n'
         log_line "restarted name=$name revision=${revision:-unknown} reason=unhealthy"
