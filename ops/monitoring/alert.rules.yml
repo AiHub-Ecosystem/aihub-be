@@ -279,7 +279,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "027a3a0d58481c80141d83acb9bc27fca5abed0a04b0c17a4baa00049681a789"
+          rules_sha256: "748b6ce5c47a2df687bebcb2b06244b8396c3d9b3dba675412a8d63b92959090"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -582,6 +582,20 @@ groups:
           summary: "An AIHUB or asset TLS certificate expires within 14 days"
           description: "Certificate expiry probe target {{ $labels.instance }} is within 14 days."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates
+
+  # #2320: the AI service contract routes; see the http_contract_route_405 module.
+  - name: aihub-ai-service-contracts
+    rules:
+      - alert: AIHUBAIServiceContractProbeFailed
+        expr: probe_success{job="aihub-ai-service-contract"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          owner: aihub-operations
+        annotations:
+          summary: "An AI service contract route is unreachable or missing"
+          description: "{{ $labels.instance }} did not answer 405 to GET for five minutes. The hostname may lack a DNS record, its TLS certificate may be invalid, or the contract route may be missing."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#ai-service-contract-probe
 
   # #291: black-box edge probe and dead-man's switch for host scheduled jobs.
   # The job metrics come from files the jobs write for node-exporter's textfile
