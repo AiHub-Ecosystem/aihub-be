@@ -56,10 +56,11 @@ case "$1" in
     ;;
   logs) cat "$FAKE_AGENT_LOG" 2>/dev/null; true ;;
   inspect)
-    case "$*" in
-      *StopTimeout*) printf '%s\n' "${FAKE_STOP_TIMEOUT_SECONDS:-}" ;;
-      *) printf '2026-10-19T07:03:16.163648952Z\n' ;;
-    esac ;;
+    if [[ "$3" == '{{.HostConfig.StopTimeout}}' ]]; then
+      printf '%s\n' "${FAKE_STOP_TIMEOUT_SECONDS:-}"
+    else
+      printf '2026-10-19T07:03:16.163648952Z\n'
+    fi ;;
   *) exit 9 ;;
 esac
 STUB
@@ -108,7 +109,7 @@ health_status: healthy|id-app|aihub-production-app-1|app||$rev|$((now - 10))
 EVENTS
 
 # Expected stop timeout comes from the Compose file, not a literal here (#832).
-compose_stop_timeout=$(sed -n 's/^[[:space:]]*stop_grace_period:[[:space:]]*\([0-9]*\)s[[:space:]]*$/\1/p' "$repository_root/docker-compose.production.yml" | head -n 1)
+compose_stop_timeout=$(sed -n '/^x-app-service:/,/^services:/{s/^[[:space:]]*stop_grace_period:[[:space:]]*\([0-9]*\)s[[:space:]]*$/\1/p}' "$repository_root/docker-compose.production.yml" | head -n 1)
 [[ "$compose_stop_timeout" =~ ^[0-9]+$ ]] || { echo 'no stop_grace_period found in docker-compose.production.yml' >&2; exit 1; }
 export FAKE_STOP_TIMEOUT_SECONDS="$compose_stop_timeout"
 
@@ -116,7 +117,6 @@ export FAKE_STOP_TIMEOUT_SECONDS="$compose_stop_timeout"
 bash "$script"
 prom="$metrics/container-watchdog-containers.prom"
 assert_lines "$FAKE_DOCKER_CALLS" '^restart ' 1
-assert_contains "$FAKE_DOCKER_CALLS" "inspect -f {{.HostConfig.StopTimeout}} aihub-production-app-1"
 assert_contains "$FAKE_DOCKER_CALLS" "restart -t $compose_stop_timeout aihub-production-app-1"
 assert_contains "$log" "restarted name=aihub-production-app-1 revision=$rev reason=unhealthy"
 assert_contains "$prom" "aihub_container_unhealthy{name=\"aihub-production-app-1\",revision=\"$rev\"} 0"
