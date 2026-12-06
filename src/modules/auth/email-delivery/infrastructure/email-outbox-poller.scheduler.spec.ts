@@ -75,6 +75,31 @@ describe('EmailOutboxPollerScheduler', () => {
 
   beforeEach(() => jest.useFakeTimers());
 
+  it('logs current and loaded Email Outbox key IDs at startup without refusing to boot (#2307)', async () => {
+    const poller = new ControllablePoller();
+    const subject = new EmailOutboxPollerScheduler({
+      poller: poller as unknown as EmailDeliveryPoller,
+      intervalMs: INTERVAL_MS,
+      emailOutboxKeyring: {
+        currentKeyId: 'v2',
+        loadedKeyIds: ['v1', 'v2'],
+      },
+    });
+    subjects.push(subject);
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+
+    try {
+      await expect(subject.onModuleInit()).resolves.toBeUndefined();
+      expect(log).toHaveBeenCalledWith({
+        event: 'email_outbox_keyring_loaded',
+        current_key_id: 'v2',
+        loaded_key_ids: ['v1', 'v2'],
+      });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('polls queued rows when WAL dispatch is not configured', async () => {
     const poller = new ControllablePoller();
     const subject = new EmailOutboxPollerScheduler({

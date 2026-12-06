@@ -103,6 +103,61 @@ tests:
               description: "aihub-production-app accepted at least 20 email handoffs in six hours but received no valid signed webhook event. Check the endpoint, Vault secret, Resend delivery attempts and replay path."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
 
+  # #2307: the held gauge fires critical after five minutes and stays firing
+  # while held; clearing the gauge clears the alert.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
+        values: "0x5 1x6 0x24"
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="b",check="keyring"}'
+        values: "0x35"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AIHUBEmailDispatchHeldUnavailableListing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: AIHUBEmailDispatchHeldUnavailableListing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB email dispatch is held by an Undeliverable Recipient listing under a missing key version"
+              description: "aihub-production-app held email dispatch because an active Undeliverable Recipient listing depends on a key version this instance does not hold. Restore the key or re-key the active listings; see the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#undeliverable-recipient-key-retirement-2307
+      - eval_time: 17m
+        alertname: AIHUBEmailDispatchHeldUnavailableListing
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
+        values: "0x35"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBEmailDispatchHeldUnavailableListing
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
+        values: "1x35"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBEmailDispatchHeldUnavailableListing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+            exp_annotations:
+              summary: "AIHUB email dispatch is held by an Undeliverable Recipient listing under a missing key version"
+              description: "aihub-production-app held email dispatch because an active Undeliverable Recipient listing depends on a key version this instance does not hold. Restore the key or re-key the active listings; see the email-outbox runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#undeliverable-recipient-key-retirement-2307
+
   - interval: 1m
     input_series:
       - series: 'up{job="aihub-pgbouncer",instance="172.27.0.1:19105"}'

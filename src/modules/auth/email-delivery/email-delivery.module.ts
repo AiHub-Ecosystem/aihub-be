@@ -81,6 +81,7 @@ import {
   emailOutboxLeaseOwner,
   reportEmailProviderConfigurationFailure,
   reportTerminalEmailDeliveryFailure,
+  reportUndeliverableKeyHeldDispatch,
   reportUnrecognisedEmailPayload,
 } from './infrastructure/email-outbox-poller.scheduler';
 import {
@@ -251,6 +252,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
             shouldStop: isShuttingDown,
             onTerminalFailure: reportTerminalEmailDeliveryFailure,
             onUnrecognisedPayload: reportUnrecognisedEmailPayload,
+            onUndeliverableKeyHeld: reportUndeliverableKeyHeldDispatch,
             onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
             onProviderMessageIdParseError:
               recordEmailProviderMessageIdParseError,
@@ -290,9 +292,10 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         const walSlotName = emailDeliveryWalSlot(
           configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
         );
-        const store = new PostgresEmailDispatchStore(
+        const outboxSecrets = secrets.getSnapshot().emailOutbox;
+        const store = PostgresEmailDispatchStore.withKeyring(
           runtime.prisma,
-          undefined,
+          outboxSecrets,
           walSlotName,
         );
         return new EmailOutboxPollerScheduler({
@@ -314,14 +317,17 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           verifyRecipientKeyVersions: () =>
             assertRetainedKeyVersionsCoverLiveWindows(
               runtime.prisma,
-              secrets.getSnapshot().emailOutbox,
+              outboxSecrets,
               new Date(),
             ),
           readMissingQueuedKeyVersions: () =>
-            missingQueuedEmailPayloadKeyVersions(
-              runtime.prisma,
-              secrets.getSnapshot().emailOutbox,
-            ),
+            missingQueuedEmailPayloadKeyVersions(runtime.prisma, outboxSecrets),
+          hasUnavailableUndeliverableListing: () =>
+            store.hasUnavailableUndeliverableListing(),
+          emailOutboxKeyring: {
+            currentKeyId: outboxSecrets.currentKeyId,
+            loadedKeyIds: Object.keys(outboxSecrets.keys),
+          },
         });
       },
       inject: [

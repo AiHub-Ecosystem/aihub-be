@@ -101,6 +101,29 @@ Rotation is startup-only:
    restore the version and restart before that pass so the queued messages can
    still be dispatched.
 
+   Undeliverable Recipient listings are the third retention check, and the
+   one a premature removal breaks silently (#2307, ADR-0234): while any
+   active listing carries a version an instance lacks, that instance holds
+   every dispatch, reserves nothing, and spends no attempt. Add this query
+   to the two above, in both databases, and follow the rollout order in
+   [email-outbox.md](email-outbox.md#undeliverable-recipient-key-retirement-2307):
+
+   ```sql
+   SELECT key_version,
+          count(*) FILTER (WHERE removed_at IS NULL) AS active,
+          count(*) FILTER (WHERE removed_at IS NOT NULL) AS closed
+   FROM undeliverable_recipients
+   GROUP BY key_version
+   ORDER BY key_version;
+   ```
+
+   Remove an old `email-outbox` key only when that query has no row for the
+   version in either database and 365 days have passed since the last
+   reference ended, covering PostgreSQL backups. A compromised key is
+   removed once its active listings are re-keyed, never while it is
+   `current_key_id`. A restored backup needs the referenced keys back
+   (#365, #876).
+
    This retention rule is enforced, not remembered: an instance that boots with
    a keyring missing a version whose counters are still inside their 24-hour
    window refuses to start (#1130), with a log line naming each dropped key

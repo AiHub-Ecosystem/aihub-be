@@ -26,6 +26,7 @@ import {
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/auth-prisma';
+import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
   EMAIL_KIND_PRIORITY_SQL,
   type claimEmailDeliveryRequests,
@@ -95,6 +96,24 @@ export class PostgresEmailDispatchStore
     private readonly requests = new PostgresEmailDeliveryRequestRepository(),
     private readonly walSlotName = 'aihub_email_delivery',
   ) {}
+
+  /**
+   * The store the outbox scheduler and poller share: built with the loaded
+   * Email Outbox keyring so the held-listing check can answer. Both the
+   * Nest factory and its wiring spec call this one function, so neither can
+   * drift from the other's keyring.
+   */
+  static withKeyring(
+    client: Parameters<typeof claimEmailDeliveryRequests>[0],
+    secrets: EmailOutboxRuntimeSecrets,
+    walSlotName?: string,
+  ): PostgresEmailDispatchStore {
+    return new PostgresEmailDispatchStore(
+      client,
+      new PostgresEmailDeliveryRequestRepository(secrets),
+      walSlotName,
+    );
+  }
 
   claim(
     input: ClaimEmailDeliveryRequestsInput,
@@ -245,6 +264,14 @@ export class PostgresEmailDispatchStore
     readonly recipient: string;
   }): Promise<EmailAttemptReservation> {
     return this.requests.reserveAttempt(this.client, input);
+  }
+
+  hasUnavailableUndeliverableListing(): Promise<boolean> {
+    // A store built without secrets (queue-age and WAL reads) cannot answer
+    // this question: "no keyring" must never read as "no loaded keys", which
+    // would report every active listing as held. The repository throws so the
+    // gauge keeps its last value and the poller fails closed instead of sending.
+    return this.requests.hasUnavailableUndeliverableListing(this.client);
   }
 
   async releaseUnspentAttempt(

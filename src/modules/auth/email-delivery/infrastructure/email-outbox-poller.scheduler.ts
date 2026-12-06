@@ -23,10 +23,12 @@ import {
   type EmailOutboxBacklogSample,
   type EmailOutboxCancellationSample,
   recordEmailDeliveryFailed,
+  recordEmailOutboxUndeliverableKeyHeld,
   recordEmailOutboxUnrecognisedPayload,
   setEmailDailySendBudgetSource,
   setEmailOutboxBacklogSource,
   setEmailOutboxCancellationSource,
+  setEmailOutboxUndeliverableKeyHeldSource,
   setEmailOutboxWalHealthSource,
   setEmailProviderOutageDurationSource,
 } from './metrics/email-delivery-metrics';
@@ -62,12 +64,20 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly providerOutageDuration?: () => Promise<number>;
   readonly verifyRecipientKeyVersions?: () => Promise<void>;
   readonly readMissingQueuedKeyVersions?: () => Promise<readonly string[]>;
+  readonly hasUnavailableUndeliverableListing?: () => Promise<boolean>;
+  readonly emailOutboxKeyring?: EmailOutboxKeyringIdentity;
   readonly walSlotHealth?: () => Promise<{
     readonly active: boolean;
     readonly retainedBytes: number;
     readonly safeBytes: number | null;
     readonly status: 'reserved' | 'extended' | 'unreserved' | 'lost';
   } | null>;
+}
+
+/** The keyring identity the start log reports: the current id and every loaded id. */
+export interface EmailOutboxKeyringIdentity {
+  readonly currentKeyId: string;
+  readonly loadedKeyIds: readonly string[];
 }
 
 /**
@@ -114,6 +124,10 @@ export class EmailOutboxPollerScheduler
   private readonly readMissingQueuedKeyVersions?:
     | (() => Promise<readonly string[]>)
     | undefined;
+  private readonly hasUnavailableUndeliverableListing?:
+    | (() => Promise<boolean>)
+    | undefined;
+  private readonly emailOutboxKeyring: EmailOutboxKeyringIdentity | undefined;
   private readonly walSlotHealth?: EmailOutboxPollerSchedulerOptions['walSlotHealth'];
   private readonly timer: JitteredTimer;
   private readonly cleanupTimer: JitteredTimer;
@@ -141,6 +155,9 @@ export class EmailOutboxPollerScheduler
     this.providerOutageDuration = options.providerOutageDuration;
     this.verifyRecipientKeyVersions = options.verifyRecipientKeyVersions;
     this.readMissingQueuedKeyVersions = options.readMissingQueuedKeyVersions;
+    this.hasUnavailableUndeliverableListing =
+      options.hasUnavailableUndeliverableListing;
+    this.emailOutboxKeyring = options.emailOutboxKeyring;
     this.walSlotHealth = options.walSlotHealth;
     // Jittered rather than a fixed grid, so replicas that boot together do not
     // poll the shared database in the same instant (#1869). A pending tick
@@ -163,6 +180,16 @@ export class EmailOutboxPollerScheduler
    */
   async onModuleInit(): Promise<void> {
     if (!this.enabled) return;
+    // One start-up line naming the current and loaded Email Outbox key IDs,
+    // so the runbook can confirm every tier before the current ID is switched
+    // (#2307). It never refuses to boot and never carries key material.
+    if (this.emailOutboxKeyring !== undefined) {
+      this.logger.log({
+        event: 'email_outbox_keyring_loaded',
+        current_key_id: this.emailOutboxKeyring.currentKeyId,
+        loaded_key_ids: [...this.emailOutboxKeyring.loadedKeyIds],
+      });
+    }
     if (this.backlog !== undefined) {
       setEmailOutboxBacklogSource(this.backlog);
     }
@@ -178,6 +205,9 @@ export class EmailOutboxPollerScheduler
     if (this.walSlotHealth !== undefined) {
       setEmailOutboxWalHealthSource(this.walSlotHealth);
     }
+    setEmailOutboxUndeliverableKeyHeldSource(
+      this.hasUnavailableUndeliverableListing,
+    );
     await this.reportMissingQueuedKeyVersions();
     await this.runRecipientKeyGate(true);
     this.timer.start();
@@ -263,6 +293,7 @@ export class EmailOutboxPollerScheduler
     }
     if (this.walSlotHealth !== undefined)
       setEmailOutboxWalHealthSource(undefined);
+    setEmailOutboxUndeliverableKeyHeldSource(undefined);
   }
 
   /** Returns the ids the pass claimed; an unclaimed id stays queued. */
@@ -394,6 +425,18 @@ export function reportUnrecognisedEmailPayload(request: {
   new Logger('EmailOutboxDispatch').warn({
     event: 'email_delivery_payload_unrecognised',
     kind: request.kind,
+  });
+}
+
+/**
+ * A dispatch held because an active listing depends on a key version this
+ * instance does not hold (#2307). The metric and the log line carry neither
+ * the version, an address, an HMAC, nor ciphertext — all unbounded.
+ */
+export function reportUndeliverableKeyHeldDispatch(): void {
+  recordEmailOutboxUndeliverableKeyHeld();
+  new Logger('EmailOutboxDispatch').error({
+    event: 'email_dispatch_held_unavailable_undeliverable_listing',
   });
 }
 

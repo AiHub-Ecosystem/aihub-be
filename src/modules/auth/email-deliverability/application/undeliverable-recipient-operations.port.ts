@@ -1,3 +1,5 @@
+import type { UndeliverableRecipientRekeyRepository } from './undeliverable-recipient-rekey';
+
 export type ListingStatus = 'active' | 'removed' | 'all';
 
 export interface ListingRow {
@@ -19,9 +21,13 @@ export interface Cursor {
   readonly id: string;
 }
 
-export interface UndeliverableRecipientRepository {
+export interface UndeliverableRecipientRepository
+  extends UndeliverableRecipientRekeyRepository {
   close(): Promise<void>;
   decrypt(ciphertext: string): string;
+  fingerprintFor(keyVersion: string, address: string): string;
+  seal(address: string): string;
+  currentKeyId(): string;
   list(input: {
     readonly status: ListingStatus;
     readonly limit: number;

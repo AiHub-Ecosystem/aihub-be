@@ -11,6 +11,7 @@ import {
   type EmailDeliveryKindLabel,
   registerEmailOutboxCancellationMetric,
 } from './email-outbox-cancellation-metric';
+import { registerEmailOutboxUndeliverableKeyHeldMetric } from './email-outbox-undeliverable-key-held-metric';
 import {
   type EmailOutboxWalSlotHealthSample,
   registerEmailOutboxWalMetric,
@@ -26,6 +27,8 @@ export type {
 
 const emailOutboxWalMetric = registerEmailOutboxWalMetric(registry);
 const emailOutboxBacklogMetric = registerEmailOutboxBacklogMetric(registry);
+const emailOutboxUndeliverableKeyHeldMetric =
+  registerEmailOutboxUndeliverableKeyHeldMetric(registry);
 
 /**
  * The bounded email kinds are the whole label domain, so this counter cannot grow
@@ -76,6 +79,28 @@ const emailOutboxUnsupportedKindTotal = new Counter({
 
 export function recordEmailOutboxUnsupportedKind(): void {
   emailOutboxUnsupportedKindTotal.inc();
+}
+
+/**
+ * Counts dispatches held because an active Undeliverable Recipient listing
+ * depends on a key version this instance does not hold (#2307). An
+ * unlabelled counter is exposed at 0 from registration. No label: the key
+ * version, the address and the listing are all unbounded.
+ */
+const emailOutboxUndeliverableKeyHeldTotal = new Counter({
+  name: 'aihub_email_outbox_undeliverable_key_held_total',
+  help: 'Email dispatches held because an active Undeliverable Recipient listing depends on a key version this instance does not hold.',
+  registers: [registry],
+});
+
+export function recordEmailOutboxUndeliverableKeyHeld(): void {
+  emailOutboxUndeliverableKeyHeldTotal.inc();
+}
+
+export function setEmailOutboxUndeliverableKeyHeldSource(
+  source: (() => Promise<boolean>) | undefined,
+): void {
+  emailOutboxUndeliverableKeyHeldMetric.setSource(source);
 }
 
 /**

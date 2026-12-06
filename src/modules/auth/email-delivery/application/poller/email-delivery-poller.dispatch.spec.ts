@@ -338,6 +338,67 @@ describe('EmailDeliveryPoller', () => {
     expect(store.cancelled).toEqual([]);
   });
 
+  it('spends no capacity at all while an active listing depends on a missing key', async () => {
+    const reserve = jest.fn().mockResolvedValue({ reserved: true });
+    const held = jest.fn();
+    const { poller, store, sender, rateLimiter } = harness({
+      dailySendBudget: { reserve },
+      onUndeliverableKeyHeld: held,
+    });
+    store.unavailableListing = true;
+    store.claimResult = [claimed()];
+
+    const summary = await poller.runOnce();
+
+    expect(store.reserved).toEqual([]);
+    expect(store.attempts).toEqual([]);
+    expect(rateLimiter.reservations).toBe(0);
+    expect(reserve).not.toHaveBeenCalled();
+    expect(store.deferred).toEqual([ROW_ID]);
+    expect(store.deferredUntil).toEqual([
+      new Date(NOW.getTime() + DEFER_RETRY_MS),
+    ]);
+    expect(held).toHaveBeenCalledTimes(1);
+    expect(sender.sends).toEqual([]);
+    expect(summary.deferred).toBe(1);
+  });
+
+  it('does not consume the invitation recipient allowance while held', async () => {
+    const invitationEmailRateLimiter = new FakeInvitationEmailRateLimiter();
+    const { poller, store, sender } = harness({
+      payload: INVITATION_PAYLOAD,
+      invitationEmailRateLimiter,
+    });
+    store.unavailableListing = true;
+    store.claimResult = [claimed({ kind: 'organization_invite_email' })];
+
+    await poller.runOnce();
+
+    expect(invitationEmailRateLimiter.calls).toEqual([]);
+    expect(store.deferred).toEqual([ROW_ID]);
+    expect(sender.sends).toEqual([]);
+  });
+
+  it('holds at the reservation statement when the listing appears after the early check', async () => {
+    const reserve = jest.fn().mockResolvedValue({ reserved: true });
+    const { poller, store, sender, rateLimiter } = harness({
+      dailySendBudget: { reserve },
+    });
+    store.unavailableListing = false;
+    store.reserveAttempt = async () => 'held_unavailable_listing';
+    store.claimResult = [claimed()];
+
+    const summary = await poller.runOnce();
+
+    expect(store.attempts).toEqual([]);
+    expect(store.cancelled).toEqual([]);
+    expect(rateLimiter.reservations).toBe(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(store.deferred).toEqual([ROW_ID]);
+    expect(sender.sends).toEqual([]);
+    expect(summary.deferred).toBe(1);
+  });
+
   it('keeps a request queued without spending an attempt when the shared rate cap is full', async () => {
     const { poller, store, sender } = harness({
       rateReservation: { reserved: false, retryAfterMs: 750 },

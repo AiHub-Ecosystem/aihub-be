@@ -1,7 +1,23 @@
+import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
 import type { EmailNoticeResolvers } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+import type {
+  EmailProviderOutageCircuitPort,
+  EmailProviderSendPermit,
+} from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
 import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
-import type { EmailDeliveryPollerMaintenanceOptions } from './email-delivery-poller-maintenance';
+import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+import type {
+  EmailProviderResponse,
+  EmailSenderPort,
+} from '@/modules/auth/email-delivery/application/email-sender.port';
+import type {
+  EmailDeliveryPollerMaintenance,
+  EmailDeliveryPollerMaintenanceOptions,
+} from './email-delivery-poller-maintenance';
+import type { EmailProviderPause } from './email-provider-pause';
 
 export interface EmailDeliveryPollerOptions
   extends EmailDeliveryPollerMaintenanceOptions {
@@ -29,6 +45,32 @@ export interface EmailDeliveryPollerOptions
     readonly latencyMs: number;
   }) => void;
 }
+
+export type EmailDeliveryPollerDispatchDependencies = {
+  readonly store: EmailDispatchAttemptOutcomePort;
+  readonly credentials: EmailCredentialActionabilityPort;
+  readonly cipher: EmailPayloadCipherPort;
+  readonly sender: EmailSenderPort;
+  readonly sendRateLimiter: EmailSendRateLimiterPort;
+  readonly providerOutageCircuit: EmailProviderOutageCircuitPort;
+  readonly now: () => Date;
+  readonly tokens: { hash(raw: string): string };
+  readonly options: EmailDeliveryPollerOptions;
+  readonly maintenance: EmailDeliveryPollerMaintenance;
+  readonly pause: EmailProviderPause;
+};
+
+export type EmailProviderSendResult = {
+  readonly response: EmailProviderResponse;
+  readonly responseReceivedAt: Date;
+  readonly probeToken: string | undefined;
+  readonly generation: number | undefined;
+};
+
+export type AllowedEmailProviderSendPermit = Extract<
+  EmailProviderSendPermit,
+  { readonly allowed: true }
+>;
 
 export type EmailDispatchOutcome =
   | 'provider_accepted'

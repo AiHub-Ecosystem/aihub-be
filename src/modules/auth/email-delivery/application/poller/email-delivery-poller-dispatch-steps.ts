@@ -30,8 +30,11 @@ import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/applica
 import { emailDailySendBudgetCategory } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';
 import type {
+  AllowedEmailProviderSendPermit,
+  EmailDeliveryPollerDispatchDependencies,
   EmailDeliveryPollerOptions,
   EmailDispatchOutcome,
+  EmailProviderSendResult,
 } from './email-delivery-poller.types';
 import {
   EMAIL_SEND_RATE_LIMIT_RETRY_MS,
@@ -42,32 +45,6 @@ import {
 export const DEFER_RETRY_MS = 5 * 60_000;
 
 export { EMAIL_SEND_RATE_LIMIT_RETRY_MS };
-
-type EmailProviderSendResult = {
-  readonly response: EmailProviderResponse;
-  readonly responseReceivedAt: Date;
-  readonly probeToken: string | undefined;
-  readonly generation: number | undefined;
-};
-
-type AllowedEmailProviderSendPermit = Extract<
-  EmailProviderSendPermit,
-  { readonly allowed: true }
->;
-
-type EmailDeliveryPollerDispatchDependencies = {
-  readonly store: EmailDispatchAttemptOutcomePort;
-  readonly credentials: EmailCredentialActionabilityPort;
-  readonly cipher: EmailPayloadCipherPort;
-  readonly sender: EmailSenderPort;
-  readonly sendRateLimiter: EmailSendRateLimiterPort;
-  readonly providerOutageCircuit: EmailProviderOutageCircuitPort;
-  readonly now: () => Date;
-  readonly tokens: { hash(raw: string): string };
-  readonly options: EmailDeliveryPollerOptions;
-  readonly maintenance: EmailDeliveryPollerMaintenance;
-  readonly pause: EmailProviderPause;
-};
 
 export class EmailDeliveryPollerDispatchSteps {
   private readonly store: EmailDispatchAttemptOutcomePort;
@@ -130,16 +107,13 @@ export class EmailDeliveryPollerDispatchSteps {
       // Both are failures to report, not cancellations: after the claim, fail
       // durably so the erased payload cannot sit in the queue unnoticed, and
       // the distinct codes carry each case to an operator.
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: now,
-        errorCode:
-          delivery === 'key_unavailable'
-            ? 'key_unavailable'
-            : 'payload_unreadable',
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failRequest(
+        request,
+        now,
+        delivery === 'key_unavailable'
+          ? 'key_unavailable'
+          : 'payload_unreadable',
+      );
     }
     if (delivery === undefined) {
       // Nothing was left to send: the payload was erased before it was claimed.
@@ -189,6 +163,16 @@ export class EmailDeliveryPollerDispatchSteps {
     readonly message: EmailMessage;
     readonly now: Date;
   }): Promise<EmailDispatchOutcome | EmailProviderSendResult> {
+    // A held row must consume no send capacity, so this read-only check runs
+    // before the outage permit, the invitation recipient allowance, the rate
+    // slot and the daily budget are spent. A listing committed
+    // after it appears is still caught by the reservation statement, which
+    // then holds the row without spending an attempt; that one row may have
+    // taken capacity the ports cannot refund, which the next pass avoids.
+    if (await this.store.hasUnavailableUndeliverableListing()) {
+      this.maintenance.reportUndeliverableKeyHeld();
+      return this.maintenance.defer(input.request, this.now(), DEFER_RETRY_MS);
+    }
     const permit = await this.acquireProviderSendPermit({
       request: input.request,
       message: input.message,
@@ -344,13 +328,17 @@ export class EmailDeliveryPollerDispatchSteps {
       await this.pause.releaseProbe(permit.probeToken);
       throw error;
     }
-    if (reservation === 'recipient_undeliverable') {
+    if (reservation !== 'reserved') {
       await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.cancel(
-        request,
-        'recipient_undeliverable',
-        this.now(),
-      );
+      if (reservation === 'recipient_undeliverable') {
+        return this.maintenance.cancel(
+          request,
+          'recipient_undeliverable',
+          this.now(),
+        );
+      }
+      this.maintenance.reportUndeliverableKeyHeld();
+      return this.maintenance.defer(request, this.now(), DEFER_RETRY_MS);
     }
 
     // The waits above can outlast the credential; this is the last check
@@ -362,13 +350,11 @@ export class EmailDeliveryPollerDispatchSteps {
       handoffAt.getTime() - request.createdAt.getTime() >= policy.staleCutoffMs
     ) {
       await this.pause.releaseProbe(permit.probeToken);
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: handoffAt,
-        errorCode: policy.staleOutcome.errorCode,
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failRequest(
+        request,
+        handoffAt,
+        policy.staleOutcome.errorCode,
+      );
     }
     if (
       credential !== undefined &&
@@ -449,13 +435,11 @@ export class EmailDeliveryPollerDispatchSteps {
     }
 
     if (response.status === 400 || response.status === 422) {
-      await this.store.markFailed({
-        id: request.id,
-        failedAt: responseReceivedAt,
-        errorCode: 'provider_permanent_rejection',
-        owner: this.options.owner,
-      });
-      return 'failed';
+      return this.maintenance.failRequest(
+        request,
+        responseReceivedAt,
+        'provider_permanent_rejection',
+      );
     }
 
     if (response.status < 200 || response.status >= 300) {

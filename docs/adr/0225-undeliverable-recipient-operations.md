@@ -1,6 +1,6 @@
 # ADR-0225: Operate and alert on Undeliverable Recipients
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0234](0234-keep-recipient-protection-across-outbox-key-retirement.md) (#2307; implemented)
 - Date: 2026-12-04
 - Approval: User approval of all recommended options in the #2240 grill.
 - Related issues: [#2240](https://github.com/AiHub-Ecosystem/aihub-be/issues/2240), [#384](https://github.com/AiHub-Ecosystem/aihub-be/issues/384), [#2239](https://github.com/AiHub-Ecosystem/aihub-be/issues/2239), [#2237](https://github.com/AiHub-Ecosystem/aihub-be/issues/2237)

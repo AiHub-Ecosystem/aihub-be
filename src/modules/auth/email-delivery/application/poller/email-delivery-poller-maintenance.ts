@@ -37,6 +37,7 @@ export interface EmailDeliveryPollerMaintenanceOptions {
     kind: EmailDeliveryKind,
     reason: 'missing' | 'malformed',
   ) => void;
+  readonly onUndeliverableKeyHeld?: () => void;
 }
 
 /** Keeps queued-row cleanup and terminal reporting active during provider outages. */
@@ -45,6 +46,8 @@ export class EmailDeliveryPollerMaintenance {
     string,
     ReleaseUnspentEmailAttemptInput
   >();
+  /** One held signal per pass: a pass can hold many rows for the same reason. */
+  private reportedHeld = false;
 
   constructor(
     private readonly store: EmailDispatchMaintenancePort,
@@ -116,6 +119,27 @@ export class EmailDeliveryPollerMaintenance {
     return 'deferred';
   }
 
+  /** Reports the first dispatch a pass holds for a missing key version. */
+  reportUndeliverableKeyHeld(): void {
+    if (this.reportedHeld) return;
+    this.reportedHeld = true;
+    this.options.onUndeliverableKeyHeld?.();
+  }
+
+  async failRequest(
+    request: EmailDeliveryRequestRecord,
+    failedAt: Date,
+    errorCode: EmailDeliveryErrorCode,
+  ): Promise<'failed'> {
+    await this.store.markFailed({
+      id: request.id,
+      failedAt,
+      errorCode,
+      owner: this.options.owner,
+    });
+    return 'failed';
+  }
+
   async recordProviderAccepted(
     request: EmailDeliveryRequestRecord,
     response: EmailProviderResponse,
@@ -142,6 +166,7 @@ export class EmailDeliveryPollerMaintenance {
   }
 
   async reconcile(): Promise<{ cancelled: number; failed: number }> {
+    this.reportedHeld = false;
     // Settled first: a row whose conflict outcome lands is no longer queued, so
     // the stale sweep cannot cancel it and lose the outcome (#441).
     await this.retryPendingConflictFailures();

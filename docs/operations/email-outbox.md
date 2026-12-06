@@ -682,6 +682,139 @@ closed audit row, and does not erase its ciphertext immediately. A later
 permanent bounce or complaint creates a new active listing. Closed rows older
 than one year are removed by the hourly email cleanup in batches of 5,000.
 
+### Undeliverable Recipient key retirement (#2307)
+
+The re-key commands run inside the tier's container to use its Vault-rendered
+Email Outbox keyring through the runtime entrypoint, with a 1800 s timeout.
+Do not print a keyring.
+
+Resolve the active Production and Sandbox Compose services with
+`APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status` from the
+deployment directory, and set `production_service` and `sandbox_service` to
+those exact service names. A Sandbox command run in the Production app is
+refused.
+
+An active listing whose key version is absent from an instance's keyring
+cannot be matched, so dispatch is held before any send capacity is spent:
+no rate slot, daily budget, recipient allowance or attempt is taken, and
+the request stays queued. A listing committed between that check and the
+reservation statement still spends one row's capacity on that instance
+(at most about one row per instance each time a hold appears) before the
+reservation holds it; the ports cannot refund it. `aihub_email_outbox_undeliverable_key_held` is 1
+for as long as mail is held, and `AIHUBEmailDispatchHeldUnavailableListing`
+fires critical
+after five minutes. The instance still boots. Restore the missing key, or
+re-key the active listings (below), and dispatch resumes on its own. Never
+remove a key that is still `current_key_id`: the keyring loader refuses to
+start. A compromised key is switched away from and distributed first, then
+removed once its active listings are re-keyed; closed rows under it become
+unreadable and list as `address=<unavailable>`.
+
+Rollout order, for Production and Sandbox separately, following
+[ADR-0234](../adr/0234-keep-recipient-protection-across-outbox-key-retirement.md):
+
+1. Distribute the new key version to every instance, keeping the old
+   version current. Confirm from each instance's
+   `email_outbox_keyring_loaded` start log that every serving and
+   rollback-capable instance holds the new ID. A CLI snapshot is not proof
+   of what the serving processes loaded.
+2. Switch `current_key_id` to the new version and restart every instance.
+   Confirm the new current ID and all loaded IDs in each start log.
+3. Re-key and verify with the read-only reference counts first:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T "${production_service:?resolve the active Production service}" \
+     node scripts/runtime/runtime-entrypoint.mjs --timeout-seconds 1800 \
+     scripts/cli/cli.mjs email:undeliverable:rekey --target production --to-key <version> --dry-run true
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     exec -T "${production_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+     --timeout-seconds 1800 scripts/cli/cli.mjs email:undeliverable:rekey \
+     --target production --to-key <version>
+
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     --profile sandbox exec -T "${sandbox_service:?resolve the active Sandbox service}" \
+     node scripts/runtime/runtime-entrypoint.mjs --timeout-seconds 1800 \
+     scripts/cli/cli.mjs email:undeliverable:rekey --target sandbox --to-key <version> --dry-run true
+   sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+     --profile sandbox exec -T "${sandbox_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+     --timeout-seconds 1800 scripts/cli/cli.mjs email:undeliverable:rekey \
+     --target sandbox --to-key <version>
+   ```
+
+   `--to-key` must be the loaded current key; any
+   other value is refused. `--dry-run true` prints one
+   `key_version=<version> active=<n> closed=<n>` line per version and writes
+   nothing. A real run moves every active listing not under the target in
+   bounded batches, preserving listing identity, reason, event count and
+   event times; closed rows are never rewritten. The one-line JSON summary
+   (`undeliverable_recipient_rekey`) reports scanned, rekeyed, changed,
+   duplicate_active and unreadable counts. A duplicate active listing for
+   one address (an instance lacking the target key created a second one)
+   is reported in `duplicate_active_ids`; remove the older-key listing so
+   the address stays blocked by the other, then rerun. There is no merge.
+   Unreadable rows are skipped and counted and the run
+   exits non-zero; an interrupted run still prints its partial
+   `status: incomplete` summary, and rerunning resumes. Do not switch
+   `current_key_id` while a re-key runs: source versions are snapshotted at
+   the start of the run, so a switch mid-run cannot move a listing backwards
+   onto a retired version, and anything written under a further key is
+   reported as `remaining` rather than silently skipped.
+
+4. Verify no active reference remains in either database:
+
+   ```sql
+   SELECT key_version,
+          count(*) FILTER (WHERE removed_at IS NULL) AS active,
+          count(*) FILTER (WHERE removed_at IS NOT NULL) AS closed
+   FROM undeliverable_recipients
+   GROUP BY key_version
+   ORDER BY key_version;
+   ```
+
+   Run it against the Production and Sandbox databases. The dry-run output
+   above is the same check through the CLI. Record the UTC time the last
+   reference to each old key ended.
+
+5. After any rollback, repeat the re-key and this verification: a row
+   written under the new current key during the failed rollout stays
+   readable only while that key is retained.
+6. Retire a non-compromised key only when no active or closed row references
+   it in either database **and** 365 days have passed since the last
+   reference ended, covering PostgreSQL backups (#365, #876). A restored
+   backup needs the referenced keys back. Recheck both databases
+   immediately before removal; any new reference restarts the clock.
+
+If a key is permanently lost, restore it first. Only if that is impossible,
+capture the active listing IDs under the lost version first, in each
+database. Only rows under the lost key version are removed; listings under
+retained keys stay blocked.
+
+```sql
+SELECT id, key_version
+FROM undeliverable_recipients
+WHERE removed_at IS NULL AND key_version = '<lost-version>'
+ORDER BY key_version, id;
+```
+
+Run it against the Production (`aihub`) and Sandbox (`aihub_sandbox`)
+databases before removing anything. Then remove each affected active
+listing by ID with a recorded reason, once per tier:
+
+```sh
+sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+  exec -T "${production_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+  scripts/cli/cli.mjs email:undeliverable:remove --target production \
+  --id <urc_id> --reason "key lost; listing removed to restore dispatch"
+sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
+  --profile sandbox exec -T "${sandbox_service:?}" node scripts/runtime/runtime-entrypoint.mjs \
+  scripts/cli/cli.mjs email:undeliverable:remove --target sandbox \
+  --id <urc_id> --reason "key lost; listing removed to restore dispatch"
+```
+
+There is no bulk removal, and removal needs no decryption. Addresses removed
+this way can be mailed again until a new bounce or complaint lists them.
+
 ## Authentication recipient counters
 
 The authentication email ceiling in [ADR-0096](../adr/0096-authentication-rate-limits-by-caller-and-address.md)
