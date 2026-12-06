@@ -75,6 +75,12 @@ The SemVer identifier of a released Public API Contract, independent of the
 backend package version. Its major number matches the Public API Major Version.
 _Avoid_: package version
 
+**Validation Diagnostic**:
+The path-and-reason evidence AIHUB may include with an `INVALID_REQUEST` response
+for an authenticated caller. It is separate from the public error code and
+message and must not expose raw request content or internal failure data.
+_Avoid_: raw validation error, stack trace
+
 **Shared presentation primitive**:
 A presentation file that declares `module 'fastify'` to extend the request type
 every module already agrees on, such as the accessor for `aihubAuth` or the
