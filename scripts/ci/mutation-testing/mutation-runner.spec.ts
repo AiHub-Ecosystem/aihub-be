@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -22,14 +23,32 @@ const MUTATION_TARGETS = [
   'src/common/errors/error-registry.ts',
   'src/common/security/opaque-token-issuer.ts',
   'src/modules/auth/shared/infrastructure/envelope-cipher.ts',
+  'src/modules/gateway/graded-request/application/admit-graded-request.ts',
+  'src/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter.ts',
+  'src/modules/gateway/admission/application/shedding/shedding-policy.ts',
+  'src/modules/gateway/admission/application/rate-limit-window.ts',
+  'src/modules/gateway/admission/application/sandbox-dispatch-budget-policy.ts',
+  'src/modules/metering/quota/application/quota-period.ts',
+  'src/modules/auth/web-sessions/application/refresh-token-rotation-policy.ts',
+  'src/modules/auth/mfa/application/mfa-policy.ts',
+  'src/modules/identity/membership/application/organization-admission.ts',
+  'src/modules/auth/rate-limit/application/auth-caller-group.ts',
+  'src/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy.ts',
+  'src/downstream/model-text.ts',
+  'src/modules/content-proxy/application/cursor-pagination.ts',
+  'src/common/security/end-user-id.ts',
+  'src/common/errors/retry-jitter.ts',
 ];
 
 describe('nightly mutation testing', () => {
-  it('runs only the six issue-listed modules with Jest and the TypeScript checker', () => {
+  it('mutates the crypto core and all issue #2153 policies within the nightly budget', () => {
     const config = strykerConfig as {
       checkers: string[];
       coverageAnalysis: string;
       concurrency: number;
+      incremental: boolean;
+      incrementalFile: string;
+      ignorePatterns: string[];
       jest: {
         config: {
           maxWorkers: number;
@@ -39,7 +58,7 @@ describe('nightly mutation testing', () => {
         configFile: string;
         enableFindRelatedTests: boolean;
       };
-      mutate: string[];
+      mutate: readonly string[];
       reporters: string[];
       testRunner: string;
       tempDirName: string;
@@ -54,7 +73,15 @@ describe('nightly mutation testing', () => {
     );
     const mutationStep = workflow.indexOf('name: Run StrykerJS');
 
-    expect(config.mutate).toEqual(MUTATION_TARGETS);
+    expect(config.mutate.toSorted()).toEqual(MUTATION_TARGETS.toSorted());
+    for (const target of MUTATION_TARGETS) {
+      expect(existsSync(resolve(target))).toBe(true);
+    }
+    expect(config.incremental).toBe(true);
+    expect(config.ignorePatterns).toContain('temp/**');
+    expect(config.incrementalFile).toBe(
+      'temp/mutation-testing/incremental.json',
+    );
     expect(config.testRunner).toBe('jest');
     expect(config.jest).toMatchObject({
       configFile: 'jest.config.cjs',
@@ -80,6 +107,49 @@ describe('nightly mutation testing', () => {
     expect(generateTypesStep).toBeLessThan(mutationStep);
     expect(workflow).toMatch(/^  schedule:/m);
     expect(workflow).not.toMatch(/^  pull_request:/m);
+    expect(workflow).toContain('path: temp/mutation-testing/incremental.json');
+    expect(workflow).toContain('timeout-minutes: 20');
+    expect(workflow).toContain(
+      'shard: [core, admission, dispatch, auth, boundaries]',
+    );
+    expect(workflow).toContain('AIHUB_MUTATION_SHARD: ${{ matrix.shard }}');
+    expect(workflow).toContain('fail-fast: false');
+  });
+
+  it('partitions every target into exactly one nightly shard', () => {
+    const targets = [
+      'core',
+      'admission',
+      'dispatch',
+      'auth',
+      'boundaries',
+    ].flatMap((shard): unknown =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          ['-p', 'JSON.stringify(require("./stryker.config.cjs").mutate)'],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, AIHUB_MUTATION_SHARD: shard },
+          },
+        ),
+      ),
+    );
+    expect(targets).toHaveLength(MUTATION_TARGETS.length);
+    expect(targets).toEqual(expect.arrayContaining(MUTATION_TARGETS));
+  });
+
+  it('rejects an unknown shard before Stryker can silently skip the policies', () => {
+    const result = spawnSync(
+      process.execPath,
+      ['-e', 'require("./stryker.config.cjs")'],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, AIHUB_MUTATION_SHARD: 'unknown' },
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Unknown mutation shard');
   });
 
   it('preserves the report without applying a second score gate', () => {

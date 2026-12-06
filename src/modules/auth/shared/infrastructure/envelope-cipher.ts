@@ -175,10 +175,7 @@ function validateKeyring(
     }
     ring.set(id, key);
   }
-  if (
-    keyring.currentKeyId.length === 0 ||
-    !AUTH_KEY_ID_RULE.test(keyring.currentKeyId)
-  ) {
+  if (!AUTH_KEY_ID_RULE.test(keyring.currentKeyId)) {
     throw new EnvelopeCipherError('malformed', messages.keyId);
   }
   if (!ring.has(keyring.currentKeyId)) {
