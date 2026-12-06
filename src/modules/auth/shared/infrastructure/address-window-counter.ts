@@ -133,19 +133,10 @@ export function fingerprintAddresses(
     .sort(compareUndeliverableRecipientFingerprints);
 }
 
-/**
- * The key versions the keyring retains. The held-listing check compares active
- * listings against them, so an absent keyring throws rather than reading as an
- * empty set (which would report every listing as held).
- */
+/** The key versions the keyring retains for the held-listing check. */
 export function loadedKeyVersions(
-  secrets: EmailOutboxRuntimeSecrets | undefined,
+  secrets: EmailOutboxRuntimeSecrets,
 ): readonly string[] {
-  if (secrets === undefined) {
-    throw internalError(
-      'authentication address counter keyring is unavailable',
-    );
-  }
   return Object.keys(secrets.keys);
 }
 

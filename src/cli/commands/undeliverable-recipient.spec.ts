@@ -156,21 +156,52 @@ describe('Undeliverable Recipient CLI commands', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('fails the run when a listing cannot be read', async () => {
-    const subject = repository();
-    subject.decrypt = () => {
-      throw new Error('address unavailable');
-    };
-    await expect(
-      runUndeliverableRecipientRekeyCommand({
-        databaseUrl: 'postgres://unused',
-        toKey: 'v2',
-        dryRun: false,
-        repository: subject,
-        emit: () => undefined,
-      }),
-    ).rejects.toThrow('fix unreadable rows');
-  });
+  it.each([false, true])(
+    'fails on unreadable rows even with none remaining (dryRun=%s), printing only safe counts',
+    async (dryRun) => {
+      const subject = repository();
+      subject.countActiveOutsideKey = async () => 0;
+      subject.decrypt = () => {
+        throw new Error('person@example.com hmac-v1 private-key-material');
+      };
+      const output: string[] = [];
+      await expect(
+        runUndeliverableRecipientRekeyCommand({
+          databaseUrl: 'postgres://unused',
+          toKey: 'v2',
+          dryRun,
+          repository: subject,
+          emit: (line) => output.push(line),
+        }),
+      ).rejects.toThrow(
+        'left 0 listing(s) outside the target key; fix unreadable rows or confirm the current key and rerun',
+      );
+      expect(output).toEqual([
+        ...(dryRun
+          ? [
+              'key_version=v1 active=1 closed=1',
+              'key_version=v2 active=0 closed=0',
+            ]
+          : []),
+        JSON.stringify({
+          event: 'undeliverable_recipient_rekey',
+          status: 'failed',
+          target_key_id: 'v2',
+          scanned: 1,
+          rekeyed: 0,
+          changed: 0,
+          duplicate_active: 0,
+          duplicate_active_ids: [],
+          unreadable: 1,
+          dry_run: dryRun,
+          remaining: 0,
+        }),
+      ]);
+      expect(
+        subject.calls.some((call) => call['operation'] === 'rekeyActive'),
+      ).toBe(false);
+    },
+  );
 
   it('fails the run when listings remain outside the target key', async () => {
     const subject = repository();
@@ -194,15 +225,30 @@ describe('Undeliverable Recipient CLI commands', () => {
     subject.rekeyActive = async () => {
       throw new Error('connection lost');
     };
+    const output: string[] = [];
     await expect(
       runUndeliverableRecipientRekeyCommand({
         databaseUrl: 'postgres://unused',
         toKey: 'v2',
         dryRun: false,
         repository: subject,
-        emit: () => undefined,
+        emit: (line) => output.push(line),
       }),
     ).rejects.toThrow('interrupted after 1 listing(s); rerun to resume');
+    expect(output).toEqual([
+      JSON.stringify({
+        event: 'undeliverable_recipient_rekey',
+        status: 'incomplete',
+        target_key_id: 'v2',
+        scanned: 1,
+        rekeyed: 0,
+        changed: 0,
+        duplicate_active: 0,
+        duplicate_active_ids: [],
+        unreadable: 0,
+        dry_run: false,
+      }),
+    ]);
   });
 
   it('reports references per key version on dry-run without writing', async () => {

@@ -161,7 +161,7 @@ export async function runUndeliverableRecipientRekeyCommand(
       'email:undeliverable:rekey refused: --to-key is not the loaded current key',
     );
   }
-  const summary = outcome.summary;
+  const { kind, summary } = outcome;
   const summaryFields = {
     target_key_id: summary.targetKeyId,
     scanned: summary.scanned,
@@ -172,7 +172,7 @@ export async function runUndeliverableRecipientRekeyCommand(
     unreadable: summary.unreadable,
     dry_run: summary.dryRun,
   };
-  if (outcome.kind === 'interrupted') {
+  if (kind === 'interrupted') {
     emit(
       JSON.stringify({
         event: 'undeliverable_recipient_rekey',
@@ -185,17 +185,16 @@ export async function runUndeliverableRecipientRekeyCommand(
       { cause: outcome.cause },
     );
   }
-  const { remaining } = outcome.summary;
   const failed =
     summary.unreadable > 0 ||
     summary.duplicateActive > 0 ||
-    (!summary.dryRun && remaining > 0);
+    (!summary.dryRun && summary.remaining > 0);
   emit(
     JSON.stringify({
       event: 'undeliverable_recipient_rekey',
       status: failed ? 'failed' : summary.dryRun ? 'preview' : 'ok',
       ...summaryFields,
-      remaining,
+      remaining: summary.remaining,
     }),
   );
   if (failed) {
@@ -205,7 +204,7 @@ export async function runUndeliverableRecipientRekeyCommand(
       );
     }
     throw internalError(
-      `email:undeliverable:rekey left ${remaining} listing(s) outside the target key; fix unreadable rows or confirm the current key and rerun`,
+      `email:undeliverable:rekey left ${summary.remaining} listing(s) outside the target key; fix unreadable rows or confirm the current key and rerun`,
     );
   }
 }

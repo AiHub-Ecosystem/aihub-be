@@ -104,15 +104,13 @@ tests:
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/email-outbox.md#resend-delivery-event-operations
 
   # #2307: the held gauge fires critical after five minutes and stays firing
-  # while held, even when the held counter stops rising; clearing clears it.
+  # while held; clearing the gauge clears the alert.
   - interval: 1m
     input_series:
-      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a"}'
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
         values: "0x5 1x6 0x24"
-      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="b"}'
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="b",check="keyring"}'
         values: "0x35"
-      - series: 'aihub_email_outbox_undeliverable_key_held_total{job="aihub-production-app",instance="a"}'
-        values: "0x5 1x6 1x24"
     alert_rule_test:
       - eval_time: 4m
         alertname: AIHUBEmailDispatchHeldUnavailableListing
@@ -135,7 +133,7 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a"}'
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
         values: "0x35"
     alert_rule_test:
       - eval_time: 15m
@@ -144,7 +142,7 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a"}'
+      - series: 'aihub_email_outbox_undeliverable_key_held{job="aihub-production-app",instance="a",check="keyring"}'
         values: "1x35"
     alert_rule_test:
       - eval_time: 15m

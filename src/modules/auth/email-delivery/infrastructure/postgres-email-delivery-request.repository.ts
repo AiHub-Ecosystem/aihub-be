@@ -17,8 +17,8 @@ import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastru
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { reserveAuthenticationEmailRecipient } from './auth-email-recipient-limit';
 import {
+  emailDeliveryStoreError,
   reportUnknownKindRows,
-  storeError,
   toKnownRecords,
   toRecord,
 } from './outbox-store/email-delivery-request-records';
@@ -101,7 +101,7 @@ export interface EmailDeliveryBacklogRow {
 
 function toBacklogRow(value: unknown): EmailDeliveryBacklogRow {
   if (!isRecord(value)) {
-    throw storeError('Email delivery backlog is invalid');
+    throw emailDeliveryStoreError('Email delivery backlog is invalid');
   }
   const kind =
     value['kind'] === 'unknown'
@@ -115,7 +115,7 @@ function toBacklogRow(value: unknown): EmailDeliveryBacklogRow {
     typeof oldestAgeSeconds !== 'number' ||
     !Number.isFinite(oldestAgeSeconds)
   ) {
-    throw storeError('Email delivery backlog is invalid');
+    throw emailDeliveryStoreError('Email delivery backlog is invalid');
   }
   // The query's clock and the database's insert clock can disagree by a little,
   // and an age is never negative.
@@ -267,7 +267,9 @@ export class PostgresEmailDeliveryRequestRepository
       input,
     );
     if (result === 'not_reservable') {
-      throw storeError('Email delivery request is not in a queued state');
+      throw emailDeliveryStoreError(
+        'Email delivery request is not in a queued state',
+      );
     }
     return result;
   }
@@ -478,12 +480,15 @@ export class PostgresEmailDeliveryRequestRepository
   ): Promise<EmailDeliveryRequestRecord> {
     const updated = await update();
     if (updated.count === 0) {
-      throw storeError('Email delivery request is not in a queued state');
+      throw emailDeliveryStoreError(
+        'Email delivery request is not in a queued state',
+      );
     }
     const row = await client.emailDeliveryRequest.findUnique({
       where: { id },
     });
-    if (row === null) throw storeError('Email delivery request is unavailable');
+    if (row === null)
+      throw emailDeliveryStoreError('Email delivery request is unavailable');
     return toRecord(row);
   }
 }

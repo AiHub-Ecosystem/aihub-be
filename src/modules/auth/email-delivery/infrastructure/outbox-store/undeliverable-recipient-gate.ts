@@ -10,26 +10,10 @@ import {
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
-/**
- * Spends one dispatch attempt unless the recipient has an open listing under
- * any key version the keyring retains, in one statement: that statement is
- * where a listing and a send are ordered (ADR-0219). The same statement also
- * holds every dispatch while any active listing carries a key version the
- * keyring lacks (ADR-0234): the affected addresses cannot be told apart, so
- * nothing is reserved and nothing is spent, and the row stays queued behind
- * its lease instead of being cancelled. A failed read throws, so an
- * unreadable list never reads as empty either.
- *
- * `blocked` is reported only for a row this owner could otherwise reserve, so a
- * lost lease or a spent attempt cap reads as `not_reservable` whatever the list
- * holds. `held` follows the same rule, so an unknown-version listing held
- * against a lost lease still reads as `not_reservable`.
- */
-// $4 is every retained key version as one bound array parameter, never
-// interpolated. fingerprintAddresses returns [] for an empty keyring (it
-// throws only when the keyring is undefined), so $4 can be empty:
-// `key_version = ANY ('{}')` matches nothing and `<> ALL ('{}')` holds
-// every dispatch, which is the safe direction for a missing keyring.
+// RESERVE_SQL binds fingerprintAddresses' retained versions as $4, never
+// interpolating them. An empty keyring gives []: no address can match, and
+// `<> ALL ('{}')` makes any active listing hold dispatch.
+// HELD_CHECK_SQL binds loadedKeyVersions as $1 with the same empty-keyring hold.
 // ponytail: `<> ALL` cannot seek the partial (key_version, address_hmac)
 // index, so this scans active listings per reservation; revisit with an
 // index-friendly form if the active list grows large.
@@ -70,6 +54,22 @@ const RESERVE_SQL = `
          (SELECT held FROM held)
            AND EXISTS (SELECT 1 FROM reservable) AS held`;
 const HELD_CHECK_SQL = heldPredicate('$1');
+
+/**
+ * Spends one dispatch attempt unless the recipient has an open listing under
+ * any key version the keyring retains, in one statement: that statement is
+ * where a listing and a send are ordered (ADR-0219). The same statement also
+ * holds every dispatch while any active listing carries a key version the
+ * keyring lacks (ADR-0234): the affected addresses cannot be told apart, so
+ * nothing is reserved and nothing is spent, and the row stays queued behind
+ * its lease instead of being cancelled. A failed read throws, so an
+ * unreadable list never reads as empty either.
+ *
+ * `blocked` is reported only for a row this owner could otherwise reserve, so a
+ * lost lease or a spent attempt cap reads as `not_reservable` whatever the list
+ * holds. `held` follows the same rule, so an unknown-version listing held
+ * against a lost lease still reads as `not_reservable`.
+ */
 export async function reserveAttemptUnlessUndeliverable(
   client: AuthSqlClient,
   secrets: EmailOutboxRuntimeSecrets | undefined,

@@ -20,7 +20,7 @@ import {
   stringValue,
 } from '@/modules/auth/shared/infrastructure/auth-row';
 
-export function storeError(message: string): AppError {
+export function emailDeliveryStoreError(message: string): AppError {
   return new AppError({ code: 'INTERNAL_ERROR', message, retryable: false });
 }
 
@@ -72,7 +72,7 @@ export function toKnownRecords(
  */
 export function toRecord(value: unknown): EmailDeliveryRequestRecord {
   if (!isRecord(value)) {
-    throw storeError('Email delivery request is invalid');
+    throw emailDeliveryStoreError('Email delivery request is invalid');
   }
 
   const id = stringValue(value, 'id');
@@ -108,7 +108,7 @@ export function toRecord(value: unknown): EmailDeliveryRequestRecord {
     lastErrorCode === undefined ||
     cancelReason === undefined
   ) {
-    throw storeError('Email delivery request is invalid');
+    throw emailDeliveryStoreError('Email delivery request is invalid');
   }
 
   return {

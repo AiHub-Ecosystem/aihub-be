@@ -661,19 +661,10 @@ delivery. Use Resend's delivery-attempt retry or provider-supported replay so
 the request passes the same signature verification, body validation and
 `svix-id` deduplication path. Do not insert rows directly or use a local bypass.
 
-Resolve the active Production and Sandbox Compose services first with
-`APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status` from the
-deployment directory, and set `production_service` and `sandbox_service` to
-those exact service names. Every command below runs inside its tier's
-container; a Sandbox command run in the Production app is refused.
-
 Operators inspect listings with:
 
 ```text
-sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
-  exec -T "${production_service:?resolve the active Production service}" \
-  node scripts/runtime/runtime-entrypoint.mjs scripts/cli/cli.mjs \
-  email:undeliverable:list --target production
+bun run cli email:undeliverable:list --target production
 ```
 
 The command defaults to active rows. Use `--status removed|all`, `--limit` up
@@ -682,10 +673,7 @@ decrypted addresses only as deliberate operator stdout. To close an active
 listing after verifying the provider evidence:
 
 ```text
-sudo -n docker compose --env-file .env.production -f docker-compose.production.yml \
-  exec -T "${production_service:?resolve the active Production service}" \
-  node scripts/runtime/runtime-entrypoint.mjs scripts/cli/cli.mjs \
-  email:undeliverable:remove --target production --id <urc_id> --reason "mailbox restored"
+bun run cli email:undeliverable:remove --target production --id <urc_id> --reason "mailbox restored"
 ```
 
 Add `--dry-run true` to preview the close without writing. Removal stores the
@@ -696,8 +684,15 @@ than one year are removed by the hourly email cleanup in batches of 5,000.
 
 ### Undeliverable Recipient key retirement (#2307)
 
-The shipped image has no Bun, so every command below runs inside its tier's
-container. Do not print a keyring.
+The re-key commands run inside the tier's container to use its Vault-rendered
+Email Outbox keyring through the runtime entrypoint, with a 1800 s timeout.
+Do not print a keyring.
+
+Resolve the active Production and Sandbox Compose services with
+`APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh status` from the
+deployment directory, and set `production_service` and `sandbox_service` to
+those exact service names. A Sandbox command run in the Production app is
+refused.
 
 An active listing whose key version is absent from an instance's keyring
 cannot be matched, so dispatch is held before any send capacity is spent:
