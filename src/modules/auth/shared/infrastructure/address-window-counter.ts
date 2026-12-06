@@ -63,7 +63,8 @@ export const ADDRESS_COUNTER_WINDOW_MS = 24 * 60 * 60 * 1000;
 /**
  * The advisory lock key serializing one address across every retained
  * fingerprint, shared by the webhook receiver and the rekey writer so both
- * acquire in the same sorted order and cannot deadlock (#2307 review).
+ * acquire in the same sorted order and cannot deadlock. The order is by UTF-16
+ * code unit, not locale collation, so every process sorts it identically.
  */
 export function undeliverableRecipientLockKey(
   fingerprint: AuthAddressFingerprint,
@@ -71,14 +72,22 @@ export function undeliverableRecipientLockKey(
   return `undeliverable-recipient:${fingerprint.keyVersion}:${fingerprint.addressHmac}`;
 }
 
+/** Orders fingerprints by the same key and comparison the lock acquisition uses. */
+export function compareUndeliverableRecipientFingerprints(
+  left: AuthAddressFingerprint,
+  right: AuthAddressFingerprint,
+): number {
+  const one = `${left.keyVersion}:${left.addressHmac}`;
+  const other = `${right.keyVersion}:${right.addressHmac}`;
+  return one < other ? -1 : one > other ? 1 : 0;
+}
+
 export async function lockUndeliverableRecipientFingerprints(
   client: AuthSqlClient,
   fingerprints: readonly AuthAddressFingerprint[],
 ): Promise<void> {
-  const sorted = [...fingerprints].sort((a, b) =>
-    `${a.keyVersion}:${a.addressHmac}`.localeCompare(
-      `${b.keyVersion}:${b.addressHmac}`,
-    ),
+  const sorted = [...fingerprints].sort(
+    compareUndeliverableRecipientFingerprints,
   );
   for (const fingerprint of sorted) {
     await authQueryRows(
@@ -121,11 +130,23 @@ export function fingerprintAddresses(
           .digest('hex'),
       };
     })
-    .sort((left, right) =>
-      `${left.keyVersion}:${left.addressHmac}`.localeCompare(
-        `${right.keyVersion}:${right.addressHmac}`,
-      ),
+    .sort(compareUndeliverableRecipientFingerprints);
+}
+
+/**
+ * The key versions the keyring retains. The held-listing check compares active
+ * listings against them, so an absent keyring throws rather than reading as an
+ * empty set (which would report every listing as held).
+ */
+export function loadedKeyVersions(
+  secrets: EmailOutboxRuntimeSecrets | undefined,
+): readonly string[] {
+  if (secrets === undefined) {
+    throw internalError(
+      'authentication address counter keyring is unavailable',
     );
+  }
+  return Object.keys(secrets.keys);
 }
 
 /** The fingerprint of the key version new windows are written under. */

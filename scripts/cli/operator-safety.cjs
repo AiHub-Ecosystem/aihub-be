@@ -119,7 +119,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:remove': ['id', 'reason'],
   'mfa:reseal': ['deployment', 'batch-size'],
-  'email:undeliverable:rekey': ['to-key', 'batch-size'],
+  'email:undeliverable:rekey': ['to-key'],
 };
 /**
  * Options each Operator command accepts, beyond the `--target` / `--dry-run`
@@ -193,7 +193,7 @@ const COMMAND_OPTIONS = {
   'email:undeliverable:remove': ['id', 'reason'],
   'mfa:reseal': ['deployment', 'batch-size'],
   'mfa:key-status': ['deployment'],
-  'email:undeliverable:rekey': ['to-key', 'batch-size'],
+  'email:undeliverable:rekey': ['to-key'],
 };
 const MUTATING_COMMANDS = new Set(Object.keys(MUTATION_ACTIONS));
 const CONTROL_PLANE_COMMANDS = new Set([

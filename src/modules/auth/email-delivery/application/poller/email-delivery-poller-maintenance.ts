@@ -46,6 +46,8 @@ export class EmailDeliveryPollerMaintenance {
     string,
     ReleaseUnspentEmailAttemptInput
   >();
+  /** One held signal per pass: a pass can hold many rows for the same reason. */
+  private reportedHeld = false;
 
   constructor(
     private readonly store: EmailDispatchMaintenancePort,
@@ -117,39 +119,11 @@ export class EmailDeliveryPollerMaintenance {
     return 'deferred';
   }
 
-  /** Hands a row back unsent while an active listing depends on a key version this instance lacks (#2307). */
-  async deferHeldUndeliverableKeyDispatch(
-    request: EmailDeliveryRequestRecord,
-    now: Date,
-    retryAfterMs: number,
-  ): Promise<'deferred'> {
+  /** Reports the first dispatch a pass holds for a missing key version. */
+  reportUndeliverableKeyHeld(): void {
+    if (this.reportedHeld) return;
+    this.reportedHeld = true;
     this.options.onUndeliverableKeyHeld?.();
-    return this.defer(request, now, retryAfterMs);
-  }
-
-  async settleReservationRefusal(
-    request: EmailDeliveryRequestRecord,
-    reservation: 'recipient_undeliverable' | 'held_unavailable_listing',
-    now: Date,
-    retryAfterMs: number,
-  ): Promise<'cancelled' | 'deferred'> {
-    return reservation === 'recipient_undeliverable'
-      ? this.cancel(request, 'recipient_undeliverable', now)
-      : this.deferHeldUndeliverableKeyDispatch(request, now, retryAfterMs);
-  }
-
-  async failUnreadablePayload(
-    request: EmailDeliveryRequestRecord,
-    now: Date,
-    keyUnavailable: boolean,
-  ): Promise<'failed'> {
-    await this.store.markFailed({
-      id: request.id,
-      failedAt: now,
-      errorCode: keyUnavailable ? 'key_unavailable' : 'payload_unreadable',
-      owner: this.options.owner,
-    });
-    return 'failed';
   }
 
   async failRequest(
@@ -192,6 +166,7 @@ export class EmailDeliveryPollerMaintenance {
   }
 
   async reconcile(): Promise<{ cancelled: number; failed: number }> {
+    this.reportedHeld = false;
     // Settled first: a row whose conflict outcome lands is no longer queued, so
     // the stale sweep cannot cancel it and lose the outcome (#441).
     await this.retryPendingConflictFailures();

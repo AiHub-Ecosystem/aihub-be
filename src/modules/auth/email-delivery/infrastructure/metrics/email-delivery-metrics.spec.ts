@@ -1,3 +1,5 @@
+import { Registry } from '@prometheus-io/client';
+
 import { getMetrics, registry } from '@/common/observability/metrics/metrics';
 import { sample } from '../../../../../../test/support/metrics/metric-sample';
 import {
@@ -13,6 +15,7 @@ import {
   setEmailOutboxWalHealthSource,
   setEmailProviderOutageDurationSource,
 } from './email-delivery-metrics';
+import { registerEmailOutboxUndeliverableKeyHeldMetric } from './email-outbox-undeliverable-key-held-metric';
 
 const EMAIL_DELIVERY_KINDS = [
   'verification_email',
@@ -351,6 +354,35 @@ describe('email outbox undeliverable key held gauge', () => {
     setEmailOutboxUndeliverableKeyHeldSource(undefined);
   });
 
+  const GAUGE = 'aihub_email_outbox_undeliverable_key_held';
+  const HELD = `${GAUGE}{check="keyring"}`;
+
+  it('has no series until its first successful read', async () => {
+    const fresh = new Registry();
+    registerEmailOutboxUndeliverableKeyHeldMetric(fresh).setSource(async () => {
+      throw new Error('database unavailable');
+    });
+    // Nothing has been read yet, so the alert must see no value rather than a
+    // 0 that would read as "not held" while the keyring is unknown.
+    expect(await fresh.metrics()).not.toContain(`${HELD} `);
+  });
+
+  it('reads the keyring on the first scrape instead of a placeholder 0', async () => {
+    const fresh = new Registry();
+    registerEmailOutboxUndeliverableKeyHeldMetric(fresh).setSource(
+      async () => true,
+    );
+    expect(await fresh.metrics()).toContain(`${HELD} 1`);
+  });
+
+  it('has no series with no source wired, rather than a 0 reading as not held', async () => {
+    setEmailOutboxUndeliverableKeyHeldSource(undefined);
+    // The production scheduler always wires the keyring check, so an absent
+    // series can only mean this process does not run the check at all. Reading
+    // 0 there would silently say "nothing is held".
+    expect(await sample(GAUGE, { check: 'keyring' })).toBeUndefined();
+  });
+
   it('keeps the last value when the held read fails instead of reporting not-held', async () => {
     let healthy = true;
     setEmailOutboxUndeliverableKeyHeldSource(async () => {
@@ -358,15 +390,15 @@ describe('email outbox undeliverable key held gauge', () => {
       return true;
     });
     expect(await getMetrics()).toContain(
-      'aihub_email_outbox_undeliverable_key_held 1',
+      'aihub_email_outbox_undeliverable_key_held{check="keyring"} 1',
     );
     healthy = false;
     expect(await getMetrics()).toContain(
-      'aihub_email_outbox_undeliverable_key_held 1',
+      'aihub_email_outbox_undeliverable_key_held{check="keyring"} 1',
     );
     setEmailOutboxUndeliverableKeyHeldSource(async () => false);
     expect(await getMetrics()).toContain(
-      'aihub_email_outbox_undeliverable_key_held 0',
+      'aihub_email_outbox_undeliverable_key_held{check="keyring"} 0',
     );
   });
 });

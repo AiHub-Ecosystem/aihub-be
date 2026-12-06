@@ -30,8 +30,11 @@ import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/applica
 import { emailDailySendBudgetCategory } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';
 import type {
+  AllowedEmailProviderSendPermit,
+  EmailDeliveryPollerDispatchDependencies,
   EmailDeliveryPollerOptions,
   EmailDispatchOutcome,
+  EmailProviderSendResult,
 } from './email-delivery-poller.types';
 import {
   EMAIL_SEND_RATE_LIMIT_RETRY_MS,
@@ -42,32 +45,6 @@ import {
 export const DEFER_RETRY_MS = 5 * 60_000;
 
 export { EMAIL_SEND_RATE_LIMIT_RETRY_MS };
-
-type EmailProviderSendResult = {
-  readonly response: EmailProviderResponse;
-  readonly responseReceivedAt: Date;
-  readonly probeToken: string | undefined;
-  readonly generation: number | undefined;
-};
-
-type AllowedEmailProviderSendPermit = Extract<
-  EmailProviderSendPermit,
-  { readonly allowed: true }
->;
-
-type EmailDeliveryPollerDispatchDependencies = {
-  readonly store: EmailDispatchAttemptOutcomePort;
-  readonly credentials: EmailCredentialActionabilityPort;
-  readonly cipher: EmailPayloadCipherPort;
-  readonly sender: EmailSenderPort;
-  readonly sendRateLimiter: EmailSendRateLimiterPort;
-  readonly providerOutageCircuit: EmailProviderOutageCircuitPort;
-  readonly now: () => Date;
-  readonly tokens: { hash(raw: string): string };
-  readonly options: EmailDeliveryPollerOptions;
-  readonly maintenance: EmailDeliveryPollerMaintenance;
-  readonly pause: EmailProviderPause;
-};
 
 export class EmailDeliveryPollerDispatchSteps {
   private readonly store: EmailDispatchAttemptOutcomePort;
@@ -130,10 +107,12 @@ export class EmailDeliveryPollerDispatchSteps {
       // Both are failures to report, not cancellations: after the claim, fail
       // durably so the erased payload cannot sit in the queue unnoticed, and
       // the distinct codes carry each case to an operator.
-      return this.maintenance.failUnreadablePayload(
+      return this.maintenance.failRequest(
         request,
         now,
-        delivery === 'key_unavailable',
+        delivery === 'key_unavailable'
+          ? 'key_unavailable'
+          : 'payload_unreadable',
       );
     }
     if (delivery === undefined) {
@@ -186,16 +165,13 @@ export class EmailDeliveryPollerDispatchSteps {
   }): Promise<EmailDispatchOutcome | EmailProviderSendResult> {
     // A held row must consume no send capacity, so this read-only check runs
     // before the outage permit, the invitation recipient allowance, the rate
-    // slot and the daily budget are spent (#2307 review). A listing committed
+    // slot and the daily budget are spent. A listing committed
     // after it appears is still caught by the reservation statement, which
     // then holds the row without spending an attempt; that one row may have
     // taken capacity the ports cannot refund, which the next pass avoids.
     if (await this.store.hasUnavailableUndeliverableListing()) {
-      return this.maintenance.deferHeldUndeliverableKeyDispatch(
-        input.request,
-        this.now(),
-        DEFER_RETRY_MS,
-      );
+      this.maintenance.reportUndeliverableKeyHeld();
+      return this.maintenance.defer(input.request, this.now(), DEFER_RETRY_MS);
     }
     const permit = await this.acquireProviderSendPermit({
       request: input.request,
@@ -354,12 +330,15 @@ export class EmailDeliveryPollerDispatchSteps {
     }
     if (reservation !== 'reserved') {
       await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.settleReservationRefusal(
-        request,
-        reservation,
-        this.now(),
-        DEFER_RETRY_MS,
-      );
+      if (reservation === 'recipient_undeliverable') {
+        return this.maintenance.cancel(
+          request,
+          'recipient_undeliverable',
+          this.now(),
+        );
+      }
+      this.maintenance.reportUndeliverableKeyHeld();
+      return this.maintenance.defer(request, this.now(), DEFER_RETRY_MS);
     }
 
     // The waits above can outlast the credential; this is the last check

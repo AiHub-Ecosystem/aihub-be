@@ -65,16 +65,19 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly verifyRecipientKeyVersions?: () => Promise<void>;
   readonly readMissingQueuedKeyVersions?: () => Promise<readonly string[]>;
   readonly hasUnavailableUndeliverableListing?: () => Promise<boolean>;
-  readonly emailOutboxKeyring?: {
-    readonly currentKeyId: string;
-    readonly loadedKeyIds: readonly string[];
-  };
+  readonly emailOutboxKeyring?: EmailOutboxKeyringIdentity;
   readonly walSlotHealth?: () => Promise<{
     readonly active: boolean;
     readonly retainedBytes: number;
     readonly safeBytes: number | null;
     readonly status: 'reserved' | 'extended' | 'unreserved' | 'lost';
   } | null>;
+}
+
+/** The keyring identity the start log reports: the current id and every loaded id. */
+export interface EmailOutboxKeyringIdentity {
+  readonly currentKeyId: string;
+  readonly loadedKeyIds: readonly string[];
 }
 
 /**
@@ -124,12 +127,7 @@ export class EmailOutboxPollerScheduler
   private readonly hasUnavailableUndeliverableListing?:
     | (() => Promise<boolean>)
     | undefined;
-  private readonly emailOutboxKeyring:
-    | {
-        readonly currentKeyId: string;
-        readonly loadedKeyIds: readonly string[];
-      }
-    | undefined;
+  private readonly emailOutboxKeyring: EmailOutboxKeyringIdentity | undefined;
   private readonly walSlotHealth?: EmailOutboxPollerSchedulerOptions['walSlotHealth'];
   private readonly timer: JitteredTimer;
   private readonly cleanupTimer: JitteredTimer;

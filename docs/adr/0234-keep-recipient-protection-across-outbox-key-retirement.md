@@ -11,7 +11,7 @@ A listing is matched by a fingerprint under one Email Outbox key version. Removi
 
 ## Decision
 
-**The reservation statement refuses to send when a listing cannot be matched.** If any active listing carries a key version the instance's keyring lacks, the statement that spends a dispatch attempt reserves nothing and spends nothing. All email is held, because the affected addresses cannot be told apart. A metric and a critical alert report it. The instance still boots: listings do not expire, so a boot refusal would turn a permanently lost key into a permanent API outage.
+**The reservation statement refuses to send when a listing cannot be matched.** If any active listing carries a key version the instance's keyring lacks, the statement that spends a dispatch attempt reserves nothing and spends nothing. All email is held, because the affected addresses cannot be told apart. A row that does match a retained-key listing is still cancelled as `recipient_undeliverable`: a readable listing is the stronger answer than the hold, and cancelling it leaves nothing to send once the key is restored, while other rows stay held and queued. A metric and a critical alert report the hold. The instance still boots: listings do not expire, so a boot refusal would turn a permanently lost key into a permanent API outage.
 
 **Re-keying is an Operator command, not a background job.** `email:undeliverable:rekey --target production|sandbox --to-key <version>` refuses a target that is not the current key, moves every active listing to it in bounded batches, preserves listing identity, reason, event count and event times, is safe to repeat and to run beside webhooks, removal and a second run, and skips and counts unreadable rows with a non-zero exit. `--dry-run` reports references per key version, active and closed separately.
 
@@ -26,7 +26,7 @@ A listing is matched by a fingerprint under one Email Outbox key version. Removi
 ## Consequences
 
 - A premature key removal stops all email, including verification and password reset, whose credentials can expire while held.
-- The held gauge reads 0 until its first successful read after a restart, so a database failure in that window reports "not held"; once read, a failed read keeps the last value and does not restart the alert's window.
+- The held gauge has no series until its first successful read after a restart, so a database failure in that window leaves the alert without data rather than reporting "not held"; once read, a failed read keeps the last value and does not restart the alert's window. With no keyring source wired the gauge is absent rather than 0, so an unwired instance cannot read as "nothing held".
 - A listing committed between the pre-capacity check and the reservation statement may spend one row's rate slot, daily budget and recipient allowance on that instance before the reservation holds it (at most about one row per instance each time a hold appears); the capacity ports have no refund, and later passes spend nothing.
 - Addresses removed during lost-key recovery can be mailed again until a new bounce or complaint lists them.
 - Retired keys accumulate for at least a year.

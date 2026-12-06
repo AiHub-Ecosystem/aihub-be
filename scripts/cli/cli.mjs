@@ -1450,15 +1450,12 @@ async function mfaKeyStatusCommand(options) {
 async function undeliverableRecipientRekeyCommand(options) {
   const toKey = requiredOption(options, 'to-key');
   requiredOption(options, 'target');
-  const batchSize = positiveIntegerOption(options, 'batch-size', '100');
-  if (batchSize > 1000) usageError();
   const safety = requireOperatorSafety(
     await prepareOperatorMutation('email:undeliverable:rekey', options),
   );
   await runUndeliverableRecipientRekey({
     databaseUrl: process.env.DATABASE_URL ?? '',
     toKey,
-    batchSize,
     dryRun: options.get('dry-run')?.trim().toLowerCase() === 'true',
   });
   void safety;

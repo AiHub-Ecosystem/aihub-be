@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { ulid } from 'ulid';
 
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
@@ -10,6 +10,8 @@ import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastr
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import {
   UNDELIVERABLE_RECIPIENT_PURPOSE,
+  assertRetainedKeyVersionsCoverLiveWindows,
+  compareUndeliverableRecipientFingerprints,
   fingerprintAddresses,
   undeliverableRecipientLockKey,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
@@ -32,11 +34,16 @@ const keys = {
   v1: Buffer.alloc(32, 1).toString('base64'),
   v2: Buffer.alloc(32, 2).toString('base64'),
 };
+const v3Key = Buffer.alloc(32, 3).toString('base64');
 const v1Current: EmailOutboxRuntimeSecrets = { currentKeyId: 'v1', keys };
 const v2Current: EmailOutboxRuntimeSecrets = { currentKeyId: 'v2', keys };
 const v2Only: EmailOutboxRuntimeSecrets = {
   currentKeyId: 'v2',
   keys: { v2: keys.v2 },
+};
+const v3Current: EmailOutboxRuntimeSecrets = {
+  currentKeyId: 'v3',
+  keys: { ...keys, v3: v3Key },
 };
 
 let pool: Pool;
@@ -168,6 +175,51 @@ async function runRekey(
   });
 }
 
+const ADVISORY_LOCK_SQL =
+  'WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) SELECT 1 AS locked FROM lock';
+
+/**
+ * Runs one re-key pass while a separate transaction holds the advisory locks
+ * the pass takes for `address`'s v1 and v2 fingerprints, then calls `between`
+ * before the pass resumes. That puts `between` exactly between the pass's read
+ * of a row and its guarded write, where the ordering under test lives.
+ */
+async function rekeyBesideLockHolder(
+  repository: PostgresUndeliverableRecipientRepository,
+  address: string,
+  between: (holder: PoolClient) => Promise<void>,
+) {
+  const locks = [
+    ...fingerprintAddresses(
+      address,
+      v2Current,
+      UNDELIVERABLE_RECIPIENT_PURPOSE,
+    ),
+  ].sort(compareUndeliverableRecipientFingerprints);
+  const holder = await pool.connect();
+  try {
+    await holder.query('BEGIN');
+    const holderPid = (
+      await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+    ).rows[0]?.pid;
+    for (const fingerprint of locks) {
+      await holder.query(ADVISORY_LOCK_SQL, [
+        undeliverableRecipientLockKey(fingerprint),
+      ]);
+    }
+    const rekeyPromise = runRekey(repository, 1);
+    expect(
+      await waitForBlockedBy(pool, must(holderPid, 'holderPid')),
+    ).toBeGreaterThan(0);
+    await between(holder);
+    await holder.query('COMMIT');
+    return await rekeyPromise;
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined);
+    holder.release();
+  }
+}
+
 describe('Undeliverable Recipient protection across key retirement (#2307)', () => {
   it('holds every dispatch with no attempt spent while an active listing uses a missing key version, even with empty counter tables', async () => {
     await receiver(v1Current).receive(event('svix-1', 'old@example.com'));
@@ -227,6 +279,47 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
     expect(await attempts(requestId)).toBe(0);
   });
 
+  it('holds dispatch for a missing key version when counter windows under it have expired', async () => {
+    await receiver(v1Current).receive(
+      event('svix-expired', 'expired@example.com'),
+    );
+    const expiredAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+    const expiredWindowStart = new Date(
+      expiredAt.getTime() - 24 * 60 * 60 * 1000,
+    );
+    await pool.query(
+      `INSERT INTO auth_email_recipient_rate_limits (key_version, address_hmac, window_started_at, expires_at, request_count)
+       VALUES ('v1', $1, $2, $3, 1)`,
+      ['c'.repeat(64), expiredWindowStart, expiredAt],
+    );
+    await pool.query(
+      `INSERT INTO auth_registration_attempt_counters (key_version, address_hmac, window_started_at, expires_at, attempt_count)
+       VALUES ('v1', $1, $2, $3, 2)`,
+      ['d'.repeat(64), expiredWindowStart, expiredAt],
+    );
+    // Expired windows let the boot gate pass with v1 already dropped, which is
+    // the state where a stale listing could be mistaken for a harmless one.
+    await expect(
+      assertRetainedKeyVersionsCoverLiveWindows(client, v2Only, NOW),
+    ).resolves.toBeUndefined();
+
+    const requestId = await claimedRequest(v2Only);
+    await expect(
+      storeFor(v2Only).reserveAttempt({
+        id: requestId,
+        attemptedAt: NOW,
+        owner: OWNER,
+        recipient: 'expired@example.com',
+      }),
+    ).resolves.toBe('held_unavailable_listing');
+    expect(await attempts(requestId)).toBe(0);
+    const status = await pool.query<{ status: string }>(
+      'SELECT status FROM email_delivery_requests WHERE id = $1',
+      [requestId],
+    );
+    expect(status.rows[0]?.status).toBe('queued');
+  });
+
   it('keeps a deduplicated replay under the old key and migrates only a fresh event control', async () => {
     await receiver(v1Current).receive(
       event('svix-replay', 'first@example.com'),
@@ -257,6 +350,44 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
     expect(repository.decrypt(must(second, 'second').address_ciphertext)).toBe(
       'second@example.com',
     );
+
+    // The rest of the issue's last criterion: the replay row is still in
+    // force for dispatch, not merely unreadable. While the v1 key is missing
+    // every dispatch is held, including one to an unrelated address; the fresh
+    // control under the retained key stays blocked; restoring v1 makes the
+    // original address block again.
+    const requestId = await claimedRequest(v2Only);
+    const v2OnlyStore = storeFor(v2Only);
+    const reserve = (recipient: string, secrets = v2Only) =>
+      storeFor(secrets).reserveAttempt({
+        id: requestId,
+        attemptedAt: NOW,
+        owner: OWNER,
+        recipient,
+      });
+    await expect(reserve('other@example.com')).resolves.toBe(
+      'held_unavailable_listing',
+    );
+    expect(await attempts(requestId)).toBe(0);
+    const status = await pool.query<{ status: string }>(
+      'SELECT status FROM email_delivery_requests WHERE id = $1',
+      [requestId],
+    );
+    expect(status.rows[0]?.status).toBe('queued');
+
+    await expect(
+      v2OnlyStore.reserveAttempt({
+        id: requestId,
+        attemptedAt: NOW,
+        owner: OWNER,
+        recipient: 'second@example.com',
+      }),
+    ).resolves.toBe('recipient_undeliverable');
+    expect(await attempts(requestId)).toBe(0);
+    await expect(reserve('first@example.com', v1Current)).resolves.toBe(
+      'recipient_undeliverable',
+    );
+    expect(await attempts(requestId)).toBe(0);
   });
 
   it('holds when a listing is written under an unknown version after the instance has been running', async () => {
@@ -343,7 +474,86 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
     ).resolves.toBe('recipient_undeliverable');
   });
 
-  it('is safe beside a concurrent webhook, a removal, a second run, and an interruption', async () => {
+  it('keeps a listing removed when the removal commits between the rekey read and its guarded write', async () => {
+    await receiver(v1Current).receive(event('svix-race', 'race@example.com'));
+    const repository = new PostgresUndeliverableRecipientRepository(
+      client,
+      v2Current,
+    );
+    const row = must((await listings())[0], 'row');
+    const address = repository.decrypt(row.address_ciphertext);
+    // The pass has already read this row: commit the operator removal
+    // between that read and the guarded write.
+    const outcome = await rekeyBesideLockHolder(
+      repository,
+      address,
+      async (holder) => {
+        await holder.query(
+          `UPDATE undeliverable_recipients SET removed_at = $2, removed_reason = 'restored', removed_request_id = 'req_test', removed_actor_source = 'self_declared_operator' WHERE id = $1`,
+          [row.id, NOW],
+        );
+      },
+    );
+    expect(outcome.kind).toBe('completed');
+    if (outcome.kind !== 'completed') throw new Error('unreachable');
+    expect(outcome.summary).toMatchObject({
+      rekeyed: 0,
+      changed: 1,
+      remaining: 0,
+    });
+    const after = must(
+      (await listings()).find((r) => r.id === row.id),
+      'after',
+    );
+    expect(after.key_version).toBe('v1');
+    expect(after.removed_at).toBeInstanceOf(Date);
+  });
+
+  it('never moves a listing backwards onto a retired key version', async () => {
+    await receiver(v1Current).receive(
+      event('svix-forward', 'forward@example.com'),
+    );
+    const repository = new PostgresUndeliverableRecipientRepository(
+      client,
+      v2Current,
+    );
+    const row = must((await listings())[0], 'row');
+    const address = repository.decrypt(row.address_ciphertext);
+    const advanced = new PostgresUndeliverableRecipientRepository(
+      client,
+      v3Current,
+    );
+    // A newer writer advances the row to v3 while this pass still holds the
+    // v1 read, so the pass must not overwrite it with the older v2 target.
+    const outcome = await rekeyBesideLockHolder(
+      repository,
+      address,
+      async (holder) => {
+        await holder.query(
+          `UPDATE undeliverable_recipients SET key_version = 'v3', address_hmac = $2, address_ciphertext = $3 WHERE id = $1`,
+          [
+            row.id,
+            advanced.fingerprintFor('v3', address),
+            advanced.seal(address),
+          ],
+        );
+      },
+    );
+    expect(outcome.kind).toBe('completed');
+    if (outcome.kind !== 'completed') throw new Error('unreachable');
+    expect(outcome.summary).toMatchObject({
+      rekeyed: 0,
+      changed: 1,
+      remaining: 1,
+    });
+    const after = must(
+      (await listings()).find((r) => r.id === row.id),
+      'after',
+    );
+    expect(after.key_version).toBe('v3');
+  });
+
+  it('is safe beside a second run and an interruption, and resumes', async () => {
     await receiver(v1Current).receive(event('svix-1', 'one@example.com'));
     await receiver(v1Current).receive(event('svix-2', 'two@example.com'));
     await receiver(v1Current).receive(event('svix-3', 'three@example.com'));
@@ -352,12 +562,9 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       v2Current,
     );
     const run = () => runRekey(repository, 1);
-    const live = receiver(v2Current).receive(
-      event('svix-live', 'two@example.com'),
-    );
-    const [first, second] = await Promise.all([run(), run()]);
-    await live;
-    expect([first.kind, second.kind]).toEqual(['completed', 'completed']);
+    expect((await run()).kind).toBe('completed');
+    expect((await run()).kind).toBe('completed');
+    await receiver(v2Current).receive(event('svix-live', 'two@example.com'));
     const rows = await listings();
     expect(rows.filter((r) => r.removed_at === null)).toHaveLength(3);
     expect(
@@ -368,22 +575,6 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
         rows.filter((r) => r.removed_at === null).map((r) => r.key_version),
       ),
     ]).toEqual(['v2']);
-
-    await receiver(v1Current).receive(event('svix-4', 'four@example.com'));
-    const four = (await listings()).find(
-      (r) => r.removed_at === null && r.key_version === 'v1',
-    );
-    expect(four).toBeDefined();
-    await pool.query(
-      `UPDATE undeliverable_recipients SET removed_at = $2, removed_reason = 'restored', removed_request_id = 'req_test', removed_actor_source = 'self_declared_operator' WHERE id = $1`,
-      [must(four, 'four').id, NOW],
-    );
-    const firstPass = await run();
-    expect(firstPass.kind).toBe('completed');
-    const afterRemoval = await listings();
-    const removedRow = afterRemoval.find((r) => r.id === must(four, 'four').id);
-    expect(removedRow?.key_version).toBe('v1');
-    expect(removedRow?.removed_at).toBeInstanceOf(Date);
 
     await receiver(v1Current).receive(event('svix-5', 'five@example.com'));
     await receiver(v1Current).receive(event('svix-6', 'six@example.com'));
@@ -478,10 +669,8 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
         v2Current,
         UNDELIVERABLE_RECIPIENT_PURPOSE,
       );
-      const sorted = [...fingerprints].sort((a, b) =>
-        `${a.keyVersion}:${a.addressHmac}`.localeCompare(
-          `${b.keyVersion}:${b.addressHmac}`,
-        ),
+      const sorted = [...fingerprints].sort(
+        compareUndeliverableRecipientFingerprints,
       );
       await holder.query(
         'WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtextextended($1, 0))) SELECT 1 AS locked FROM lock',
@@ -542,7 +731,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       false,
     );
     const keyless = new PostgresEmailDispatchStore(client);
-    expect(() => keyless.hasUnavailableUndeliverableListing()).toThrow(
+    await expect(keyless.hasUnavailableUndeliverableListing()).rejects.toThrow(
       'email outbox keyring is unavailable for the held-listing check',
     );
   });

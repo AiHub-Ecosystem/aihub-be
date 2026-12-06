@@ -8,7 +8,7 @@ import { internalError } from '@/common/errors/app-error';
  * listing backwards onto a retired version, rows are scanned once in id
  * order, and an interruption still reports the counts gathered so far.
  */
-export const UNDELIVERABLE_REKEY_BATCH_SIZE = 100;
+const REKEY_BATCH_SIZE = 100;
 
 export interface RekeyableListing {
   readonly id: string;
@@ -19,29 +19,36 @@ export interface RekeyableListing {
 
 export type RekeyActiveOutcome = 'rekeyed' | 'changed' | 'duplicate_active';
 
+/** One key version and how many of its listings are active and closed. */
+export interface RekeyKeyReference {
+  readonly keyVersion: string;
+  readonly active: number;
+  readonly closed: number;
+}
+
+export interface ListActiveOutsideKeyInput {
+  readonly keyId: string;
+  readonly afterId: string;
+  readonly limit: number;
+}
+
+export interface RekeyActiveInput {
+  readonly id: string;
+  readonly sourceKeyVersion: string;
+  readonly sourceCiphertext: string;
+  readonly sourceHmac: string;
+  readonly keyVersion: string;
+  readonly addressHmac: string;
+  readonly addressCiphertext: string;
+}
+
 export interface UndeliverableRecipientRekeyRepository {
-  keyReferences(): Promise<
-    readonly {
-      readonly keyVersion: string;
-      readonly active: number;
-      readonly closed: number;
-    }[]
-  >;
-  listActiveOutsideKey(input: {
-    readonly keyId: string;
-    readonly afterId: string;
-    readonly limit: number;
-  }): Promise<readonly RekeyableListing[]>;
+  keyReferences(): Promise<readonly RekeyKeyReference[]>;
+  listActiveOutsideKey(
+    input: ListActiveOutsideKeyInput,
+  ): Promise<readonly RekeyableListing[]>;
   countActiveOutsideKey(keyId: string): Promise<number>;
-  rekeyActive(input: {
-    readonly id: string;
-    readonly sourceKeyVersion: string;
-    readonly sourceCiphertext: string;
-    readonly sourceHmac: string;
-    readonly keyVersion: string;
-    readonly addressHmac: string;
-    readonly addressCiphertext: string;
-  }): Promise<RekeyActiveOutcome>;
+  rekeyActive(input: RekeyActiveInput): Promise<RekeyActiveOutcome>;
 }
 
 export interface RekeySummary {
@@ -80,7 +87,7 @@ export async function rekeyUndeliverableRecipients(input: {
   if (input.toKey !== input.currentKeyId) {
     return { kind: 'refused', currentKeyId: input.currentKeyId };
   }
-  const batchSize = input.batchSize ?? UNDELIVERABLE_REKEY_BATCH_SIZE;
+  const batchSize = input.batchSize ?? REKEY_BATCH_SIZE;
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000) {
     throw internalError('Undeliverable Recipient rekey batch size is invalid');
   }

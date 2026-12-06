@@ -32,6 +32,7 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres-email-daily-send-budget';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
+import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
   allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
@@ -64,12 +65,13 @@ const cipher = createEmailPayloadCipher(outboxSecrets);
 
 /**
  * A keyring this instance does not hold, standing in for the instance that sealed
- * a row after a rotation the reader has not restarted through.
+ * a row (or wrote a listing) after a rotation the reader has not restarted through.
  */
-const foreignCipher = createEmailPayloadCipher({
+const foreignOutboxSecrets: EmailOutboxRuntimeSecrets = {
   currentKeyId: 'unseen-2026-11',
   keys: { 'unseen-2026-11': randomBytes(32).toString('base64') },
-});
+};
+const foreignCipher = createEmailPayloadCipher(foreignOutboxSecrets);
 
 /**
  * The key id this instance holds, re-provisioned with different material: the
@@ -1178,6 +1180,60 @@ describe('email outbox dispatch poller', () => {
         });
       },
     );
+
+    it('holds a queued request while a listing uses a key version this instance does not hold', async () => {
+      const seeded = await seedRequest();
+      await listUndeliverableRecipient(
+        pool,
+        'stranger@example.com',
+        foreignOutboxSecrets,
+        NOW,
+      );
+      const sender = new RecordingSender();
+      const held = new EmailDeliveryPoller(
+        store,
+        new PostgresEmailCredentialRepository(client),
+        cipher,
+        sender,
+        {
+          reserve: async () => {
+            throw new Error(
+              'a rate slot must not be reserved while dispatch is held',
+            );
+          },
+        },
+        allowProviderOutagePermit,
+        () => NOW,
+        { hash },
+        {
+          owner: OWNER_A,
+          dailySendBudget: {
+            reserve: async () => {
+              throw new Error(
+                'the daily budget must not be spent while dispatch is held',
+              );
+            },
+          },
+          invitationEmailRateLimiter: allowInvitationEmailRateLimit,
+          onTerminalFailure: reportTerminalEmailDeliveryFailure,
+        },
+      );
+
+      expect(await held.runOnce()).toMatchObject({
+        providerAccepted: 0,
+        cancelled: 0,
+        deferred: 1,
+      });
+      expect(sender.sends).toEqual([]);
+      const row = await rowOf(seeded.id);
+      expect(row).toMatchObject({
+        status: 'queued',
+        attempts: 0,
+        cancel_reason: null,
+        lease_owner: null,
+      });
+      expect(row.payload_ciphertext).not.toBeNull();
+    });
   });
 
   describe('dispatch', () => {

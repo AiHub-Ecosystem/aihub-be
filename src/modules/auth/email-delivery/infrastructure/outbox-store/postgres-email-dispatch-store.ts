@@ -1,4 +1,4 @@
-import { AppError, internalError } from '@/common/errors/app-error';
+import { AppError } from '@/common/errors/app-error';
 import {
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
@@ -33,7 +33,6 @@ import {
 } from './email-delivery-claim';
 import { readEmailOutboxCancellationTimestamps } from './postgres-email-outbox-cancellation-metrics';
 import { readEmailOutboxWalSlotHealth } from './postgres-email-outbox-wal-slot-health';
-import { hasUnavailableUndeliverableListing } from './undeliverable-recipient-gate';
 
 /**
  * WAL reconciliation candidates: kind priority, then invitation fair share,
@@ -101,7 +100,8 @@ export class PostgresEmailDispatchStore
   /**
    * The store the outbox scheduler and poller share: built with the loaded
    * Email Outbox keyring so the held-listing check can answer. Both the
-   * Nest factory and its wiring spec call this one function (#2307 review).
+   * Nest factory and its wiring spec call this one function, so neither can
+   * drift from the other's keyring.
    */
   static withKeyring(
     client: Parameters<typeof claimEmailDeliveryRequests>[0],
@@ -269,15 +269,9 @@ export class PostgresEmailDispatchStore
   hasUnavailableUndeliverableListing(): Promise<boolean> {
     // A store built without secrets (queue-age and WAL reads) cannot answer
     // this question: "no keyring" must never read as "no loaded keys", which
-    // would report every active listing as held. Throw so the gauge keeps
-    // its last value and the poller fails closed instead of sending.
-    const secrets = this.requests.emailOutboxSecrets;
-    if (secrets === undefined) {
-      throw internalError(
-        'email outbox keyring is unavailable for the held-listing check',
-      );
-    }
-    return hasUnavailableUndeliverableListing(this.client, secrets);
+    // would report every active listing as held. The repository throws so the
+    // gauge keeps its last value and the poller fails closed instead of sending.
+    return this.requests.hasUnavailableUndeliverableListing(this.client);
   }
 
   async releaseUnspentAttempt(

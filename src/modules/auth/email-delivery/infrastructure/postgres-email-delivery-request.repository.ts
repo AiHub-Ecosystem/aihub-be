@@ -1,11 +1,8 @@
-import { AppError } from '@/common/errors/app-error';
+import { internalError } from '@/common/errors/app-error';
 import {
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
-  EMAIL_DELIVERY_CANCEL_REASONS,
-  EMAIL_DELIVERY_ERROR_CODES,
   EMAIL_DELIVERY_KINDS,
-  EMAIL_DELIVERY_REQUEST_STATUSES,
   type EmailDeliveryCancelReason,
   type EmailDeliveryErrorCode,
   type EmailDeliveryKind,
@@ -18,13 +15,21 @@ import {
 import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import { Logger } from '@nestjs/common';
 import { reserveAuthenticationEmailRecipient } from './auth-email-recipient-limit';
+import {
+  reportUnknownKindRows,
+  storeError,
+  toKnownRecords,
+  toRecord,
+} from './outbox-store/email-delivery-request-records';
 import {
   CLAIM_UNREPORTED_FAILURES_SQL,
   withFailureClaims,
 } from './outbox-store/email-failure-report-claim';
-import { reserveAttemptUnlessUndeliverable } from './outbox-store/undeliverable-recipient-gate';
+import {
+  hasUnavailableUndeliverableListing,
+  reserveAttemptUnlessUndeliverable,
+} from './outbox-store/undeliverable-recipient-gate';
 
 import { isRecord } from '@/common/is-record';
 import {
@@ -32,13 +37,8 @@ import {
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import {
-  dateValue,
   integerValue,
-  nullableDateValue,
-  nullableOneOf,
-  nullableStringValue,
   oneOf,
-  stringValue,
 } from '@/modules/auth/shared/infrastructure/auth-row';
 import { claimEmailDeliveryRequests } from './outbox-store/email-delivery-claim';
 import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from './outbox-store/email-delivery-stale-settlement';
@@ -92,56 +92,6 @@ const BACKLOG_SQL = `
   GROUP BY 1
 `;
 
-function storeError(message: string): AppError {
-  return new AppError({ code: 'INTERNAL_ERROR', message, retryable: false });
-}
-
-const logger = new Logger('EmailOutboxDispatch');
-let lastReportedUnknownKindCount = 0;
-
-function reportUnknownKindRows(count: number): void {
-  if (count === lastReportedUnknownKindCount) return;
-  lastReportedUnknownKindCount = count;
-  if (count > 0) {
-    logger.warn({
-      event: 'email_outbox_unrecognised_kind_rows_skipped',
-      count,
-    });
-  }
-}
-
-function isKnownEmailDeliveryKind(value: unknown): value is EmailDeliveryKind {
-  return (
-    typeof value === 'string' &&
-    EMAIL_DELIVERY_KINDS.some((kind) => kind === value)
-  );
-}
-
-function toKnownRecords(
-  rows: readonly Record<string, unknown>[],
-): readonly EmailDeliveryRequestRecord[] {
-  const records: EmailDeliveryRequestRecord[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    if (
-      typeof row['kind'] === 'string' &&
-      !isKnownEmailDeliveryKind(row['kind'])
-    ) {
-      skipped += 1;
-      continue;
-    }
-    records.push(toRecord(row));
-  }
-  reportUnknownKindRows(skipped);
-  return records;
-}
-
-/**
- * Every column crosses a reader, so a row the table could not have produced is
- * refused rather than asserted into a record. The error code and cancellation
- * reason are the two columns whose vocabulary the check constraint only bounds
- * by shape, so they are validated against the same lists the port declares.
- */
 /** One kind's share of the queue, as the backlog metrics expose it. */
 export interface EmailDeliveryBacklogRow {
   readonly kind: EmailDeliveryKind | 'unknown';
@@ -172,66 +122,24 @@ function toBacklogRow(value: unknown): EmailDeliveryBacklogRow {
   return { kind, queued, oldestAgeSeconds: Math.max(0, oldestAgeSeconds) };
 }
 
-function toRecord(value: unknown): EmailDeliveryRequestRecord {
-  if (!isRecord(value)) {
-    throw storeError('Email delivery request is invalid');
-  }
-
-  const id = stringValue(value, 'id');
-  const kind = oneOf(value, 'kind', EMAIL_DELIVERY_KINDS);
-  const status = oneOf(value, 'status', EMAIL_DELIVERY_REQUEST_STATUSES);
-  const payloadCiphertext = nullableStringValue(value, 'payloadCiphertext');
-  const attempts = integerValue(value, 'attempts');
-  const lastAttemptAt = nullableDateValue(value, 'lastAttemptAt');
-  const lastErrorCode = nullableOneOf(
-    value,
-    'lastErrorCode',
-    EMAIL_DELIVERY_ERROR_CODES,
-  );
-  const cancelReason = nullableOneOf(
-    value,
-    'cancelReason',
-    EMAIL_DELIVERY_CANCEL_REASONS,
-  );
-  const createdAt = dateValue(value, 'createdAt');
-  const completedAt = nullableDateValue(value, 'completedAt');
-  const providerMessageId =
-    nullableStringValue(value, 'providerMessageId') ?? null;
-
-  if (
-    id === undefined ||
-    kind === undefined ||
-    status === undefined ||
-    payloadCiphertext === undefined ||
-    attempts === undefined ||
-    lastAttemptAt === undefined ||
-    createdAt === undefined ||
-    completedAt === undefined ||
-    lastErrorCode === undefined ||
-    cancelReason === undefined
-  ) {
-    throw storeError('Email delivery request is invalid');
-  }
-
-  return {
-    id,
-    kind,
-    status,
-    payloadCiphertext,
-    attempts,
-    lastAttemptAt,
-    lastErrorCode,
-    cancelReason,
-    createdAt,
-    completedAt,
-    ...(providerMessageId === null ? {} : { providerMessageId }),
-  };
-}
-
 export class PostgresEmailDeliveryRequestRepository
   implements EmailDeliveryRequestWriterPort
 {
-  constructor(readonly emailOutboxSecrets?: EmailOutboxRuntimeSecrets) {}
+  constructor(
+    private readonly emailOutboxSecrets?: EmailOutboxRuntimeSecrets,
+  ) {}
+
+  async hasUnavailableUndeliverableListing(
+    client: AuthSqlClient,
+  ): Promise<boolean> {
+    const secrets = this.emailOutboxSecrets;
+    if (secrets === undefined) {
+      throw internalError(
+        'email outbox keyring is unavailable for the held-listing check',
+      );
+    }
+    return hasUnavailableUndeliverableListing(client, secrets);
+  }
 
   async reserveAuthenticationEmailRecipient(
     transaction: EmailDeliveryTransaction,

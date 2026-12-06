@@ -62,7 +62,7 @@ export interface EmailDispatchAttemptOutcomePort {
   }): Promise<EmailAttemptReservation>;
   /**
    * Read-only version of the held condition in `reserveAttempt`, checked
-   * before any send capacity is spent (#2307 review). True only while an
+   * before any send capacity is spent. True only while an
    * active listing carries a key version absent from this instance's
    * keyring. It spends no attempt and holds no lease, so the poller can
    * defer without taking a rate slot, daily budget, or recipient allowance.

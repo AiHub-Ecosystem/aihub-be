@@ -338,7 +338,7 @@ describe('EmailDeliveryPoller', () => {
     expect(store.cancelled).toEqual([]);
   });
 
-  it('spends no capacity at all while an active listing depends on a missing key (#2307 review)', async () => {
+  it('spends no capacity at all while an active listing depends on a missing key', async () => {
     const reserve = jest.fn().mockResolvedValue({ reserved: true });
     const held = jest.fn();
     const { poller, store, sender, rateLimiter } = harness({

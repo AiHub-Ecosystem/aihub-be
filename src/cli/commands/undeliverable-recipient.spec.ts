@@ -144,6 +144,65 @@ describe('Undeliverable Recipient CLI commands', () => {
         emit: () => undefined,
       }),
     ).rejects.toThrow('is not the loaded current key');
+
+    await expect(
+      runUndeliverableRecipientRekeyCommand({
+        databaseUrl: 'postgres://unused',
+        toKey: 'v2',
+        dryRun: false,
+        repository: repository(),
+        emit: () => undefined,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('fails the run when a listing cannot be read', async () => {
+    const subject = repository();
+    subject.decrypt = () => {
+      throw new Error('address unavailable');
+    };
+    await expect(
+      runUndeliverableRecipientRekeyCommand({
+        databaseUrl: 'postgres://unused',
+        toKey: 'v2',
+        dryRun: false,
+        repository: subject,
+        emit: () => undefined,
+      }),
+    ).rejects.toThrow('fix unreadable rows');
+  });
+
+  it('fails the run when listings remain outside the target key', async () => {
+    const subject = repository();
+    subject.rekeyActive = async (input) => {
+      subject.calls.push({ operation: 'rekeyActive', ...input });
+      return 'changed';
+    };
+    await expect(
+      runUndeliverableRecipientRekeyCommand({
+        databaseUrl: 'postgres://unused',
+        toKey: 'v2',
+        dryRun: false,
+        repository: subject,
+        emit: () => undefined,
+      }),
+    ).rejects.toThrow('left 1 listing(s) outside the target key');
+  });
+
+  it('fails the run after an interruption and reports the counts gathered so far', async () => {
+    const subject = repository();
+    subject.rekeyActive = async () => {
+      throw new Error('connection lost');
+    };
+    await expect(
+      runUndeliverableRecipientRekeyCommand({
+        databaseUrl: 'postgres://unused',
+        toKey: 'v2',
+        dryRun: false,
+        repository: subject,
+        emit: () => undefined,
+      }),
+    ).rejects.toThrow('interrupted after 1 listing(s); rerun to resume');
   });
 
   it('reports references per key version on dry-run without writing', async () => {

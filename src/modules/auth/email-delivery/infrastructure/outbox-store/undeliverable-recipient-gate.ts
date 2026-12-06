@@ -2,6 +2,7 @@ import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/appl
 import {
   UNDELIVERABLE_RECIPIENT_PURPOSE,
   fingerprintAddresses,
+  loadedKeyVersions,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
   type AuthSqlClient,
@@ -32,6 +33,14 @@ import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/ru
 // ponytail: `<> ALL` cannot seek the partial (key_version, address_hmac)
 // index, so this scans active listings per reservation; revisit with an
 // index-friendly form if the active list grows large.
+/** The hold: any active listing under a key version the keyring lacks. */
+const heldPredicate = (keyVersionsParam: string): string => `
+    SELECT EXISTS (
+      SELECT 1 FROM undeliverable_recipients listing
+      WHERE listing.removed_at IS NULL
+        AND listing.key_version <> ALL (${keyVersionsParam}::text[])
+    ) AS held`;
+
 const RESERVE_SQL = `
   WITH listed AS (
     SELECT EXISTS (
@@ -42,13 +51,7 @@ const RESERVE_SQL = `
         )
     ) AS blocked
   ),
-  held AS (
-    SELECT EXISTS (
-      SELECT 1 FROM undeliverable_recipients listing
-      WHERE listing.removed_at IS NULL
-        AND listing.key_version <> ALL ($4::text[])
-    ) AS held
-  ),
+  held AS (${heldPredicate('$4')}),
   reservable AS (
     SELECT id FROM email_delivery_requests
     WHERE id = $1 AND status = 'queued' AND lease_owner = $2 AND attempts < 3
@@ -66,12 +69,7 @@ const RESERVE_SQL = `
            AND EXISTS (SELECT 1 FROM reservable) AS blocked,
          (SELECT held FROM held)
            AND EXISTS (SELECT 1 FROM reservable) AS held`;
-const HELD_CHECK_SQL = `
-  SELECT EXISTS (
-    SELECT 1 FROM undeliverable_recipients listing
-    WHERE listing.removed_at IS NULL
-      AND listing.key_version <> ALL ($1::text[])
-  ) AS held`;
+const HELD_CHECK_SQL = heldPredicate('$1');
 export async function reserveAttemptUnlessUndeliverable(
   client: AuthSqlClient,
   secrets: EmailOutboxRuntimeSecrets | undefined,
@@ -114,15 +112,10 @@ export async function hasUnavailableUndeliverableListing(
   client: AuthSqlClient,
   secrets: EmailOutboxRuntimeSecrets,
 ): Promise<boolean> {
-  const keyVersions = fingerprintAddresses(
-    'probe@example.com',
-    secrets,
-    UNDELIVERABLE_RECIPIENT_PURPOSE,
-  ).map(({ keyVersion }) => keyVersion);
   const rows = await authQueryRows<{ readonly held: boolean }>(
     client,
     HELD_CHECK_SQL,
-    [keyVersions],
+    [loadedKeyVersions(secrets)],
   );
   return rows[0]?.held === true;
 }

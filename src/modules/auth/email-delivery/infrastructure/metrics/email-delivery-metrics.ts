@@ -1,4 +1,4 @@
-import { Counter, Gauge, Histogram } from '@prometheus-io/client';
+import { Counter, Histogram } from '@prometheus-io/client';
 
 import { registry } from '@/common/observability/metrics/metrics';
 import { registerEmailDailySendBudgetMetric } from './email-daily-send-budget-metric';
@@ -11,6 +11,7 @@ import {
   type EmailDeliveryKindLabel,
   registerEmailOutboxCancellationMetric,
 } from './email-outbox-cancellation-metric';
+import { registerEmailOutboxUndeliverableKeyHeldMetric } from './email-outbox-undeliverable-key-held-metric';
 import {
   type EmailOutboxWalSlotHealthSample,
   registerEmailOutboxWalMetric,
@@ -26,6 +27,8 @@ export type {
 
 const emailOutboxWalMetric = registerEmailOutboxWalMetric(registry);
 const emailOutboxBacklogMetric = registerEmailOutboxBacklogMetric(registry);
+const emailOutboxUndeliverableKeyHeldMetric =
+  registerEmailOutboxUndeliverableKeyHeldMetric(registry);
 
 /**
  * The bounded email kinds are the whole label domain, so this counter cannot grow
@@ -94,43 +97,10 @@ export function recordEmailOutboxUndeliverableKeyHeld(): void {
   emailOutboxUndeliverableKeyHeldTotal.inc();
 }
 
-/**
- * 1 while an active Undeliverable Recipient listing depends on a key version
- * this instance does not hold, 0 otherwise (#2307 review). Set from the same
- * read-only check the poller runs before spending capacity, so the alert
- * stays firing for as long as mail is held even when no dispatch is
- * attempted. No label: the version and address are unbounded.
- */
-let undeliverableKeyHeldSource: (() => Promise<boolean>) | undefined;
-let undeliverableKeyHeldPending: Promise<void> | undefined;
-function collectUndeliverableKeyHeld(): Promise<void> {
-  if (undeliverableKeyHeldSource === undefined) return Promise.resolve();
-  undeliverableKeyHeldPending ??= (async () => {
-    try {
-      emailOutboxUndeliverableKeyHeldGauge.set(
-        (await undeliverableKeyHeldSource?.()) ? 1 : 0,
-      );
-    } catch {
-      // Keep the last observed value once read: a failed read must not
-      // report "not held" (0) nor restart the alert's for-window.
-    } finally {
-      undeliverableKeyHeldPending = undefined;
-    }
-  })();
-  return undeliverableKeyHeldPending;
-}
-const emailOutboxUndeliverableKeyHeldGauge = new Gauge({
-  name: 'aihub_email_outbox_undeliverable_key_held',
-  help: '1 while an active Undeliverable Recipient listing depends on a key version this instance does not hold.',
-  registers: [registry],
-  collect: collectUndeliverableKeyHeld,
-});
-
 export function setEmailOutboxUndeliverableKeyHeldSource(
   source: (() => Promise<boolean>) | undefined,
 ): void {
-  undeliverableKeyHeldSource = source;
-  if (source === undefined) emailOutboxUndeliverableKeyHeldGauge.reset();
+  emailOutboxUndeliverableKeyHeldMetric.setSource(source);
 }
 
 /**

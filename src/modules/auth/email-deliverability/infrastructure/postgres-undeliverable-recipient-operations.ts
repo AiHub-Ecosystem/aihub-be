@@ -7,7 +7,10 @@ import type {
   UndeliverableRecipientRepository,
 } from '@/modules/auth/email-deliverability/application/undeliverable-recipient-operations.port';
 import type {
+  ListActiveOutsideKeyInput,
+  RekeyActiveInput,
   RekeyActiveOutcome,
+  RekeyKeyReference,
   RekeyableListing,
 } from '@/modules/auth/email-deliverability/application/undeliverable-recipient-rekey';
 import {
@@ -81,13 +84,7 @@ export class PostgresUndeliverableRecipientRepository
     return this.secrets.currentKeyId;
   }
 
-  async keyReferences(): Promise<
-    readonly {
-      readonly keyVersion: string;
-      readonly active: number;
-      readonly closed: number;
-    }[]
-  > {
+  async keyReferences(): Promise<readonly RekeyKeyReference[]> {
     const rows = await authQueryRows<{
       readonly key_version: string;
       readonly active: number;
@@ -109,11 +106,9 @@ export class PostgresUndeliverableRecipientRepository
     }));
   }
 
-  async listActiveOutsideKey(input: {
-    readonly keyId: string;
-    readonly afterId: string;
-    readonly limit: number;
-  }): Promise<readonly RekeyableListing[]> {
+  async listActiveOutsideKey(
+    input: ListActiveOutsideKeyInput,
+  ): Promise<readonly RekeyableListing[]> {
     const rows = await authQueryRows<{
       readonly id: string;
       readonly key_version: string;
@@ -147,15 +142,7 @@ export class PostgresUndeliverableRecipientRepository
     return row?.count ?? 0;
   }
 
-  async rekeyActive(input: {
-    readonly id: string;
-    readonly sourceKeyVersion: string;
-    readonly sourceCiphertext: string;
-    readonly sourceHmac: string;
-    readonly keyVersion: string;
-    readonly addressHmac: string;
-    readonly addressCiphertext: string;
-  }): Promise<RekeyActiveOutcome> {
+  async rekeyActive(input: RekeyActiveInput): Promise<RekeyActiveOutcome> {
     try {
       return await authTransaction(this.client, async (transaction) => {
         await lockUndeliverableRecipientFingerprints(transaction, [

@@ -4,7 +4,6 @@ import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { internalError } from '@/common/errors/app-error';
 import {
   type ListingStatus,
-  UNDELIVERABLE_REKEY_BATCH_SIZE,
   type UndeliverableRecipientRepository,
   createOperatorUndeliverableRecipientRepository,
   rekeyUndeliverableRecipients,
@@ -32,7 +31,6 @@ export interface UndeliverableRecipientRemoveCliInput {
 export interface UndeliverableRecipientRekeyCliInput {
   readonly databaseUrl: string;
   readonly toKey: string;
-  readonly batchSize?: number;
   readonly dryRun: boolean;
   readonly repository?: UndeliverableRecipientRepository;
   readonly emit?: (line: string) => void;
@@ -135,33 +133,35 @@ export async function runUndeliverableRecipientRekeyCommand(
       await createOperatorAuthClient(input.databaseUrl),
       createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
     );
-  const dryRun = input.dryRun === true;
-  const outcome = await runOperatorCommand(repository, undefined, async () => {
-    if (dryRun) {
-      for (const reference of await repository.keyReferences()) {
-        emit(
-          `key_version=${reference.keyVersion} active=${reference.active} closed=${reference.closed}`,
-        );
+  const { result: outcome } = await runOperatorCommand(
+    repository,
+    undefined,
+    async () => {
+      if (input.dryRun) {
+        for (const reference of await repository.keyReferences()) {
+          emit(
+            `key_version=${reference.keyVersion} active=${reference.active} closed=${reference.closed}`,
+          );
+        }
       }
-    }
-    return rekeyUndeliverableRecipients({
-      repository,
-      currentKeyId: repository.currentKeyId(),
-      toKey: input.toKey,
-      decrypt: (ciphertext) => repository.decrypt(ciphertext),
-      fingerprint: (address) => repository.fingerprintFor(input.toKey, address),
-      seal: (address) => repository.seal(address),
-      batchSize: input.batchSize ?? UNDELIVERABLE_REKEY_BATCH_SIZE,
-      dryRun,
-    });
-  });
-  const { result: outcomeResult } = outcome;
-  if (outcomeResult.kind === 'refused') {
+      return rekeyUndeliverableRecipients({
+        repository,
+        currentKeyId: repository.currentKeyId(),
+        toKey: input.toKey,
+        decrypt: (ciphertext) => repository.decrypt(ciphertext),
+        fingerprint: (address) =>
+          repository.fingerprintFor(input.toKey, address),
+        seal: (address) => repository.seal(address),
+        dryRun: input.dryRun,
+      });
+    },
+  );
+  if (outcome.kind === 'refused') {
     throw internalError(
       'email:undeliverable:rekey refused: --to-key is not the loaded current key',
     );
   }
-  const summary = outcomeResult.summary;
+  const summary = outcome.summary;
   const summaryFields = {
     target_key_id: summary.targetKeyId,
     scanned: summary.scanned,
@@ -172,7 +172,7 @@ export async function runUndeliverableRecipientRekeyCommand(
     unreadable: summary.unreadable,
     dry_run: summary.dryRun,
   };
-  if (outcomeResult.kind === 'interrupted') {
+  if (outcome.kind === 'interrupted') {
     emit(
       JSON.stringify({
         event: 'undeliverable_recipient_rekey',
@@ -182,29 +182,30 @@ export async function runUndeliverableRecipientRekeyCommand(
     );
     throw internalError(
       `email:undeliverable:rekey interrupted after ${summary.scanned} listing(s); rerun to resume`,
-      { cause: outcomeResult.cause },
+      { cause: outcome.cause },
     );
   }
+  const { remaining } = outcome.summary;
   const failed =
     summary.unreadable > 0 ||
     summary.duplicateActive > 0 ||
-    (!summary.dryRun && outcomeResult.summary.remaining > 0);
+    (!summary.dryRun && remaining > 0);
   emit(
     JSON.stringify({
       event: 'undeliverable_recipient_rekey',
       status: failed ? 'failed' : summary.dryRun ? 'preview' : 'ok',
       ...summaryFields,
-      remaining: outcomeResult.summary.remaining,
+      remaining,
     }),
   );
   if (failed) {
-    if (outcomeResult.summary.duplicateActive > 0) {
+    if (summary.duplicateActive > 0) {
       throw internalError(
-        `email:undeliverable:rekey found ${outcomeResult.summary.duplicateActive} listing(s) that duplicate an active listing under the target key (${outcomeResult.summary.duplicateActiveIds.join(',')}); remove the older-key listing(s) so the address stays blocked by the other, then rerun`,
+        `email:undeliverable:rekey found ${summary.duplicateActive} listing(s) that duplicate an active listing under the target key (${summary.duplicateActiveIds.join(',')}); remove the older-key listing(s) so the address stays blocked by the other, then rerun`,
       );
     }
     throw internalError(
-      `email:undeliverable:rekey left ${outcomeResult.summary.remaining} listing(s) outside the target key; fix unreadable rows or confirm the current key and rerun`,
+      `email:undeliverable:rekey left ${remaining} listing(s) outside the target key; fix unreadable rows or confirm the current key and rerun`,
     );
   }
 }
