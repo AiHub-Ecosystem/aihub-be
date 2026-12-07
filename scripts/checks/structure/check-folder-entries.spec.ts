@@ -94,6 +94,24 @@ describe('folder-entry ceiling check', () => {
 
     expect(result.status).toBe(0);
     expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+    expect(result.output).not.toMatch(/watchlist/);
+  });
+
+  it('warns without failing for a folder at 16 entries (#1731)', () => {
+    const result = runOnFixture({ 'src/cli/commands': 16 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /folder-entries watchlist: src\/cli\/commands holds 16 direct entries/u,
+    );
+    expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+  });
+
+  it('stays quiet below the watchlist threshold (#1731)', () => {
+    const result = runOnFixture({ 'src/cli/commands': 15 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).not.toMatch(/watchlist/);
   });
 
   it('fails when a test/db concern subfolder gains an entry past its ceiling (#2340)', () => {
