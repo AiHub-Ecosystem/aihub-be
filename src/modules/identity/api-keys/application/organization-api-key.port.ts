@@ -60,6 +60,25 @@ export interface OrganizationApiKeyRecord {
   readonly lastRotatedByUsername: string | null;
 }
 
+/**
+ * A freshly minted key as the application returns it: the raw `apiKey` is
+ * disclosed exactly once, here. Creation and rotation differ only in
+ * `lastRotatedByUsername`, which their own result types narrow.
+ */
+export interface MintedOrganizationApiKey {
+  readonly apiKey: string;
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly keyPrefix: string;
+  readonly scopes: readonly string[];
+  readonly allowedEnvironments: readonly string[];
+  readonly expiresAt: Date | null;
+  readonly createdAt: Date;
+  /** The creator, by immutable username (ADR-0027 as amended). */
+  readonly createdByUsername: string | null;
+}
+
 export interface RotateOrganizationApiKeyRecordInput {
   readonly context: RequestContext;
   readonly organizationId: string;
