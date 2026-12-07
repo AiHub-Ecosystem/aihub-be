@@ -15,17 +15,23 @@ type ConnectCallback = (
   done: (release?: Error | boolean) => void,
 ) => void;
 
+function availableClient(status: TransactionStatus = 'I') {
+  const release = jest.fn<undefined, [Error | boolean | undefined]>();
+  const client = {
+    getTransactionStatus: () => status,
+    query: jest.fn().mockResolvedValue({ rows: [{ utc: true }] }),
+    release,
+  } as unknown as PoolClient;
+  return { client, release };
+}
+
 describe('Postgres pool connection reuse', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
   function borrowed(status: TransactionStatus) {
-    const release = jest.fn<undefined, [Error | boolean | undefined]>();
-    const client = {
-      getTransactionStatus: () => status,
-      release,
-    } as unknown as PoolClient;
+    const { client, release } = availableClient(status);
     const connect = jest.spyOn(Pool.prototype, 'connect');
     connect.mockImplementation(((callback: ConnectCallback) => {
       callback(undefined, client, (error) => client.release(error));
@@ -109,11 +115,7 @@ describe('Postgres pool connection reuse', () => {
     const pool = createPostgresPool('integration-test', { max: 1 });
     const first = pool.connect();
     const second = pool.connect();
-    const release = jest.fn<undefined, [Error | boolean | undefined]>();
-    const client = {
-      getTransactionStatus: () => 'I',
-      release,
-    } as unknown as PoolClient;
+    const { client, release } = availableClient();
     callbacks[0]?.(undefined, client, (error) => client.release(error));
     const borrowedClient = await first;
 
@@ -171,11 +173,7 @@ describe('Postgres pool connect budget', () => {
     // 503 DATABASE_UNAVAILABLE while PostgreSQL was healthy.
     jest.advanceTimersByTime(400);
 
-    const release = jest.fn<undefined, [Error | boolean | undefined]>();
-    const client = {
-      getTransactionStatus: () => 'I',
-      release,
-    } as unknown as PoolClient;
+    const { client, release } = availableClient();
     callbacks[0]?.(undefined, client, (error) => client.release(error));
 
     const borrowedClient = await pending;
@@ -225,10 +223,7 @@ describe('Postgres pool reconnect backoff (#1608)', () => {
         callback(refused, undefined, () => undefined);
         return;
       }
-      const client = {
-        getTransactionStatus: () => 'I',
-        release: jest.fn(),
-      } as unknown as PoolClient;
+      const { client } = availableClient();
       callback(undefined, client, (error) => client.release(error));
     }) as never);
     const pool = createPostgresPool('integration-test', { max: 1 });
