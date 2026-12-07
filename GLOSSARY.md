@@ -261,6 +261,16 @@ may use only a configured share, preserving capacity for verification,
 password-reset, and MFA email; every attempt counts, including provider failures.
 _Avoid_: Email Send Rate Cap, which limits attempts over a shorter time interval.
 
+**Email Provider Acceptance**:
+The email provider's confirmation that it accepted an **Email Delivery Request**
+for sending. It does not establish delivery to the recipient's inbox.
+_Avoid_: email delivered, inbox delivery, send success without qualification.
+
+**Unknown Email Outcome**:
+An unresolved **Email Delivery Request** outcome after a possible provider
+handoff. It establishes neither provider rejection nor non-delivery.
+_Avoid_: confirmed send failure, provider rejection.
+
 **Provider Message ID**:
 An opaque identifier assigned by an external email provider to one accepted
 email message. AIHUB may retain it on the corresponding **Email Delivery

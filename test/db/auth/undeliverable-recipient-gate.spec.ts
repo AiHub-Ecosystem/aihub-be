@@ -86,6 +86,7 @@ function reserve(id: string, recipient: string) {
   return store.reserveAttempt({
     id,
     attemptedAt: NOW,
+    leaseExpiresAt: new Date(NOW.getTime() + 60_000),
     owner: OWNER,
     recipient,
   });
@@ -95,7 +96,9 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
   it('spends an attempt for a recipient that is not listed', async () => {
     const id = await claimedRequest();
 
-    await expect(reserve(id, ADDRESS)).resolves.toBe('reserved');
+    await expect(reserve(id, ADDRESS)).resolves.toEqual({
+      leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+    });
     expect(await attempts(id)).toBe(1);
   });
 
@@ -116,6 +119,7 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
         id,
         attemptedAt: NOW,
         owner: 'outbox-instance-b',
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: ADDRESS,
       }),
     ).rejects.toThrow('not in a queued state');
@@ -129,7 +133,9 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
       await listing.query('BEGIN');
       await listUndeliverableRecipient(listing, ADDRESS, secrets, NOW);
 
-      await expect(reserve(id, ADDRESS)).resolves.toBe('reserved');
+      await expect(reserve(id, ADDRESS)).resolves.toEqual({
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+      });
 
       await listing.query('COMMIT');
       committed = true;
@@ -156,7 +162,9 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
       [listingId, NOW],
     );
 
-    await expect(reserve(id, ADDRESS)).resolves.toBe('reserved');
+    await expect(reserve(id, ADDRESS)).resolves.toEqual({
+      leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+    });
   });
 
   it('refuses to reserve when the keyring is unavailable', async () => {
@@ -171,6 +179,7 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
         id,
         attemptedAt: NOW,
         owner: OWNER,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: ADDRESS,
       }),
     ).rejects.toThrow('authentication address counter keyring is unavailable');

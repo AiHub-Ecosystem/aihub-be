@@ -998,6 +998,7 @@ describe('email outbox dispatch poller', () => {
           id: seeded.id,
           attemptedAt: NOW,
           owner: OWNER_A,
+          leaseExpiresAt: new Date(NOW.getTime() + 60_000),
           recipient: seeded.email,
         }),
       ).rejects.toThrow('not in a queued state');
@@ -1016,6 +1017,7 @@ describe('email outbox dispatch poller', () => {
         id: seeded.id,
         attemptedAt: NOW,
         owner: OWNER_B,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: seeded.email,
       });
       await store.markProviderAccepted({
@@ -2065,6 +2067,7 @@ describe('email outbox dispatch poller', () => {
         id: taken.id,
         attemptedAt: LATER,
         owner: OWNER_B,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: taken.email,
       });
       const held = await rowOf(taken.id);

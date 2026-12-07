@@ -52,7 +52,7 @@ async function dispatchWaiting(wait: PreflightWait, elapsedMs: number) {
     store.reserveAttempt = async (input) => {
       store.reserved.push(input.id);
       await advance();
-      return 'reserved';
+      return { leaseExpiresAt: input.leaseExpiresAt };
     };
   }
   store.claimResult = [claimed()];

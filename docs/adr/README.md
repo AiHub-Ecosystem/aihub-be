@@ -79,3 +79,4 @@ This gap is intentional: the numbers stay reserved for those decisions, and
 | [0233](0233-rotate-the-mfa-keyring-by-resealing-factors.md)              | Rotate the MFA keyring by re-sealing factors                                       | Accepted; amends ADR-0087 (#859).                        |
 | [0234](0234-keep-recipient-protection-across-outbox-key-retirement.md)   | Keep recipient protection across outbox-key retirement                             | Accepted; amends ADR-0219/0225. Implemented (#2307).     |
 | [0235](0235-withdraw-slot-local-failures-without-failover.md)            | Withdraw a runtime slot only for its own failure, without failover                 | Accepted; amends ADR-0085. Host drill pending (#544).    |
+| [0237](0237-bounded-email-dispatch-lease-protection.md)                  | Bound email dispatch lease protection and recovery                                 | Accepted; implemented locally, release pending (#1348).  |

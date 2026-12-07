@@ -12,7 +12,7 @@ import {
   type InsertEmailDeliveryRequestInput,
   type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { reserveAuthenticationEmailRecipient } from './auth-email-recipient-limit';
@@ -51,9 +51,9 @@ import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from './outbox-store/email-delivery
  * so nothing else would ever move it, and it would keep its ciphertext and
  * never report. This gives up such a row without a fourth provider call.
  *
- * It takes no lease, because there is no claimant to fence: the row is only
- * claimable once its lease lapsed, which is exactly the state that means nobody
- * is still working on it.
+ * It takes no lease: recovery may give up an exhausted request only after its
+ * dispatch protection lapses. A provider outcome can still arrive later; this
+ * is bounded recovery, not proof that the provider rejected the request.
  *
  * It does not ask for prior error evidence. A process that dies after each of
  * the three reservations leaves `last_error_code` NULL, and that row is exactly
@@ -255,12 +255,12 @@ export class PostgresEmailDeliveryRequestRepository
 
   async reserveAttempt(
     client: AuthSqlClient,
-    input: { id: string; attemptedAt: Date; owner: string; recipient: string },
-  ): Promise<EmailAttemptReservation> {
+    input: Parameters<EmailDispatchAttemptOutcomePort['reserveAttempt']>[0],
+  ): ReturnType<EmailDispatchAttemptOutcomePort['reserveAttempt']> {
     // One attempt, taken before the provider is called. `attempts < 3` is what
     // makes the cap hard rather than advisory: once the third reservation has
-    // committed no further claim can match this row. The lease is deliberately
-    // left held; a process that dies here releases it by lapsing.
+    // committed no further claim can match this row. Renewal protects the
+    // handoff; a process that dies here releases it by lapsing.
     const result = await reserveAttemptUnlessUndeliverable(
       client,
       this.emailOutboxSecrets,

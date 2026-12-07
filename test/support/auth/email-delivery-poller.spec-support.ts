@@ -190,9 +190,10 @@ export class FakeStore implements EmailDispatchPollerPort {
 
   async reserveAttempt(input: {
     id: string;
+    leaseExpiresAt: Date;
   }): Promise<EmailAttemptReservation> {
     this.reserved.push(input.id);
-    return 'reserved';
+    return { leaseExpiresAt: input.leaseExpiresAt };
   }
 
   unavailableListing = false;
@@ -437,6 +438,7 @@ export function unknownKeyVersionCipher(): EmailPayloadCipherPort {
 
 export function harness(
   options: {
+    batchSize?: number;
     payload?: EmailDeliveryPayload;
     sender?: RecordingSender;
     credential?: EmailCredentialState;
@@ -505,6 +507,9 @@ export function harness(
     { hash: () => TOKEN_HASH },
     {
       owner: 'instance-a',
+      ...(options.batchSize === undefined
+        ? {}
+        : { batchSize: options.batchSize }),
       invitationEmailRateLimiter,
       ...(options.notices === undefined ? {} : { notices: options.notices }),
       ...(options.onTerminalFailure === undefined

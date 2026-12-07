@@ -260,6 +260,7 @@ export class PostgresEmailDispatchStore
   reserveAttempt(input: {
     readonly id: string;
     readonly attemptedAt: Date;
+    readonly leaseExpiresAt: Date;
     readonly owner: string;
     readonly recipient: string;
   }): Promise<EmailAttemptReservation> {
