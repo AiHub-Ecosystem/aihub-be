@@ -207,7 +207,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/cli/commands/organization-status.spec.ts',
+        file: 'src/cli/commands/organization/organization-status.spec.ts',
         titles: [
           'persists a failed %s purge without changing the committed act',
           'reports a repeat as unchanged and still purges',
@@ -473,7 +473,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'test/db/auth/email-provider-outage-circuit.spec.ts',
+        file: 'test/db/auth/email-delivery/email-provider-outage-circuit.spec.ts',
         titles: [
           'preserves the longest cooldown and allows one shared half-open probe',
         ],

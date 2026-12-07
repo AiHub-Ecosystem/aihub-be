@@ -39,7 +39,7 @@ function startCrashWorker(userAccountId: string): ChildProcess {
       '--runTestsByPath',
       join(
         process.cwd(),
-        'test/db/auth/user-account-erasure-process-kill.worker.spec.ts',
+        'test/db/auth/accounts/user-account-erasure-process-kill.worker.spec.ts',
       ),
     ],
     {
