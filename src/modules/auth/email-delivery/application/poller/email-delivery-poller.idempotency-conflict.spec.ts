@@ -24,7 +24,7 @@ import {
 import { EmailDeliveryPoller } from './email-delivery-poller';
 
 describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
-  it('retries a concurrent-request conflict on a bounded attempt instead of rejecting it', async () => {
+  it('defers a concurrent conflict without consuming a delivery attempt', async () => {
     const sender = new RecordingSender();
     sender.response = {
       status: 409,
@@ -36,15 +36,21 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
 
     const summary = await poller.runOnce();
 
+    expect(summary.deferred).toBe(1);
     expect(summary.failed).toBe(0);
-    expect(store.reserved).toEqual([ROW_ID]);
-    expect(store.attempts).toEqual([
-      { id: ROW_ID, errorCode: 'outcome_unknown' },
+    expect(store.unspent).toEqual([
+      {
+        id: ROW_ID,
+        previousAttempts: 0,
+        previousAttemptAt: null,
+        retryAt: new Date('2026-10-05T12:01:00.000Z'),
+      },
     ]);
+    expect(store.attempts).toEqual([]);
     expect(store.failed).toEqual([]);
   });
 
-  it('ends a concurrent conflict on the last attempt as outcome_unknown, not provider_rejected', async () => {
+  it('preserves the last remaining attempt after a concurrent conflict', async () => {
     const sender = new RecordingSender();
     sender.response = {
       status: 409,
@@ -52,14 +58,132 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
       idempotencyConflict: 'concurrent',
     };
     const { poller, store } = harness({ sender });
-    store.claimResult = [claimed({ attempts: 2 })];
+    const previousAttemptAt = new Date('2026-10-05T11:55:00.000Z');
+    store.claimResult = [
+      claimed({ attempts: 2, lastAttemptAt: previousAttemptAt }),
+    ];
 
     const summary = await poller.runOnce();
 
-    expect(summary.failed).toBe(1);
-    expect(store.failed).toEqual([
-      { id: ROW_ID, errorCode: 'outcome_unknown' },
+    expect(summary.deferred).toBe(1);
+    expect(summary.failed).toBe(0);
+    expect(store.unspent).toEqual([
+      {
+        id: ROW_ID,
+        previousAttempts: 2,
+        previousAttemptAt,
+        retryAt: new Date('2026-10-05T12:01:00.000Z'),
+      },
     ]);
+    expect(store.failed).toEqual([]);
+  });
+
+  it.each([
+    [undefined, '2026-10-05T12:01:00.000Z'],
+    ['invalid', '2026-10-05T12:01:00.000Z'],
+    ['0', '2026-10-05T12:01:00.000Z'],
+    ['15', '2026-10-05T12:01:00.000Z'],
+    ['120', '2026-10-05T12:02:00.000Z'],
+    ['Mon, 05 Oct 2026 11:59:00 GMT', '2026-10-05T12:01:00.000Z'],
+    ['Mon, 05 Oct 2026 12:00:15 GMT', '2026-10-05T12:01:00.000Z'],
+    ['Mon, 05 Oct 2026 12:03:00 GMT', '2026-10-05T12:03:00.000Z'],
+  ])(
+    'defers a concurrent response with Retry-After %s until %s',
+    async (retryAfter, retryAt) => {
+      const sender = new RecordingSender();
+      sender.response = {
+        status: 409,
+        retryAfter,
+        idempotencyConflict: 'concurrent',
+      };
+      const { poller, store } = harness({ sender });
+      store.claimResult = [claimed()];
+
+      expect((await poller.runOnce()).deferred).toBe(1);
+      expect(store.deferredUntil).toEqual([new Date(retryAt)]);
+    },
+  );
+
+  it('measures each concurrent wait after preflight and keeps the key and capacity charges', async () => {
+    let currentMs = NOW.getTime();
+    let dailyReservations = 0;
+    const sender = new RecordingSender();
+    sender.response = {
+      status: 409,
+      retryAfter: undefined,
+      idempotencyConflict: 'concurrent',
+    };
+    const handoffs: number[] = [];
+    const { poller, store, rateLimiter } = harness({
+      sender,
+      now: () => new Date(currentMs),
+      dailySendBudget: {
+        reserve: async () => {
+          dailyReservations += 1;
+          currentMs += 120_000;
+          return { reserved: true };
+        },
+      },
+      onFirstProviderHandoff: (handoff) => handoffs.push(handoff.latencyMs),
+    });
+    store.claimResult = [claimed()];
+
+    expect((await poller.runOnce()).deferred).toBe(1);
+    expect(store.deferredUntil[0]).toEqual(
+      new Date('2026-10-05T12:03:00.000Z'),
+    );
+    currentMs += 59_999;
+    expect((await poller.runOnce()).claimed).toBe(0);
+    currentMs += 1;
+    expect((await poller.runOnce()).deferred).toBe(1);
+    expect(store.deferredUntil[1]).toEqual(
+      new Date('2026-10-05T12:06:00.000Z'),
+    );
+    currentMs += 60_000;
+    sender.response = { status: 202, retryAfter: undefined };
+    expect((await poller.runOnce()).providerAccepted).toBe(1);
+    expect(store.unspent.map((refund) => refund.previousAttempts)).toEqual([
+      0, 0,
+    ]);
+    expect(sender.sends.map((send) => send.idempotencyKey)).toEqual([
+      ROW_ID,
+      ROW_ID,
+      ROW_ID,
+    ]);
+    expect(rateLimiter.reservations).toBe(3);
+    expect(dailyReservations).toBe(3);
+    expect(handoffs).toEqual([120_000]);
+  });
+
+  it('retries an outstanding concurrent refund before claiming more email', async () => {
+    const sender = new RecordingSender();
+    sender.response = {
+      status: 409,
+      retryAfter: undefined,
+      idempotencyConflict: 'concurrent',
+    };
+    let currentMs = NOW.getTime();
+    const { poller, store } = harness({
+      sender,
+      now: () => new Date(currentMs),
+    });
+    store.claimResult = [claimed({ attempts: 2 })];
+    const release = store.releaseUnspentAttempt.bind(store);
+    let failRefund = true;
+    store.releaseUnspentAttempt = async (input) => {
+      if (failRefund) throw new Error('refund storage unavailable');
+      await release(input);
+    };
+
+    await poller.runOnce();
+    expect(store.unspent).toEqual([]);
+    expect(store.failed).toEqual([]);
+    failRefund = false;
+    currentMs += 1;
+    expect((await poller.runOnce()).claimed).toBe(0);
+    expect(store.unspent).toHaveLength(1);
+    expect(store.unspent[0]?.previousAttempts).toBe(2);
+    expect(sender.sends).toHaveLength(1);
   });
 
   it('fails a changed-payload conflict as outcome_unknown at once and reports it', async () => {

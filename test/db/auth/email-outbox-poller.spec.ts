@@ -335,6 +335,7 @@ function poller(
 class RecordingSender implements EmailSenderPort {
   sends: { message: EmailMessage; idempotencyKey: string | undefined }[] = [];
   failure: Error | undefined;
+  response: EmailProviderResponse = { status: 202, retryAfter: undefined };
 
   async send(
     message: EmailMessage,
@@ -342,7 +343,7 @@ class RecordingSender implements EmailSenderPort {
   ): Promise<EmailProviderResponse> {
     this.sends.push({ message, idempotencyKey: options?.idempotencyKey });
     if (this.failure !== undefined) throw this.failure;
-    return { status: 202, retryAfter: undefined };
+    return this.response;
   }
 }
 
@@ -353,6 +354,7 @@ interface Row {
   readonly cancel_reason: string | null;
   readonly last_error_code: string | null;
   readonly last_attempt_at: Date | null;
+  readonly first_provider_handoff_at: Date | null;
   readonly completed_at: Date | null;
   readonly lease_owner: string | null;
   readonly lease_expires_at: Date | null;
@@ -364,7 +366,7 @@ interface Row {
 async function rowOf(id: string): Promise<Row> {
   const result = await pool.query<Row>(
     `SELECT status, attempts, payload_ciphertext, cancel_reason, last_error_code,
-            last_attempt_at, completed_at, lease_owner, lease_expires_at,
+            last_attempt_at, first_provider_handoff_at, completed_at, lease_owner, lease_expires_at,
             failure_reported_at, organization_id, inviter_id
      FROM email_delivery_requests WHERE id = $1`,
     [id],
@@ -1969,113 +1971,363 @@ describe('email outbox dispatch poller', () => {
     });
   });
 
-  describe('an attempt refund after another worker took the row (#1033)', () => {
-    // Past A's 105-second lease, and before the seeded credentials expire at
-    // NOW + 1 hour.
-    const LATER = new Date(NOW.getTime() + 10 * 60_000);
-    const LATER_STILL = new Date(NOW.getTime() + 20 * 60_000);
+  describe('concurrent idempotency deferral (#1390)', () => {
+    const concurrent: EmailProviderResponse = {
+      status: 409,
+      retryAfter: '120',
+      idempotencyConflict: 'concurrent',
+    };
 
-    /** Answers 429 once, as a provider-wide throttle that refunds the attempt. */
-    class ThrottledOnceSender extends RecordingSender {
-      private throttled = false;
-
-      override async send(
-        message: EmailMessage,
-        options?: EmailDispatchOptions,
-      ): Promise<EmailProviderResponse> {
-        const response = await super.send(message, options);
-        if (this.throttled) return response;
-        this.throttled = true;
-        return { status: 429, retryAfter: '1' };
-      }
-    }
-
-    /** Worker A's store: its first refund write is lost with the connection. */
-    function storeLosingFirstRefund(): PostgresEmailDispatchStore {
-      const losing = new PostgresEmailDispatchStore(
-        client,
-        new PostgresEmailDeliveryRequestRepository(outboxSecrets),
-      );
-      const release = losing.releaseUnspentAttempt.bind(losing);
-      let lost = false;
-      losing.releaseUnspentAttempt = async (input) => {
-        if (!lost) {
-          lost = true;
-          throw new Error('connection lost before the refund committed');
+    it.each([0, 2])(
+      'persists repeated refunds after %i consumed attempts across restarts',
+      async (previousAttempts) => {
+        const seeded = await seedRequest();
+        const previousAttemptAt =
+          previousAttempts === 0 ? null : new Date(NOW.getTime() - 6 * MINUTE);
+        if (previousAttemptAt !== null) {
+          await setAttemptEvidence(
+            seeded.id,
+            previousAttempts,
+            previousAttemptAt,
+          );
         }
-        await release(input);
-      };
-      return losing;
-    }
+        const sender = new RecordingSender();
+        sender.response = concurrent;
+        let now = NOW;
 
-    function workerA(sender: EmailSenderPort, now: () => Date) {
-      return new EmailDeliveryPoller(
-        storeLosingFirstRefund(),
-        new PostgresEmailCredentialRepository(client),
-        cipher,
-        sender,
-        allowSendRateReservation,
-        allowProviderOutagePermit,
-        now,
-        { hash },
-        {
-          owner: OWNER_A,
-          invitationEmailRateLimiter: allowInvitationEmailRateLimit,
-          onTerminalFailure: reportTerminalEmailDeliveryFailure,
-        },
-      );
-    }
+        for (let index = 0; index < 2; index += 1) {
+          expect(
+            (await poller(`restart-${index}`, sender, () => now).runOnce())
+              .deferred,
+          ).toBe(1);
+          const retryAt = new Date(now.getTime() + 2 * MINUTE);
+          expect(await rowOf(seeded.id)).toMatchObject({
+            status: 'queued',
+            attempts: previousAttempts,
+            last_attempt_at: previousAttemptAt,
+            lease_owner: null,
+            lease_expires_at: retryAt,
+            first_provider_handoff_at: NOW,
+          });
+          now = new Date(retryAt.getTime() - 1);
+          expect(
+            (await poller(OWNER_B, sender, () => now).runOnce()).claimed,
+          ).toBe(0);
+          expect(await store.backlog({ now })).toEqual([
+            {
+              kind: 'verification_email',
+              queued: 1,
+              oldestAgeSeconds: (now.getTime() - NOW.getTime()) / 1_000,
+            },
+          ]);
+          now = retryAt;
+        }
 
-    it('drops the refund once another worker completed the row, and claims new mail without a restart', async () => {
-      const taken = await seedRequest();
+        sender.response = { status: 202, retryAfter: undefined };
+        expect(
+          (await poller(OWNER_B, sender, () => now).runOnce()).providerAccepted,
+        ).toBe(1);
+        expect(await rowOf(seeded.id)).toMatchObject({
+          status: 'provider_accepted',
+          attempts: previousAttempts + 1,
+          first_provider_handoff_at: NOW,
+        });
+        expect(sender.sends.map((send) => send.idempotencyKey)).toEqual([
+          seeded.id,
+          seeded.id,
+          seeded.id,
+        ]);
+      },
+    );
+
+    it('reconciles a committed refund whose acknowledgement was lost without refunding twice', async () => {
+      const seeded = await seedRequest();
+      const previousAttemptAt = new Date(NOW.getTime() - 6 * MINUTE);
+      await setAttemptEvidence(seeded.id, 2, previousAttemptAt);
+      const release = store.releaseUnspentAttempt.bind(store);
+      jest
+        .spyOn(store, 'releaseUnspentAttempt')
+        .mockImplementationOnce(async (input) => {
+          await release(input);
+          throw new Error('connection lost after refund commit');
+        });
+      const sender = new RecordingSender();
+      sender.response = concurrent;
       let now = NOW;
-      const senderA = new ThrottledOnceSender();
-      const a = workerA(senderA, () => now);
+      const worker = poller(OWNER_A, sender, () => now);
 
-      // A reserves an attempt, the provider throttles, and the refund is lost.
-      await a.runOnce();
-      expect((await rowOf(taken.id)).attempts).toBe(1);
-
-      // A's lease lapses and B takes the row and delivers it.
-      await poller(OWNER_B, new RecordingSender(), () => LATER).runOnce();
-      const completed = await rowOf(taken.id);
-      expect(completed.status).toBe('provider_accepted');
-
-      // A recovers with unrelated mail waiting.
-      const waiting = await seedRequest();
-      now = LATER_STILL;
-      await a.runOnce();
-
-      expect(await rowOf(taken.id)).toEqual(completed);
-      expect((await rowOf(waiting.id)).status).toBe('provider_accepted');
-      expect(senderA.sends).toHaveLength(2);
-    });
-
-    it("leaves a newer claimant's attempt and lease alone, and claims other mail", async () => {
-      const taken = await seedRequest();
-      let now = NOW;
-      const senderA = new ThrottledOnceSender();
-      const a = workerA(senderA, () => now);
-
-      await a.runOnce();
-
-      // B claims the row after A's lease lapsed and is still working on it.
-      await claim(OWNER_B, { now: LATER, leaseMs: 60 * 60_000 });
-      await store.reserveAttempt({
-        id: taken.id,
-        attemptedAt: LATER,
-        owner: OWNER_B,
-        recipient: taken.email,
+      await worker.runOnce();
+      const committed = await rowOf(seeded.id);
+      expect(committed).toMatchObject({
+        status: 'queued',
+        attempts: 2,
+        last_attempt_at: previousAttemptAt,
       });
-      const held = await rowOf(taken.id);
-      expect(held).toMatchObject({ lease_owner: OWNER_B, attempts: 2 });
-
-      const waiting = await seedRequest();
-      now = LATER_STILL;
-      await a.runOnce();
-
-      expect(await rowOf(taken.id)).toEqual(held);
-      expect((await rowOf(waiting.id)).status).toBe('provider_accepted');
+      now = new Date(NOW.getTime() + MINUTE);
+      expect((await worker.runOnce()).claimed).toBe(0);
+      expect(await rowOf(seeded.id)).toEqual(committed);
+      now = new Date(NOW.getTime() + 2 * MINUTE);
+      sender.response = { status: 202, retryAfter: undefined };
+      expect((await worker.runOnce()).providerAccepted).toBe(1);
+      expect((await rowOf(seeded.id)).attempts).toBe(3);
+      expect(sender.sends).toHaveLength(2);
     });
+
+    it.each([
+      {
+        previousAttempts: 0,
+        settled: { status: 'provider_accepted', attempts: 2 },
+        providerCalls: 1,
+      },
+      {
+        previousAttempts: 2,
+        settled: {
+          status: 'failed',
+          attempts: 3,
+          last_error_code: 'outcome_unknown',
+          payload_ciphertext: null,
+        },
+        providerCalls: 0,
+      },
+    ])(
+      'keeps the reservation after process death before refund commit with $previousAttempts previous attempts',
+      async ({ previousAttempts, settled, providerCalls }) => {
+        const seeded = await seedRequest();
+        if (previousAttempts > 0) {
+          await setAttemptEvidence(
+            seeded.id,
+            previousAttempts,
+            new Date(NOW.getTime() - 6 * MINUTE),
+          );
+        }
+        jest
+          .spyOn(store, 'releaseUnspentAttempt')
+          .mockRejectedValueOnce(
+            new Error('database unavailable before refund commit'),
+          );
+        const sender = new RecordingSender();
+        sender.response = concurrent;
+
+        await poller(OWNER_A, sender).runOnce();
+        expect(await rowOf(seeded.id)).toMatchObject({
+          status: 'queued',
+          attempts: previousAttempts + 1,
+          lease_owner: OWNER_A,
+        });
+        const replacementSender = new RecordingSender();
+        await poller(
+          OWNER_B,
+          replacementSender,
+          () => new Date(NOW.getTime() + 10 * MINUTE),
+        ).runOnce();
+
+        expect(await rowOf(seeded.id)).toMatchObject(settled);
+        expect(replacementSender.sends).toHaveLength(providerCalls);
+      },
+    );
+
+    it('keeps a later capacity deadline effective after the concurrent wait', async () => {
+      const seeded = await seedRequest();
+      const sender = new RecordingSender();
+      sender.response = concurrent;
+      await poller(OWNER_A, sender).runOnce();
+      let now = new Date(NOW.getTime() + 2 * MINUTE);
+      const held = poller(OWNER_B, sender, () => now, {
+        dailySendBudget: {
+          reserve: async () => ({ reserved: false, retryAfterMs: 5 * MINUTE }),
+        },
+      });
+      expect((await held.runOnce()).deferred).toBe(1);
+      expect((await rowOf(seeded.id)).lease_expires_at).toEqual(
+        new Date(NOW.getTime() + 7 * MINUTE),
+      );
+      sender.response = { status: 202, retryAfter: undefined };
+      now = new Date(NOW.getTime() + 7 * MINUTE - 1);
+      expect((await poller(OWNER_A, sender, () => now).runOnce()).claimed).toBe(
+        0,
+      );
+      now = new Date(now.getTime() + 1);
+      expect(
+        (await poller(OWNER_A, sender, () => now).runOnce()).providerAccepted,
+      ).toBe(1);
+      expect(sender.sends).toHaveLength(2);
+    });
+
+    it.each(['expired', 'consumed'] as const)(
+      'cancels a deferred credential that becomes %s',
+      async (reason) => {
+        const seeded = await seedRequest({
+          expiresAt: new Date(
+            NOW.getTime() + (reason === 'expired' ? MINUTE : HOUR),
+          ),
+        });
+        const sender = new RecordingSender();
+        sender.response = concurrent;
+        await poller(OWNER_A, sender).runOnce();
+        if (reason === 'consumed') {
+          await pool.query(
+            `UPDATE email_verification_tokens
+             SET consumed_at = $2, consumed_reason = 'verified'
+             WHERE token_hash = $1`,
+            [seeded.tokenHash, NOW],
+          );
+        }
+        await poller(
+          OWNER_B,
+          sender,
+          () => new Date(NOW.getTime() + 2 * MINUTE),
+        ).runOnce();
+        expect(await rowOf(seeded.id)).toMatchObject({
+          status: 'cancelled',
+          cancel_reason:
+            reason === 'expired' ? 'credential_expired' : 'not_actionable',
+          attempts: 0,
+          payload_ciphertext: null,
+        });
+        expect(sender.sends).toHaveLength(1);
+      },
+    );
   });
+
+  describe.each<EmailProviderResponse>([
+    { status: 429, retryAfter: '1' },
+    { status: 409, retryAfter: '60', idempotencyConflict: 'concurrent' },
+  ])(
+    'an attempt refund after another worker took the row (HTTP $status, #1033, #1390)',
+    (deferredResponse) => {
+      // Past A's 105-second lease, and before the seeded credentials expire at
+      // NOW + 1 hour.
+      const LATER = new Date(NOW.getTime() + 10 * 60_000);
+      const LATER_STILL = new Date(NOW.getTime() + 20 * 60_000);
+
+      class DeferredOnceSender extends RecordingSender {
+        private deferred = false;
+
+        override async send(
+          message: EmailMessage,
+          options?: EmailDispatchOptions,
+        ): Promise<EmailProviderResponse> {
+          const response = await super.send(message, options);
+          if (this.deferred) return response;
+          this.deferred = true;
+          return deferredResponse;
+        }
+      }
+
+      /** Worker A's store: its first refund write is lost with the connection. */
+      function storeLosingFirstRefund(): PostgresEmailDispatchStore {
+        const losing = new PostgresEmailDispatchStore(
+          client,
+          new PostgresEmailDeliveryRequestRepository(outboxSecrets),
+        );
+        const release = losing.releaseUnspentAttempt.bind(losing);
+        let lost = false;
+        losing.releaseUnspentAttempt = async (input) => {
+          if (!lost) {
+            lost = true;
+            throw new Error('connection lost before the refund committed');
+          }
+          await release(input);
+        };
+        return losing;
+      }
+
+      function workerA(sender: EmailSenderPort, now: () => Date) {
+        return new EmailDeliveryPoller(
+          storeLosingFirstRefund(),
+          new PostgresEmailCredentialRepository(client),
+          cipher,
+          sender,
+          allowSendRateReservation,
+          allowProviderOutagePermit,
+          now,
+          { hash },
+          {
+            owner: OWNER_A,
+            invitationEmailRateLimiter: allowInvitationEmailRateLimit,
+            onTerminalFailure: reportTerminalEmailDeliveryFailure,
+          },
+        );
+      }
+
+      it('retries a failed refund while it still owns the reservation', async () => {
+        const seeded = await seedRequest();
+        let now = NOW;
+        const sender = new DeferredOnceSender();
+        const worker = workerA(sender, () => now);
+
+        await worker.runOnce();
+        expect(await rowOf(seeded.id)).toMatchObject({
+          attempts: 1,
+          lease_owner: OWNER_A,
+        });
+        now = new Date(NOW.getTime() + 1);
+        await worker.runOnce();
+
+        expect(await rowOf(seeded.id)).toMatchObject({
+          status: 'queued',
+          attempts: 0,
+          last_attempt_at: null,
+          lease_owner: null,
+          first_provider_handoff_at: NOW,
+        });
+        expect(sender.sends).toHaveLength(1);
+        expect(
+          (await rowOf(seeded.id)).lease_expires_at?.getTime(),
+        ).toBeGreaterThan(now.getTime());
+      });
+
+      it('drops the refund once another worker completed the row, and claims new mail without a restart', async () => {
+        const taken = await seedRequest();
+        let now = NOW;
+        const senderA = new DeferredOnceSender();
+        const a = workerA(senderA, () => now);
+
+        // A reserves an attempt and loses the refund after the provider responds.
+        await a.runOnce();
+        expect((await rowOf(taken.id)).attempts).toBe(1);
+
+        // A's lease lapses and B takes the row and delivers it.
+        await poller(OWNER_B, new RecordingSender(), () => LATER).runOnce();
+        const completed = await rowOf(taken.id);
+        expect(completed.status).toBe('provider_accepted');
+
+        // A recovers with unrelated mail waiting.
+        const waiting = await seedRequest();
+        now = LATER_STILL;
+        await a.runOnce();
+
+        expect(await rowOf(taken.id)).toEqual(completed);
+        expect((await rowOf(waiting.id)).status).toBe('provider_accepted');
+        expect(senderA.sends).toHaveLength(2);
+      });
+
+      it("leaves a newer claimant's attempt and lease alone, and claims other mail", async () => {
+        const taken = await seedRequest();
+        let now = NOW;
+        const senderA = new DeferredOnceSender();
+        const a = workerA(senderA, () => now);
+
+        await a.runOnce();
+
+        // B claims the row after A's lease lapsed and is still working on it.
+        await claim(OWNER_B, { now: LATER, leaseMs: 60 * 60_000 });
+        await store.reserveAttempt({
+          id: taken.id,
+          attemptedAt: LATER,
+          owner: OWNER_B,
+          recipient: taken.email,
+        });
+        const held = await rowOf(taken.id);
+        expect(held).toMatchObject({ lease_owner: OWNER_B, attempts: 2 });
+
+        const waiting = await seedRequest();
+        now = LATER_STILL;
+        await a.runOnce();
+
+        expect(await rowOf(taken.id)).toEqual(held);
+        expect((await rowOf(waiting.id)).status).toBe('provider_accepted');
+      });
+    },
+  );
 });
