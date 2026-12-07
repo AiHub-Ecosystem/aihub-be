@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';

@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
 import type { RateLimitStanding } from '@/modules/gateway/admission/application/rate-limiter.port';
 import type {

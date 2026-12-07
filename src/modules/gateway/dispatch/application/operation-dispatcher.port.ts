@@ -1,8 +1,8 @@
 import type {
   OperationContractMap,
   OperationContractShape,
-} from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-contract';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   MeteringModel,

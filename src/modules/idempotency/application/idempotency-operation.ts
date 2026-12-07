@@ -2,8 +2,11 @@ import {
   type IdempotencyMode,
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
-import { type OperationId, isOperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-catalog';
+import {
+  type OperationId,
+  isOperationId,
+} from '@/catalog/operations/operation-id';
 import { internalError } from '@/common/errors/app-error';
 
 export const ORGANIZATION_INVITATION_CREATE_OPERATION =

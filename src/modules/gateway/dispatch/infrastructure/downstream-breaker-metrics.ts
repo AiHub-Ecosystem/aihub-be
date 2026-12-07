@@ -1,6 +1,6 @@
 import { Gauge } from '@prometheus-io/client';
 
-import { isOperationId } from '@/catalog/operation-id';
+import { isOperationId } from '@/catalog/operations/operation-id';
 import { registry } from '@/common/observability/metrics/metrics';
 
 export const WRITING_PRACTICE_PREVIEW_BREAKER =

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { ulid } from 'ulid';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
 import { SHEDDING_POLICY } from '@/modules/gateway/admission/application/shedding/shedding-policy';
 import { GRADIENT2_DEFAULT_CONFIG } from '@/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter';

@@ -6,8 +6,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { PublicApiMajorDef } from '@/catalog/public-api-majors';
+import type { PublicApiMajorDef } from '@/catalog/majors/public-api-majors';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
 import { retiredPublicApiMajor } from '@/modules/metering/public-api-usage/presentation/retired-public-api-major';
 import { HttpExceptionFilter } from './http-exception.filter';

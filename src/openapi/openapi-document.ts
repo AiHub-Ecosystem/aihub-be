@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   type PublicApiMajorDef,
   latestPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
 
 interface OpenApiRepresentation {
   readonly body: string;

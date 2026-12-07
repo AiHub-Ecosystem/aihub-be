@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { supportedPublicApiMajors } from '@/catalog/public-api-majors';
+import { supportedPublicApiMajors } from '@/catalog/majors/public-api-majors';
 import * as builder from './build-openapi-document';
 import { matchesOpenApiEtag, openApiDocument } from './openapi-document';
 

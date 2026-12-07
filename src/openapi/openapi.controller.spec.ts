@@ -7,11 +7,11 @@ import {
 } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 
-import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   type PublicApiMajorDef,
   latestPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';

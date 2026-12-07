@@ -11,11 +11,11 @@ reads, bounds the text it passes on, and removes control characters from that
 text. Each limit below is set from what these captures hold, with room to spare.
 To raise one, measure again here first.
 
-| Limit                             | Value        | Where it is enforced                                                            |
-| --------------------------------- | ------------ | ------------------------------------------------------------------------------- |
-| Writing response body             | 256 KiB      | `WRITING_RESPONSE_MAX_BYTES` in `src/catalog/operation-catalog.ts`, per request |
-| Feedback, explanation, label text | 4,000 units  | `MODEL_TEXT_MAX_LENGTH` in `src/contracts/model-text.ts`, per field             |
-| Quotation or transcript           | 20,000 units | `MODEL_QUOTE_MAX_LENGTH` in `src/contracts/model-text.ts`, per field            |
+| Limit                             | Value        | Where it is enforced                                                                       |
+| --------------------------------- | ------------ | ------------------------------------------------------------------------------------------ |
+| Writing response body             | 256 KiB      | `WRITING_RESPONSE_MAX_BYTES` in `src/catalog/operations/operation-catalog.ts`, per request |
+| Feedback, explanation, label text | 4,000 units  | `MODEL_TEXT_MAX_LENGTH` in `src/contracts/model-text.ts`, per field                        |
+| Quotation or transcript           | 20,000 units | `MODEL_QUOTE_MAX_LENGTH` in `src/contracts/model-text.ts`, per field                       |
 
 A unit is a UTF-16 code unit.
 

@@ -1,4 +1,4 @@
-import type { PublicRouteId } from './public-routes';
+import type { PublicRouteId } from '@/catalog/public-routes';
 
 /**
  * How the gateway ranks a request when it must shed load (#1591).

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isRecord } from '@/common/is-record';
 import { SPEAKING_SAMPLE_ANSWER } from '@/modules/speaking/questions/application/speaking-question-catalog';
 
-const REPO_ROOT = join(__dirname, '../..');
+const REPO_ROOT = join(__dirname, '../../..');
 
 function findPostmanItem(
   value: unknown,

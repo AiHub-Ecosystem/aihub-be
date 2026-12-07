@@ -7,7 +7,7 @@ import {
   answeredStatusesOf,
   declaredRoutes,
   statusViolations,
-} from '../../test/support/fixtures/route-handler-statuses';
+} from '../../../test/support/fixtures/route-handler-statuses';
 
 /** A handler that answers a status its route does not declare, as a fixture. */
 @Controller()

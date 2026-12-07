@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 
 import type { OrganizationRetryBudgetPolicy } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import type { RateLimitStanding } from './rate-limiter.port';

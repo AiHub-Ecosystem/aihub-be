@@ -1,4 +1,4 @@
-import { publishedEntitlements } from '@/catalog/operation-catalog';
+import { publishedEntitlements } from '@/catalog/operations/operation-catalog';
 import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
 import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';

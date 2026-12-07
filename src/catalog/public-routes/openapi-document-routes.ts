@@ -1,4 +1,4 @@
-import type { PublicRouteDef } from './public-routes';
+import type { PublicRouteDef } from '@/catalog/public-routes';
 
 /** Documentation endpoints sit outside the versioned Public API contract. */
 export const OPENAPI_DOCUMENT_ROUTES = {

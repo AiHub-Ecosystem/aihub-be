@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 
 export interface AiServiceDispatchAttempt {
   readonly operation: OperationId;

@@ -1,7 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { WebSessionClientSecretPort } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';

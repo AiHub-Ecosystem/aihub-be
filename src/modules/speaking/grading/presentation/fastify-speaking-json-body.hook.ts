@@ -1,6 +1,6 @@
 import { Transform } from 'node:stream';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { timeoutError } from '@/common/errors/app-error';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { isRecord } from '@/common/is-record';

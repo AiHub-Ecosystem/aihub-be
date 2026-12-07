@@ -7,7 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { FastifyReply } from 'fastify';
 
-import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
+import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   API_KEY_AUTHENTICATOR,

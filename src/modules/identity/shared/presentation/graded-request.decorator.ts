@@ -1,6 +1,6 @@
 import { UseGuards, UseInterceptors } from '@nestjs/common';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity.guard';

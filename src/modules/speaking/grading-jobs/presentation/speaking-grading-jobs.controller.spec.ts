@@ -7,7 +7,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { ulid } from 'ulid';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';

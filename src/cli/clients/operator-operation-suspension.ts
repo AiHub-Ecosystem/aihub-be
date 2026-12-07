@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
 import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';

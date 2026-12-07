@@ -1,4 +1,4 @@
-import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operation-catalog';
+import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
 
 /**
  * D2 handover artifact, not a regression suite (see issue #6): every request

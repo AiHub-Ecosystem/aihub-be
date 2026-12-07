@@ -78,7 +78,7 @@ function twelveMonthsAfter(time) {
 
 /**
  * ADR-0127's major lifecycle, checked from `openapi/majors.json` (generated
- * from `src/catalog/public-api-majors.ts`): which majors have a document, how
+ * from `src/catalog/majors/public-api-majors.ts`): which majors have a document, how
  * long a superseded major stays, that a published sunset never moves earlier,
  * and when a major's document may leave. Returns the majors whose document
  * this release may remove because it retires them.

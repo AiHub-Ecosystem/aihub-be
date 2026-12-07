@@ -176,7 +176,7 @@ notice.
 
 ## Runtime retirement
 
-`src/catalog/public-api-majors.ts` holds each major's lifecycle (ADR-0127's
+`src/catalog/majors/public-api-majors.ts` holds each major's lifecycle (ADR-0127's
 "runtime retirement" update, #1367). A release retires a major on or after its
 sunset date, never the clock, so the owner's sign-off in step 4 comes first.
 

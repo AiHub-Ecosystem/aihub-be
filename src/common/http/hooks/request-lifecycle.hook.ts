@@ -1,5 +1,5 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { matchesPathTemplate } from '@/catalog/path-template';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { pathnameOf } from '@/common/http/request-path';
 import {

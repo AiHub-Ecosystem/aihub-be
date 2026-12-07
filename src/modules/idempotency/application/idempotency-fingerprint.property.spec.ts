@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import * as fc from 'fast-check';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { isOperationId } from '@/catalog/operation-id';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { isOperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
 
 import { PROPERTY_OPTIONS } from '../../../../test/support/fixtures/property-options';

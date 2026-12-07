@@ -6,7 +6,7 @@ import { Injectable } from '@nestjs/common';
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError, timeoutError } from '@/common/errors/app-error';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { containsUnstorableText } from '@/common/http/parsing/unstorable-text';

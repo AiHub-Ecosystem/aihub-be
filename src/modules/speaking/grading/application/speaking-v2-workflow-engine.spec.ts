@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type { SpeakingV2PartGradeInput } from '@/contracts/speaking/v2/inputs';
 import type {

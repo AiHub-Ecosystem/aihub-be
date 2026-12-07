@@ -1,6 +1,6 @@
 import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { registerProcessRuntimeMetrics } from './process-runtime-metrics';
 
 export const METRICS_ROUTE_PATH = '/metrics';

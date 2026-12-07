@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type {

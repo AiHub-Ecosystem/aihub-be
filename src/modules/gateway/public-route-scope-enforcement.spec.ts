@@ -8,7 +8,7 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,

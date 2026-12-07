@@ -9,7 +9,7 @@ builds can be retried. The lazy import remains so ordinary application startup
 does not load the document builder. A release/process restart picks up catalog
 changes; this is not a disk-backed or cross-process cache.
 
-`src/catalog/openapi-document-routes.ts` declares Bearer authentication and
+`src/catalog/public-routes/openapi-document-routes.ts` declares Bearer authentication and
 `Cache-Control: no-store` for both endpoints. The global security-headers hook
 applies that policy to full, conditional, HEAD and error responses. This follows
 #425's intended default without introducing a shared-cache or privacy exception.

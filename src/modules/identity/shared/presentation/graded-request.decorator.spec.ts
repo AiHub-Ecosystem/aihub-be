@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { RETRY_BUDGET_OPERATIONS } from '@/modules/gateway/graded-request/application/admit-graded-request';
 import { GRADED_REQUEST_OPERATIONS } from './graded-request.decorator';
 

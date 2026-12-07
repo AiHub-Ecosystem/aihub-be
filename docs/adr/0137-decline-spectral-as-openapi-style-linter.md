@@ -10,7 +10,7 @@ AIHUB publishes versioned OpenAPI 3.1 contracts (`openapi/v1.json` and `openapi.
 
 Issue [#1421](https://github.com/AiHub-Ecosystem/aihub-be/issues/1421) asked for an evaluation of Spectral (Apache-2.0, CLI linter) to assess whether to adopt it as an OpenAPI style and convention linter, or to decline it in favor of existing TypeScript and Jest verification.
 
-In AIHUB, OpenAPI documents are compiled artifacts rather than hand-authored source files. They are generated deterministically by `scripts/generate/generate-openapi.ts` from `src/catalog/public-routes.ts`, `src/catalog/operation-catalog.ts`, and `src/contracts/`.
+In AIHUB, OpenAPI documents are compiled artifacts rather than hand-authored source files. They are generated deterministically by `scripts/generate/generate-openapi.ts` from `src/catalog/public-routes.ts`, `src/catalog/operations/operation-catalog.ts`, and `src/contracts/`.
 
 ## Spike results
 
@@ -41,7 +41,7 @@ The remaining 6 rules produced 94 findings:
 
 Decline adopting Spectral as an OpenAPI style linter.
 
-1. **Architecture fit**: OpenAPI documents are generated from code, not hand-edited. Enforcing style rules on the generated JSON output is the wrong abstraction level when conventions are already enforced at source via TypeScript types and Jest suites (`src/catalog/public-route-convention.spec.ts`, `src/openapi/openapi-route-coverage.spec.ts`, `src/openapi/openapi-response-schema-policy.spec.ts`, `src/openapi/openapi-success-statuses.spec.ts`, and `src/openapi/build-openapi-document.spec.ts`).
+1. **Architecture fit**: OpenAPI documents are generated from code, not hand-edited. Enforcing style rules on the generated JSON output is the wrong abstraction level when conventions are already enforced at source via TypeScript types and Jest suites (`src/catalog/public-routes/public-route-convention.spec.ts`, `src/openapi/openapi-route-coverage.spec.ts`, `src/openapi/openapi-response-schema-policy.spec.ts`, `src/openapi/openapi-success-statuses.spec.ts`, and `src/openapi/build-openapi-document.spec.ts`).
 2. **Supply-chain and performance cost**: `@stoplight/spectral-cli` adds over 100 transitive dependencies, deprecated upstream packages, complex ESM/CJS bundling constraints, and 8–10 seconds of execution overhead per run.
 3. **Spec-first enforcement**: The single real gap surfaced by the spike (`path-params`) is cleanly and deterministically prevented by an in-tree Jest assertion in `src/openapi/build-openapi-document.spec.ts` in ~15 lines with 0ms incremental overhead and zero new dependencies.
 

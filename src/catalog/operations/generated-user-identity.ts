@@ -1,5 +1,5 @@
+import type { PublicRouteId } from '@/catalog/public-routes';
 import type { OperationId } from './operation-id';
-import type { PublicRouteId } from './public-routes';
 
 const GENERATED_IDENTITY_ROUTES: ReadonlySet<string> = new Set([
   'writing.task1.grade',

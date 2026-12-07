@@ -10,7 +10,7 @@ import { Value } from '@sinclair/typebox/value';
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
 import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';

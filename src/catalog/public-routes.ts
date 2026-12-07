@@ -9,9 +9,9 @@ import type { TSchema } from '@sinclair/typebox';
 import type {
   CacheControlPolicy,
   PublicRouteOpenApiMetadata,
-} from './openapi-operation-metadata';
-import type { IdempotencyMode } from './operation-catalog';
-import type { OperationId } from './operation-id';
+} from './operations/openapi-operation-metadata';
+import type { IdempotencyMode } from './operations/operation-catalog';
+import type { OperationId } from './operations/operation-id';
 import {
   AUTH_PUBLIC_ROUTES,
   WEB_SESSION_PUBLIC_ROUTES,

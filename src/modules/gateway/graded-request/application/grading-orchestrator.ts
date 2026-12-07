@@ -6,12 +6,12 @@ import { Value } from '@sinclair/typebox/value';
 import {
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
+} from '@/catalog/operations/operation-catalog';
 import type {
   OperationContractMap,
   OperationContractShape,
-} from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-contract';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
   WritingV2StoredGradeResponseSchema,

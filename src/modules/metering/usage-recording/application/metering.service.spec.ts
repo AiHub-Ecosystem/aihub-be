@@ -1,4 +1,4 @@
-import type { MeteringMode } from '@/catalog/operation-catalog';
+import type { MeteringMode } from '@/catalog/operations/operation-catalog';
 import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
 import type {
   MeteringFinalizeInput,

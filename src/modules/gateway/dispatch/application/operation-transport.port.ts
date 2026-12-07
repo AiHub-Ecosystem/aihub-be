@@ -1,7 +1,7 @@
 import type {
   OperationContractMap,
   OperationContractShape,
-} from '@/catalog/operation-contract';
+} from '@/catalog/operations/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   DispatchResult,

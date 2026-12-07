@@ -1,5 +1,5 @@
-import { OPERATION_CATALOG } from './operation-catalog';
-import { PUBLIC_ROUTES } from './public-routes';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 
 /**
  * The segment that names an Organization. Other `:camelCaseId` segments, such

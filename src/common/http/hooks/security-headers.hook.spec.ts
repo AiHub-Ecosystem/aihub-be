@@ -1,11 +1,11 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
+} from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 import { registerSecurityHeaders } from './security-headers.hook';
 
 const CATALOG_ROUTES = [

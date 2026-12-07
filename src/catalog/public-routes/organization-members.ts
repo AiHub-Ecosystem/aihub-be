@@ -1,4 +1,4 @@
-import type { OpenApiParameterMetadata } from '@/catalog/openapi-operation-metadata';
+import type { OpenApiParameterMetadata } from '@/catalog/operations/openapi-operation-metadata';
 import {
   AcceptOrganizationInvitationRequestSchema,
   AcceptOrganizationInvitationResponseSchema,

@@ -1,5 +1,5 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationContractMap } from '@/catalog/operation-contract';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationContractMap } from '@/catalog/operations/operation-contract';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingGradeResponse } from '@/contracts/speaking/grading';
 import type { GradeResponse } from '@/contracts/writing/grading';

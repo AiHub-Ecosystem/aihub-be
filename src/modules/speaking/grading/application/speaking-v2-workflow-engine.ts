@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { internalError } from '@/common/errors/app-error';
 import type {
   SpeakingV2PartGradeInput,

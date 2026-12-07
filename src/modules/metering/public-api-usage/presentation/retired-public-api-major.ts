@@ -2,7 +2,7 @@ import {
   PUBLIC_API_MAJORS,
   type PublicApiMajorDef,
   findPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
 import { AppError } from '@/common/errors/app-error';
 
 const MAJOR_PREFIX = /^\/v([1-9][0-9]*)(?:\/|$)/u;

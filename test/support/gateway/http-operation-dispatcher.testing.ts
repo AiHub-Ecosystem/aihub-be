@@ -3,8 +3,8 @@ import { Logger } from '@nestjs/common';
 import type {
   OperationContractMap,
   OperationContractShape,
-} from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-contract';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';

@@ -1,8 +1,8 @@
 import { type TSchema, Type } from '@sinclair/typebox';
 
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
-import { OPERATION_CATALOG } from './operation-catalog';
-import { PUBLIC_ROUTES } from './public-routes';
 
 // The route and response convention of ADR-0129 (#305). The convention binds
 // new routes; each route that predates it is listed in EXCEPTIONS with the

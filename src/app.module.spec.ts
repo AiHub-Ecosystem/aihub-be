@@ -9,11 +9,11 @@ import { Value } from '@sinclair/typebox/value';
 import { publicApiMajorV1 } from '../test/support/catalog/public-api-major-v1';
 
 import { AppModule } from './app.module';
-import { OPERATION_CATALOG } from './catalog/operation-catalog';
 import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
-} from './catalog/public-api-majors';
+} from './catalog/majors/public-api-majors';
+import { OPERATION_CATALOG } from './catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES } from './catalog/public-routes';
 import { AppError } from './common/errors/app-error';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';

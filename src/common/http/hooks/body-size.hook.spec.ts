@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { registerBodySizeGuard } from './body-size.hook';
 

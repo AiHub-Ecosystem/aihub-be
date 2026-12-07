@@ -106,7 +106,7 @@ AI Speaking success and latency use
 `operation=~"speaking\\.grading(-json)?"` with the same expressions and
 `aihub_downstream_duration_seconds` histogram. These queries make the provider
 identity explicit; the operation-to-provider mapping is owned by
-`src/catalog/operation-catalog.ts`.
+`src/catalog/operations/operation-catalog.ts`.
 
 ### Speaking v2 worker dispatch baseline
 

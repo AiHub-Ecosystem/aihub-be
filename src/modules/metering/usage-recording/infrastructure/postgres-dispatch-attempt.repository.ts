@@ -3,7 +3,10 @@ import { internalError } from '@/common/errors/app-error';
 
 import type { OnModuleDestroy } from '@nestjs/common';
 
-import { OPERATION_IDS, isOperationId } from '@/catalog/operation-id';
+import {
+  OPERATION_IDS,
+  isOperationId,
+} from '@/catalog/operations/operation-id';
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { isRecord } from '@/common/is-record';
 import type { DispatchAttemptUnresolvedSample } from '@/common/observability/metrics/metrics';

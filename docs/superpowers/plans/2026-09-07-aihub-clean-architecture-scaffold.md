@@ -200,9 +200,9 @@ Run `pnpm test -- app-error.spec.ts request-context.factory.spec.ts` and `pnpm t
 
 **Files to create**
 
-- `src/catalog/operation-id.ts`
-- `src/catalog/operation-catalog.ts`
-- `src/catalog/operation-catalog.spec.ts`
+- `src/catalog/operations/operation-id.ts`
+- `src/catalog/operations/operation-catalog.ts`
+- `src/catalog/operations/operation-catalog.spec.ts`
 - `src/contracts/writing/task1.ts`
 - `src/contracts/writing/task2.ts`
 - `src/contracts/writing/grading.ts`

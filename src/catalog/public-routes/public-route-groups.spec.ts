@@ -1,28 +1,28 @@
-import { servedRouteShapes } from '../../test/support/fixtures/route-handler-statuses';
-import { OPERATION_CATALOG } from './operation-catalog';
-import { OPERATION_IDS, isOperationId } from './operation-id';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import {
+  OPERATION_IDS,
+  isOperationId,
+} from '@/catalog/operations/operation-id';
 import {
   PUBLIC_ROUTES,
   isPublicRouteId,
   publicRouteFamily,
-} from './public-routes';
-import {
-  AUTH_PUBLIC_ROUTES,
-  WEB_SESSION_PUBLIC_ROUTES,
-} from './public-routes/auth';
+} from '@/catalog/public-routes';
+import { servedRouteShapes } from '../../../test/support/fixtures/route-handler-statuses';
+import { AUTH_PUBLIC_ROUTES, WEB_SESSION_PUBLIC_ROUTES } from './auth';
 import {
   AVATAR_PUBLIC_ROUTES,
   ME_PUBLIC_ROUTES,
   SANDBOX_PUBLIC_ROUTES,
-} from './public-routes/identity';
-import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './public-routes/organization-control';
-import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './public-routes/organization-members';
-import { REFERENCE_PUBLIC_ROUTES } from './public-routes/reference';
+} from './identity';
+import { ORGANIZATION_CONTROL_PUBLIC_ROUTES } from './organization-control';
+import { ORGANIZATION_MEMBERS_PUBLIC_ROUTES } from './organization-members';
+import { REFERENCE_PUBLIC_ROUTES } from './reference';
 import {
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
-} from './public-routes/speaking';
-import { WRITING_PUBLIC_ROUTES } from './public-routes/writing';
+} from './speaking';
+import { WRITING_PUBLIC_ROUTES } from './writing';
 
 const GROUP_ROUTES = [
   REFERENCE_PUBLIC_ROUTES,

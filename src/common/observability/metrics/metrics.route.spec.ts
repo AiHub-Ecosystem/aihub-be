@@ -6,8 +6,8 @@ import { Test } from '@nestjs/testing';
 import { publicApiMajorV1 } from '../../../../test/support/catalog/public-api-major-v1';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { OPERATION_IDS } from '@/catalog/operation-id';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
 import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
 import {

@@ -1,4 +1,4 @@
-import { OPERATION_IDS } from '@/catalog/operation-id';
+import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import type { DispatchAttemptStart } from '@/modules/metering/public/dispatch-attempts';
 import type { PrismaClient } from '@prisma-client/client';
 import { PostgresDispatchAttemptRepository } from './postgres-dispatch-attempt.repository';

@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
 
 export type CriticalJourney =

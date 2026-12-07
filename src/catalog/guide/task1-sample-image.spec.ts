@@ -1,9 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { TASK1_SAMPLE_IMAGE_URL } from './operation-catalog';
+import { TASK1_SAMPLE_IMAGE_URL } from '@/catalog/operations/operation-catalog';
 
-const REPO_ROOT = join(__dirname, '../..');
+const REPO_ROOT = join(__dirname, '../../..');
 
 // Issue #190. The sample chart is one asset with one URL, so the literal must
 // live in exactly one place. Postman and the integration guide derive from the
@@ -11,7 +11,7 @@ const REPO_ROOT = join(__dirname, '../..');
 // cannot import anything, and the committed collection is generated. They are
 // checked to still name the same asset, and any other file naming it is drift.
 const ALLOWED_FILES = [
-  'src/catalog/operation-catalog.ts', // the definition
+  'src/catalog/operations/operation-catalog.ts', // the definition
   'docs/integration-guide.md', // quotes it for a reader
   'docs/history/aihub-deliverable-1-historical-contract.md', // static D1 record
   'test/fixtures/ai-writing/grade-task1.request.json', // captured request
@@ -22,7 +22,7 @@ const ALLOWED_FILES = [
 ];
 
 const OBJECT_PATH = 'ielts-task1/ca95bd4ab522946d';
-const SELF = 'src/catalog/task1-sample-image.spec.ts';
+const SELF = 'src/catalog/guide/task1-sample-image.spec.ts';
 const SKIP_DIRECTORIES = new Set([
   '.git',
   'coverage',

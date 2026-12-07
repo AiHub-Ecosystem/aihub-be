@@ -1,12 +1,12 @@
 import { type TSchema, Type } from '@sinclair/typebox';
 
-import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
-import type { CacheControlPolicy } from '@/catalog/openapi-operation-metadata';
+import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
+import type { CacheControlPolicy } from '@/catalog/operations/openapi-operation-metadata';
 import {
   type IdempotencyMode,
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
+} from '@/catalog/operations/operation-catalog';
 import {
   PUBLIC_ROUTES,
   type PublicRouteDef,

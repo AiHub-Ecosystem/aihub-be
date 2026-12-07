@@ -2,7 +2,7 @@ import {
   type MeteringMode,
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
+} from '@/catalog/operations/operation-catalog';
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
 import type { MeteringDownstreamId } from '@/modules/metering/usage-recording/application/metering-downstream';

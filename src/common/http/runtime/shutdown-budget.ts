@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 
 // Shutdown budget: ADR-0085 as amended on 2026-11-01 (the amendment follows

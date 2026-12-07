@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PUBLIC_API_MAJORS } from '@/catalog/public-api-majors';
+import { PUBLIC_API_MAJORS } from '@/catalog/majors/public-api-majors';
 import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
 import { buildOpenApiDocument } from './build-openapi-document';
 

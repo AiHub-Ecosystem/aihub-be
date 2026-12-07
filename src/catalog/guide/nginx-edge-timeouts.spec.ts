@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { OPERATION_CATALOG } from './operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 
 // The edge must not cut a call before AIHUB answers it. nginx's
 // `proxy_read_timeout` and `proxy_send_timeout` come from the exact-match

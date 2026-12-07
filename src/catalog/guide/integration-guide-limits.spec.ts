@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { OPERATION_CATALOG } from './operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 
 // The endpoint table in the integration guide is what a customer sets client
 // timeouts and upload sizes from. The catalog is the source; a change to a
 // budget or a body limit that leaves the table behind fails here. The JSON
 // grading budget went from 30 to 60 seconds while the guide kept 30.
 const GUIDE = readFileSync(
-  join(__dirname, '../../docs/integration-guide.md'),
+  join(__dirname, '../../../docs/integration-guide.md'),
   'utf8',
 );
 

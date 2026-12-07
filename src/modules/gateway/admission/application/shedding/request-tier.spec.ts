@@ -1,6 +1,6 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { PUBLIC_ROUTE_TIERS } from '@/catalog/operations/request-tiers';
 import { PUBLIC_ROUTES, type PublicRouteId } from '@/catalog/public-routes';
-import { PUBLIC_ROUTE_TIERS } from '@/catalog/request-tiers';
 import {
   clampSheddingLevel,
   requestTierOf,

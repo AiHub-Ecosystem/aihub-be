@@ -108,7 +108,7 @@ an unredacted transcript field.
 
 AIHUB reads an AI Service response as untrusted input: it bounds the body it
 reads and the text it passes on. The Speaking body limit is 1 MiB
-(`SPEAKING_RESPONSE_MAX_BYTES` in `src/catalog/operation-catalog.ts`). The
+(`SPEAKING_RESPONSE_MAX_BYTES` in `src/catalog/operations/operation-catalog.ts`). The
 largest capture is `grading-v2-question-post.200.json` at 112,366 bytes, so the
 limit is about 9.3 times it. The v1 capture, `grading.response.json`, is 24,288
 bytes.

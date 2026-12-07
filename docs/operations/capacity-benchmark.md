@@ -91,7 +91,7 @@ event-loop lag, Postgres pool
 waiting clients, downstream queue counts, and the corrected grading
 `total_ms`, `admission_ms`, and `downstream_ms`. It also records Docker CPU and
 memory samples for AIHUB and host CPU and memory observations. The p99 targets
-are the operation deadlines in `src/catalog/operation-catalog.ts`. For the
+are the operation deadlines in `src/catalog/operations/operation-catalog.ts`. For the
 scheduled-job overlap run, the explicit thresholds are p99 within those
 deadlines, app CPU and memory below 80% of their configured limits, host CPU
 below 80%, host memory use below 80%, and zero Postgres pool waiting clients.

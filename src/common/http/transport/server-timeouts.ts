@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 
 // #392 fixes one transport-wide receive bound, so the catalog is the source
 // for the operations this listener serves, not Speaking-specific policy.

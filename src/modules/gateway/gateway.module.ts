@@ -6,7 +6,7 @@ import {
   type GatewayRedisReadiness,
 } from './public/redis-readiness';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';

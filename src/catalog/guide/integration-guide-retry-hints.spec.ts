@@ -8,7 +8,7 @@ import ts from 'typescript';
 // that gains the hint (#936 found `DATABASE_UNAVAILABLE`, the storage outages,
 // `AUTH_ARGON2_CAPACITY` and others missing from the list) must be listed, and
 // a listed code that no longer carries it must go.
-const SRC = join(__dirname, '..');
+const SRC = join(__dirname, '../..');
 const GUIDE = readFileSync(join(SRC, '../docs/integration-guide.md'), 'utf8');
 
 // These forward a code a caller passes in, so the code to read is at the call

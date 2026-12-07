@@ -5,7 +5,7 @@ import {
   PUBLIC_API_MAJORS,
   latestPublicApiMajor,
   supportedPublicApiMajors,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
 import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
 
 const VERSIONED_SPEC = /^v[1-9][0-9]*\.json$/u;

@@ -1,12 +1,12 @@
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operation-catalog';
-import { publicApiMajorOf } from '@/catalog/public-api-major';
+import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
 import {
   type PublicApiMajorDef,
   latestPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
+import {
+  OPERATION_CATALOG,
+  type OperationDef,
+} from '@/catalog/operations/operation-catalog';
 import {
   PUBLIC_ROUTES,
   type PublicRouteDef,
