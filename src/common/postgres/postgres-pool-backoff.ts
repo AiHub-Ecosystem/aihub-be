@@ -41,6 +41,15 @@ export const BREAKER_FAILURE_THRESHOLD = 5;
 export const BREAKER_COOLDOWN_MS = 1_000;
 
 /**
+ * The monotonic clock the shared pool measures local durations with.
+ * `performance.now()` never steps with the wall clock, so deadlines derived
+ * from it keep their elapsed meaning across NTP corrections (#2167).
+ */
+export function monotonicNow(): number {
+  return performance.now();
+}
+
+/**
  * Sheds acquisitions once the pool stops handing out connections (#1608).
  * Closed → open after consecutive failures; after a jittered cooldown one
  * probe goes through (half-open) and its result closes or re-opens the
@@ -55,7 +64,7 @@ export class PoolStarvationBreaker {
 
   constructor(
     private readonly onChange: (state: PostgresBreakerState) => void,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = monotonicNow,
     private readonly random: () => number = Math.random,
   ) {}
 
