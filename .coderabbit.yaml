@@ -16,7 +16,7 @@ knowledge_base:
   code_guidelines:
     filePatterns:
       - files: ".claude/agents/api.md"
-        applyTo: "src/**/presentation/**, src/modules/auth/testing/http/auth-http-*.spec.ts, src/**/*.controller.ts, src/catalog/**, src/contracts/**, src/main.ts, src/app.module.ts"
+        applyTo: "src/**/presentation/**, src/modules/auth/testing/http/auth-http-*.spec.ts, src/**/*.controller.ts, src/catalog/**, src/contracts/**, src/openapi/**, src/postman/**, src/main.ts, src/app.module.ts, src/app-fastify-proxy-options.ts, src/register-request-hooks.ts"
       - files: ".claude/agents/auth.md"
         applyTo: "src/modules/auth/**, src/modules/auth/*/{application,domain,public}/**, src/modules/auth/shared/application/**, src/modules/auth/public/**, src/modules/auth/testing/**, src/modules/auth/auth.module.ts"
       - files: ".claude/agents/business-modules.md"
@@ -26,7 +26,7 @@ knowledge_base:
       - files: ".claude/agents/identity.md"
         applyTo: "src/modules/identity/**, src/common/request-context/**, src/common/security/**"
       - files: ".claude/agents/infrastructure.md"
-        applyTo: "src/**/infrastructure/**, src/config/**, src/cli/**, scripts/**, ops/**, .dependency-cruiser.cjs"
+        applyTo: "src/**/infrastructure/**, src/config/**, src/cli/**, src/common/**, src/health/**, prisma/**, scripts/**, ops/**, .dependency-cruiser.cjs"
       - files: ".claude/agents/metering.md"
         applyTo: "src/modules/metering/**"
       - files: ".claude/agents/testing.md"

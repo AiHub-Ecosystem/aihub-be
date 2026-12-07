@@ -9,8 +9,12 @@
 - `src/**/*.controller.ts`
 - `src/catalog/**`
 - `src/contracts/**`
+- `src/openapi/**`
+- `src/postman/**`
 - `src/main.ts`
 - `src/app.module.ts` only for public module registration
+- `src/app-fastify-proxy-options.ts`
+- `src/register-request-hooks.ts`
 
 **Not allowed:** edits to domain policies, infrastructure implementations, database/cache clients, or downstream HTTP code.
 

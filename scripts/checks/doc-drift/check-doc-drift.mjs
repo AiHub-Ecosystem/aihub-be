@@ -253,17 +253,18 @@ function expandBraceAlternatives(pattern) {
 }
 
 /**
- * Every directory under `src/modules` must be reachable by a role's file
- * ownership glob. The narrower-claim rule in AGENTS.md resolves overlaps.
+ * Every directory under `prisma` and every non-module tree under `src` must be
+ * reachable by a role's file ownership glob. `src/modules` is walked on its own
+ * so its nested layout stays the measure. The narrower-claim rule in
+ * AGENTS.md resolves overlaps.
  *
  * @param {string} rootDir
  * @returns {string[]}
  */
-export function unclaimedModuleDirectories(rootDir = REPO_ROOT) {
+export function unclaimedRoleDirectories(rootDir = REPO_ROOT) {
   const root = resolve(rootDir);
   const agentsDir = join(root, '.claude/agents');
-  const modulesDir = join(root, 'src/modules');
-  if (!existsSync(agentsDir) || !existsSync(modulesDir)) return [];
+  if (!existsSync(agentsDir)) return [];
 
   /** @type {string[]} */
   const patterns = [];
@@ -279,6 +280,7 @@ export function unclaimedModuleDirectories(rootDir = REPO_ROOT) {
   const directories = [];
   /** @param {string} directory */
   const walk = (directory) => {
+    if (!existsSync(directory)) return;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const absolute = join(directory, entry.name);
@@ -286,7 +288,19 @@ export function unclaimedModuleDirectories(rootDir = REPO_ROOT) {
       walk(absolute);
     }
   };
-  walk(modulesDir);
+  walk(join(root, 'prisma'));
+  const srcDir = join(root, 'src');
+  if (existsSync(srcDir)) {
+    for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const absolute = join(srcDir, entry.name);
+      // `src/modules` is an aggregate of owned modules, not an owner itself.
+      if (entry.name !== 'modules') {
+        directories.push(relative(root, absolute).replaceAll('\\', '/'));
+      }
+      walk(absolute);
+    }
+  }
   directories.sort();
 
   return directories.flatMap((directory) => {
@@ -304,7 +318,7 @@ if (
   const violations = [
     ...findDocDriftViolations(),
     ...codeRabbitConfigDrift(REPO_ROOT),
-    ...unclaimedModuleDirectories(REPO_ROOT),
+    ...unclaimedRoleDirectories(REPO_ROOT),
   ];
   if (violations.length > 0) {
     console.error(violations.join('\n'));

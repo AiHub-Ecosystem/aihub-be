@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 import {
   findDocDriftViolations,
-  unclaimedModuleDirectories,
+  unclaimedRoleDirectories,
 } from './check-doc-drift.mjs';
 
 /**
@@ -200,7 +200,7 @@ await test('flags module directories without a role ownership claim', async (t) 
     'src/modules/unowned/application/use-case.ts': '',
   });
 
-  assert.deepEqual(unclaimedModuleDirectories(root), [
+  assert.deepEqual(unclaimedRoleDirectories(root), [
     'src/modules/unowned: no role claim in .claude/agents/',
     'src/modules/unowned/application: no role claim in .claude/agents/',
   ]);
@@ -214,7 +214,21 @@ await test('accepts feature-layer and brace ownership globs', async (t) => {
     'src/modules/auth/mfa/domain/mfa.ts': '',
   });
 
-  assert.deepEqual(unclaimedModuleDirectories(root), []);
+  assert.deepEqual(unclaimedRoleDirectories(root), []);
+});
+
+await test('flags prisma and non-module src trees without a role ownership claim', async (t) => {
+  const root = await fixture(t, {
+    '.claude/agents/owner.md':
+      '# Subagent: `owner`\n\n**File ownership:**\n\n- `prisma/**`\n- `src/health/**`\n',
+    'prisma/migrations/0001_init/migration.sql': '',
+    'src/health/health.module.ts': '',
+    'src/postman/build-postman-collection.ts': '',
+  });
+
+  assert.deepEqual(unclaimedRoleDirectories(root), [
+    'src/postman: no role claim in .claude/agents/',
+  ]);
 });
 
 await test('CodeRabbit config is generated and has disjoint owner scopes', async () => {

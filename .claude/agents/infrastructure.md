@@ -1,12 +1,15 @@
 # Subagent: `infrastructure`
 
-**Scope:** Postgres, Redis, HTTP clients, configuration loading, migrations, and concrete port implementations.
+**Scope:** Postgres, Redis, HTTP clients, configuration loading, the Prisma schema and migrations, and concrete port implementations.
 
 **File ownership:**
 
 - `src/**/infrastructure/**`
 - `src/config/**`
 - `src/cli/**`
+- `src/common/**`
+- `src/health/**`
+- `prisma/**`
 - `scripts/**`
 - `ops/**`
 - `.dependency-cruiser.cjs`
