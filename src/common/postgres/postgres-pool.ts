@@ -260,7 +260,7 @@ class TransactionSafePool extends Pool {
     // A retry resumed at/after its admission deadline (#2167) is refused with
     // P2024 before any driver connection starts, even if its timer has not run.
     if (request.attempts > 0 && monotonicNow() >= request.deadline) {
-      this.expireNow(request);
+      this.failStartedRequest(request);
       return;
     }
     const attemptStarted = monotonicNow();
@@ -300,7 +300,7 @@ class TransactionSafePool extends Pool {
           }, delay);
           return;
         }
-        this.expireNow(request, failure);
+        this.failStartedRequest(request, failure);
         return;
       }
       if (!this.verified.has(client)) {
@@ -362,12 +362,11 @@ class TransactionSafePool extends Pool {
 
   private expire(request: PendingConnect): void {
     if (request.settled) return;
-    request.settled = true;
+    this.beginFailure(request);
     if (!request.started) {
       const index = this.waiting.indexOf(request);
       if (index >= 0) this.waiting.splice(index, 1);
     }
-    this.recordFailure();
     request.refuseVerification?.();
     request.refuseVerification = undefined;
     if (request.retryTimer !== undefined) {
@@ -377,6 +376,13 @@ class TransactionSafePool extends Pool {
       this.releaseSlot();
     }
     this.deliverError(request, poolAcquisitionTimeout());
+  }
+
+  /** Settles a request failed once, clears its timer, and feeds the breaker. */
+  private beginFailure(request: PendingConnect): void {
+    request.settled = true;
+    clearTimeout(request.timer);
+    this.recordFailure();
   }
 
   private shed(request: PendingConnect): void {
@@ -438,28 +444,36 @@ class TransactionSafePool extends Pool {
     }
   }
 
+  /**
+   * Returns a held slot, reserving queued borrowers in FIFO order before
+   * notifying expired ones: an expired waiter's synchronous callback may
+   * re-enter pool.connect() and must not steal the freed slot. */
   private releaseSlot(): void {
     this.active -= 1;
-    // Promote the first still-eligible waiter FIFO (#2167); an expired waiter
-    // is refused with P2024 without a handshake or a 3 s budget.
+    const expired: PendingConnect[] = [];
     for (;;) {
-      const next = this.waiting.shift();
-      if (next === undefined) return;
-      if (next.settled) continue;
+      if (this.active >= this.maxConnections && this.waiting.length > 0) break;
+      let next = this.waiting.shift();
+      while (next?.settled) next = this.waiting.shift(); // settled hold no capacity
+      if (next === undefined) break;
       if (monotonicNow() >= next.deadline) {
-        this.expire(next);
+        this.beginFailure(next);
+        expired.push(next);
         continue;
       }
       this.start(next);
-      return;
     }
+    for (const request of expired)
+      this.deliverError(request, poolAcquisitionTimeout());
   }
 
-  /** Settles a started request with P2024 and returns its slot once. */
-  private expireNow(request: PendingConnect, error?: Error): void {
-    clearTimeout(request.timer);
-    request.settled = true;
-    this.recordFailure();
+  /**
+   * Settles a request that already holds a slot and returns its slot once.
+   * The original connection error is preserved when given; otherwise the
+   * request fails with the P2024 acquisition timeout.
+   */
+  private failStartedRequest(request: PendingConnect, error?: Error): void {
+    this.beginFailure(request);
     this.releaseSlot();
     this.deliverError(request, error ?? poolAcquisitionTimeout());
   }
@@ -467,7 +481,7 @@ class TransactionSafePool extends Pool {
   private guard(client: PoolClient, onRelease: () => void): PoolClient {
     const release = client.release.bind(client);
     let released = false;
-    const releaseSlot = () => {
+    const releaseSlot = (): void => {
       if (released) return;
       released = true;
       onRelease();
@@ -485,13 +499,10 @@ class TransactionSafePool extends Pool {
         return;
       }
       const status = client.getTransactionStatus();
-      if (status === 'I') {
-        releaseOnce(() => release());
-        return;
-      }
-      this.onDiscard(client, status ?? 'unknown');
+      if (status !== 'I') this.onDiscard(client, status ?? 'unknown');
+      const msg = 'PostgreSQL connection left a transaction open';
       releaseOnce(() =>
-        release(internalError('PostgreSQL connection left a transaction open')),
+        status === 'I' ? release() : release(internalError(msg)),
       );
     };
     return client;

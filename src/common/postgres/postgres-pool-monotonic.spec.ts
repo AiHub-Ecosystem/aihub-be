@@ -568,6 +568,107 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await pool.end();
   });
 
+  it('reserves FIFO capacity for the older eligible waiter against re-entrant reads from an expired callback', async () => {
+    const transport = createSyntheticTransport();
+    // max=3: three slot holders, one expired waiter, two eligible waiters.
+    const pool = makePool(transport, 3);
+    const holderA = outcomeOf(pool.connect());
+    const holderB = outcomeOf(pool.connect());
+    const holderC = outcomeOf(pool.connect());
+    const order: string[] = [];
+    let newcomer: { current: unknown } | undefined;
+    // Expired waiter's public callback re-enters pool.connect() synchronously.
+    pool.connect((error) => {
+      if (error !== undefined) {
+        order.push('expired');
+        newcomer = outcomeOf(pool.connect());
+        order.push('newcomer-started');
+      }
+    });
+    clocks.jumpMono(100);
+    const eligible1 = outcomeOf(
+      pool.connect().then((client) => {
+        order.push('eligible1');
+        return client;
+      }),
+    );
+    clocks.jumpMono(110);
+    const eligible2 = outcomeOf(
+      pool.connect().then((client) => {
+        order.push('eligible2');
+        return client;
+      }),
+    );
+    expect(pool.waitingCount).toBe(3);
+
+    // Elapsed 270 ms, expiry timers withheld. Destroy-on-release forces a
+    // fresh handshake so checkout order is observable on the transport.
+    clocks.jumpMono(270);
+    const firstHolder = transport.clients[0];
+    expect(firstHolder).toBeDefined();
+    if (firstHolder !== undefined) firstHolder.transactionStatus = 'T';
+    firstHolder?.succeed();
+    await flush();
+    (holderA.current as PoolClient).release();
+    await flush();
+
+    // The expired callback fired and started its newcomer, but the older
+    // eligible waiters own the freed capacity in FIFO order: exactly one
+    // new physical client (eligible1's), eligible2 still queued, and no
+    // handshake for the newcomer yet.
+    expect(order).toEqual(['expired', 'newcomer-started']);
+    expect(newcomer?.current).toBe('pending');
+    expect(eligible1.current).toBe('pending');
+    expect(eligible2.current).toBe('pending');
+    expect(transport.clients).toHaveLength(4);
+    expect(pool.waitingCount).toBe(2);
+
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(order).toEqual(['expired', 'newcomer-started', 'eligible1']);
+
+    (eligible1.current as PoolClient).release();
+    await flush();
+    // The eligible waiter's slot is reusable: the newcomer is promoted by
+    // the wrapper and borrows without exceeding capacity. pg-pool may hand
+    // it the just-released idle client, so assert promotion (waitingCount
+    // drains) and successful settlement rather than a fourth handshake.
+    expect(pool.waitingCount).toBe(1);
+    // pg-pool pulses its internal queue on nextTick after an idle release;
+    // advanceTimersByTimeAsync drains that queue between timer turns.
+    const advanceAsync =
+      jest.advanceTimersByTimeAsync ??
+      (async (ms: number) => jest.advanceTimersByTime(ms));
+    await advanceAsync(0);
+    await flush();
+    expect(order).toEqual([
+      'expired',
+      'newcomer-started',
+      'eligible1',
+      'eligible2',
+    ]);
+    (eligible2.current as PoolClient).release();
+    await flush();
+    expect(pool.waitingCount).toBe(0);
+    await advanceAsync(0);
+    await flush();
+    if (newcomer?.current === 'pending') {
+      transport.clients.at(-1)?.succeed();
+      await flush();
+    }
+    expect(newcomer?.current).not.toBe('pending');
+    const newcomerClient = newcomer?.current as PoolClient;
+    expect(newcomerClient).toBeDefined();
+    newcomerClient.release();
+    transport.clients[1]?.succeed();
+    await flush();
+    (holderB.current as PoolClient).release();
+    transport.clients[2]?.succeed();
+    await flush();
+    (holderC.current as PoolClient).release();
+    await pool.end();
+  });
+
   it('treats the exact 250 ms queue boundary as expired for a promoted waiter', async () => {
     const transport = createSyntheticTransport();
     const pool = makePool(transport, 2);
