@@ -7,7 +7,14 @@
  * Scope, recorded here and in AGENTS.md so "each root" is not ambiguous:
  *   - 15-entry ceiling: the six scripts roots (scripts/{cli,ops,generate,
  *     checks,ci,runtime}), the Operator CLI root (src/cli/), and the test
- *     roots the grouping sentence names (test/, test/cli/, test/integration/).
+ *     roots the grouping sentence names (test/, test/cli/, test/integration/,
+ *     test/db/). The database lane is measured as its own root (#1829)
+ *     because it runs under separate test commands and database fixtures,
+ *     not as part of the generic integration-spec root.
+ *   - Exempt trees (#1829): test/fixtures/ holds captured or generated
+ *     provider payloads, and prisma/migrations/ is append-only migration
+ *     history. Their entry counts track those artifacts, not authored
+ *     folder organization, so the 15-entry ceiling does not apply to them.
  *   - 20-entry ceiling: every layer folder under src/modules/ — a directory
  *     named application, domain, infrastructure, presentation, public or
  *     testing at any depth — plus each direct feature subfolder of one, the
@@ -43,6 +50,7 @@ export const MEASURED_ROOTS = [
   'test',
   'test/cli',
   'test/integration',
+  'test/db',
 ];
 
 export const LAYER_DIRS = new Set([

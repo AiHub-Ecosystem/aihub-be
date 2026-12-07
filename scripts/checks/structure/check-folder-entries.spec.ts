@@ -70,6 +70,32 @@ describe('folder-entry ceiling check', () => {
     expect(result.output).toMatch(/Folder-entry ceiling check passed/);
   });
 
+  it('fails when test/db gains an entry past its ceiling (#1829)', () => {
+    const result = runOnFixture({ 'test/db': 16 });
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain(
+      'test/db holds 16 direct entries against the 15-entry ceiling',
+    );
+  });
+
+  it('passes test/db at the ceiling (#1829)', () => {
+    const result = runOnFixture({ 'test/db': 15 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+  });
+
+  it('exempts fixture payloads and migration history (#1829)', () => {
+    const result = runOnFixture({
+      'test/fixtures/ai-writing': 63,
+      'prisma/migrations': 98,
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+  });
+
   it('fails when a layer folder exceeds the 20-entry ceiling', () => {
     const result = runOnFixture({ 'src/modules/example/application': 21 });
 
