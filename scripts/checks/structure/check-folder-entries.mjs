@@ -88,7 +88,6 @@ export const LAYER_DIRS = new Set([
 export const ALLOWLIST = new Map([
   // #2340: baselined at the direct-entry count each folder held when the
   // test/db subfolder ceiling landed; split by concern to remove an entry.
-  ['test/db/auth', { baseline: 41, note: '#2340 tracks the reduction' }],
   ['test/db/identity', { baseline: 29, note: '#2340 tracks the reduction' }],
   ['test/db/shared', { baseline: 25, note: '#2340 tracks the reduction' }],
 ]);

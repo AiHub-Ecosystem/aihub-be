@@ -74,7 +74,7 @@ private async dispatch(request: EmailDeliveryRequestRecord) {
 }
 ```
 
-**Rationale**: The class already delegates maintenance transitions to `EmailDeliveryPollerMaintenance` and message variants to `EmailKindHandlerRegistry`. Extracting the remaining phases within this class reuses those boundaries and makes each branch easier to verify without introducing a new abstraction layer. Reuse the existing focused suites: `email-delivery-poller.dispatch.spec.ts`, `email-delivery-poller.terminal-failures.spec.ts`, `email-delivery-poller.handoff-expiry.spec.ts`, and `test/db/auth/email-outbox-poller.spec.ts`.
+**Rationale**: The class already delegates maintenance transitions to `EmailDeliveryPollerMaintenance` and message variants to `EmailKindHandlerRegistry`. Extracting the remaining phases within this class reuses those boundaries and makes each branch easier to verify without introducing a new abstraction layer. Reuse the existing focused suites: `email-delivery-poller.dispatch.spec.ts`, `email-delivery-poller.terminal-failures.spec.ts`, `email-delivery-poller.handoff-expiry.spec.ts`, and `test/db/auth/email-delivery/email-outbox-poller.spec.ts`.
 
 ---
 

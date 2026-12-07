@@ -18,8 +18,8 @@ import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery
 import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres-email-daily-send-budget';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
 import { testDatabaseUrl } from '../../shared/database';
-import { allowProviderOutagePermit } from '../email-dispatch-permits';
 import type { PostgresAuthClient } from '../postgres-auth.client';
+import { allowProviderOutagePermit } from './email-dispatch-permits';
 
 export const AT = new Date('2026-12-07T12:00:00.000Z');
 export const PREVIOUS_AT = new Date(AT.getTime() - 360_000);

@@ -1,7 +1,7 @@
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
 import { createTestPool, testDatabaseUrl } from '../../shared/database';
-import { allowProviderOutagePermit } from '../email-dispatch-permits';
 import { createPostgresAuthClient } from '../postgres-auth.client';
+import { allowProviderOutagePermit } from './email-dispatch-permits';
 import { AT, makePoller, secrets } from './refund-crash-fixture';
 
 async function barrier(boundary: string): Promise<never> {
