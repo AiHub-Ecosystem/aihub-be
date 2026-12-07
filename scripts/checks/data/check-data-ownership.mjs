@@ -154,6 +154,8 @@ for (const file of collectFiles(srcModules)) {
   for (const t of tables) {
     if (t.owner === module) continue;
     if (t.owner === null) continue;
+    if (t.table === null)
+      throw new Error(`Model ${t.model} has no table name.`);
     // Detect actual table reference: SQL keyword preceding table name, or Prisma accessor.
     const sqlRe = new RegExp(
       `\\b(?:FROM|INTO|JOIN|UPDATE|DELETE\\s+FROM|TABLE)\\s+[\`"']?${esc(t.table)}[\`"']?\\b`,

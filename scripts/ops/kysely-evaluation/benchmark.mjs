@@ -223,6 +223,7 @@ async function main() {
   await database.destroy();
 }
 
+/** @param {string | undefined} mode */
 async function rssProbe(mode) {
   let peakRss = process.memoryUsage.rss();
   const sampleRss = () => {

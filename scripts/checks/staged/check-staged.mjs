@@ -23,6 +23,7 @@ export function parseStagedPaths(output) {
  * @returns {NodeJS.ProcessEnv}
  */
 export function buildStagedCommandEnv(options) {
+  /** @type {NodeJS.ProcessEnv} */
   const env = { ...process.env, GOMAXPROCS: '1' };
   if (options?.env) {
     for (const [key, val] of Object.entries(options.env)) {

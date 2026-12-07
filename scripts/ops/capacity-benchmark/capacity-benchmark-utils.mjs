@@ -90,11 +90,14 @@ export function hasMinimumRouteSamples(run, routeNames, minimumSamples) {
   return (
     Number.isSafeInteger(minimumSamples) &&
     minimumSamples > 0 &&
-    routeNames.every(
-      (name) =>
-        Number.isSafeInteger(run.routes[name]?.count) &&
-        run.routes[name].count >= minimumSamples,
-    )
+    routeNames.every((name) => {
+      const count = run.routes[name]?.count;
+      return (
+        count !== undefined &&
+        Number.isSafeInteger(count) &&
+        count >= minimumSamples
+      );
+    })
   );
 }
 
@@ -484,7 +487,10 @@ export function summarizeRepetitions(reports, expectedRepetitions) {
 /** @param {Array<number | null>} values @returns {NumericSpread | null} */
 function numericSpread(values) {
   const sorted = values
-    .filter((value) => typeof value === 'number' && Number.isFinite(value))
+    .filter(
+      /** @returns {value is number} */
+      (value) => typeof value === 'number' && Number.isFinite(value),
+    )
     .sort((left, right) => left - right);
   if (sorted.length === 0) return null;
   const middle = Math.floor(sorted.length / 2);
@@ -494,7 +500,7 @@ function numericSpread(values) {
       sorted.length % 2 === 0
         ? (sorted[middle - 1] + sorted[middle]) / 2
         : sorted[middle],
-    max: sorted.at(-1),
+    max: sorted.at(-1) ?? null,
   };
 }
 
@@ -659,7 +665,7 @@ export function taggedMetricValues(metrics, prefix) {
           ...name.slice(prefix.length + 1, -1).matchAll(/([^,:]+):([^,]*)/g),
         ].map((match) => [match[1], match[2]]),
       ),
-      values: metric.values ?? {},
+      values: metric?.values ?? {},
     }));
 }
 

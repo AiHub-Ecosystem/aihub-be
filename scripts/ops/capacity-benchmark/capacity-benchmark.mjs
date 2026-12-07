@@ -116,9 +116,10 @@ if (process.argv.includes('--help')) {
 
 if (
   stageRates.length < 2 ||
-  stageRates.some(
-    (rate, index) => index > 0 && rate <= stageRates[index - 1],
-  ) ||
+  stageRates.some((rate, index) => {
+    const previousRate = stageRates[index - 1];
+    return index > 0 && (previousRate === undefined || rate <= previousRate);
+  }) ||
   !/^\d+s$/.test(duration) ||
   redisRttMs % 2 !== 0 ||
   !Number.isFinite(stubErrorRate) ||
@@ -427,7 +428,11 @@ try {
         );
       }),
   );
-  const nextOverloadRate = overloadRate(stageRates, stageRates.at(-1));
+  const lastStageRate = stageRates.at(-1);
+  if (lastStageRate === undefined) {
+    throw new Error('capacity benchmark needs at least one stage rate');
+  }
+  const nextOverloadRate = overloadRate(stageRates, lastStageRate);
   process.stdout.write(
     `Running one controlled overload stage at ${nextOverloadRate} offered requests/s...\n`,
   );
@@ -619,7 +624,6 @@ try {
   // A run whose acceptance checks failed is not a repetition, so it never
   // takes the results.json name the repetitions summary reads.
   const adaptive = adaptiveConcurrencyChecks(runs, maxVUs);
-  report.benchmark.adaptiveConcurrency = adaptive;
   const acceptanceErrors = [];
   if (!argon2Contention.allChecksPassed) {
     acceptanceErrors.push('Argon2 contention acceptance checks did not pass');
@@ -631,14 +635,21 @@ try {
         : 'The adaptive concurrency limiter refused nothing under the degraded stub',
     );
   }
-  if (acceptanceErrors.length > 0) {
-    report.benchmark.error = acceptanceErrors.join('; ');
-  }
+  const reportWithChecks = {
+    ...report,
+    benchmark: {
+      ...report.benchmark,
+      adaptiveConcurrency: adaptive,
+      ...(acceptanceErrors.length > 0
+        ? { error: acceptanceErrors.join('; ') }
+        : {}),
+    },
+  };
   const resultPath = path.join(
     artifactDirectory,
     acceptanceErrors.length === 0 ? 'results.json' : 'partial-results.json',
   );
-  await writeFile(resultPath, `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(resultPath, `${JSON.stringify(reportWithChecks, null, 2)}\n`);
   process.stdout.write(`Benchmark report written to ${resultPath}\n`);
   if (acceptanceErrors.length > 0) {
     process.stderr.write(`${acceptanceErrors.join('; ')}\n`);
@@ -689,9 +700,8 @@ try {
   });
 }
 
-/** @param {string | undefined} value @param {number} [fallback] */
-function positiveInteger(value, fallback) {
-  if (value === undefined) return fallback;
+/** @param {string} value @returns {number} */
+function positiveInteger(value) {
   if (!/^\d+$/.test(value))
     throw new Error('benchmark setting must be an integer');
   const parsed = Number(value);
@@ -701,7 +711,7 @@ function positiveInteger(value, fallback) {
   return parsed;
 }
 
-/** @param {string} value */
+/** @param {string} value @returns {number[]} */
 function positiveIntegerList(value) {
   const items = value.split(',').map((item) => positiveInteger(item));
   if (new Set(items).size !== items.length) {
@@ -1271,7 +1281,7 @@ async function runK6({
   };
 }
 
-/** @param {MetricSet} metrics @param {BenchmarkRouteName} name @param {RequestTiming} [logTiming] @param {number} [durationSeconds] @param {boolean} [isRecovery] @returns {RouteResult} */
+/** @param {MetricSet} metrics @param {BenchmarkRouteName} name @param {RequestTiming | undefined} logTiming @param {number} durationSeconds @param {boolean} [isRecovery] @returns {RouteResult} */
 function routeSummary(metrics, name, logTiming, durationSeconds, isRecovery) {
   const latency = metrics[`benchmark_latency_${name}`]?.values ?? {};
   const routePaths = {
@@ -1515,6 +1525,7 @@ function finite(value) {
 function percentileSet(values) {
   if (values.length === 0) return { count: 0, p50: null, p95: null, p99: null };
   const sorted = [...values].sort((a, b) => a - b);
+  /** @param {number} fraction */
   const percentile = (fraction) =>
     sorted[Math.ceil(fraction * sorted.length) - 1];
   return {
@@ -1648,7 +1659,9 @@ async function runJobContention({
   runDuration,
 }) {
   /** @type {(timestamp: number) => void} */
-  let signalLoadStarted;
+  let signalLoadStarted = () => {
+    throw new Error('load-start signal was not initialized');
+  };
   const loadStarted = new Promise(
     (/** @type {(timestamp: number) => void} */ resolve) => {
       signalLoadStarted = resolve;

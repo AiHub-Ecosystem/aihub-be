@@ -428,13 +428,13 @@ async function runUsagePrune(input) {
 }
 
 /**
- * @param {Error & { code?: string }} error
+ * @param {unknown} error
  */
 function invalidUsageReportWindow(error) {
   return (
     error instanceof Error &&
     error.message === 'usage report window is invalid' &&
-    error.code === 'USAGE_REPORT_INVALID_WINDOW'
+    errorCode(error) === 'USAGE_REPORT_INVALID_WINDOW'
   );
 }
 
@@ -450,6 +450,7 @@ async function runUsageReport(input) {
   }
 }
 
+/** @param {unknown} error */
 function invalidQuotaMonth(error) {
   return (
     error instanceof Error &&
@@ -457,6 +458,7 @@ function invalidQuotaMonth(error) {
   );
 }
 
+/** @param {string | undefined} raw @param {Date} now */
 async function parseTargetMonth(raw, now) {
   try {
     return await runCliCommand(quotaTargetMonthDescriptor, raw, now);
@@ -1166,7 +1168,12 @@ async function operationSuspensionCommand(options, suspend) {
     usageError();
   }
   const environment = requiredOption(options, 'environment');
-  if (!['production', 'sandbox', 'both'].includes(environment)) usageError();
+  if (
+    environment !== 'production' &&
+    environment !== 'sandbox' &&
+    environment !== 'both'
+  )
+    usageError();
   const actorUsername = requiredOption(options, 'actor');
   const reason = requiredOption(options, 'reason');
   if (reason.length > 500) usageError();
@@ -1178,6 +1185,7 @@ async function operationSuspensionCommand(options, suspend) {
   /** @type {Partial<Record<'production' | 'sandbox', string>>} */
   const runtimeDatabaseUrls = {};
   if (suspend) {
+    /** @type {Array<'production' | 'sandbox'>} */
     const environments =
       environment === 'both' ? ['production', 'sandbox'] : [environment];
     for (const targetEnvironment of environments) {
@@ -1632,7 +1640,8 @@ async function revokeWritingChartCommand(options) {
   if (environment !== 'production' && environment !== 'sandbox') usageError();
   let result;
   try {
-    result = await runCliCommand(writingChartRevokeDescriptor, {
+    const revoke = await loadCliRunner(writingChartRevokeDescriptor);
+    result = await revoke({
       databaseUrl: process.env.DATABASE_URL ?? '',
       environment,
       url,
@@ -1701,6 +1710,7 @@ async function reportPublicApiMajorCommand(options) {
   }
 }
 
+/** @param {unknown} error */
 function invalidBillingInput(error) {
   const code = errorCode(error);
   return (
@@ -1989,6 +1999,7 @@ async function main() {
 // never credential values — but a driver error outside that discipline is not
 // under our control, so a URL carrying inline credentials is scrubbed before
 // the line reaches operator stderr.
+/** @param {unknown} error */
 function describeFailure(error) {
   const message =
     error instanceof Error && error.message.length > 0

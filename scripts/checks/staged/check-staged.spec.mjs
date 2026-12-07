@@ -14,6 +14,7 @@ await test('parses staged paths as NUL-delimited names', () => {
 });
 
 await test('checks only staged source files and finds their related Jest tests', () => {
+  /** @type {Parameters<import('./check-staged.mjs').CommandRunner>[]} */
   const calls = [];
   const exitCode = runStagedChecks({
     stagedFiles: [
@@ -85,6 +86,7 @@ await test('checks only staged source files and finds their related Jest tests',
 });
 
 await test('staged documentation skips source lint and Jest', () => {
+  /** @type {Parameters<import('./check-staged.mjs').CommandRunner>[]} */
   const calls = [];
   const exitCode = runStagedChecks({
     stagedFiles: ['README.md', 'docs/guide.yaml'],
@@ -99,6 +101,7 @@ await test('staged documentation skips source lint and Jest', () => {
 });
 
 await test('an empty staged set runs no commands', () => {
+  /** @type {Parameters<import('./check-staged.mjs').CommandRunner>[]} */
   const calls = [];
   const exitCode = runStagedChecks({
     stagedFiles: [],
@@ -110,6 +113,7 @@ await test('an empty staged set runs no commands', () => {
 });
 
 await test('stops after the first failing staged check', () => {
+  /** @type {Parameters<import('./check-staged.mjs').CommandRunner>[]} */
   const calls = [];
   const exitCode = runStagedChecks({
     stagedFiles: ['src/feature.ts'],

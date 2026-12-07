@@ -228,6 +228,7 @@ const NATIVE_DRY_RUN_COMMANDS = new Set([
 /** @param {string | undefined} command @param {ReadonlyMap<string, string>} options @returns {boolean} */
 function isMutatingCommand(command, options) {
   return (
+    command !== undefined &&
     MUTATING_COMMANDS.has(command) &&
     (command !== 'billing:statement' ||
       options.get('close')?.trim().toLowerCase() === 'true')
@@ -335,9 +336,10 @@ function previewOperatorMutation(command, options) {
     return safeUrl.href;
   };
   const inputs = Object.fromEntries(
-    MUTATION_PREVIEW_OPTIONS[command]
-      .filter((name) => options.has(name))
-      .map((name) => [name, safeValue(name, options.get(name))]),
+    MUTATION_PREVIEW_OPTIONS[command].flatMap((name) => {
+      const value = options.get(name);
+      return value === undefined ? [] : [[name, safeValue(name, value)]];
+    }),
   );
   if (command === 'identity:set') {
     inputs['key-source'] = options.has('public-keys-file')

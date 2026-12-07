@@ -12,6 +12,7 @@ const path = require('node:path');
 
 const PROMETHEUS_IMAGE = 'prom/prometheus:v3.13.4';
 const BLACKBOX_IMAGE = 'quay.io/prometheus/blackbox-exporter:v0.28.0';
+/** @type {Readonly<Record<string, number>>} */
 const EXPORTER_PORTS = {
   'prometheus-aihub': 9090,
   'node-exporter': 9100,
@@ -34,6 +35,7 @@ function memoryLimitBytes(value) {
   if (typeof value !== 'string') return 0;
   const match = value.trim().match(/^(\d+(?:\.\d+)?)(b|k|kb|m|mb|g|gb)?$/i);
   if (!match) return 0;
+  /** @type {Readonly<Record<string, number>>} */
   const units = {
     b: 1,
     k: 1024,
@@ -266,7 +268,7 @@ function validateExporterCompose(compose) {
             Number(port.target) === 9090 &&
             Number(port.published) === 9094 &&
             (port.protocol ?? 'tcp') === 'tcp';
-      if (!loopbackPort || service.ports.length !== 1) {
+      if (!loopbackPort || service.ports?.length !== 1) {
         throw new Error('prometheus-aihub must publish only on loopback');
       }
       if (service.networks?.monitoring?.ipv4_address !== '172.27.0.12') {
@@ -396,9 +398,9 @@ function validateExporterCompose(compose) {
 
     const address = serviceListenAddress(service);
     const separator = address?.lastIndexOf(':') ?? -1;
-    const ip = separator < 0 ? undefined : address.slice(0, separator);
+    const ip = separator < 0 ? undefined : address?.slice(0, separator);
     const port =
-      separator < 0 ? undefined : Number(address.slice(separator + 1));
+      separator < 0 ? undefined : Number(address?.slice(separator + 1));
     if (name === 'redis-exporter' || name === 'blackbox-exporter') {
       const expectedAddress = name === 'redis-exporter' ? ':9121' : ':9115';
       if (address !== expectedAddress) {

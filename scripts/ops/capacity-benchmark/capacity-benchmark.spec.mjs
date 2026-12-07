@@ -206,6 +206,10 @@ await test('requires enough completed route samples before a stage can pass', ()
 
   assert.equal(hasMinimumRouteSamples(stage, ['writing_task1'], 1000), true);
   assert.equal(
+    hasMinimumRouteSamples({ routes: {} }, ['writing_task1'], 1000),
+    false,
+  );
+  assert.equal(
     hasMinimumRouteSamples(
       { ...stage, routes: { writing_task1: { count: 999 } } },
       ['writing_task1'],
@@ -372,6 +376,7 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
     )
   );
 
+  assert.ok(summary.stages[0].routes.writing_task1.p99Ms);
   assert.equal(summary.stages[0].routes.writing_task1.p99Ms.min, 10);
   assert.equal(summary.stages[0].routes.writing_task1.p99Ms.median, 15);
   assert.equal(summary.stages[0].routes.writing_task1.p99Ms.max, 20);
@@ -398,6 +403,10 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
     [1, 2],
   );
   assert.equal(summary.stages[0].verdict, 'sufficient');
+  assert.ok(
+    summary.stages[0].paths.writing_task1['declared_id:keyed_writing']
+      .completionP99Ms,
+  );
   assert.equal(
     summary.stages[0].paths.writing_task1['declared_id:keyed_writing']
       .completionP99Ms.median,
@@ -415,8 +424,13 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
   /** @param {number} repetition @param {number} totalMemoryBytes */
   const onSeparateVm = (repetition, totalMemoryBytes) => {
     const result = report(repetition, 10, 'sufficient');
-    result.benchmark.host.totalMemoryBytes = totalMemoryBytes;
-    return result;
+    return {
+      ...result,
+      benchmark: {
+        ...result.benchmark,
+        host: { ...result.benchmark.host, totalMemoryBytes },
+      },
+    };
   };
   const gib = 1024 ** 3;
   summarizeRepetitions(
@@ -445,6 +459,7 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
     'inconclusive',
   );
 
+  /** @type {import('./capacity-benchmark-utils.mjs').BenchmarkReport} */
   const measured = report(1, 10, 'sufficient');
   const [baseline] = measured.runs;
   assert.ok(baseline);
@@ -452,6 +467,7 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
   overload.label = 'mixed_grading overload at 48 offered requests/s';
   overload.offeredRateRps = 48;
   overload.isOverload = true;
+  assert.ok(overload.routes.writing_task1.goodput);
   overload.routes.writing_task1.goodput.requestsPerSecond = 4;
   const recovery = structuredClone(baseline);
   recovery.label = 'post-overload recovery at 32 requests/s';
@@ -621,6 +637,13 @@ await test('reads tagged k6 metrics and Docker resource samples', () => {
     { labels: { pool: 'auth' }, values: { max: 2 } },
     { labels: { pool: 'runtime' }, values: { max: 1 } },
   ]);
+  assert.deepEqual(
+    taggedMetricValues(
+      { 'pool_waiting{pool:auth}': undefined },
+      'pool_waiting',
+    ),
+    [{ labels: { pool: 'auth' }, values: {} }],
+  );
   assert.deepEqual(
     parseDockerStats('{"CPUPerc":"150.25%","MemUsage":"384MiB / 768MiB"}'),
     { cpuPercent: 150.25, memoryBytes: 402653184 },

@@ -24,16 +24,12 @@ const process = require('node:process');
 /** @typedef {import('./merged-coverage.cjs').CoverageMetricSummary} CoverageMetricSummary */
 /** @typedef {import('./merged-coverage.cjs').CoverageTotals} CoverageTotals */
 /** @typedef {import('./merged-coverage.cjs').CoverageReport} CoverageReport */
-/** @typedef {{branches: CoverageMetricSummary, lines: CoverageMetricSummary}} FileCoverageSummary */
-/** @typedef {{files: () => string[], fileCoverageFor: (filePath: string) => {toJSON: () => unknown, toSummary: () => FileCoverageSummary}, merge: (map: CoverageMap) => void, getCoverageSummary: () => {toJSON: () => CoverageTotals}}} CoverageMap */
-/** @typedef {{createCoverageMap: (value: unknown) => CoverageMap}} CoverageLibrary */
+/** @typedef {import('istanbul-lib-coverage').CoverageMap} CoverageMap */
 /** @typedef {{name: string, report: string, missing: true} | {name: string, report: string, missing: false, map: CoverageMap}} CoverageLane */
 /** @typedef {{file: string, branchTotal: number, branchCovered: number, branchPercent: number | null, linePercent: number | null, highConsequence: boolean}} BranchGap */
 /** @typedef {'lines' | 'branches' | 'statements' | 'functions'} CoverageMetric */
 
-const coverageLibrary = /** @type {CoverageLibrary} */ (
-  require('istanbul-lib-coverage')
-);
+const coverageLibrary = require('istanbul-lib-coverage');
 
 /**
  * The agreed margin, in percentage points, and why it is that number.
@@ -80,12 +76,12 @@ function isProductionCode(relativePath) {
 
 /** @param {CoverageMap} map @param {string} root @returns {CoverageMap} */
 function productionOnly(map, root) {
-  /** @type {Record<string, unknown>} */
+  /** @type {import('istanbul-lib-coverage').CoverageMapData} */
   const entries = {};
   for (const filePath of map.files()) {
     const relativePath = path.relative(root, filePath).replaceAll('\\', '/');
     if (isProductionCode(relativePath)) {
-      entries[filePath] = map.fileCoverageFor(filePath).toJSON();
+      entries[filePath] = map.fileCoverageFor(filePath);
     }
   }
   return coverageLibrary.createCoverageMap(entries);
@@ -173,7 +169,10 @@ function loadLane(root, lane) {
   return {
     ...lane,
     missing: false,
-    map: coverageLibrary.createCoverageMap(parsed),
+    // Istanbul validates each file coverage record while constructing the map.
+    map: coverageLibrary.createCoverageMap(
+      /** @type {import('istanbul-lib-coverage').CoverageMapData} */ (parsed),
+    ),
   };
 }
 

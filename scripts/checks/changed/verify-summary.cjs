@@ -68,7 +68,9 @@ function failingStep(lines) {
 
 /** @param {readonly string[]} lines @returns {string[]} */
 function jestFailures(lines) {
+  /** @type {string[]} */
   const files = [];
+  /** @type {string[]} */
   const tests = [];
   for (const line of lines) {
     const file = /^FAIL\s+(\S+)/.exec(line);

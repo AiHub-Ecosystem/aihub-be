@@ -30,6 +30,7 @@ const DEFAULT_MAX_WORKERS = 2;
 /** Operator escape hatch: pins the worker count above the memory heuristic. */
 const REQUEST_VARIABLE = 'AIHUB_JEST_MAX_WORKERS';
 
+/** @param {string | null | undefined} raw */
 function parseRequested(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === '')
     return null;
@@ -57,7 +58,11 @@ function resolveMaxWorkers({ freeBytes, requested } = {}) {
   if (pinned !== null)
     return { maxWorkers: pinned, source: 'requested', capped: false };
 
-  if (!Number.isFinite(freeBytes) || freeBytes <= 0) {
+  if (
+    freeBytes === undefined ||
+    !Number.isFinite(freeBytes) ||
+    freeBytes <= 0
+  ) {
     return {
       maxWorkers: DEFAULT_MAX_WORKERS,
       source: 'unknown',

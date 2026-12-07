@@ -53,7 +53,13 @@ await test('staged type-aware Bun lint profiles reject floating promises in Type
     await mkdir(tempRoot);
     createdTempRoot = true;
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
+    if (
+      !(error instanceof Error) ||
+      !('code' in error) ||
+      error.code !== 'EEXIST'
+    ) {
+      throw error;
+    }
   }
 
   const fixtureRoot = await mkdtemp(join(tempRoot, 'lint-staged-type-aware-'));

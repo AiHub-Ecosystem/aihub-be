@@ -15,10 +15,6 @@ import {
 /** @typedef {'polling-table' | 'logical-message'} ScenarioMode */
 /** @typedef {{events: number, rate: number, concurrency: number}} RunOptions */
 
-/** @template {import('pg').QueryResultRow} Row @param {Pool} pool @param {import('pg').QueryConfig<Row>} config @returns {Promise<import('pg').QueryResult<Row>>} */
-function query(pool, config) {
-  return pool.query(config);
-}
 function cpuTimes() {
   return os.cpus().reduce(
     (sum, cpu) => ({
@@ -98,13 +94,10 @@ async function runScenario(
   let consumerError;
   /** @type {number[]} */
   const latencies = [];
-  const startLsn = (
-    await query(
-      pool,
-      /** @type {import('pg').QueryConfig<{lsn: string}>} */ ({
-        text: 'SELECT pg_current_wal_lsn() AS lsn',
-      }),
-    )
+  const startLsn = /** @type {import('pg').QueryResult<{lsn: string}>} */ (
+    await pool.query({
+      text: 'SELECT pg_current_wal_lsn() AS lsn',
+    })
   ).rows[0].lsn;
   const start = performance.now();
   const hostCpu = watchHostCpu();
@@ -121,13 +114,13 @@ async function runScenario(
             );
             consumed += result.rowCount ?? 0;
           } else {
-            const result = await query(
-              pool,
-              /** @type {import('pg').QueryConfig<{data: string | null}>} */ ({
-                text: 'SELECT data FROM pg_logical_slot_get_changes($1, NULL, 1_000)',
-                values: [slot ?? ''],
-              }),
-            );
+            const result =
+              /** @type {import('pg').QueryResult<{data: string | null}>} */ (
+                await pool.query({
+                  text: 'SELECT data FROM pg_logical_slot_get_changes($1, NULL, 1_000)',
+                  values: [slot ?? ''],
+                })
+              );
             const rows = /** @type {unknown[]} */ (result.rows);
             consumed += rows.filter(
               (row) =>
@@ -182,35 +175,26 @@ async function runScenario(
         `${mode} consumed ${consumed} of ${events} events before timeout`,
       );
     const elapsedMs = performance.now() - start;
-    const endLsn = (
-      await query(
-        pool,
-        /** @type {import('pg').QueryConfig<{lsn: string}>} */ ({
-          text: 'SELECT pg_current_wal_lsn() AS lsn',
-        }),
-      )
+    const endLsn = /** @type {import('pg').QueryResult<{lsn: string}>} */ (
+      await pool.query({
+        text: 'SELECT pg_current_wal_lsn() AS lsn',
+      })
     ).rows[0].lsn;
     const walBytes = Number(
-      (
-        await query(
-          pool,
-          /** @type {import('pg').QueryConfig<{bytes: string}>} */ ({
-            text: 'SELECT pg_wal_lsn_diff($1, $2) AS bytes',
-            values: [endLsn, startLsn],
-          }),
-        )
+      /** @type {import('pg').QueryResult<{bytes: string}>} */ (
+        await pool.query({
+          text: 'SELECT pg_wal_lsn_diff($1, $2) AS bytes',
+          values: [endLsn, startLsn],
+        })
       ).rows[0].bytes,
     );
     const tableStats =
       mode === 'polling-table'
-        ? (
-            await query(
-              pool,
-              /** @type {import('pg').QueryConfig<{n_dead_tup: string | number, relation_bytes: string}>} */ ({
-                text: 'SELECT n_dead_tup, pg_total_relation_size($1::regclass) AS relation_bytes FROM pg_stat_user_tables WHERE relname = $1::text',
-                values: [tableName],
-              }),
-            )
+        ? /** @type {import('pg').QueryResult<{n_dead_tup: string | number, relation_bytes: string}>} */ (
+            await pool.query({
+              text: 'SELECT n_dead_tup, pg_total_relation_size($1::regclass) AS relation_bytes FROM pg_stat_user_tables WHERE relname = $1::text',
+              values: [tableName],
+            })
           ).rows[0]
         : undefined;
     return {
@@ -259,12 +243,12 @@ async function main() {
   const slot = `aihub_outbox_eval_${suffix}`;
   let slotCreated = false;
   try {
-    const { rows: settings } = await query(
-      pool,
-      /** @type {import('pg').QueryConfig<{wal_level: string, database: string}>} */ ({
-        text: "SELECT current_setting('wal_level') AS wal_level, current_database() AS database",
-      }),
-    );
+    const { rows: settings } =
+      /** @type {import('pg').QueryResult<{wal_level: string, database: string}>} */ (
+        await pool.query({
+          text: "SELECT current_setting('wal_level') AS wal_level, current_database() AS database",
+        })
+      );
     if (
       settings[0].database !== 'aihub_outbox_eval' ||
       settings[0].wal_level !== 'logical'
@@ -284,7 +268,7 @@ async function main() {
       undefined,
       options,
     );
-    await query(pool, {
+    await pool.query({
       text: 'SELECT pg_create_logical_replication_slot($1, $2)',
       values: [slot, 'test_decoding'],
     });
@@ -297,24 +281,26 @@ async function main() {
       slot,
       options,
     );
-    const { rows: versionRows } = await query(
-      pool,
-      /** @type {import('pg').QueryConfig<{server_version: string}>} */ ({
-        text: 'SHOW server_version',
-      }),
-    );
+    const { rows: versionRows } =
+      /** @type {import('pg').QueryResult<{server_version: string}>} */ (
+        await pool.query({
+          text: 'SHOW server_version',
+        })
+      );
     process.stdout.write(
       `${JSON.stringify({ postgresVersion: versionRows[0].server_version, options, results: [polling, logical] }, null, 2)}\n`,
     );
   } finally {
     if (slotCreated)
-      await query(pool, {
-        text: 'SELECT pg_drop_replication_slot($1)',
-        values: [slot],
-      }).catch(() => undefined);
-    await query(pool, { text: `DROP TABLE IF EXISTS ${table}` }).catch(
-      () => undefined,
-    );
+      await pool
+        .query({
+          text: 'SELECT pg_drop_replication_slot($1)',
+          values: [slot],
+        })
+        .catch(() => undefined);
+    await pool
+      .query({ text: `DROP TABLE IF EXISTS ${table}` })
+      .catch(() => undefined);
     await pool.end();
   }
 }

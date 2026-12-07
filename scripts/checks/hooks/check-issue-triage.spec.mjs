@@ -18,14 +18,13 @@ function issue({
   milestone = { id: 1, title: 'M' },
   pull_request,
 } = {}) {
-  const out = {
+  return {
     number: 1,
     title: 't',
     labels: labels.map((name) => ({ name })),
+    ...(milestone ? { milestone } : {}),
+    ...(pull_request ? { pull_request } : {}),
   };
-  if (milestone) out.milestone = milestone;
-  if (pull_request) out.pull_request = pull_request;
-  return out;
 }
 
 await test('well-formed ready issue passes', () => {

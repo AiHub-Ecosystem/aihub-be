@@ -71,6 +71,7 @@ function probeDependencyUrl(value, timeoutMs = PROBE_TIMEOUT_MS) {
 
     try {
       if (url.protocol === 'https:') {
+        /** @type {tls.ConnectionOptions} */
         const options = { host, port, rejectUnauthorized: true };
         if (net.isIP(host) === 0) options.servername = host;
         socket = tls.connect(options, () => finish(true, 'TLS_CONNECTED'));
