@@ -91,9 +91,9 @@ function cliRunnerDescriptor(name, exportName, unavailableMessage) {
   };
 }
 
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-status').runOrganizationStatusCommand>} */
 const organizationStatusDescriptor = cliRunnerDescriptor(
-  'commands/organization-status',
+  'commands/organization/organization-status',
   'runOrganizationStatusCommand',
   'organization status command is unavailable',
 );
@@ -109,9 +109,9 @@ const modelOperationValidatorDescriptor = cliRunnerDescriptor(
   'isModelOperationId',
   'operation suspension command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>} */
 const organizationIdentityIssuerReleaseDescriptor = cliRunnerDescriptor(
-  'commands/organization-identity-issuer-release',
+  'commands/organization/organization-identity-issuer-release',
   'runReleaseOrganizationIdentityIssuerCommand',
   'identity issuer release command is unavailable',
 );
@@ -121,15 +121,15 @@ const setIdentityConfigDescriptor = cliRunnerDescriptor(
   'runSetIdentityConfigCommand',
   'identity configuration command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-entitlement').runGrantOrganizationEntitlementCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-entitlement').runGrantOrganizationEntitlementCommand>} */
 const organizationEntitlementDescriptor = cliRunnerDescriptor(
-  'commands/organization-entitlement',
+  'commands/organization/organization-entitlement',
   'runGrantOrganizationEntitlementCommand',
   'organization entitlement command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-first-owner').runAttachFirstOwnerCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-first-owner').runAttachFirstOwnerCommand>} */
 const attachFirstOwnerDescriptor = cliRunnerDescriptor(
-  'commands/organization-first-owner',
+  'commands/organization/organization-first-owner',
   'runAttachFirstOwnerCommand',
   'first owner attachment command is unavailable',
 );
@@ -145,9 +145,9 @@ const avatarSweepDescriptor = cliRunnerDescriptor(
   'runAvatarSweepCommand',
   'avatar sweep command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/avatar-recovery').runAvatarRecoveryCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/avatar/avatar-recovery').runAvatarRecoveryCommand>} */
 const avatarRecoveryDescriptor = cliRunnerDescriptor(
-  'commands/avatar-recovery',
+  'commands/avatar/avatar-recovery',
   'runAvatarRecoveryCommand',
   'avatar recovery command is unavailable',
 );
@@ -175,28 +175,28 @@ const writingChartUploadSweepDescriptor = cliRunnerDescriptor(
   'runWritingChartUploadSweepCommand',
   'Writing chart upload sweep command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-chart-revoke').runWritingChartRevokeCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing/writing-chart-revoke').runWritingChartRevokeCommand>} */
 const writingChartRevokeDescriptor = cliRunnerDescriptor(
-  'commands/writing-chart-revoke',
+  'commands/writing/writing-chart-revoke',
   'runWritingChartRevokeCommand',
   'Writing chart revocation command is unavailable',
 );
 
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-practice-dev-control').runWritingPracticeDevControlCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing/writing-practice-dev-control').runWritingPracticeDevControlCommand>} */
 const writingPracticeDevControlDescriptor = cliRunnerDescriptor(
-  'commands/writing-practice-dev-control',
+  'commands/writing/writing-practice-dev-control',
   'runWritingPracticeDevControlCommand',
   'Writing Dev control command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage-report').runUsageReportCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/usage-report').runUsageReportCommand>} */
 const usageReportDescriptor = cliRunnerDescriptor(
-  'commands/usage-report',
+  'commands/usage/usage-report',
   'runUsageReportCommand',
   'usage report command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/public-api-major-report').runPublicApiMajorReportCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/public-api-major-report').runPublicApiMajorReportCommand>} */
 const publicApiMajorReportDescriptor = cliRunnerDescriptor(
-  'commands/public-api-major-report',
+  'commands/usage/public-api-major-report',
   'runPublicApiMajorReportCommand',
   'public API major report command is unavailable',
 );
@@ -206,9 +206,9 @@ const idempotencyCleanupDescriptor = cliRunnerDescriptor(
   'runIdempotencyCleanupCommand',
   'idempotency cleanup command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/quota-reconcile').runQuotaReconciliationCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/quota-reconcile').runQuotaReconciliationCommand>} */
 const quotaReconciliationDescriptor = cliRunnerDescriptor(
-  'commands/quota-reconcile',
+  'commands/usage/quota-reconcile',
   'runQuotaReconciliationCommand',
   'quota reconciliation command is unavailable',
 );
@@ -218,75 +218,75 @@ const redisTtlAuditDescriptor = cliRunnerDescriptor(
   'runRedisTtlAuditCommand',
   'Redis TTL audit command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-create').runCreateOrganizationCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-create').runCreateOrganizationCommand>} */
 const createOrganizationDescriptor = cliRunnerDescriptor(
-  'commands/organization-create',
+  'commands/organization/organization-create',
   'runCreateOrganizationCommand',
   'organization creation command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-api-key').runCreateOperatorApiKeyCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-api-key').runCreateOperatorApiKeyCommand>} */
 const createOperatorApiKeyDescriptor = cliRunnerDescriptor(
-  'commands/organization-api-key',
+  'commands/organization/organization-api-key',
   'runCreateOperatorApiKeyCommand',
   'operator API key command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization-api-key').runRevokeOperatorApiKeyCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/organization/organization-api-key').runRevokeOperatorApiKeyCommand>} */
 const revokeOperatorApiKeyDescriptor = cliRunnerDescriptor(
-  'commands/organization-api-key',
+  'commands/organization/organization-api-key',
   'runRevokeOperatorApiKeyCommand',
   'operator API key command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/billing-statement').runBillingStatementCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/billing-statement').runBillingStatementCommand>} */
 const billingStatementDescriptor = cliRunnerDescriptor(
-  'commands/billing-statement',
+  'commands/usage/billing-statement',
   'runBillingStatementCommand',
   'billing statement command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/billing-statement').runBillingAdjustCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/billing-statement').runBillingAdjustCommand>} */
 const billingAdjustDescriptor = cliRunnerDescriptor(
-  'commands/billing-statement',
+  'commands/usage/billing-statement',
   'runBillingAdjustCommand',
   'billing adjustment command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/quota-reconcile').parseTargetMonth>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/usage/quota-reconcile').parseTargetMonth>} */
 const quotaTargetMonthDescriptor = cliRunnerDescriptor(
-  'commands/quota-reconcile',
+  'commands/usage/quota-reconcile',
   'parseTargetMonth',
   'quota reconciliation command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-status').runDisableUserAccountCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runDisableUserAccountCommand>} */
 const disableUserAccountDescriptor = cliRunnerDescriptor(
-  'commands/user-account-status',
+  'commands/users/user-account-status',
   'runDisableUserAccountCommand',
   'disable user account command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').runCloseUserAccountCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-closure').runCloseUserAccountCommand>} */
 const closeUserAccountDescriptor = cliRunnerDescriptor(
-  'commands/user-account-closure',
+  'commands/users/user-account-closure',
   'runCloseUserAccountCommand',
   'close user account command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').userAccountErasureScope>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-closure').userAccountErasureScope>} */
 const erasureScopeDescriptor = cliRunnerDescriptor(
-  'commands/user-account-closure',
+  'commands/users/user-account-closure',
   'userAccountErasureScope',
   'account erasure scope validation is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-closure').runEraseUserAccountCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-closure').runEraseUserAccountCommand>} */
 const eraseUserAccountDescriptor = cliRunnerDescriptor(
-  'commands/user-account-closure',
+  'commands/users/user-account-closure',
   'runEraseUserAccountCommand',
   'erase user account command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-status').runRestoreUserAccountCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runRestoreUserAccountCommand>} */
 const restoreUserAccountDescriptor = cliRunnerDescriptor(
-  'commands/user-account-status',
+  'commands/users/user-account-status',
   'runRestoreUserAccountCommand',
   'restore user account command is unavailable',
 );
-/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/user-account-status').runRevokeAllRefreshSessionsCommand>} */
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>} */
 const revokeAllRefreshSessionsDescriptor = cliRunnerDescriptor(
-  'commands/user-account-status',
+  'commands/users/user-account-status',
   'runRevokeAllRefreshSessionsCommand',
   'revoke all refresh sessions command is unavailable',
 );
@@ -332,22 +332,22 @@ async function runIdempotencyCleanup(input) {
   return runCliCommand(idempotencyCleanupDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/avatar-recovery').runAvatarRecoveryCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/avatar/avatar-recovery').runAvatarRecoveryCommand>[0]} input */
 async function runAvatarRecovery(input) {
   return runCliCommand(avatarRecoveryDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/user-account-status').runDisableUserAccountCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runDisableUserAccountCommand>[0]} input */
 async function runDisableUserAccount(input) {
   return runCliCommand(disableUserAccountDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/user-account-status').runRestoreUserAccountCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRestoreUserAccountCommand>[0]} input */
 async function runRestoreUserAccount(input) {
   return runCliCommand(restoreUserAccountDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
 async function runRevokeAllRefreshSessions(input) {
   return runCliCommand(revokeAllRefreshSessionsDescriptor, input);
 }
@@ -377,7 +377,7 @@ async function runUndeliverableRecipientRekey(input) {
   return runCliCommand(undeliverableRecipientRekeyDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-status').runOrganizationStatusCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-status').runOrganizationStatusCommand>[0]} input */
 async function runOrganizationStatus(input) {
   return runCliCommand(organizationStatusDescriptor, input);
 }
@@ -387,7 +387,7 @@ async function runOperationSuspension(input) {
   return runCliCommand(operationSuspensionDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-identity-issuer-release').runReleaseOrganizationIdentityIssuerCommand>[0]} input */
 async function runReleaseOrganizationIdentityIssuer(input) {
   return runCliCommand(organizationIdentityIssuerReleaseDescriptor, input);
 }
@@ -397,27 +397,27 @@ async function runSetIdentityConfig(input) {
   return runCliCommand(setIdentityConfigDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-entitlement').runGrantOrganizationEntitlementCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-entitlement').runGrantOrganizationEntitlementCommand>[0]} input */
 async function runGrantOrganizationEntitlement(input) {
   return runCliCommand(organizationEntitlementDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-first-owner').runAttachFirstOwnerCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-first-owner').runAttachFirstOwnerCommand>[0]} input */
 async function runAttachFirstOwner(input) {
   return runCliCommand(attachFirstOwnerDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-create').runCreateOrganizationCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-create').runCreateOrganizationCommand>[0]} input */
 async function runCreateOrganization(input) {
   return runCliCommand(createOrganizationDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-api-key').runCreateOperatorApiKeyCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-api-key').runCreateOperatorApiKeyCommand>[0]} input */
 async function runCreateOperatorApiKey(input) {
   return runCliCommand(createOperatorApiKeyDescriptor, input);
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/organization-api-key').runRevokeOperatorApiKeyCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-api-key').runRevokeOperatorApiKeyCommand>[0]} input */
 async function runRevokeOperatorApiKey(input) {
   return runCliCommand(revokeOperatorApiKeyDescriptor, input);
 }
@@ -428,17 +428,17 @@ async function runUsagePrune(input) {
 }
 
 /**
- * @param {Error & { code?: string }} error
+ * @param {unknown} error
  */
 function invalidUsageReportWindow(error) {
   return (
     error instanceof Error &&
     error.message === 'usage report window is invalid' &&
-    error.code === 'USAGE_REPORT_INVALID_WINDOW'
+    errorCode(error) === 'USAGE_REPORT_INVALID_WINDOW'
   );
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/usage-report').runUsageReportCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/usage/usage-report').runUsageReportCommand>[0]} input */
 async function runUsageReport(input) {
   try {
     return await runCliCommand(usageReportDescriptor, input);
@@ -450,6 +450,7 @@ async function runUsageReport(input) {
   }
 }
 
+/** @param {unknown} error */
 function invalidQuotaMonth(error) {
   return (
     error instanceof Error &&
@@ -457,6 +458,7 @@ function invalidQuotaMonth(error) {
   );
 }
 
+/** @param {string | undefined} raw @param {Date} now */
 async function parseTargetMonth(raw, now) {
   try {
     return await runCliCommand(quotaTargetMonthDescriptor, raw, now);
@@ -468,7 +470,7 @@ async function parseTargetMonth(raw, now) {
   }
 }
 
-/** @param {Parameters<typeof import('../../src/cli/commands/quota-reconcile').runQuotaReconciliationCommand>[0]} input */
+/** @param {Parameters<typeof import('../../src/cli/commands/usage/quota-reconcile').runQuotaReconciliationCommand>[0]} input */
 async function runQuotaReconciliation(input) {
   try {
     return await runCliCommand(quotaReconciliationDescriptor, input);
@@ -1166,7 +1168,12 @@ async function operationSuspensionCommand(options, suspend) {
     usageError();
   }
   const environment = requiredOption(options, 'environment');
-  if (!['production', 'sandbox', 'both'].includes(environment)) usageError();
+  if (
+    environment !== 'production' &&
+    environment !== 'sandbox' &&
+    environment !== 'both'
+  )
+    usageError();
   const actorUsername = requiredOption(options, 'actor');
   const reason = requiredOption(options, 'reason');
   if (reason.length > 500) usageError();
@@ -1178,6 +1185,7 @@ async function operationSuspensionCommand(options, suspend) {
   /** @type {Partial<Record<'production' | 'sandbox', string>>} */
   const runtimeDatabaseUrls = {};
   if (suspend) {
+    /** @type {Array<'production' | 'sandbox'>} */
     const environments =
       environment === 'both' ? ['production', 'sandbox'] : [environment];
     for (const targetEnvironment of environments) {
@@ -1632,7 +1640,8 @@ async function revokeWritingChartCommand(options) {
   if (environment !== 'production' && environment !== 'sandbox') usageError();
   let result;
   try {
-    result = await runCliCommand(writingChartRevokeDescriptor, {
+    const revoke = await loadCliRunner(writingChartRevokeDescriptor);
+    result = await revoke({
       databaseUrl: process.env.DATABASE_URL ?? '',
       environment,
       url,
@@ -1701,6 +1710,7 @@ async function reportPublicApiMajorCommand(options) {
   }
 }
 
+/** @param {unknown} error */
 function invalidBillingInput(error) {
   const code = errorCode(error);
   return (
@@ -1989,6 +1999,7 @@ async function main() {
 // never credential values — but a driver error outside that discipline is not
 // under our control, so a URL carrying inline credentials is scrubbed before
 // the line reaches operator stderr.
+/** @param {unknown} error */
 function describeFailure(error) {
   const message =
     error instanceof Error && error.message.length > 0

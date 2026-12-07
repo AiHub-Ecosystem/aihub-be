@@ -6,38 +6,17 @@ import {
   ReadCurrentUserResponseSchema,
   RegisterResponseSchema,
 } from '@/contracts/auth/local-auth';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
 import {
   EMAIL,
-  type LocalAuthTestContext,
   RECOVERY_MESSAGE,
-  USER_ID,
-  createLocalAuthTestContext,
+  createLocalAuthTestSuite,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
 
 describe('local auth HTTP boundary - access, registration, and rate limits', () => {
-  let c: LocalAuthTestContext;
-  beforeAll(async () => {
-    c = await createLocalAuthTestContext();
-  });
-  afterAll(async () => {
-    await c.app.close();
-  });
-  beforeEach(() => {
-    c.reset();
-  });
-
-  function seedActiveAccount(): void {
-    seedAccount(c.state, {
-      userId: USER_ID,
-      email: EMAIL,
-      username: 'person_01',
-      passwordHash: '$argon2id$fake',
-    });
-  }
+  const suite = createLocalAuthTestSuite();
 
   function issuedVerificationToken(index = 0): string {
-    const token = c.tokenIssuer.issued[index];
+    const token = suite.context.tokenIssuer.issued[index];
     if (token === undefined) {
       throw new Error(`no verification token was issued at position ${index}`);
     }
@@ -57,9 +36,9 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   }
 
   it('uses the address nginx appends for separate local-auth IP budgets', async () => {
-    c.limiter.blockedKeys.add('login_ip:198.51.100.10');
+    suite.context.limiter.blockedKeys.add('login_ip:198.51.100.10');
 
-    const blockedCaller = await c.app.inject({
+    const blockedCaller = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       remoteAddress: '172.16.7.1',
@@ -68,7 +47,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
       },
       payload: { email: 'blocked@example.com', password: 'wrong password' },
     });
-    const otherCaller = await c.app.inject({
+    const otherCaller = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       remoteAddress: '172.16.7.1',
@@ -81,7 +60,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     expect(blockedCaller.statusCode).toBe(429);
     expect(otherCaller.statusCode).toBe(401);
     expect(
-      c.limiter.checks
+      suite.context.limiter.checks
         .filter((call) => call.scope === 'login_ip')
         .map((call) => call.key),
     ).toEqual(['198.51.100.10', '198.51.100.11']);
@@ -100,7 +79,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
         targetUrl: string,
         targetEmail = email,
       ) =>
-        c.app.inject({
+        suite.context.app.inject({
           method: 'POST',
           url: targetUrl,
           remoteAddress,
@@ -153,7 +132,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
 
   it('answers an exhausted mail budget with the longest wait and the header that agrees with it', async () => {
     const send = () =>
-      c.app.inject({
+      suite.context.app.inject({
         method: 'POST',
         url: '/v1/auth/forgot-password',
         remoteAddress: '192.0.2.30',
@@ -185,9 +164,9 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('returns only the authenticated account username with no-store caching', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'GET',
       url: '/v1/me',
       headers: { authorization: 'Bearer valid.user.access' },
@@ -204,13 +183,13 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('returns enrollment material and recovery codes only from their no-store MFA endpoints', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
     const headers = {
       authorization: 'Bearer valid.user.access',
       'content-type': 'application/json',
     };
 
-    const enrollment = await c.app.inject({
+    const enrollment = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/mfa/enrollment',
       headers,
@@ -225,7 +204,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
       },
     });
 
-    const confirmation = await c.app.inject({
+    const confirmation = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/mfa/enrollment/confirm',
       headers,
@@ -237,7 +216,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
       data: { recovery_codes: ['ABCD-EFGH-IJKL-MNOP'] },
     });
 
-    const removal = await c.app.inject({
+    const removal = await suite.context.app.inject({
       method: 'DELETE',
       url: '/v1/auth/mfa',
       headers,
@@ -248,7 +227,10 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('requires a Bearer user access token for the current account', async () => {
-    const response = await c.app.inject({ method: 'GET', url: '/v1/me' });
+    const response = await suite.context.app.inject({
+      method: 'GET',
+      url: '/v1/me',
+    });
 
     expect(response.statusCode).toBe(401);
     expect(responseBody(response)).toMatchObject({
@@ -257,10 +239,10 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('returns a rate-limit refusal with Retry-After for an exhausted Bearer budget', async () => {
-    seedActiveAccount();
-    c.limiter.allowed = false;
+    suite.seedActiveAccount();
+    suite.context.limiter.allowed = false;
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'GET',
       url: '/v1/me',
       headers: { authorization: 'Bearer valid.user.access' },
@@ -287,7 +269,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('registers and acknowledges first and repeated verification through HTTP', async () => {
-    const register = await c.app.inject({
+    const register = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
       headers: { 'content-type': 'application/json' },
@@ -313,7 +295,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     expect(register.payload).not.toContain('argon2');
     const token = issuedVerificationToken();
 
-    const verify = await c.app.inject({
+    const verify = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/verify-email',
       headers: { 'content-type': 'application/json' },
@@ -323,7 +305,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     expect(verify.payload).toBe('');
     expect(verify.headers['set-cookie']).toBeUndefined();
 
-    const replay = await c.app.inject({
+    const replay = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/verify-email',
       headers: { 'content-type': 'application/json' },
@@ -335,7 +317,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   });
 
   it('returns a bodyless generic 202 for resend', async () => {
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/resend-verification',
       headers: { 'content-type': 'application/json' },
@@ -344,7 +326,7 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
 
     expect(response.statusCode).toBe(202);
     expect(response.payload).toBe('');
-    expect(c.state.verificationTokens.size).toBe(0);
+    expect(suite.context.state.verificationTokens.size).toBe(0);
   });
 
   it.each([
@@ -354,10 +336,10 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     'returns the same recovery envelope for a %s account',
     async (_label, eligible) => {
       if (eligible) {
-        seedActiveAccount();
+        suite.seedActiveAccount();
       }
 
-      const response = await c.app.inject({
+      const response = await suite.context.app.inject({
         method: 'POST',
         url: '/v1/auth/forgot-password',
         headers: { 'content-type': 'application/json' },
@@ -376,9 +358,9 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
   );
 
   it('queues reset instructions instead of sending them in the request path', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/forgot-password',
       headers: { 'content-type': 'application/json' },
@@ -386,8 +368,8 @@ describe('local auth HTTP boundary - access, registration, and rate limits', () 
     });
 
     expect(response.statusCode).toBe(202);
-    expect(c.state.emailDeliveryRequests).toHaveLength(1);
-    expect(sealed(c.state.emailDeliveryRequests[0])).toMatchObject({
+    expect(suite.context.state.emailDeliveryRequests).toHaveLength(1);
+    expect(sealed(suite.context.state.emailDeliveryRequests[0])).toMatchObject({
       email: EMAIL,
       token: 'reset-token-1',
     });

@@ -23,7 +23,11 @@ function collectTypeScriptFiles(directory) {
 
 /** @param {string} moduleUrl @param {string | undefined} argv1 @returns {boolean} */
 function isEntryPoint(moduleUrl, argv1) {
-  return Boolean(argv1) && moduleUrl === pathToFileURL(argv1).href;
+  return (
+    typeof argv1 === 'string' &&
+    argv1.length > 0 &&
+    moduleUrl === pathToFileURL(argv1).href
+  );
 }
 
 /**
@@ -615,6 +619,7 @@ export function collectSourceTextFailures(options) {
   ]);
 
   /** What a downstream adapter is told when it breaks the rule, per category. */
+  /** @type {Readonly<Record<string, string>>} */
   const DOWNSTREAM_PURITY_REASON = {
     'network client':
       'the dispatcher owns hosts, timeouts, and every network client',
@@ -1361,7 +1366,9 @@ export function collectSourceTextFailures(options) {
 
   /** @param {import('typescript').Node} node @param {string} name @param {Map<import('typescript').Node, Map<string, import('typescript').VariableDeclaration[]>>} declarationsByScope */
   function sqlConstDeclaration(node, name, declarationsByScope) {
-    let scope = sqlLexicalScope(node);
+    let scope = /** @type {import('typescript').Node | undefined} */ (
+      sqlLexicalScope(node)
+    );
     while (scope !== undefined) {
       const declarations = declarationsByScope.get(scope)?.get(name);
       if (declarations !== undefined) {
@@ -1612,7 +1619,7 @@ export function collectSourceTextFailures(options) {
     while (owner !== undefined && !isFunctionLikeNode(owner)) {
       owner = owner.parent;
     }
-    if (!isFunctionLikeNode(owner)) {
+    if (owner === undefined || !isFunctionLikeNode(owner)) {
       return false;
     }
     /** @type {import('typescript').FunctionLikeDeclaration} */

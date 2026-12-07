@@ -15,6 +15,7 @@ const script = path.join(
   'scripts/ops/monitoring/update-alert-rules-fingerprint.mjs',
 );
 
+/** @param {string} file @param {boolean} [check] */
 function run(file, check = false) {
   return spawnSync(
     process.execPath,
@@ -60,7 +61,8 @@ void test('expression, label, and annotation edits invalidate the loaded-file fi
     assert.equal(run(file).status, 0);
     let previous = readFileSync(file, 'utf8').match(
       /rules_sha256: "([0-9a-f]{64})"/,
-    )[1];
+    )?.[1];
+    assert.ok(previous);
     assert.equal(run(file, true).status, 0);
 
     for (const [before, after] of [
@@ -74,7 +76,8 @@ void test('expression, label, and annotation edits invalidate the loaded-file fi
       assert.equal(run(file).status, 0);
       const current = readFileSync(file, 'utf8').match(
         /rules_sha256: "([0-9a-f]{64})"/,
-      )[1];
+      )?.[1];
+      assert.ok(current);
       assert.notEqual(current, previous);
       previous = current;
     }

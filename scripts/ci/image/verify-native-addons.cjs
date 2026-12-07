@@ -5,7 +5,7 @@ const process = require('node:process');
  *   png: () => { toBuffer: () => Promise<Buffer> };
  *   metadata: () => Promise<{ format?: string; width?: number; height?: number }>;
  * }} SharpPipeline
- * @typedef {(input: unknown) => SharpPipeline} SharpFactory
+ * @typedef {((input: Buffer) => SharpPipeline) & ((input: import('sharp').SharpOptions) => SharpPipeline)} SharpFactory
  * @typedef {{ hash: (password: string) => Promise<string> }} Argon2Hasher
  */
 

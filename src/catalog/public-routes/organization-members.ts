@@ -1,3 +1,4 @@
+import type { OpenApiParameterMetadata } from '@/catalog/openapi-operation-metadata';
 import {
   AcceptOrganizationInvitationRequestSchema,
   AcceptOrganizationInvitationResponseSchema,
@@ -24,6 +25,24 @@ import {
   MAX_ROSTER_PAGE_SIZE,
   ROSTER_MEMBERS_PER_ORGANIZATION,
 } from '@/contracts/organization/pagination';
+
+/** Path parameters shared by the three member-mutation operations (N12). */
+const MEMBER_PATH_PARAMETERS: readonly OpenApiParameterMetadata[] = [
+  {
+    name: 'organization_id',
+    in: 'path',
+    required: true,
+    description: 'The organization whose membership is being changed.',
+    schema: { $ref: '#/components/schemas/OrganizationId' },
+  },
+  {
+    name: 'username',
+    in: 'path',
+    required: true,
+    description: 'The immutable public username of the target member.',
+    schema: { type: 'string', minLength: 1 },
+  },
+];
 
 export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
   'organizations.create': {
@@ -309,22 +328,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
   'organizations.members.change_role': {
     openApi: {
       summary: 'Change an organization member role',
-      parameters: [
-        {
-          name: 'organization_id',
-          in: 'path',
-          required: true,
-          description: 'The organization whose membership is being changed.',
-          schema: { $ref: '#/components/schemas/OrganizationId' },
-        },
-        {
-          name: 'username',
-          in: 'path',
-          required: true,
-          description: 'The immutable public username of the target member.',
-          schema: { type: 'string', minLength: 1 },
-        },
-      ],
+      parameters: MEMBER_PATH_PARAMETERS,
       successDescription: 'The resulting organization membership',
     },
     method: 'PATCH',
@@ -341,22 +345,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
   'organizations.members.disable': {
     openApi: {
       summary: 'Disable an organization member',
-      parameters: [
-        {
-          name: 'organization_id',
-          in: 'path',
-          required: true,
-          description: 'The organization whose membership is being changed.',
-          schema: { $ref: '#/components/schemas/OrganizationId' },
-        },
-        {
-          name: 'username',
-          in: 'path',
-          required: true,
-          description: 'The immutable public username of the target member.',
-          schema: { type: 'string', minLength: 1 },
-        },
-      ],
+      parameters: MEMBER_PATH_PARAMETERS,
       successDescription: 'The resulting organization membership',
     },
     method: 'DELETE',
@@ -373,22 +362,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
   'organizations.members.transfer': {
     openApi: {
       summary: 'Transfer organization ownership',
-      parameters: [
-        {
-          name: 'organization_id',
-          in: 'path',
-          required: true,
-          description: 'The organization whose membership is being changed.',
-          schema: { $ref: '#/components/schemas/OrganizationId' },
-        },
-        {
-          name: 'username',
-          in: 'path',
-          required: true,
-          description: 'The immutable public username of the target member.',
-          schema: { type: 'string', minLength: 1 },
-        },
-      ],
+      parameters: MEMBER_PATH_PARAMETERS,
       successDescription: 'The resulting organization membership',
     },
     method: 'POST',

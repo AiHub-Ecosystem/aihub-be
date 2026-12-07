@@ -4,6 +4,9 @@
  * at 500 code lines (blank lines and comments excluded). Composition roots,
  * single-schema configuration, and catalogues are exempt with stated reasons.
  * The historical grandfather list was removed when its tracked splits landed.
+ * Files at 80% of the ceiling or more are listed as a warn-only watchlist
+ * (#1731) so an approaching split surfaces before the ceiling fails; exempt
+ * files are not watchlisted.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -44,6 +47,8 @@ function codeLines(file) {
 }
 
 const CEILING = 500;
+/** Warn-only watchlist threshold: 80% of the ceiling (#1731). */
+const WARN_LINES = 400;
 
 // Exempt by design (ADR-0110); no ceiling.
 /** @type {Map<string, string>} */
@@ -65,15 +70,26 @@ function violation(rel, lines) {
 }
 
 let failed = false;
+/** @type {{rel: string, lines: number}[]} */
+const warnings = [];
 for (const file of collectFiles(srcDir)) {
   const rel = relative(root, file).replace(/\\/g, '/');
   if (rel.includes('/generated/')) continue;
-  const message = violation(rel, codeLines(file));
+  if (exempt.has(rel)) continue;
+  const lines = codeLines(file);
+  const message = violation(rel, lines);
   if (message) {
     console.error(`${rel}: ${message}`);
     failed = true;
+  } else if (lines >= WARN_LINES) {
+    warnings.push({ rel, lines });
   }
 }
+warnings.sort((a, b) => b.lines - a.lines || a.rel.localeCompare(b.rel));
+for (const { rel, lines } of warnings)
+  console.log(
+    `file-size watchlist: ${rel} has ${lines} code lines (80% of the ${CEILING}-line ceiling)`,
+  );
 
 if (failed) process.exitCode = 1;
 else console.log('File-size ceiling check passed.');

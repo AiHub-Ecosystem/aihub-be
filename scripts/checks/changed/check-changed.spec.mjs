@@ -655,9 +655,16 @@ const pathCases = [
   },
 ];
 
+/** @param {readonly string[]} paths */
+function gatesFor(paths) {
+  const plan = planChangedFiles(paths);
+  if (plan.fullVerify) throw new Error('expected a changed-file plan');
+  return plan.gates;
+}
+
 await test('Operator CLI edits select the folder-entry ceiling gate (#1507)', () => {
   for (const group of ['commands', 'sweeps', 'clients', 'shared']) {
-    const { gates } = planChangedFiles([`src/cli/${group}/example.ts`]);
+    const gates = gatesFor([`src/cli/${group}/example.ts`]);
     assert.ok(gates.includes('check:folder-entries'), group);
   }
 });
@@ -669,16 +676,12 @@ for (const { path, gates } of pathCases) {
 }
 
 await test('a changed non-TypeScript spec does not select the Jest gate (#1631)', () => {
-  const { gates } = planChangedFiles([
-    'scripts/checks/changed/check-changed.spec.mjs',
-  ]);
+  const gates = gatesFor(['scripts/checks/changed/check-changed.spec.mjs']);
   assert.ok(!gates.includes('test:jest-specs'));
 });
 
 await test('a test-only diff skips production-only gates (#1634)', () => {
-  const { gates } = planChangedFiles([
-    'src/modules/example/application/use-case.spec.ts',
-  ]);
+  const gates = gatesFor(['src/modules/example/application/use-case.spec.ts']);
   for (const gate of [
     'build',
     'knip',
@@ -692,10 +695,10 @@ await test('a test-only diff skips production-only gates (#1634)', () => {
 });
 
 await test('a mixed diff keeps the full union of gates (#1634)', () => {
-  const mixed = planChangedFiles([
+  const mixed = gatesFor([
     'src/modules/example/application/use-case.ts',
     'src/modules/example/application/use-case.spec.ts',
-  ]).gates;
+  ]);
   assert.deepEqual(mixed, [
     'arch-check',
     'build',
@@ -775,9 +778,7 @@ await test('the Jest gate script takes paths last, runs no coverage and passes o
 });
 
 await test('a domain source file still runs type-check and related specs', () => {
-  const plan = planChangedFiles(['src/modules/example/domain/policy.ts']);
-  if (!('gates' in plan)) throw new Error('expected a changed-file plan');
-  const { gates } = plan;
+  const gates = gatesFor(['src/modules/example/domain/policy.ts']);
   assert.ok(gates.includes('type-check'));
   assert.ok(gates.includes('test:related'));
   assert.ok(gates.includes('check:domain-globals'));
@@ -785,9 +786,7 @@ await test('a domain source file still runs type-check and related specs', () =>
 
 await test('changed source paths keep the documentation path check selected', () => {
   assert.ok(
-    planChangedFiles(['src/modules/removed-operation.ts']).gates.includes(
-      'check:doc-drift',
-    ),
+    gatesFor(['src/modules/removed-operation.ts']).includes('check:doc-drift'),
   );
 });
 
@@ -798,7 +797,7 @@ await test('CodeRabbit config inputs select drift, formatting and behavior check
     '.claude/rules/security.md',
     '.coderabbit.yaml',
   ]) {
-    assert.deepEqual(planChangedFiles([path]).gates, [
+    assert.deepEqual(gatesFor([path]), [
       'check:doc-drift',
       'format:check',
       'test:doc-drift',
@@ -808,7 +807,7 @@ await test('CodeRabbit config inputs select drift, formatting and behavior check
     'scripts/generate/coderabbit-config.mjs',
     'scripts/generate/generate-coderabbit-config.ts',
   ]) {
-    const gates = planChangedFiles([path]).gates;
+    const gates = gatesFor([path]);
     assert.ok(gates.includes('test:doc-drift'));
     assert.ok(gates.includes('type-check:scripts'));
   }
@@ -1129,11 +1128,12 @@ await test('renames preserve the old documentation path for gate selection', () 
     'docs/adr/0001-retired.md',
     'docs/history/0001-retired.md',
   ]);
-  assert.ok(planChangedFiles(files).gates.includes('check:doc-drift'));
+  assert.ok(gatesFor(files).includes('check:doc-drift'));
 });
 
 await test('unresolvable git state falls back to full verify and runs no reduced gate', async () => {
   let fallbackCalls = 0;
+  /** @type {string[]} */
   const gateCalls = [];
   const result = await runCheckChanged({
     resolveFiles: () => {
@@ -1306,6 +1306,7 @@ await test('all gates in bun run verify have commands and a tested path mapping'
   // `check:batch` is one step that runs several gates. The guarantee is about
   // the gates, so expand the step into its declared members rather than letting
   // a single step name stand in for the coverage of eleven.
+  /** @type {Readonly<Record<string, string>>} */
   const verifyAliases = {
     'knip:verify': 'knip',
     'lint:verify': 'lint',
@@ -1393,7 +1394,7 @@ await test('check-architecture edits select the architecture gate directly (#153
     'scripts/checks/architecture/dependency-cruiser-cache.cjs',
   ]) {
     assert.ok(
-      planChangedFiles([path]).gates.includes('arch-check'),
+      gatesFor([path]).includes('arch-check'),
       `${path} must select arch-check`,
     );
   }

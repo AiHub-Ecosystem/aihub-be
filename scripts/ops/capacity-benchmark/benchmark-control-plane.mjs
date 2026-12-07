@@ -22,13 +22,13 @@ const { PrismaClient } = prismaClientModule;
 /** @typedef {{organizationId: string, apiKeyId: string, organizationStatus: string, status: string, scopes: string[], entitlements: string[], allowedEnvironments: string[], expiresAt: string | null, rateLimitRpm: number, maxConcurrent: number, monthlyRequestQuota: number | null, hardStopOnQuota: boolean}} ApiKeyOutput */
 /** @typedef {{billable_request_count: string | number | bigint, billable_token_count: string | number | bigint, missing_usage_count: string | number | bigint}} UsageAggregateRow */
 /** @typedef {{request_id?: string, requestId?: string}} MeteringInsertRow */
-/** @typedef {{requestId: string | null, organizationId: string, apiKeyId: string, actorId: null, service: string, operation: string, environment: string, outcome: string, httpStatus: number, errorCode: null, billableRequests: number, inputTokens: number, outputTokens: number, totalTokens: number, models: null, meteringStatus: string, totalMs: number, downstreamMs: number, aiProcessingMs: number}} UsageRecord */
+/** @typedef {{requestId: string, organizationId: string, apiKeyId: string, actorId: null, service: string, operation: string, environment: string, outcome: string, httpStatus: number, errorCode: null, billableRequests: number, inputTokens: number, outputTokens: number, totalTokens: number, models: null, meteringStatus: string, totalMs: number, downstreamMs: number, aiProcessingMs: number}} UsageRecord */
 /** @typedef {{reset: () => void, count: () => number}} PoolMetrics */
 /** @typedef {(queryText: string, values?: Array<string | number | boolean | null | Date | Buffer>, callback?: (error: Error, result: unknown) => void) => Promise<import('pg').QueryResult> | import('pg').Query} PgClientQuery */
 /** @typedef {{metrics: PoolMetrics, name?: string, apiKeyLookup: () => Promise<ApiKeyLookupRow | null>, meteringInsert: (requestId: string) => Promise<MeteringInsertRow[]>, usageAggregate: (from: Date, to: Date) => Promise<UsageAggregateRow | undefined>, normalizeApiKey: (row: ApiKeyLookupRow | null) => ReturnType<typeof apiKeyOutput>, normalizeMeteringInsert: (rows: MeteringInsertRow[]) => Array<{requestId: string | undefined}>, normalizeUsageAggregate: (row: UsageAggregateRow | undefined) => ReturnType<typeof aggregateOutput>}} BenchmarkMode */
 /** @typedef {Record<'raw' | 'prisma' | 'prismaRaw', BenchmarkMode>} BenchmarkModes */
 /** @typedef {{p50: number | null, p95: number | null, completedRate: number, roundTrips: number | null, failures: number}} PassResult */
-/** @typedef {{name: 'apiKeyLookup' | 'meteringInsert' | 'lookupThenInsert' | 'usageAggregate', label: string, from?: Date, to?: Date}} BenchmarkOperation */
+/** @typedef {({name: 'apiKeyLookup'} | {name: 'meteringInsert'} | {name: 'lookupThenInsert'} | {name: 'usageAggregate', from: Date, to: Date}) & {label: string}} BenchmarkOperation */
 /** @typedef {'raw' | 'prisma' | 'prismaRaw'} BenchmarkModeName */
 /** @typedef {Record<BenchmarkModeName, BenchmarkMode>} BenchmarkModeSet */
 /** @typedef {{apiKeyLookup: ApiKeyOutput | null, meteringInsert: Array<{requestId: string | undefined}>, lookupThenInsert: {apiKey: ApiKeyOutput | null, inserted: Array<{requestId: string | undefined}>}, usageAggregate: ReturnType<typeof aggregateOutput>}} BenchmarkOutputs */
@@ -814,6 +814,7 @@ async function runPass(mode, operation, passNumber) {
 /** @param {Array<number | null>} values @returns {string} */
 function range(values) {
   const finiteValues = values.filter(
+    /** @returns {value is number} */
     (value) => typeof value === 'number' && Number.isFinite(value),
   );
   if (finiteValues.length === 0) {
@@ -830,14 +831,19 @@ function range(values) {
 function renderResults(results, operations) {
   /** @param {BenchmarkOperation} operation @param {'roundTrips' | 'completedRate' | 'failures'} field */
   const column = (operation, field) =>
-    MODE_NAMES.map((modeName) =>
-      range(
-        results.get(`${modeName}:${operation.name}`).map((pass) => pass[field]),
-      ),
-    ).join(' / ');
+    MODE_NAMES.map((modeName) => {
+      const passes = results.get(`${modeName}:${operation.name}`);
+      if (passes === undefined)
+        throw new Error(
+          `Missing ${modeName}/${operation.name} benchmark passes`,
+        );
+      return range(passes.map((pass) => pass[field]));
+    }).join(' / ');
   /** @param {BenchmarkOperation} operation @param {BenchmarkModeName} modeName */
   const latency = (operation, modeName) => {
     const passes = results.get(`${modeName}:${operation.name}`);
+    if (passes === undefined)
+      throw new Error(`Missing ${modeName}/${operation.name} benchmark passes`);
     return `${range(passes.map((pass) => pass.p50))} / ${range(
       passes.map((pass) => pass.p95),
     )}`;
@@ -938,7 +944,7 @@ async function main() {
           passes.push(result);
           results.set(key, passes);
           process.stdout.write(
-            `Completed ${modeName}/${operation.name} pass ${passIndex + 1}: ${result.completedRate.toFixed(1)}/s, ${result.roundTrips.toFixed(2)} trips/op\n`,
+            `Completed ${modeName}/${operation.name} pass ${passIndex + 1}: ${result.completedRate.toFixed(1)}/s, ${result.roundTrips?.toFixed(2) ?? 'n/a'} trips/op\n`,
           );
         }
       }

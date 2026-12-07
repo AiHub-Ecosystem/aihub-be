@@ -304,7 +304,11 @@ export function runDev(options = {}) {
 
 /** @param {string} moduleUrl @param {string | undefined} argv1 @returns {boolean} */
 export function isEntryPoint(moduleUrl, argv1) {
-  return Boolean(argv1) && moduleUrl === pathToFileURL(argv1).href;
+  return (
+    typeof argv1 === 'string' &&
+    argv1.length > 0 &&
+    moduleUrl === pathToFileURL(argv1).href
+  );
 }
 
 async function main() {

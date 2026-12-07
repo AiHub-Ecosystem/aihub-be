@@ -11,6 +11,7 @@ export class LegacyContentTransport {
   readonly baseUrl: string;
   private readonly fetchFn: typeof undiciFetch;
   private readonly internalKeyHeader: Readonly<Record<string, string>>;
+  private readonly inFlightBodies = new Map<string, Promise<string>>();
 
   constructor(
     baseUrl: string,
@@ -51,7 +52,33 @@ export class LegacyContentTransport {
     }
   }
 
-  private async fetchBody(
+  /**
+   * #2144: concurrent identical GETs share one upstream call. undici's
+   * `interceptors.deduplicate()` was evaluated and rejected for this seam:
+   * it buffers the whole response per waiting handler and only applies to
+   * requests the configured dispatcher actually carries, while every caller
+   * here goes through the injected `fetchFn`. Sharing the in-flight promise
+   * at this seam gives the same one-call guarantee for any fetcher, and each
+   * caller still parses the shared text itself. The entry is dropped as
+   * soon as the request settles, so this never serves a stale response.
+   */
+  private fetchBody(
+    url: string,
+    headers: Readonly<Record<string, string>>,
+  ): Promise<string> {
+    const key = inFlightKey(url, headers);
+    const existing = this.inFlightBodies.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const pending = this.fetchBodyUncached(url, headers).finally(() => {
+      this.inFlightBodies.delete(key);
+    });
+    this.inFlightBodies.set(key, pending);
+    return pending;
+  }
+
+  private async fetchBodyUncached(
     url: string,
     headers: Readonly<Record<string, string>>,
   ): Promise<string> {
@@ -99,4 +126,15 @@ export class LegacyContentTransport {
       });
     }
   }
+}
+
+function inFlightKey(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+): string {
+  const stable = Object.entries(headers)
+    .filter(([name]) => name.toLowerCase() !== 'x-request-id')
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, value]) => `${name.toLowerCase()}:${value}`);
+  return `${url}\n${stable.join('\n')}`;
 }

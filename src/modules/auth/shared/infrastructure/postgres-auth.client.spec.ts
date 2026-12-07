@@ -1,56 +1,19 @@
 import { Buffer } from 'node:buffer';
 
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import { Prisma, PrismaClient } from '@prisma-client/client';
-import { authQueryRows, authTransaction } from './auth-prisma';
+import { Prisma } from '@prisma-client/client';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+import {
+  deferred,
+  fakePrismaClient,
+} from '../../../../../test/support/prisma-client-fake';
+
+import { authQueryRows, authTransaction } from './auth-prisma';
 
 function authClient(
   query: (...args: unknown[]) => Promise<readonly Record<string, unknown>[]>,
 ) {
-  const queryRaw = jest.fn(query);
-  const executeRaw = jest.fn(async () => 1);
-  let outcome: 'committed' | 'rolled back' | undefined;
-  const transaction = jest.fn(
-    async (
-      callback: (client: Prisma.TransactionClient) => Promise<unknown>,
-      _options?: { readonly maxWait?: number; readonly timeout?: number },
-    ) => {
-      try {
-        const result = await callback({
-          $queryRawUnsafe: queryRaw,
-          $executeRawUnsafe: executeRaw,
-        } as unknown as Prisma.TransactionClient);
-        outcome = 'committed';
-        return result;
-      } catch (error) {
-        outcome = 'rolled back';
-        throw error;
-      }
-    },
-  );
-  const prisma = {
-    $queryRawUnsafe: queryRaw,
-    $executeRawUnsafe: executeRaw,
-    $transaction: transaction,
-  } as unknown as PrismaClient;
-
-  return {
-    client: prisma,
-    queryRaw,
-    executeRaw,
-    transaction,
-    outcome: () => outcome,
-  };
+  return fakePrismaClient(query, async () => 1);
 }
 
 describe('Auth transaction lifetime on Prisma', () => {

@@ -27,7 +27,7 @@ const expected = createHash('sha256')
     ),
   )
   .digest('hex');
-const current = matches[0][0].match(/[0-9a-f]{64}/)[0];
+const current = matches[0][0].match(/[0-9a-f]{64}/)?.[0];
 
 if (check) {
   if (current !== expected) {

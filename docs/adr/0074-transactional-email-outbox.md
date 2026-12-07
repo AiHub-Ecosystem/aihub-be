@@ -30,12 +30,33 @@ A credential-bearing request records the non-secret id of the token row or
 invitation it serves in `credential_id`, which outlives the erased payload. The
 invitation audit event records the request id it queued.
 
-Resend's `409` for a reused Idempotency-Key is not a rejection. A concurrent
-request under the key spends a bounded attempt as `outcome_unknown` and retries;
-a changed payload under the key ends the request as `failed` with
-`outcome_unknown`, because the earlier attempt may have been delivered. ADR-0122's
-24-hour duplicate-suppression limit is unchanged. Attempt and deferral times are
-read after the preflight that precedes them.
+A recognized `409 concurrent_idempotent_requests` refunds the reserved delivery
+attempt and defers the queued request under [#1390](https://github.com/AiHub-Ecosystem/aihub-be/issues/1390).
+The owner-guarded database release restores the previous consumed-attempt count
+and timestamp, clears the lease owner, and persists a retry deadline at least 60
+seconds after the provider response is received. A longer valid `Retry-After`
+delta-seconds value or HTTP date extends the wait. Missing, malformed, zero,
+short, and past values use the 60-second minimum. Every repeated concurrent
+response follows this policy, including a reservation after two consumed
+attempts. Existing claim eligibility and capacity limits can delay handoff
+further. Each provider request retains its rate-cap and daily-budget charges.
+
+The refund guarantee begins when the database release commits. A new poller
+reads the restored budget and retry deadline. Same-process recovery reconciles
+uncertain acknowledgement, retries a still-owned refund, and respects terminal
+state or another owner. Pending refund intent is process-local. Process death
+or ownership takeover before commit may leave the reservation consumed. An
+unrefunded third reservation can end as terminal `outcome_unknown` after lease
+expiry. This boundary is accepted in #1390.
+
+A changed payload under the key ends the request as `failed` with
+`outcome_unknown`, because the earlier attempt may have been delivered. An
+unclassified `409` retains bounded `provider_rejected` retries. The request ID
+remains the provider idempotency key. ADR-0122 accepts duplicate suppression
+within the provider's 24-hour retention and possible duplication after that
+boundary for longer-lived notices, including the 14-day near-expiry window.
+Credential actionability, expiry, per-kind stale settlement, queued-age signals,
+and first-handoff evidence continue to apply through repeated deferral.
 
 ## Payload binding (#439)
 
@@ -70,10 +91,16 @@ exists.
 
 An Email Delivery Request is `queued` after durable acceptance, `provider_accepted` after the email provider accepts the API request, `failed` after bounded attempts stop without provider acceptance, or `cancelled` when its credential is superseded, expired, revoked, or otherwise no longer actionable before provider handoff. `provider_accepted` does not mean inbox delivery. The worker checks that the credential is still actionable before dispatch, and checks its expiry again against fresh time after the rate, budget, and attempt reservations, immediately before the provider call; a credential that expired during those waits is cancelled as `credential_expired` and the provider is not called. This guarantee holds at the start of provider handoff: it does not promise delivery before expiry, or exclusion of a revocation that lands after that final check. Cancellations for superseded, revoked, and other non-expiry reasons are expected lifecycle handling and do not page; [ADR-0117](0117-prioritize-and-pace-email-outbox-dispatch.md) adds an alert for queued credentials cancelled as `credential_expired`.
 
-Each attempt has an explicit five-second timeout. A request receives at most three attempts total, with retries after one minute and five minutes, and no attempt runs after the token expires. A stable Resend `Idempotency-Key` is used for each outbox item so an uncertain timeout can be retried without sending the same email twice; Resend documents 24-hour key retention, which exceeds this retry window ([Resend documentation](https://resend.com/changelog/idempotency-keys)).
+Each attempt has an explicit five-second timeout. A request receives at most
+three consumed delivery attempts, with bounded retries after one minute and five
+minutes. The classified refunds described here and in ADR-0122 preserve that
+budget. No attempt runs after the token expires. Every retry uses the outbox
+request's stable Resend `Idempotency-Key`. Resend documents 24-hour key retention,
+which bounds duplicate suppression for prolonged deferral.
 
-The Resend adapter passes only the HTTP status and `Retry-After` header to the
-poller; it never reads or retains a response body. Responses `400` and `422`
+The Resend adapter passes the HTTP status, `Retry-After`, bounded idempotency
+conflict classification, and parsed provider message metadata to the poller.
+Its bounded body parser discards raw provider response content. Responses `400` and `422`
 fail the request immediately with `provider_permanent_rejection`, and the
 existing durable terminal-failure notification reports that failure once.
 Responses `401` and `403` do not consume an attempt: the poller restores the

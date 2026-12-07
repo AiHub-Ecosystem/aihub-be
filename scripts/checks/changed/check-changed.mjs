@@ -891,7 +891,11 @@ async function main() {
  */
 /** @param {string} moduleUrl @param {string | undefined} argv1 @returns {boolean} */
 export function isEntryPoint(moduleUrl, argv1) {
-  return Boolean(argv1) && moduleUrl === pathToFileURL(argv1).href;
+  return (
+    typeof argv1 === 'string' &&
+    argv1.length > 0 &&
+    moduleUrl === pathToFileURL(argv1).href
+  );
 }
 
 if (isEntryPoint(import.meta.url, process.argv[1])) {

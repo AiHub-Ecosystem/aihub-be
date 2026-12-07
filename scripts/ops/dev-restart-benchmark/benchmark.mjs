@@ -377,6 +377,7 @@ function startDev(workspaceRoot, env) {
       windowsHide: true,
     },
   );
+  /** @type {Tracker} */
   const tracker = { child, error: undefined, lines: [], ready: [] };
 
   for (const stream of [child.stdout, child.stderr]) {
@@ -540,6 +541,7 @@ function report(measurements, baseline) {
       .replaceAll('\\', '/')}`,
   );
   console.log(`${baseline.name}; pnpm dev; PORT=0; no external services.`);
+  /** @type {Readonly<Record<string, string>>} */
   const labels = {
     compile: 'compile (source edit to emitted JavaScript)',
     shutdown: 'process shutdown (emitted JavaScript to old PID exit)',
@@ -574,7 +576,9 @@ async function main() {
     );
     if (!report(measurements, baseline)) process.exitCode = 1;
   } catch (error) {
-    console.error(`Dev restart benchmark failed: ${error.message}`);
+    console.error(
+      `Dev restart benchmark failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     process.exitCode =
       interruptSignal === 'SIGINT'
         ? 130

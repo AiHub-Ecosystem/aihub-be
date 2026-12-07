@@ -40,7 +40,8 @@ export function runKeepingMergeState(command, args, cwd = process.cwd()) {
     try {
       return [[path, readFileSync(path)]];
     } catch (error) {
-      if (error?.code === 'ENOENT') return [];
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+        return [];
       throw error;
     }
   });
@@ -50,7 +51,12 @@ export function runKeepingMergeState(command, args, cwd = process.cwd()) {
     try {
       writeFileSync(path, content, { flag: 'wx' });
     } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
+      if (
+        !(error instanceof Error) ||
+        !('code' in error) ||
+        error.code !== 'EEXIST'
+      )
+        throw error;
     }
   }
   if (result.error) throw result.error;

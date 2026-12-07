@@ -97,7 +97,7 @@ Storage availability is established by the existing Avatar erasure pass.
 
 The tests in `src/cli/commands/user-account-erasure-cli.spec.ts` cover preflight
 and target confirmation. The database-lane scenario in
-`test/db/auth/user-account-erasure-cli.spec.ts` commits self-closure, retries
+`test/db/auth/accounts/user-account-erasure-cli.spec.ts` commits self-closure, retries
 through the normal CLI with an unavailable outbox key version, restores the
 key version, and checks idempotent completion in each scope. It uses isolated
 databases and an S3 boundary fixture. Production and Sandbox service smoke

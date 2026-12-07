@@ -296,12 +296,14 @@ void test('accepts loopback or private exporter listeners without published port
 
 void test('accepts Compose network attachments without per-network options', () => {
   const compose = validExporterCompose();
+  assert.ok(compose.services['redis-exporter'].networks);
   compose.services['redis-exporter'].networks.redis = null;
   assert.doesNotThrow(() => validateExporterCompose(compose));
 });
 
 void test('reserves the source address used by host firewall rules', () => {
   const compose = validExporterCompose();
+  assert.ok(compose.services['prometheus-aihub'].networks?.monitoring);
   compose.services['prometheus-aihub'].networks.monitoring.ipv4_address =
     '172.27.0.13';
   assert.throws(
@@ -312,6 +314,7 @@ void test('reserves the source address used by host firewall rules', () => {
 
 void test('requires read-only Docker and containerd sockets for cAdvisor', () => {
   const missingContainerdSocket = validExporterCompose();
+  assert.ok(missingContainerdSocket.services.cadvisor.volumes);
   missingContainerdSocket.services.cadvisor.volumes =
     missingContainerdSocket.services.cadvisor.volumes.filter(
       (volume) => volume.target !== '/run/containerd/containerd.sock',
@@ -322,6 +325,7 @@ void test('requires read-only Docker and containerd sockets for cAdvisor', () =>
   );
 
   const writableContainerdSocket = validExporterCompose();
+  assert.ok(writableContainerdSocket.services.cadvisor.volumes);
   writableContainerdSocket.services.cadvisor.volumes[1].read_only = false;
   assert.throws(
     () => validateExporterCompose(writableContainerdSocket),
@@ -352,6 +356,7 @@ void test('requires secret-reading services to use non-root host accounts', () =
   );
 
   const mismatchedTunnelImage = validExporterCompose();
+  assert.ok(mismatchedTunnelImage.services['ssh-tunnel'].build?.args);
   mismatchedTunnelImage.services[
     'ssh-tunnel'
   ].build.args.AIHUB_MONITORING_UID_GID = '1005:1005';
@@ -417,6 +422,7 @@ void test('rejects a public listener, published port, or weakened container boun
   );
 
   const writableSocket = validExporterCompose();
+  assert.ok(writableSocket.services.cadvisor.volumes);
   writableSocket.services.cadvisor.volumes[0].read_only = false;
   assert.throws(
     () => validateExporterCompose(writableSocket),
@@ -431,6 +437,7 @@ void test('rejects a public listener, published port, or weakened container boun
   );
 
   const publicPrometheus = validExporterCompose();
+  assert.ok(publicPrometheus.services['prometheus-aihub'].ports);
   /** @type {{host_ip?: string}} */ (
     publicPrometheus.services['prometheus-aihub'].ports[0]
   ).host_ip = '0.0.0.0';
@@ -440,6 +447,7 @@ void test('rejects a public listener, published port, or weakened container boun
   );
 
   const missingRedisNetwork = validExporterCompose();
+  assert.ok(missingRedisNetwork.services['redis-exporter'].networks);
   delete missingRedisNetwork.services['redis-exporter'].networks.redis;
   assert.throws(
     () => validateExporterCompose(missingRedisNetwork),
@@ -451,6 +459,7 @@ void test('rejects a public listener, published port, or weakened container boun
   assert.throws(() => validateExporterCompose(missingBudget), /memory limit/);
 
   const unboundedPrometheusStorage = validExporterCompose();
+  assert.ok(unboundedPrometheusStorage.services['prometheus-aihub'].command);
   unboundedPrometheusStorage.services['prometheus-aihub'].command =
     unboundedPrometheusStorage.services['prometheus-aihub'].command.filter(
       (argument) => !argument.startsWith('--storage.tsdb.retention.size='),

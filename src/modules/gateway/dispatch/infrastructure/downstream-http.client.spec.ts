@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, LookupFunction } from 'node:net';
 import { MockAgent } from 'undici/index.js';
 
 import type { AppError } from '@/common/errors/app-error';
@@ -414,6 +414,91 @@ describe('DownstreamHttpClient', () => {
         serving.close((error) => (error ? reject(error) : resolve())),
       );
     }
+  });
+
+  it('resolves AI Service DNS once across new connections within the cache TTL (#2144)', async () => {
+    const serving = createServer((_request, response) => {
+      response.setHeader('connection', 'close');
+      response.setHeader('content-type', 'application/json');
+      response.end('{}');
+    });
+    await new Promise<void>((resolve) =>
+      serving.listen(0, '127.0.0.1', resolve),
+    );
+    const port = (serving.address() as AddressInfo).port;
+    let lookups = 0;
+    const countingLookup: LookupFunction = (_hostname, options, callback) => {
+      lookups += 1;
+      if (options.all === true) {
+        callback(null, [{ address: '127.0.0.1', family: 4 }]);
+      } else {
+        callback(null, '127.0.0.1', 4);
+      }
+    };
+    const client = new DownstreamHttpClient(
+      `http://ai-service.invalid:${port}`,
+      undefined,
+      {},
+      undefined,
+      countingLookup,
+    );
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await client.request(
+          { method: 'GET', path: '/health' },
+          {
+            requestId: 'req_dns_cache',
+            deadlineMs: 5_000,
+            signal: AbortSignal.timeout(5_000),
+          },
+        );
+        expect(response.status).toBe(200);
+      }
+      expect(lookups).toBe(1);
+    } finally {
+      serving.closeAllConnections();
+      await client.close();
+      await new Promise<void>((resolve, reject) =>
+        serving.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('keeps DNS resolution failures in the pre-send unavailable classification (#2144)', async () => {
+    const failingLookup: LookupFunction = (_hostname, _options, callback) => {
+      callback(
+        Object.assign(new Error('getaddrinfo ENOTFOUND ai-service.invalid'), {
+          code: 'ENOTFOUND',
+        }),
+        '',
+        0,
+      );
+    };
+    const client = new DownstreamHttpClient(
+      'http://ai-service.invalid:8080',
+      undefined,
+      {},
+      undefined,
+      failingLookup,
+    );
+    const error = await client
+      .request(
+        { method: 'GET', path: '/health' },
+        {
+          requestId: 'req_dns_failure',
+          deadlineMs: 5_000,
+          signal: AbortSignal.timeout(5_000),
+        },
+      )
+      .catch((failure: unknown) => failure);
+
+    expect(error).toMatchObject({
+      code: 'AI_SERVICE_UNAVAILABLE',
+      httpStatus: 503,
+    });
+    expect(isDefinitelyNotDispatched(error)).toBe(true);
+    expect(isRetryablePreSendConnectionFailure(error)).toBe(true);
+    await client.close();
   });
 });
 

@@ -1,5 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "Strict checks for all JavaScript scripts and specs (#1776)",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
@@ -17,7 +18,7 @@
     },
     "types": ["node"],
     "skipLibCheck": false,
-    "strict": false
+    "strict": true
   },
   "include": [
     "scripts/**/*.mjs",

@@ -53,6 +53,7 @@ export function summarizeProbeSamples(samples) {
 
 /** @param {string} metricsText */
 export function parseArgon2QueueMetrics(metricsText) {
+  /** @param {string} name */
   const counter = (name) => {
     const value = new RegExp(`^${name}\\s+([0-9]+(?:\\.[0-9]+)?)$`, 'm').exec(
       metricsText,

@@ -11,6 +11,7 @@
 - `src/contracts/**`
 - `src/openapi/**`
 - `src/postman/**`
+- `src/common/http/parsing/**`
 - `src/main.ts`
 - `src/app.module.ts` only for public module registration
 - `src/app-fastify-proxy-options.ts`

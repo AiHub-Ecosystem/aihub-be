@@ -73,7 +73,13 @@ const VERIFY_GATES = [
 
 /** @param {{freeBytes?: number}} [options] @returns {number} */
 function concurrencyFor({ freeBytes } = {}) {
-  if (!Number.isFinite(freeBytes) || freeBytes <= 0) return 1;
+  if (
+    freeBytes === undefined ||
+    !Number.isFinite(freeBytes) ||
+    freeBytes <= 0
+  ) {
+    return 1;
+  }
   return Math.min(
     MAX_CONCURRENCY,
     Math.max(1, Math.floor((freeBytes - HOST_HEADROOM) / BYTES_PER_CHILD)),

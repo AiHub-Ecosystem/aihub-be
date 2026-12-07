@@ -53,6 +53,7 @@ export function assertSafeDatabaseUrl(connectionString) {
 export function summarize(values) {
   if (values.length === 0) return { count: 0, p50: null, p95: null, p99: null };
   const sorted = [...values].sort((left, right) => left - right);
+  /** @param {number} fraction */
   const at = (fraction) => sorted[Math.ceil(fraction * sorted.length) - 1];
   return {
     count: sorted.length,

@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,8 +23,9 @@ function isMjmlCompiler(value) {
   return typeof value === 'function';
 }
 
-const mjmlModule = /** @type {unknown} */ (await import('mjml'));
-const compiler = isRecord(mjmlModule) ? mjmlModule.default : undefined;
+const require = createRequire(import.meta.url);
+/** @type {unknown} */
+const compiler = require('mjml');
 if (!isMjmlCompiler(compiler)) {
   throw new Error('MJML compiler is unavailable');
 }
