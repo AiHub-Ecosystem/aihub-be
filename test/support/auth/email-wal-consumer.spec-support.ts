@@ -1,0 +1,469 @@
+import pgDefault from 'pg';
+
+import type { EmailDeliveryDispatchState } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
+import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
+import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-wal.consumer';
+
+export type WalRowStatus = 'queued' | 'provider_accepted';
+
+export interface WalRow {
+  kind: string;
+  status: WalRowStatus;
+  attempts: number;
+  lastAttemptAt: Date | null;
+}
+
+type Handler = (...args: unknown[]) => unknown;
+
+const CONFIRMED_LSN = '0/0000000A';
+
+/** Captures the last WAL byte the consumer acknowledged, from the real buffer. */
+function readAcknowledgedLsn(buffer: Buffer): string {
+  const upper = buffer.readUInt32BE(1).toString(16).toUpperCase();
+  const lower = buffer.readUInt32BE(5).toString(16).toUpperCase();
+  return `${upper}/${lower}`;
+}
+
+function writeLsn(buffer: Buffer, offset: number, lsn: string): void {
+  const [upper = '0', lower = '0'] = lsn.split('/');
+  buffer.writeUInt32BE(parseInt(upper, 16), offset);
+  buffer.writeUInt32BE(parseInt(lower, 16), offset + 4);
+}
+
+const BEGIN_MESSAGE = Buffer.concat([
+  Buffer.from([0x42]),
+  Buffer.alloc(8),
+  Buffer.alloc(8),
+  Buffer.alloc(4),
+]);
+
+function beginMessage(commitLsn: string): Buffer {
+  const message = Buffer.from(BEGIN_MESSAGE);
+  writeLsn(message, 1, commitLsn);
+  return message;
+}
+
+function requestMessage(id: string): Buffer {
+  const prefix = Buffer.from(EMAIL_DELIVERY_WAL_MESSAGE_PREFIX + '\0', 'utf8');
+  const content = Buffer.from(id, 'utf8');
+  const header = Buffer.alloc(1 + 1 + 8);
+  header.writeUInt8(0x4d, 0);
+  header.writeUInt8(0b1, 1);
+  const length = Buffer.alloc(4);
+  length.writeInt32BE(content.length, 0);
+  return Buffer.concat([header, prefix, length, content]);
+}
+
+function commitMessage(commitLsn: string, endLsn: string): Buffer {
+  const message = Buffer.alloc(1 + 1 + 8 + 8 + 8);
+  message.writeUInt8(0x43, 0);
+  writeLsn(message, 2, commitLsn);
+  writeLsn(message, 10, endLsn);
+  return message;
+}
+
+function xlogData(payload: Buffer, lsn: string): Buffer {
+  const chunk = Buffer.alloc(25 + payload.length);
+  chunk.writeUInt8(0x77, 0);
+  writeLsn(chunk, 1, lsn);
+  writeLsn(chunk, 9, lsn);
+  payload.copy(chunk, 25);
+  return chunk;
+}
+
+class FakeConnection {
+  readonly acks: string[] = [];
+  readonly stream = { pause: () => undefined, resume: () => undefined };
+  private readonly handlers = new Map<string, Handler[]>();
+
+  on(event: string, handler: Handler): this {
+    const list = this.handlers.get(event) ?? [];
+    list.push(handler);
+    this.handlers.set(event, list);
+    return this;
+  }
+
+  once(event: string, handler: Handler): this {
+    const wrapper = (...args: unknown[]): void => {
+      this.off(event, wrapper);
+      handler(...args);
+    };
+    const list = this.handlers.get(event) ?? [];
+    list.push(wrapper);
+    this.handlers.set(event, list);
+    return this;
+  }
+
+  removeAllListeners(): void {
+    this.handlers.clear();
+  }
+
+  emit(event: string, ...args: unknown[]): void {
+    for (const handler of (this.handlers.get(event) ?? []).slice()) {
+      handler(...args);
+    }
+  }
+
+  sendCopyFromChunk(buffer: Buffer): void {
+    const lsn = readAcknowledgedLsn(buffer);
+    this.acks.push(lsn);
+    if (FakeReplicationClient.harness !== undefined) {
+      FakeReplicationClient.harness.confirmedLsn = lsn;
+    }
+  }
+
+  private off(event: string, handler: Handler): void {
+    const list = this.handlers.get(event);
+    if (list === undefined) return;
+    this.handlers.set(
+      event,
+      list.filter((candidate) => candidate !== handler),
+    );
+  }
+}
+
+/**
+ * Stands in for the wire under the real pg-logical-replication service. The
+ * library still parses pgoutput, serializes acknowledgements, and catches a
+ * rejected asynchronous listener exactly as it does in production.
+ */
+class FakeReplicationClient {
+  static instances: FakeReplicationClient[] = [];
+  static harness: WalHarness | undefined;
+
+  readonly connection = new FakeConnection();
+  started = false;
+  private readonly errorHandlers: Array<(error: Error) => void> = [];
+  private subscription:
+    | { resolve: () => void; reject: (error: Error) => void }
+    | undefined;
+  private ended = false;
+
+  constructor(_config: unknown) {
+    FakeReplicationClient.instances.push(this);
+  }
+
+  async connect(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  on(_event: string, handler: (error: Error) => void): void {
+    this.errorHandlers.push(handler);
+  }
+
+  removeAllListeners(): void {
+    this.errorHandlers.length = 0;
+  }
+
+  async end(): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
+    this.subscription?.resolve();
+  }
+
+  /** Ends the connection the way a terminated server socket does. */
+  terminate(): void {
+    const error = new Error('Connection terminated unexpectedly');
+    for (const handler of this.errorHandlers) handler(error);
+    this.subscription?.reject(error);
+  }
+
+  query(sql: string): Promise<void> {
+    if (!sql.startsWith('START_REPLICATION')) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      this.subscription = { resolve, reject };
+      this.started = true;
+      this.connection.emit('replicationStart' as never);
+    });
+  }
+
+  deliver(lsn: string, endLsn: string, ids: readonly string[]): void {
+    this.connection.emit(
+      'copyData' as never,
+      { chunk: xlogData(beginMessage(lsn), lsn) } as never,
+    );
+    for (const id of ids) {
+      this.connection.emit(
+        'copyData' as never,
+        { chunk: xlogData(requestMessage(id), lsn) } as never,
+      );
+    }
+    this.connection.emit(
+      'copyData' as never,
+      { chunk: xlogData(commitMessage(lsn, endLsn), endLsn) } as never,
+    );
+  }
+
+  heartbeat(lsn: string): void {
+    const chunk = Buffer.alloc(18);
+    chunk.writeUInt8(0x6b, 0);
+    writeLsn(chunk, 1, lsn);
+    chunk.writeUInt8(0b1, 17);
+    this.connection.emit('copyData' as never, { chunk } as never);
+  }
+}
+
+export class WalHarness {
+  readonly rows = new Map<string, WalRow>();
+  readonly handoffs: string[] = [];
+  readonly queuedIdsCalls: Array<{
+    at: number;
+    kinds: readonly string[];
+    limit: number;
+    exclude: number;
+  }> = [];
+  confirmedLsnReads = 0;
+  kindsReads = 0;
+  private readonly retryable = new Set<string>();
+  private queuedIdsFailures = 0;
+  private queuedIdsFailureKinds: string | undefined;
+  private queuedIdsGate: Promise<void> | undefined;
+  private confirmedLsnGate: Promise<void> | undefined;
+  private kindsGate: Promise<void> | undefined;
+  private rejectKinds = false;
+  readonly store: EmailDispatchWalReadPort;
+  readonly scheduler: EmailOutboxPollerScheduler;
+  consumer: EmailOutboxWalConsumer | undefined;
+  held = false;
+  readonly heldKinds = new Set<string>();
+  confirmedLsn = CONFIRMED_LSN;
+
+  constructor() {
+    FakeReplicationClient.instances = [];
+    FakeReplicationClient.harness = this;
+    this.store = {
+      queuedIds: async (input) => {
+        this.queuedIdsCalls.push({
+          at: Date.now(),
+          kinds: input.kinds,
+          limit: input.limit,
+          exclude: input.excludeIds.length,
+        });
+        if (this.queuedIdsGate !== undefined) {
+          const gate = this.queuedIdsGate;
+          this.queuedIdsGate = undefined;
+          await gate;
+        }
+        if (
+          this.queuedIdsFailures > 0 &&
+          (this.queuedIdsFailureKinds === undefined ||
+            input.kinds[0] === this.queuedIdsFailureKinds)
+        ) {
+          this.queuedIdsFailures -= 1;
+          throw Object.assign(new Error('read dependency unavailable'), {
+            code: '08006',
+          });
+        }
+        return [...this.rows.entries()]
+          .filter(
+            ([id, row]) =>
+              row.status === 'queued' &&
+              input.kinds.some((kind) => kind === row.kind) &&
+              !input.excludeIds.includes(id),
+          )
+          .slice(0, input.limit)
+          .map(([id]) => id);
+      },
+      readKinds: async (ids) => this.readKinds(ids),
+      readDispatchStates: async (ids) => {
+        const states = new Map<string, EmailDeliveryDispatchState>();
+        for (const id of ids) {
+          const row = this.rows.get(id);
+          if (row === undefined) continue;
+          states.set(id, {
+            status: row.status,
+            attempts: row.attempts,
+            lastAttemptAt: row.lastAttemptAt,
+            leaseExpiresAt: null,
+          });
+        }
+        return states;
+      },
+      readDispatchState: async (id) => {
+        const row = this.rows.get(id);
+        if (row === undefined) return null;
+        return {
+          status: row.status,
+          attempts: row.attempts,
+          lastAttemptAt: row.lastAttemptAt,
+          leaseExpiresAt: null,
+        };
+      },
+    };
+    this.scheduler = {
+      dispatchRequests: async (ids: readonly string[]) => this.dispatch(ids),
+    } as unknown as EmailOutboxPollerScheduler;
+  }
+
+  get clients(): readonly FakeReplicationClient[] {
+    return FakeReplicationClient.instances;
+  }
+
+  get client(): FakeReplicationClient {
+    const client = FakeReplicationClient.instances.at(-1);
+    if (client === undefined) throw new Error('no replication client');
+    return client;
+  }
+
+  async start(): Promise<void> {
+    this.begin();
+    await pumpUntil(() => this.clients.length === 1 && this.client.started);
+  }
+
+  begin(): void {
+    this.consumer = new EmailOutboxWalConsumer({
+      applicationScope: 'production',
+      replicationUrl: 'postgres://unused',
+      store: this.store,
+      scheduler: this.scheduler,
+      slotName: 'unused',
+      readConfirmedLsn: async () => {
+        this.confirmedLsnReads += 1;
+        if (this.confirmedLsnGate !== undefined) {
+          const gate = this.confirmedLsnGate;
+          this.confirmedLsnGate = undefined;
+          await gate;
+        }
+        return this.confirmedLsn;
+      },
+    });
+    this.consumer.onModuleInit();
+  }
+
+  async stop(): Promise<void> {
+    await this.consumer?.onApplicationShutdown();
+    this.consumer = undefined;
+  }
+
+  failQueuedIds(count: number, kindsFirst?: string): void {
+    this.queuedIdsFailures = count;
+    this.queuedIdsFailureKinds = kindsFirst;
+  }
+
+  holdQueuedIds(gate: Promise<void>): void {
+    this.queuedIdsGate = gate;
+  }
+
+  holdConfirmedLsn(gate: Promise<void>): void {
+    this.confirmedLsnGate = gate;
+  }
+
+  holdKinds(gate: Promise<void>, reject = true): void {
+    this.kindsGate = gate;
+    this.rejectKinds = reject;
+  }
+
+  retryLater(id: string): void {
+    this.retryable.add(id);
+  }
+
+  settle(id: string): void {
+    this.retryable.delete(id);
+  }
+
+  insert(id: string, kind: string, attempts = 1): void {
+    this.rows.set(id, {
+      kind,
+      status: 'queued',
+      attempts,
+      lastAttemptAt: new Date(),
+    });
+  }
+
+  deliver(
+    lsn: string,
+    endLsn: string,
+    requests: readonly { id: string; kind: string }[],
+  ): void {
+    for (const request of requests) this.insert(request.id, request.kind);
+    this.client.deliver(
+      lsn,
+      endLsn,
+      requests.map(({ id }) => id),
+    );
+  }
+
+  private dispatch(ids: readonly string[]): readonly string[] {
+    if (this.held) return [];
+    const claimed: string[] = [];
+    for (const id of ids) {
+      const row = this.rows.get(id);
+      if (row?.status !== 'queued') continue;
+      if (this.heldKinds.has(row.kind)) continue;
+      claimed.push(id);
+      row.attempts += 1;
+      row.lastAttemptAt = new Date();
+      if (this.retryable.has(id)) continue;
+      row.status = 'provider_accepted';
+      this.handoffs.push(id);
+    }
+    return claimed;
+  }
+
+  private async readKinds(
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    this.kindsReads += 1;
+    if (this.kindsGate !== undefined) {
+      const gate = this.kindsGate;
+      this.kindsGate = undefined;
+      await gate;
+      if (this.rejectKinds) {
+        this.rejectKinds = false;
+        throw Object.assign(new Error('kind read unavailable'), {
+          code: '08006',
+        });
+      }
+    }
+    return new Map(
+      ids
+        .filter((id) => this.rows.has(id))
+        .map((id) => [id, this.rows.get(id)?.kind ?? '']),
+    );
+  }
+}
+
+export async function pump(turns = 2_000): Promise<void> {
+  for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+}
+
+export async function pumpUntil(
+  predicate: () => boolean,
+  turns = 5_000,
+): Promise<void> {
+  for (let turn = 0; turn < turns; turn += 1) {
+    if (predicate()) return;
+    await Promise.resolve();
+  }
+  if (!predicate()) throw new Error('condition did not settle');
+}
+
+export function deferred(): {
+  readonly promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+} {
+  let release: (() => void) | undefined;
+  let fail: ((error: unknown) => void) | undefined;
+  const promise = new Promise<void>((resolve, reject) => {
+    release = resolve;
+    fail = reject;
+  });
+  return {
+    promise,
+    resolve: () => release?.(),
+    reject: (error) => fail?.(error),
+  };
+}
+
+/** Installs the transport under the real replication service. */
+export function installFakeReplicationTransport(): () => void {
+  const pgLike = pgDefault as unknown as { Client: unknown };
+  const original = pgLike.Client;
+  pgLike.Client = FakeReplicationClient;
+  return () => {
+    pgLike.Client = original;
+  };
+}
