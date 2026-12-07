@@ -15,7 +15,7 @@ import {
   createTestPool,
   resetIdentityTables,
   waitForBlockedBy,
-} from '../shared/database';
+} from '../../shared/database';
 
 let pool: Pool;
 let client: IdentityFixtureClient;

@@ -25,8 +25,8 @@ import {
   resetIdentityTables,
   testDatabaseUrl,
   waitForBlockedBy,
-} from '../shared/database';
-import { createDatabaseTestEmailOutbox } from '../shared/email-outbox';
+} from '../../shared/database';
+import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 
 const ORGANIZATION_ID = 'org_acme';
 const OTHER_ORGANIZATION_ID = 'org_other';

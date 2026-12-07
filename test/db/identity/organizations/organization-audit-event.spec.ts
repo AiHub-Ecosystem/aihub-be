@@ -12,7 +12,7 @@ import type {
 import { organizationAuditEventId } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import { PostgresOrganizationAuditReadRepository } from '@/modules/identity/audit/infrastructure/postgres-organization-audit-read.repository';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import { createTestPool, resetIdentityTables } from '../../shared/database';
 
 /**
  * The append-only guarantee is a property of PostgreSQL, not of our code, so

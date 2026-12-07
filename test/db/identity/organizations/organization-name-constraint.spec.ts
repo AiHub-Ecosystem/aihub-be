@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 
 import { isDisplayText } from '@/modules/identity/shared/domain/display-text';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import { createTestPool, resetIdentityTables } from '../../shared/database';
 
 let pool: Pool;
 

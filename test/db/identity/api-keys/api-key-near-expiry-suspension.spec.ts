@@ -15,13 +15,13 @@ import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
-import { createDatabaseTestEmailOutbox } from '../shared/email-outbox';
+import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 
 import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
+} from '../../shared/database';
 
 const NOW = new Date('2026-10-22T00:00:00.000Z');
 const LATER = new Date('2026-10-23T00:00:00.000Z');

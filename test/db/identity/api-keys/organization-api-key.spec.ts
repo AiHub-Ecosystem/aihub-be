@@ -18,7 +18,7 @@ import {
   resetIdentityTables,
   testDatabaseUrl,
   waitForBlockedBy,
-} from '../shared/database';
+} from '../../shared/database';
 
 const ORGANIZATION_ID = 'org_acme';
 const OTHER_ORGANIZATION_ID = 'org_other';

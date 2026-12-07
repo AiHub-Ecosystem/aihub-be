@@ -20,7 +20,7 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
+} from '../../shared/database';
 
 let pool: Pool;
 let client: ReturnType<typeof createPostgresIdentityClient>;

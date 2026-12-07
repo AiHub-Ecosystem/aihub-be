@@ -15,7 +15,7 @@ import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
 
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../../shared/flushed-sandbox-redis';
 
 const VALID_KEY = `aihub_sk_${'A'.repeat(43)}`;
 const HMAC_KEY = Buffer.alloc(32, 75);

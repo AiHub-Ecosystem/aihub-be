@@ -12,7 +12,7 @@ import {
   createPostgresIdentityClient,
 } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import { createTestPool, resetIdentityTables } from '../../shared/database';
 
 let pool: Pool;
 let client: IdentityFixtureClient;

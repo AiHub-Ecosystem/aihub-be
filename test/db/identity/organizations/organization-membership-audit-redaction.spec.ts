@@ -4,14 +4,14 @@ import { createOperatorUserAccountClosureRepository } from '@/modules/auth/publi
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 
-import { createPostgresAuthClient } from '../auth/postgres-auth.client';
-import { testDatabaseUrl } from '../shared/database';
+import { createPostgresAuthClient } from '../../auth/postgres-auth.client';
+import { testDatabaseUrl } from '../../shared/database';
 import {
   MembershipFixture,
   bearer,
   waitForBlockedBy,
   waitForQueryCapture,
-} from './support/membership-fixture';
+} from '../support/membership-fixture';
 
 const ORGANIZATION_ID = 'org_audit_redaction';
 const fixture = new MembershipFixture({

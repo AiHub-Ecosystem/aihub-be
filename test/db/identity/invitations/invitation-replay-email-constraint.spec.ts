@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import { createTestPool, resetIdentityTables } from '../../shared/database';
 
 const ORGANIZATION_ID = 'org_replay_check';
 const INVITATION_OPERATION = 'organizations.invitations.create';

@@ -20,7 +20,7 @@ import {
   createTestPool,
   resetIdentityTables,
   waitForBlockedBy,
-} from '../shared/database';
+} from '../../shared/database';
 
 const TERMS = {
   entitlements: ['writing', 'speaking'],
