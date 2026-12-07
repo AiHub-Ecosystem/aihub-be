@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150); admission-read recovery accepted for [#2220](https://github.com/AiHub-Ecosystem/aihub-be/issues/2220)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
@@ -114,3 +114,75 @@ records the confirmed time in `first_provider_handoff_at`, so a refunded
 attempt that is retried later adds no second sample. The column exists only
 for this deduplication: the attempt count cannot serve, because a refund
 returns it to its earlier value.
+
+## Admission-read recovery for #2220
+
+Accepted design on 2026-12-07. This amendment records the agreed recovery,
+connection ownership, and verification contract.
+
+A failed reconciliation read during live admission keeps that admission
+retryable in its current handler. A read failure alone does not force a
+replication reconnect or abandon the remaining supported IDs in the commit.
+Retries of that admission are sequential, using the existing five-second
+delay, and continue while its owner remains active until the read succeeds.
+
+Bounded recovery limits retained dispatch work, checkpoints, and query rate;
+it does not impose an attempt limit that discards unfinished admission.
+Preserve the 500-request pending ceiling, 450-request routine ceiling, final
+password-reset position, and existing checkpoint ceiling. Admission read
+failures do not consume provider attempts, create another Email Delivery
+Request, or by themselves mark a request failed. Existing credential checks,
+expiry, cancellation, and provider retry rules still apply.
+
+Checkpoints and their request associations belong to one replication
+connection. Discard that connection's bookkeeping when it ends, then rebuild
+the unacknowledged commit dependencies through WAL replay and durable row
+state. Start from the slot's confirmed flush position, never the latest
+received position. Preserve consumer-owned pending dispatch IDs, active
+dispatch work, and request retry timers across reconnect; reconnect does not
+create another Email Delivery Request or change its provider idempotency key.
+
+Connection-owned handlers, reconciliation reads, waits, and acknowledgement
+work must check ownership before and after relevant asynchronous boundaries.
+Once their connection ends or shutdown starts, they cannot admit more IDs or
+mutate a replacement connection's checkpoints or safe acknowledgement
+position. An acknowledgement already queued or in flight for an old connection
+cannot remove a new checkpoint when it completes. Existing admitted dispatch
+work follows the consumer's lifecycle and shutdown drain.
+
+Admission read failure emits one safe log when the failure episode begins
+and one when its read recovers, rather than a log on every five-second retry.
+A stale connection's read result cannot report recovery for its replacement.
+Use bounded event names and safe failure classification, without connection
+strings, email content, or raw dependency error text. This issue adds no
+metric or alert; existing queue-age and slot-health alerts remain applicable.
+
+Implementation evidence must include a deterministic regression using the
+real consumer and pinned replication library with controlled storage and
+replication input, plus a focused PostgreSQL/WAL regression. Fail admission
+in the middle of a commit with supported IDs still following it. Verify
+automatic progress after the read recovers, a safe contiguous acknowledgement
+prefix, reconnect and duplicate replay, stable provider idempotency keys,
+and terminal-state checks. The database regression must observe the real
+confirmed flush LSN; use a controlled sender rather than provider calls.
+
+The regressions must cover these schedules:
+
+| Schedule                                                                                                            | Required observation                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty startup, then 453 routine IDs in one live commit; fail a protected reconciliation read at admission of ID 451 | Restore the read and drain all supported IDs without a restart or unrelated reconnect, including IDs 452 and 453.                                                            |
+| Repeated read failures while routine capacity is full and a later reset is queued                                   | Preserve pending bounds and the current commit, retry without a busy loop, and discover the reset when reads recover. Emit one failure and one recovery log for the episode. |
+| An earlier commit remains unfinished while a later commit reaches a durable terminal state                          | Neither completion nor liveness feedback acknowledges past the unfinished commit.                                                                                            |
+| Disconnect during partial admission; an old read or acknowledgement completes after the new connection starts       | Replay rebuilds dependencies and eventually advances the contiguous prefix; the late result cannot change the new connection's bookkeeping.                                  |
+| Duplicate notifications and replay of already terminal requests                                                     | Check durable state, retain the stable provider idempotency key, and avoid another provider handoff for a terminal request.                                                  |
+| Shutdown during an admission retry or a pending read                                                                | Stop connection-owned admission and feedback; do not schedule further retries or let late results mutate state. Preserve the existing dispatch drain.                        |
+
+Keepalive during prolonged admission backpressure
+([#2171](https://github.com/AiHub-Ecosystem/aihub-be/issues/2171)), standby
+ownership and failover
+([#1948](https://github.com/AiHub-Ecosystem/aihub-be/issues/1948)), and terminal
+retention and confirmed absence
+([#267](https://github.com/AiHub-Ecosystem/aihub-be/issues/267)) remain separate.
+This amendment preserves the current treatment of missing rows and
+unrecognised kinds. It does not enable latest-received-LSN acknowledgement
+or introduce periodic queued-row dispatch scans.

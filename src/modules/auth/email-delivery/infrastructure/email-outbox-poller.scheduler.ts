@@ -37,7 +37,7 @@ import {
 export const EMAIL_OUTBOX_RECONCILE_INTERVAL_MS = 5_000;
 export const AUTH_EMAIL_RECIPIENT_LIMIT_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
-function emailOutboxFailureClass(
+export function emailOutboxFailureClass(
   error: unknown,
 ): 'database_unavailable' | 'database_timeout' | 'database_error' | 'unknown' {
   if (isPostgresUnavailable(error)) return 'database_unavailable';
