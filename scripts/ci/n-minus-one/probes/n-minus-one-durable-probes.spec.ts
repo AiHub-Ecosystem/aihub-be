@@ -1,5 +1,5 @@
+import { assertNMinusOneGatePasses } from '../runtime/n-minus-one-runtime';
 import { classifyZeroWidthOrganizationWrite } from './n-minus-one-durable-probes';
-import { assertNMinusOneGatePasses } from './n-minus-one-runtime';
 
 describe('classifyZeroWidthOrganizationWrite', () => {
   it('passes only when N-1 rejects at the request boundary', () => {

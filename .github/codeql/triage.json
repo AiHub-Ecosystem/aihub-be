@@ -2,7 +2,7 @@
   "entries": [
     {
       "ruleId": "aihub/request-data-to-log",
-      "path": "scripts/ci/n-minus-one/previous-deployed-release.ts",
+      "path": "scripts/ci/n-minus-one/previous/previous-deployed-release.ts",
       "fingerprint": "d850e93ba7a00bbb:1",
       "reason": "CI tooling prints the message of its own caught error; it serves no request."
     },
@@ -62,7 +62,7 @@
     },
     {
       "ruleId": "js/insufficient-password-hash",
-      "path": "scripts/ci/n-minus-one/n-minus-one-api-key-cache-probe.ts",
+      "path": "scripts/ci/n-minus-one/probes/n-minus-one-api-key-cache-probe.ts",
       "fingerprint": "a8a72e7eae237567:1",
       "reason": "Probe hashes a 256-bit random API key the way the runtime does; it is not a password."
     },

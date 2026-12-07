@@ -11,7 +11,7 @@ import {
   expect2xx,
   expectStatus,
   request,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
 
 export async function verifyApiKeyCacheCompatibility(input: {
   readonly database: Pool;

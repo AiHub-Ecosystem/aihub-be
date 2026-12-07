@@ -7,7 +7,6 @@ import { ERROR_CODES } from '@/common/errors/error-code';
 import Redis from 'ioredis';
 import { Pool } from 'pg';
 
-import { verifyApiKeyCacheCompatibility } from './n-minus-one-api-key-cache-probe';
 import {
   CANDIDATE_PORT,
   COMPAT_DIR,
@@ -25,7 +24,8 @@ import {
   request,
   stubState,
   waitFor,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
+import { verifyApiKeyCacheCompatibility } from './n-minus-one-api-key-cache-probe';
 
 export type JwksCacheMutation =
   | {

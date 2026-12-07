@@ -8,7 +8,7 @@ import {
   startImage,
   stopImage,
   waitReady,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
 
 const ADDITIVE_KEY = 'rehearsal-additive';
 /** Marks the fixture in output; it is not a credential and opens nothing. */

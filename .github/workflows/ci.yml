@@ -1505,7 +1505,7 @@ jobs:
               export ACTIVE_SANDBOX_SHA="${active_revisions[1]}"
             fi
           fi
-          node --import tsx scripts/ci/n-minus-one/previous-deployed-release.ts
+          node --import tsx scripts/ci/n-minus-one/previous/previous-deployed-release.ts
 
       - name: Recover active-tier image digests
         id: previous_digests
@@ -1581,7 +1581,7 @@ jobs:
 
       - name: Reset isolated N-1 fixtures before the Sandbox predecessor check
         if: ${{ steps.previous_release.outputs.sandbox_sha != '' && (steps.previous_release.outputs.sandbox_sha != steps.previous_release.outputs.previous_sha || steps.previous_digests.outputs.sandbox_digest != steps.previous_digests.outputs.production_digest) }}
-        run: node --import tsx scripts/ci/n-minus-one/reset-n-minus-one-state.ts
+        run: node --import tsx scripts/ci/n-minus-one/runtime/reset-n-minus-one-state.ts
 
       - name: Verify N-1 reads candidate writes against the active Sandbox image
         if: ${{ steps.previous_release.outputs.sandbox_sha != '' && (steps.previous_release.outputs.sandbox_sha != steps.previous_release.outputs.previous_sha || steps.previous_digests.outputs.sandbox_digest != steps.previous_digests.outputs.production_digest) }}

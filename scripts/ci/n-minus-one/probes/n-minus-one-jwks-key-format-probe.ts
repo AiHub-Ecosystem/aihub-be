@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import Redis from 'ioredis';
 
-import { mutateCandidateJwksCache } from './n-minus-one-redis-probes';
 import {
   assertNMinusOneGatePasses,
   check,
   docker,
   identityKeys,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
+import { mutateCandidateJwksCache } from './n-minus-one-redis-probes';
 
 export function requirePreviousJwksFormatCompatibility(input: {
   readonly previousCanReadCandidateEntry: boolean;

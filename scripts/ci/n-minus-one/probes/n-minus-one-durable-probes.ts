@@ -3,10 +3,6 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import {
-  classifyUnrecognisedKindRow,
-  readUnrecognisedKindRow,
-} from './n-minus-one-outbox-probes';
-import {
   PREVIOUS_PORT,
   check,
   expect2xx,
@@ -16,7 +12,11 @@ import {
   request,
   stubState,
   waitFor,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
+import {
+  classifyUnrecognisedKindRow,
+  readUnrecognisedKindRow,
+} from './n-minus-one-outbox-probes';
 
 async function organizationConstraintRejectsZeroWidthSpace(
   database: Pool,

@@ -10,7 +10,7 @@ import {
   request,
   stubState,
   waitFor,
-} from './n-minus-one-runtime';
+} from '../runtime/n-minus-one-runtime';
 
 export async function verifyPasswordRolloutCompatibility(input: {
   readonly database: Pool;

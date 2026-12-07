@@ -104,7 +104,7 @@
     "check:compose": "AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-production-compose-logs.cjs && AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-trusted-proxy-compose.cjs",
     "check:deprecation": "bun scripts/checks/structure/check-deprecation.ts",
     "ci:check-n-minus-one": "node scripts/generate/generate-prisma-client.mjs --runtime && tsx scripts/ci/n-minus-one/n-minus-one-compatibility.ts",
-    "ci:n-minus-one-stubs": "node scripts/ci/n-minus-one/n-minus-one-stubs.mjs",
+    "ci:n-minus-one-stubs": "node scripts/ci/n-minus-one/runtime/n-minus-one-stubs.mjs",
     "check:domain-globals": "node scripts/checks/data/check-domain-globals.mjs",
     "test:related": "bun run test -- --changed=origin/main",
     "test:mutation": "node scripts/ci/mutation-testing/mutation-runner.cjs",
