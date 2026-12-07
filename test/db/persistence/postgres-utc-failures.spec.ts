@@ -6,7 +6,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { Pool, type QueryConfig } from 'pg';
 
-import { runBillingStatementCommand } from '@/cli/commands/billing-statement';
+import { runBillingStatementCommand } from '@/cli/commands/usage/billing-statement';
 import { HealthController } from '@/health/health.controller';
 import { READINESS_PROBES } from '@/health/readiness-probes';
 import { ReadinessTerminusModule } from '@/health/readiness-terminus.module';

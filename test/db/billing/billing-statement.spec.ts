@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 
-import { runBillingAdjustCommand } from '@/cli/commands/billing-statement';
+import { runBillingAdjustCommand } from '@/cli/commands/usage/billing-statement';
 import {
   BillingStatementService,
   parseBillingMonth,
