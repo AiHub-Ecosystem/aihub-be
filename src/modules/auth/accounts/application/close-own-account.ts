@@ -1,8 +1,8 @@
+import { AppError } from '@/common/errors/app-error';
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
-} from '@/common/background-work-tracker';
-import { AppError } from '@/common/errors/app-error';
+} from '@/common/http/runtime/background-work-tracker';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import type { AuthMfaServicePort } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';

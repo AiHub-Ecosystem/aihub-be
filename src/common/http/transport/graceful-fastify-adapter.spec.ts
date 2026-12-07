@@ -31,7 +31,7 @@ describe('GracefulFastifyAdapter', () => {
       './graceful-fastify-adapter'
     );
     const { backgroundWorkStarted, backgroundWorkSettled } = await import(
-      '@/common/background-work-tracker'
+      '@/common/http/runtime/background-work-tracker'
     );
     const redis = { open: true };
 

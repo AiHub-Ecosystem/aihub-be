@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Value } from '@sinclair/typebox/value';
 
-import { waitForBackgroundWork } from '@/common/background-work-tracker';
+import { waitForBackgroundWork } from '@/common/http/runtime/background-work-tracker';
 import { AccountClosureSoleOwnerErrorSchema } from '@/contracts/auth/account-closure';
 import type { CloseOwnAccountTransactionResult } from '@/modules/auth/accounts/application/close-own-account.port';
 import type { UserAccountErasureResult } from '@/modules/auth/shared/application/user-account-erasure.port';

@@ -3,8 +3,8 @@ import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
-} from '@/common/background-work-tracker';
-import { JitteredTimer } from '@/common/jittered-timer';
+} from '@/common/http/runtime/background-work-tracker';
+import { JitteredTimer } from '@/common/time/jittered-timer';
 import { SPEAKING_GRADING_JOB_POLICY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type { SpeakingGradingJobSweep } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.sweep';
 

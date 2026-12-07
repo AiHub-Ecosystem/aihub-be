@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { waitForBackgroundWork } from '@/common/background-work-tracker';
+import { waitForBackgroundWork } from '@/common/http/runtime/background-work-tracker';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
 import {
   ACQUIRE_CONCURRENCY_SCRIPT,

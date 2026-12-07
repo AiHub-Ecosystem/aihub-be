@@ -1,4 +1,4 @@
-import { waitForBackgroundWork as waitForTrackedWork } from '@/common/background-work-tracker';
+import { waitForBackgroundWork as waitForTrackedWork } from '@/common/http/runtime/background-work-tracker';
 import { backgroundDrainMs, largestRequestTimeoutMs } from './shutdown-budget';
 
 let shutdownBeganAt: number | undefined;

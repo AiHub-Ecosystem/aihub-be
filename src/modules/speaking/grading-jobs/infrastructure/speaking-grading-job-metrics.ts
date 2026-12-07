@@ -1,8 +1,8 @@
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Counter, Gauge, Histogram } from '@prometheus-io/client';
 
+import { Singleflight } from '@/common/cache/singleflight';
 import { registry } from '@/common/observability/metrics/metrics';
-import { Singleflight } from '@/common/singleflight';
 import type {
   RecordSpeakingGradingJobOutcome,
   SpeakingGradingJobMetricsPort,

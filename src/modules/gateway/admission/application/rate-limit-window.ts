@@ -1,6 +1,6 @@
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 
-import { stableOffsetMs } from '@/common/stable-offset';
+import { stableOffsetMs } from '@/common/ids/stable-offset';
 import type { RateLimitDecision, RateLimitStanding } from './rate-limiter.port';
 
 export const RATE_WINDOW_MS = 60_000;

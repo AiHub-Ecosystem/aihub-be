@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 
-import { waitForBackgroundWork } from '@/common/background-work-tracker';
+import { waitForBackgroundWork } from '@/common/http/runtime/background-work-tracker';
 import type { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
   AUTH_EMAIL_RECIPIENT_LIMIT_CLEANUP_INTERVAL_MS,

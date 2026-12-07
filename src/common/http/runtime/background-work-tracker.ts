@@ -1,4 +1,4 @@
-import { internalError } from './errors/app-error';
+import { internalError } from '@/common/errors/app-error';
 let pendingWork = 0;
 const drainWaiters = new Set<() => void>();
 

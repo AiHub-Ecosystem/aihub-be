@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
 
 import type { OperationId } from '@/catalog/operation-id';
-import { waitForBackgroundWork } from '@/common/background-work-tracker';
+import { waitForBackgroundWork } from '@/common/http/runtime/background-work-tracker';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
 import {
