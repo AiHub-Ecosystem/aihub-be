@@ -63,6 +63,7 @@ import {
 import {
   type InMemoryAuthState,
   createInMemoryAuthState,
+  seedAccount,
 } from '@/modules/auth/testing/in-memory-auth.state';
 import { InMemoryPasswordResetTokenAdapter } from '@/modules/auth/testing/in-memory-password-reset-token.adapter';
 import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory-refresh-session.adapter';
@@ -408,6 +409,47 @@ export interface LocalAuthTestContext {
   mfa: MfaFake;
   securityEvents: AuthSecurityEventsFake;
   reset: () => void;
+}
+
+export interface LocalAuthTestSuite {
+  readonly context: LocalAuthTestContext;
+  seedActiveAccount(): void;
+}
+
+/**
+ * One local-auth HTTP suite's lifecycle (register N9): create the context
+ * in beforeAll, reset it before each test, close the app after all.
+ */
+export function createLocalAuthTestSuite(
+  ...args: Parameters<typeof createLocalAuthTestContext>
+): LocalAuthTestSuite {
+  let context: LocalAuthTestContext | undefined;
+  beforeAll(async () => {
+    context = await createLocalAuthTestContext(...args);
+  });
+  afterAll(async () => {
+    await context?.app.close();
+  });
+  beforeEach(() => {
+    context?.reset();
+  });
+  const suite: LocalAuthTestSuite = {
+    get context() {
+      if (context === undefined) {
+        throw new Error('The local Auth test context has not been initialized');
+      }
+      return context;
+    },
+    seedActiveAccount() {
+      seedAccount(suite.context.state, {
+        userId: USER_ID,
+        email: EMAIL,
+        username: 'person_01',
+        passwordHash: '$argon2id$fake',
+      });
+    },
+  };
+  return suite;
 }
 
 /** Creates an isolated Auth app with in-memory adapters and optional overrides. */
