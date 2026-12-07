@@ -26,8 +26,8 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
-import { buildIdentityApp } from './support/identity-app';
+} from '../../shared/database';
+import { buildIdentityApp } from '../support/identity-app';
 
 const ORGANIZATION_ID = 'org_invitation_list';
 const BASE_TIME = Date.now();

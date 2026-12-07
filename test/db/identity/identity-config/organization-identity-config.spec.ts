@@ -8,7 +8,7 @@ import type { SaveOrganizationIdentityConfigInput } from '@/modules/identity/org
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
 import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
 
-import { createTestPool, resetIdentityTables } from '../shared/database';
+import { createTestPool, resetIdentityTables } from '../../shared/database';
 
 let pool: Pool;
 let client: ReturnType<typeof createPostgresIdentityClient>;

@@ -7,7 +7,7 @@ import {
   REQUEST_ID,
   bearer,
   waitForQueryCapture,
-} from './support/membership-fixture';
+} from '../support/membership-fixture';
 
 const ORGANIZATION_ID = 'org_membership_list';
 

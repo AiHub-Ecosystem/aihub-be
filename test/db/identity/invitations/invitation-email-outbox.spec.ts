@@ -58,14 +58,14 @@ import type { PrismaClient } from '@prisma-client/client';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
-} from '../auth/postgres-auth.client';
-import { createDatabaseTestEmailOutbox } from '../shared/email-outbox';
+} from '../../auth/postgres-auth.client';
+import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 
 import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
+} from '../../shared/database';
 
 const ORGANIZATION_ID = 'org_acme';
 const INVITE_URL = `/v1/organizations/${ORGANIZATION_ID}/invitations`;

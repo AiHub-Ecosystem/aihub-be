@@ -20,8 +20,8 @@ import {
   createTestPool,
   resetIdentityTables,
   waitForBlockedBy,
-} from '../shared/database';
-import { createDatabaseTestEmailOutbox } from '../shared/email-outbox';
+} from '../../shared/database';
+import { createDatabaseTestEmailOutbox } from '../../shared/email-outbox';
 
 let pool: Pool;
 let client: IdentityFixtureClient;

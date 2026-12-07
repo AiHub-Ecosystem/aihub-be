@@ -17,8 +17,8 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
-import { buildIdentityApp } from './support/identity-app';
+} from '../../shared/database';
+import { buildIdentityApp } from '../support/identity-app';
 
 describe('Organization name validation over HTTP and PostgreSQL', () => {
   let app: NestFastifyApplication;

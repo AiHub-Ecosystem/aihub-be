@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { rosterCursorScope } from '@/modules/identity/membership/presentation/organization-roster-query';
 import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
 
-import { MembershipFixture, bearer } from './support/membership-fixture';
+import { MembershipFixture, bearer } from '../support/membership-fixture';
 
 const ROSTER_URL = '/v1/organizations/me/members';
 
