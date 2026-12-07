@@ -4,7 +4,7 @@ import { ulid } from 'ulid';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { createPrismaClient } from '@/modules/persistence/infrastructure/prisma-client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
-import { createTestPool, testDatabaseUrl, waitForBlockedBy } from './database';
+import { createTestPool, testDatabaseUrl, waitForBlockedBy } from '../database';
 
 async function waitForPoolCounts(
   pool: { readonly totalCount: number; readonly idleCount: number },

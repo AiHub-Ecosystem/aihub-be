@@ -17,7 +17,7 @@ import {
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
 import { sandboxTestRedisUrl } from '../shared/database';
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 
 // The combined script is the one place the rate limit, the Organization retry
 // budget, and the monthly quota are ordered (ADR-0057). Fakes cannot show the

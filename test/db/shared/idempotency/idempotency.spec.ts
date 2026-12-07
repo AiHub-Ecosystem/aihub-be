@@ -8,7 +8,7 @@ import type {
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 
-import { createTestPool } from './database';
+import { createTestPool } from '../database';
 
 const ORGANIZATION_ID = 'org_acme';
 const OTHER_ORGANIZATION_ID = 'org_other';

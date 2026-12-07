@@ -37,7 +37,7 @@ import {
   sandboxTestRedisUrl,
   testDatabaseUrl,
 } from '../../shared/database';
-import { openFlushedSandboxRedis } from '../../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../../shared/fixtures/flushed-sandbox-redis';
 
 const ORGANIZATION_ID = 'org_fence_db';
 const HMAC_KEY = Buffer.alloc(32, 0x4b);

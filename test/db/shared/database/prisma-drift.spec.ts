@@ -2,8 +2,8 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { driftAgainstMigrations } from '../../../scripts/checks/prisma-drift/prisma-drift.cjs';
-import { adminDatabaseUrl } from './database';
+import { driftAgainstMigrations } from '../../../../scripts/checks/prisma-drift/prisma-drift.cjs';
+import { adminDatabaseUrl } from '../database';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../prisma/migrations');
 const SCHEMA_PATH = join(__dirname, '../../../prisma/schema.prisma');

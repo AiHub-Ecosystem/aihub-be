@@ -2,8 +2,8 @@ import { Client, type Pool } from 'pg';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { createPostgresPool } from '@/common/postgres/postgres-pool';
-import { TcpFaultProxy } from '../../support/tcp-fault-proxy';
-import { testDatabaseUrl } from './database';
+import { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import { testDatabaseUrl } from '../database';
 
 /**
  * #1608 stress: a PostgreSQL restart under 100 concurrent incoming queries.

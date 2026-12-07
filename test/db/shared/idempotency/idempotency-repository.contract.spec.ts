@@ -4,7 +4,7 @@ import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastruct
 import { idempotencyRepositoryContract } from '@/modules/idempotency/testing/idempotency.contract';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 
-import { createTestPool } from './database';
+import { createTestPool } from '../database';
 
 let pool: Pool;
 

@@ -31,7 +31,7 @@ import {
   waitForBlockedBy,
 } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 
 const NOW = new Date('2026-11-08T12:00:00.000Z');
 const QUOTA_RESERVATION_GRACE_MS = 120_000;

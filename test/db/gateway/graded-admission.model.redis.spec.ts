@@ -17,7 +17,7 @@ import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infras
 import { PROPERTY_OPTIONS } from '../../support/property-options';
 import { monthOf, startOfNextMonth } from '../../support/quota-months';
 import { sandboxTestRedisUrl } from '../shared/database';
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 
 /**
  * Model-based test (#329) for monthly quota admission on a real Redis, where

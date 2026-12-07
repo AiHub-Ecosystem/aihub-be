@@ -3,8 +3,8 @@ import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,
 } from '../shared/database';
-import { createPostgresSandboxDispatchBudgetClient } from '../shared/postgres-sandbox-dispatch-budget.fixture-client';
-import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
+import { createPostgresSandboxDispatchBudgetClient } from '../shared/fixtures/postgres-sandbox-dispatch-budget.fixture-client';
+import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';
 
 const ORGANIZATION_ID = 'org_rollover';
 const SUBMITTED_AT = new Date('2026-09-30T23:59:00.000Z');

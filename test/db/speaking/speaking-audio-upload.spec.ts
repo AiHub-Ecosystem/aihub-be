@@ -20,7 +20,7 @@ import {
   UploadSessionSweep,
 } from '@/modules/uploads/public';
 
-import { createSpeakingAudioQueryClient } from '../shared/postgres-speaking-audio-upload.fixture-client';
+import { createSpeakingAudioQueryClient } from '../shared/fixtures/postgres-speaking-audio-upload.fixture-client';
 
 import {
   createSandboxTestPool,

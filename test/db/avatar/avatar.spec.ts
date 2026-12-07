@@ -21,7 +21,7 @@ import {
   resetIdentityTables,
   waitForBlockedBy,
 } from '../shared/database';
-import { createAvatarQueryClient } from '../shared/postgres-avatar.fixture-client';
+import { createAvatarQueryClient } from '../shared/fixtures/postgres-avatar.fixture-client';
 
 let pool: Pool;
 let client: ReturnType<typeof createAvatarQueryClient>;

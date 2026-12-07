@@ -319,7 +319,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
           ],
         },
         {
-          file: 'test/db/shared/postgres-timeouts.spec.ts',
+          file: 'test/db/shared/database/postgres-timeouts.spec.ts',
           titles: [
             'cancels a held-row lock in a control-plane transaction and returns its connection',
           ],

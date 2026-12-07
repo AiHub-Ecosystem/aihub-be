@@ -5,7 +5,7 @@ import { PostgresAvatarRepository } from '@/modules/avatar/infrastructure/postgr
 import { avatarRepositoryContract } from '@/modules/avatar/testing/avatar.contract';
 
 import { createTestPool, resetIdentityTables } from '../shared/database';
-import { createAvatarQueryClient } from '../shared/postgres-avatar.fixture-client';
+import { createAvatarQueryClient } from '../shared/fixtures/postgres-avatar.fixture-client';
 
 const userId = `usr_${ulid()}`;
 

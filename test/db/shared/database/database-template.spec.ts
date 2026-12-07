@@ -2,7 +2,7 @@ import {
   databaseTemplateAction,
   databaseTemplateDescription,
   migrationFingerprint,
-} from './database-template';
+} from '../database-template';
 
 describe('database lane migration template', () => {
   const addName = {

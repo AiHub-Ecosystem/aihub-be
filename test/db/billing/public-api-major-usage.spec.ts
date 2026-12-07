@@ -7,7 +7,7 @@ import type {
 import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 
 let pool: Pool;
 let client: PrismaMeteringClient;

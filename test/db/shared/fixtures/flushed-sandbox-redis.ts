@@ -1,7 +1,7 @@
 import type Redis from 'ioredis';
 
-import { flushOwnedRedisDatabase } from '../../../scripts/checks/db-lane/ownership';
-import { createSandboxTestRedis } from './database';
+import { flushOwnedRedisDatabase } from '../../../../scripts/checks/db-lane/ownership';
+import { createSandboxTestRedis } from '../database';
 
 /**
  * A connected sandbox-lane Redis with its database flushed, after the lane

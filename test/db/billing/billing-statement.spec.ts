@@ -16,7 +16,7 @@ import {
   resetIdentityTables,
   testDatabaseUrl,
 } from '../shared/database';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 
 const ORG = 'org_billing';
 const OTHER = 'org_other';

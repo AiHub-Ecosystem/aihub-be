@@ -1,6 +1,6 @@
 import { Blob } from 'node:buffer';
 import { MockAgent } from 'undici/index.js';
-import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
+import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';
 
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { isRecord } from '@/common/is-record';

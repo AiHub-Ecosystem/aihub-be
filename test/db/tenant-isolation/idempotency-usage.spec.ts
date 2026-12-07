@@ -8,7 +8,7 @@ import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infr
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 
 import {
   ORGANIZATION_A,
