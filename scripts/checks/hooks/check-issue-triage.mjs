@@ -47,7 +47,7 @@ export const trackerQuery =
 /** @typedef {{name: string}} GitHubIssueLabel */
 /** @typedef {{number: number, title: string, pull_request?: unknown, milestone?: unknown, labels?: readonly GitHubIssueLabel[] | null}} GitHubIssue */
 /** @typedef {{number: number, title: string, reasons: string[]}} IssueViolation */
-/** @typedef {{data?: {repository?: {issues?: {nodes?: readonly Record<string, unknown>[]}}}}} GraphQLPage */
+/** @typedef {{data?: {repository?: {issues?: {nodes?: readonly Record<string, unknown>[], pageInfo?: unknown}}}}} GraphQLPage */
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
   return typeof value === 'object' && value !== null;
@@ -108,6 +108,7 @@ export function parseTrackerPages(raw) {
   const pages = /** @type {unknown} */ (JSON.parse(raw));
   if (
     !Array.isArray(pages) ||
+    pages.length === 0 ||
     !pages.every((page) => isRecord(page) && isRecord(page.data))
   ) {
     throw new Error('GitHub tracker response must contain issue pages');
@@ -115,10 +116,20 @@ export function parseTrackerPages(raw) {
   const typedPages = /** @type {GraphQLPage[]} */ (pages);
   /** @type {unknown[]} */
   const nodes = [];
-  for (const page of typedPages) {
+  for (const [index, page] of typedPages.entries()) {
     const issues = page.data?.repository?.issues;
     if (!issues || !Array.isArray(issues.nodes)) {
       throw new Error('GitHub tracker response contains an invalid page');
+    }
+    const pageInfo = issues.pageInfo;
+    const isLast = index === typedPages.length - 1;
+    if (
+      !isRecord(pageInfo) ||
+      pageInfo.hasNextPage !== !isLast ||
+      (!isLast &&
+        (typeof pageInfo.endCursor !== 'string' || pageInfo.endCursor === ''))
+    ) {
+      throw new Error('GitHub tracker response has an incomplete page chain');
     }
     for (const node of issues.nodes ?? []) nodes.push(node);
   }
@@ -177,41 +188,50 @@ function repository() {
   ).trim();
 }
 
+/**
+ * Tracker requests never pass `--cache` (#2330): the gate must validate the
+ * current tracker state, and a cached response can pass on a stale snapshot
+ * that predates a newly created or edited issue.
+ * @param {string} repo
+ * @returns {string[]}
+ */
+export function fullTrackerArgs(repo) {
+  return [
+    'api',
+    'graphql',
+    ...repoVariables(repo),
+    '-F',
+    `query=${trackerQuery}`,
+    '--paginate',
+    '--slurp',
+  ];
+}
+
+/** @param {number} number @returns {string[]} */
+export function targetIssueArgs(number) {
+  return [
+    'api',
+    `repos/:owner/:repo/issues/${number}`,
+    '--jq',
+    '{number,title,labels,milestone,state}',
+  ];
+}
+
 /** @param {string} repo @returns {GitHubIssue[]} */
 function fullIssues(repo) {
-  const raw = execFileSync(
-    'gh',
-    [
-      'api',
-      'graphql',
-      ...repoVariables(repo),
-      '-F',
-      `query=${trackerQuery}`,
-      '--paginate',
-      '--slurp',
-      '--cache',
-      '1h',
-    ],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  );
+  const raw = execFileSync('gh', fullTrackerArgs(repo), {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   return parseTrackerPages(raw);
 }
 
 /** @param {number} number @returns {GitHubIssue[]} */
 function targetIssue(number) {
-  const raw = execFileSync(
-    'gh',
-    [
-      'api',
-      `repos/:owner/:repo/issues/${number}`,
-      '--jq',
-      '{number,title,labels,milestone,state}',
-      // shortcut: a 5s cache may reuse metadata after back-to-back edits; remove it when gh startup drops below 1s.
-      '--cache',
-      '5s',
-    ],
-    { encoding: 'utf8', maxBuffer: 1024 * 1024 },
-  );
+  const raw = execFileSync('gh', targetIssueArgs(number), {
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+  });
   const issue = /** @type {{state?: string}} */ (JSON.parse(raw));
   return issue.state === 'open' ? parseOpenIssues(`[${raw.trim()}]`) : [];
 }

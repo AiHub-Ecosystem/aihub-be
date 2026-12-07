@@ -4,9 +4,11 @@ import { test } from 'node:test';
 
 import {
   findViolations,
+  fullTrackerArgs,
   parseOpenIssues,
   parseTarget,
   parseTrackerPages,
+  targetIssueArgs,
   trackerQuery,
 } from './check-issue-triage.mjs';
 
@@ -137,6 +139,45 @@ await test('parses narrow paginated GraphQL pages', () => {
       milestone: { number: 12 },
     },
   ]);
+});
+
+await test('tracker requests never use a cached response (#2330)', () => {
+  assert.ok(!fullTrackerArgs('AiHub-Ecosystem/aihub-be').includes('--cache'));
+  assert.ok(!targetIssueArgs(2330).includes('--cache'));
+});
+
+/**
+ * @param {readonly unknown[]} nodes
+ * @param {boolean} hasNextPage
+ * @param {string | null} endCursor
+ */
+function trackerPage(nodes, hasNextPage, endCursor) {
+  return JSON.stringify({
+    data: {
+      repository: { issues: { nodes, pageInfo: { hasNextPage, endCursor } } },
+    },
+  });
+}
+
+await test('parses a complete multi-page chain', () => {
+  const raw = `[${trackerPage([{ number: 1, title: 'a' }], true, 'cursor-1')},${trackerPage([{ number: 2, title: 'b' }], false, null)}]`;
+
+  assert.deepEqual(
+    parseTrackerPages(raw).map((parsed) => parsed.number),
+    [1, 2],
+  );
+});
+
+await test('rejects an empty tracker response instead of passing', () => {
+  assert.throws(() => parseTrackerPages('[]'), /must contain issue pages/);
+});
+
+await test('rejects a truncated or overrun page chain', () => {
+  const truncated = `[${trackerPage([{ number: 1, title: 'a' }], true, 'cursor-1')}]`;
+  assert.throws(() => parseTrackerPages(truncated), /incomplete page chain/);
+
+  const overrun = `[${trackerPage([{ number: 1, title: 'a' }], false, null)},${trackerPage([{ number: 2, title: 'b' }], false, null)}]`;
+  assert.throws(() => parseTrackerPages(overrun), /incomplete page chain/);
 });
 
 await test('the static job runs this suite in CI (#1786)', () => {
