@@ -1,12 +1,21 @@
 import {
+  OperatorCleanupError,
   type OperatorCommandContext,
   runOperatorCommand,
 } from './operator-command-context';
 
 class Repository {
   closed = false;
+  closeCalls = 0;
+  closeFails = false;
 
   async close(): Promise<void> {
+    this.closeCalls += 1;
+    if (this.closeFails) {
+      throw new Error(
+        'close failed for postgres://operator:secret@db.internal:5432/app',
+      );
+    }
     this.closed = true;
   }
 }
@@ -165,5 +174,85 @@ describe('runOperatorCommand', () => {
 
     expect(execution.result).toBe('done');
     expect(repository.closed).toBe(true);
+  });
+
+  it('keeps the operation error when repository close fails', async () => {
+    const repository = new Repository();
+    repository.closeFails = true;
+
+    const failure: unknown = await runOperatorCommand(
+      repository,
+      undefined,
+      async () => {
+        throw new Error('command failed');
+      },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe('command failed');
+    expect((failure as { cleanupFailures?: unknown }).cleanupFailures).toEqual([
+      'repository close failed',
+    ]);
+    expect(repository.closeCalls).toBe(1);
+  });
+
+  it('throws a cleanup error carrying the result when repository close fails after success', async () => {
+    const repository = new Repository();
+    repository.closeFails = true;
+
+    const failure: unknown = await runOperatorCommand(
+      repository,
+      undefined,
+      async () => 'done',
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(OperatorCleanupError);
+    const cleanup = failure as OperatorCleanupError<string>;
+    expect(cleanup.result).toBe('done');
+    expect(cleanup.cleanupFailures).toEqual(['repository close failed']);
+    // The driver text never reaches the operator-facing message (#1522).
+    expect(cleanup.message).not.toContain('postgres://');
+    expect(repository.closeCalls).toBe(1);
+  });
+
+  it('keeps the clock error when repository close also fails', async () => {
+    const repository = new Repository();
+    repository.closeFails = true;
+
+    const failure: unknown = await runOperatorCommand(
+      repository,
+      () => {
+        throw new Error('clock failed');
+      },
+      async () => 'unused',
+    ).catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe('clock failed');
+    expect((failure as { cleanupFailures?: unknown }).cleanupFailures).toEqual([
+      'repository close failed',
+    ]);
+    expect(repository.closeCalls).toBe(1);
+  });
+
+  it('keeps the storage error when repository close also fails on success', async () => {
+    const repository = new Repository();
+    const storage = new Storage();
+    repository.closeFails = true;
+    storage.fails = true;
+
+    const failure: unknown = await runOperatorCommand(
+      repository,
+      undefined,
+      async () => 'done',
+      storage,
+    ).catch((error: unknown) => error);
+
+    expect((failure as Error).message).toBe('storage destroy failed');
+    expect((failure as { cleanupFailures?: unknown }).cleanupFailures).toEqual([
+      'storage close failed',
+      'repository close failed',
+    ]);
+    expect(storage.closed).toBe(2);
+    expect(repository.closeCalls).toBe(1);
   });
 });

@@ -112,8 +112,9 @@ export async function runOperationSuspensionCommand(
     return result.kind === 'changed' ? 'resumed' : 'unchanged';
   }
 
+  let outcome: Awaited<ReturnType<typeof confirmSuspension>>;
   try {
-    return await confirmSuspension(
+    outcome = await confirmSuspension(
       input,
       result,
       repository,
@@ -126,9 +127,13 @@ export async function runOperationSuspensionCommand(
         sleep,
       },
     );
-  } finally {
-    await repository.close();
+  } catch (error) {
+    // Preserve the suspension error; a close failure must not replace it (#2294).
+    await repository.close().catch(() => undefined);
+    throw error;
   }
+  await repository.close();
+  return outcome;
 }
 
 interface DrainOptions {
