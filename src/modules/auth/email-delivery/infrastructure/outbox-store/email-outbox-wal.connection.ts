@@ -1,7 +1,7 @@
 import type { Logger } from '@nestjs/common';
 import type { LogicalReplicationService } from 'pg-logical-replication';
 
-import { emailOutboxFailureClass } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
+import { emailOutboxFailureClass } from './email-outbox-failure-class';
 
 export interface WalCheckpoint {
   readonly lsn: string;
