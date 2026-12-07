@@ -41,15 +41,15 @@ The remaining 6 rules produced 94 findings:
 
 Decline adopting Spectral as an OpenAPI style linter.
 
-1. **Architecture fit**: OpenAPI documents are generated from code, not hand-edited. Enforcing style rules on the generated JSON output is the wrong abstraction level when conventions are already enforced at source via TypeScript types and Jest suites (`src/catalog/public-routes/public-route-convention.spec.ts`, `src/openapi/openapi-route-coverage.spec.ts`, `src/openapi/openapi-response-schema-policy.spec.ts`, `src/openapi/openapi-success-statuses.spec.ts`, and `src/openapi/build-openapi-document.spec.ts`).
+1. **Architecture fit**: OpenAPI documents are generated from code, not hand-edited. Enforcing style rules on the generated JSON output is the wrong abstraction level when conventions are already enforced at source via TypeScript types and Jest suites (`src/catalog/public-routes/public-route-convention.spec.ts`, `src/openapi/document/openapi-route-coverage.spec.ts`, `src/openapi/schemas/openapi-response-schema-policy.spec.ts`, `src/openapi/document/openapi-success-statuses.spec.ts`, and `src/openapi/document/build-openapi-document.spec.ts`).
 2. **Supply-chain and performance cost**: `@stoplight/spectral-cli` adds over 100 transitive dependencies, deprecated upstream packages, complex ESM/CJS bundling constraints, and 8–10 seconds of execution overhead per run.
-3. **Spec-first enforcement**: The single real gap surfaced by the spike (`path-params`) is cleanly and deterministically prevented by an in-tree Jest assertion in `src/openapi/build-openapi-document.spec.ts` in ~15 lines with 0ms incremental overhead and zero new dependencies.
+3. **Spec-first enforcement**: The single real gap surfaced by the spike (`path-params`) is cleanly and deterministically prevented by an in-tree Jest assertion in `src/openapi/document/build-openapi-document.spec.ts` in ~15 lines with 0ms incremental overhead and zero new dependencies.
 
 ## Consequences
 
 - No new dependencies (`@stoplight/spectral-cli` or ruleset packages) are added to `package.json`.
 - `scripts/checks/validate-openapi.mjs` remains focused on OpenAPI 3.1 structural schema validation.
-- The parameter naming inconsistency on the 4 upload routes (`assetId` vs `asset_id`) is fixed directly in `src/catalog/public-routes.ts`, and enforced permanently by a Jest path-parameter template matching rule in `src/openapi/build-openapi-document.spec.ts`.
+- The parameter naming inconsistency on the 4 upload routes (`assetId` vs `asset_id`) is fixed directly in `src/catalog/public-routes.ts`, and enforced permanently by a Jest path-parameter template matching rule in `src/openapi/document/build-openapi-document.spec.ts`.
 
 ## Confirmation
 

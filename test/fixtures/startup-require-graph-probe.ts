@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { AppModule } from '@/app.module';
-import { openApiDocument } from '@/openapi/openapi-document';
+import { openApiDocument } from '@/openapi/document/openapi-document';
 
 function loadedModules(): string[] {
   return Object.keys(require.cache).map((name) => name.replace(/\\/g, '/'));
@@ -11,7 +11,7 @@ function loadedModules(): string[] {
 function snapshot(): { openApi: string[]; total: number } {
   const modules = loadedModules();
   return {
-    openApi: modules.filter((name) => name.includes('/openapi/build-openapi-document.')),
+    openApi: modules.filter((name) => name.includes('/openapi/document/build-openapi-document.')),
     total: modules.length,
   };
 }

@@ -11,7 +11,7 @@ import type { LightMyRequestResponse } from 'fastify';
 
 import { supportedPublicApiMajors } from '@/catalog/majors/public-api-majors';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
-import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { OpenApiController } from '@/openapi/openapi.controller';
 import { registerRequestHooks } from '@/register-request-hooks';
 

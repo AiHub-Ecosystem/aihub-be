@@ -2,11 +2,11 @@ import type { TSchema } from '@sinclair/typebox';
 
 import { findPublicApiMajor } from '@/catalog/majors/public-api-majors';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
-import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
-import { answeredStatusesByRoute } from '../../test/support/fixtures/route-handler-statuses';
+import { extendPublicResponseSchemas } from '@/openapi/schemas/openapi-response-schemas';
+import { toOpenApiPath } from '@/openapi/shared/openapi-path';
+import { publicApiMajorV1 } from '../../../test/support/catalog/public-api-major-v1';
+import { answeredStatusesByRoute } from '../../../test/support/fixtures/route-handler-statuses';
 import { buildOpenApiDocument } from './build-openapi-document';
-import { toOpenApiPath } from './openapi-path';
-import { extendPublicResponseSchemas } from './openapi-response-schemas';
 
 interface PublishedResponse {
   readonly headers?: Record<string, unknown>;

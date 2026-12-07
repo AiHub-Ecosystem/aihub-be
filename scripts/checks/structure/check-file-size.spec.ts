@@ -12,7 +12,7 @@ const script = join(
 );
 const SPLIT_MEMBERSHIP_ENTRY =
   'src/modules/identity/membership/infrastructure/postgres-organization-membership.repository.ts';
-const SPLIT_OPENAPI_ENTRY = 'src/openapi/build-openapi-document.ts';
+const SPLIT_OPENAPI_ENTRY = 'src/openapi/document/build-openapi-document.ts';
 const SPLIT_JWKS_ENTRY =
   'src/modules/identity/user-assertions/infrastructure/jwks-key-provider.ts';
 const EXEMPT = 'src/catalog/public-routes.ts';

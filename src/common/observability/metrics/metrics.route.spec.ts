@@ -9,7 +9,7 @@ import { AppModule } from '@/app.module';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
-import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import {
   METRICS_ROUTE_PATH,
   setDownstreamPoolQueuedSource,

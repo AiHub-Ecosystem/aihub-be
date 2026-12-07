@@ -1,6 +1,6 @@
 import { isRecord } from '@/common/is-record';
-import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
-import { buildOpenApiDocument } from './build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
+import { publicApiMajorV1 } from '../../../test/support/catalog/public-api-major-v1';
 
 type JsonRecord = Record<string, unknown>;
 

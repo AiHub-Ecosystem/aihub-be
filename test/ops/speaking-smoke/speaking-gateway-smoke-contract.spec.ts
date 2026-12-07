@@ -12,7 +12,7 @@ import { publicApiMajorV1 } from '../../support/catalog/public-api-major-v1';
 
 import { isRecord } from '@/common/is-record';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
-import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 
 import { bashExecutable } from '../../support/runtime/bash';
 

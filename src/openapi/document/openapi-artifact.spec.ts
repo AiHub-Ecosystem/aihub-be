@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PUBLIC_API_MAJORS } from '@/catalog/majors/public-api-majors';
-import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
+import { publicApiMajorV1 } from '../../../test/support/catalog/public-api-major-v1';
 import { buildOpenApiDocument } from './build-openapi-document';
 
-const REPO_ROOT = join(__dirname, '../..');
+const REPO_ROOT = join(__dirname, '../../..');
 const SPEC_PATH = join(REPO_ROOT, 'openapi.json');
 const V1_SPEC_PATH = join(REPO_ROOT, 'openapi/v1.json');
 const V2_SPEC_PATH = join(REPO_ROOT, 'openapi/v2.json');

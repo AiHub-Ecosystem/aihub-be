@@ -11,7 +11,7 @@ import {
   routeSchemaOf,
   routeSecurityOf,
   routeSuccessKeyOf,
-} from './openapi-shared';
+} from '@/openapi/shared/openapi-shared';
 
 // Manual: the shared builder cannot express the sandbox's request_id-only success envelope.
 export function sandboxAssertionPathItem(

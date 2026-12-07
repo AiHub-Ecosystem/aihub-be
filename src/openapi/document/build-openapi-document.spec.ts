@@ -16,10 +16,10 @@ import {
   isPublicRouteId,
 } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
+import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { Type } from '@sinclair/typebox';
-import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
+import { publicApiMajorV1 } from '../../../test/support/catalog/public-api-major-v1';
 import { buildOpenApiDocument } from './build-openapi-document';
-import { toOpenApiPath } from './openapi-path';
 
 interface OpenApiResponse {
   readonly headers?: Record<string, { readonly schema?: unknown }>;

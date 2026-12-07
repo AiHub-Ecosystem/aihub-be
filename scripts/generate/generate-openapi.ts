@@ -6,7 +6,7 @@ import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
 } from '@/catalog/majors/public-api-majors';
-import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 
 const VERSIONED_SPEC = /^v[1-9][0-9]*\.json$/u;
 const versionedDirectory = join(__dirname, '../../openapi');

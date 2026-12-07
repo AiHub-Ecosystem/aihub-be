@@ -17,18 +17,19 @@ import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
 import { WEB_SESSION_CLIENT_SECRET_HEADER } from '@/modules/auth/public/client-secret-header';
 import { REFRESH_COOKIE_NAME } from '@/modules/auth/public/web-sessions';
-import {
-  RETRY_AFTER_HEADER,
-  buildErrorResponses,
-  errorsByStatus,
-} from './openapi-error-responses';
-import { localAuthPathItems } from './openapi-local-auth-path-items';
-import { extendPublicResponseSchemas } from './openapi-response-schemas';
+import { localAuthPathItems } from '@/openapi/path-items/openapi-local-auth-path-items';
 import {
   sandboxAssertionPathItem,
   sandboxDemoKeyValidationPathItem,
   sandboxTrialPathItem,
-} from './openapi-sandbox-path-items';
+} from '@/openapi/path-items/openapi-sandbox-path-items';
+import { webSessionPathItems } from '@/openapi/path-items/openapi-web-session-path-items';
+import {
+  RETRY_AFTER_HEADER,
+  buildErrorResponses,
+  errorsByStatus,
+} from '@/openapi/schemas/openapi-error-responses';
+import { extendPublicResponseSchemas } from '@/openapi/schemas/openapi-response-schemas';
 import {
   CORRELATION_ID_PARAMETER,
   OPTIONAL_USER_IDENTITY_PARAMETER,
@@ -36,8 +37,7 @@ import {
   operationToPathItem,
   publicRouteToPathItem,
   routePathOf,
-} from './openapi-shared';
-import { webSessionPathItems } from './openapi-web-session-path-items';
+} from '@/openapi/shared/openapi-shared';
 
 const OPENAPI_VERSION = '3.1.0';
 

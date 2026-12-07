@@ -19,7 +19,7 @@ import {
   WRITING_SESSION_CONFLICT_CODES,
   buildStatusErrorResponse,
   routeSpecificErrorResponse,
-} from './openapi-error-responses';
+} from '@/openapi/schemas/openapi-error-responses';
 import { toOpenApiPath } from './openapi-path';
 
 /**

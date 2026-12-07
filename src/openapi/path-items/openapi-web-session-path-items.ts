@@ -1,6 +1,8 @@
 import { CreateWebSessionResponseSchema } from '@/contracts/auth/web-session';
-import { errorResponse, errorResponseSchema } from './openapi-error-responses';
-import { publishedLocalAuthRequestSchema } from './openapi-local-auth-path-items';
+import {
+  errorResponse,
+  errorResponseSchema,
+} from '@/openapi/schemas/openapi-error-responses';
 import {
   routeAlternateSuccessResponsesOf,
   routeCacheControlHeadersOf,
@@ -9,7 +11,8 @@ import {
   routePathOf,
   routeSchemaOf,
   routeSecurityOf,
-} from './openapi-shared';
+} from '@/openapi/shared/openapi-shared';
+import { publishedLocalAuthRequestSchema } from './openapi-local-auth-path-items';
 
 /** Both codes the Web Session route can answer 401 with, and nothing finer. */
 function webSessionRefusedResponse(): Record<string, unknown> {

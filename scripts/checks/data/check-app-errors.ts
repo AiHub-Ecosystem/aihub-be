@@ -9,10 +9,13 @@ const INLINE_ALLOW_MARKER = /\/\/ app-error-check: allow .+/u;
 
 const FILE_ALLOWLIST = new Map([
   [
-    'src/openapi/openapi-local-auth-path-items.ts',
+    'src/openapi/path-items/openapi-local-auth-path-items.ts',
     'OpenAPI document builder validation',
   ],
-  ['src/openapi/openapi-shared.ts', 'OpenAPI document builder validation'],
+  [
+    'src/openapi/shared/openapi-shared.ts',
+    'OpenAPI document builder validation',
+  ],
   [
     'src/postman/build-postman-collection.ts',
     'Postman collection builder validation',

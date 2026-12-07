@@ -22,7 +22,9 @@ describe('check-app-errors', () => {
 
     try {
       const sourceRoot = path.join(fixtureRoot, 'src');
-      await mkdir(path.join(sourceRoot, 'openapi'), { recursive: true });
+      await mkdir(path.join(sourceRoot, 'openapi', 'shared'), {
+        recursive: true,
+      });
       await mkdir(path.join(sourceRoot, 'common', 'errors'), {
         recursive: true,
       });
@@ -31,7 +33,7 @@ describe('check-app-errors', () => {
         "export function fail() { throw new Error('raw'); const marker = '// app-error-check: allow a string is not a comment'; }\n",
       );
       await writeFile(
-        path.join(sourceRoot, 'openapi', 'openapi-shared.ts'),
+        path.join(sourceRoot, 'openapi', 'shared', 'openapi-shared.ts'),
         "export function build() { throw new Error('builder'); }\n",
       );
       await writeFile(

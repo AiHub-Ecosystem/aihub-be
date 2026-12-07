@@ -16,7 +16,10 @@ import {
   PASSWORD_MAX_CODE_POINTS,
   PASSWORD_MIN_CODE_POINTS,
 } from '@/modules/auth/public/local-auth';
-import { errorResponse, errorResponseSchema } from './openapi-error-responses';
+import {
+  errorResponse,
+  errorResponseSchema,
+} from '@/openapi/schemas/openapi-error-responses';
 import {
   routeAlternateSuccessResponsesOf,
   routeCacheControlHeadersOf,
@@ -25,7 +28,7 @@ import {
   routePathOf,
   routeSchemaOf,
   routeSecurityOf,
-} from './openapi-shared';
+} from '@/openapi/shared/openapi-shared';
 
 function refreshInvalidResponse(): Record<string, unknown> {
   return {
