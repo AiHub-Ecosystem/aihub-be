@@ -7,6 +7,7 @@ import { ulid } from 'ulid';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
@@ -23,6 +24,7 @@ import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastr
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
+import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
   createTestPool,
   resetIdentityTables,
@@ -66,6 +68,17 @@ async function resetHandoffSamples(): Promise<number> {
 const sleep = (ms: number): Promise<void> =>
   // real-timer-ok: the test observes asynchronous PostgreSQL and WAL work.
   new Promise((resolve) => setTimeout(resolve, ms));
+
+function deferred(): {
+  readonly promise: Promise<void>;
+  resolve: () => void;
+} {
+  let release: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, resolve: () => release?.() };
+}
 
 /** Records when the provider first receives each request. */
 class RecordingSender implements EmailSenderPort {
@@ -157,7 +170,10 @@ describe('email outbox WAL consumer', () => {
     await pool.end();
   });
 
-  async function startConsumer(): Promise<void> {
+  async function startConsumer(
+    walStore: EmailDispatchWalReadPort = store,
+    invitationEmailRateLimiter: AuthRateLimiterPort = allowInvitationEmailRateLimit,
+  ): Promise<void> {
     const poller = new EmailDeliveryPoller(
       store,
       new PostgresEmailCredentialRepository(client),
@@ -169,14 +185,14 @@ describe('email outbox WAL consumer', () => {
       { hash },
       {
         owner: `wal-consumer-test-${ulid().toLowerCase()}`,
-        invitationEmailRateLimiter: allowInvitationEmailRateLimit,
+        invitationEmailRateLimiter,
         onFirstProviderHandoff: recordEmailOutboxFirstHandoff,
       },
     );
     consumer = new EmailOutboxWalConsumer({
       applicationScope: 'production',
       replicationUrl: testDatabaseUrl(),
-      store,
+      store: walStore,
       scheduler: new EmailOutboxPollerScheduler({ poller, enabled: false }),
       slotName: walSlot,
       readConfirmedLsn: () => store.readWalConfirmedLsn(),
@@ -321,6 +337,7 @@ describe('email outbox WAL consumer', () => {
   async function invitationRetryBacklog(
     connection: PoolClient,
     count: number,
+    attempts = 1,
   ): Promise<string[]> {
     const kind = 'organization_invite_email';
     const userId = `usr_${ulid()}`;
@@ -358,7 +375,7 @@ describe('email outbox WAL consumer', () => {
         `INSERT INTO email_delivery_requests (
            id, kind, status, payload_ciphertext, attempts, last_attempt_at,
            created_at, organization_id, inviter_id
-         ) VALUES ($1, $2, 'queued', $3, 1, clock_timestamp(),
+         ) VALUES ($1, $2, 'queued', $3, $6, $7,
                    clock_timestamp(), $4, $5)`,
         [
           id,
@@ -372,6 +389,8 @@ describe('email outbox WAL consumer', () => {
           })(id),
           organizationId,
           userId,
+          attempts,
+          attempts === 0 ? null : new Date(),
         ],
       );
       ids.push(id);
@@ -764,4 +783,125 @@ describe('email outbox WAL consumer', () => {
       quiet[1],
     ]);
   }, 30_000);
+
+  it('recovers admission in the middle of a 453-request commit after a protected read fails', async () => {
+    const failure = { remaining: 0 };
+    const failed = deferred();
+    const queuedIdsReads: Array<readonly string[]> = [];
+    const walStore: EmailDispatchWalReadPort = {
+      queuedIds: async (input) => {
+        queuedIdsReads.push(input.kinds);
+        if (
+          failure.remaining > 0 &&
+          input.kinds[0] === 'password_reset_email'
+        ) {
+          failure.remaining -= 1;
+          failed.resolve();
+          throw Object.assign(new Error('read dependency unavailable'), {
+            code: '08006',
+          });
+        }
+        return store.queuedIds(input);
+      },
+      readKinds: (ids) => store.readKinds(ids),
+      readDispatchStates: (ids) => store.readDispatchStates(ids),
+      readDispatchState: (id) => store.readDispatchState(id),
+    };
+    await startConsumer(walStore);
+    // Startup reconciliation reads the three admission classes in order, so
+    // the failure is armed only after all three have been observed.
+    expect(
+      await waitFor(
+        () =>
+          queuedIdsReads.length >= 3 &&
+          new Set(queuedIdsReads.slice(0, 3).map(([kind]) => kind)).size === 3,
+        5_000,
+      ),
+    ).toBe(true);
+    const initialLsn = await confirmedLsn();
+
+    let ids: string[] = [];
+    failure.remaining = 1;
+    await commit(async (connection) => {
+      ids = await invitationRetryBacklog(connection, 453);
+      return ids;
+    });
+    await failed.promise;
+    const unsettled = (await rows(ids.slice(450))).filter(
+      (row) => row.status !== 'provider_accepted',
+    );
+    expect(unsettled).toHaveLength(3);
+    expect(await acknowledgedPast(initialLsn)).toBe(false);
+
+    const settled = await waitFor(
+      async () =>
+        (await rows(ids)).every((row) => row.status === 'provider_accepted'),
+      120_000,
+    );
+    if (!settled) {
+      const finalRows = await rows(ids);
+      process.stdout.write(
+        `unsettled after recovery: ${JSON.stringify(
+          finalRows
+            .filter((row) => row.status !== 'provider_accepted')
+            .slice(0, 6),
+        )} accepted=${finalRows.filter((row) => row.status === 'provider_accepted').length}\n`,
+      );
+    }
+    expect(settled).toBe(true);
+    expect(await waitFor(() => acknowledgedPast(initialLsn), 15_000)).toBe(
+      true,
+    );
+    expect(new Set(sender.idempotencyKeys)).toEqual(new Set(ids));
+  }, 180_000);
+
+  it('keeps confirmed flush behind an unfinished earlier commit until that commit settles', async () => {
+    const limiter = {
+      denied: true,
+      consume: async () =>
+        limiter.denied
+          ? { allowed: false as const, retryAfterMs: 5_000 }
+          : { allowed: true as const },
+      check: async () =>
+        limiter.denied
+          ? { allowed: false as const, retryAfterMs: 5_000 }
+          : { allowed: true as const },
+    };
+    await startConsumer(store, limiter);
+    const initialLsn = await confirmedLsn();
+    let earlyId = '';
+    let laterId = '';
+    await commit(async (connection) => {
+      earlyId = (await invitationRetryBacklog(connection, 1, 0))[0] ?? '';
+      return [earlyId];
+    });
+    // real-timer-ok: the poller leaves the recipient-rate-limited row queued.
+    await sleep(1_500);
+    expect(sender.idempotencyKeys).not.toContain(earlyId);
+    await commit(async (connection) => {
+      laterId = await passwordReset(connection);
+      return [laterId];
+    });
+    expect(
+      await waitFor(
+        async () => (await rows([laterId]))[0]?.status === 'provider_accepted',
+        10_000,
+      ),
+    ).toBe(true);
+
+    // A terminal later commit must not advance the slot past the unfinished one.
+    expect(await acknowledgedPast(initialLsn)).toBe(false);
+
+    limiter.denied = false;
+    expect(
+      await waitFor(
+        async () => (await rows([earlyId]))[0]?.status === 'provider_accepted',
+        30_000,
+      ),
+    ).toBe(true);
+    expect(await waitFor(() => acknowledgedPast(initialLsn), 5_000)).toBe(true);
+    expect(new Set(sender.idempotencyKeys)).toEqual(
+      new Set([earlyId, laterId]),
+    );
+  }, 120_000);
 });

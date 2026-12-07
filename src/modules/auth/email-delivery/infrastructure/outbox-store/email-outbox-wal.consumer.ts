@@ -32,6 +32,10 @@ import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
   EMAIL_DELIVERY_WAL_PUBLICATION,
 } from './email-delivery-wal.constants';
+import {
+  type WalCheckpoint,
+  WalConnection,
+} from './email-outbox-wal.connection';
 
 const RECONNECT_DELAY_MS = 5_000;
 const DISPATCH_BATCH_WINDOW_MS = 100;
@@ -39,14 +43,18 @@ const RECONCILE_PAGE_SIZE = 100;
 const MAX_PENDING_CHECKPOINTS = 1_000;
 const EMAIL_REQUEST_ID = /^edr_[0-9A-HJKMNP-TV-Z]{26}$/;
 
+const RECONCILE_CLASSES = {
+  startup: ['password_reset', 'protected', 'routine'],
+  protected: ['password_reset', 'protected'],
+  completion: ['password_reset', 'protected', 'routine'],
+} as const;
+
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-interface WalCheckpoint {
-  readonly lsn: string;
-  remaining: number;
-  complete: boolean;
-}
+type QueuedIdsRead =
+  | { readonly status: 'ids'; readonly ids: readonly string[] }
+  | { readonly status: 'read_failed' | 'stale' };
 
 export interface EmailOutboxWalConsumerOptions {
   readonly enabled?: boolean;
@@ -63,8 +71,6 @@ export class EmailOutboxWalConsumer
   implements OnModuleInit, OnApplicationShutdown
 {
   private readonly logger = new Logger(EmailOutboxWalConsumer.name);
-  private readonly checkpoints: WalCheckpoint[] = [];
-  private readonly requestCheckpoints = new Map<string, WalCheckpoint[]>();
   private readonly requestTimers = new Map<string, NodeJS.Timeout>();
   private readonly activeRequests = new Set<string>();
   private readonly pendingDispatchIds = new Set<string>();
@@ -73,13 +79,9 @@ export class EmailOutboxWalConsumer
   private readonly reportedUnsupportedKinds = new Set<string>();
   private dispatching = false;
   private dispatchWork: Promise<void> | undefined;
-  private reconciliationPending = false;
   private stopped = false;
   private running: Promise<void> | undefined;
-  private service: LogicalReplicationService | undefined;
-  private acknowledging: Promise<void> = Promise.resolve();
-  private lastAcknowledgedLsn: string | undefined;
-  private connectionFailureReported = false;
+  private connection: WalConnection | undefined;
   private dispatchTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: EmailOutboxWalConsumerOptions) {}
@@ -94,7 +96,8 @@ export class EmailOutboxWalConsumer
     for (const timer of this.requestTimers.values()) clearTimeout(timer);
     this.requestTimers.clear();
     if (this.dispatchTimer !== undefined) clearTimeout(this.dispatchTimer);
-    await this.service?.stop();
+    this.connection?.close();
+    await this.connection?.service.stop();
     await this.running;
     await this.dispatchWork;
   }
@@ -112,28 +115,34 @@ export class EmailOutboxWalConsumer
         acknowledge: { auto: false, timeoutSeconds: 0 },
         flowControl: { enabled: true },
       });
-      this.service = service;
+      const connection = new WalConnection(service, this.logger);
+      this.connection = connection;
       let initialize: Promise<void> | undefined;
       let ids: string[] = [];
       service.on('start', () => {
-        this.connectionFailureReported = false;
-        initialize = this.reconcileQueuedRequests();
+        if (!this.owns(connection)) {
+          void service.stop();
+          return;
+        }
+        connection.connectionFailureReported = false;
+        initialize = this.reconcileQueuedRequests(connection, 'startup');
         void initialize.catch(() => service.stop());
       });
       service.on('error', () => {
-        if (this.connectionFailureReported) return;
-        this.connectionFailureReported = true;
+        if (connection.connectionFailureReported) return;
+        connection.connectionFailureReported = true;
         this.logger.error({ event: 'email_outbox_wal_connection_failed' });
       });
       service.on('heartbeat', (_lsn, _timestamp, shouldRespond) => {
-        const acknowledgedLsn = this.lastAcknowledgedLsn;
+        const acknowledgedLsn = connection.lastAcknowledgedLsn;
         if (shouldRespond && acknowledgedLsn !== undefined) {
-          void this.acknowledgeKeepalive(service, acknowledgedLsn);
+          void this.acknowledgeKeepalive(connection, acknowledgedLsn);
         }
       });
       service.on('data', async (_lsn, message: Pgoutput.Message) => {
         if (initialize === undefined) return;
         await initialize;
+        if (!this.owns(connection)) return;
         if (message.tag === 'begin') {
           ids = [];
           return;
@@ -163,16 +172,14 @@ export class EmailOutboxWalConsumer
             retryable: false,
           });
         }
-        while (
-          !this.stopped &&
-          (this.checkpoints.length >= MAX_PENDING_CHECKPOINTS ||
-            this.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS)
-        ) {
-          await this.reconcileQueuedRequests(true);
+        while (this.owns(connection) && this.retentionFull(connection)) {
+          await this.reconcileQueuedRequests(connection, 'protected');
+          if (!this.owns(connection) || !this.retentionFull(connection)) break;
           await wait(RECONNECT_DELAY_MS);
         }
-        const kinds = await this.readKinds(ids);
-        if (kinds === undefined) return;
+        if (!this.owns(connection)) return;
+        const kinds = await this.readKinds(ids, connection);
+        if (!this.owns(connection) || kinds === undefined) return;
         // A kind only a newer release knows keeps its queued row for that
         // release's reconciliation; it must not hold this checkpoint (#2005).
         const supported = ids.filter((id) => this.isSupported(kinds.get(id)));
@@ -181,37 +188,61 @@ export class EmailOutboxWalConsumer
           remaining: supported.length,
           complete: supported.length === 0,
         };
-        this.checkpoints.push(checkpoint);
+        connection.checkpoints.push(checkpoint);
         for (const id of supported) {
-          const entries = this.requestCheckpoints.get(id) ?? [];
+          if (!this.owns(connection)) return;
+          const entries = connection.requestCheckpoints.get(id) ?? [];
           entries.push(checkpoint);
-          this.requestCheckpoints.set(id, entries);
-          if (!(await this.admit(id, emailWalAdmissionClass(kinds.get(id)))))
+          connection.requestCheckpoints.set(id, entries);
+          if (
+            !(await this.admit(
+              id,
+              emailWalAdmissionClass(kinds.get(id)),
+              connection,
+            ))
+          )
             return;
         }
         ids = [];
-        await this.acknowledgeCompleted();
+        await this.acknowledgeCompleted(connection);
       });
 
       try {
-        this.lastAcknowledgedLsn =
+        connection.lastAcknowledgedLsn =
           (await this.options.readConfirmedLsn()) ?? '0/00000000';
-        await service.subscribe(
-          new PgoutputPlugin({
-            protoVersion: 1,
-            publicationNames: [EMAIL_DELIVERY_WAL_PUBLICATION],
-            messages: true,
-          }),
-          this.options.slotName,
-        );
+        if (this.owns(connection)) {
+          await service.subscribe(
+            new PgoutputPlugin({
+              protoVersion: 1,
+              publicationNames: [EMAIL_DELIVERY_WAL_PUBLICATION],
+              messages: true,
+            }),
+            this.options.slotName,
+          );
+        }
       } catch {
         // Reconnect below; never log a connection string or provider detail.
       } finally {
+        connection.close();
+        if (this.connection === connection) this.connection = undefined;
         await service.destroy();
-        if (this.service === service) this.service = undefined;
       }
       if (!this.stopped) await wait(RECONNECT_DELAY_MS);
     }
+  }
+
+  /** Whether this connection still owns its checkpoints and acknowledgement state. */
+  private owns(connection: WalConnection): boolean {
+    return (
+      !this.stopped && this.connection === connection && !connection.closed
+    );
+  }
+
+  private retentionFull(connection: WalConnection): boolean {
+    return (
+      connection.checkpoints.length >= MAX_PENDING_CHECKPOINTS ||
+      connection.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS
+    );
   }
 
   /**
@@ -219,49 +250,90 @@ export class EmailOutboxWalConsumer
    * applies backpressure, recheck protected rows so unused reserved positions
    * remain useful even for a reset committed behind the blocked message.
    */
-  private async reconcileQueuedRequests(protectedOnly = false): Promise<void> {
-    if (!protectedOnly) this.reconciliationPending = false;
-    const admissionClasses: readonly EmailWalAdmissionClass[] = protectedOnly
-      ? ['password_reset', 'protected']
-      : ['password_reset', 'protected', 'routine'];
-    for (const admissionClass of admissionClasses) {
-      while (!this.stopped) {
+  private async reconcileQueuedRequests(
+    connection: WalConnection,
+    mode: 'startup' | 'protected' | 'completion',
+  ): Promise<void> {
+    if (mode !== 'protected') connection.reconciliationPending = false;
+    for (const admissionClass of RECONCILE_CLASSES[mode]) {
+      while (this.owns(connection)) {
         const capacity = this.freePositions(admissionClass);
         if (capacity <= 0) {
-          if (!protectedOnly) this.reconciliationPending = true;
+          if (mode !== 'protected') connection.reconciliationPending = true;
           break;
         }
         const limit = Math.min(RECONCILE_PAGE_SIZE, capacity);
-        const ids = await this.options.store.queuedIds({
-          kinds: EMAIL_WAL_ADMISSION_KINDS[admissionClass],
-          excludeIds: [
-            ...new Set([
-              ...this.pendingDispatchIds,
-              ...this.activeRequests,
-              ...this.requestTimers.keys(),
-            ]),
-          ],
-          limit,
-        });
-        for (const id of ids) {
-          if (!this.tryAdmit(id, admissionClass)) {
-            this.reconciliationPending = true;
-            return;
-          }
+        const read = await this.readQueuedIds(
+          connection,
+          {
+            kinds: EMAIL_WAL_ADMISSION_KINDS[admissionClass],
+            excludeIds: [
+              ...new Set([
+                ...this.pendingDispatchIds,
+                ...this.activeRequests,
+                ...this.requestTimers.keys(),
+              ]),
+            ],
+            limit,
+          },
+          mode,
+        );
+        if (!this.owns(connection)) return;
+        if (read.status !== 'ids') return;
+        if (!read.ids.every((id) => this.tryAdmit(id, admissionClass))) {
+          connection.reconciliationPending = true;
+          return;
         }
-        if (ids.length < limit) break;
+        if (read.ids.length < limit) break;
       }
     }
   }
 
+  /**
+   * A reconciliation read that rejects keeps the interrupted admission and its
+   * retry in the current handler. One failure log opens the episode and one
+   * recovery log closes it, never one per five-second retry (#2220). A
+   * completion-driven read leaves its retry outside the dispatch drain.
+   */
+  private async readQueuedIds(
+    connection: WalConnection,
+    input: Parameters<EmailDispatchWalReadPort['queuedIds']>[0],
+    mode: 'startup' | 'protected' | 'completion',
+  ): Promise<QueuedIdsRead> {
+    while (this.owns(connection)) {
+      try {
+        const ids = await this.options.store.queuedIds(input);
+        if (!this.owns(connection)) return { status: 'stale' };
+        connection.reportReadRecovered(input.kinds);
+        return { status: 'ids', ids };
+      } catch (error) {
+        if (!this.owns(connection)) return { status: 'stale' };
+        connection.reportReadFailed(error, input.kinds);
+        if (mode === 'completion') {
+          connection.reconciliationPending = true;
+          connection.retryReconciliation(
+            RECONNECT_DELAY_MS,
+            () => this.reconcileQueuedRequests(connection, 'completion'),
+            () => this.owns(connection),
+          );
+          return { status: 'read_failed' };
+        }
+        await wait(RECONNECT_DELAY_MS);
+      }
+    }
+    return { status: 'stale' };
+  }
+
   private async readKinds(
     ids: readonly string[],
+    connection: WalConnection,
   ): Promise<ReadonlyMap<string, string> | undefined> {
     if (ids.length === 0) return new Map();
-    while (!this.stopped) {
+    while (this.owns(connection)) {
       try {
         return await this.options.store.readKinds(ids);
       } catch {
+        if (!this.owns(connection)) return undefined;
         await wait(RECONNECT_DELAY_MS);
       }
     }
@@ -284,12 +356,14 @@ export class EmailOutboxWalConsumer
   private async admit(
     id: string,
     admissionClass: EmailWalAdmissionClass,
+    connection: WalConnection,
   ): Promise<boolean> {
-    while (!this.stopped && !this.tryAdmit(id, admissionClass)) {
-      await this.reconcileQueuedRequests(true);
+    while (this.owns(connection) && !this.tryAdmit(id, admissionClass)) {
+      await this.reconcileQueuedRequests(connection, 'protected');
+      if (!this.owns(connection)) return false;
       await wait(RECONNECT_DELAY_MS);
     }
-    return !this.stopped;
+    return this.owns(connection);
   }
 
   private tryAdmit(
@@ -383,21 +457,18 @@ export class EmailOutboxWalConsumer
       }
     } finally {
       for (const id of candidates) this.activeRequests.delete(id);
-      if (this.reconciliationPending && !this.stopped) {
-        try {
-          await this.reconcileQueuedRequests();
-        } catch {
-          this.reconciliationPending = true;
-        }
+      const connection = this.connection;
+      if (
+        connection?.reconciliationPending === true &&
+        connection.reconciliationRetryTimer === undefined &&
+        !this.stopped
+      ) {
+        await this.reconcileQueuedRequests(connection, 'completion');
       }
       this.dispatching = false;
       backgroundWorkSettled();
-      if (this.pendingDispatchIds.size > 0) this.enqueueNextBatch();
+      if (this.pendingDispatchIds.size > 0) this.scheduleDispatchBatch();
     }
-  }
-
-  private enqueueNextBatch(): void {
-    this.scheduleDispatchBatch();
   }
 
   private scheduleDispatchBatch(): void {
@@ -435,45 +506,47 @@ export class EmailOutboxWalConsumer
   }
 
   private completeRequest(id: string): void {
-    const checkpoints = this.requestCheckpoints.get(id) ?? [];
-    this.requestCheckpoints.delete(id);
+    const connection = this.connection;
+    const checkpoints = connection?.requestCheckpoints.get(id) ?? [];
+    connection?.requestCheckpoints.delete(id);
     this.routineRequests.delete(id);
     for (const checkpoint of checkpoints) {
       checkpoint.remaining -= 1;
       checkpoint.complete = checkpoint.remaining === 0;
     }
-    void this.acknowledgeCompleted();
+    if (connection !== undefined) void this.acknowledgeCompleted(connection);
   }
 
-  private async acknowledgeCompleted(): Promise<void> {
-    this.acknowledging = this.acknowledging
-      .then(() => this.flushAcknowledgements())
+  private async acknowledgeCompleted(connection: WalConnection): Promise<void> {
+    connection.acknowledging = connection.acknowledging
+      .then(() => this.flushAcknowledgements(connection))
       .catch(() => undefined);
-    await this.acknowledging;
+    await connection.acknowledging;
   }
 
   private async acknowledgeKeepalive(
-    service: LogicalReplicationService,
+    connection: WalConnection,
     lsn: string,
   ): Promise<void> {
-    this.acknowledging = this.acknowledging
-      .then(() =>
-        this.service === service
-          ? service.acknowledge(lsn).then(() => undefined)
-          : undefined,
-      )
+    connection.acknowledging = connection.acknowledging
+      .then(() => {
+        if (!this.owns(connection)) return;
+        return connection.service.acknowledge(lsn).then(() => undefined);
+      })
       .catch(() => undefined);
-    await this.acknowledging;
+    await connection.acknowledging;
   }
 
-  private async flushAcknowledgements(): Promise<void> {
-    const service = this.service;
-    if (service === undefined) return;
-    while (this.checkpoints[0]?.complete === true) {
-      const checkpoint = this.checkpoints[0];
-      if (!(await service.acknowledge(checkpoint.lsn))) return;
-      this.lastAcknowledgedLsn = checkpoint.lsn;
-      this.checkpoints.shift();
+  private async flushAcknowledgements(
+    connection: WalConnection,
+  ): Promise<void> {
+    while (connection.checkpoints[0]?.complete === true) {
+      if (!this.owns(connection)) return;
+      const checkpoint = connection.checkpoints[0];
+      if (!(await connection.service.acknowledge(checkpoint.lsn))) return;
+      if (!this.owns(connection)) return;
+      connection.lastAcknowledgedLsn = checkpoint.lsn;
+      connection.checkpoints.shift();
     }
   }
 }
