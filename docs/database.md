@@ -121,8 +121,11 @@ verification deadline in
   implementation through a controlled synthetic client transport boundary,
   rather than only replacing `Pool.prototype.connect`. They control wall
   time, monotonic elapsed time, and timer delivery independently, and cover
-  forward and backward wall-clock steps before retries and after timers are
-  armed, delayed callbacks, a valid slow initial handshake, UTC verification,
+  backward and forward wall-clock steps before a retry and after its timers
+  are armed (a forward step must not prematurely refuse eligible work),
+  retry admission just before, exactly at, and after the 250 ms deadline,
+  delayed callbacks, a valid slow initial handshake, UTC verification on
+  initial and retried connections at their 3-second and 1-second boundaries,
   queued borrowers, physical-client disposal, and slot recovery. Local or CI
   evidence does not establish a Production occurrence or deployed settings.
 
