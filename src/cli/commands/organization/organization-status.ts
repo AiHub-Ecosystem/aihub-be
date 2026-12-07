@@ -1,5 +1,5 @@
-import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
+import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { reportOperatorRedisFailure } from '@/cli/shared/operator-redis-failure';
 import {

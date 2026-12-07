@@ -1,4 +1,4 @@
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import type { OrganizationIdentityIssuerReleasePort } from '@/modules/identity/organization-identity-configuration/application/organization-identity-issuer-release.port';
 import { PostgresOrganizationIdentityIssuerReleaseRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-issuer-release.repository';

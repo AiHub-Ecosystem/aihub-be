@@ -9,7 +9,7 @@ import { ulid } from 'ulid';
 import { userAccountReferences } from '../../shared/fixtures/user-account-references';
 
 import { AppModule } from '@/app.module';
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';

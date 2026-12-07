@@ -1,4 +1,4 @@
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import {
   USAGE_PRUNE_BATCH_SIZE,
@@ -181,7 +181,7 @@ async function createWritingChartAuditRepository(
     const repository =
       input.writingChartAuditRepository ??
       (
-        await import('@/cli/clients/operator-writing-chart-client')
+        await import('@/cli/clients/operator/operator-writing-chart-client')
       ).createOperatorWritingChartRevocationAuditClient(input.databaseUrl);
     return await repository;
   } catch {
@@ -396,7 +396,7 @@ async function pruneWritingChartAudits(
   let failed = false;
   try {
     auditRepository ??= await (
-      await import('@/cli/clients/operator-writing-chart-client')
+      await import('@/cli/clients/operator/operator-writing-chart-client')
     ).createOperatorWritingChartRevocationAuditClient(databaseUrl);
     auditSummary = await new WritingChartRevocationAuditRetentionService(
       auditRepository,

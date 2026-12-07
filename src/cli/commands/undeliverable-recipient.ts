@@ -1,5 +1,5 @@
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { internalError } from '@/common/errors/app-error';
 import {

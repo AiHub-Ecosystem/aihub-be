@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { AppModule } from '@/app.module';
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';

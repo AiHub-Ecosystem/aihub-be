@@ -1,4 +1,4 @@
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 

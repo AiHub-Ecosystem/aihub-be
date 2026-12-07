@@ -1,4 +1,4 @@
-import { connectCliRedis } from '@/cli/clients/cli-redis';
+import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { internalError } from '@/common/errors/app-error';
 
 const AIHUB_KEY_SCAN_COUNT = 250;

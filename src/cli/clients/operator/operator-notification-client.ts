@@ -1,6 +1,6 @@
 import type { PostgresApiKeyNearExpiryNotices } from '@/modules/identity/notifications/infrastructure/postgres-api-key-near-expiry-notices';
 
-import { createCliRuntimeSecretProvider } from './runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
 

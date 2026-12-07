@@ -1,4 +1,4 @@
-import { createCliWritingChartStorage } from '@/cli/clients/writing-chart-storage';
+import { createCliWritingChartStorage } from '@/cli/clients/storage/writing-chart-storage';
 import { internalError } from '@/common/errors/app-error';
 import {
   WRITING_CHART_PUBLICATION_LEASE_MS,
@@ -336,7 +336,7 @@ export async function runWritingChartRevokeCommand(
   const audit =
     input.audit ??
     (await (
-      await import('@/cli/clients/operator-writing-chart-client')
+      await import('@/cli/clients/operator/operator-writing-chart-client')
     ).createOperatorWritingChartRevocationAuditClient(input.databaseUrl));
   const result = await runAndCloseAudit(input, target, audit);
   (input.emit ?? console.log)(formatWritingChartRevokeResult(result));

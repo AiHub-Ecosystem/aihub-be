@@ -20,7 +20,7 @@ import { loadEnvFile } from 'node:process';
 
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { task1GradeAdapter } from '@/downstream/writing/task1-grade.adapter';

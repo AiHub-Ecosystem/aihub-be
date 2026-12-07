@@ -1,6 +1,6 @@
 import process from 'node:process';
 
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { internalError } from '@/common/errors/app-error';
 import {
   type AuthMfaCipherPort,

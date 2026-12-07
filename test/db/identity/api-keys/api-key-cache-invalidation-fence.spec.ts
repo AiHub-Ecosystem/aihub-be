@@ -2,7 +2,7 @@ import type Redis from 'ioredis';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
+import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
 import {

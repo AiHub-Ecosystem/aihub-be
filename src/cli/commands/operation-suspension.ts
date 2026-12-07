@@ -1,6 +1,6 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
-import { createOperatorOperationSuspensionClient } from '@/cli/clients/operator-operation-suspension';
+import { createOperatorOperationSuspensionClient } from '@/cli/clients/operator/operator-operation-suspension';
 import { internalError } from '@/common/errors/app-error';
 import { generateRequestId } from '@/common/request-context/request-id';
 import type {

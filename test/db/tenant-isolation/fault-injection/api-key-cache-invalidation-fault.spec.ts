@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import type Redis from 'ioredis';
 
-import { purgeApiKeyCache } from '@/cli/clients/cli-redis';
+import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import type { ApiKeyCacheInvalidationSeam } from '@/common/observability/metrics/redis-unavailable-metric';
 import {
   type ApiKeyRecord,

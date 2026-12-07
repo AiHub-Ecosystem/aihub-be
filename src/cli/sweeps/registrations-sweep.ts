@@ -23,7 +23,7 @@ async function openRecords(
 ): Promise<ClosableRecords> {
   if (input.records !== undefined) return input.records;
   const { createOperatorRegistrationClient } = await import(
-    '@/cli/clients/operator-registration-client'
+    '@/cli/clients/operator/operator-registration-client'
   );
   return createOperatorRegistrationClient(input.databaseUrl);
 }

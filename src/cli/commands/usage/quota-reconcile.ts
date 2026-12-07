@@ -1,5 +1,5 @@
-import { connectCliRedis } from '@/cli/clients/cli-redis';
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
+import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { internalError } from '@/common/errors/app-error';
 import {
   type QuotaReconciliationEvent,

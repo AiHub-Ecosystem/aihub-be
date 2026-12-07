@@ -1,6 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 
-import { operatorPostgresApplicationName } from '@/cli/clients/operator-postgres-application-name';
+import { operatorPostgresApplicationName } from '@/cli/clients/operator/operator-postgres-application-name';
 import { internalError } from '@/common/errors/app-error';
 import { createOperatorPrismaClient } from '@/modules/persistence/infrastructure/prisma-client';
 

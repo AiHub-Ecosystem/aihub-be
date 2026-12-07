@@ -1,7 +1,7 @@
 import process from 'node:process';
 
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { createSeaweedFsS3Client } from '@/modules/secrets/infrastructure/seaweedfs-s3-client.factory';
-import { createCliRuntimeSecretProvider } from './runtime-secret-provider';
 
 /**
  * The one SeaweedFS client every operator command builds: endpoint and region

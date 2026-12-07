@@ -1,6 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { internalError } from '@/common/errors/app-error';
 import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
 import type {
