@@ -1,31 +1,4 @@
-import { execFile } from 'node:child_process';
-
-interface CliResult {
-  readonly status: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-function runCli(
-  args: readonly string[],
-  env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: '' },
-): Promise<CliResult> {
-  return new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      ['scripts/cli/cli.mjs', ...args],
-      { cwd: process.cwd(), env },
-      (error, stdout, stderr) => {
-        const code = error?.code;
-        resolve({
-          status: typeof code === 'number' ? code : error === null ? 0 : 1,
-          stdout,
-          stderr,
-        });
-      },
-    );
-  });
-}
+import { runCli } from '../../support/cli-runner';
 
 describe('usage prune CLI', () => {
   it('emits a safe configuration failure and exits operationally', async () => {

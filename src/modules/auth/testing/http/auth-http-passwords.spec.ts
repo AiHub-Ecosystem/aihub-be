@@ -7,9 +7,9 @@ import {
 } from '@/modules/auth/testing/in-memory-auth.state';
 import {
   EMAIL,
-  type LocalAuthTestContext,
   USER_ID,
   createLocalAuthTestContext,
+  createLocalAuthTestSuite,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
 import type { DpopGuardPolicy } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
 
@@ -21,33 +21,15 @@ const CLIENT_SECRET = 'test-bff-client-secret';
 const END_USER_IP = '203.0.113.7';
 
 describe('local auth HTTP boundary - passwords and reset', () => {
-  let c: LocalAuthTestContext;
-  beforeAll(async () => {
-    c = await createLocalAuthTestContext(
-      undefined,
-      undefined,
-      undefined,
-      CLIENT_SECRET,
-    );
-  });
-  afterAll(async () => {
-    await c.app.close();
-  });
-  beforeEach(() => {
-    c.reset();
-  });
-
-  function seedActiveAccount(): void {
-    seedAccount(c.state, {
-      userId: USER_ID,
-      email: EMAIL,
-      username: 'person_01',
-      passwordHash: '$argon2id$fake',
-    });
-  }
+  const suite = createLocalAuthTestSuite(
+    undefined,
+    undefined,
+    undefined,
+    CLIENT_SECRET,
+  );
 
   function account(): InMemoryAccount {
-    const stored = c.state.accounts.get(USER_ID);
+    const stored = suite.context.state.accounts.get(USER_ID);
     if (stored === undefined) {
       throw new Error('the account was never seeded');
     }
@@ -56,8 +38,8 @@ describe('local auth HTTP boundary - passwords and reset', () => {
 
   async function openResetToken(): Promise<string> {
     const now = new Date();
-    const issued = c.passwordResetTokenIssuer.issue(now);
-    await c.passwordResetTokens.issuePasswordResetToken({
+    const issued = suite.context.passwordResetTokenIssuer.issue(now);
+    await suite.context.passwordResetTokens.issuePasswordResetToken({
       email: EMAIL,
       tokenId: issued.id,
       tokenHash: issued.hash,
@@ -118,7 +100,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     '$request.name accepts a $length-code-point password',
     async ({ request, password }) => {
       if (request.name !== 'register') {
-        seedActiveAccount();
+        suite.seedActiveAccount();
       }
       const body = {
         ...request.body,
@@ -128,7 +110,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
         password,
       };
 
-      const response = await c.app.inject({
+      const response = await suite.context.app.inject({
         method: 'POST',
         url: request.url,
         headers: { 'content-type': 'application/json' },
@@ -142,7 +124,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
   it.each(invalidPasswordBoundaryCases)(
     '$request.name rejects a $length-code-point password generically',
     async ({ request, password }) => {
-      const response = await c.app.inject({
+      const response = await suite.context.app.inject({
         method: 'POST',
         url: request.url,
         headers: { 'content-type': 'application/json' },
@@ -163,9 +145,9 @@ describe('local auth HTTP boundary - passwords and reset', () => {
   );
 
   it('keeps an identity conflict distinct from an invalid password length', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
 
-    const conflict = await c.app.inject({
+    const conflict = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
       headers: { 'content-type': 'application/json' },
@@ -175,7 +157,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
         password: 'a'.repeat(12),
       },
     });
-    const invalid = await c.app.inject({
+    const invalid = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
       headers: { 'content-type': 'application/json' },
@@ -193,11 +175,11 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     expect(invalid.json<unknown>()).toMatchObject({
       error: { code: 'INVALID_REQUEST' },
     });
-    expect(c.state.accounts.size).toBe(1);
+    expect(suite.context.state.accounts.size).toBe(1);
   });
 
   it('keeps malformed input generic', async () => {
-    const malformed = await c.app.inject({
+    const malformed = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/register',
       headers: { 'content-type': 'application/json' },
@@ -207,14 +189,14 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     expect(malformed.json<unknown>()).toMatchObject({
       error: { code: 'INVALID_REQUEST' },
     });
-    expect(c.state.accounts.size).toBe(0);
-    expect(c.state.emailDeliveryRequests).toHaveLength(0);
+    expect(suite.context.state.accounts.size).toBe(0);
+    expect(suite.context.state.emailDeliveryRequests).toHaveLength(0);
   });
 
   it.each(['/v1/auth/register', '/v1/auth/login'])(
     'refuses a NUL character in %s as invalid input, not a server error',
     async (url) => {
-      const response = await c.app.inject({
+      const response = await suite.context.app.inject({
         method: 'POST',
         url,
         headers: { 'content-type': 'application/json' },
@@ -229,12 +211,12 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       expect(response.json<unknown>()).toMatchObject({
         error: { code: 'INVALID_REQUEST' },
       });
-      expect(c.state.accounts.size).toBe(0);
+      expect(suite.context.state.accounts.size).toBe(0);
     },
   );
 
   it('returns the generic invalid-token error over HTTP', async () => {
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/verify-email',
       headers: { 'content-type': 'application/json' },
@@ -251,10 +233,10 @@ describe('local auth HTTP boundary - passwords and reset', () => {
   });
 
   it('resets the password with a bodyless no-store response and clears refresh state', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
     const token = await openResetToken();
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/reset-password',
       headers: { 'content-type': 'application/json' },
@@ -268,27 +250,27 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     expect(response.payload).toBe('');
     expect(response.headers['cache-control']).toBe('no-store');
     expect(String(response.headers['set-cookie'])).toContain('Max-Age=0');
-    expect(c.securityEvents.events).toMatchObject([
+    expect(suite.context.securityEvents.events).toMatchObject([
       { event: 'password_reset_completed', userAccountId: USER_ID },
     ]);
   });
 
   it('changes the password and revokes every existing refresh session', async () => {
-    c.hasher.verifyByHash = true;
-    seedAccount(c.state, {
+    suite.context.hasher.verifyByHash = true;
+    seedAccount(suite.context.state, {
       userId: USER_ID,
       email: EMAIL,
-      passwordHash: await c.hasher.hash('old password'),
+      passwordHash: await suite.context.hasher.hash('old password'),
     });
     const token = await openResetToken();
 
-    const firstLogin = await c.app.inject({
+    const firstLogin = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
       payload: { email: EMAIL, password: 'old password' },
     });
-    const secondLogin = await c.app.inject({
+    const secondLogin = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -299,7 +281,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     const firstCookie = cookieOf(firstLogin);
     const secondCookie = cookieOf(secondLogin);
 
-    const reset = await c.app.inject({
+    const reset = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/reset-password',
       headers: { 'content-type': 'application/json' },
@@ -307,7 +289,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     });
     expect(reset.statusCode).toBe(204);
 
-    const oldPassword = await c.app.inject({
+    const oldPassword = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -315,7 +297,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     });
     expect(oldPassword.statusCode).toBe(401);
 
-    const newPassword = await c.app.inject({
+    const newPassword = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -323,12 +305,12 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     });
     expect(newPassword.statusCode).toBe(200);
 
-    const firstRefresh = await c.app.inject({
+    const firstRefresh = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: firstCookie },
     });
-    const secondRefresh = await c.app.inject({
+    const secondRefresh = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: secondCookie },
@@ -338,14 +320,14 @@ describe('local auth HTTP boundary - passwords and reset', () => {
   });
 
   it('rate-limits a BFF password-change failure against the authenticated end-user IP', async () => {
-    seedActiveAccount();
-    c.hasher.result = false;
-    c.accessTokenIssuer.lastSession = {
+    suite.seedActiveAccount();
+    suite.context.hasher.result = false;
+    suite.context.accessTokenIssuer.lastSession = {
       kind: 'refresh',
       id: 'rfs_01J00000000000000000000001',
     };
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/change-password',
       headers: {
@@ -362,21 +344,21 @@ describe('local auth HTTP boundary - passwords and reset', () => {
 
     expect(response.statusCode).toBe(401);
     expect(
-      c.limiter.calls.some(
+      suite.context.limiter.calls.some(
         (call) => call.scope === 'login_ip' && call.key === END_USER_IP,
       ),
     ).toBe(true);
   });
 
   it('ignores a forwarded end-user IP from direct password-change callers', async () => {
-    seedActiveAccount();
-    c.hasher.result = false;
-    c.accessTokenIssuer.lastSession = {
+    suite.seedActiveAccount();
+    suite.context.hasher.result = false;
+    suite.context.accessTokenIssuer.lastSession = {
       kind: 'refresh',
       id: 'rfs_01J00000000000000000000001',
     };
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/change-password',
       headers: {
@@ -392,26 +374,26 @@ describe('local auth HTTP boundary - passwords and reset', () => {
 
     expect(response.statusCode).toBe(401);
     expect(
-      c.limiter.calls.some(
+      suite.context.limiter.calls.some(
         (call) => call.scope === 'login_ip' && call.key === END_USER_IP,
       ),
     ).toBe(false);
   });
 
   it('changes the password, preserves the current refresh family, and queues a safe notice', async () => {
-    c.hasher.verifyByHash = true;
-    seedAccount(c.state, {
+    suite.context.hasher.verifyByHash = true;
+    seedAccount(suite.context.state, {
       userId: USER_ID,
       email: EMAIL,
-      passwordHash: await c.hasher.hash('old password'),
+      passwordHash: await suite.context.hasher.hash('old password'),
     });
-    const firstLogin = await c.app.inject({
+    const firstLogin = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
       payload: { email: EMAIL, password: 'old password' },
     });
-    const currentLogin = await c.app.inject({
+    const currentLogin = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -419,13 +401,13 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     });
     expect(firstLogin.statusCode).toBe(200);
     expect(currentLogin.statusCode).toBe(200);
-    const currentFamily = c.accessTokenIssuer.lastSession;
+    const currentFamily = suite.context.accessTokenIssuer.lastSession;
     expect(currentFamily?.kind).toBe('refresh');
-    const otherFamilyId = [...c.state.refreshTokens.values()].find(
+    const otherFamilyId = [...suite.context.state.refreshTokens.values()].find(
       (token) => token.familyId !== currentFamily?.id,
     )?.familyId;
     expect(otherFamilyId).toBeDefined();
-    c.state.webSessions.set('hash:web-other', {
+    suite.context.state.webSessions.set('hash:web-other', {
       sessionId: 'wss_01J00000000000000000000001',
       userId: USER_ID,
       tokenHash: 'hash:web-other',
@@ -435,7 +417,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       revokedAt: undefined,
     });
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/change-password',
       headers: {
@@ -452,50 +434,52 @@ describe('local auth HTTP boundary - passwords and reset', () => {
     expect(response.payload).toBe('');
     expect(response.headers['cache-control']).toBe('no-store');
     expect(account().passwordHash).toBe(
-      await c.hasher.hash('new password that works'),
+      await suite.context.hasher.hash('new password that works'),
     );
     expect(
-      [...c.state.refreshTokens.values()]
+      [...suite.context.state.refreshTokens.values()]
         .filter((token) => token.familyId === currentFamily?.id)
         .every((token) => token.revokedAt === undefined),
     ).toBe(true);
     expect(
-      [...c.state.refreshTokens.values()]
+      [...suite.context.state.refreshTokens.values()]
         .filter((token) => token.familyId === otherFamilyId)
         .every((token) => token.revokedAt !== undefined),
     ).toBe(true);
-    expect(c.state.webSessions.get('hash:web-other')?.revokedAt).toBeInstanceOf(
-      Date,
-    );
-    expect(c.state.emailDeliveryRequests).toHaveLength(1);
-    expect(c.state.emailDeliveryRequests[0]).toMatchObject({
+    expect(
+      suite.context.state.webSessions.get('hash:web-other')?.revokedAt,
+    ).toBeInstanceOf(Date);
+    expect(suite.context.state.emailDeliveryRequests).toHaveLength(1);
+    expect(suite.context.state.emailDeliveryRequests[0]).toMatchObject({
       kind: 'password_changed_notification',
       payload: { email: EMAIL },
     });
-    expect(c.state.emailDeliveryRequests[0]?.createdAt).toBeInstanceOf(Date);
-    expect(JSON.stringify(c.state.emailDeliveryRequests)).not.toContain(
-      'old password',
-    );
-    expect(JSON.stringify(c.state.emailDeliveryRequests)).not.toContain(
-      'new password that works',
-    );
+    expect(
+      suite.context.state.emailDeliveryRequests[0]?.createdAt,
+    ).toBeInstanceOf(Date);
+    expect(
+      JSON.stringify(suite.context.state.emailDeliveryRequests),
+    ).not.toContain('old password');
+    expect(
+      JSON.stringify(suite.context.state.emailDeliveryRequests),
+    ).not.toContain('new password that works');
   });
 
   it('preserves the current Web Session and revokes every Refresh Token Family', async () => {
-    c.hasher.verifyByHash = true;
-    seedAccount(c.state, {
+    suite.context.hasher.verifyByHash = true;
+    seedAccount(suite.context.state, {
       userId: USER_ID,
       email: EMAIL,
-      passwordHash: await c.hasher.hash('old password'),
+      passwordHash: await suite.context.hasher.hash('old password'),
     });
-    const login = await c.app.inject({
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
       payload: { email: EMAIL, password: 'old password' },
     });
     expect(login.statusCode).toBe(200);
-    c.accessTokenIssuer.lastSession = {
+    suite.context.accessTokenIssuer.lastSession = {
       kind: 'web',
       id: 'wss_01J00000000000000000000001',
     };
@@ -503,7 +487,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       'wss_01J00000000000000000000001',
       'wss_01J00000000000000000000002',
     ]) {
-      c.state.webSessions.set(sessionId, {
+      suite.context.state.webSessions.set(sessionId, {
         sessionId,
         userId: USER_ID,
         tokenHash: `hash:${sessionId}`,
@@ -514,7 +498,7 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       });
     }
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/change-password',
       headers: {
@@ -529,31 +513,33 @@ describe('local auth HTTP boundary - passwords and reset', () => {
 
     expect(response.statusCode).toBe(204);
     expect(
-      c.state.webSessions.get('wss_01J00000000000000000000001')?.revokedAt,
+      suite.context.state.webSessions.get('wss_01J00000000000000000000001')
+        ?.revokedAt,
     ).toBeUndefined();
     expect(
-      c.state.webSessions.get('wss_01J00000000000000000000002')?.revokedAt,
+      suite.context.state.webSessions.get('wss_01J00000000000000000000002')
+        ?.revokedAt,
     ).toBeInstanceOf(Date);
     expect(
-      [...c.state.refreshTokens.values()].every(
+      [...suite.context.state.refreshTokens.values()].every(
         (token) => token.revokedAt !== undefined,
       ),
     ).toBe(true);
   });
 
   it('rejects a wrong current password generically without changing account or sessions', async () => {
-    c.hasher.verifyByHash = true;
-    seedAccount(c.state, {
+    suite.context.hasher.verifyByHash = true;
+    seedAccount(suite.context.state, {
       userId: USER_ID,
       email: EMAIL,
-      passwordHash: await c.hasher.hash('old password'),
+      passwordHash: await suite.context.hasher.hash('old password'),
     });
     const beforeHash = account().passwordHash;
-    c.accessTokenIssuer.lastSession = {
+    suite.context.accessTokenIssuer.lastSession = {
       kind: 'refresh',
       id: 'rfs_01J00000000000000000000001',
     };
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/change-password',
       headers: {
@@ -574,14 +560,14 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       },
     });
     expect(account().passwordHash).toBe(beforeHash);
-    expect(c.state.emailDeliveryRequests).toHaveLength(0);
-    expect(c.limiter.calls.map(({ scope }) => scope)).toEqual(
+    expect(suite.context.state.emailDeliveryRequests).toHaveLength(0);
+    expect(suite.context.limiter.calls.map(({ scope }) => scope)).toEqual(
       expect.arrayContaining(['login_ip', 'login_email']),
     );
   });
 
   it('maps a replayed reset token to the public invalid-token error', async () => {
-    seedActiveAccount();
+    suite.seedActiveAccount();
     const token = await openResetToken();
     const payload = {
       method: 'POST' as const,
@@ -589,13 +575,13 @@ describe('local auth HTTP boundary - passwords and reset', () => {
       headers: { 'content-type': 'application/json' },
     };
 
-    const first = await c.app.inject({
+    const first = await suite.context.app.inject({
       ...payload,
       payload: { token, password: 'new password that works' },
     });
     expect(first.statusCode).toBe(204);
 
-    const replay = await c.app.inject({
+    const replay = await suite.context.app.inject({
       ...payload,
       payload: { token, password: 'another password here' },
     });

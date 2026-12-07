@@ -94,6 +94,58 @@ describe('folder-entry ceiling check', () => {
 
     expect(result.status).toBe(0);
     expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+    expect(result.output).not.toMatch(/watchlist/);
+  });
+
+  it('warns without failing for a folder at 16 entries (#1731)', () => {
+    const result = runOnFixture({ 'src/cli/commands': 16 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /folder-entries watchlist: src\/cli\/commands holds 16 direct entries/u,
+    );
+    expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+  });
+
+  it('stays quiet below the watchlist threshold (#1731)', () => {
+    const result = runOnFixture({ 'src/cli/commands': 15 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).not.toMatch(/watchlist/);
+  });
+
+  it('fails when a test/db concern subfolder gains an entry past its ceiling (#2340)', () => {
+    const result = runOnFixture({ 'test/db/billing': 16 });
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain(
+      'test/db/billing holds 16 direct entries against the 15-entry ceiling',
+    );
+  });
+
+  it('passes a test/db concern subfolder at the ceiling (#2340)', () => {
+    const result = runOnFixture({ 'test/db/billing': 15 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(/Folder-entry ceiling check passed/);
+  });
+
+  it('grandfathers a baselined test/db subfolder within its baseline (#2340)', () => {
+    const result = runOnFixture({ 'test/db/auth': 41 });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /test\/db\/auth is grandfathered at 41 direct entries/,
+    );
+  });
+
+  it('fails when a baselined test/db subfolder grows past its baseline (#2340)', () => {
+    const result = runOnFixture({ 'test/db/auth': 42 });
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toMatch(
+      /grandfathered at 41 \([^)]*#2340 tracks the reduction[^)]*\) and may not grow/u,
+    );
   });
 
   it('fails when a layer folder exceeds the 20-entry ceiling', () => {
@@ -146,7 +198,7 @@ describe('folder-entry ceiling check', () => {
 
   it('does not cap directories outside the stated scope', () => {
     const result = runOnFixture({
-      'test/db/auth': 22,
+      'src/cli/commands': 41,
       'scripts/ci/n-minus-one': 20,
     });
 
@@ -195,13 +247,21 @@ describe('folder-entry ceiling check', () => {
       );
     });
 
-    it('carries no live allowlist entries once the reductions have landed', () => {
-      // The check runs on the real tree in CI; if someone records a new
-      // grandfathered folder there, this run starts reporting it.
+    it('carries only the test/db baselines as live allowlist entries (#2340)', () => {
+      // The check runs on the real tree in CI; the three baselined test/db
+      // concern folders are the only live grandfathered entries expected.
       const result = runCheck(process.cwd());
 
       expect(result.status).toBe(0);
-      expect(result.output).not.toMatch(/grandfathered/);
+      expect(result.output).toMatch(
+        /test\/db\/auth is grandfathered at \d+ direct entries/u,
+      );
+      expect(result.output).toMatch(
+        /test\/db\/identity is grandfathered at \d+ direct entries/u,
+      );
+      expect(result.output).toMatch(
+        /test\/db\/shared is grandfathered at \d+ direct entries/u,
+      );
       expect(result.output).not.toMatch(/remove it from the allowlist/);
     });
   });

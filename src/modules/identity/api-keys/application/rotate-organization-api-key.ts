@@ -13,7 +13,10 @@ import {
 import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { generateOrganizationApiKey } from './organization-api-key-generator';
-import type { OrganizationApiKeyPort } from './organization-api-key.port';
+import type {
+  MintedOrganizationApiKey,
+  OrganizationApiKeyPort,
+} from './organization-api-key.port';
 
 export interface RotateOrganizationApiKeyInput {
   readonly context: RequestContext;
@@ -23,18 +26,7 @@ export interface RotateOrganizationApiKeyInput {
   readonly apiKeyId: string;
 }
 
-export interface RotatedOrganizationApiKey {
-  readonly apiKey: string;
-  readonly id: string;
-  readonly organizationId: string;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
-  readonly expiresAt: Date | null;
-  readonly createdAt: Date;
-  /** Who created the key this replacement inherits, if anyone is recorded. */
-  readonly createdByUsername: string | null;
+export interface RotatedOrganizationApiKey extends MintedOrganizationApiKey {
   /** Who rotated it: the caller, by definition of this act (ADR-0027 as amended). */
   readonly lastRotatedByUsername: string | null;
 }

@@ -14,7 +14,10 @@ import { forbidden } from '@/modules/identity/membership/application/organizatio
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { isDisplayText } from '@/modules/identity/shared/domain/display-text';
 import { generateOrganizationApiKey } from './organization-api-key-generator';
-import type { OrganizationApiKeyPort } from './organization-api-key.port';
+import type {
+  MintedOrganizationApiKey,
+  OrganizationApiKeyPort,
+} from './organization-api-key.port';
 
 /** Only the two public customer environments have an issued key prefix. */
 type CustomerKeyEnvironment = Exclude<KeyEnvironment, 'staging'>;
@@ -38,18 +41,7 @@ export interface CreateOrganizationApiKeyInput {
   readonly expiresAt?: string;
 }
 
-export interface CreatedOrganizationApiKey {
-  readonly apiKey: string;
-  readonly id: string;
-  readonly organizationId: string;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
-  readonly expiresAt: Date | null;
-  readonly createdAt: Date;
-  /** The creator, by immutable username (ADR-0027 as amended). */
-  readonly createdByUsername: string | null;
+export interface CreatedOrganizationApiKey extends MintedOrganizationApiKey {
   /** A new key has no rotation history yet. */
   readonly lastRotatedByUsername: null;
 }

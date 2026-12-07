@@ -431,6 +431,7 @@ export class EmailDeliveryPollerDispatchSteps {
         request,
         response.idempotencyConflict,
         responseReceivedAt,
+        response.retryAfter,
       );
     }
 

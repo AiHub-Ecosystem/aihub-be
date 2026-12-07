@@ -18,6 +18,7 @@ import type {
   EmailIdempotencyConflict,
   EmailProviderResponse,
 } from '@/modules/auth/email-delivery/application/email-sender.port';
+import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/email-provider-retry-after.policy';
 import { invitationRecipientRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/invitation-recipient-rate-limit';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
@@ -257,7 +258,7 @@ export class EmailDeliveryPollerMaintenance {
   /**
    * A reused provider key is never a definitive rejection (#441). `concurrent`
    * means the provider is still processing an earlier attempt under the key, so
-   * it spends one of the bounded attempts and is retried. `payload_changed`
+   * its reserved attempt is refunded before deferral (#1390). `payload_changed`
    * means an earlier attempt under the key reached the provider and may have
    * been delivered, so the request ends as `outcome_unknown`, which alerts,
    * rather than being sent again.
@@ -266,9 +267,18 @@ export class EmailDeliveryPollerMaintenance {
     request: EmailDeliveryRequestRecord,
     conflict: EmailIdempotencyConflict,
     at: Date,
-  ): Promise<'retried' | 'failed'> {
+    retryAfter: string | undefined,
+  ): Promise<'deferred' | 'failed'> {
     if (conflict === 'concurrent') {
-      return this.recordFailure(request, 'outcome_unknown', at);
+      const retryAfterMs = Math.max(
+        60_000,
+        emailProviderRetryAfterMs(retryAfter, at),
+      );
+      await this.releaseUnspentAttempt(
+        request,
+        new Date(at.getTime() + retryAfterMs),
+      );
+      return 'deferred';
     }
     const input = {
       id: request.id,

@@ -70,7 +70,26 @@ describe('file-size ceiling check', () => {
   );
 
   it('does not cap a file exempt by design', () => {
-    expect(runOnFixture({ [EXEMPT]: codeLines(5000) }).status).toBe(0);
+    const result = runOnFixture({ [EXEMPT]: codeLines(5000) });
+
+    expect(result.status).toBe(0);
+    expect(result.output).not.toMatch(/watchlist/);
+  });
+
+  it('warns without failing at 80% of the ceiling (#1731)', () => {
+    const result = runOnFixture({ 'src/big.ts': codeLines(400) });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /file-size watchlist: src\/big\.ts has 400 code lines/u,
+    );
+  });
+
+  it('stays quiet below the watchlist threshold (#1731)', () => {
+    const result = runOnFixture({ 'src/big.ts': codeLines(399) });
+
+    expect(result.status).toBe(0);
+    expect(result.output).not.toMatch(/watchlist/);
   });
 
   it('excludes testing descendant paths from the ceiling', () => {

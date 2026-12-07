@@ -82,17 +82,29 @@ export function runStagedChecks({ stagedFiles, runCommand: run = runCommand }) {
   }
 
   if (javascriptFiles.length > 0) {
-    // shortcut: Staged JavaScript checks only floating promises; broaden after type-aware JS parity is verified.
+    // #2257: JavaScript staged files run the same type-aware rule set as
+    // TypeScript, minus the typescript/no-unsafe-* family (assignment,
+    // member-access, call, return, argument). JavaScript files are outside
+    // the root tsconfig program (its include lists only *.ts), so their
+    // imports resolve to the error type and the unsafe rules cannot tell a
+    // real any from an unresolved import. Revisit: drop these exclusions
+    // when JavaScript files enter the lint tsconfig program.
     exitCode = run(process.execPath, [
       'lint',
       '--no-script',
       '--type-aware',
       '--threads=1',
-      '-A',
-      'all',
-      '-D',
-      'typescript/no-floating-promises',
       '--format=unix',
+      '--rule',
+      'typescript/no-unsafe-assignment: off',
+      '--rule',
+      'typescript/no-unsafe-member-access: off',
+      '--rule',
+      'typescript/no-unsafe-call: off',
+      '--rule',
+      'typescript/no-unsafe-return: off',
+      '--rule',
+      'typescript/no-unsafe-argument: off',
       ...javascriptFiles,
     ]);
     if (exitCode !== 0) return exitCode;

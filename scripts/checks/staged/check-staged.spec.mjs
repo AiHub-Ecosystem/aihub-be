@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   buildStagedCommandEnv,
   parseStagedPaths,
   runStagedChecks,
 } from './check-staged.mjs';
+
+const repositoryRoot = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+);
 
 await test('parses staged paths as NUL-delimited names', () => {
   assert.deepEqual(
@@ -53,11 +69,17 @@ await test('checks only staged source files and finds their related Jest tests',
         '--no-script',
         '--type-aware',
         '--threads=1',
-        '-A',
-        'all',
-        '-D',
-        'typescript/no-floating-promises',
         '--format=unix',
+        '--rule',
+        'typescript/no-unsafe-assignment: off',
+        '--rule',
+        'typescript/no-unsafe-member-access: off',
+        '--rule',
+        'typescript/no-unsafe-call: off',
+        '--rule',
+        'typescript/no-unsafe-return: off',
+        '--rule',
+        'typescript/no-unsafe-argument: off',
         'scripts/checks/example.mjs',
       ],
       undefined,
@@ -157,6 +179,54 @@ await test('spawns Jest with REDIS_URL and DATABASE_URL stripped from env (#1894
       DATABASE_URL: undefined,
     },
   });
+});
+
+await test('staged JavaScript fixture fails type-aware rules beyond floating promises (#2257)', () => {
+  const tempRoot = join(repositoryRoot, 'temp');
+  mkdirSync(tempRoot, { recursive: true });
+  const fixtureRoot = mkdtempSync(join(tempRoot, 'staged-check-'));
+  try {
+    const fixtureFile = join(fixtureRoot, 'fixture.mjs');
+    writeFileSync(
+      fixtureFile,
+      [
+        'async function work() { return 1; }',
+        "if (work()) { console.log('checked'); }",
+        'await 42;',
+        '',
+      ].join('\n'),
+    );
+    const fixturePath = relative(repositoryRoot, fixtureFile)
+      .split(sep)
+      .join('/');
+    /** @type {string[]} */
+    const outputs = [];
+    let calls = 0;
+    const exitCode = runStagedChecks({
+      stagedFiles: [fixturePath],
+      runCommand: (_command, args, options) => {
+        calls += 1;
+        const result = spawnSync('bun', args, {
+          cwd: repositoryRoot,
+          env: buildStagedCommandEnv(options),
+          encoding: 'utf8',
+        });
+        outputs.push(`${result.stdout}\n${result.stderr}`);
+        return result.status ?? 1;
+      },
+    });
+
+    assert.equal(calls, 1, 'lint failure must stop before the Jest lane');
+    assert.equal(exitCode, 1);
+    assert.match(outputs[0], /typescript\(no-misused-promises\)/);
+    assert.match(outputs[0], /typescript\(await-thenable\)/);
+    assert.doesNotMatch(outputs[0], /no-floating-promises/);
+  } finally {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+    if (readdirSync(tempRoot).length === 0) {
+      rmdirSync(tempRoot);
+    }
+  }
 });
 
 await test('buildStagedCommandEnv deletes keys set to undefined (#1894)', () => {

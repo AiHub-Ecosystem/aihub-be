@@ -97,6 +97,27 @@ export function parseSpeakingGradingError(
   return undefined;
 }
 
+/** The one audio-file multipart body both Speaking grading adapters send. */
+export function audioMultipartBody(
+  fields: Record<string, string>,
+  audio: {
+    readonly blob: Blob;
+    readonly filename: string;
+    readonly contentType?: string;
+  },
+): DownstreamMultipartBody {
+  return {
+    kind: 'multipart',
+    fields,
+    file: {
+      fieldName: 'audio',
+      blob: audio.blob,
+      filename: audio.filename,
+      contentType: audio.contentType || 'application/octet-stream',
+    },
+  };
+}
+
 function appendOptional(
   fields: Record<string, string>,
   name: string,
@@ -126,16 +147,7 @@ export const speakingGradingAdapter: DownstreamAdapterFor<'speaking.grading'> =
       appendOptional(fields, 'test_code', input.testCode);
       appendOptional(fields, 'transcript', input.transcript);
 
-      const body: DownstreamMultipartBody = {
-        kind: 'multipart',
-        fields,
-        file: {
-          fieldName: 'audio',
-          blob: input.audio.blob,
-          filename: input.audio.filename,
-          contentType: input.audio.contentType || 'application/octet-stream',
-        },
-      };
+      const body = audioMultipartBody(fields, input.audio);
 
       return {
         method: 'POST',

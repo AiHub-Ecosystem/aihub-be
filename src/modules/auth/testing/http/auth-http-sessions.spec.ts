@@ -4,40 +4,18 @@ import {
   LoginResponseSchema,
   MfaRequiredResponseSchema,
 } from '@/contracts/auth/local-auth';
-import {
-  type InMemoryAccount,
-  seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
+import type { InMemoryAccount } from '@/modules/auth/testing/in-memory-auth.state';
 import {
   EMAIL,
-  type LocalAuthTestContext,
   USER_ID,
-  createLocalAuthTestContext,
+  createLocalAuthTestSuite,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
 
 describe('local auth HTTP boundary - sessions, login, and refresh', () => {
-  let c: LocalAuthTestContext;
-  beforeAll(async () => {
-    c = await createLocalAuthTestContext();
-  });
-  afterAll(async () => {
-    await c.app.close();
-  });
-  beforeEach(() => {
-    c.reset();
-  });
-
-  function seedActiveAccount(): void {
-    seedAccount(c.state, {
-      userId: USER_ID,
-      email: EMAIL,
-      username: 'person_01',
-      passwordHash: '$argon2id$fake',
-    });
-  }
+  const suite = createLocalAuthTestSuite();
 
   function account(): InMemoryAccount {
-    const stored = c.state.accounts.get(USER_ID);
+    const stored = suite.context.state.accounts.get(USER_ID);
     if (stored === undefined) {
       throw new Error('the account was never seeded');
     }
@@ -57,8 +35,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   }
 
   it('logs in through the real HTTP stack with a narrow no-store response', async () => {
-    seedActiveAccount();
-    const response = await c.app.inject({
+    suite.seedActiveAccount();
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -77,7 +55,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       expires_in: 900,
     });
     expect(body.meta.request_id).toMatch(/^req_/);
-    expect(c.securityEvents.events).toMatchObject([
+    expect(suite.context.securityEvents.events).toMatchObject([
       { event: 'login_succeeded', userAccountId: USER_ID },
     ]);
     const setCookie = response.headers['set-cookie'];
@@ -91,11 +69,11 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('sends the aggregate-only jittered Retry-After before password verification', async () => {
-    c.limiter.blockedKeys.add('auth_argon2_prefix:198.51.100.0');
+    suite.context.limiter.blockedKeys.add('auth_argon2_prefix:198.51.100.0');
     const random = jest.spyOn(Math, 'random').mockReturnValue(0);
-    const verify = jest.spyOn(c.hasher, 'verify');
+    const verify = jest.spyOn(suite.context.hasher, 'verify');
     try {
-      const response = await c.app.inject({
+      const response = await suite.context.app.inject({
         method: 'POST',
         url: '/v1/auth/login',
         remoteAddress: '198.51.100.10',
@@ -114,10 +92,10 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('returns MFA_REQUIRED without setting a refresh cookie or creating a session', async () => {
-    seedActiveAccount();
-    c.mfa.loginResult = { kind: 'required' };
+    suite.seedActiveAccount();
+    suite.context.mfa.loginResult = { kind: 'required' };
 
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -130,13 +108,13 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     expect(
       Value.Parse(MfaRequiredResponseSchema, response.json<unknown>()).data,
     ).toEqual({ status: 'MFA_REQUIRED' });
-    expect(c.state.refreshTokens.size).toBe(0);
+    expect(suite.context.state.refreshTokens.size).toBe(0);
   });
 
   it('keeps unknown and inactive login failures generic', async () => {
-    c.hasher.result = false;
+    suite.context.hasher.result = false;
 
-    const unknown = await c.app.inject({
+    const unknown = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -148,8 +126,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     expect(unknown.payload).not.toContain('nobody@example.com');
 
-    seedActiveAccount();
-    const pending = await c.app.inject({
+    suite.seedActiveAccount();
+    const pending = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -157,20 +135,20 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     expect(pending.statusCode).toBe(401);
     expect(pending.payload).not.toContain('pending_verification');
-    expect(c.securityEvents.events).toMatchObject([
+    expect(suite.context.securityEvents.events).toMatchObject([
       { event: 'login_failed' },
       { event: 'login_failed' },
     ]);
-    expect(JSON.stringify(c.securityEvents.events)).not.toContain(
+    expect(JSON.stringify(suite.context.securityEvents.events)).not.toContain(
       'nobody@example.com',
     );
-    expect(JSON.stringify(c.securityEvents.events)).not.toContain(
+    expect(JSON.stringify(suite.context.securityEvents.events)).not.toContain(
       'wrong password',
     );
   });
   it('does not report a login failure when the rate limit rejects first', async () => {
-    c.limiter.allowed = false;
-    const response = await c.app.inject({
+    suite.context.limiter.allowed = false;
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -178,11 +156,11 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
 
     expect(response.statusCode).toBe(429);
-    expect(c.securityEvents.events).toHaveLength(0);
+    expect(suite.context.securityEvents.events).toHaveLength(0);
   });
 
   it('rejects extra login fields at the boundary', async () => {
-    const response = await c.app.inject({
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -200,8 +178,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('rotates the refresh cookie and revokes a reused family', async () => {
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -209,7 +187,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     const loginCookie = cookieOf(login);
 
-    const refresh = await c.app.inject({
+    const refresh = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: {
@@ -231,7 +209,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const rotatedCookie = cookieOf(refresh);
     expect(rotatedCookie).not.toBe(loginCookie);
 
-    const replay = await c.app.inject({
+    const replay = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: loginCookie },
@@ -242,13 +220,13 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     expect(String(replay.headers['set-cookie'])).toContain('Max-Age=0');
 
-    const successorAfterReuse = await c.app.inject({
+    const successorAfterReuse = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: rotatedCookie },
     });
     expect(successorAfterReuse.statusCode).toBe(401);
-    const reuseEvents = c.securityEvents.events.filter(
+    const reuseEvents = suite.context.securityEvents.events.filter(
       (event) => event.event === 'refresh_reuse',
     );
     expect(reuseEvents).toHaveLength(2);
@@ -259,8 +237,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('serializes concurrent refresh attempts so only one token rotates', async () => {
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -269,12 +247,12 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const loginCookie = cookieOf(login);
 
     const [first, second] = await Promise.all([
-      c.app.inject({
+      suite.context.app.inject({
         method: 'POST',
         url: '/v1/auth/refresh',
         headers: { cookie: loginCookie },
       }),
-      c.app.inject({
+      suite.context.app.inject({
         method: 'POST',
         url: '/v1/auth/refresh',
         headers: { cookie: loginCookie },
@@ -287,8 +265,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('rejects an expired or disabled refresh session over HTTP', async () => {
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -296,21 +274,24 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     const loginCookie = cookieOf(login);
     const rawToken = loginCookie.slice(loginCookie.indexOf('=') + 1);
-    const tokenHash = c.refreshTokenIssuer.hash(rawToken);
-    const stored = c.state.refreshTokens.get(tokenHash);
+    const tokenHash = suite.context.refreshTokenIssuer.hash(rawToken);
+    const stored = suite.context.state.refreshTokens.get(tokenHash);
     if (stored === undefined) {
       throw new Error('refresh session was not persisted');
     }
-    c.state.refreshTokens.set(tokenHash, { ...stored, expiresAt: new Date(0) });
+    suite.context.state.refreshTokens.set(tokenHash, {
+      ...stored,
+      expiresAt: new Date(0),
+    });
 
-    const expired = await c.app.inject({
+    const expired = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: loginCookie },
     });
     expect(expired.statusCode).toBe(401);
 
-    const activeLogin = await c.app.inject({
+    const activeLogin = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -319,7 +300,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const activeCookie = cookieOf(activeLogin);
     account().status = 'disabled';
 
-    const disabled = await c.app.inject({
+    const disabled = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: activeCookie },
@@ -328,31 +309,31 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('fails closed without a cookie when durable session persistence fails', async () => {
-    seedActiveAccount();
-    c.refreshSessions.failCreateRefreshSession = true;
-    const response = await c.app.inject({
+    suite.seedActiveAccount();
+    suite.context.refreshSessions.failCreateRefreshSession = true;
+    const response = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
       payload: { email: EMAIL, password: 'correct password' },
     });
-    c.refreshSessions.failCreateRefreshSession = false;
+    suite.context.refreshSessions.failCreateRefreshSession = false;
 
     expect(response.statusCode).toBe(500);
     expect(response.headers['set-cookie']).toBeUndefined();
     expect(response.payload).not.toContain('ey.fake.access');
-    expect(c.state.refreshTokens.size).toBe(0);
+    expect(suite.context.state.refreshTokens.size).toBe(0);
   });
 
   it('logs out idempotently and only revokes the selected login family', async () => {
-    seedActiveAccount();
-    const first = await c.app.inject({
+    suite.seedActiveAccount();
+    const first = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
       payload: { email: EMAIL, password: 'correct password' },
     });
-    const second = await c.app.inject({
+    const second = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -361,7 +342,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     const firstCookie = cookieOf(first);
     const secondCookie = cookieOf(second);
 
-    const logout = await c.app.inject({
+    const logout = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/logout',
       headers: { cookie: firstCookie },
@@ -371,21 +352,21 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     expect(logout.headers['cache-control']).toBe('no-store');
     expect(String(logout.headers['set-cookie'])).toContain('Max-Age=0');
 
-    const firstAfterLogout = await c.app.inject({
+    const firstAfterLogout = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: firstCookie },
     });
     expect(firstAfterLogout.statusCode).toBe(401);
 
-    const secondAfterLogout = await c.app.inject({
+    const secondAfterLogout = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: secondCookie },
     });
     expect(secondAfterLogout.statusCode).toBe(200);
 
-    const logoutAgain = await c.app.inject({
+    const logoutAgain = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/logout',
     });
@@ -394,8 +375,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('refuses to clear a presented refresh cookie when another cookie arrives', async () => {
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -403,7 +384,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     const refreshCookie = cookieOf(login);
 
-    const logout = await c.app.inject({
+    const logout = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/logout',
       headers: { cookie: `${refreshCookie}; unrelated=1` },
@@ -416,7 +397,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       error: { code: 'INVALID_REQUEST' },
     });
     expect(logout.headers['set-cookie']).toBeUndefined();
-    const stillUsable = await c.app.inject({
+    const stillUsable = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: refreshCookie },
@@ -425,7 +406,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('rejects alternate refresh sources and non-empty bodies', async () => {
-    const alternate = await c.app.inject({
+    const alternate = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh?query_value=alternate',
     });
@@ -434,7 +415,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       error: { code: 'AUTH_REFRESH_TOKEN_INVALID' },
     });
 
-    const body = await c.app.inject({
+    const body = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { 'content-type': 'application/json' },
@@ -445,8 +426,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       error: { code: 'INVALID_REQUEST' },
     });
 
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -454,7 +435,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     const validCookie = cookieOf(login);
 
-    const extraCookie = await c.app.inject({
+    const extraCookie = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: `${validCookie}; unrelated=value` },
@@ -464,7 +445,7 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
       error: { code: 'AUTH_REFRESH_TOKEN_INVALID' },
     });
 
-    const authorization = await c.app.inject({
+    const authorization = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: {
@@ -474,14 +455,14 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     expect(authorization.statusCode).toBe(401);
 
-    const duplicateCookie = await c.app.inject({
+    const duplicateCookie = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: `${validCookie}; ${validCookie}` },
     });
     expect(duplicateCookie.statusCode).toBe(401);
 
-    const spacedDuplicate = await c.app.inject({
+    const spacedDuplicate = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: {
@@ -492,8 +473,8 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
   });
 
   it('clears a rotated cookie when access-token issuance fails after commit', async () => {
-    seedActiveAccount();
-    const login = await c.app.inject({
+    suite.seedActiveAccount();
+    const login = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/login',
       headers: { 'content-type': 'application/json' },
@@ -501,13 +482,13 @@ describe('local auth HTTP boundary - sessions, login, and refresh', () => {
     });
     const loginCookie = cookieOf(login);
 
-    c.accessTokenIssuer.fail = true;
-    const failed = await c.app.inject({
+    suite.context.accessTokenIssuer.fail = true;
+    const failed = await suite.context.app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
       headers: { cookie: loginCookie },
     });
-    c.accessTokenIssuer.fail = false;
+    suite.context.accessTokenIssuer.fail = false;
 
     expect(failed.statusCode).toBe(500);
     expect(String(failed.headers['set-cookie'])).toContain('Max-Age=0');

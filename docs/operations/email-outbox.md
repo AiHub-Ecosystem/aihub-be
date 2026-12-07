@@ -240,8 +240,9 @@ needed.
 
 ## Provider response classification
 
-The Resend adapter passes only the HTTP status and `Retry-After` header to the
-poller. It never reads or stores the response body.
+The Resend adapter passes the HTTP status, `Retry-After`, bounded idempotency
+conflict classification, and parsed provider message metadata to the poller.
+Its bounded body parser discards raw provider response content.
 
 - `400` and `422` are terminal. The request fails after one attempt with
   `provider_permanent_rejection`, then uses the existing durable terminal
@@ -255,6 +256,12 @@ poller. It never reads or stores the response body.
   Delta-seconds and HTTP dates are accepted; an absent or invalid value uses a
   60-second delay. The retry timestamp is stored in the lease expiry so the row
   cannot be claimed early.
+- A recognized `409 concurrent_idempotent_requests` restores the previous
+  attempt count and timestamp through the owner-guarded refund and reports
+  `deferred`. The retry deadline is at least 60 seconds after the response,
+  extended by a longer valid `Retry-After` delta-seconds value or HTTP date.
+  Missing, malformed, zero, short, and past values use the 60-second minimum.
+  The recovery guarantee and changed-payload classification appear below.
 - Other non-success responses, including unclassified `4xx`, retain the normal
   bounded retry schedule and `provider_rejected` code.
 
@@ -338,16 +345,34 @@ provider's key-retention period.
 
 A retry inside that period can still meet a `409` for the key (#441). Resend
 answers `concurrent_idempotent_requests` while an earlier attempt under the key
-is in flight: the poller spends one of the three attempts with
-`last_error_code = 'outcome_unknown'` and retries. It answers
-`invalid_idempotent_request` when the retry's payload differs from the earlier
-attempt's, for example because a near-expiry notice re-read a renamed
-Organization: the earlier attempt reached the provider and may have been
-delivered, so the request ends at once as `failed` with `outcome_unknown` and
-alerts instead of being sent again. If the store rejects that write, the
-poller keeps retrying it at the start of each pass and claims nothing until it
-lands. A `409` without either name keeps the
-bounded `provider_rejected` retry.
+is in flight. Under #1390 the poller refunds its reserved attempt, keeps the
+request queued, and schedules each retry at least 60 seconds after receiving
+that response. A longer valid `Retry-After` extends this minimum. Repeated
+conflicts and requests with two consumed attempts follow the same refund policy.
+The stable request ID is reused for every provider handoff. Existing claim
+eligibility and capacity limits can delay the actual handoff further. Each
+provider request keeps its rate-cap and daily-budget charges. Queued age and
+first-handoff evidence remain available, and credential expiry, actionability,
+and per-kind stale settlement still govern the delivery window.
+
+The refund guarantee starts when the database release commits. That release
+restores the previous consumed-attempt count and timestamp, clears the lease
+owner, and persists the retry deadline. A new poller observes this committed
+state. Same-process recovery reconciles a lost acknowledgement and retries an
+outstanding refund while it still owns the row. An obsolete worker respects a
+terminal row or a newer claimant's ownership. Pending refund intent is held in
+process memory. Process death or ownership takeover before commit may leave
+the reservation consumed, and an unrefunded third reservation can settle as
+terminal `outcome_unknown` after lease expiry. This is the accepted recovery
+boundary for #1390.
+
+Resend answers `invalid_idempotent_request` when the retry's payload differs
+from the earlier attempt's, for example because a near-expiry notice re-read
+a renamed Organization. The earlier attempt reached the provider and may have
+been delivered, so the request ends at once as `failed` with `outcome_unknown`
+and alerts. If the store rejects that write, the poller keeps retrying it at
+the start of each pass and claims nothing until it lands. A `409` without
+either name keeps the bounded `provider_rejected` retry.
 
 Retry and deferral times are read after the preflight that precedes them. A
 failed attempt's `last_attempt_at` is when the provider answered, and a
