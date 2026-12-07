@@ -98,10 +98,40 @@ identified in these generated schemas; the diagnostic and default differences
 above remain behavioral changes.
 
 A Node 22.23.2 CommonJS smoke test successfully loaded TypeBox 1.4.8 with
-`require`, compiled a schema, and parsed a value. The full candidate application
-build, type check, and test suite were not completed: earlier candidate checks
+`require`, compiled a schema, and parsed a value. The initial candidate
+application build, type check, and test suite were not completed: earlier checks
 stopped at Prisma client spawning and a separate TypeScript run exhausted
-memory. This leaves full application compatibility unverified.
+memory. A follow-up candidate verification is recorded below.
+
+## Follow-up candidate application verification (2026-12-07)
+
+A later run used the comparison worktree with TypeBox 1.4.8 resolved through the
+existing `@sinclair/typebox` imports, on Bun 1.4.6-canary.1 and Node 26.14.0.
+`bun run build:verify` passed, compiling 968 files. The full `bun run verify`
+stopped at `knip:verify`, which reported `dependency-cruiser` as an unused
+development dependency in that worktree, so type checking and tests were run
+separately.
+
+`bun run type-check:verify` failed with TypeScript incompatibilities across the
+application. Examples include the changed validation error type lacking the
+`path` used by current diagnostics, `StaticParse` no longer matching
+`StaticDecode`, removed or reshaped schema APIs, and inferred schema values
+collapsing to `never` in downstream and application types.
+
+`bun run test:verify` failed: 5,224 passed, 5 skipped, 116 failed, and 84 errored
+across 5,345 tests in 643 files. Many errored suites could not resolve
+`@sinclair/typebox/errors` through the TypeBox 1.4.8 package. The run also found
+behavioral mismatches: runtime configuration diagnostics assume `error.path`,
+Writing character-count validation accepted an input the existing contract
+rejects, the Speaking multipart fuzz test found a rejection-sanitization
+mismatch, and an OpenAPI assertion observed a generated representation change.
+Some other failures came from unavailable worktree tooling dependencies, so
+these counts are candidate-worktree results rather than a clean CI baseline.
+
+This follow-up confirms that TypeBox 1.4.8 is not usable as a drop-in
+replacement. A migration would need an implementation that resolves the type,
+runtime, diagnostic, and contract differences, followed by a clean full
+verification run. The decision remains to stay on 0.34.52.
 
 The evidence selects staying on TypeBox 0.34.52. This decision closes none of
 the five separate performance issues: #1236, #1667, #1710, #1743, and #2139;
