@@ -11,7 +11,7 @@ import type { SpeakingGradingJobRepositoryPort } from '@/modules/speaking/gradin
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
+import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';
 
 const client = createFixturePrismaClient(
   testDatabaseUrl(),

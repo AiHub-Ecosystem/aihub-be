@@ -2,7 +2,7 @@ import type Redis from 'ioredis';
 
 import { IoredisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 
 describe('Signed User Assertion replay reservations on Redis', () => {
   let redis: Redis;

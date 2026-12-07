@@ -14,13 +14,12 @@ import type { EmailDeliveryKind } from './email-kind-handler.registry';
 export type PersistedEmailDeliveryKind = string;
 
 /**
- * Whether `reserveAttempt` spent an attempt, refused an Undeliverable
- * Recipient, or held the row because an active listing depends on a key
- * version this instance does not hold (#2307). A held row stays queued:
- * neither a cancellation nor a spent attempt is durable for it.
+ * Confirmed durable protection, refusal of an Undeliverable Recipient, or a
+ * hold because an active listing depends on a key version this instance lacks
+ * (#2307). A held row stays queued without spending an attempt.
  */
 export type EmailAttemptReservation =
-  | 'reserved'
+  | { readonly leaseExpiresAt: Date }
   | 'recipient_undeliverable'
   | 'held_unavailable_listing';
 
@@ -57,6 +56,8 @@ export interface EmailDispatchAttemptOutcomePort {
   reserveAttempt(input: {
     readonly id: string;
     readonly attemptedAt: Date;
+    /** Requested renewal; reservation never shortens a later existing expiry. */
+    readonly leaseExpiresAt: Date;
     readonly owner: string;
     readonly recipient: string;
   }): Promise<EmailAttemptReservation>;

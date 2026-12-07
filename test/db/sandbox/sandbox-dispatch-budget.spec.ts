@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sandboxBudgetFixture } from '../shared/sandbox-budget.fixture';
+import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';
 
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
   createSandboxTestPool,
   sandboxTestDatabaseUrl,
 } from '../shared/database';
-import { createPostgresSandboxDispatchBudgetClient } from '../shared/postgres-sandbox-dispatch-budget.fixture-client';
+import { createPostgresSandboxDispatchBudgetClient } from '../shared/fixtures/postgres-sandbox-dispatch-budget.fixture-client';
 
 const ORGANIZATION_ID = 'org_budget_customer';
 const NOW = new Date('2026-09-27T12:00:00.000Z');

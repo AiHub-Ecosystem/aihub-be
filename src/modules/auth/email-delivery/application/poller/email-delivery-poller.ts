@@ -110,6 +110,7 @@ export class EmailDeliveryPoller {
       this.leaseMs,
     );
     this.dispatchSteps = new EmailDeliveryPollerDispatchSteps({
+      leaseMs: this.leaseMs,
       store,
       credentials,
       cipher,

@@ -131,7 +131,17 @@ describe('folder-entry ceiling check', () => {
   });
 
   it('grandfathers a baselined test/db subfolder within its baseline (#2340)', () => {
-    const result = runOnFixture({ 'test/db/shared': 25 });
+    const result = runOnFixture(
+      { 'test/db/shared': 25 },
+      {
+        FOLDER_ENTRIES_ALLOWLIST: JSON.stringify({
+          'test/db/shared': {
+            baseline: 25,
+            note: '#2340 tracks the reduction',
+          },
+        }),
+      },
+    );
 
     expect(result.status).toBe(0);
     expect(result.output).toMatch(
@@ -140,7 +150,17 @@ describe('folder-entry ceiling check', () => {
   });
 
   it('fails when a baselined test/db subfolder grows past its baseline (#2340)', () => {
-    const result = runOnFixture({ 'test/db/shared': 26 });
+    const result = runOnFixture(
+      { 'test/db/shared': 26 },
+      {
+        FOLDER_ENTRIES_ALLOWLIST: JSON.stringify({
+          'test/db/shared': {
+            baseline: 25,
+            note: '#2340 tracks the reduction',
+          },
+        }),
+      },
+    );
 
     expect(result.status).not.toBe(0);
     expect(result.output).toMatch(
@@ -248,17 +268,15 @@ describe('folder-entry ceiling check', () => {
     });
 
     it('carries only the test/db baselines as live allowlist entries (#2340)', () => {
-      // The check runs on the real tree in CI; test/db/shared is the one
-      // remaining baselined concern folder (auth and identity were split by
-      // concern and left the allowlist).
+      // The check runs on the real tree in CI; every baselined test/db
+      // concern folder has been split by concern, so no live grandfathered
+      // entries remain.
       const result = runCheck(process.cwd());
 
       expect(result.status).toBe(0);
       expect(result.output).not.toMatch(/test\/db\/auth is grandfathered/u);
       expect(result.output).not.toMatch(/test\/db\/identity is grandfathered/u);
-      expect(result.output).toMatch(
-        /test\/db\/shared is grandfathered at \d+ direct entries/u,
-      );
+      expect(result.output).not.toMatch(/test\/db\/shared is grandfathered/u);
       expect(result.output).not.toMatch(/remove it from the allowlist/);
     });
   });

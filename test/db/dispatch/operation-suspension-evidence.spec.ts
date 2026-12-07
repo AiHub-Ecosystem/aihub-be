@@ -3,7 +3,7 @@ import { ulid } from 'ulid';
 import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 
 describe('operation suspension dispatch evidence', () => {
   const pool = createTestPool();

@@ -6,7 +6,7 @@ import {
 import { Test } from '@nestjs/testing';
 import type { Pool, PoolClient } from 'pg';
 import { ulid } from 'ulid';
-import { userAccountReferences } from '../../shared/user-account-references';
+import { userAccountReferences } from '../../shared/fixtures/user-account-references';
 
 import { AppModule } from '@/app.module';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';

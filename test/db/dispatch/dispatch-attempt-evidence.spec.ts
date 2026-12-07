@@ -11,7 +11,7 @@ import {
   createTestPool,
   testDatabaseUrl,
 } from '../shared/database';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 import {
   type HttpAnswer,
   type TestWorker,

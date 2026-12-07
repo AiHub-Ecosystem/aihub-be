@@ -1,0 +1,32 @@
+# CODEOWNERS — path-scoped review routing (#1746).
+# Mirrors the role ownership declared in AGENTS.md ("Role ownership") and
+# .claude/agents/. Every area currently routes to the repo owner; refine
+# per-area owners here as role owners are named. Ownership changes must
+# update this file in the same change (see AGENTS.md).
+# The narrower claim wins: *.controller.ts belongs to the api role even
+# inside another role's module (the last matching pattern applies).
+
+src/contracts/ @lengocanh2005it
+src/catalog/ @lengocanh2005it
+src/common/ @lengocanh2005it
+src/downstream/ @lengocanh2005it
+src/health/ @lengocanh2005it
+src/openapi/ @lengocanh2005it
+src/postman/ @lengocanh2005it
+src/modules/auth/ @lengocanh2005it
+src/modules/avatar/ @lengocanh2005it
+src/modules/content-proxy/ @lengocanh2005it
+src/modules/gateway/ @lengocanh2005it
+src/modules/idempotency/ @lengocanh2005it
+src/modules/identity/ @lengocanh2005it
+src/modules/metering/ @lengocanh2005it
+src/modules/persistence/ @lengocanh2005it
+src/modules/secrets/ @lengocanh2005it
+src/modules/speaking/ @lengocanh2005it
+src/modules/uploads/ @lengocanh2005it
+src/modules/writing/ @lengocanh2005it
+scripts/ @lengocanh2005it
+prisma/ @lengocanh2005it
+ops/ @lengocanh2005it
+.github/ @lengocanh2005it
+**/*.controller.ts @lengocanh2005it

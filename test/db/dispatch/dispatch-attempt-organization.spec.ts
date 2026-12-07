@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
-import { createPostgresMeteringClient } from '../shared/postgres-metering.fixture-client';
+import { createPostgresMeteringClient } from '../shared/fixtures/postgres-metering.fixture-client';
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 

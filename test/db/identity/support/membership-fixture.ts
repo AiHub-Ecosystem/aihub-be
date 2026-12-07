@@ -14,13 +14,13 @@ import {
   resetIdentityTables,
   testDatabaseUrl,
 } from '../../shared/database';
-import { PausingIdentityClient } from '../../shared/pausing-identity-client';
+import { PausingIdentityClient } from '../../shared/fixtures/pausing-identity-client';
 import { buildIdentityApp } from './identity-app';
 
 export {
   type QueryPause,
   waitForQueryCapture,
-} from '../../shared/pausing-identity-client';
+} from '../../shared/fixtures/pausing-identity-client';
 export { waitForBlockedBy } from '../../shared/database';
 export { REQUEST_ID } from './identity-app';
 

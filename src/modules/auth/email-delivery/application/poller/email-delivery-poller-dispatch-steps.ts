@@ -47,6 +47,7 @@ export const DEFER_RETRY_MS = 5 * 60_000;
 export { EMAIL_SEND_RATE_LIMIT_RETRY_MS };
 
 export class EmailDeliveryPollerDispatchSteps {
+  private readonly renewalMs: number;
   private readonly store: EmailDispatchAttemptOutcomePort;
   private readonly credentials: EmailCredentialActionabilityPort;
   private readonly cipher: EmailPayloadCipherPort;
@@ -66,6 +67,7 @@ export class EmailDeliveryPollerDispatchSteps {
   }
 
   constructor(dependencies: EmailDeliveryPollerDispatchDependencies) {
+    this.renewalMs = Math.max(dependencies.leaseMs, 20_000);
     this.store = dependencies.store;
     this.credentials = dependencies.credentials;
     this.cipher = dependencies.cipher;
@@ -317,10 +319,12 @@ export class EmailDeliveryPollerDispatchSteps {
     // The same statement refuses an Undeliverable Recipient, after every wait
     // above, so a listing committed during them still stops this send (#2237).
     let reservation: EmailAttemptReservation;
+    const attemptedAt = this.now();
     try {
       reservation = await this.store.reserveAttempt({
         id: request.id,
-        attemptedAt: this.now(),
+        attemptedAt,
+        leaseExpiresAt: new Date(attemptedAt.getTime() + this.renewalMs),
         owner: this.options.owner,
         recipient: message.recipient,
       });
@@ -328,7 +332,7 @@ export class EmailDeliveryPollerDispatchSteps {
       await this.pause.releaseProbe(permit.probeToken);
       throw error;
     }
-    if (reservation !== 'reserved') {
+    if (typeof reservation === 'string') {
       await this.pause.releaseProbe(permit.probeToken);
       if (reservation === 'recipient_undeliverable') {
         return this.maintenance.cancel(
@@ -362,6 +366,16 @@ export class EmailDeliveryPollerDispatchSteps {
     ) {
       await this.pause.releaseProbe(permit.probeToken);
       return this.maintenance.cancel(request, 'credential_expired', handoffAt);
+    }
+
+    // ADR-0241: reservation latency spends the lease; reply receipt cannot restart it.
+    if (reservation.leaseExpiresAt.getTime() - handoffAt.getTime() < 15_000) {
+      await this.pause.releaseProbe(permit.probeToken);
+      await this.maintenance.releaseUnspentAttempt(
+        request,
+        new Date(handoffAt.getTime() + 60_000),
+      );
+      return 'deferred';
     }
 
     let response: EmailProviderResponse;

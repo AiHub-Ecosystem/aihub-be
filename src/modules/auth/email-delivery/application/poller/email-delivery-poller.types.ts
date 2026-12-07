@@ -47,6 +47,7 @@ export interface EmailDeliveryPollerOptions
 }
 
 export type EmailDeliveryPollerDispatchDependencies = {
+  readonly leaseMs: number;
   readonly store: EmailDispatchAttemptOutcomePort;
   readonly credentials: EmailCredentialActionabilityPort;
   readonly cipher: EmailPayloadCipherPort;

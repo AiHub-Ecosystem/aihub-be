@@ -48,7 +48,7 @@ import {
   sandboxTestRedisUrl,
   testDatabaseUrl,
 } from '../shared/database';
-import { openFlushedSandboxRedis } from '../shared/flushed-sandbox-redis';
+import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 import { waitFor } from '../shared/wait-for';
 import {
   createTenantIdentity,
