@@ -64,6 +64,13 @@ const sarif = JSON.parse(readFileSync(sarifPath, 'utf8')) as {
   readonly runs?: readonly SarifRun[];
 };
 
+const hasResults = (sarif.runs ?? []).some(
+  (run) => (run.results ?? []).length > 0,
+);
+if (process.argv.includes('--require-results') && !hasResults) {
+  process.exit(1);
+}
+
 const ruleNames = new Map<string, string>();
 for (const rule of sarif.runs?.[0]?.tool?.driver?.rules ?? []) {
   ruleNames.set(rule.id, rule.name ?? rule.id);

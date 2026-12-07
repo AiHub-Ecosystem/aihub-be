@@ -251,12 +251,19 @@ jobs:
           path: temp/dast/zap-results.sarif.json
           if-no-files-found: warn
 
+      # An empty SARIF still creates a Code Scanning check that can stay
+      # queued forever. The artifact above keeps the durable copy.
+      - name: Check the SARIF has results
+        id: sarif
+        if: always()
+        run: if node --import tsx scripts/ci/dast/dast-gate.ts "$DAST_DIR/zap-results.sarif.json" --require-results; then echo "has_results=true" >> "$GITHUB_OUTPUT"; else echo "has_results=false" >> "$GITHUB_OUTPUT"; fi
+
       # ZAP's SARIF names findings by URL, which the Code Scanning ingestion
       # has been known to reject; the artifact above is the durable publish
       # and this upload is best-effort. Fork pull requests cannot write to
       # Code Scanning at all.
       - name: Upload SARIF to Code Scanning
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && steps.sarif.outputs.has_results == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
