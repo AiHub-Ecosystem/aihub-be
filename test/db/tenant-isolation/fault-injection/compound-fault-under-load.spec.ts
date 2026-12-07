@@ -24,6 +24,7 @@ import { createTestPool } from '../../shared/database';
 import { createTenantIsolationRedis } from '../fixtures';
 
 import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
+import { requiredMetricSum } from '../../../support/metrics/metric-sample';
 import { eventually, postgresThroughProxy, redisTarget } from './fault-targets';
 
 // The compound case of #2019: the AI Service hangs and PostgreSQL is slow
@@ -74,20 +75,6 @@ function parse(answer: HttpAnswer | undefined, ms: number): Answer {
   };
 }
 
-/** Sum of every sample of one metric in the worker's exposition. */
-async function metricSum(worker: TestWorker, name: string): Promise<number> {
-  const text = await (await fetch(`${worker.url}${METRICS_ROUTE_PATH}`)).text();
-  return text
-    .split('\n')
-    .filter(
-      (line) => line.startsWith(`${name} `) || line.startsWith(`${name}{`),
-    )
-    .reduce(
-      (sum, line) => sum + Number(line.slice(line.lastIndexOf(' ') + 1)),
-      0,
-    );
-}
-
 describe('compound dependency fault under load in one app process', () => {
   const pool = createTestPool();
   const raw = createTenantIsolationRedis();
@@ -97,6 +84,7 @@ describe('compound dependency fault under load in one app process', () => {
   let providerInFlight = 0;
   let providerPeakInFlight = 0;
   let organization: GradingOrganization | undefined;
+  let providerOrigin: string | undefined;
   let worker: TestWorker | undefined;
 
   beforeAll(async () => {
@@ -116,8 +104,10 @@ describe('compound dependency fault under load in one app process', () => {
       });
     });
     const redis = redisTarget();
+    const downstreamUrl = await listen(provider);
+    providerOrigin = new URL(downstreamUrl).origin;
     worker = await startWorker({
-      downstreamUrl: await listen(provider),
+      downstreamUrl,
       databaseUrl: target.url,
       redisUrl: `redis://${redis.host}:${redis.port}${redis.database}`,
     });
@@ -165,6 +155,7 @@ describe('compound dependency fault under load in one app process', () => {
     const app = worker as TestWorker;
     const tenant = organization as GradingOrganization;
     const pid = app.child.pid;
+    const metricsUrl = `${app.url}${METRICS_ROUTE_PATH}`;
     // Warm the grading path before the faults. Otherwise the app's PostgreSQL
     // pool opens its first connections through the slowed proxy and every
     // caller misses the API-key cache, so the whole load can be refused
@@ -177,7 +168,11 @@ describe('compound dependency fault under load in one app process', () => {
     providerHangs = false;
     expect((await grade(app, tenant)).status).toBe(200);
     providerPeakInFlight = 0;
-    const heapBefore = await metricSum(app, 'aihub_process_heap_used_bytes');
+    const heapBefore = await requiredMetricSum(
+      metricsUrl,
+      'aihub_process_heap_used_bytes',
+      'positive',
+    );
 
     providerHangs = true;
     await postgres.setMode('slow');
@@ -188,11 +183,20 @@ describe('compound dependency fault under load in one app process', () => {
       while (sampling) {
         peakHeap = Math.max(
           peakHeap,
-          await metricSum(app, 'aihub_process_heap_used_bytes'),
+          await requiredMetricSum(
+            metricsUrl,
+            'aihub_process_heap_used_bytes',
+            'positive',
+          ),
         );
         peakDownstreamQueued = Math.max(
           peakDownstreamQueued,
-          await metricSum(app, 'aihub_downstream_pool_queued'),
+          await requiredMetricSum(
+            metricsUrl,
+            'aihub_downstream_pool_queued',
+            'non-negative',
+            { origin: providerOrigin as string },
+          ),
         );
         // real-timer-ok: the fault-injection lane samples a real app process under load
         await new Promise((resolve) => setTimeout(resolve, 250));
