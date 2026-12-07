@@ -168,6 +168,12 @@ were absent from earlier rows; the `JOB_COLUMNS` copy was confirmed directly.
 | N17 | `src/modules/auth/shared/infrastructure/postgres-auth.client.spec.ts:21`, `src/modules/identity/shared/infrastructure/postgres-identity.client.spec.ts:29`, and `src/modules/persistence/infrastructure/prisma-raw.spec.ts:7` (28 lines x2–3): repeated fake `$transaction` fixture. | owner: `fakePrismaClient`                                                |
 | N18 | `src/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository.ts:30` and `src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-row.ts:42` (26 lines x2): byte-identical `JOB_COLUMNS` SQL list.                                        | solved in 4fe2216e                                                       |
 
+## Found in the 2026-12-07 code-quality audit
+
+| #   | Site                                                                      | Status                                          |
+| --- | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| Q1  | Five CLI specs duplicated the `runCli` subprocess helper and `CliResult`. | owner: `runCli` in `test/support/cli-runner.ts` |
+
 ## Struck (already solved)
 
 - #724 (count usability) — solved in `793875ef`
