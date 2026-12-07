@@ -266,6 +266,12 @@ The email provider's confirmation that it accepted an **Email Delivery Request**
 for sending. It does not establish delivery to the recipient's inbox.
 _Avoid_: email delivered, inbox delivery, send success without qualification.
 
+**Refund Intent**:
+Durable evidence that one identified email attempt reservation ought to be
+refunded. It is separate from the attempt counter and from the provider capacity
+already charged for the call.
+_Avoid_: refund completed, delivery failure.
+
 **Unknown Email Outcome**:
 An unresolved **Email Delivery Request** outcome after a possible provider
 handoff. It establishes neither provider rejection nor non-delivery.
