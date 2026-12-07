@@ -256,6 +256,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       v2Store.reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'other@example.com',
       }),
@@ -272,6 +273,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       v1Store.reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'old@example.com',
       }),
@@ -308,6 +310,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       storeFor(v2Only).reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'expired@example.com',
       }),
@@ -362,6 +365,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       storeFor(secrets).reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient,
       });
@@ -379,6 +383,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       v2OnlyStore.reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'second@example.com',
       }),
@@ -397,6 +402,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       storeFor(v2Only).reserveAttempt({
         id: requestId,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'someone@example.com',
       }),
@@ -468,6 +474,7 @@ describe('Undeliverable Recipient protection across key retirement (#2307)', () 
       storeFor(v2Only).reserveAttempt({
         id: held,
         attemptedAt: NOW,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         owner: OWNER,
         recipient: 'alpha@example.com',
       }),

@@ -146,6 +146,7 @@ describe('email delivery request repository', () => {
           id,
           attemptedAt,
           owner,
+          leaseExpiresAt: new Date(NOW.getTime() + 60_000),
           recipient: 'person@example.com',
         });
         const outcome = await repository.markProviderAccepted(authClient, {
@@ -252,6 +253,7 @@ describe('email delivery request repository', () => {
       id,
       attemptedAt,
       owner,
+      leaseExpiresAt: new Date(NOW.getTime() + 60_000),
       recipient: 'person@example.com',
     });
     await repository.recordFailedAttempt(authClient, {
@@ -345,6 +347,7 @@ describe('email delivery request repository', () => {
         id,
         attemptedAt: new Date(Date.UTC(2026, 9, 5, 12, attempt)),
         owner,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: 'person@example.com',
       });
     }
@@ -354,6 +357,7 @@ describe('email delivery request repository', () => {
         id,
         attemptedAt: new Date(),
         owner,
+        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
         recipient: 'person@example.com',
       }),
     ).rejects.toThrow(/queued state|attempts/i);
