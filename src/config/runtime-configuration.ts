@@ -956,7 +956,7 @@ export function initializeRuntimeConfiguration(
 /**
  * Installs the snapshot loaded from an explicit environment, validated like the
  * process one. Only a test composition root calls it, through
- * `test/support/test-runtime-configuration.ts` (#1551); boot keeps
+ * `test/support/runtime/test-runtime-configuration.ts` (#1551); boot keeps
  * `initializeRuntimeConfiguration`.
  */
 export function replaceRuntimeConfiguration(

@@ -29,7 +29,7 @@ import {
   createTenantIsolationRedis,
 } from '../fixtures';
 
-import type { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   metricValue,

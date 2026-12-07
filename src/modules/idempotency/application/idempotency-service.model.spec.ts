@@ -5,7 +5,7 @@ import * as fc from 'fast-check';
 import { AppError } from '@/common/errors/app-error';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 
-import { PROPERTY_OPTIONS } from '../../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../../test/support/fixtures/property-options';
 import { createIdempotencyFingerprint } from './idempotency-fingerprint';
 import {
   IDEMPOTENCY_RETENTION_MS,

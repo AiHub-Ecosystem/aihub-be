@@ -14,7 +14,7 @@ import { isRecord } from '@/common/is-record';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
 import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
 
-import { bashExecutable } from '../../support/bash';
+import { bashExecutable } from '../../support/runtime/bash';
 
 import {
   type DeliberateOptionals,
@@ -24,7 +24,7 @@ import {
   driftBetween,
   emittedRequestFrom,
   expectedRequestFrom,
-} from '../../support/smoke-request-contract';
+} from '../../support/speaking/smoke-request-contract';
 
 // #1403: the Speaking smoke helper is operational tooling that nothing else
 // exercises against the contract. Its request is derived here from the

@@ -13,15 +13,15 @@ import {
   seedTenantIsolation,
 } from '../fixtures';
 
-import { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 
 export {
   eventually,
   metricValue,
   rejection,
   timed,
-} from '../../../support/fault-timing';
-import { eventually, metricValue } from '../../../support/fault-timing';
+} from '../../../support/gateway/fault-timing';
+import { eventually, metricValue } from '../../../support/gateway/fault-timing';
 
 export function redisUnavailableCount(
   seam: RedisProtectionSeam,

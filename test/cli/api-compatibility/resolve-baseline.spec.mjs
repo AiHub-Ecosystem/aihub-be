@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 
 import { resolveBaseline } from '../../../scripts/ci/api-compatibility/resolve-baseline.mjs';
-import { bashExecutable } from '../../support/bash.ts';
+import { bashExecutable } from '../../support/runtime/bash.ts';
 
 const PRODUCTION = 'a'.repeat(40);
 const SANDBOX = 'b'.repeat(40);

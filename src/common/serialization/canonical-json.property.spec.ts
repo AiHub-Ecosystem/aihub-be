@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 
 import { isRecord } from '@/common/is-record';
 
-import { PROPERTY_OPTIONS } from '../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../test/support/fixtures/property-options';
 import { canonicalJson } from './canonical-json';
 
 const POLLUTING_KEYS = ['__proto__', 'constructor', 'prototype'] as const;

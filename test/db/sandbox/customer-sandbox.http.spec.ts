@@ -37,9 +37,9 @@ import {
 } from '@/modules/metering/public/dispatch-attempts';
 import { RUNTIME_CONNECTION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { flushOwnedRedisDatabase } from '../../../scripts/checks/db-lane/ownership';
-import { fixtureJson } from '../../support/json-fixtures';
-import { TcpFaultProxy } from '../../support/tcp-fault-proxy';
-import { withWritingErrorPriorityCapture } from '../../support/writing-error-priority-fixture';
+import { fixtureJson } from '../../support/fixtures/json-fixtures';
+import { withWritingErrorPriorityCapture } from '../../support/fixtures/writing-error-priority-fixture';
+import { TcpFaultProxy } from '../../support/gateway/tcp-fault-proxy';
 import {
   createSandboxTestPool,
   createSandboxTestRedis,

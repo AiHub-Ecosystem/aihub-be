@@ -1,4 +1,4 @@
-import { runCli } from '../../support/cli-runner';
+import { runCli } from '../../support/cli/cli-runner';
 
 describe('usage prune CLI', () => {
   it('emits a safe configuration failure and exits operationally', async () => {

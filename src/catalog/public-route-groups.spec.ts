@@ -1,4 +1,4 @@
-import { servedRouteShapes } from '../../test/support/route-handler-statuses';
+import { servedRouteShapes } from '../../test/support/fixtures/route-handler-statuses';
 import { OPERATION_CATALOG } from './operation-catalog';
 import { OPERATION_IDS, isOperationId } from './operation-id';
 import {

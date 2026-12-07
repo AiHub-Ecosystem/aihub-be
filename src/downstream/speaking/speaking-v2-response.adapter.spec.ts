@@ -1,7 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { parseSpeakingV2PartResult } from './speaking-v2-part-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking-v2-question-response.adapter';
 import { parseSpeakingV2TestResult } from './speaking-v2-test-response.adapter';

@@ -2,7 +2,7 @@ import { runGuardedTransaction } from '@/modules/persistence/infrastructure/pris
 import { createPrismaClient } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
-import type { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 import { createTestPool } from '../../shared/database';
 import { eventually, postgresThroughProxy, timed } from './fault-targets';
 

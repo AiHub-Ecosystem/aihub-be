@@ -1,6 +1,6 @@
 import { ulid } from 'ulid';
 
-import { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 import {
   type HttpAnswer,
   type TestWorker,

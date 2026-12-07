@@ -1,4 +1,4 @@
-import { type Drift, schemaDrift } from './support/schema-drift';
+import { type Drift, schemaDrift } from './support/fixtures/schema-drift';
 
 type Schema = Record<string, unknown>;
 

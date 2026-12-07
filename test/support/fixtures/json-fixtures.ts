@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecord } from '@/common/is-record';
 
-const FIXTURES = join(__dirname, '../fixtures');
+const FIXTURES = join(__dirname, '../../fixtures');
 
 /** Absolute path to a fixture directory, for specs that enumerate it. */
 export function fixtureDirectory(

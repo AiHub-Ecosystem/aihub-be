@@ -60,14 +60,14 @@ import {
   WritingGradingController,
   WritingV2GradingController,
 } from '@/modules/writing/public/grading';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import {
   GRADED_REQUEST_GUARDS,
   GRADED_REQUEST_INTERCEPTORS,
   GRADED_REQUEST_OPERATIONS,
   REQUIRED_OPERATION_METADATA,
-} from '../../../test/support/cross-module-identity';
-import { fixtureJson } from '../../../test/support/json-fixtures';
-import { useTestRuntimeConfiguration } from '../../../test/support/test-runtime-configuration';
+} from '../../../test/support/gateway/cross-module-identity';
+import { useTestRuntimeConfiguration } from '../../../test/support/runtime/test-runtime-configuration';
 
 function operationsServedBy(controller: { prototype: object }): string[] {
   const prototype = controller.prototype as Record<string, unknown>;

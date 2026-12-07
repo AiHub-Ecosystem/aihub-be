@@ -29,14 +29,14 @@ import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempo
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import { fixtureJson } from '../../../../../../test/support/fixtures/json-fixtures';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
-} from '../../../../../../test/support/cross-module-identity';
-import { fixtureJson } from '../../../../../../test/support/json-fixtures';
-import { useTestRuntimeConfiguration } from '../../../../../../test/support/test-runtime-configuration';
+} from '../../../../../../test/support/gateway/cross-module-identity';
+import { useTestRuntimeConfiguration } from '../../../../../../test/support/runtime/test-runtime-configuration';
 import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
 const session = '11111111-1111-4111-8111-111111111111';

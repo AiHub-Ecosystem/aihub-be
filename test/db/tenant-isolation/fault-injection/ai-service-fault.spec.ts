@@ -19,7 +19,7 @@ import { createHttpOperationDispatcher } from '../../../support/gateway/http-ope
 
 import { createTenantIsolationRedis } from '../fixtures';
 
-import { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   inflight,

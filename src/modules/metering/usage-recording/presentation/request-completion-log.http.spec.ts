@@ -56,7 +56,7 @@ import {
   type UsageRecord,
 } from '@/modules/metering/usage-recording/application/usage-repository.port';
 import { registerRequestHooks } from '@/register-request-hooks';
-import { getOwnPrototypeMethod } from '../../../../../test/support/own-prototype-method';
+import { getOwnPrototypeMethod } from '../../../../../test/support/gateway/own-prototype-method';
 
 const GRADE_OPERATION = OPERATION_CATALOG['writing.task1.grade'];
 const GRADE_URL = GRADE_OPERATION.path;

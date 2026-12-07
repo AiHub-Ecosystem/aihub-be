@@ -170,9 +170,9 @@ were absent from earlier rows; the `JOB_COLUMNS` copy was confirmed directly.
 
 ## Found in the 2026-12-07 code-quality audit
 
-| #   | Site                                                                      | Status                                          |
-| --- | ------------------------------------------------------------------------- | ----------------------------------------------- |
-| Q1  | Five CLI specs duplicated the `runCli` subprocess helper and `CliResult`. | owner: `runCli` in `test/support/cli-runner.ts` |
+| #   | Site                                                                      | Status                                              |
+| --- | ------------------------------------------------------------------------- | --------------------------------------------------- |
+| Q1  | Five CLI specs duplicated the `runCli` subprocess helper and `CliResult`. | owner: `runCli` in `test/support/cli/cli-runner.ts` |
 
 ## Struck (already solved)
 

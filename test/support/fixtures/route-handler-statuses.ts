@@ -21,7 +21,7 @@ import { isRecord } from '@/common/is-record';
  * and a spec compares them.
  */
 
-const SOURCE_ROOT = join(__dirname, '../../src');
+const SOURCE_ROOT = join(__dirname, '../../../src');
 
 type Controller = new (...args: never[]) => object;
 type Handler = (...args: never[]) => unknown;

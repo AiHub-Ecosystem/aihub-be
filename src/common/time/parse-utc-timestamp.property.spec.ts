@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 
-import { PROPERTY_OPTIONS } from '../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../test/support/fixtures/property-options';
 import { parseUtcTimestamp } from './parse-utc-timestamp';
 
 const pad = (value: number): string => String(value).padStart(2, '0');

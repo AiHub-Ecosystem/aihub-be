@@ -1,3 +1,7 @@
+import { captureTestRuntimeEnvBaseline } from './test-runtime-configuration';
+
+captureTestRuntimeEnvBaseline();
+
 const bunJest = jest as unknown as {
   mocked?: <T>(source: T) => jest.Mocked<T>;
   advanceTimersByTime: (milliseconds: number) => void;

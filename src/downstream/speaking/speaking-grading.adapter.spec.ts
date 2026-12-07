@@ -3,7 +3,7 @@ import { Blob } from 'node:buffer';
 import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { UserIdentityMode } from '@/common/request-context/request-context';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { speakingGradingJsonAdapter } from './speaking-grading-json.adapter';
 import {
   parseSpeakingGradingError,

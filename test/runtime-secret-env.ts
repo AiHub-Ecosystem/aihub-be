@@ -1,4 +1,5 @@
 import { createTestSigningKey } from '../scripts/checks/jest/test-signing-key.cjs';
+import { captureTestRuntimeEnvBaseline } from './support/runtime/test-runtime-configuration';
 
 process.env['NODE_ENV'] = 'test';
 process.env['AIHUB_RUNTIME_SECRET_SOURCE'] = 'env';
@@ -24,3 +25,5 @@ process.env['AIHUB_AUTH_MFA_CURRENT_KEY_ID'] = 'jest-auth-mfa-2026';
 process.env['AIHUB_AUTH_MFA_KEYS'] = JSON.stringify({
   'jest-auth-mfa-2026': Buffer.alloc(32, 8).toString('base64'),
 });
+// Snapshot the setup environment before any suite can mutate process.env.
+captureTestRuntimeEnvBaseline();

@@ -3,7 +3,7 @@ import { type TestWorker, startWorker } from '../../dispatch/app-worker';
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/tcp-fault-proxy';
+} from '../../../support/gateway/tcp-fault-proxy';
 import { postgresThroughProxy, redisThroughProxy } from './fault-targets';
 
 // The readiness probe gives each dependency 1 s, so one /ready answer is

@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 
-import { PROPERTY_OPTIONS } from '../../../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../../../test/support/fixtures/property-options';
 import { parseQuotaMonth, quotaMonth, quotaPeriod } from './quota-period';
 
 const instantArbitrary = fc.date({

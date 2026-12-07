@@ -14,7 +14,7 @@ import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/
 import {
   requestContractFailures,
   requestSchema,
-} from './support/provider-request-contract';
+} from './support/fixtures/provider-request-contract';
 
 type Json = Record<string, unknown>;
 function jsonObject(value: unknown): Json {

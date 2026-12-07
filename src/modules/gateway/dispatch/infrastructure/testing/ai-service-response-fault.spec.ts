@@ -16,7 +16,7 @@ import {
   metricValue,
   rejection,
   timed,
-} from '../../../../../../test/support/fault-timing';
+} from '../../../../../../test/support/gateway/fault-timing';
 
 // The AI Service answers, but with a status or body the matrix maps to a
 // client error (#2019, 14-degraded-mode-matrix.md "AI Services" rows).

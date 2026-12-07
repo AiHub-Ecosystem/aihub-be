@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma-client/client';
 
-import { deferred } from '../../../../test/support/prisma-client-fake';
+import { deferred } from '../../../../test/support/runtime/prisma-client-fake';
 
 import {
   isRowlessWrite,

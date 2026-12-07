@@ -33,7 +33,7 @@ import {
   type ApiKeyCredential,
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const VALID_API_KEY = `aihub_sk_${'C'.repeat(43)}`;
 

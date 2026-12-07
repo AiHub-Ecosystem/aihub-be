@@ -5,7 +5,7 @@ import { isRecord } from '@/common/is-record';
 import { SpeakingGradeResponseSchema } from '@/contracts/speaking/grading';
 import { parseSpeakingGradeResponse } from '@/downstream/speaking/speaking-grading-response.adapter';
 
-import { schemaDrift } from './support/schema-drift';
+import { schemaDrift } from './support/fixtures/schema-drift';
 
 // What AI Speaking publishes about its grading response, compared with the
 // schema AIHUB checks that response against. AIHUB's schema was built from one

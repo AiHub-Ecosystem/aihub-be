@@ -1,4 +1,4 @@
-import { lintFixture } from './support/lint-fixture';
+import { lintFixture } from './support/runtime/lint-fixture';
 
 const LINT_ARGS = [
   '--no-script',

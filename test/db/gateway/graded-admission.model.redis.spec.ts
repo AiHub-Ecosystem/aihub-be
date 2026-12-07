@@ -14,8 +14,8 @@ import { quotaKeyForMonth } from '@/modules/metering/public/quota-counter';
 import { createRedisMeteringClient } from '@/modules/metering/quota/infrastructure/redis-metering.client';
 import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
-import { PROPERTY_OPTIONS } from '../../support/property-options';
-import { monthOf, startOfNextMonth } from '../../support/quota-months';
+import { PROPERTY_OPTIONS } from '../../support/fixtures/property-options';
+import { monthOf, startOfNextMonth } from '../../support/fixtures/quota-months';
 import { sandboxTestRedisUrl } from '../shared/database';
 import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 

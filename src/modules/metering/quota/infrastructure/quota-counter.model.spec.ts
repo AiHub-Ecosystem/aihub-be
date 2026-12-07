@@ -6,11 +6,11 @@ import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key
 import { QuotaReconciliationService } from '@/modules/metering/quota/application/quota-reconciliation';
 import type { QuotaReconciliationSnapshotPort } from '@/modules/metering/quota/application/quota-reconciliation.port';
 
-import { PROPERTY_OPTIONS } from '../../../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../../../test/support/fixtures/property-options';
 import {
   monthOf,
   startOfNextMonth,
-} from '../../../../../test/support/quota-months';
+} from '../../../../../test/support/fixtures/quota-months';
 import type { RedisMeteringClient } from './redis-metering.client';
 import { RedisQuotaCounter } from './redis-quota-counter';
 import { RedisQuotaReconciliationCounter } from './redis-quota-reconciliation.counter';

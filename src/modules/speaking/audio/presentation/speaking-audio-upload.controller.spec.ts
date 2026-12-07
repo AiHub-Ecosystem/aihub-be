@@ -39,7 +39,7 @@ import {
   type SpeakingAudioUploadIntent,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 function uploadUrlBody(response: { json(): unknown }) {
   return Value.Parse(SpeakingAudioUploadUrlResponseSchema, response.json());

@@ -15,8 +15,8 @@ import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-
 import { ProcessSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/process-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
+import { fixtureJson } from '../../support/fixtures/json-fixtures';
 import { createHttpOperationDispatcher } from '../../support/gateway/http-operation-dispatcher.testing';
-import { fixtureJson } from '../../support/json-fixtures';
 import {
   ASSET_ID,
   FakeAudioRepository,

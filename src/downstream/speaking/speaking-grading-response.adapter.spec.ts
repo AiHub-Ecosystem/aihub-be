@@ -1,7 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { parseSpeakingGradeResponse } from './speaking-grading-response.adapter';
 
 type Json = Record<string, unknown>;

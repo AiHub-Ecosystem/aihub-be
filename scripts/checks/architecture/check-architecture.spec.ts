@@ -2813,7 +2813,7 @@ describe('production code cannot replace the runtime configuration (#1623)', () 
   it('accepts a spec and the test helper', () => {
     const result = checkFixtures([
       [
-        'test/support/test-runtime-configuration.ts',
+        'test/support/runtime/test-runtime-configuration.ts',
         "import { replaceRuntimeConfiguration } from '@/config/runtime-configuration';\nexport const install = replaceRuntimeConfiguration;\n",
       ],
       [

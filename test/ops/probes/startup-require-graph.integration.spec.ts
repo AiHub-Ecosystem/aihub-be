@@ -9,8 +9,8 @@ import {
   stopChild,
   waitForChild,
   withBootEnvironment,
-} from '../../support/built-app-boot';
-import { useTestRuntimeConfiguration } from '../../support/test-runtime-configuration';
+} from '../../support/runtime/built-app-boot';
+import { useTestRuntimeConfiguration } from '../../support/runtime/test-runtime-configuration';
 
 interface LoadedModules {
   readonly openApi: string[];

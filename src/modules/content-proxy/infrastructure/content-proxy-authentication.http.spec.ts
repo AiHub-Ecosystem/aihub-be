@@ -26,7 +26,7 @@ import {
   ApiKeyAuthenticator,
   type ApiKeyRecord,
   hashApiKey,
-} from '../../../../test/support/cross-module-identity';
+} from '../../../../test/support/gateway/cross-module-identity';
 import { HttpLegacyContentClient } from './http-legacy-content.client';
 import { RedisContentRateLimiter } from './redis-content-rate-limiter';
 

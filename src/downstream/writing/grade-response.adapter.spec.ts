@@ -2,7 +2,7 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppError } from '@/common/errors/app-error';
 import { GradeResponseSchema } from '@/contracts/writing/grading';
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { parseGradeResponse } from './grade-response.adapter';
 
 function fixture(name: string): unknown {

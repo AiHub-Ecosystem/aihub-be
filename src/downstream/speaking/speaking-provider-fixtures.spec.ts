@@ -4,7 +4,7 @@ import {
   fixtureDirectory,
   fixtureJson,
   fixtureStrings,
-} from '../../../test/support/json-fixtures';
+} from '../../../test/support/fixtures/json-fixtures';
 
 // Every captured AI Speaking body: the success fixture and the failure
 // captures (#247). They are scrubbed by hand; this keeps them scrubbed.

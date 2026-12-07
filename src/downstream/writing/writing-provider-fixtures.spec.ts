@@ -4,7 +4,7 @@ import {
   fixtureDirectory,
   fixtureJson,
   fixtureStrings,
-} from '../../../test/support/json-fixtures';
+} from '../../../test/support/fixtures/json-fixtures';
 
 // Every captured AI Writing body that survived the #1760 dead-capture
 // cleanup. The responses legitimately carry Vietnamese provider feedback

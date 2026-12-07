@@ -50,7 +50,7 @@ import {
   isWritingChartContentType,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
-import { fixtureJson } from '../support/json-fixtures';
+import { fixtureJson } from '../support/fixtures/json-fixtures';
 
 const task1 = fixtureJson('ai-writing', 'grade-task1.request.json') as {
   question: string;

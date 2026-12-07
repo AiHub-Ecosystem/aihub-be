@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -35,6 +37,19 @@ export function buildStagedCommandEnv(options) {
     }
   }
   return env;
+}
+
+/**
+ * Keys declared in the repo-root `.env`. Bun auto-loads that file into this
+ * process, and spawned commands inherit it; PATH is never stripped.
+ * @returns {string[]}
+ */
+function localEnvKeys() {
+  const envFile = resolve(repositoryRoot, '.env');
+  if (!existsSync(envFile)) return [];
+  return Object.keys(parseEnv(readFileSync(envFile, 'utf8'))).filter(
+    (key) => key !== 'PATH',
+  );
 }
 
 /** @param {string} command @param {string[]} args @param {{ env?: Record<string, string | undefined> }} [options] */
@@ -112,10 +127,16 @@ export function runStagedChecks({ stagedFiles, runCommand: run = runCommand }) {
 
   if (sourceFiles.length > 0) {
     // #1894: Bun auto-loads .env at startup, injecting dev services (REDIS_URL,
-    // DATABASE_URL) into process.env. When Jest inherits REDIS_URL, AppModule in
-    // HTTP/auth integration suites instantiates live Redis connections that hang
-    // during app.close() in afterAll and exceed the 5s hook timeout. Strip
-    // connection strings to keep the staged unit lane hermetic.
+    // DATABASE_URL) and dev flags into process.env, which the Jest child
+    // inherits. Inheriting REDIS_URL makes AppModule in HTTP/auth integration
+    // suites open live Redis connections that hang during app.close(); dev
+    // flags silently change the config defaults suites assert on. Strip every
+    // .env key so the staged unit lane runs hermetically, like CI.
+    const strippedKeys = new Set([
+      'REDIS_URL',
+      'DATABASE_URL',
+      ...localEnvKeys(),
+    ]);
     exitCode = run(
       process.execPath,
       [
@@ -128,10 +149,9 @@ export function runStagedChecks({ stagedFiles, runCommand: run = runCommand }) {
         ...sourceFiles,
       ],
       {
-        env: {
-          REDIS_URL: undefined,
-          DATABASE_URL: undefined,
-        },
+        env: Object.fromEntries(
+          [...strippedKeys].map((key) => [key, undefined]),
+        ),
       },
     );
   }

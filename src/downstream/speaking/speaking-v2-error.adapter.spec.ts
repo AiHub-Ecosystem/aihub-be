@@ -1,4 +1,4 @@
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { parseSpeakingV2ProviderError } from './speaking-v2-error.adapter';
 
 describe('parseSpeakingV2ProviderError', () => {

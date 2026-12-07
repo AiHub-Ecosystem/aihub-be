@@ -19,8 +19,8 @@ import {
   REQUIRED_API_KEY_SCOPE_METADATA,
   REQUIRED_OPERATION_METADATA,
   RequireApiKeyScope,
-} from '../../../test/support/cross-module-identity';
-import { getOwnPrototypeMethod } from '../../../test/support/own-prototype-method';
+} from '../../../test/support/gateway/cross-module-identity';
+import { getOwnPrototypeMethod } from '../../../test/support/gateway/own-prototype-method';
 
 type Handler = (...args: never[]) => unknown;
 interface Controller_ {

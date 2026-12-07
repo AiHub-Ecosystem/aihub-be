@@ -41,7 +41,7 @@ import {
   type JwksKeyProviderPort,
 } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const RequestIdEnvelopeSchema = Type.Object({
   error: Type.Object({ request_id: Type.String({ pattern: '^req_' }) }),

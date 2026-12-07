@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { bashExecutable } from '../../../test/support/bash.ts';
+import { bashExecutable } from '../../../test/support/runtime/bash.ts';
 import {
   AREAS,
   CI_JOBS,

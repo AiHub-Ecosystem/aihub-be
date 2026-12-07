@@ -23,7 +23,7 @@ import {
 import { createTestPool } from '../../shared/database';
 import { createTenantIsolationRedis } from '../fixtures';
 
-import type { TcpFaultProxy } from '../../../support/tcp-fault-proxy';
+import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
 import { eventually, postgresThroughProxy, redisTarget } from './fault-targets';
 
 // The compound case of #2019: the AI Service hangs and PostgreSQL is slow

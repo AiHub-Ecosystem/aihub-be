@@ -7,7 +7,7 @@ import {
   MODEL_QUOTE_MAX_LENGTH,
   MODEL_TEXT_MAX_LENGTH,
 } from '@/contracts/model-text';
-import { withWritingErrorPriorityCapture } from '../../test/support/writing-error-priority-fixture';
+import { withWritingErrorPriorityCapture } from '../../test/support/fixtures/writing-error-priority-fixture';
 import { parseSpeakingGradeResponse } from './speaking/speaking-grading-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking/speaking-v2-question-response.adapter';
 import { parseGradeResponse } from './writing/grade-response.adapter';

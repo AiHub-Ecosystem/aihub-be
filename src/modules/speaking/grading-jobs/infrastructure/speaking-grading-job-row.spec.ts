@@ -1,6 +1,6 @@
 import { isRecord } from '@/common/is-record';
 import { parseSpeakingV2QuestionResult } from '@/downstream/speaking/speaking-v2-question-response.adapter';
-import { fixtureJson } from '../../../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
 import {
   type SpeakingGradingJobRow,
   isKeyUniquenessViolation,

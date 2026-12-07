@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { bashExecutable } from '../../support/bash';
+import { bashExecutable } from '../../support/runtime/bash';
 
 // A re-run of a half-deployed release must finish it, and a failed attempt must
 // not leave the scheduled host jobs suspended (#1381, #1382). The remote script

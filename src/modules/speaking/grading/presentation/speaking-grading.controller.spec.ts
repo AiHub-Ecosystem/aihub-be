@@ -44,12 +44,12 @@ import {
 } from '@/modules/speaking/grading/application/speaking-upload-ceiling';
 import { registerSpeakingJsonBodyCancellation } from '@/modules/speaking/grading/presentation/fastify-speaking-json-body.hook';
 import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
-import { aiSpeakingFixture } from '../../../../../test/support/json-fixtures';
+import { aiSpeakingFixture } from '../../../../../test/support/fixtures/json-fixtures';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 import {
   FakeAudioRepository,
   speakingAsset,
 } from '../../../../../test/support/speaking/speaking-grading-jobs.fixtures';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
 
 const speakingResponseSchema = Type.Object({
   meta: Type.Object({ operation: Type.String() }),

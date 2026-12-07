@@ -32,8 +32,8 @@ import {
 } from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
 import { SpeakingV2WorkflowEngine } from '@/modules/speaking/grading/application/speaking-v2-workflow-engine';
 import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
-import { aiSpeakingFixture } from '../../../../../test/support/json-fixtures';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { aiSpeakingFixture } from '../../../../../test/support/fixtures/json-fixtures';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const PROVIDER = 'https://ai-speaking.test';
 const PROVIDER_AUTH = {

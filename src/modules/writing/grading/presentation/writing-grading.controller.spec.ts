@@ -27,8 +27,8 @@ import {
   QUOTA_COUNTER,
   type QuotaCounterPort,
 } from '@/modules/metering/public/quota-counter';
-import { fixtureJson } from '../../../../../test/support/json-fixtures';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const Task1FixtureSchema = Type.Object(
   {

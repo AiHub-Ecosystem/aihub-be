@@ -33,7 +33,7 @@ import type {
   SpeakingGradingJobWithOrganizationClass,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 
-import { fixtureJson } from '../json-fixtures';
+import { fixtureJson } from '../fixtures/json-fixtures';
 
 export const speakingJobMeteringTelemetry =
   new PrometheusMeteringTelemetryAdapter();

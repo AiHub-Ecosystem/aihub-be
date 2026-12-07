@@ -1,4 +1,4 @@
-import { runCli } from '../../support/cli-runner';
+import { runCli } from '../../support/cli/cli-runner';
 
 function recentDays(): readonly [string, string] {
   const day = 24 * 60 * 60 * 1000;

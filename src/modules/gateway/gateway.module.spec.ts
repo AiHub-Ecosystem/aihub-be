@@ -17,7 +17,7 @@ import {
   RUNTIME_SECRET_PROVIDER,
   type RuntimeSecretProvider,
 } from '@/modules/secrets/application/runtime-secret-provider.port';
-import { useTestRuntimeConfiguration } from '../../../test/support/test-runtime-configuration';
+import { useTestRuntimeConfiguration } from '../../../test/support/runtime/test-runtime-configuration';
 import { GatewayModule } from './gateway.module';
 
 const FIXTURES = join(__dirname, '../../../test/fixtures');

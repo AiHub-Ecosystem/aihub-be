@@ -1,4 +1,4 @@
-import { runCli } from '../../support/cli-runner';
+import { runCli } from '../../support/cli/cli-runner';
 
 describe('organization suspension CLI', () => {
   it.each([

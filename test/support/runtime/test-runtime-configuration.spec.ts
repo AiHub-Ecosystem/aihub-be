@@ -37,6 +37,18 @@ describe('useTestRuntimeConfiguration (#1551)', () => {
     );
   });
 
+  it('keeps the setup baseline when a suite mutated process.env', () => {
+    process.env['AIHUB_ALLOW_UNAUTHENTICATED_DEV'] = 'true';
+    try {
+      useTestRuntimeConfiguration();
+      expect(getRuntimeConfiguration().AIHUB_ALLOW_UNAUTHENTICATED_DEV).toBe(
+        false,
+      );
+    } finally {
+      delete process.env['AIHUB_ALLOW_UNAUTHENTICATED_DEV'];
+    }
+  });
+
   it('drops a variable overridden with undefined', () => {
     useTestRuntimeConfiguration({ AIHUB_PRODUCTION_HOST: 'api.aihub.test' });
     expect(getRuntimeConfiguration().AIHUB_PRODUCTION_HOST).toBe(

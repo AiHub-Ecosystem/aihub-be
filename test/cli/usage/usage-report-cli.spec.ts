@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { runCli } from '../../support/cli-runner';
+import { runCli } from '../../support/cli/cli-runner';
 
 function recentWindow(): readonly [string, string] {
   const to = new Date(Date.now() - 60_000);

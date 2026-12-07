@@ -6,7 +6,7 @@ import { Prisma } from '@prisma-client/client';
 import {
   deferred,
   fakePrismaClient,
-} from '../../../../../test/support/prisma-client-fake';
+} from '../../../../../test/support/runtime/prisma-client-fake';
 
 import {
   createIdentityTransactionRunner,

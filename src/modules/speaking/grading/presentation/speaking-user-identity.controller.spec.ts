@@ -25,7 +25,7 @@ import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/orga
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const FIXTURE_URL = 'https://ai-speaking.test';
 const multipartUrl = '/v1/ielts/speaking/grading';

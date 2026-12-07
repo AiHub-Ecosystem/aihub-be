@@ -1,6 +1,6 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { GradeTask1Request } from '@/contracts/writing/grading';
-import { fixtureJson } from '../../../test/support/json-fixtures';
+import { fixtureJson } from '../../../test/support/fixtures/json-fixtures';
 import { task1GradeAdapter } from './task1-grade.adapter';
 
 function fixture(name: string): unknown {

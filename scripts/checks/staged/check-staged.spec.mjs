@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   rmdirSync,
@@ -11,6 +13,7 @@ import {
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import {
   buildStagedCommandEnv,
   parseStagedPaths,
@@ -21,6 +24,21 @@ const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
+
+function expectedStrippedEnv() {
+  const envFile = join(repositoryRoot, '.env');
+  const localKeys = existsSync(envFile)
+    ? Object.keys(parseEnv(readFileSync(envFile, 'utf8'))).filter(
+        (key) => key !== 'PATH',
+      )
+    : [];
+  return Object.fromEntries(
+    [...new Set(['REDIS_URL', 'DATABASE_URL', ...localKeys])].map((key) => [
+      key,
+      undefined,
+    ]),
+  );
+}
 
 await test('parses staged paths as NUL-delimited names', () => {
   assert.deepEqual(
@@ -97,12 +115,7 @@ await test('checks only staged source files and finds their related Jest tests',
         'scripts/checks/example.mjs',
         'test/feature.spec.ts',
       ],
-      {
-        env: {
-          REDIS_URL: undefined,
-          DATABASE_URL: undefined,
-        },
-      },
+      { env: expectedStrippedEnv() },
     ],
   ]);
 });
@@ -163,7 +176,7 @@ await test('stops after the first failing staged check', () => {
   ]);
 });
 
-await test('spawns Jest with REDIS_URL and DATABASE_URL stripped from env (#1894)', () => {
+await test('spawns Jest with connection strings and local .env keys stripped (#1894)', () => {
   let jestOptions;
   runStagedChecks({
     stagedFiles: ['src/feature.ts'],
@@ -173,12 +186,7 @@ await test('spawns Jest with REDIS_URL and DATABASE_URL stripped from env (#1894
     },
   });
 
-  assert.deepEqual(jestOptions, {
-    env: {
-      REDIS_URL: undefined,
-      DATABASE_URL: undefined,
-    },
-  });
+  assert.deepEqual(jestOptions.env, expectedStrippedEnv());
 });
 
 await test('staged JavaScript fixture fails type-aware rules beyond floating promises (#2257)', () => {

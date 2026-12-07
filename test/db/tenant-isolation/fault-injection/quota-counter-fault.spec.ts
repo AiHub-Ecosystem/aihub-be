@@ -26,7 +26,7 @@ import {
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/tcp-fault-proxy';
+} from '../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   redisThroughProxy,

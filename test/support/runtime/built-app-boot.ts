@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
  * startup path rather than a Nest test module.
  */
 
-export const REPOSITORY_ROOT = resolve(__dirname, '../..');
+export const REPOSITORY_ROOT = resolve(__dirname, '../../..');
 export const BUILT_MAIN = join(REPOSITORY_ROOT, 'dist', 'main.js');
 
 export interface BootEnvironment {

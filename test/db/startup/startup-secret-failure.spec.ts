@@ -6,7 +6,7 @@ import {
   stopChild,
   waitForExit,
   withBootEnvironment,
-} from '../../support/built-app-boot';
+} from '../../support/runtime/built-app-boot';
 
 // The Vault startup row of the #2019 degraded-mode matrix: a required runtime
 // secret that is missing, malformed, or incomplete stops the built app before

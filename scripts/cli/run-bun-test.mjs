@@ -17,7 +17,7 @@ const BASE_ARGS = [
   '--preload',
   './test/silence-nest-logger.ts',
   '--preload',
-  './test/support/bun-jest-compat.ts',
+  './test/support/runtime/bun-jest-compat.ts',
   '--path-ignore-patterns=test/db/**',
   '--path-ignore-patterns=temp/**',
 ];

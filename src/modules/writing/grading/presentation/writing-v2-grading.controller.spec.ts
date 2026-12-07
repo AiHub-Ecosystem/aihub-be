@@ -22,9 +22,9 @@ import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/a
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
-import { fixtureJson } from '../../../../../test/support/json-fixtures';
-import { useTestRuntimeConfiguration } from '../../../../../test/support/test-runtime-configuration';
-import { withWritingErrorPriorityCapture } from '../../../../../test/support/writing-error-priority-fixture';
+import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
+import { withWritingErrorPriorityCapture } from '../../../../../test/support/fixtures/writing-error-priority-fixture';
+import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const PROVIDER_URL = 'https://ai-writing.test';
 const ORGANIZATION_ID = 'org_writing_v2';

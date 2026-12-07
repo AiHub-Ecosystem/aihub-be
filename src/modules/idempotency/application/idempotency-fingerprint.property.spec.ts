@@ -6,7 +6,7 @@ import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import { isOperationId } from '@/catalog/operation-id';
 import { isRecord } from '@/common/is-record';
 
-import { PROPERTY_OPTIONS } from '../../../../test/support/property-options';
+import { PROPERTY_OPTIONS } from '../../../../test/support/fixtures/property-options';
 import {
   type IdempotencyFingerprintInput,
   createIdempotencyFingerprint,
