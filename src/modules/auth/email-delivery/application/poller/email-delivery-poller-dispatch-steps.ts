@@ -368,7 +368,7 @@ export class EmailDeliveryPollerDispatchSteps {
       return this.maintenance.cancel(request, 'credential_expired', handoffAt);
     }
 
-    // ADR-0237: reservation latency spends the lease; reply receipt cannot restart it.
+    // ADR-0241: reservation latency spends the lease; reply receipt cannot restart it.
     if (reservation.leaseExpiresAt.getTime() - handoffAt.getTime() < 15_000) {
       await this.pause.releaseProbe(permit.probeToken);
       await this.maintenance.releaseUnspentAttempt(

@@ -1,4 +1,5 @@
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import { listUndeliverableRecipient } from '../email-receipts/undeliverable-recipient-listing';
 import {
   ADDRESS,
   NOW,
@@ -13,7 +14,6 @@ import {
   allowProviderOutagePermit,
   allowSendRateReservation,
 } from './email-dispatch-permits';
-import { listUndeliverableRecipient } from './undeliverable-recipient-listing';
 
 const { pool, client, store, reset, close } = leaseDatabase();
 beforeEach(reset);

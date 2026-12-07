@@ -9,8 +9,8 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
-import { createPostgresAuthClient } from './postgres-auth.client';
+} from '../../shared/database';
+import { createPostgresAuthClient } from '../postgres-auth.client';
 
 export const NOW = new Date('2026-12-07T12:00:00.000Z');
 export const ADDRESS = 'lease-proof@example.com';

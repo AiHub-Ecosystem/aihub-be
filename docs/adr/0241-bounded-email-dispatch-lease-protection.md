@@ -1,4 +1,4 @@
-# ADR-0237: Bound email dispatch lease protection and recovery
+# ADR-0241: Bound email dispatch lease protection and recovery
 
 - Status: Accepted; implemented locally (#1348), release pending.
 - Date: 2026-12-06

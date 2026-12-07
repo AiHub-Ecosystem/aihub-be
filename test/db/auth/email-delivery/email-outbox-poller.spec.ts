@@ -2318,6 +2318,7 @@ describe('email outbox dispatch poller', () => {
           id: taken.id,
           attemptedAt: LATER,
           owner: OWNER_B,
+          leaseExpiresAt: new Date(LATER.getTime() + 60_000),
           recipient: taken.email,
         });
         const held = await rowOf(taken.id);
