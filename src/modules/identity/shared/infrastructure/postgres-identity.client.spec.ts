@@ -1,7 +1,12 @@
 import { Buffer } from 'node:buffer';
 
 import { isRecord } from '@/common/is-record';
-import { Prisma, PrismaClient } from '@prisma-client/client';
+import { Prisma } from '@prisma-client/client';
+
+import {
+  deferred,
+  fakePrismaClient,
+} from '../../../../../test/support/prisma-client-fake';
 
 import {
   createIdentityTransactionRunner,
@@ -13,53 +18,14 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function identityClient(
   query: (...args: unknown[]) => Promise<readonly Record<string, unknown>[]>,
   execute: (...args: unknown[]) => Promise<number> = async () => 0,
 ) {
-  const queryRaw = jest.fn(query);
-  const executeRaw = jest.fn(execute);
-  let outcome: 'committed' | 'rolled back' | undefined;
-  const transaction = jest.fn(
-    async (
-      callback: (client: Prisma.TransactionClient) => Promise<unknown>,
-      _options?: { readonly maxWait?: number; readonly timeout?: number },
-    ) => {
-      try {
-        const result = await callback({
-          $queryRawUnsafe: queryRaw,
-          $executeRawUnsafe: executeRaw,
-        } as unknown as Prisma.TransactionClient);
-        outcome = 'committed';
-        return result;
-      } catch (error) {
-        outcome = 'rolled back';
-        throw error;
-      }
-    },
-  );
-  const prisma = {
-    $queryRawUnsafe: queryRaw,
-    $executeRawUnsafe: executeRaw,
-    $transaction: transaction,
-  } as unknown as PrismaClient;
-
+  const fake = fakePrismaClient(query, execute);
   return {
-    client: createIdentityTransactionRunner(prisma),
-    queryRaw,
-    executeRaw,
-    transaction,
-    outcome: () => outcome,
+    ...fake,
+    client: createIdentityTransactionRunner(fake.client),
   };
 }
 
