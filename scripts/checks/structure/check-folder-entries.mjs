@@ -10,7 +10,10 @@
  *     roots the grouping sentence names (test/, test/cli/, test/integration/,
  *     test/db/). The database lane is measured as its own root (#1829)
  *     because it runs under separate test commands and database fixtures,
- *     not as part of the generic integration-spec root.
+ *     not as part of the generic integration-spec root. Each direct
+ *     subfolder of test/db/ keeps the same 15-entry ceiling (#2340); the
+ *     three already over it are baselined in the allowlist below and may
+ *     not grow until they are split by concern.
  *   - Exempt trees (#1829): test/fixtures/ holds captured or generated
  *     provider payloads, and prisma/migrations/ is append-only migration
  *     history. Their entry counts track those artifacts, not authored
@@ -25,10 +28,10 @@
  * below. An entry is a debt record, not a permission to grow: it pins the
  * count the folder held when it was recorded, the live count is printed on
  * every run, and a folder that gains entries past its baseline fails. The
- * allowlist is expected to shrink as the tracked reductions land — it is
- * empty since #1770 brought scripts/checks back under the ceiling — and a
- * folder measured back within its ceiling while still listed is reported for
- * removal.
+ * allowlist is expected to shrink as the tracked reductions land — since
+ * #1770 it records only the three test/db concern folders baselined by
+ * #2340, and a folder measured back within its ceiling while still listed
+ * is reported for removal.
  */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,7 +77,13 @@ export const LAYER_DIRS = new Set([
  * than being ignored.
  * @type {Map<string, {baseline: number, note: string}>}
  */
-export const ALLOWLIST = new Map();
+export const ALLOWLIST = new Map([
+  // #2340: baselined at the direct-entry count each folder held when the
+  // test/db subfolder ceiling landed; split by concern to remove an entry.
+  ['test/db/auth', { baseline: 41, note: '#2340 tracks the reduction' }],
+  ['test/db/identity', { baseline: 29, note: '#2340 tracks the reduction' }],
+  ['test/db/shared', { baseline: 25, note: '#2340 tracks the reduction' }],
+]);
 
 /** @returns {Map<string, {baseline: number, note: string}>} */
 export function allowlistForRun() {
@@ -119,6 +128,25 @@ export function collectLayerFolders(dir, rel) {
     out.push(...collectLayerFolders(child, childRel));
   }
   return out;
+}
+
+/**
+ * Direct subfolders of one measured root, as posix-relative paths (#2340:
+ * the concern folders kept directly under test/db/).
+ * @param {string} dir @param {string} rel @returns {string[]}
+ */
+export function collectDirectSubfolders(dir, rel) {
+  return listDir(dir)
+    .filter((entry) => {
+      try {
+        readdirSync(join(dir, entry), { withFileTypes: true });
+        return true;
+      } catch {
+        return false; // a file, not a directory
+      }
+    })
+    .map((entry) => `${rel}/${entry}`)
+    .sort();
 }
 
 /**
@@ -181,6 +209,15 @@ function run() {
         count: listDir(join(root, folder)).length,
         ceiling: SCRIPTS_CEILING,
         allowlisted: allowlist.get(folder),
+      }),
+    );
+  for (const rel of collectDirectSubfolders(join(root, 'test/db'), 'test/db'))
+    report(
+      evaluateFolder({
+        folder: rel,
+        count: listDir(join(root, rel)).length,
+        ceiling: SCRIPTS_CEILING,
+        allowlisted: allowlist.get(rel),
       }),
     );
   for (const rel of collectLayerFolders(
