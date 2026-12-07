@@ -17,6 +17,74 @@ and migration container. `@prisma/client` lists the CLI as an optional peer;
 the CLI is a devDependency, so the production reinstall in the `Dockerfile` leaves
 it out, and the `Image boot` job fails if `node_modules/prisma` is in the image.
 
+## UTC application sessions (#2324)
+
+The shared PostgreSQL pool requests `TimeZone=UTC` in the effective startup
+options and verifies the session before lending each new or replacement
+connection. Conflicting URL timezone options cannot override this fixed policy;
+unrelated supported options remain in place, including driver-inherited
+`PGOPTIONS` when explicit startup options are absent or empty. The stock Prisma
+adapter is unchanged. This applies to runtime, control-plane write/read, email daily-budget,
+and updated Operator clients. Do not change a managed session's timezone in
+business code. There is no new timezone environment variable or schema migration,
+and no database-wide or role-wide default change is required.
+
+Verification shares the connection attempt's existing deadline: a checkout
+waits at most 250 ms for a slot, the first attempt gets 3 seconds after acquiring
+one, and retries finish within 1 second of the original request. A failed,
+mismatched, or timed-out verification disposes the connection without running or
+replaying business work. Readiness reports the affected dependency unavailable;
+existing database-failure translation and unsuccessful Operator billing output
+remain unchanged. Internal `postgres_session_verification_failed` diagnostics
+contain only pool, connection roles, and the fixed reason `mismatch`,
+`query_failure`, or `timeout`, never the URL or driver error text.
+
+Supported transaction-mode PgBouncer tracks `TimeZone` per client and restores it
+when assigning a backend. Its backend `connect_query` is not proof of UTC: errors
+there are logged and ignored. Keep the existing prepared-statement and timeout
+configuration. The database-lane UTC regressions require PostgreSQL 16 and real
+PgBouncer rendered from the same template as CI (`v1.26.1-p0`,
+`max_prepared_statements=100`); unit fakes alone do not prove backend reassignment.
+
+### Rollout and rollback
+
+Under a separately authorized release, drain incoming requests and background
+work before stopping each serving process; wait for in-flight work and close its
+pools through normal shutdown. Restart every Production and Sandbox serving and
+background process with the updated build, and use the updated Operator build
+for all commands. Replace long-lived Operator processes too. Connections remain
+lazy and gain the invariant when opened; restarting only one process does not
+replace another process's connections. Check affected readiness and bounded
+verification diagnostics after restart. PgBouncer deployment and capacity
+approval are separate work, not prerequisites authorized by this change.
+
+During mixed-version operation, old processes and their existing or replacement
+connections retain the prior limitation. A green probe from a new process says
+nothing about old processes. Rolling application code back restores that
+limitation; drain and restart consistently, record the rollback interval, and do
+not claim full protection during an overlap. No timestamp reversal, schema
+rollback, shared default edit, or closed-month recomputation accompanies rollback.
+
+### Historical assessment
+
+Local or CI proof does not establish deployed settings or customer impact.
+Investigate history only with separately authorized evidence: identify process
+versions and serving intervals, the actual direct/pooler route and role, URL
+startup options, database/role settings at that time, and available session
+timezone or connection provenance. Current defaults or a timestamp alone cannot
+prove a historical session's timezone. Preserve gaps and uncertainty rather than
+assuming a constant offset, especially across daylight-saving transitions.
+
+If provenance confirms an affected interval, correlate request IDs and original
+usage evidence with its sessions before assessing billing membership or expiry
+decisions. Preserve original usage records, adjustments, and closure evidence;
+do not shift timestamps, overwrite closures, or recompute closed statements.
+Confirmed billing corrections follow [ADR-0097](adr/0097-billing-statements-adjustments-and-closed-months.md)
+and its amendments: append an auditable adjustment naming the affected requests
+or period, with actor and reason; correct a closed period through the next open
+month. This connection rule preserves supplied instants, not the source clock
+owned by #1990/#1991 or the adoption-report predicate owned by #2175.
+
 ## Database test lane ownership
 
 `bun run test:db` and `bun run test:tenant-isolation` use the local services from

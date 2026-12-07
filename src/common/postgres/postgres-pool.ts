@@ -21,6 +21,11 @@ import {
   isRetryableConnectError,
   nextBackoffMs,
 } from './postgres-pool-backoff';
+import {
+  postgresSessionUnavailable,
+  utcPostgresConfig,
+  verifyPostgresUtc,
+} from './postgres-session';
 
 const logger = new Logger('PostgresPool');
 const pools = new Map<PostgresPoolName, Set<Pool>>();
@@ -138,6 +143,7 @@ type PoolConnectCallback = (
  * open, new and queued requests are refused at once instead of waiting.
  */
 class TransactionSafePool extends Pool {
+  private readonly verified = new WeakSet<PoolClient>();
   private readonly maxConnections: number;
   private readonly maxWaiters: number;
   private readonly waiting: PendingConnect[] = [];
@@ -152,7 +158,7 @@ class TransactionSafePool extends Pool {
       transactionStatus: string,
     ) => void,
   ) {
-    super(config);
+    super(utcPostgresConfig(config));
     this.breaker = new PoolStarvationBreaker((state) =>
       this.onBreakerChange(state),
     );
@@ -192,6 +198,8 @@ class TransactionSafePool extends Pool {
       attempts: 0,
       backoffMs: 0,
       retryTimer: undefined,
+      refuseVerification: undefined,
+      expiresAt: Date.now() + POSTGRES_ACQUISITION_TIMEOUT_MS,
       deadline: Date.now() + POSTGRES_ACQUISITION_TIMEOUT_MS,
       ceiling: Date.now() + POSTGRES_RETRY_CEILING_MS,
       timer: setTimeout(
@@ -221,6 +229,7 @@ class TransactionSafePool extends Pool {
     // attempt gets its own budget so a slow handshake is not mistaken for a
     // database outage.
     clearTimeout(request.timer);
+    request.expiresAt = Date.now() + POSTGRES_CONNECT_TIMEOUT_MS;
     request.timer = setTimeout(
       () => this.expire(request),
       POSTGRES_CONNECT_TIMEOUT_MS,
@@ -239,6 +248,7 @@ class TransactionSafePool extends Pool {
     // The ceiling is always earlier than the first attempt's 3 s expiry, which
     // counts from a slot held no earlier than the request was made.
     clearTimeout(request.timer);
+    request.expiresAt = request.ceiling;
     request.timer = setTimeout(() => this.expire(request), remaining);
   }
 
@@ -248,12 +258,14 @@ class TransactionSafePool extends Pool {
     request.attempts += 1;
 
     const onConnect: PoolConnectCallback = (error, client, done) => {
+      if (!request.settled && Date.now() >= request.expiresAt)
+        this.expire(request);
       if (request.settled) {
         if (client !== undefined) done(true);
         this.releaseSlot();
         return;
       }
-      if (retried) {
+      if (retried && (client === undefined || this.verified.has(client))) {
         this.observe(() =>
           observePostgresConnectRetryLatency(
             this.poolName,
@@ -285,6 +297,15 @@ class TransactionSafePool extends Pool {
         this.deliverError(request, failure);
         return;
       }
+      if (!this.verified.has(client)) {
+        request.refuseVerification = () => {
+          this.reportVerification('timeout');
+          done(true);
+          this.releaseSlot();
+        };
+        void this.verify(request, client, done, onConnect);
+        return;
+      }
       clearTimeout(request.timer);
       request.settled = true;
       this.breaker.success();
@@ -310,6 +331,29 @@ class TransactionSafePool extends Pool {
     }
   }
 
+  private async verify(
+    request: PendingConnect,
+    client: PoolClient,
+    done: (release?: Error | boolean) => void,
+    onConnect: PoolConnectCallback,
+  ): Promise<void> {
+    const reason = await verifyPostgresUtc(client);
+    if (request.settled) return;
+    if (Date.now() >= request.expiresAt) {
+      this.expire(request);
+      return;
+    }
+    request.refuseVerification = undefined;
+    if (reason !== undefined) {
+      this.reportVerification(reason);
+      done(true);
+      onConnect(postgresSessionUnavailable(), undefined, () => undefined);
+    } else {
+      this.verified.add(client);
+      onConnect(undefined, client, done);
+    }
+  }
+
   private expire(request: PendingConnect): void {
     if (request.settled) return;
     request.settled = true;
@@ -318,6 +362,8 @@ class TransactionSafePool extends Pool {
       if (index >= 0) this.waiting.splice(index, 1);
     }
     this.recordFailure();
+    request.refuseVerification?.();
+    request.refuseVerification = undefined;
     if (request.retryTimer !== undefined) {
       // Between attempts no connect callback is pending to give the slot back.
       clearTimeout(request.retryTimer);
@@ -330,6 +376,19 @@ class TransactionSafePool extends Pool {
   private shed(request: PendingConnect): void {
     this.observe(() => recordPostgresPoolShed(this.poolName));
     this.fail(request, poolAcquisitionTimeout());
+  }
+
+  private reportVerification(
+    reason: 'mismatch' | 'query_failure' | 'timeout',
+  ): void {
+    this.observe(() =>
+      logger.warn({
+        event: 'postgres_session_verification_failed',
+        pool: this.poolName,
+        roles: rolesByPool.get(this) ?? [],
+        reason,
+      }),
+    );
   }
 
   /** A request ended without a connection; enough in a row open the breaker. */
@@ -431,6 +490,8 @@ interface PendingConnect {
   attempts: number;
   backoffMs: number;
   retryTimer: ReturnType<typeof setTimeout> | undefined;
+  refuseVerification: (() => void) | undefined;
+  expiresAt: number;
 }
 
 function poolAcquisitionTimeout(): Error {
