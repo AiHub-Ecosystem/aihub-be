@@ -462,6 +462,11 @@ jobs:
       - name: Generate the runtime Prisma client
         run: node scripts/generate/generate-prisma-client.mjs --runtime
 
+      # The startup require-graph suite boots dist/main.js; without this
+      # build it skipped silently in the unit job (#2341).
+      - name: Build application for startup probes
+        run: bun run build
+
       - name: Run unit tests with retries and flakiness tracking
         run: node scripts/ci/flaky-tests/run.mjs
         env:

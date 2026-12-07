@@ -14,6 +14,22 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const REPOSITORY_ROOT = resolve(__dirname, '../../..');
 export const BUILT_MAIN = join(REPOSITORY_ROOT, 'dist', 'main.js');
 
+export type BuiltMainGate = 'run' | 'skip' | 'fail';
+
+/**
+ * Whether a built-application suite may run, must skip (local checkout
+ * without a build), or must fail (CI without a build: the owning job builds
+ * first, so a missing dist means the wiring regressed — a silent skip would
+ * report green without executing anything, #2341).
+ */
+export function builtMainGate(
+  builtMainExists: boolean,
+  ciEnvironment: string | undefined,
+): BuiltMainGate {
+  if (builtMainExists) return 'run';
+  return ciEnvironment === 'true' ? 'fail' : 'skip';
+}
+
 export interface BootEnvironment {
   readonly directory: string;
   readonly environment: NodeJS.ProcessEnv;

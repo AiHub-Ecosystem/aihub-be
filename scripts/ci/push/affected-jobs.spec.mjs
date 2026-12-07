@@ -391,3 +391,19 @@ await test('the workflow applies the plan through its outputs', () => {
       `the gate reads AFFECTED_${name} without receiving it`,
     );
 });
+
+await test('the unit job builds before running tests so startup probes execute (#2341)', () => {
+  const testJobStart = WORKFLOW.indexOf('\n  test:');
+  const testJob = WORKFLOW.slice(
+    testJobStart,
+    WORKFLOW.indexOf('\n  unit-repeatability:', testJobStart),
+  );
+  const buildAt = testJob.indexOf('run: bun run build');
+  const testsAt = testJob.indexOf('flaky-tests/run.mjs');
+
+  assert.ok(buildAt !== -1, 'the unit job must build the application');
+  assert.ok(
+    testsAt !== -1 && buildAt < testsAt,
+    'the build must run before the unit tests',
+  );
+});

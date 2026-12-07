@@ -6,6 +6,7 @@ import {
   BUILT_MAIN,
   REPOSITORY_ROOT,
   bootWithEnvironment,
+  builtMainGate,
   stopChild,
   waitForChild,
   withBootEnvironment,
@@ -45,7 +46,16 @@ async function runProbe(
   return { result };
 }
 
-const withBuild = existsSync(BUILT_MAIN) ? describe : describe.skip;
+// In CI the unit job builds the application before this suite (#2341): a
+// missing dist there is a wiring regression and must fail, not skip green.
+const gate = builtMainGate(existsSync(BUILT_MAIN), process.env['CI']);
+if (gate === 'fail') {
+  throw new Error(
+    `Built application missing at ${BUILT_MAIN} in CI; the unit job must run bun run build before this suite.`,
+  );
+}
+
+const withBuild = gate === 'run' ? describe : describe.skip;
 
 withBuild('startup require graph (#227)', () => {
   beforeAll(() => {
