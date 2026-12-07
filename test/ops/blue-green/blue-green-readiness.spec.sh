@@ -2,25 +2,12 @@
 # Keeps deployment readiness compatible with existing images during script-path moves.
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  exit 1
-}
-
-assert_equals() {
-  [[ "$1" == "$2" ]] || fail "$3: expected '$2', got '$1'"
-}
-
-assert_fails() {
-  if "$@" >/dev/null 2>&1; then
-    fail "expected failure: $*"
-  fi
-}
+source test/ops/blue-green/blue-green-spec-helpers.sh
 
 extract() {
   awk -v name="$1" '

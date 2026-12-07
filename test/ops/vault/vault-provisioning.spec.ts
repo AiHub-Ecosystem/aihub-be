@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const repositoryRoot = join(__dirname, '..', '..');
+const repositoryRoot = join(__dirname, '..', '..', '..');
 const temporaryRoot = join(repositoryRoot, 'temp');
 const provisioner = join(
   repositoryRoot,

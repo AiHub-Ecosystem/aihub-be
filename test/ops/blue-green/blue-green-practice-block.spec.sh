@@ -7,7 +7,7 @@
 # the rendered policy into a real nginx and counts upstream requests.
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
 cleanup() {
@@ -19,8 +19,8 @@ cleanup() {
 trap cleanup EXIT
 require_runtime="${PRACTICE_BLOCK_REQUIRE_RUNTIME:-0}"
 
-# shellcheck source=test/ops/blue-green-spec-helpers.sh
-source test/ops/blue-green-spec-helpers.sh
+# shellcheck source=test/ops/blue-green/blue-green-spec-helpers.sh
+source test/ops/blue-green/blue-green-spec-helpers.sh
 source scripts/ops/blue-green/rate-counter-cutover.sh
 rate_transition_required() { printf 'false\n'; }
 

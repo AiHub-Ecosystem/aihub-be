@@ -8,13 +8,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicApiMajorV1 } from '../support/catalog/public-api-major-v1';
+import { publicApiMajorV1 } from '../../support/catalog/public-api-major-v1';
 
 import { isRecord } from '@/common/is-record';
 import { ALLOWED_EXTENSIONS } from '@/modules/speaking/public/fastify-speaking-multipart.parser';
 import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
 
-import { bashExecutable } from '../support/bash';
+import { bashExecutable } from '../../support/bash';
 
 import {
   type DeliberateOptionals,
@@ -24,7 +24,7 @@ import {
   driftBetween,
   emittedRequestFrom,
   expectedRequestFrom,
-} from '../support/smoke-request-contract';
+} from '../../support/smoke-request-contract';
 
 // #1403: the Speaking smoke helper is operational tooling that nothing else
 // exercises against the contract. Its request is derived here from the
@@ -33,7 +33,7 @@ import {
 // CI instead of failing an operator's rollback check.
 
 const OPERATION_ID = 'speaking.grading';
-const repositoryRoot = join(__dirname, '..', '..');
+const repositoryRoot = join(__dirname, '..', '..', '..');
 const helper = join(
   repositoryRoot,
   'scripts',

@@ -6,7 +6,7 @@
 # Docker and Compose, so no Docker, nginx or sudo is needed.
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
 STATE_DIR="$test_root/state"

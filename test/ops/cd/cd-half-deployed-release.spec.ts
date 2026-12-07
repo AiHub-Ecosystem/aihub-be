@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { bashExecutable } from '../support/bash';
+import { bashExecutable } from '../../support/bash';
 
 // A re-run of a half-deployed release must finish it, and a failed attempt must
 // not leave the scheduled host jobs suspended (#1381, #1382). The remote script
@@ -19,7 +19,7 @@ import { bashExecutable } from '../support/bash';
 // host-jobs installer, so the decisions it takes are observed, not assumed.
 
 const workflow = readFileSync(
-  resolve(__dirname, '../../.github/workflows/cd.yml'),
+  resolve(__dirname, '../../../.github/workflows/cd.yml'),
   'utf8',
 );
 
@@ -159,7 +159,10 @@ function runHostJobsStep(
     writeFileSync(
       finishHelper,
       readFileSync(
-        resolve(__dirname, '../../scripts/ops/host-jobs/finish-host-jobs.sh'),
+        resolve(
+          __dirname,
+          '../../../scripts/ops/host-jobs/finish-host-jobs.sh',
+        ),
         'utf8',
       ),
     );

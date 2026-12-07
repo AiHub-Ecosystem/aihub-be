@@ -6,7 +6,7 @@ import {
   PROSE_OBLIGATIONS,
 } from './degraded-mode-matrix-coverage';
 
-const ROOT = resolve(__dirname, '../..');
+const ROOT = resolve(__dirname, '../../..');
 const MATRIX = resolve(
   ROOT,
   'docs/superpowers/specs/2026-09-07-aihub/14-degraded-mode-matrix.md',

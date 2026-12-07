@@ -2489,14 +2489,14 @@ AIHUB_USER_IDENTITY_FILE="$HOME/speaking-user-identity" \
 ```
 
 CI compares the helper's request with the OpenAPI contract built from source
-(`test/ops/speaking-gateway-smoke-contract.spec.ts`): method, path, request
+(`test/ops/speaking-smoke/speaking-gateway-smoke-contract.spec.ts`): method, path, request
 headers, multipart fields and their requiredness in both directions, and the
 audio file extension the route accepts. The contract publishes no content type
 for a part, so none is compared. When
 the Speaking grading request changes, change the helper, this section, and the
 Integration Guide in the same pull request; CI fails if the helper falls
 behind. The identity-escaping and temporary-file checks stay in
-`test/ops/speaking-gateway-smoke.spec.sh`.
+`test/ops/speaking-smoke/speaking-gateway-smoke.spec.sh`.
 
 For an Organization with active identity verification, put a short-lived
 assertion signed by that Organization in the identity file instead of the
@@ -3204,7 +3204,7 @@ outside the aggregate allowance guarantee.
 
 Local evidence comes from the two-process real-Redis adapter proof, existing
 HTTP/fault lanes, and deploy/rollback boundary scenarios. Run
-`RATE_FORMAT_REQUIRE_RUNTIME=1 bash test/ops/blue-green-rate-format.spec.sh` for
+`RATE_FORMAT_REQUIRE_RUNTIME=1 bash test/ops/blue-green/blue-green-rate-format.spec.sh` for
 the real nginx HTTP gate proof (requires Docker and `nginx:1.28.3-alpine`). These
 checks do not constitute production rollout evidence.
 

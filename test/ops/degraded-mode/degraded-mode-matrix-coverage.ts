@@ -34,7 +34,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Runtime slot ingress / Active slot hangs, exits, or crash-loops': {
     tests: [
       {
-        file: 'test/ops/blue-green-route-withdrawal.spec.sh',
+        file: 'test/ops/blue-green/route/blue-green-route-withdrawal.spec.sh',
         titles: [
           'withdrawal retains active upstream',
           'second failure withdraws',
@@ -49,7 +49,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: 'test/ops/blue-green-route-ingress.spec.sh',
+          file: 'test/ops/blue-green/route/blue-green-route-ingress.spec.sh',
           titles: [
             'only static liveness is requested',
             'one health request per probe',

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 rsyslog_config="$repository_root/ops/logs/30-aihub-app-logs.conf"
 logrotate_config="$repository_root/ops/logs/aihub-app-logrotate"
 root_helper="$repository_root/ops/nginx/aihub-nginx-apply"

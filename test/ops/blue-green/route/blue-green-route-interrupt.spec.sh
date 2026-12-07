@@ -3,14 +3,14 @@
 # next watchdog run reconciles the flag with the live nginx config. Also
 # exercises the three probe outcomes (success, failed, unknown).
 set -Eeuo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../../.."
 if (($# == 0)); then
   for scenario in interrupt probe reconcile repair; do
     bash "$0" "$scenario"
   done
   exit 0
 fi
-source test/ops/blue-green-spec-helpers.sh
+source test/ops/blue-green/blue-green-spec-helpers.sh
 mkdir -p temp
 test_root="$(mktemp -d "$PWD/temp/route-interrupt.XXXXXX")"
 cleanup() {

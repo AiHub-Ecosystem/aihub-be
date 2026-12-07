@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 // #366: CD pulls with a read-only credential, deploys the digest CI published
 // instead of a tag, and fails when it cannot remove the registry login from the
 // host. The workflow is read as text; the host-side behaviour is pinned by
-// test/ops/blue-green-*.spec.sh.
+// test/ops/blue-green/**/*.spec.sh.
 
 const workflow = readFileSync('.github/workflows/cd.yml', 'utf8');
 

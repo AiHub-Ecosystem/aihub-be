@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-cd "$(dirname "$0")/../.."
-source test/ops/blue-green-spec-helpers.sh
+cd "$(dirname "$0")/../../../.."
+source test/ops/blue-green/blue-green-spec-helpers.sh
 mkdir -p temp
 test_root="$(mktemp -d "$PWD/temp/route-command.XXXXXX")"
 trap 'rm -rf -- "$test_root"; rmdir temp 2>/dev/null || true' EXIT

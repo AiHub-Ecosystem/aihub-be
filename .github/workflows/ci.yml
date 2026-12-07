@@ -611,38 +611,38 @@ jobs:
         run: bash test/cli/request-log-lookup.spec.sh
 
       - name: Exercise nginx upstream selection for port and socket slots
-        run: bash test/ops/blue-green-upstream.spec.sh
+        run: bash test/ops/blue-green/blue-green-upstream.spec.sh
 
       - name: Exercise nginx and Compose retention across rollback
-        run: bash test/ops/blue-green-config-retention.spec.sh
+        run: bash test/ops/blue-green/blue-green-config-retention.spec.sh
 
       - name: Exercise rollback image sourcing without a registry login
-        run: bash test/ops/blue-green-rollback-image.spec.sh
+        run: bash test/ops/blue-green/blue-green-rollback-image.spec.sh
 
       - name: Exercise resuming a half-deployed release past the caller-IP gate
-        run: bash test/ops/blue-green-resume.spec.sh
+        run: bash test/ops/blue-green/blue-green-resume.spec.sh
 
       - name: Exercise deployed status readiness reporting with stubs
-        run: bash test/ops/status-readiness.spec.sh
+        run: bash test/ops/probes/status-readiness.spec.sh
 
       - name: Exercise blue-green readiness probes across image revisions
-        run: bash test/ops/blue-green-readiness.spec.sh
+        run: bash test/ops/blue-green/blue-green-readiness.spec.sh
 
       - name: Exercise runtime route withdrawal and safe restoration
         env:
           ROUTE_WITHDRAWAL_REQUIRE_RUNTIME: "1"
         run: |
-          bash test/ops/blue-green-route-command.spec.sh
-          bash test/ops/blue-green-route-withdrawal.spec.sh
-          bash test/ops/blue-green-route-review.spec.sh
-          bash test/ops/blue-green-route-ingress.spec.sh
-          bash test/ops/blue-green-route-interrupt.spec.sh
+          bash test/ops/blue-green/route/blue-green-route-command.spec.sh
+          bash test/ops/blue-green/route/blue-green-route-withdrawal.spec.sh
+          bash test/ops/blue-green/route/blue-green-route-review.spec.sh
+          bash test/ops/blue-green/route/blue-green-route-ingress.spec.sh
+          bash test/ops/blue-green/route/blue-green-route-interrupt.spec.sh
 
       - name: Exercise edge probe failure tolerance and sustained outage detection
-        run: bash test/ops/blue-green-edge-monitor.spec.sh
+        run: bash test/ops/blue-green/blue-green-edge-monitor.spec.sh
 
       - name: Exercise Speaking gateway smoke identity handling with stubs
-        run: bash test/ops/speaking-gateway-smoke.spec.sh
+        run: bash test/ops/speaking-smoke/speaking-gateway-smoke.spec.sh
 
       - name: Install nginx for the Avatar upload ingress check
         run: sudo apt-get update && sudo apt-get install --yes nginx
@@ -655,7 +655,7 @@ jobs:
       - name: Exercise the Sandbox practice-session block for pre-assignment rollbacks
         env:
           PRACTICE_BLOCK_REQUIRE_RUNTIME: "1"
-        run: bash test/ops/blue-green-practice-block.spec.sh
+        run: bash test/ops/blue-green/blue-green-practice-block.spec.sh
 
   dev-restart-budget:
     name: Dev restart budget

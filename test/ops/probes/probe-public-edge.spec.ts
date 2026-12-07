@@ -6,7 +6,7 @@ const {
   requestCompletionId,
   startPublicHealthMonitor,
   validateHostname,
-} = require('../../scripts/ops/monitoring/probe-public-edge.cjs') as {
+} = require('../../../scripts/ops/monitoring/probe-public-edge.cjs') as {
   probeHost(
     this: void,
     hostname: string,
@@ -39,11 +39,11 @@ const {
 describe('public edge health probe', () => {
   it('runs public and dependency smoke checks through the blue-green CD helper', () => {
     const workflow = readFileSync(
-      resolve(__dirname, '../../.github/workflows/cd.yml'),
+      resolve(__dirname, '../../../.github/workflows/cd.yml'),
       'utf8',
     );
     const deployHelper = readFileSync(
-      resolve(__dirname, '../../scripts/ops/blue-green/blue-green-host.sh'),
+      resolve(__dirname, '../../../scripts/ops/blue-green/blue-green-host.sh'),
       'utf8',
     );
     const productionDeploy = workflow.slice(

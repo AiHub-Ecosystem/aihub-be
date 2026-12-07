@@ -866,18 +866,23 @@ await test('wrappers whose directory has no co-located suite select documentatio
 
 await test('the shell-spec gate selects test/ suites for blue-green and log wrappers (#1764)', () => {
   const listDir = (/** @type {string} */ dir) => {
-    if (dir === 'test/ops') {
+    if (dir === 'test/ops/blue-green') {
       return [
-        'app-log-sink-config.spec.sh',
-        'avatar-upload-limit.spec.sh',
         'blue-green-readiness.spec.sh',
         'blue-green-config-retention.spec.sh',
         'blue-green-resume.spec.sh',
         'blue-green-rollback-image.spec.sh',
         'blue-green-upstream.spec.sh',
         'blue-green-edge-monitor.spec.sh',
+        'blue-green-spec-helpers.sh',
         'other.spec.sh',
       ];
+    }
+    if (dir === 'test/ops/blue-green/route') {
+      return ['blue-green-route-review.spec.sh', 'other.spec.sh'];
+    }
+    if (dir === 'test/ops/probes') {
+      return ['app-log-sink-config.spec.sh', 'other.spec.sh'];
     }
     if (dir === 'test/cli') {
       return [
@@ -899,12 +904,13 @@ await test('the shell-spec gate selects test/ suites for blue-green and log wrap
     {
       script: 'test:shell-specs',
       args: [
-        'test/ops/blue-green-config-retention.spec.sh',
-        'test/ops/blue-green-edge-monitor.spec.sh',
-        'test/ops/blue-green-readiness.spec.sh',
-        'test/ops/blue-green-resume.spec.sh',
-        'test/ops/blue-green-rollback-image.spec.sh',
-        'test/ops/blue-green-upstream.spec.sh',
+        'test/ops/blue-green/blue-green-config-retention.spec.sh',
+        'test/ops/blue-green/blue-green-edge-monitor.spec.sh',
+        'test/ops/blue-green/blue-green-readiness.spec.sh',
+        'test/ops/blue-green/blue-green-resume.spec.sh',
+        'test/ops/blue-green/blue-green-rollback-image.spec.sh',
+        'test/ops/blue-green/blue-green-upstream.spec.sh',
+        'test/ops/blue-green/route/blue-green-route-review.spec.sh',
       ],
     },
   );
@@ -918,7 +924,7 @@ await test('the shell-spec gate selects test/ suites for blue-green and log wrap
     ),
     {
       script: 'test:shell-specs',
-      args: ['test/ops/app-log-sink-config.spec.sh'],
+      args: ['test/ops/probes/app-log-sink-config.spec.sh'],
     },
   );
   assert.deepEqual(
@@ -930,7 +936,7 @@ await test('the shell-spec gate selects test/ suites for blue-green and log wrap
     ),
     {
       script: 'test:shell-specs',
-      args: ['test/ops/app-log-sink-config.spec.sh'],
+      args: ['test/ops/probes/app-log-sink-config.spec.sh'],
     },
   );
   // #2008: the operator-installed S3 ingress fragment selects its own proof.

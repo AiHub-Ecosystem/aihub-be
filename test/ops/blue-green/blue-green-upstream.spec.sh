@@ -5,35 +5,12 @@
 # report and run against fixtures, so no Docker, nginx or sudo is needed.
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  exit 1
-}
-
-assert_equals() {
-  [[ "$1" == "$2" ]] || fail "$3: expected '$2', got '$1'"
-}
-
-assert_fails() {
-  if "$@" >/dev/null 2>&1; then
-    fail "expected failure: $*"
-  fi
-}
-
-# Prints one top-level function definition: from `name() {` to the first `}`
-# in column 0.
-extract() {
-  awk -v name="$1" '
-    $0 == name "() {" { printing = 1 }
-    printing { print }
-    printing && $0 == "}" { exit }
-  ' "$2"
-}
+source test/ops/blue-green/blue-green-spec-helpers.sh
 
 for function_name in slot_for_port slot_for_socket active_slot render_config \
   port_for_slot service_for_slot slot_target retarget_config; do

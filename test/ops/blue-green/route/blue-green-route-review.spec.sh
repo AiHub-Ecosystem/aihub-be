@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../../.."
 if (($# == 0)); then
   for scenario in lock lifecycle counters timeout socket retry helper lock-error smoke diagnostics; do
     bash "$0" "$scenario"
   done
   exit 0
 fi
-source test/ops/blue-green-spec-helpers.sh
+source test/ops/blue-green/blue-green-spec-helpers.sh
 source scripts/ops/blue-green/rate-counter-cutover.sh
 mkdir -p temp
 test_root="$(mktemp -d "$PWD/temp/route-review.XXXXXX")"

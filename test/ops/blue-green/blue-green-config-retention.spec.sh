@@ -6,13 +6,13 @@
 # the privileged nginx helper, so no Docker, nginx or sudo is needed.
 set -Eeuo pipefail
 
-repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 cd "$repository_root"
 test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 
-# shellcheck source=test/ops/blue-green-spec-helpers.sh
-source test/ops/blue-green-spec-helpers.sh
+# shellcheck source=test/ops/blue-green/blue-green-spec-helpers.sh
+source test/ops/blue-green/blue-green-spec-helpers.sh
 source scripts/ops/blue-green/rate-counter-cutover.sh
 
 for function_name in slot_for_port slot_for_socket active_slot port_for_slot \

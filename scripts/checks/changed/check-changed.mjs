@@ -187,9 +187,11 @@ export function selectShellSpecs(files, listDir = listDirEntries) {
   const specs = new Set();
   for (const file of files) {
     if (file.startsWith('scripts/ops/blue-green/') && file.endsWith('.sh')) {
-      for (const entry of listDir('test/ops')) {
-        if (entry.startsWith('blue-green-') && entry.endsWith('.spec.sh')) {
-          specs.add(`test/ops/${entry}`);
+      for (const dir of ['test/ops/blue-green', 'test/ops/blue-green/route']) {
+        for (const entry of listDir(dir)) {
+          if (entry.startsWith('blue-green-') && entry.endsWith('.spec.sh')) {
+            specs.add(`${dir}/${entry}`);
+          }
         }
       }
     } else if (file === 'scripts/ops/logs/request-log-lookup.sh') {
@@ -208,9 +210,9 @@ export function selectShellSpecs(files, listDir = listDirEntries) {
       file === 'ops/nginx/aihub-nginx-apply' ||
       file.startsWith('ops/logs/')
     ) {
-      for (const entry of listDir('test/ops')) {
+      for (const entry of listDir('test/ops/probes')) {
         if (entry === 'app-log-sink-config.spec.sh') {
-          specs.add(`test/ops/${entry}`);
+          specs.add(`test/ops/probes/${entry}`);
         }
       }
     } else if (file === AVATAR_UPLOAD_LIMIT_FRAGMENT) {

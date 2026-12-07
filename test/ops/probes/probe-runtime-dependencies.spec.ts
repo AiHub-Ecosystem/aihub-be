@@ -3,7 +3,7 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 
 const { probeDependencyUrl, probeReadiness, probeRuntimeDependencies } =
-  require('../../scripts/ops/monitoring/probe-runtime-dependencies.cjs') as {
+  require('../../../scripts/ops/monitoring/probe-runtime-dependencies.cjs') as {
     probeDependencyUrl(
       this: void,
       value: string,
@@ -29,7 +29,7 @@ const { probeDependencyUrl, probeReadiness, probeRuntimeDependencies } =
 
 describe('runtime dependency probe', () => {
   it('ships runtime monitoring scripts despite the scripts build-context ignore', () => {
-    const root = resolve(__dirname, '../..');
+    const root = resolve(__dirname, '../../..');
     const dockerfile = readFileSync(resolve(root, 'Dockerfile'), 'utf8');
     const dockerignore = readFileSync(resolve(root, '.dockerignore'), 'utf8');
 
