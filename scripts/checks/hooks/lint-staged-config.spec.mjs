@@ -46,7 +46,7 @@ await test('pre-commit runs the staged check lane before the staged secret scan'
   assert.doesNotMatch(hook, /oxlint[^\n]*\s\./);
 });
 
-await test('staged type-aware Bun lint profiles reject floating promises in TypeScript and JavaScript', async () => {
+await test('staged type-aware Bun lint profiles reject floating promises in TypeScript and JavaScript (#2257)', async () => {
   const tempRoot = join(repositoryRoot, 'temp');
   let createdTempRoot = false;
   try {
@@ -84,7 +84,16 @@ await test('staged type-aware Bun lint profiles reject floating promises in Type
         }),
       ),
       writeFile(typescript, 'Promise.resolve();'),
-      writeFile(javascript, 'Promise.resolve();'),
+      writeFile(
+        javascript,
+        [
+          'Promise.resolve();',
+          'async function work() { return 1; }',
+          "if (work()) { console.log('checked'); }",
+          'await 42;',
+          '',
+        ].join('\n'),
+      ),
     ]);
 
     const typeScriptResult = spawnSync(
@@ -120,11 +129,17 @@ await test('staged type-aware Bun lint profiles reject floating promises in Type
         '--no-script',
         '--type-aware',
         '--threads=1',
-        '-A',
-        'all',
-        '-D',
-        'typescript/no-floating-promises',
         '--format=unix',
+        '--rule',
+        'typescript/no-unsafe-assignment: off',
+        '--rule',
+        'typescript/no-unsafe-member-access: off',
+        '--rule',
+        'typescript/no-unsafe-call: off',
+        '--rule',
+        'typescript/no-unsafe-return: off',
+        '--rule',
+        'typescript/no-unsafe-argument: off',
         javascript,
       ],
       { cwd: repositoryRoot, encoding: 'utf8' },
@@ -136,6 +151,14 @@ await test('staged type-aware Bun lint profiles reject floating promises in Type
     assert.match(
       javaScriptOutput,
       /floating-promise\.mjs:1:1: .*\[Error\/typescript\(no-floating-promises\)\]/,
+    );
+    assert.match(
+      javaScriptOutput,
+      /floating-promise\.mjs:3:5: .*\[Error\/typescript\(no-misused-promises\)\]/,
+    );
+    assert.match(
+      javaScriptOutput,
+      /floating-promise\.mjs:4:7: .*\[Error\/typescript\(await-thenable\)\]/,
     );
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true });

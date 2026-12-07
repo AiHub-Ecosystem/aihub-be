@@ -57,7 +57,10 @@
     // Type-aware rules for #110 — gateway defect class. `no-floating-promises`,
     // `no-misused-promises`, and `await-thenable` are the direct gateway failure
     // modes. `bun run lint` checks the whole repo; pre-commit checks staged
-    // TypeScript with this set and staged JavaScript for floating promises.
+    // TypeScript and JavaScript with this set, except that the staged
+    // JavaScript lane turns the no-unsafe-* family off (#2257: JavaScript
+    // files are outside the root tsconfig program, so the unsafe rules
+    // cannot tell a real any from an unresolved import there).
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/await-thenable": "error",
