@@ -27,14 +27,14 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../shared/database';
-import { waitFor } from '../shared/wait-for';
+} from '../../shared/database';
+import { waitFor } from '../../shared/wait-for';
 import {
   allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
   allowSendRateReservation,
-} from './email-dispatch-permits';
-import { createPostgresAuthClient } from './postgres-auth.client';
+} from '../email-dispatch-permits';
+import { createPostgresAuthClient } from '../postgres-auth.client';
 
 const PUBLICATION = 'aihub_email_delivery';
 const FUTURE_KIND = 'future_notice_kind';
