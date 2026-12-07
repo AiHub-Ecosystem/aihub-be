@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { MockAgent } from 'undici/index.js';
 
-import { runWritingPracticeDevControlCommand } from '@/cli/commands/writing-practice-dev-control';
+import { runWritingPracticeDevControlCommand } from '@/cli/commands/writing/writing-practice-dev-control';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { createPracticeSessionExerciseAdapter } from '@/downstream/writing/writing-micro-exercises.adapters';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';

@@ -35,4 +35,4 @@ The compatibility gate still cannot see this class of change. The review rule ab
 
 ## Confirmation
 
-Approved by AIHUB owner @lengocanh2005it on 2026-10-30 in #1411. The route descriptions of `organizations.members.list`, `organizations.invitations.list`, and `organizations.me.members.list` already state that a response is a page. The `api_keys` limit is enforced in `create-organization-api-key.ts` (`ACTIVE_API_KEY_LIMIT`) and is covered by `test/db/identity/organization-api-key.spec.ts`.
+Approved by AIHUB owner @lengocanh2005it on 2026-10-30 in #1411. The route descriptions of `organizations.members.list`, `organizations.invitations.list`, and `organizations.me.members.list` already state that a response is a page. The `api_keys` limit is enforced in `create-organization-api-key.ts` (`ACTIVE_API_KEY_LIMIT`) and is covered by `test/db/identity/api-keys/organization-api-key.spec.ts`.

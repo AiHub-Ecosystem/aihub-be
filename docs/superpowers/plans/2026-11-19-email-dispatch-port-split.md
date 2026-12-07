@@ -43,7 +43,7 @@
 - `src/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher.ts` — import the focused cipher contract.
 - `src/modules/auth/email-delivery/application/send-policy/email-delivery-outcome.policy.ts` — import the focused credential-state and request types.
 - `src/modules/auth/email-delivery/email-delivery.module.ts` — import the cipher contract from its focused file.
-- `test/db/auth/email-outbox-poller.spec.ts` — keep the unreachable-store test double on the poller's contract, without unrelated WAL-read methods.
+- `test/db/auth/email-delivery/email-outbox-poller.spec.ts` — keep the unreachable-store test double on the poller's contract, without unrelated WAL-read methods.
 
 Cross-module consumers continue using the existing `email-delivery-request.port.ts` seam; do not create a new Identity-to-Auth private-layer dependency.
 
