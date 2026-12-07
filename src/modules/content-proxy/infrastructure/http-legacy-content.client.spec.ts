@@ -66,6 +66,43 @@ describe('HttpLegacyContentClient /v2', () => {
     expect(JSON.stringify(result)).not.toMatch(/"user(Id|Name)"/);
   });
 
+  it('shares one upstream call between concurrent identical requests (#2144)', async () => {
+    const urls: string[] = [];
+    const fetchFn: typeof undiciFetch = async (input) => {
+      urls.push(
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+      );
+      // real-timer-ok: the delay holds the first request in flight while the second arrives
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return new Response(fixture('writing-template-task1.200.json'), {
+        status: 200,
+      });
+    };
+    const client = new HttpLegacyContentClient(BASE_URL, fetchFn);
+
+    const [first, second] = await Promise.all([
+      client.fetchWritingTask1Templates(5, 1, 'req_01J00000000000000000000001'),
+      client.fetchWritingTask1Templates(5, 1, 'req_01J00000000000000000000002'),
+    ]);
+
+    expect(urls).toEqual([`${BASE_URL}/api/WritingTemplate`]);
+    expect(first.data.templates).toHaveLength(5);
+    expect(second.data.templates).toHaveLength(5);
+    expect(first.meta.request_id).toBe('req_01J00000000000000000000001');
+    expect(second.meta.request_id).toBe('req_01J00000000000000000000002');
+
+    await client.fetchWritingTask1Templates(
+      5,
+      1,
+      'req_01J00000000000000000000003',
+    );
+    expect(urls).toHaveLength(2);
+  });
+
   it('fetches Task 2 templates without image_url', async () => {
     const { fetchFn, calls } = stubFetch(
       fixture('writing-template-task2.200.json'),

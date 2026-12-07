@@ -23,6 +23,27 @@ export function fixtureJson(
   return JSON.parse(readFileSync(join(FIXTURES, directory, name), 'utf8'));
 }
 
+/** Every string in a parsed fixture, with its JSON path. */
+export function fixtureStrings(
+  value: unknown,
+  path = '$',
+): Array<{ path: string; value: string }> {
+  if (typeof value === 'string') {
+    return [{ path, value }];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) =>
+      fixtureStrings(item, `${path}[${index}]`),
+    );
+  }
+  if (isRecord(value)) {
+    return Object.entries(value).flatMap(([key, item]) =>
+      fixtureStrings(item, `${path}.${key}`),
+    );
+  }
+  return [];
+}
+
 /** A captured Speaking body, which every caller reads named members from. */
 export function aiSpeakingFixture(name: string): Record<string, unknown> {
   const value = fixtureJson('ai-speaking', name);

@@ -15,7 +15,7 @@ The linter is available in the exact npm release 1.4.4-canary.20261109.1; stable
 
 Pin Bun 1.4.4-canary.20261109.1 in package.json, CI, and the Docker build so local development and CI use the same reproducible executable. The lint script runs bun lint with the existing .oxlintrc.json, type-aware rules, and a zero-warning limit, followed by biome check. Remove Oxlint and oxlint-tsgolint dependencies; Bun provides the type-aware checks.
 
-Use Bun lint in the staged-file fixer and type-aware staged checks. Keep the pre-commit hook's existing check:staged entry point and its related Jest checks. Keep Biome as formatter and import organizer.
+Use Bun lint in the staged-file fixer and type-aware staged checks. Keep the pre-commit hook's existing check:staged entry point and its related Jest checks. Keep Biome as formatter and import organizer. The staged type-aware lane applies the same rule set to TypeScript and JavaScript files (#2257). The one reviewed JavaScript exception is the `typescript/no-unsafe-*` family: JavaScript files are outside the root tsconfig program, so their imports resolve to the error type and those rules cannot run meaningfully; drop the exception when JavaScript enters the lint program.
 
 ## Consequences
 

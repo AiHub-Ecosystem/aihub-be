@@ -238,6 +238,19 @@ export class QuotaReconciliationService {
     let overQuota = 0;
     let driftedCount = 0;
     let driftRequests = 0;
+    function failRun(organizationId: string): never {
+      emit({
+        type: 'failed',
+        organizationId,
+        month: target.month,
+        reconciled,
+        overQuota,
+        driftedOrganizations: driftedCount,
+        driftRequests,
+        failed: 1,
+      });
+      throw new QuotaReconciliationWriteError(organizationId);
+    }
 
     for (const snapshot of snapshots) {
       let currentCount: number;
@@ -247,17 +260,7 @@ export class QuotaReconciliationService {
           month: target.month,
         });
       } catch {
-        emit({
-          type: 'failed',
-          organizationId: snapshot.organizationId,
-          month: target.month,
-          reconciled,
-          overQuota,
-          driftedOrganizations: driftedCount,
-          driftRequests,
-          failed: 1,
-        });
-        throw new QuotaReconciliationWriteError(snapshot.organizationId);
+        failRun(snapshot.organizationId);
       }
 
       const drift = Math.abs(currentCount - snapshot.billableCount);
@@ -279,17 +282,7 @@ export class QuotaReconciliationService {
             count: snapshot.billableCount,
           });
         } catch {
-          emit({
-            type: 'failed',
-            organizationId: snapshot.organizationId,
-            month: target.month,
-            reconciled,
-            overQuota,
-            driftedOrganizations: driftedCount,
-            driftRequests,
-            failed: 1,
-          });
-          throw new QuotaReconciliationWriteError(snapshot.organizationId);
+          failRun(snapshot.organizationId);
         }
       }
 

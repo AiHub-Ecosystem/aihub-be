@@ -2,11 +2,11 @@ import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { toProviderSpeakingTestType } from '@/contracts/speaking/v2/test-type';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
-import type {
-  DownstreamMultipartBody,
-  DownstreamRequest,
-} from '@/downstream/downstream.types';
-import { requiredSpeakingIdentityHeaders } from './speaking-grading.adapter';
+import type { DownstreamRequest } from '@/downstream/downstream.types';
+import {
+  audioMultipartBody,
+  requiredSpeakingIdentityHeaders,
+} from './speaking-grading.adapter';
 import { parseSpeakingV2ProviderError } from './speaking-v2-error.adapter';
 import { parseSpeakingV2PartResult } from './speaking-v2-part-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking-v2-question-response.adapter';
@@ -70,16 +70,7 @@ export const speakingV2QuestionGradingAdapter: DownstreamAdapterFor<'speaking.v2
         fields['part_result_id'] = input.partResultId;
       }
 
-      const body: DownstreamMultipartBody = {
-        kind: 'multipart',
-        fields,
-        file: {
-          fieldName: 'audio',
-          blob: input.audio.blob,
-          filename: input.audio.filename,
-          contentType: input.audio.contentType || 'application/octet-stream',
-        },
-      };
+      const body = audioMultipartBody(fields, input.audio);
       return {
         method: 'POST',
         path: OPERATION_CATALOG['speaking.v2.question-grading'].downstreamPath,

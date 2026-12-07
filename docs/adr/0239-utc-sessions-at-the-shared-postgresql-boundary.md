@@ -1,4 +1,4 @@
-# ADR-0238: UTC sessions at the shared PostgreSQL boundary
+# ADR-0239: UTC sessions at the shared PostgreSQL boundary
 
 - Status: Accepted; implemented locally for #2324 on 2026-12-07. Production rollout is separate.
 - Date: 2026-12-07

@@ -19,10 +19,10 @@ import {
 import {
   cancelVerificationSignIn,
   findActiveActorId,
-  lockActorAndTarget,
   recordStatusAudit,
   rethrowDatabaseFailure,
   revokeAccountSessions,
+  withLockedActorAndTarget,
 } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 
 /**
@@ -45,12 +45,10 @@ export class PostgresUserAccountStatusRepository
   async disableUserAccount(
     input: DisableUserAccountInput,
   ): Promise<DisableUserAccountResult> {
-    try {
-      return await authTransaction(this.client, async (transaction) => {
-        const locked = await lockActorAndTarget(transaction, input);
-        if (locked.kind !== 'found') return locked;
-        const { actorId, target } = locked;
-
+    return withLockedActorAndTarget(
+      this.client,
+      input,
+      async (transaction, { actorId, target }) => {
         const decision = disableDecision(target.status);
         if (decision !== 'apply') {
           return {
@@ -85,21 +83,17 @@ export class PostgresUserAccountStatusRepository
           username: target.username,
           revokedSessions,
         };
-      });
-    } catch (error) {
-      rethrowDatabaseFailure(error);
-    }
+      },
+    );
   }
 
   async restoreUserAccount(
     input: RestoreUserAccountInput,
   ): Promise<RestoreUserAccountResult> {
-    try {
-      return await authTransaction(this.client, async (transaction) => {
-        const locked = await lockActorAndTarget(transaction, input);
-        if (locked.kind !== 'found') return locked;
-        const { actorId, target } = locked;
-
+    return withLockedActorAndTarget(
+      this.client,
+      input,
+      async (transaction, { actorId, target }) => {
         const { status } = target;
         const decision = restoreDecision(status);
         if (decision === 'unchanged') {
@@ -143,10 +137,8 @@ export class PostgresUserAccountStatusRepository
           username: target.username,
           verificationSignIns,
         };
-      });
-    } catch (error) {
-      rethrowDatabaseFailure(error);
-    }
+      },
+    );
   }
 
   async revokeAllRefreshSessions(

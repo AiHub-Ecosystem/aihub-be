@@ -1,4 +1,6 @@
 import { File } from 'node:buffer';
+import { lookup as systemDnsLookup } from 'node:dns';
+import type { LookupFunction } from 'node:net';
 import { context } from '@opentelemetry/api';
 
 import {
@@ -37,6 +39,7 @@ import {
   recordFairQueueWait,
   setFairQueueDepthSource,
 } from './downstream-concurrency-metrics';
+import { createCachingDnsLookup } from './downstream-dns-cache';
 import {
   Gradient2ConcurrencyLimiter,
   type Gradient2Config,
@@ -283,16 +286,19 @@ export class DownstreamHttpClient {
   private readonly inFlightByOrigin = new Map<string, number>();
   private readonly concurrencyLimiter: Gradient2ConcurrencyLimiter;
   private readonly fairShare = new DispatchFairShare();
+  private readonly dnsLookup: LookupFunction;
 
   constructor(
     private readonly baseUrls: DownstreamBaseUrls,
     private readonly sharedDispatcher?: Dispatcher,
     private readonly configuredHeaders: DownstreamHeaders = {},
     concurrencyConfig?: Gradient2Config,
+    dnsLookup?: LookupFunction,
   ) {
     this.concurrencyLimiter = new Gradient2ConcurrencyLimiter(
       concurrencyConfig,
     );
+    this.dnsLookup = createCachingDnsLookup(dnsLookup ?? systemDnsLookup);
     setFairQueueDepthSource(() => this.fairShare.depth());
   }
 
@@ -510,6 +516,9 @@ export class DownstreamHttpClient {
       connections: MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
       keepAliveTimeout: 300_000,
       keepAliveMaxTimeout: 600_000,
+      // #2144: resolve each new connection from the 60-second DNS cache
+      // instead of a libuv thread-pool lookup per connection.
+      connect: { lookup: this.dnsLookup },
     });
     this.dispatchers.set(base.origin, dispatcher);
     const pools = downstreamPools.get(base.origin) ?? new Set<Pool>();

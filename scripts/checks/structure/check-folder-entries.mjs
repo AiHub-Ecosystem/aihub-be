@@ -14,6 +14,10 @@
  *     subfolder of test/db/ keeps the same 15-entry ceiling (#2340); the
  *     three already over it are baselined in the allowlist below and may
  *     not grow until they are split by concern.
+ *   - Watchlist (#1731, warn-only): every directory under src/, test/ and
+ *     scripts/ with at least 16 direct entries is listed on stdout without
+ *     failing the gate, so growth toward a ceiling surfaces before it
+ *     fails. The exempt fixture tree below is skipped whole.
  *   - Exempt trees (#1829): test/fixtures/ holds captured or generated
  *     provider payloads, and prisma/migrations/ is append-only migration
  *     history. Their entry counts track those artifacts, not authored
@@ -40,6 +44,10 @@ import { pathToFileURL } from 'node:url';
 
 export const SCRIPTS_CEILING = 15;
 export const LAYER_CEILING = 20;
+/** Warn-only watchlist threshold: one entry past the 15-entry ceiling (#1731). */
+export const WATCHLIST_MIN = 16;
+/** Roots the warn-only watchlist walks (#1731). */
+const WATCHLIST_ROOTS = ['src', 'test', 'scripts'];
 
 /** The six scripts roots, Operator CLI root, and named test roots. */
 export const MEASURED_ROOTS = [
@@ -150,6 +158,40 @@ export function collectDirectSubfolders(dir, rel) {
 }
 
 /**
+ * Every directory under the watched roots holding at least WATCHLIST_MIN
+ * direct entries (#1731, warn-only). The exempt fixture tree is skipped
+ * whole; measured folders are listed too, so growth toward a ceiling
+ * surfaces before it fails.
+ * @param {string} root @returns {{folder: string, count: number}[]}
+ */
+export function collectWatchlistFolders(root) {
+  /** @type {{folder: string, count: number}[]} */
+  const out = [];
+  /** @param {string} dir @param {string} rel */
+  const walk = (dir, rel) => {
+    const entries = listDir(dir);
+    if (entries.length >= WATCHLIST_MIN)
+      out.push({ folder: rel, count: entries.length });
+    for (const entry of entries) {
+      const childRel = `${rel}/${entry}`;
+      if (childRel === 'test/fixtures') continue;
+      const child = join(dir, entry);
+      try {
+        readdirSync(child, { withFileTypes: true });
+      } catch {
+        continue; // a file, not a directory
+      }
+      walk(child, childRel);
+    }
+  };
+  for (const watchRoot of WATCHLIST_ROOTS)
+    walk(join(root, watchRoot), watchRoot);
+  return out.sort(
+    (a, b) => b.count - a.count || a.folder.localeCompare(b.folder),
+  );
+}
+
+/**
  * The outcome one measured folder produces and the message to report.
  * @param {{
  *   folder: string,
@@ -219,6 +261,10 @@ function run() {
         ceiling: SCRIPTS_CEILING,
         allowlisted: allowlist.get(rel),
       }),
+    );
+  for (const { folder, count } of collectWatchlistFolders(root))
+    process.stdout.write(
+      `folder-entries watchlist: ${folder} holds ${count} direct entries\n`,
     );
   for (const rel of collectLayerFolders(
     join(root, 'src/modules'),

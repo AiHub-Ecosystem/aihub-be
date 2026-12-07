@@ -7,9 +7,11 @@ import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public
 import type { UserAccountClosureReason } from '@/modules/auth/shared/application/user-account-closure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import {
+  type AuthRepositoryClient,
   type AuthSqlClient,
   type AuthTransactionClient,
   authQueryRows,
+  authTransaction,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import {
   authStoreError,
@@ -108,6 +110,32 @@ export async function lockActorAndTarget(
     actorId,
     target: { ...row, status: accountStatus(row.status) },
   };
+}
+
+/**
+ * Runs `apply` in one transaction with the actor resolved and the target
+ * row locked, or returns the lock's early refusal as-is. The shared
+ * skeleton of the status repositories (register N3).
+ */
+export async function withLockedActorAndTarget<T>(
+  client: AuthRepositoryClient,
+  input: { readonly user: string; readonly actorUsername: string },
+  apply: (
+    transaction: AuthTransactionClient,
+    locked: { readonly actorId: string; readonly target: LockedTarget },
+  ) => Promise<T>,
+): Promise<
+  T | { readonly kind: 'actor_invalid' } | { readonly kind: 'user_not_found' }
+> {
+  try {
+    return await authTransaction(client, async (transaction) => {
+      const locked = await lockActorAndTarget(transaction, input);
+      if (locked.kind !== 'found') return locked;
+      return apply(transaction, locked);
+    });
+  } catch (error) {
+    rethrowDatabaseFailure(error);
+  }
 }
 
 export async function recordStatusAudit(
