@@ -15,20 +15,20 @@ import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
 import {
-  type DpopProofKeyInput,
-  isDpopPublicJwk,
-} from '@/modules/auth/web-sessions/application/dpop-proof-key';
-import {
   USER_ACCESS_TOKEN_MINIMUM_RSA_MODULUS_BITS,
   userAccessTokenRsaModulusIsAcceptable,
-} from '@/modules/auth/web-sessions/application/user-access-token-key-policy';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-key-policy';
 import type {
   IssuedUserAccessToken,
   UserAccessSession,
   UserAccessTokenIssuerPort,
   UserAccessTokenVerifierPort,
   VerifiedUserAccessToken,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import {
+  type DpopProofKeyInput,
+  isDpopPublicJwk,
+} from '@/modules/auth/web-sessions/application/dpop-proof-key';
 
 export interface UserAccessTokenConfig {
   readonly privateKeyPem: string;

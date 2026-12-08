@@ -15,7 +15,7 @@ import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 
 export const REQUEST_ID = 'req_01J00000000000000000000000';
 

@@ -11,7 +11,7 @@ import {
   createLocalAuthTestContext,
   createLocalAuthTestSuite,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
-import type { DpopGuardPolicy } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+import type { DpopGuardPolicy } from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 
 const RequestIdEnvelopeSchema = Type.Object({
   error: Type.Object({ request_id: Type.String({ pattern: '^req_' }) }),

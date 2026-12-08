@@ -9,7 +9,7 @@ import {
 import {
   USER_ACCESS_TOKEN_ISSUER,
   type UserAccessTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { registerRequestCompletionLog } from '@/modules/metering/usage-recording/presentation/request-completion-log.hook';
 
 const URL = '/v1/auth/web-sessions';

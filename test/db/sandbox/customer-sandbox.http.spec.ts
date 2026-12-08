@@ -24,7 +24,7 @@ import { userAccountStatus } from '@/modules/auth/testing/stubs/user-account-sta
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';

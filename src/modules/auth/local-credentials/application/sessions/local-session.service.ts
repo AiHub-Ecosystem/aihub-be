@@ -26,7 +26,7 @@ import {
   invalidUserAccessToken,
 } from '@/modules/auth/shared/application/local-auth-errors';
 import { withCredentialLoginFailureRecording } from '@/modules/auth/shared/application/record-credential-login-failure';
-import type { RefreshSessionRepositoryPort } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
+import type { RefreshSessionRepositoryPort } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 import {
   type LocalSessionPort,
   type LoginOutcome,

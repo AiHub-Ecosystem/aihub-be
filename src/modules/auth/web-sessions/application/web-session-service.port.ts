@@ -1,5 +1,5 @@
+import type { IssuedUserAccessToken } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type { DpopProofKeyInput } from './dpop-proof-key';
-import type { IssuedUserAccessToken } from './user-access-token.port';
 
 export interface CreatedWebSession {
   readonly token: string;

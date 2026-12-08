@@ -33,11 +33,11 @@ import {
   browserBindingHash,
   enforceWebSessionVerificationRateLimit,
 } from '@/modules/auth/verification/public/verification-sign-in';
-import type { DpopProofKeyInput } from './dpop-proof-key';
 import {
   type IssuedUserAccessToken,
   type UserAccessTokenIssuerPort,
-} from './user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import type { DpopProofKeyInput } from './dpop-proof-key';
 import { webSessionUnavailable } from './web-session-errors';
 import { WEB_SESSION_POLICY } from './web-session-policy';
 import { type WebSessionRepositoryPort } from './web-session-repository.port';

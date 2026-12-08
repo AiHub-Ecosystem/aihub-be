@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { ulid } from 'ulid';
 
-import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh-token.port';
+import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 
 /** A fresh Refresh Token, raw and hashed, in `familyId` or a new family. */
 export function issueRefreshToken(

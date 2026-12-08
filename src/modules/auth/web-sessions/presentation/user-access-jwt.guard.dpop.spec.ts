@@ -15,8 +15,8 @@ import type {
   DpopProofInput,
   DpopProofVerifierPort,
   DpopTokenUse,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
-import type { VerifiedUserAccessToken } from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
+import type { VerifiedUserAccessToken } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 
 import { UserAccessJwtGuard } from './user-access-jwt.guard';
 

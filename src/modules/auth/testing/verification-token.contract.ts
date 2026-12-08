@@ -1,6 +1,6 @@
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import type { VerificationTokenRepositoryPort } from '@/modules/auth/verification/application/verification-token-repository.port';
-import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh-token.port';
+import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { ulid } from 'ulid';
 
 /**

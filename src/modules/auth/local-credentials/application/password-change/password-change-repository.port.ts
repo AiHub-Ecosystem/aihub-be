@@ -1,5 +1,5 @@
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
-import type { UserAccessSession } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import type { UserAccessSession } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 
 export interface PasswordChangeRepositoryPort {
   changePassword(input: {

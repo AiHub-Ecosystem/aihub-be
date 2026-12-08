@@ -1,4 +1,4 @@
-import type { DpopProofKeyInput } from './dpop-proof-key';
+import type { DpopProofKeyInput } from '@/modules/auth/web-sessions/application/dpop-proof-key';
 
 export interface IssuedUserAccessToken {
   readonly token: string;

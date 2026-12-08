@@ -17,7 +17,7 @@ import type { VerificationTokenPort } from '@/modules/auth/verification/applicat
 import type {
   UserAccessSession,
   UserAccessTokenIssuerPort,
-} from './user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type { WebSessionTokenIssuerPort } from './web-session-token.port';
 import { WebSessionService } from './web-session.service';
 

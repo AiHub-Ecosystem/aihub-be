@@ -13,7 +13,7 @@ import {
   type AuthTransactionClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
-import type { RefreshSessionRowInput } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
+import type { RefreshSessionRowInput } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 
 /**
  * What two aggregates share inside one transaction. The adapter owning the

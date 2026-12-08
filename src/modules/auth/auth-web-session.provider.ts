@@ -15,7 +15,7 @@ import {
 } from './shared/application/auth-security-event.port';
 import { VERIFICATION_TOKEN_REPOSITORY } from './verification/application/verification-token-repository.port';
 import { VERIFICATION_TOKEN } from './verification/application/verification-token.port';
-import { USER_ACCESS_TOKEN_ISSUER } from './web-sessions/application/user-access-token.port';
+import { USER_ACCESS_TOKEN_ISSUER } from './web-sessions/application/access-token/user-access-token.port';
 import {
   WEB_SESSION_REPOSITORY,
   type WebSessionRepositoryPort,

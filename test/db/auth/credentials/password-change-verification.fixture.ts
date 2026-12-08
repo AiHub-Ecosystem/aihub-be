@@ -10,7 +10,7 @@ import { PostgresPasswordChangeRepository } from '@/modules/auth/local-credentia
 import type { AuthMfaServicePort } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
-import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { WebSessionService } from '@/modules/auth/web-sessions/application/web-session.service';
 import { CryptoRefreshToken } from '@/modules/auth/web-sessions/infrastructure/crypto-refresh-token';
 import { JoseUserAccessTokenService } from '@/modules/auth/web-sessions/infrastructure/jose-user-access-token.service';

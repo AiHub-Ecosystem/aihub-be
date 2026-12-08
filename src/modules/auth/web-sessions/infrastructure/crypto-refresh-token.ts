@@ -4,7 +4,7 @@ import { opaqueTokenIssuer } from '@/common/security/opaque-token-issuer';
 import type {
   IssuedRefreshToken,
   RefreshTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/refresh-token.port';
+} from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { SESSION_LIFETIME_MS } from '@/modules/auth/web-sessions/application/web-session-policy';
 
 /** Same-millisecond order, limited to this process. */

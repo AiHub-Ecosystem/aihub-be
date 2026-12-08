@@ -8,11 +8,11 @@ import {
 } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-access-token-revocation.adapter';
 import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
-import type { DpopGuardPolicy } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+import type { DpopGuardPolicy } from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 import type {
   UserAccessTokenVerifierPort,
   VerifiedUserAccessToken,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { UserAccessJwtGuard } from './user-access-jwt.guard';
 
 function context(

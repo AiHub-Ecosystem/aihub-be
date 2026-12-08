@@ -25,7 +25,7 @@ import {
   verifiedUserAccessToken,
 } from './modules/auth/testing/stubs/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from './modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
-import { USER_ACCESS_TOKEN_VERIFIER } from './modules/auth/web-sessions/application/user-access-token.port';
+import { USER_ACCESS_TOKEN_VERIFIER } from './modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { RUNTIME_CONNECTION_CONFIGURATION } from './modules/secrets/application/runtime-connection-configuration.port';
 import { buildOpenApiDocument } from './openapi/document/build-openapi-document';
 

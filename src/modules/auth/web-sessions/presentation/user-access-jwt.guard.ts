@@ -31,13 +31,13 @@ import {
 import {
   type DpopGuardPolicy,
   USER_ACCESS_DPOP_POLICY,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessSession,
   type UserAccessTokenVerifierPort,
   type VerifiedUserAccessToken,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 
 declare module 'fastify' {
   interface FastifyRequest {

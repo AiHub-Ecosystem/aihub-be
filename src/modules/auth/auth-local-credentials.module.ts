@@ -13,9 +13,9 @@ import { AUTH_CLOCK } from '@/modules/auth/shared/application/auth-clock';
 import { AUTH_SECURITY_EVENT_RECORDER } from '@/modules/auth/shared/application/auth-security-event.port';
 import { VERIFICATION_TOKEN_REPOSITORY } from '@/modules/auth/verification/application/verification-token-repository.port';
 import { VERIFICATION_TOKEN } from '@/modules/auth/verification/application/verification-token.port';
-import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
-import { REFRESH_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/refresh-token.port';
-import { USER_ACCESS_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import { USER_ACCESS_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import { REFRESH_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import {
   PersistenceModule,
   type PrismaClientHolder,

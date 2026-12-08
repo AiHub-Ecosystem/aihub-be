@@ -21,7 +21,7 @@ import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-acces
 import type {
   UserAccessTokenIssuerPort,
   UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecutionInput,

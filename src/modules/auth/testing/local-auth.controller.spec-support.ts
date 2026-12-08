@@ -81,23 +81,23 @@ import {
   VERIFICATION_TOKEN,
   type VerificationTokenPort,
 } from '@/modules/auth/verification/application/verification-token.port';
-import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
-import {
-  type IssuedRefreshToken,
-  REFRESH_TOKEN_ISSUER,
-  type RefreshTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/refresh-token.port';
 import {
   type DpopGuardPolicy,
   USER_ACCESS_DPOP_POLICY,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 import {
   USER_ACCESS_TOKEN_ISSUER,
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessSession,
   type UserAccessTokenIssuerPort,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import {
+  type IssuedRefreshToken,
+  REFRESH_TOKEN_ISSUER,
+  type RefreshTokenIssuerPort,
+} from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 
 export const USER_ID = 'usr_01J00000000000000000000000';

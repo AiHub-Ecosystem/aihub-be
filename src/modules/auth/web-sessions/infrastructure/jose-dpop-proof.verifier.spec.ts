@@ -14,7 +14,7 @@ import type {
   DpopProofInput,
   DpopReplayCachePort,
   DpopReplayKey,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 
 import { JoseDpopProofVerifier } from './jose-dpop-proof.verifier';
 

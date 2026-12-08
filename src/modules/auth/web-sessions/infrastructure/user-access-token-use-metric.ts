@@ -1,7 +1,7 @@
 import { Counter } from '@prometheus-io/client';
 
 import { registry } from '@/common/observability/metrics/metrics';
-import type { DpopTokenUse } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+import type { DpopTokenUse } from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 
 const SCHEMES = ['bearer', 'dpop'] as const;
 const SESSIONS = ['web', 'refresh', 'none'] as const;

@@ -5,7 +5,7 @@ import { recordRedisUnavailable } from '@/common/observability/metrics/redis-una
 import type {
   DpopReplayCachePort,
   DpopReplayKey,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 
 /** The slice of the Redis client this cache uses. */
 export interface DpopReplayRedis {

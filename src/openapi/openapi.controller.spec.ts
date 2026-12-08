@@ -21,8 +21,8 @@ import {
   verifiedUserAccessToken,
 } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
-import { USER_ACCESS_DPOP_POLICY } from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
-import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import { USER_ACCESS_DPOP_POLICY } from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
+import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';

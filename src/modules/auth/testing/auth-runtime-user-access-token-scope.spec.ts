@@ -12,7 +12,7 @@ import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenIssuerPort,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import {
   RUNTIME_SECRET_PROVIDER,
   type RuntimeSecretProvider,
