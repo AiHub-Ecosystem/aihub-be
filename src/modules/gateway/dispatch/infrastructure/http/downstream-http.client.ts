@@ -38,12 +38,12 @@ import {
   recordDownstreamLimitDropped,
   recordFairQueueWait,
   setFairQueueDepthSource,
-} from './downstream-concurrency-metrics';
-import { createCachingDnsLookup } from './downstream-dns-cache';
+} from '@/modules/gateway/dispatch/infrastructure/protection/downstream-concurrency-metrics';
 import {
   Gradient2ConcurrencyLimiter,
   type Gradient2Config,
-} from './gradient2-concurrency-limiter';
+} from '@/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter';
+import { createCachingDnsLookup } from './downstream-dns-cache';
 
 export type DownstreamTarget = DownstreamId | 'ai-writing-practice-preview';
 

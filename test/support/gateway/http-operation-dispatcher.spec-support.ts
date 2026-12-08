@@ -17,7 +17,7 @@ import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
 } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,

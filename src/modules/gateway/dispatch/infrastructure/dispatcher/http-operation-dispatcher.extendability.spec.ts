@@ -4,9 +4,9 @@ import type { OperationContractMap } from '@/catalog/operations/operation-contra
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
-import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
-import { DownstreamHttpClient } from './downstream-http.client';
+import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 
 /**
  * Test-only contract extension (#2260): the synthetic echo operation joins

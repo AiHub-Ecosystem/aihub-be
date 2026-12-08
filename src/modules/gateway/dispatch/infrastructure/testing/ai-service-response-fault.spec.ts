@@ -6,9 +6,9 @@ import type { GradeTask2Request } from '@/contracts/writing/grading';
 import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { DISPATCH_FAIR_SHARE_POLICY } from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
-import { GRADIENT2_DEFAULT_CONFIG } from '@/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
+import { GRADIENT2_DEFAULT_CONFIG } from '@/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter';
 import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 
 import {

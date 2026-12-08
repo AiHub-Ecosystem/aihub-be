@@ -21,7 +21,7 @@ import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded
 import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {

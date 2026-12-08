@@ -8,7 +8,7 @@ import type {
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
 import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import type { IdempotencyRepositoryPort } from '@/modules/idempotency/application/idempotency-repository.port';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';

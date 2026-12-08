@@ -1,4 +1,4 @@
-import type { DownstreamConcurrencySample } from '@/modules/gateway/dispatch/infrastructure/downstream-concurrency-metrics';
+import type { DownstreamConcurrencySample } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-concurrency-metrics';
 import { SheddingGovernorScheduler } from './shedding-governor.scheduler';
 import {
   SHEDDING_LEVEL_KEY,

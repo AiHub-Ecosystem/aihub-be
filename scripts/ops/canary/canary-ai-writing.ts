@@ -28,7 +28,7 @@ import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 import {
   DownstreamHttpClient,
   type DownstreamHttpRequestOptions,
-} from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+} from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 
 // ---------------------------------------------------------------------------
 // Public types

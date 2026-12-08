@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
-import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/redis-downstream-retry-budget';
+import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/protection/redis-downstream-retry-budget';
 import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
 import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 

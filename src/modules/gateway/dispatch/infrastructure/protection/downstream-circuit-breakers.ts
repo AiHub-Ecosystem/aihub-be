@@ -12,11 +12,11 @@ import {
   jitteredRetryAfterMs,
 } from '@/common/errors/retry-jitter';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
+import type { DownstreamTarget } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
   WRITING_PRACTICE_PREVIEW_BREAKER,
   setDownstreamBreakerState,
 } from './downstream-breaker-metrics';
-import type { DownstreamTarget } from './downstream-http.client';
 
 const WINDOW_MS = 10_000;
 const RESET_TIMEOUT_MS = 30_000;

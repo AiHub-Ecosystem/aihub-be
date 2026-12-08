@@ -15,7 +15,7 @@ import { Pool } from 'undici/index.js';
 import { InboundTraceContextPropagator } from '@/common/observability/tracing/inbound-trace-context-propagator';
 import { downstreamUrlAttributes } from '@/common/observability/tracing/span-sanitizers';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { fetchRemoteJwks } from '@/modules/identity/user-assertions/infrastructure/jwks-remote-fetch';
 
 interface Received {

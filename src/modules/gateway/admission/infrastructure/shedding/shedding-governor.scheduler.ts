@@ -2,7 +2,7 @@ import type { BeforeApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
 import { JitteredTimer } from '@/common/time/jittered-timer';
 import { SheddingPolicy } from '@/modules/gateway/admission/application/shedding/shedding-policy';
-import type { DownstreamConcurrencySample } from '@/modules/gateway/dispatch/infrastructure/downstream-concurrency-metrics';
+import type { DownstreamConcurrencySample } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-concurrency-metrics';
 import type { SheddingLevelStore } from './shedding-level.store';
 import { setSheddingLevelMetric } from './shedding-metrics';
 

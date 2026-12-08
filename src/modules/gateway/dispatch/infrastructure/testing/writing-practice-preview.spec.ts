@@ -8,9 +8,9 @@ import {
   createMicroExerciseAdapter,
   createPracticeSessionExerciseAdapter,
 } from '@/downstream/writing/writing-micro-exercises.adapters';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
-import { HttpOperationTransport } from '@/modules/gateway/dispatch/infrastructure/http-operation-dispatcher';
+import { HttpOperationTransport } from '@/modules/gateway/dispatch/infrastructure/dispatcher/http-operation-dispatcher';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
 const production = 'https://writing.test';

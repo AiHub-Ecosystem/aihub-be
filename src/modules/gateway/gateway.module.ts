@@ -79,15 +79,15 @@ import {
   type WritingPracticeRoutingPort,
 } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import { ConfiguredTokenIssuer } from '@/modules/gateway/dispatch/infrastructure/configured-token-issuer';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   DISPATCHER_LOG_CONTEXT,
   HttpOperationTransport,
-} from '@/modules/gateway/dispatch/infrastructure/http-operation-dispatcher';
+} from '@/modules/gateway/dispatch/infrastructure/dispatcher/http-operation-dispatcher';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { metricsDispatchObserver } from '@/modules/gateway/dispatch/infrastructure/metrics-dispatch-observer';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
-import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/redis-downstream-retry-budget';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
+import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/protection/redis-downstream-retry-budget';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import {
   GRADED_PIPELINE_ENGINE,

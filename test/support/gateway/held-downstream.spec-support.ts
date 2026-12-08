@@ -6,11 +6,11 @@ import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/s
 import {
   DownstreamHttpClient,
   MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
-} from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+} from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
   GRADIENT2_DEFAULT_CONFIG,
   type Gradient2Config,
-} from '@/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter';
+} from '@/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter';
 
 export interface HeldServer {
   readonly origin: string;

@@ -22,15 +22,15 @@ import type {
   PreparedDispatch,
 } from '@/modules/gateway/dispatch/application/operation-transport.port';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import { extractDownstreamTelemetry } from '@/modules/metering/public/telemetry';
-import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
 import {
   type DownstreamHttpClient,
   type DownstreamTarget,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure as isRetryablePreSendConnectionError,
   markNotDispatched,
-} from './downstream-http.client';
+} from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
+import { extractDownstreamTelemetry } from '@/modules/metering/public/telemetry';
 
 function mapDownstreamStatus(status: number, retryAfterMs?: number): AppError {
   if (status === 429) {

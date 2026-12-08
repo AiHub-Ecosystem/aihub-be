@@ -4,6 +4,7 @@ import { MockAgent } from 'undici/index.js';
 
 import type { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { resolvePathParameters } from '@/modules/gateway/dispatch/infrastructure/dispatcher/http-operation-dispatcher';
 import {
   type HeldServer,
   createHeldServer,
@@ -12,14 +13,13 @@ import {
   settle,
   withDownshiftedSheddingClient,
   withHeldDownstreamClient,
-} from '../../../../../test/support/gateway/held-downstream.spec-support';
+} from '../../../../../../test/support/gateway/held-downstream.spec-support';
 import {
   DownstreamHttpClient,
   MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
   isDefinitelyNotDispatched,
   isRetryablePreSendConnectionFailure,
 } from './downstream-http.client';
-import { resolvePathParameters } from './http-operation-dispatcher';
 
 describe('DownstreamHttpClient', () => {
   let mockAgent: MockAgent;

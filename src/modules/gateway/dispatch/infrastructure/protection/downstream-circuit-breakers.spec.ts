@@ -5,9 +5,9 @@ import { MockAgent } from 'undici/index.js';
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { setDownstreamBreakerState } from './downstream-breaker-metrics';
 import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
-import { DownstreamHttpClient } from './downstream-http.client';
 import { GRADIENT2_DEFAULT_CONFIG } from './gradient2-concurrency-limiter';
 
 const OK: InternalAIServiceResponse<unknown> = {

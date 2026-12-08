@@ -24,7 +24,7 @@ import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/con
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import { WRITING_PRACTICE_ROUTING } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';

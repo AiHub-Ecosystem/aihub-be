@@ -18,13 +18,13 @@ import { speakingGradingJsonAdapter } from '@/downstream/speaking/speaking-gradi
 import { speakingGradingAdapter } from '@/downstream/speaking/speaking-grading.adapter';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
   DispatchAttemptStart,
 } from '@/modules/metering/public/dispatch-attempts';
 import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
-import { DownstreamHttpClient } from './downstream-http.client';
 
 const SPEAKING_URL = 'https://ai-speaking.test';
 const CLIENT_ID = 'speaking-client';

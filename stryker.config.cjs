@@ -23,7 +23,7 @@ const targets = {
     'src/common/errors/retry-jitter.ts',
   ],
   dispatch: [
-    'src/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter.ts',
+    'src/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter.ts',
   ],
   auth: [
     'src/modules/auth/web-sessions/application/refresh-token-rotation-policy.ts',

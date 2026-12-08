@@ -13,7 +13,11 @@ import type {
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { speakingGradingJsonAdapter } from '@/downstream/speaking/speaking-grading-json.adapter';
 import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
+import {
+  DownstreamHttpClient,
+  markNotDispatched,
+} from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import {
   FakeTokenIssuer,
@@ -31,12 +35,8 @@ import {
   readLogLine,
   rejectWhenAborted,
   sandboxContext,
-} from '../../../../../test/support/gateway/http-operation-dispatcher.spec-support';
-import { createHttpOperationDispatcher } from '../../../../../test/support/gateway/http-operation-dispatcher.testing';
-import {
-  DownstreamHttpClient,
-  markNotDispatched,
-} from './downstream-http.client';
+} from '../../../../../../test/support/gateway/http-operation-dispatcher.spec-support';
+import { createHttpOperationDispatcher } from '../../../../../../test/support/gateway/http-operation-dispatcher.testing';
 import { MAX_RETRY_AFTER_MS } from './http-operation-dispatcher';
 
 describe('HttpOperationDispatcher', () => {

@@ -13,13 +13,13 @@ import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/applica
 import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
 import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
-import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
-import type { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   DISPATCHER_LOG_CONTEXT,
   HttpOperationTransport,
-} from '@/modules/gateway/dispatch/infrastructure/http-operation-dispatcher';
+} from '@/modules/gateway/dispatch/infrastructure/dispatcher/http-operation-dispatcher';
+import type { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { metricsDispatchObserver } from '@/modules/gateway/dispatch/infrastructure/metrics-dispatch-observer';
+import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 
 /**

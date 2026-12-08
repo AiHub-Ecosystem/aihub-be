@@ -2,7 +2,7 @@ import { getMetrics, registry } from '@/common/observability/metrics/metrics';
 import {
   recordDownstreamLimitDropped,
   setDownstreamConcurrencySource,
-} from '@/modules/gateway/dispatch/infrastructure/downstream-concurrency-metrics';
+} from '@/modules/gateway/dispatch/infrastructure/protection/downstream-concurrency-metrics';
 
 describe('downstream adaptive concurrency metrics', () => {
   afterEach(() => {
