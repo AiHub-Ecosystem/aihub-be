@@ -285,7 +285,7 @@ describe('RedisIdentityStore', () => {
       const hash = 'a'.repeat(64);
       const freshUntil = Date.now() + 5_500;
 
-      await store.set(hash, record, freshUntil);
+      await store.set(hash, record, { freshUntil, invalidationSequence: 0 });
       expect(redis.expirations.get(apiKeyCacheKey(hash))).toBe(6);
 
       jest.advanceTimersByTime(5_501);
@@ -307,7 +307,10 @@ describe('RedisIdentityStore', () => {
 
     try {
       const store = createKeylessStore(DEAD_REDIS);
-      await store.set('b'.repeat(64), record, 30_000);
+      await store.set('b'.repeat(64), record, {
+        freshUntil: 30_000,
+        invalidationSequence: 0,
+      });
 
       await expect(store.get('b'.repeat(64))).resolves.toBeUndefined();
     } finally {
@@ -702,7 +705,10 @@ describe('RedisIdentityStore', () => {
     };
     const cache = {
       get: async () => undefined,
-      newPositiveFreshUntil: () => Date.now() + 60_000,
+      beginPositiveFill: () => ({
+        freshUntil: Date.now() + 60_000,
+        invalidationSequence: 0,
+      }),
       set: async () => undefined,
       setMiss: async () => undefined,
       delete: async () => undefined,

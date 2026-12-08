@@ -3,6 +3,7 @@ import Redis from 'ioredis';
 import { numberReply } from '@/common/redis/number-reply';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
 import {
+  type ApiKeyCacheFillTicket,
   type ApiKeyRecord,
   type ApiKeyRepositoryPort,
   type AuthFailureCounterPort,
@@ -148,7 +149,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
         releaseLookup = resolve;
       }).then(() => snapshot);
     };
-    const freshUntil = jest.spyOn(storeA, 'newPositiveFreshUntil');
+    const fillTicketSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const authenticatorA = new ApiKeyAuthenticator(
       repository,
       storeA,
@@ -161,7 +162,9 @@ describe('API-key cache propagation across Redis-backed instances', () => {
     });
 
     await lookupStarted;
-    const originalDeadline = freshUntil.mock.results[0]?.value as number;
+    const originalDeadline = (
+      fillTicketSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+    )?.freshUntil as number;
     repository.record = { ...ACTIVE_RECORD, status: 'revoked' };
     await storeB.delete(hash);
     clock.advance(originalDeadline - clock.now() + 1);
@@ -192,7 +195,10 @@ describe('API-key cache propagation across Redis-backed instances', () => {
     const deadline = clock.now() + 30_000;
     const storeA = new RedisIdentityStore('', clientFor(redis), HMAC_KEY);
     const storeB = new RedisIdentityStore('', clientFor(readerRedis), HMAC_KEY);
-    await storeA.set(hash, ACTIVE_RECORD, deadline);
+    await storeA.set(hash, ACTIVE_RECORD, {
+      freshUntil: deadline,
+      invalidationSequence: 0,
+    });
 
     await expect(storeB.get(hash)).resolves.toEqual(ACTIVE_RECORD);
     await expect(storeA.delete(hash)).resolves.toBeUndefined();
@@ -231,7 +237,10 @@ describe('API-key cache propagation across Redis-backed instances', () => {
         },
         HMAC_KEY,
       );
-      await storeA.set(hash, ACTIVE_RECORD, deadline);
+      await storeA.set(hash, ACTIVE_RECORD, {
+        freshUntil: deadline,
+        invalidationSequence: 0,
+      });
 
       await expect(storeB.get(hash)).resolves.toEqual(ACTIVE_RECORD);
       await expect(storeA.delete(hash)).resolves.toBeUndefined();

@@ -4,6 +4,7 @@ import {
 } from '@/common/observability/metrics/redis-unavailable-metric';
 import {
   API_KEY_CACHE_TOMBSTONE_TTL_SECONDS,
+  type ApiKeyCacheFillTicket,
   type ApiKeyCachePort,
   type ApiKeyRecord,
   apiKeyCacheKey,
@@ -20,7 +21,10 @@ import {
   invalidateApiKeyCacheInRedis,
   writeFencedApiKeyCacheEntry,
 } from './api-key-cache-fence';
-import { recordApiKeyCacheFenceRefusal } from './api-key-cache-fence-metric';
+import {
+  recordApiKeyCacheFenceRefusal,
+  recordLiveLocalTombstoneEviction,
+} from './api-key-cache-fence-metric';
 import {
   readVerifiedApiKeyMiss,
   readVerifiedApiKeyRecord,
@@ -35,13 +39,25 @@ interface LocalApiKeyEntry {
   readonly expiresAt: number;
 }
 
+interface LocalApiKeyTombstone {
+  readonly expiresAt: number;
+  readonly invalidationSequence: number;
+}
+
 /**
  * Bounded L1 + Redis API-key cache tier with 120 s invalidation tombstones
- * fencing stale writes and guarding positive L1 hits.
+ * fencing stale writes and guarding positive L1 hits. Evicting a live local
+ * tombstone raises a lost-fence watermark that refuses every fill which began
+ * before that invalidation (ADR-0242).
  */
 export class ApiKeyRedisCache implements ApiKeyCachePort {
   private readonly localApiKeys = new Map<string, LocalApiKeyEntry>();
-  private readonly localApiKeyTombstones = new Map<string, number>();
+  private readonly localApiKeyTombstones = new Map<
+    string,
+    LocalApiKeyTombstone
+  >();
+  private invalidationSequence = 0;
+  private lostFenceWatermark = 0;
 
   constructor(
     private readonly client: RedisIdentityClient | undefined,
@@ -110,21 +126,27 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     }
   }
 
-  newPositiveFreshUntil(): number {
-    return (
-      Date.now() + shortenedTtl(API_KEY_CACHE_POSITIVE_TTL_SECONDS) * 1_000
-    );
+  beginPositiveFill(): ApiKeyCacheFillTicket {
+    return {
+      freshUntil:
+        Date.now() + shortenedTtl(API_KEY_CACHE_POSITIVE_TTL_SECONDS) * 1_000,
+      invalidationSequence: this.invalidationSequence,
+    };
   }
 
   async set(
     hashHex: string,
     record: ApiKeyRecord,
-    freshUntil = this.newPositiveFreshUntil(),
+    ticket = this.beginPositiveFill(),
   ): Promise<void> {
     const lifetimeStartedAt = performance.now();
+    const { freshUntil } = ticket;
     const remainingMs = freshUntil - Date.now();
     if (remainingMs <= 0) return;
-    if (this.hasLocalTombstone(hashHex)) {
+    if (
+      this.hasLocalTombstone(hashHex) ||
+      ticket.invalidationSequence < this.lostFenceWatermark
+    ) {
       recordApiKeyCacheFenceRefusal('fill_refused');
       return;
     }
@@ -221,20 +243,34 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
   }
 
   private hasLocalTombstone(hashHex: string): boolean {
-    const expiresAt = this.localApiKeyTombstones.get(hashHex);
-    if (expiresAt === undefined) return false;
-    if (expiresAt > performance.now()) return true;
+    const tombstone = this.localApiKeyTombstones.get(hashHex);
+    if (tombstone === undefined) return false;
+    if (tombstone.expiresAt > performance.now()) return true;
     this.localApiKeyTombstones.delete(hashHex);
     return false;
   }
 
   private rememberLocalTombstone(hashHex: string): void {
-    putBounded(
+    this.invalidationSequence += 1;
+    const evicted = putBounded(
       this.localApiKeyTombstones,
       hashHex,
-      performance.now() + API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
+      {
+        expiresAt:
+          performance.now() + API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
+        invalidationSequence: this.invalidationSequence,
+      },
       MAX_LOCAL_API_KEY_ENTRIES,
     );
+    if (evicted === undefined) return;
+    const [, oldest] = evicted;
+    if (oldest.expiresAt <= performance.now()) return;
+    // The evicted hash loses its fence: refuse every fill that predates it.
+    this.lostFenceWatermark = Math.max(
+      this.lostFenceWatermark,
+      oldest.invalidationSequence,
+    );
+    recordLiveLocalTombstoneEviction();
   }
 
   private rememberApiKey(

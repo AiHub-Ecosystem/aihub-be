@@ -2,6 +2,7 @@ import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
   API_KEY_CACHE_TOMBSTONE_TTL_SECONDS,
   API_KEY_CACHE_TOMBSTONE_VALUE,
+  type ApiKeyCacheFillTicket,
   type ApiKeyRecord,
   apiKeyCacheKey,
   apiKeyCacheMissKey,
@@ -32,6 +33,10 @@ const RECORD: ApiKeyRecord = {
   monthlyRequestQuota: null,
   hardStopOnQuota: false,
 };
+
+function ticketUntil(freshUntil: number): ApiKeyCacheFillTicket {
+  return { freshUntil, invalidationSequence: 0 };
+}
 
 function createFakeRedis(): FakeIdentityRedis {
   return new FakeIdentityRedis({
@@ -84,7 +89,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     );
 
     // Writer has no local tombstone, so the Redis Lua fence is what refuses it.
-    await writer.set(hash, RECORD, Date.now() + 30_000);
+    await writer.set(hash, RECORD, ticketUntil(Date.now() + 30_000));
 
     expect(redis.values.has(apiKeyCacheKey(hash))).toBe(false);
     expect(await fenceRefusalCount('fill_refused')).toBe(before + 1);
@@ -131,7 +136,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     const purger = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'c'.repeat(64);
 
-    await peer.set(hash, RECORD, Date.now() + 30_000);
+    await peer.set(hash, RECORD, ticketUntil(Date.now() + 30_000));
     await expect(peer.get(hash)).resolves.toEqual(RECORD);
 
     await purger.delete(hash);
@@ -150,7 +155,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     const store = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
     const hash = 'd'.repeat(64);
 
-    await store.set(hash, RECORD, Date.now() + 30_000);
+    await store.set(hash, RECORD, ticketUntil(Date.now() + 30_000));
     redis.failReads = true;
 
     await expect(store.get(hash)).resolves.toEqual(RECORD);
@@ -160,7 +165,7 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     expect(await fenceRefusalCount('stale_l1_hit_refused')).toBe(refusedBefore);
   });
 
-  it('refuses a same-process fill via the local tombstone even while Redis is down, and bounds the local tombstone map', async () => {
+  it('refuses a same-process fill via the local tombstone even while Redis is down, bounds the local tombstone map, and caches a fill that begins after the eviction', async () => {
     const before = await fenceRefusalCount('fill_refused');
     const redis = createFakeRedis();
     const store = new RedisIdentityStore('', redis, TEST_HMAC_KEY);
@@ -169,21 +174,22 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
     redis.failDeletes = true;
     redis.failWrites = true;
     await store.delete(oldestHash);
-    await store.set(oldestHash, RECORD, Date.now() + 30_000);
+    await store.set(oldestHash, RECORD, ticketUntil(Date.now() + 30_000));
     expect(await fenceRefusalCount('fill_refused')).toBe(before + 1);
 
     redis.failReads = true;
     await expect(store.get(oldestHash)).resolves.toBeUndefined();
 
     // Filling 1,024 additional tombstones evicts the oldest local tombstone so
-    // the local tombstone map stays bounded at 1,024 entries.
+    // the local tombstone map stays bounded at 1,024 entries. A fill that
+    // begins after the eviction is a fresh lookup and caches normally.
     for (let i = 1; i <= 1_024; i += 1) {
       await store.delete(String(i).padStart(64, '0'));
     }
     redis.failDeletes = false;
     redis.failWrites = false;
     redis.failReads = false;
-    await store.set(oldestHash, RECORD, Date.now() + 30_000);
+    await store.set(oldestHash, RECORD, store.beginPositiveFill());
     await expect(store.get(oldestHash)).resolves.toEqual(RECORD);
   });
 
@@ -199,15 +205,15 @@ describe('RedisIdentityStore API-key invalidation fence', () => {
 
     // At 60 s + 1 ms (past any positive deadline), tombstone still fences.
     jest.advanceTimersByTime(60_001);
-    await writer.set(hash, RECORD, maxPositiveDeadline + 30_000);
-    await purger.set(hash, RECORD, maxPositiveDeadline + 30_000);
+    await writer.set(hash, RECORD, ticketUntil(maxPositiveDeadline + 30_000));
+    await purger.set(hash, RECORD, ticketUntil(maxPositiveDeadline + 30_000));
     expect(redis.values.has(apiKeyCacheKey(hash))).toBe(false);
     await expect(writer.get(hash)).resolves.toBeUndefined();
     await expect(purger.get(hash)).resolves.toBeUndefined();
 
     // At 120 s total elapsed, tombstone expires and fresh caching works again.
     jest.advanceTimersByTime(60_000);
-    await purger.set(hash, RECORD, Date.now() + 30_000);
+    await purger.set(hash, RECORD, ticketUntil(Date.now() + 30_000));
     await expect(writer.get(hash)).resolves.toEqual(RECORD);
   });
 

@@ -1,6 +1,6 @@
 # ADR-0226: Fence stale API-key cache writes and guard local hits with invalidation tombstones
 
-- Status: Accepted
+- Status: Accepted; fills across local tombstone eviction amended by [ADR-0242](0242-fence-api-key-fills-across-local-tombstone-eviction.md)
 - Date: 2026-12-04
 - Related issue: [#2284](https://github.com/AiHub-Ecosystem/aihub-be/issues/2284)
 - Amends: [ADR-0114](0114-bounded-identity-cache-tiers.md), [ADR-0034](0034-organization-api-key-revocation-boundary.md)
