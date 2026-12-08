@@ -202,9 +202,9 @@ describe('TcpFaultProxy (#2331)', () => {
   });
 
   it('keeps upstream-to-client byte order under slow mode', async () => {
+    // real-timer-ok: the target deliberately answers in two writes to prove ordering
     const port = await setup((socket) => {
       socket.write('A');
-      // real-timer-ok: the target deliberately answers in two writes to prove ordering
       setTimeout(() => {
         if (!socket.destroyed) socket.write('B');
       }, 30);
