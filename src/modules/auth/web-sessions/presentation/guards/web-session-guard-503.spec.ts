@@ -2,6 +2,7 @@ import { AppModule } from '@/app.module';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 import { MfaController } from '@/modules/auth/mfa/presentation/mfa.controller';
+import { WebSessionController } from '@/modules/auth/web-sessions/presentation/web-session/web-session.controller';
 import { SandboxDemoKeyValidationController } from '@/modules/identity/user-assertions/presentation/sandbox-demo-key-validation.controller';
 import { RequestMethod } from '@nestjs/common';
 import {
@@ -14,7 +15,6 @@ import {
   OptionalWebSessionClientGuard,
   WebSessionClientGuard,
 } from './web-session-client.guard';
-import { WebSessionController } from './web-session.controller';
 
 const WEB_SESSION_GUARDS: readonly unknown[] = [
   WebSessionClientGuard,

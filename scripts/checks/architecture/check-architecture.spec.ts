@@ -412,7 +412,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/web-sessions/presentation/user-access-jwt.guard.ts',
+        'src/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard.ts',
       ),
     ).toBe(false);
     // The module composition root, which composes AuthModule into Identity.
@@ -1145,7 +1145,7 @@ describe('external Auth import boundary fixtures', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/web-sessions/presentation/user-access-jwt.guard.ts',
+        'src/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard.ts',
       ),
     ).toBe(true);
     expect(
@@ -1180,8 +1180,8 @@ describe('external Auth import boundary fixtures', () => {
         "import '@/modules/auth/auth.module';",
         "import '@/modules/auth/public/email-outbox';",
         "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
-        "import '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';",
-        "import '@/modules/auth/web-sessions/presentation/web-session-client.guard';",
+        "import '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';",
+        "import '@/modules/auth/web-sessions/presentation/guards/web-session-client.guard';",
         'export const probe = true;',
         '',
       ].join('\n'),

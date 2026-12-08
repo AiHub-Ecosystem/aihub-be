@@ -1,4 +1,4 @@
-import { sample } from '../../../../../test/support/metrics/metric-sample';
+import { sample } from '../../../../../../test/support/metrics/metric-sample';
 
 describe('aihub_auth_web_session_client_secret_failures_total', () => {
   it('exposes a zero sample and counts each failed guess', async () => {

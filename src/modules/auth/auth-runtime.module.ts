@@ -121,12 +121,12 @@ import {
   UNAVAILABLE_DPOP_REPLAY_CACHE,
 } from './web-sessions/infrastructure/redis-dpop-replay-cache';
 import { recordUserAccessTokenUse } from './web-sessions/infrastructure/user-access-token-use-metric';
-import { UserAccessJwtGuard } from './web-sessions/presentation/user-access-jwt.guard';
+import { UserAccessJwtGuard } from './web-sessions/presentation/guards/user-access-jwt.guard';
 import {
   OptionalWebSessionClientGuard,
   WebSessionClientGuard,
-} from './web-sessions/presentation/web-session-client.guard';
-import { WebSessionController } from './web-sessions/presentation/web-session.controller';
+} from './web-sessions/presentation/guards/web-session-client.guard';
+import { WebSessionController } from './web-sessions/presentation/web-session/web-session.controller';
 
 /** Shared by User Access JWT verification and DPoP proof `iat` checks. */
 const USER_ACCESS_CLOCK_SKEW_SECONDS = 60;

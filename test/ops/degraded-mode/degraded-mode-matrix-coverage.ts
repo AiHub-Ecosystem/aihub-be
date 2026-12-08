@@ -239,7 +239,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/auth/web-sessions/presentation/user-access-jwt.guard.dpop.spec.ts',
+        file: 'src/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard.dpop.spec.ts',
         titles: [
           'fails closed with a retryable 503, never a fallback, when replay state is unavailable',
         ],

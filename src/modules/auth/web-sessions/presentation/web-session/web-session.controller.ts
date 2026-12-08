@@ -37,7 +37,7 @@ import {
   WEB_SESSION_SERVICE,
   type WebSessionServicePort,
 } from '@/modules/auth/web-sessions/application/web-session-service.port';
-import { WebSessionClientGuard } from './web-session-client.guard';
+import { WebSessionClientGuard } from '@/modules/auth/web-sessions/presentation/guards/web-session-client.guard';
 
 function logoutToken(request: FastifyRequest, token: string): string {
   if (hasAlternateWebSessionSource(request)) {
