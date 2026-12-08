@@ -14,7 +14,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { cpus, freemem, tmpdir, totalmem } from 'node:os';
+import { cpus, freemem, totalmem } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
@@ -22,11 +22,11 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const root = process.cwd();
 const outIndex = process.argv.indexOf('--out');
+const defaultOutPath = path.join(root, 'temp', 'measure-verify.json');
 const outPath =
   outIndex === -1
-    ? path.join(tmpdir(), 'aihub-measure-verify.json')
-    : (process.argv[outIndex + 1] ??
-      path.join(tmpdir(), 'aihub-measure-verify.json'));
+    ? defaultOutPath
+    : (process.argv[outIndex + 1] ?? defaultOutPath);
 
 /**
  * @typedef {{label: string, exitCode: number | null, elapsedMs: number, peakRssMiB: number}} Measurement
