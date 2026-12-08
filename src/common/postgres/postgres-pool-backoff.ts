@@ -55,12 +55,19 @@ export function monotonicNow(): number {
  * probe goes through (half-open) and its result closes or re-opens the
  * breaker. Without it every request would queue behind a dead database until
  * its own deadline, keeping a promise and a timer alive for each.
+ *
+ * `admit()` returns the generation the checkout was admitted in. Opening the
+ * breaker starts a new generation, so a checkout admitted before the open can
+ * no longer change the state or the failure count (#2241). Comparing
+ * generations, rather than the current state, keeps a stale completion from
+ * being mistaken for the current half-open probe when callbacks cross cycles.
  */
 export class PoolStarvationBreaker {
   private state: PostgresBreakerState = 'closed';
   private failures = 0;
   private reopenAt = 0;
   private probing = false;
+  private generation = 1;
 
   constructor(
     private readonly onChange: (state: PostgresBreakerState) => void,
@@ -68,27 +75,30 @@ export class PoolStarvationBreaker {
     private readonly random: () => number = Math.random,
   ) {}
 
-  /** Whether a request may try to acquire a connection. */
-  admit(): boolean {
+  /** The current generation, or undefined when the request is shed. */
+  admit(): number | undefined {
     if (this.state === 'open') {
-      if (this.now() < this.reopenAt) return false;
+      if (this.now() < this.reopenAt) return undefined;
       this.enter('half_open');
     }
     if (this.state === 'half_open') {
-      if (this.probing) return false;
+      if (this.probing) return undefined;
       this.probing = true;
     }
-    return true;
+    return this.generation;
   }
 
-  success(): void {
+  /** Closes the breaker only for a checkout of the current generation. */
+  success(generation: number | undefined): void {
+    if (generation !== this.generation) return;
     this.failures = 0;
     this.probing = false;
     if (this.state !== 'closed') this.enter('closed');
   }
 
-  /** Returns true when this failure opened the breaker. */
-  failure(): boolean {
+  /** Returns true when this generation's failure opened the breaker. */
+  failure(generation: number | undefined): boolean {
+    if (generation !== this.generation) return false;
     if (this.state === 'open') return false;
     this.failures += 1;
     if (this.state === 'closed' && this.failures < BREAKER_FAILURE_THRESHOLD) {
@@ -96,6 +106,7 @@ export class PoolStarvationBreaker {
     }
     this.probing = false;
     this.reopenAt = this.now() + BREAKER_COOLDOWN_MS * (1 + this.random() / 2);
+    this.generation += 1;
     this.enter('open');
     return true;
   }
