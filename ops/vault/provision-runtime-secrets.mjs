@@ -7,7 +7,12 @@ import { validatePgBouncerBundle } from './pgbouncer-budget.mjs';
 
 const environment = process.env.AIHUB_VAULT_ENVIRONMENT;
 const credentialsDirectory = process.env.AIHUB_VAULT_CREDENTIALS_DIR;
-const allowedEnvironments = new Set(['development', 'staging', 'production']);
+const allowedEnvironments = new Set([
+  'development',
+  'staging',
+  'production',
+  'sandbox',
+]);
 
 /** @param {string} message @returns {never} */
 function fail(message) {
@@ -22,7 +27,9 @@ if (process.env.AIHUB_VAULT_PROVISION_ALLOW !== 'true') {
 }
 
 if (environment === undefined || !allowedEnvironments.has(environment)) {
-  fail('AIHUB_VAULT_ENVIRONMENT must be development, staging, or production');
+  fail(
+    'AIHUB_VAULT_ENVIRONMENT must be development, staging, production, or sandbox',
+  );
 }
 
 if (
@@ -221,6 +228,14 @@ runVault(
 limitRoleLogins(policyName, `aihub-${environment}-runtime-login`);
 installSecretId(policyName, secretIdFile);
 
+// Each realm holds only its own Runtime tier's connections, under the field
+// names that tier reads, and only the Sandbox realm holds the sandbox assertion
+// signer (ADR-0244). The Sandbox control-plane reader of Production records is
+// a Shared connection held in the Sandbox realm alone.
+const sandbox = environment === 'sandbox';
+/** @param {string} field @returns {string} */
+const tierField = (field) => (sandbox ? `sandbox_${field}` : field);
+
 /** @type {Array<[string, string[], string, string[]?]>} */
 const bundles = [
   ['ai-speaking.json', ['client_id', 'secret_key'], 'ai-speaking'],
@@ -230,32 +245,36 @@ const bundles = [
   ['seaweedfs.json', ['access_key_id', 'secret_access_key'], 'seaweedfs'],
   [
     'database.json',
-    [
-      'url',
-      'sandbox_url',
-      'sandbox_control_plane_read_url',
-      'email_send_budget_url',
-      'email_wal_url',
-      'sandbox_email_wal_url',
-    ],
+    sandbox
+      ? [
+          'sandbox_url',
+          'sandbox_control_plane_read_url',
+          'sandbox_email_wal_url',
+        ]
+      : ['url', 'email_wal_url'],
     'database',
     [
       'pooler_url',
-      'sandbox_pooler_url',
       'control_plane_pooler_url',
-      'sandbox_control_plane_pooler_url',
       'control_plane_read_pooler_url',
-      'sandbox_control_plane_read_pooler_url',
       'email_send_budget_pooler_url',
-      'sandbox_email_send_budget_pooler_url',
-    ],
+    ].map(tierField),
   ],
-  ['redis.json', ['url', 'sandbox_url', 'email_send_rate_url'], 'redis'],
   [
-    'sandbox-assertion.json',
-    ['private_key_pem', 'key_id'],
-    'sandbox-assertion',
+    'redis.json',
+    [tierField('url')],
+    'redis',
+    [tierField('identity_cache_hmac_key')],
   ],
+  ...(sandbox
+    ? /** @type {Array<[string, string[], string]>} */ ([
+        [
+          'sandbox-assertion.json',
+          ['private_key_pem', 'key_id'],
+          'sandbox-assertion',
+        ],
+      ])
+    : []),
   ['email-outbox.json', ['current_key_id', 'keys'], 'email-outbox'],
   ['web-session.json', ['client_secret'], 'web-session'],
   ['auth-mfa.json', ['current_key_id', 'keys'], 'auth-mfa'],
@@ -267,6 +286,19 @@ for (const [fileName, keys, bundleName, optionalKeys = []] of bundles) {
   runVault(
     ['kv', 'put', `secret/aihub/${environment}/${bundleName}`, `@${path}`],
     `KV bundle write (${bundleName})`,
+  );
+}
+
+// The email send budget and rate limiter are Shared connections both realms
+// read from one path; the Production run provisions them.
+if (!sandbox) {
+  const path = readBundle('email-limits.json', [
+    'email_send_budget_url',
+    'email_send_rate_url',
+  ]);
+  runVault(
+    ['kv', 'put', 'secret/aihub/shared/email-limits', `@${path}`],
+    'KV bundle write (shared email limits)',
   );
 }
 

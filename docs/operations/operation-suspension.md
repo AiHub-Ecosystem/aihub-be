@@ -37,6 +37,15 @@ records the suspension. Exit code `3` means state remains suspended but drain
 confirmation was unavailable, timed out, or was superseded. Rerun the same
 command to reconcile the evidence.
 
+Run the command from the Production app container: the suspension state lives
+in the Production control plane, which only Production can write. That CLI
+holds only the Production runtime database
+([ADR-0244](../adr/0244-sandbox-is-its-own-deployment-secret-realm.md)), so
+with `sandbox` or `both` it still suspends the operation in Sandbox, logs
+`operator_cli_suspension_runtime_target_unavailable` for Sandbox, and exits
+`3` because the Sandbox drain cannot be confirmed from there. Treat that exit
+as "suspended, Sandbox drain unverified", not as a failure to suspend.
+
 ## Resume
 
 ```text

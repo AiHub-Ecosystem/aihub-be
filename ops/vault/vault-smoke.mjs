@@ -2,7 +2,12 @@ import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 
 const environment = process.env.AIHUB_VAULT_ENVIRONMENT;
-const allowedEnvironments = new Set(['development', 'staging', 'production']);
+const allowedEnvironments = new Set([
+  'development',
+  'staging',
+  'production',
+  'sandbox',
+]);
 
 /** @param {string} message @returns {never} */
 function fail(message) {
@@ -24,7 +29,9 @@ if (process.env.AIHUB_VAULT_SMOKE_AUTH_METHOD !== 'approle') {
 }
 
 if (environment === undefined || !allowedEnvironments.has(environment)) {
-  fail('AIHUB_VAULT_ENVIRONMENT must be development, staging, or production');
+  fail(
+    'AIHUB_VAULT_ENVIRONMENT must be development, staging, production, or sandbox',
+  );
 }
 
 /** @param {string[]} args @returns {import('node:child_process').SpawnSyncReturns<string>} */
@@ -64,17 +71,21 @@ if (policies.includes('root') || lookupData.ttl === 0) {
   fail('refusing to run with a root or non-expiring token');
 }
 
-const requiredPaths = [
-  `secret/aihub/${environment}/ai-speaking`,
-  `secret/aihub/${environment}/ai-writing`,
-  `secret/aihub/${environment}/user-access-jwt`,
-  `secret/aihub/${environment}/resend`,
-  `secret/aihub/${environment}/seaweedfs`,
-  `secret/aihub/${environment}/database`,
-  `secret/aihub/${environment}/redis`,
-  `secret/aihub/${environment}/sandbox-assertion`,
-  `secret/aihub/${environment}/auth-mfa`,
+const bundleNames = [
+  'ai-speaking',
+  'ai-writing',
+  'user-access-jwt',
+  'resend',
+  'seaweedfs',
+  'database',
+  'redis',
+  'auth-mfa',
 ];
+// Only the Sandbox realm holds the sandbox assertion signer (ADR-0244).
+if (environment === 'sandbox') bundleNames.push('sandbox-assertion');
+const requiredPaths = bundleNames.map(
+  (name) => `secret/aihub/${environment}/${name}`,
+);
 
 for (const path of requiredPaths) {
   const result = runVault(['kv', 'get', '-format=json', path]);
@@ -109,6 +120,26 @@ if (metadata.status === 0) {
   );
 }
 
+// Each Runtime tier's identity is denied every path of the other (ADR-0244).
+const otherTier =
+  environment === 'sandbox'
+    ? 'production'
+    : environment === 'production'
+      ? 'sandbox'
+      : undefined;
+if (otherTier !== undefined) {
+  for (const name of [...bundleNames, 'sandbox-assertion']) {
+    const path = `secret/data/aihub/${otherTier}/${name}`;
+    const capabilities = runVault(['token', 'capabilities', path]);
+    if (
+      capabilities.status !== 0 ||
+      capabilities.stdout.trim().toLowerCase() !== 'deny'
+    ) {
+      fail(`the runtime identity can access ${path}`);
+    }
+  }
+}
+
 const unrelatedPath = `secret/data/aihub/${environment}/unrelated`;
 const unrelatedCapabilities = runVault([
   'token',
@@ -136,5 +167,5 @@ if (
 }
 
 console.log(
-  `Vault smoke test passed for ${environment}: required data paths readable, unrelated data denied, and metadata denied`,
+  `Vault smoke test passed for ${environment}: required data paths readable, the other tier and unrelated data denied, and metadata denied`,
 );

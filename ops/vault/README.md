@@ -17,12 +17,19 @@ secret/aihub/{environment}/user-access-jwt
 secret/aihub/{environment}/database
 secret/aihub/{environment}/database-pooler
 secret/aihub/{environment}/redis
-secret/aihub/{environment}/sandbox-assertion
+secret/aihub/sandbox/sandbox-assertion
+secret/aihub/shared/email-limits
 secret/aihub/{environment}/email-outbox
 secret/aihub/{environment}/web-session
 secret/aihub/{environment}/auth-mfa
 secret/aihub/{environment}/legacy-content-backend
 ```
+
+`{environment}` is the Deployment secret realm: `production` or `sandbox` on the
+production host, each read by its own AppRole and Vault Agent
+([ADR-0244](../../docs/adr/0244-sandbox-is-its-own-deployment-secret-realm.md)).
+Only the Sandbox realm holds `sandbox-assertion`, and both realms read the
+Shared connections at `secret/aihub/shared/email-limits`.
 
 All bundles except database, Redis, and sandbox-assertion are part of the V1
 runtime-secret document. Those three bundles are rendered into a separate
@@ -154,29 +161,34 @@ TTL and bounded maximum TTL, and writes the runtime KV bundles. If the
 operator-only directory also contains `database-pooler.json`, the helper
 validates its capacity evidence and approvals, then writes the separate
 `database-pooler` bundle. Pooler provisioning is optional until the rollout
-gate in the deployment runbook is met. The credential
-directory must also contain `database.json`, `redis.json`, and
-`sandbox-assertion.json` with the flat keys used by the connection template.
-`database.json` contains `url`, `sandbox_url`, `email_wal_url`,
-`sandbox_email_wal_url`, and
-`sandbox_control_plane_read_url`. The last value is a separate least-privilege
-Postgres login for the sandbox process: it can select the Organization,
+gate in the deployment runbook is met. Each realm holds only the fields its own
+Runtime tier reads, and the helper refuses a bundle carrying the other tier's
+field.
+
+- **Production** (`AIHUB_VAULT_ENVIRONMENT=production`): `database.json` has
+  `url` and `email_wal_url`; `redis.json` has `url` and, optionally,
+  `identity_cache_hmac_key`. The directory also holds `email-limits.json` with
+  the two Shared connections, which the helper writes to
+  `secret/aihub/shared/email-limits`.
+- **Sandbox** (`AIHUB_VAULT_ENVIRONMENT=sandbox`): `database.json` has
+  `sandbox_url`, `sandbox_email_wal_url` and `sandbox_control_plane_read_url`;
+  `redis.json` has `sandbox_url` (the `redis-sandbox` instance) and,
+  optionally, `sandbox_identity_cache_hmac_key`; `sandbox-assertion.json`
+  holds the signer. Pooler URLs take the same `sandbox_` prefix.
+
+`sandbox_control_plane_read_url` is a Shared connection: a least-privilege
+Postgres login for the Sandbox process that can select the Organization,
 API-key, and identity-configuration columns used for request authentication,
 including `organizations.created_by_user_account_id` for the Sandbox account cap,
 and update only `api_keys.last_used_at`. It cannot change control-plane data.
-`redis.json` also contains `email_send_rate_url`, the dedicated shared Redis
-connection for the Resend account-wide email pace. Provision the same URL in the
-Production and Sandbox bundles, separate from both environment-specific Redis
-URLs.
-email_send_budget_url is also present in both bundles and must point at the
-same Production database through a dedicated login with access only to
-email_daily_send_budgets. The daily counter is shared by every deployment using
-the Resend account; provision the same URL in Production and Sandbox, separate
-from the outbox database URLs.
+
+`email-limits.json` holds `email_send_budget_url`, a dedicated login on the
+Production database with access only to `email_daily_send_budgets`, and
+`email_send_rate_url`, the dedicated shared Redis connection for the Resend
+account-wide email pace. Every deployment using the Resend account shares both.
 The WAL URLs are direct PostgreSQL connections for dedicated `LOGIN
 REPLICATION` users with `pg_monitor` access, one per environment database.
-They bypass PgBouncer and are not pooler credentials; `email_wal_url` belongs
-to Production and `sandbox_email_wal_url` belongs to Sandbox.
+They bypass PgBouncer and are not pooler credentials.
 
 When approved, `database.json` may additionally include distinct pooler URLs
 for the runtime, control-plane, read, and email-budget connection roles. The

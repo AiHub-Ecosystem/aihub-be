@@ -1564,6 +1564,7 @@ preflight() {
   check_socket_dir || return 1
   "${compose[@]}" config --quiet
   check_vault_agent
+  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
   local expected_count=2
   [[ "$sandbox_routed" == false ]] && expected_count=1
   assert_container_count "$expected_count"
@@ -1593,16 +1594,17 @@ preflight() {
   probe_all
 }
 
+# The Production agent, or vault-agent-sandbox for the Sandbox realm (ADR-0244).
 check_vault_agent() {
-  local id running logs
-  id="$(container_id vault-agent)"
+  local service="${1:-vault-agent}" id running logs
+  id="$(container_id "$service")"
   if [[ -z "$id" ]]; then
-    printf 'vault-agent container is missing\n' >&2
+    printf '%s container is missing\n' "$service" >&2
     return 1
   fi
   running="$(sudo -n docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null || true)"
   if [[ "$running" != true ]]; then
-    printf 'vault-agent is not running\n' >&2
+    printf '%s is not running\n' "$service" >&2
     return 1
   fi
   if ! sudo -n docker exec "$id" sh -ec '
@@ -1612,14 +1614,14 @@ check_vault_agent() {
     test -s /run/secrets/aihub/email-wal-secrets.json
     wget -q -T 2 -O /dev/null "http://127.0.0.1:8220/agent/v1/metrics?format=prometheus"
   '; then
-    printf 'vault-agent bundles or metrics endpoint failed checks\n' >&2
+    printf '%s bundles or metrics endpoint failed checks\n' "$service" >&2
     return 1
   fi
-  logs="$("${compose[@]}" logs --no-color --since 1h vault-agent 2>&1 || true)"
+  logs="$("${compose[@]}" logs --no-color --since 1h "$service" 2>&1 || true)"
   case "$logs" in
     *"authentication successful"* | *"renewed auth token"*) ;;
     *)
-      printf 'vault-agent has not authenticated in the last hour\n' >&2
+      printf '%s has not authenticated in the last hour\n' "$service" >&2
       printf '%s\n' "$logs" | tail -100 >&2
       return 1
       ;;
@@ -1931,6 +1933,7 @@ rollback() {
   line="$(awk -F '\t' -v tier="$tier" '$2 == "deploy" && $3 == tier { line=$0 } END { print line }' "$HISTORY_FILE")"
   [[ -n "$line" ]] || { printf 'no successful release history for %s\n' "$tier" >&2; return 1; }
   check_vault_agent
+  [[ "${tier:-}" != sandbox ]] || check_vault_agent vault-agent-sandbox
   IFS=$'\t' read -r _ _ _ old_slot old_sha new_slot new_sha _image <<<"$line"
   if [[ "$tier" == sandbox && "$old_slot" == disabled ]]; then
     rollback_sandbox_to_disabled "$new_slot" "$new_sha"

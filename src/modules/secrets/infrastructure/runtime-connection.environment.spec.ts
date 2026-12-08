@@ -6,52 +6,74 @@ import {
 const productionCacheKey = Buffer.alloc(32, 1).toString('base64url');
 const sandboxCacheKey = Buffer.alloc(32, 2).toString('base64url');
 
-function document(): string {
-  return JSON.stringify({
+/** What the Production Vault agent renders (ADR-0244): Sandbox fields are null. */
+function productionRealm(): Record<string, Record<string, unknown>> {
+  return {
     database: {
       url: 'postgresql://production',
-      sandbox_url: 'postgresql://sandbox',
-      sandbox_control_plane_read_url: 'postgresql://sandbox-control-read',
+      sandbox_url: null,
+      sandbox_control_plane_read_url: null,
       email_send_budget_url: 'postgresql://shared-email-budget',
       pooler_url: 'postgresql://app@pooler/aihub',
-      sandbox_pooler_url: 'postgresql://app@pooler/aihub_sandbox',
+      sandbox_pooler_url: null,
       control_plane_pooler_url: 'postgresql://app@pooler/aihub_control',
-      sandbox_control_plane_pooler_url:
-        'postgresql://app@pooler/aihub_sandbox_control',
       control_plane_read_pooler_url:
         'postgresql://app@pooler/aihub_control_read',
-      sandbox_control_plane_read_pooler_url:
-        'postgresql://app@pooler/aihub_sandbox_control_read',
       email_send_budget_pooler_url:
         'postgresql://app@pooler/aihub_email_budget',
-      sandbox_email_send_budget_pooler_url:
-        'postgresql://app@pooler/aihub_sandbox_email_budget',
     },
     redis: {
       url: 'redis://production/0',
-      sandbox_url: 'redis://sandbox/1',
+      sandbox_url: null,
       email_send_rate_url: 'redis://shared/2',
       identity_cache_hmac_key: productionCacheKey,
+    },
+  };
+}
+
+function document(): string {
+  return JSON.stringify(productionRealm());
+}
+
+/** What the Sandbox Vault agent renders (ADR-0244): Production fields are null. */
+function sandboxRealm(): Record<string, Record<string, unknown>> {
+  return {
+    database: {
+      url: null,
+      sandbox_url: 'postgresql://sandbox',
+      sandbox_control_plane_read_url: 'postgresql://sandbox-control-read',
+      email_send_budget_url: 'postgresql://shared-email-budget',
+      pooler_url: null,
+      sandbox_pooler_url: null,
+    },
+    redis: {
+      url: null,
+      sandbox_url: 'redis://sandbox/1',
+      email_send_rate_url: 'redis://shared/2',
       sandbox_identity_cache_hmac_key: sandboxCacheKey,
     },
     'sandbox-assertion': {
       private_key_pem: 'private-key',
       key_id: 'sandbox-key',
     },
-  });
+  };
 }
 
-function readRuntimeSecret(path: string): string {
+function readSandboxRealm(path: string): string {
   if (path === 'email-wal-sandbox.json') {
     return JSON.stringify({
-      email_wal_url: 'postgresql://email-wal',
+      email_wal_url: null,
       sandbox_email_wal_url: 'postgresql://sandbox-email-wal',
     });
   }
+  return JSON.stringify(sandboxRealm());
+}
+
+function readRuntimeSecret(path: string): string {
   if (path === 'email-wal.json') {
     return JSON.stringify({
       email_wal_url: 'postgresql://email-wal',
-      sandbox_email_wal_url: 'postgresql://sandbox-email-wal',
+      sandbox_email_wal_url: null,
     });
   }
   return document();
@@ -97,7 +119,7 @@ describe('loadRuntimeConnectionEnvironment', () => {
 
     loadRuntimeConnectionEnvironment({
       env,
-      readFile: readRuntimeSecret,
+      readFile: readSandboxRealm,
     });
 
     expect(env['DATABASE_URL']).toBe('postgresql://sandbox');
@@ -115,6 +137,160 @@ describe('loadRuntimeConnectionEnvironment', () => {
     expect(env['AIHUB_IDENTITY_CACHE_HMAC_KEY']).toBe(sandboxCacheKey);
     expect(env['AIHUB_SANDBOX_ASSERTION_PRIVATE_KEY']).toBe('private-key');
     expect(env['AIHUB_SANDBOX_ASSERTION_KID']).toBe('sandbox-key');
+  });
+
+  it.each([
+    ['database', 'url', 'postgresql://production-secret'],
+    ['database', 'pooler_url', 'postgresql://production-pooler-secret'],
+    ['redis', 'url', 'redis://production-secret/0'],
+    ['redis', 'identity_cache_hmac_key', productionCacheKey],
+  ])(
+    'refuses a Sandbox bundle carrying the Production %s.%s (ADR-0244)',
+    (section, field, value) => {
+      const realm = sandboxRealm();
+      const target = realm[section];
+      if (target === undefined) throw new Error(`no ${section} section`);
+      target[field] = value;
+      const env: NodeJS.ProcessEnv = {
+        AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      };
+
+      const load = (): void =>
+        loadRuntimeConnectionEnvironment({
+          env,
+          readFile: () => JSON.stringify(realm),
+        });
+
+      expect(load).toThrow(
+        `the Sandbox realm carries a Production field: ${section}.${field}`,
+      );
+      expect(load).not.toThrow(value);
+    },
+  );
+
+  it('refuses a Sandbox email WAL bundle carrying the Production URL', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_EMAIL_WAL_SECRETS_FILE: 'email-wal.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+    };
+
+    expect(() =>
+      loadRuntimeConnectionEnvironment({
+        env,
+        readFile: (path) =>
+          path === 'email-wal.json'
+            ? readRuntimeSecret(path)
+            : JSON.stringify(sandboxRealm()),
+      }),
+    ).toThrow(
+      'the Sandbox realm carries a Production field: email WAL email_wal_url',
+    );
+  });
+
+  it.each([
+    ['database', 'sandbox_url', 'postgresql://sandbox-secret'],
+    [
+      'database',
+      'sandbox_control_plane_read_url',
+      'postgresql://sandbox-control-read-secret',
+    ],
+    ['redis', 'sandbox_url', 'redis://sandbox-secret/1'],
+    ['redis', 'sandbox_identity_cache_hmac_key', sandboxCacheKey],
+  ])(
+    'refuses a Production bundle carrying the Sandbox %s.%s (ADR-0244)',
+    (section, field, value) => {
+      const realm = productionRealm();
+      const target = realm[section];
+      if (target === undefined) throw new Error(`no ${section} section`);
+      target[field] = value;
+      const env: NodeJS.ProcessEnv = {
+        AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+      };
+
+      const load = (): void =>
+        loadRuntimeConnectionEnvironment({
+          env,
+          readFile: () => JSON.stringify(realm),
+        });
+
+      expect(load).toThrow(
+        `the Production realm carries a Sandbox field: ${section}.${field}`,
+      );
+      expect(load).not.toThrow(value);
+    },
+  );
+
+  it('refuses a Production bundle carrying the sandbox assertion signer', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+    };
+
+    const load = (): void =>
+      loadRuntimeConnectionEnvironment({
+        env,
+        readFile: () =>
+          JSON.stringify({
+            ...productionRealm(),
+            'sandbox-assertion': {
+              private_key_pem: 'private-key',
+              key_id: 'k',
+            },
+          }),
+      });
+
+    expect(load).toThrow(
+      'the Production realm carries a Sandbox field: sandbox-assertion',
+    );
+    expect(load).not.toThrow('private-key');
+  });
+
+  it('refuses a Production email WAL bundle carrying the Sandbox URL', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_EMAIL_WAL_SECRETS_FILE: 'email-wal-sandbox.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+    };
+
+    expect(() =>
+      loadRuntimeConnectionEnvironment({
+        env,
+        readFile: (path) =>
+          path === 'email-wal-sandbox.json'
+            ? JSON.stringify({
+                email_wal_url: 'postgresql://email-wal',
+                sandbox_email_wal_url: 'postgresql://sandbox-email-wal',
+              })
+            : document(),
+      }),
+    ).toThrow(
+      'the Production realm carries a Sandbox field: email WAL sandbox_email_wal_url',
+    );
+  });
+
+  it('lets a Sandbox operator command run without any Production URL', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL: 'stale',
+    };
+
+    loadRuntimeConnectionEnvironment({
+      env,
+      target: 'operator',
+      readFile: readSandboxRealm,
+    });
+
+    expect(env['DATABASE_URL']).toBe('postgresql://sandbox');
+    expect(env['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
+      'postgresql://sandbox',
+    );
+    expect(
+      env['AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL'],
+    ).toBeUndefined();
   });
 
   it('fails startup in deployed modes when database scope is missing or blank', () => {
@@ -192,9 +368,10 @@ describe('loadRuntimeConnectionEnvironment', () => {
     expect(
       operatorEnv['AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL'],
     ).toBe('postgresql://production');
-    expect(operatorEnv['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
-      'postgresql://sandbox',
-    );
+    // Suspending Sandbox needs a Sandbox-tier operator (ADR-0244).
+    expect(
+      operatorEnv['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL'],
+    ).toBeUndefined();
     expect(runtimeEnv['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
       undefined,
     );
@@ -209,13 +386,10 @@ describe('loadRuntimeConnectionEnvironment', () => {
     const missingPoolerUrls = JSON.stringify({
       database: {
         url: 'postgresql://production',
-        sandbox_url: 'postgresql://sandbox',
-        sandbox_control_plane_read_url: 'postgresql://sandbox-control-read',
         email_send_budget_url: 'postgresql://shared-email-budget',
       },
       redis: {
         url: 'redis://production/0',
-        sandbox_url: 'redis://sandbox/1',
         email_send_rate_url: 'redis://shared/2',
       },
     });
@@ -227,7 +401,6 @@ describe('loadRuntimeConnectionEnvironment', () => {
           path === 'email-wal.json'
             ? JSON.stringify({
                 email_wal_url: 'postgresql://email-wal',
-                sandbox_email_wal_url: 'postgresql://sandbox-email-wal',
               })
             : missingPoolerUrls,
       }),
@@ -253,7 +426,6 @@ describe('loadRuntimeConnectionEnvironment', () => {
       redis: Record<string, string>;
     };
     delete redis.redis['identity_cache_hmac_key'];
-    delete redis.redis['sandbox_identity_cache_hmac_key'];
     const env: NodeJS.ProcessEnv = {
       AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
       AIHUB_IDENTITY_CACHE_HMAC_KEY: 'stale-cache-key',

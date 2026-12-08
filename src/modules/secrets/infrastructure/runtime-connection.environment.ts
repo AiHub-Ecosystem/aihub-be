@@ -90,6 +90,13 @@ export function loadRuntimeConnectionEnvironment(
     ],
     'database runtime secret bundle',
   );
+  assertNoOtherTierField(scope, database, 'database', 'database.');
+  assertNoOtherTierField(scope, redis, 'redis', 'redis.');
+  if (scope === 'production' && root['sandbox-assertion'] !== undefined) {
+    throw configurationError(
+      'the Production realm carries a Sandbox field: sandbox-assertion',
+    );
+  }
   if (options.target === 'operator') {
     for (const [environment, key] of [
       ['production', 'url'],
@@ -197,6 +204,7 @@ export function loadRuntimeConnectionEnvironment(
       ['email_wal_url', 'sandbox_email_wal_url'],
       'email WAL secret bundle',
     );
+    assertNoOtherTierField(scope, emailWal, 'emailWal', 'email WAL ');
     env['AIHUB_EMAIL_WAL_DATABASE_URL'] = requiredRecordString(
       emailWal,
       scope === 'sandbox' ? 'sandbox_email_wal_url' : 'email_wal_url',
@@ -224,7 +232,6 @@ export function loadRuntimeConnectionEnvironment(
     'email send rate Redis URL',
   );
 
-  // shortcut: the shared JSON is parsed; upgrade once #351 splits Vault mounts.
   if (scope !== 'sandbox') return;
 
   const sandboxAssertion = root['sandbox-assertion'];
@@ -251,6 +258,54 @@ export function loadRuntimeConnectionEnvironment(
     'key_id',
     'sandbox assertion key id',
   );
+}
+
+// The fields only the other tier reads. Each realm renders them as null, so a
+// value here means the process mounted the other tier's realm (ADR-0244).
+const OTHER_TIER_FIELDS = {
+  sandbox: {
+    tier: 'Production',
+    database: [
+      'url',
+      'pooler_url',
+      'control_plane_pooler_url',
+      'control_plane_read_pooler_url',
+      'email_send_budget_pooler_url',
+    ],
+    redis: ['url', 'identity_cache_hmac_key'],
+    emailWal: ['email_wal_url'],
+  },
+  production: {
+    tier: 'Sandbox',
+    database: [
+      'sandbox_url',
+      'sandbox_control_plane_read_url',
+      'sandbox_pooler_url',
+      'sandbox_control_plane_pooler_url',
+      'sandbox_control_plane_read_pooler_url',
+      'sandbox_email_send_budget_pooler_url',
+    ],
+    redis: ['sandbox_url', 'sandbox_identity_cache_hmac_key'],
+    emailWal: ['sandbox_email_wal_url'],
+  },
+} as const;
+
+/** A process never holds the other Runtime tier's credential (ADR-0244). */
+function assertNoOtherTierField(
+  scope: RuntimeConnectionScope,
+  record: SecretDocument,
+  bundle: 'database' | 'redis' | 'emailWal',
+  label: string,
+): void {
+  const other = OTHER_TIER_FIELDS[scope];
+  for (const field of other[bundle]) {
+    const value = record[field];
+    if (value !== undefined && value !== null) {
+      throw configurationError(
+        `the ${scope === 'sandbox' ? 'Sandbox' : 'Production'} realm carries a ${other.tier} field: ${label}${field}`,
+      );
+    }
+  }
 }
 
 function resolveScope(
@@ -320,7 +375,8 @@ function optionalRecordString(
   label: string,
 ): string | undefined {
   const value = record[key];
-  if (value === undefined) return undefined;
+  // A realm renders the other tier's fields as null: absent, not invalid.
+  if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string' || value.length === 0) {
     throw configurationError(
       `optional runtime connection is invalid: ${label}`,

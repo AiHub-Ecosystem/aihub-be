@@ -5,7 +5,6 @@ import {
 
 const shared = {
   url: 'redis://cache.internal:6379/0',
-  sandbox_url: 'redis://cache.internal:6379/0',
   email_send_rate_url: 'redis://cache.internal:6379/2',
 };
 
@@ -41,18 +40,18 @@ describe('redisCutoverDecision', () => {
     );
   });
 
-  it('also holds when the Sandbox Redis channel changes', () => {
+  it('also holds when the email rate Redis channel changes', () => {
     expect(() =>
       requireSharedRedisEndpoints(
         shared,
         {
           ...shared,
-          sandbox_url: 'redis://cache.internal:6379/3',
+          email_send_rate_url: 'redis://cache.internal:6379/3',
         },
         'a'.repeat(40),
         'b'.repeat(40),
       ),
-    ).toThrow(/; sandbox_url: Redis endpoint changed/u);
+    ).toThrow(/; email_send_rate_url: Redis endpoint changed/u);
   });
 
   it('refuses malformed Redis endpoints instead of assuming they are shared', () => {

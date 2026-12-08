@@ -52,13 +52,11 @@ function repointConnections(connections, databaseUrl, redisUrl) {
   if (
     !isRecord(redis) ||
     redis.url === undefined ||
-    redis.sandbox_url === undefined ||
     redis.email_send_rate_url === undefined
   ) {
     throw new Error('connection secrets carry no Redis URLs');
   }
   redis.url = redisUrl;
-  redis.sandbox_url = redisUrl;
   redis.email_send_rate_url = `${redisUrl}/2`;
 }
 

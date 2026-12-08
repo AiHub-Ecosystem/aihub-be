@@ -21,7 +21,10 @@ import {
   POSTGRES_RETRY_CEILING_MS,
   createPostgresPool,
 } from './postgres-pool';
-import { PoolStarvationBreaker } from './postgres-pool-backoff';
+import {
+  BREAKER_COOLDOWN_MS,
+  PoolStarvationBreaker,
+} from './postgres-pool-backoff';
 
 /** A socket PassThrough with the ref/unref surface pg's Connection calls. */
 class SyntheticSocket extends PassThrough {
@@ -210,10 +213,16 @@ class SyntheticClientImpl extends Client {
       typeof valuesOrCallback === 'function' ? valuesOrCallback : callback;
     const result = this.queryMock(queryTextOrConfig);
     if (typeof respond === 'function') {
-      void result.then((value) => {
-        Reflect.apply(respond, undefined, [null, value]);
-        return undefined;
-      });
+      void result.then(
+        (value) => {
+          Reflect.apply(respond, undefined, [null, value]);
+          return undefined;
+        },
+        (error: unknown) => {
+          Reflect.apply(respond, undefined, [error]);
+          return undefined;
+        },
+      );
       return undefined;
     }
     return result;
@@ -317,6 +326,16 @@ function clientOf(outcome: { current: unknown }): PoolClient {
   throw new Error('checkout did not resolve to a client');
 }
 
+/** Holds the UTC verification query pending until the test completes it. */
+function holdVerification(client: SyntheticClientImpl): {
+  complete: () => void;
+} {
+  client.holdNextQuery();
+  return {
+    complete: () => client.completeQuery(),
+  };
+}
+
 async function metricLine(prefix: string): Promise<string | undefined> {
   const payload = await getMetrics();
   return payload.split('\n').find((candidate) => candidate.startsWith(prefix));
@@ -351,16 +370,6 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       Client: transport.Client,
       connectionTimeoutMillis: POSTGRES_CONNECT_TIMEOUT_MS,
     });
-  }
-
-  /** Holds the next UTC verification query pending until completed by the test. */
-  function holdVerification(client: SyntheticClientImpl): {
-    complete: () => void;
-  } {
-    client.holdNextQuery();
-    return {
-      complete: () => client.completeQuery(),
-    };
   }
 
   /** Fails the first attempt at 80 ms; the deterministic retry starts at 110 ms. */
@@ -1091,19 +1100,18 @@ describe('Postgres starvation breaker monotonic cooldown (#2167)', () => {
       () => 0,
     );
     for (let i = 0; i < 5; i += 1) {
-      expect(breaker.admit()).toBe(true);
-      breaker.failure();
+      breaker.failure(admitted(breaker));
     }
     expect(states).toContain('open');
     // Cooldown is measured with the injected elapsed clock: 999 ms is still
     // cooling down and the next millisecond admits exactly one probe.
     mono += 999;
-    expect(breaker.admit()).toBe(false);
+    expect(breaker.admit()).toBeUndefined();
     mono += 1;
-    expect(breaker.admit()).toBe(true);
+    admitted(breaker);
     expect(states).toContain('half_open');
     // Single half-open probe.
-    expect(breaker.admit()).toBe(false);
+    expect(breaker.admit()).toBeUndefined();
   });
 
   it('uses the production monotonic default clock, immune to wall steps', () => {
@@ -1120,22 +1128,655 @@ describe('Postgres starvation breaker monotonic cooldown (#2167)', () => {
       () => 0,
     );
     for (let i = 0; i < 5; i += 1) {
-      expect(breaker.admit()).toBe(true);
-      breaker.failure();
+      breaker.failure(admitted(breaker));
     }
     expect(states).toContain('open');
     // 999 ms of elapsed time: still cooling down, whatever the wall does.
     jest.advanceTimersByTime(999);
     wallClock.now -= 60_000;
-    expect(breaker.admit()).toBe(false);
+    expect(breaker.admit()).toBeUndefined();
     wallClock.now += 120_000;
-    expect(breaker.admit()).toBe(false);
+    expect(breaker.admit()).toBeUndefined();
     // One more elapsed millisecond reaches the cooldown end exactly.
     jest.advanceTimersByTime(1);
-    expect(breaker.admit()).toBe(true);
+    admitted(breaker);
     expect(states).toContain('half_open');
-    expect(breaker.admit()).toBe(false);
+    expect(breaker.admit()).toBeUndefined();
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+});
+
+/** Admits a checkout and returns its generation, failing the test if shed. */
+function admitted(breaker: PoolStarvationBreaker): number {
+  const generation = breaker.admit();
+  if (generation === undefined) throw new Error('expected an admission');
+  return generation;
+}
+
+/**
+ * Breaker outcome ownership (#2241) through the installed pg-pool.
+ *
+ * Every checkout below is admitted in a breaker generation. Opening the
+ * breaker starts a new generation, so a checkout admitted before the open may
+ * still serve its caller but its later success or failure must not change the
+ * open state, the half-open probe, or the closed generation's failure streak.
+ */
+describe('Postgres pool breaker outcome ownership (#2241)', () => {
+  let clocks: ControlledClocks;
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    // Minimum cooldown (1,000 ms) and the shortest retry draws.
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    jest.useFakeTimers();
+    clocks = new ControlledClocks().install();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  function makePool(transport: SyntheticTransport, max: number) {
+    return createPostgresPool('integration-test', {
+      max,
+      Client: transport.Client,
+      connectionTimeoutMillis: POSTGRES_CONNECT_TIMEOUT_MS,
+    });
+  }
+
+  const TRANSITIONS =
+    'aihub_postgres_pool_breaker_transitions_total{pool="integration-test",state=';
+  const SHED = 'aihub_postgres_pool_shed_total{pool="integration-test"} ';
+  const transition = (state: string): string => `${TRANSITIONS}"${state}"} `;
+
+  async function metric(prefix: string): Promise<number> {
+    const line = await metricLine(prefix);
+    return line === undefined ? 0 : Number(line.split(' ').at(-1));
+  }
+
+  const nonRetryable = (): Error =>
+    Object.assign(new Error('password authentication failed'), {
+      code: '28P01',
+    });
+
+  /**
+   * The original reproduction: six slots held, five queued checkouts expiring
+   * at 250 ms open the breaker. All six holders were admitted before that
+   * open, so their later outcomes are stale for breaker purposes.
+   */
+  async function holdAllSlotsAndOpen() {
+    const transport = createSyntheticTransport();
+    const pool = makePool(transport, 6);
+    const holders = Array.from({ length: 6 }, () => outcomeOf(pool.connect()));
+    const waiters = Array.from({ length: 5 }, () => outcomeOf(pool.connect()));
+    expect(pool.waitingCount).toBe(5);
+
+    clocks.jumpMono(POSTGRES_ACQUISITION_TIMEOUT_MS);
+    await advance(POSTGRES_ACQUISITION_TIMEOUT_MS);
+
+    for (const waiter of waiters) {
+      expect(waiter.current).toMatchObject({ code: 'P2024' });
+    }
+    // No handshake was started for a waiter that never got a slot.
+    expect(transport.clients).toHaveLength(6);
+    return { transport, pool, holders };
+  }
+
+  /**
+   * Completes pending holders and returns their connections to the pool. With
+   * `destroy`, the connection is left in a transaction so release destroys it
+   * and the next borrower needs a fresh handshake the test can control.
+   */
+  async function settleHolders(
+    transport: SyntheticTransport,
+    holders: { current: unknown }[],
+    { from = 0, to = holders.length, destroy = false } = {},
+  ): Promise<void> {
+    for (let index = from; index < to; index += 1) {
+      const outcome = holders[index];
+      if (outcome === undefined || outcome.current !== 'pending') continue;
+      const client = transport.clients[index];
+      if (destroy && client !== undefined) client.transactionStatus = 'T';
+      client?.succeed();
+      await flush();
+      clientOf(outcome).release();
+    }
+    await flush();
+  }
+
+  async function startProbeCallback() {
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    await settleHolders(transport, holders, { destroy: true });
+    const cooldown = POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(cooldown);
+    const callback = jest.fn<void, [Error | undefined]>();
+    pool.connect(callback);
+    await flush();
+    const attempt = transport.clients.at(-1);
+    if (attempt === undefined) throw new Error('expected a probe attempt');
+    return { transport, pool, cooldown, attempt, callback };
+  }
+
+  it('keeps the breaker open when a pre-open checkout succeeds at 300 ms and sheds until 1,250 ms', async () => {
+    const opensBefore = await metric(transition('open'));
+    const closesBefore = await metric(transition('closed'));
+    const shedBefore = await metric(SHED);
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    expect(await metric(transition('open'))).toBe(opensBefore + 1);
+
+    // The pre-open handshake completes at 300 ms: its own caller may still be
+    // served, but the stale success must not close the breaker.
+    clocks.jumpMono(300);
+    transport.clients[0]?.succeed();
+    await flush();
+    const firstHolder = holders[0];
+    if (firstHolder === undefined) throw new Error('expected a holder');
+    const served = clientOf(firstHolder);
+    expect(await metric(transition('closed'))).toBe(closesBefore);
+
+    const arrival = outcomeOf(pool.connect());
+    await flush();
+    expect(arrival.current).toMatchObject({ code: 'P2024' });
+    // Shed, not queued: no new queue entry and no new handshake.
+    expect(pool.waitingCount).toBe(0);
+    expect(transport.clients).toHaveLength(6);
+    expect(await metric(SHED)).toBe(shedBefore + 1);
+
+    // The earliest probe is 1,250 ms (250 ms open + 1,000 ms minimum
+    // cooldown), not the 300 ms stale handshake.
+    clocks.jumpMono(POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS - 1);
+    const beforeBoundary = outcomeOf(pool.connect());
+    await flush();
+    expect(beforeBoundary.current).toMatchObject({ code: 'P2024' });
+    expect(pool.waitingCount).toBe(0);
+
+    await settleHolders(transport, holders, { from: 1, destroy: true });
+    served.release();
+    await pool.end();
+  });
+
+  it('admits one probe at the cooldown, keeps arrivals shed, and reopens when its slot wait expires', async () => {
+    const opensBefore = await metric(transition('open'));
+    const halvesBefore = await metric(transition('half_open'));
+    const closesBefore = await metric(transition('closed'));
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+
+    const cooldown = POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(cooldown);
+    const probe = outcomeOf(pool.connect());
+    const shed = outcomeOf(pool.connect());
+    await flush();
+
+    // The probe waits for a slot under the ordinary queue policy; the second
+    // arrival is shed instead of becoming another probe.
+    expect(probe.current).toBe('pending');
+    expect(pool.waitingCount).toBe(1);
+    expect(shed.current).toMatchObject({ code: 'P2024' });
+    expect(await metric(transition('half_open'))).toBe(halvesBefore + 1);
+    expect(transport.clients).toHaveLength(6);
+
+    // Its own 250 ms wait is exact: 1,499 ms is eligible, 1,500 is not.
+    clocks.jumpMono(cooldown + POSTGRES_ACQUISITION_TIMEOUT_MS - 1);
+    await advance(POSTGRES_ACQUISITION_TIMEOUT_MS - 1);
+    expect(probe.current).toBe('pending');
+    clocks.jumpMono(cooldown + POSTGRES_ACQUISITION_TIMEOUT_MS);
+    await advance(1);
+    expect(probe.current).toMatchObject({ code: 'P2024' });
+    // The terminal probe failure reopens the breaker.
+    expect(await metric(transition('open'))).toBe(opensBefore + 2);
+
+    // The new cooldown counts from that failure, so 2,499 ms still sheds.
+    const secondCooldown =
+      cooldown + POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(secondCooldown - 1);
+    const stillShed = outcomeOf(pool.connect());
+    await flush();
+    expect(stillShed.current).toMatchObject({ code: 'P2024' });
+
+    // The holders return their (stale) connections; the next probe reuses a
+    // verified idle client, so it needs no new socket and no extra query.
+    await settleHolders(transport, holders);
+    expect(transport.clients).toHaveLength(6);
+
+    clocks.jumpMono(secondCooldown);
+    const recovered = outcomeOf(pool.connect());
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(recovered.current).not.toBe('pending');
+    expect(await metric(transition('closed'))).toBe(closesBefore + 1);
+    expect(transport.clients).toHaveLength(6);
+    clientOf(recovered).release();
+    await pool.end();
+  });
+
+  it('keeps one probe across retries and closes only after UTC verification', async () => {
+    const closesBefore = await metric(transition('closed'));
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    // Keep two pre-open checkouts pending to deliver stale outcomes while the
+    // probe is still verifying.
+    await settleHolders(transport, holders, { from: 2, destroy: true });
+
+    const cooldown = POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(cooldown);
+    const probe = outcomeOf(pool.connect());
+    await flush();
+    const firstAttempt = transport.clients.at(-1);
+    expect(firstAttempt).toBeDefined();
+    expect(transport.clients).toHaveLength(7);
+
+    // An intermediate failure keeps the checkout's authority; no second probe
+    // is admitted and the still-pending probe does not reopen the breaker.
+    clocks.jumpMono(cooldown + 10);
+    firstAttempt?.fail(refusedError());
+    await flush();
+    clocks.jumpMono(cooldown + 20);
+    await advance(10);
+    expect(transport.clients).toHaveLength(8);
+    const duringRetry = outcomeOf(pool.connect());
+    await flush();
+    expect(duringRetry.current).toMatchObject({ code: 'P2024' });
+
+    // A connected retry cannot close the breaker before UTC verification.
+    const retryAttempt = transport.clients.at(-1);
+    if (retryAttempt === undefined) throw new Error('expected a retry');
+    const verification = holdVerification(retryAttempt);
+    clocks.jumpMono(cooldown + 30);
+    retryAttempt.succeed();
+    await flush();
+    expect(retryAttempt.queryMock).toHaveBeenCalledTimes(1);
+    expect(probe.current).toBe('pending');
+    const whileVerifying = outcomeOf(pool.connect());
+    await flush();
+    expect(whileVerifying.current).toMatchObject({ code: 'P2024' });
+    expect(await metric(transition('closed'))).toBe(closesBefore);
+
+    // A stale pre-open failure cannot reopen the pending probe, and a stale
+    // pre-open success cannot close the breaker in its place.
+    clocks.jumpMono(cooldown + 35);
+    transport.clients[1]?.fail(refusedError());
+    await flush();
+    expect(probe.current).toBe('pending');
+    transport.clients[0]?.succeed();
+    await flush();
+    expect(await metric(transition('closed'))).toBe(closesBefore);
+
+    clocks.jumpMono(cooldown + 40);
+    verification.complete();
+    await flush();
+    expect(probe.current).not.toBe('pending');
+    expect(await metric(transition('closed'))).toBe(closesBefore + 1);
+
+    // Normal borrowing resumes after the successful probe.
+    const after = outcomeOf(pool.connect());
+    await flush();
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(after.current).not.toBe('pending');
+    clientOf(after).release();
+    clientOf(probe).release();
+    const staleSuccess = holders[0];
+    if (staleSuccess === undefined) throw new Error('expected a holder');
+    clientOf(staleSuccess).release();
+    await pool.end();
+  });
+
+  it('lends a verified idle client to the queued probe just before its acquisition deadline', async () => {
+    const closesBefore = await metric(transition('closed'));
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    clocks.jumpMono(1_250);
+    const probe = outcomeOf(pool.connect());
+    expect(pool.waitingCount).toBe(1);
+    expect(pool.totalCount).toBe(6);
+    clocks.jumpMono(1_499);
+    transport.clients[0]?.succeed();
+    await flush();
+    const holder = holders[0];
+    if (holder === undefined) throw new Error('expected a holder');
+    clientOf(holder).release();
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(clientOf(probe)).toBe(transport.clients[0]);
+    expect(pool.waitingCount).toBe(0);
+    expect(pool.totalCount).toBe(6);
+    expect(transport.clients).toHaveLength(6);
+    expect(transport.clients[0]?.queryMock).toHaveBeenCalledTimes(1);
+    expect(await metric(transition('closed'))).toBe(closesBefore + 1);
+    clientOf(probe).release();
+    await settleHolders(transport, holders, { from: 1 });
+    await pool.end();
+  });
+
+  it.each(['connection', 'mismatch', 'query_failure'] as const)(
+    'reopens on a terminal probe %s failure without replaying business work',
+    async (reason) => {
+      const opensBefore = await metric(transition('open'));
+      const { transport, pool, holders } = await holdAllSlotsAndOpen();
+      await settleHolders(transport, holders, { destroy: true });
+      clocks.jumpMono(1_250);
+      const probe = outcomeOf(pool.connect());
+      const client = transport.clients.at(-1);
+      if (client === undefined) throw new Error('expected a probe client');
+      clocks.jumpMono(1_500);
+      if (reason === 'connection') client.fail(nonRetryable());
+      else {
+        if (reason === 'mismatch')
+          client.queryMock.mockResolvedValue(syntheticResult([{ utc: false }]));
+        else
+          client.queryMock.mockRejectedValue(new Error('verification failed'));
+        client.succeed();
+      }
+      await flush();
+      expect(probe.current).toMatchObject({
+        code: reason === 'connection' ? '28P01' : '08006',
+      });
+      expect(await metric(transition('open'))).toBe(opensBefore + 2);
+      expect(client.queryMock).toHaveBeenCalledTimes(
+        reason === 'connection' ? 0 : 1,
+      );
+      const refused = outcomeOf(pool.query('SELECT 1 AS v'));
+      await flush();
+      expect(refused.current).toMatchObject({ code: 'P2024' });
+      expect(pool.totalCount).toBe(0);
+      await pool.end();
+    },
+  );
+
+  it('ignores a probe connection completing at its attempt deadline and recovers next cycle', async () => {
+    const opensBefore = await metric(transition('open'));
+    const closesBefore = await metric(transition('closed'));
+    const { transport, pool, cooldown, attempt, callback } =
+      await startProbeCallback();
+    expect(transport.clients).toHaveLength(7);
+
+    // Withhold the expiry timer: the connection completes exactly when its
+    // attempt budget lapses, so the probe is already settled.
+    const expiry = cooldown + POSTGRES_CONNECT_TIMEOUT_MS;
+    clocks.jumpMono(expiry);
+    attempt.succeed();
+    await flush();
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0]?.[0]).toMatchObject({ code: 'P2024' });
+    expect(transport.removed.filter((entry) => entry === attempt)).toHaveLength(
+      1,
+    );
+    expect(await metric(transition('open'))).toBe(opensBefore + 2);
+
+    // The withheld expiry timer firing later must not settle or dispose again.
+    await jest.advanceTimersByTimeAsync(POSTGRES_CONNECT_TIMEOUT_MS);
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(transport.removed.filter((entry) => entry === attempt)).toHaveLength(
+      1,
+    );
+
+    // The next cooldown admits a fresh probe that recovers the pool.
+    clocks.jumpMono(expiry + BREAKER_COOLDOWN_MS);
+    const recovered = outcomeOf(pool.connect());
+    await flush();
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(recovered.current).not.toBe('pending');
+    expect(await metric(transition('closed'))).toBe(closesBefore + 1);
+    clientOf(recovered).release();
+    await pool.end();
+  });
+
+  it('does not close the breaker when probe UTC verification completes after expiry', async () => {
+    const opensBefore = await metric(transition('open'));
+    const closesBefore = await metric(transition('closed'));
+    const { transport, pool, cooldown, attempt, callback } =
+      await startProbeCallback();
+    const verification = holdVerification(attempt);
+    clocks.jumpMono(cooldown + 10);
+    attempt.succeed();
+    await flush();
+    expect(attempt.queryMock).toHaveBeenCalledTimes(1);
+
+    // The attempt budget lapses while verification is still pending.
+    clocks.jumpMono(cooldown + POSTGRES_CONNECT_TIMEOUT_MS);
+    await advance(POSTGRES_CONNECT_TIMEOUT_MS);
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0]?.[0]).toMatchObject({ code: 'P2024' });
+    expect(await metric(transition('open'))).toBe(opensBefore + 2);
+
+    clocks.jumpMono(
+      cooldown + POSTGRES_CONNECT_TIMEOUT_MS + BREAKER_COOLDOWN_MS,
+    );
+    const nextProbe = outcomeOf(pool.connect());
+    verification.complete();
+    await flush();
+    expect(nextProbe.current).toBe('pending');
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(await metric(transition('closed'))).toBe(closesBefore);
+    expect(transport.removed.filter((entry) => entry === attempt)).toHaveLength(
+      1,
+    );
+    const shed = outcomeOf(pool.connect());
+    await flush();
+    expect(shed.current).toMatchObject({ code: 'P2024' });
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(await metric(transition('closed'))).toBe(closesBefore + 1);
+    transport.succeedAll();
+    const borrowers = Array.from({ length: 5 }, () =>
+      outcomeOf(pool.connect()),
+    );
+    await flush();
+    const waiter = outcomeOf(pool.connect());
+    await flush();
+    expect(pool.totalCount).toBe(6);
+    expect(pool.waitingCount).toBe(1);
+    expect(waiter.current).toBe('pending');
+    clientOf(nextProbe).release();
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    clientOf(waiter).release();
+    for (const borrower of borrowers) clientOf(borrower).release();
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(transport.removed.filter((entry) => entry === attempt)).toHaveLength(
+      1,
+    );
+    await pool.end();
+  });
+
+  it('keeps stale outcomes out of a later generation failure streak and recovery', async () => {
+    const opensBefore = await metric(transition('open'));
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    // Free four slots and keep two pre-open checkouts pending: one for a stale
+    // success during the next streak, one for a stale failure after recovery.
+    await settleHolders(transport, holders, { from: 1, to: 5, destroy: true });
+
+    const cooldown = POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(cooldown);
+    const firstProbe = outcomeOf(pool.connect());
+    await flush();
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(firstProbe.current).not.toBe('pending');
+
+    // A stale pre-open failure arriving after recovery must not add to the
+    // current generation's streak.
+    clocks.jumpMono(cooldown + 5);
+    transport.clients[5]?.fail(refusedError());
+    await flush();
+    expect(await metric(transition('open'))).toBe(opensBefore + 1);
+
+    // Four terminal failures of checkouts admitted in the recovered
+    // generation: with the stale failure ignored, the fifth still opens.
+    for (let index = 0; index < 4; index += 1) {
+      clocks.jumpMono(cooldown + 6 + index);
+      const failed = outcomeOf(pool.connect());
+      await flush();
+      transport.clients.at(-1)?.fail(nonRetryable());
+      await flush();
+      expect(failed.current).toMatchObject({ code: '28P01' });
+    }
+
+    // A stale pre-open success must not reset the streak either.
+    clocks.jumpMono(cooldown + 10);
+    transport.clients[0]?.succeed();
+    await flush();
+    expect(await metric(transition('open'))).toBe(opensBefore + 1);
+    clocks.jumpMono(cooldown + 11);
+    const fifth = outcomeOf(pool.connect());
+    await flush();
+    transport.clients.at(-1)?.fail(nonRetryable());
+    await flush();
+    expect(fifth.current).toMatchObject({ code: '28P01' });
+    expect(await metric(transition('open'))).toBe(opensBefore + 2);
+
+    // Recover again and confirm normal borrowing resumes.
+    const secondCooldown = cooldown + 11 + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(secondCooldown);
+    const secondProbe = outcomeOf(pool.connect());
+    await flush();
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    expect(secondProbe.current).not.toBe('pending');
+
+    clocks.jumpMono(secondCooldown + 10);
+    const afterRecovery = outcomeOf(pool.connect());
+    await flush();
+    // Admitted and waiting for its own handshake, not shed.
+    expect(afterRecovery.current).toBe('pending');
+    transport.clients.at(-1)?.succeed();
+    await flush();
+    clientOf(afterRecovery).release();
+    expect(await metric(transition('open'))).toBe(opensBefore + 2);
+
+    clientOf(firstProbe).release();
+    clientOf(secondProbe).release();
+    const staleSuccess = holders[0];
+    if (staleSuccess === undefined || staleSuccess.current === 'pending') {
+      throw new Error('expected the stale success to be delivered');
+    }
+    clientOf(staleSuccess).release();
+    await pool.end();
+  });
+
+  it('does not count a queue-overflow refusal toward the failure streak', async () => {
+    const opensBefore = await metric(transition('open'));
+    const shedBefore = await metric(SHED);
+    const transport = createSyntheticTransport();
+    // One slot and one queued borrower: the next arrival overflows.
+    const pool = makePool(transport, 1);
+
+    // Four terminal admitted failures leave the streak one short of opening.
+    for (let index = 0; index < 4; index += 1) {
+      clocks.jumpMono(10 * (index + 1));
+      const failed = outcomeOf(pool.connect());
+      await flush();
+      transport.clients.at(-1)?.fail(nonRetryable());
+      await flush();
+      expect(failed.current).toMatchObject({ code: '28P01' });
+    }
+
+    // The fifth admitted checkout holds the slot while another one queues.
+    clocks.jumpMono(50);
+    const fifth = outcomeOf(pool.connect());
+    const queued = outcomeOf(pool.connect());
+    expect(pool.waitingCount).toBe(1);
+    expect(queued.current).toBe('pending');
+
+    // Overflow keeps the ordinary P2024 refusal and contributes nothing:
+    // had it counted, this fifth failure would already have opened.
+    const overflowed = outcomeOf(pool.connect());
+    await flush();
+    expect(overflowed.current).toMatchObject({ code: 'P2024' });
+    expect(await metric(transition('open'))).toBe(opensBefore);
+    expect(await metric(SHED)).toBe(shedBefore);
+
+    // Only the real fifth terminal admitted failure opens and drains the queue.
+    transport.clients.at(-1)?.fail(nonRetryable());
+    await flush();
+    expect(fifth.current).toMatchObject({ code: '28P01' });
+    expect(await metric(transition('open'))).toBe(opensBefore + 1);
+    expect(queued.current).toMatchObject({ code: 'P2024' });
+    expect(await metric(SHED)).toBe(shedBefore + 1);
+
+    // Arrivals during the cooldown are shed by the open breaker.
+    clocks.jumpMono(60);
+    const shedArrival = outcomeOf(pool.connect());
+    await flush();
+    expect(shedArrival.current).toMatchObject({ code: 'P2024' });
+    expect(await metric(SHED)).toBe(shedBefore + 2);
+    await pool.end();
+  });
+
+  it('does not admit a second probe when a shed callback re-enters connect()', async () => {
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    await settleHolders(transport, holders, { destroy: true });
+
+    const cooldown = POSTGRES_ACQUISITION_TIMEOUT_MS + BREAKER_COOLDOWN_MS;
+    clocks.jumpMono(cooldown);
+    const order: string[] = [];
+    let probeClient: PoolClient | undefined;
+    pool.connect((error, client) => {
+      order.push(error === undefined ? 'probe' : 'probe-refused');
+      probeClient = client;
+    });
+    await flush();
+    expect(transport.clients).toHaveLength(7);
+
+    pool.connect((error) => {
+      if (error === undefined) return;
+      order.push('shed');
+      // Re-entry happens synchronously inside the public refusal callback.
+      pool.connect((reentryError) => {
+        order.push(reentryError === undefined ? 'reentry' : 'reentry-refused');
+      });
+    });
+    await flush();
+
+    expect(transport.clients).toHaveLength(7);
+    expect(order).toEqual(['shed', 'reentry-refused']);
+    expect(pool.waitingCount).toBe(0);
+
+    // The single probe settles and normal query borrowing resumes.
+    transport.clients[6]?.succeed();
+    await flush();
+    expect(order).toEqual(['shed', 'reentry-refused', 'probe']);
+    probeClient?.release();
+    // Fake timers also hold pg-pool's nextTick idle hand-off, so drain it
+    // before awaiting the borrowing query.
+    const borrowed = pool.query<{ v: number }>('SELECT 1 AS v');
+    await jest.advanceTimersByTimeAsync(1);
+    const result = await borrowed;
+    expect(result.rows).toEqual([{ utc: true, v: 1 }]);
+    await pool.end();
+  });
+
+  it('does not replay a business statement or reopen a recovered breaker on its error', async () => {
+    const opensBefore = await metric(transition('open'));
+    const { transport, pool, holders } = await holdAllSlotsAndOpen();
+    await settleHolders(transport, holders);
+    clocks.jumpMono(1_250);
+    const recovery = outcomeOf(pool.connect());
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    const client = clientOf(recovery);
+    if (!(client instanceof SyntheticClientImpl))
+      throw new Error('expected a client');
+    client.release();
+    const error = refusedError();
+    client.queryMock.mockRejectedValueOnce(error);
+    const business = outcomeOf(
+      pool.query('UPDATE synthetic_business SET value = 1'),
+    );
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(business.current).toBe(error);
+    expect(
+      client.queryMock.mock.calls.filter(
+        ([text]) => text === 'UPDATE synthetic_business SET value = 1',
+      ),
+    ).toHaveLength(1);
+    expect(await metric(transition('open'))).toBe(opensBefore + 1);
+    const next = outcomeOf(pool.connect());
+    await jest.advanceTimersByTimeAsync(0);
+    await flush();
+    clientOf(next).release();
+    await pool.end();
   });
 });

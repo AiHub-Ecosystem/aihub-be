@@ -40,6 +40,7 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'VAULT_SANDBOX_ROLE_ID_FILE',
   'VAULT_SANDBOX_SECRET_ID_FILE',
   'AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR',
+  'AIHUB_SANDBOX_REDIS_CONFIG_FILE',
   'AIHUB_PGBOUNCER_SECRETS_HOST_DIR',
   'AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE',
   'AIHUB_PGBOUNCER_VAULT_SECRET_ID_FILE',
@@ -274,16 +275,28 @@ describe('CI boot configuration', () => {
   it('mints fresh keys on every run, so none is ever committed', () => {
     const keys = (): string[] => [
       readFileSync(join(directory, 'runtime-secrets.json'), 'utf8'),
-      readFileSync(join(directory, 'connection-secrets.json'), 'utf8'),
       readFileSync(join(directory, 'auth-mfa-secrets.json'), 'utf8'),
     ];
     writeBootConfig(directory);
-    const [firstRuntime, firstConnection, firstMfa] = keys();
+    const [firstRuntime, firstMfa] = keys();
     writeBootConfig(directory);
-    const [secondRuntime, secondConnection, secondMfa] = keys();
+    const [secondRuntime, secondMfa] = keys();
 
     expect(secondRuntime).not.toBe(firstRuntime);
-    expect(secondConnection).not.toBe(firstConnection);
     expect(secondMfa).not.toBe(firstMfa);
+  });
+
+  it('boots Production from a Production realm with no Sandbox field (ADR-0244)', () => {
+    writeBootConfig(directory);
+    const connection = readFileSync(
+      join(directory, 'connection-secrets.json'),
+      'utf8',
+    );
+    const emailWal = readFileSync(
+      join(directory, 'email-wal-secrets.json'),
+      'utf8',
+    );
+
+    expect(`${connection}${emailWal}`).not.toMatch(/sandbox/u);
   });
 });

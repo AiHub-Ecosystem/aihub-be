@@ -1593,8 +1593,9 @@ AIHUB_VAULT_AGENT_CIDR=172.16.2.1/32 \
 
 The Production directory contains `ai-speaking.json`, `ai-writing.json`,
 `resend.json`, `user-access-jwt.json`, `seaweedfs.json`, `database.json`,
-`redis.json`, `email-outbox.json`, `web-session.json`, and `auth-mfa.json`. It
-must not contain `sandbox-assertion.json`. Keep the directory mode `0700` and
+`redis.json`, `email-limits.json`, `email-outbox.json`, `web-session.json`,
+`auth-mfa.json`, and `legacy-content-backend.json`, with only Production fields
+(see `ops/vault/README.md`). It must not contain `sandbox-assertion.json`. Keep the directory mode `0700` and
 remove it after installing the helper-generated role ID and Secret ID files at
 `VAULT_ROLE_ID_FILE` and `VAULT_SECRET_ID_FILE`. When the optional PgBouncer
 role is provisioned, the helper writes its Secret ID to
@@ -1668,93 +1669,65 @@ is denied.
 
 ## Provision Sandbox Vault data
 
-> **Not in effect yet (2026-10-18).** This section and the cutover below describe
-> the Sandbox isolation of ADR-0105, which was reverted in `57afc075` because the
-> rebuilt Vault has no Sandbox tier. Until #351 is provisioned and the revert is
-> undone, Sandbox and Production share one Vault Agent, one rendered directory,
-> and one set of runtime credentials. The Production policy includes the
-> `sandbox-assertion` path. Do not treat the statements below as the current
-> state.
+Sandbox is its own Deployment secret realm
+([ADR-0244](../adr/0244-sandbox-is-its-own-deployment-secret-realm.md)): its own
+AppRole `aihub-sandbox-runtime`, its own Vault Agent `vault-agent-sandbox`, its
+own rendered directory, and its own Redis `redis-sandbox`. No Sandbox container
+mounts the Production directory, and the Production realm holds no Sandbox
+field; each loader refuses a bundle that carries the other tier's field.
 
-Use a separate credentials directory containing independent Sandbox values for
-all runtime bundles. The database and Redis bundles contain only Sandbox
-credentials; the `database.json` control-plane reader remains restricted to
-the authentication columns and `api_keys.last_used_at`. Create a Sandbox
-SeaweedFS identity restricted to Sandbox buckets and separate User Access JWT,
-email-outbox, web-session, and MFA keys. Use a separate Resend API key if the
-provider allows one. Never copy a Production provider or storage credential to
-the Sandbox directory.
-
-Provision the Sandbox policy, AppRole, and eleven bundles with a non-root
-operator session:
+Use a separate credentials directory with Sandbox values only: the database
+login `aihub_sandbox_runtime`, the `redis-sandbox` URL, and separate User
+Access JWT, sandbox assertion, email-outbox, MFA, SeaweedFS and Resend
+credentials. The `ai-speaking`, `ai-writing`, `legacy-content-backend` and
+`web-session` bundles are copies of the Production values until #2374, #2121
+and #2375 replace them. Provision with a non-root operator session:
 
 ```sh
-AIHUB_VAULT_PROVISION_ALLOW=true \
-AIHUB_VAULT_ENVIRONMENT=sandbox \
-AIHUB_VAULT_CREDENTIALS_DIR=/secure/aihub/sandbox \
-AIHUB_VAULT_AGENT_CIDR=172.16.2.1/32 \
-  node ops/vault/provision-runtime-secrets.mjs
+AIHUB_VAULT_PROVISION_ALLOW=true AIHUB_VAULT_ENVIRONMENT=sandbox AIHUB_VAULT_CREDENTIALS_DIR=/secure/aihub/sandbox AIHUB_VAULT_AGENT_CIDR=172.16.2.1/32 AIHUB_VAULT_SECRET_ID_FILE=/srv/aihub/secrets/vault-sandbox-secret-id   node ops/vault/provision-runtime-secrets.mjs
 ```
 
-The helper saves the role ID as `vault-role-id` in that private directory.
-Install it at `VAULT_SANDBOX_ROLE_ID_FILE` with owner `10001:10001` and mode
-`0600`; create `AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR` with the same owner and
-mode `0700`. Run `bun run vault:smoke` as the Sandbox AppRole; it checks every
-Production secret path is denied without printing secret contents. Provision
-the Production directory with only Production `database.json` and `redis.json`
-fields; the Production policy has no access to the Sandbox assertion path.
+Install the role ID at `VAULT_SANDBOX_ROLE_ID_FILE` with owner `10001:10001` and
+mode `0600`, and create `AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR` with the same
+owner and mode `0700`. Run `bun run vault:smoke` with
+`AIHUB_VAULT_ENVIRONMENT=sandbox` as the Sandbox AppRole and with
+`production` as the Production AppRole: each passes only when its own paths
+are readable and every path of the other tier is denied.
 
-### Cut over Sandbox to its isolated Agent
+### Sandbox Redis
 
-This is a planned Sandbox maintenance window. The first release stops the old
-Sandbox containers before replacing their shared secret mount; Production
-remains available. Prepare both Vault policies/bundle sets, the Sandbox role ID
-file, the two rendered directories, and the `.env.production` paths before
-starting:
+`redis-sandbox` keeps Sandbox cache, counter, queue and pub/sub state off the
+shared Redis, whose `default` login Production uses. Write its config once,
+readable only by the Redis user:
 
-1. Set `AIHUB_SANDBOX_ENABLED=false` in `.env.production` before pushing the
-   release. On the monitoring host, set
-   `~/aihub-monitoring/sandbox-targets/targets.yml` to `[]` before stopping the
-   Sandbox app, so Prometheus removes its optional scrape target. After CD syncs the new host files, its
-   `prepare-sandbox-cutover` step removes the managed Sandbox nginx route,
-   stops both Sandbox slots, and recreates the Production Agent if its rendered
-   connection file still contains Sandbox fields. The active Production app
-   keeps using its already-loaded snapshot during that Agent restart. Confirm
-   `sandbox disabled` and one AIHUB application container in
-   `blue-green-host.sh status` after CD finishes.
-2. Keep Sandbox disabled while the code release runs through CI/CD. The
-   Production Agent now renders only Production database/Redis data and no
-   Sandbox signing bundle.
-3. After Production CD passes, set `AIHUB_SANDBOX_ENABLED=true`. Start
-   `vault-agent-sandbox` with Compose and wait for it to become healthy and
-   authenticate:
+```text
+requirepass <generated password>
+bind * -::*
+port 6379
+appendonly yes
+appendfsync everysec
+save ""
+maxmemory 256mb
+maxmemory-policy noeviction
+```
 
-   ```sh
-   docker compose --env-file .env.production -f docker-compose.production.yml \
-     --profile sandbox up -d vault-agent-sandbox
-   APP_DIR="$PWD" ./scripts/ops/blue-green/blue-green-host.sh check-vault-agent sandbox
-   ```
+Install it at `AIHUB_SANDBOX_REDIS_CONFIG_FILE` with owner `999:1000` and mode
+`0400`, and put `redis://:<password>@redis-sandbox:6379/1` in the Sandbox
+`redis` bundle as `sandbox_url`. The email send-rate counter stays on the
+shared Redis as a Shared connection.
 
-   Run the Sandbox `vault:smoke` check from a Vault CLI session authenticated
-   as the Sandbox AppRole before starting the app.
+### Start the Sandbox agent and Redis
 
-4. Deploy the verified image to Sandbox with
-   `AIHUB_IMAGE=ghcr.io/aihub-ecosystem/aihub-be@sha256:<image-digest> ./scripts/ops/blue-green/blue-green-host.sh deploy sandbox`
-   (the digest CI published; the helper rejects a tag),
-   then run `finalize`. With no Sandbox route, the helper bootstraps one app
-   against the isolated directory and adds the managed route only after its
-   health and dependency checks pass.
-5. Run `ops/status.sh <commit-sha>` and confirm both tiers use that image and
-   pass health/readiness checks. Inspect each app's `/run/secrets/aihub` mount
-   and confirm the Production and Sandbox source directories differ. Do not
-   print or copy any rendered secret contents. Then restore the Sandbox scrape
-   target on the monitoring host by setting
-   `~/aihub-monitoring/sandbox-targets/targets.yml` to:
+CD never starts or recreates `vault-agent-sandbox` or `redis-sandbox`; Sandbox
+app slots start with `--no-deps` and need both running. Start them once, and
+again after changing their configuration:
 
-   ```yaml
-   - targets: [172.27.0.1:19104]
-     labels: { host: production, environment: sandbox }
-   ```
+```sh
+docker compose --env-file .env.production -f docker-compose.production.yml   --profile sandbox up -d --no-deps vault-agent-sandbox redis-sandbox
+```
+
+Blue-green checks `vault-agent-sandbox` before every Sandbox deploy and
+rollback, the same way it checks `vault-agent` for Production.
 
 ## Start the Vault-backed stack
 
@@ -1785,10 +1758,9 @@ the current Agent token reaches its maximum TTL
 4. Only then deploy the application release. CD does not provision roles or
    credentials.
 
-Its #351 cutover step recreates the Production Agent only when it detects the
-old shared connection document and Sandbox is disabled. Other rollouts that
-change the rendered document schema must follow the coordinated release
-sequence below before changing mounted files.
+CD never recreates a Vault Agent. A rollout that changes the rendered document
+schema must follow the coordinated release sequence below before changing
+mounted files.
 
 Build or pull the release, start dependencies and Vault Agent, run migrations once,
 then start the app:
@@ -1846,9 +1818,8 @@ that image refuses or tolerates it, scans the output for the fixture value, then
 restores the previous document and proves the previous image ready again. Both
 image SHAs are in the gate summary.
 
-CD deploys `main` without normally restarting `vault-agent`; the #351
-Sandbox-isolation step is a narrow exception when the Production connection
-document still has its old Sandbox fields. The new image must have its required
+CD deploys `main` without restarting `vault-agent` or `vault-agent-sandbox`.
+The new image must have its required
 secrets at startup, but the rendered document must also remain valid for every
 image still using it. The pre-Web-Session image rejects the new
 `web-session` root key, so rendering that key while an old container can restart
@@ -1937,10 +1908,8 @@ The command verifies that the metrics listener responds; it does not prove
 authentication. A successful `vault status` is not evidence of Agent
 authentication; it reports Vault server state. CD uses `--no-deps` for
 migrations and app startup only after its direct bundle and recent-auth checks,
-so Compose's stale health state cannot block a release. The #351 preparation
-step is the exception to CD's normal behavior: it recreates the Production
-Agent only for the isolated-secret cutover, using its provisioned role ID.
-Other Agent restarts remain operator-managed.
+so Compose's stale health state cannot block a release. Agent restarts remain
+operator-managed.
 
 The migration container is one-shot. Do not run `docker compose down -v`; the
 Postgres and Redis data belong to the existing VPS stacks. Back up the existing

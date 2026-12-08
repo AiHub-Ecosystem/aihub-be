@@ -47,6 +47,18 @@ x-app-database-networks: &app-database-networks
   - backend
   - aihub-database
 
+# A Sandbox service mounts only the Sandbox realm and reaches only its own
+# Redis (ADR-0244); listed first in a merge so it overrides x-app-service.
+x-sandbox-realm: &sandbox-realm
+  volumes:
+    - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+    - ${AIHUB_SOCKET_DIR:-./.aihub-socket}:/run/aihub-sock
+  depends_on:
+    vault-agent-sandbox:
+      condition: service_healthy
+    redis-sandbox:
+      condition: service_healthy
+
 x-app-environment: &app-environment
   NODE_ENV: production
   PORT: "3000"
@@ -221,6 +233,39 @@ services:
       - ./ops/vault/templates/email-wal-secrets.json.ctmpl:/etc/aihub/vault/email-wal-secrets.json.ctmpl:ro
       - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub
 
+  # The Sandbox tier's own Redis (ADR-0244): a logical database on the shared
+  # server is not an access boundary, and pub/sub is server-wide. It holds
+  # cache, counters and queue state only; durable state stays in Postgres.
+  redis-sandbox:
+    image: redis:7-alpine
+    logging: *container-logging
+    profiles: [sandbox]
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    user: "999:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 50
+    mem_limit: 320m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    volumes:
+      - ${AIHUB_SANDBOX_REDIS_CONFIG_FILE:?AIHUB_SANDBOX_REDIS_CONFIG_FILE is required}:/usr/local/etc/redis/redis.conf:ro
+      - redis-sandbox-data:/data
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli -a "$(sed -n 's/^requirepass //p' /usr/local/etc/redis/redis.conf)" --no-auth-warning ping | grep -q PONG
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
   pgbouncer-agent:
     image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
     profiles: [database-pooler]
@@ -378,9 +423,9 @@ services:
       AIHUB_RUNTIME_DATABASE_SCOPE: sandbox
     networks: *app-database-networks
     volumes:
-      - ${AIHUB_RUNTIME_SECRETS_HOST_DIR:?AIHUB_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
+      - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
     depends_on:
-      vault-agent:
+      vault-agent-sandbox:
         condition: service_healthy
     restart: "no"
 
@@ -405,7 +450,7 @@ services:
       - "127.0.0.1:3023:3000"
 
   app-sandbox:
-    <<: *app-service
+    <<: [*sandbox-realm, *app-service]
     logging: *sandbox-app-logging
     profiles:
       - sandbox
@@ -439,7 +484,7 @@ services:
       - "127.0.0.1:${AIHUB_SANDBOX_APP_PORT:-3022}:3000"
 
   app-sandbox-slot-b:
-    <<: *app-service
+    <<: [*sandbox-realm, *app-service]
     logging: *sandbox-app-logging
     profiles:
       - sandbox
@@ -474,3 +519,6 @@ networks:
   aihub-database:
     external: true
     name: ${AIHUB_DATABASE_NETWORK:-aihub_aihub-network}
+
+volumes:
+  redis-sandbox-data:

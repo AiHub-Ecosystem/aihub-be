@@ -115,15 +115,12 @@ export function imageConfig(
     database: Record<string, string>;
     redis: {
       url: string;
-      sandbox_url: string;
       email_send_rate_url: string;
       identity_cache_hmac_key?: string;
-      sandbox_identity_cache_hmac_key?: string;
     };
   };
   // This gate rehearses the reader-first rollout while the Vault key is absent.
   delete connection.redis.identity_cache_hmac_key;
-  delete connection.redis.sandbox_identity_cache_hmac_key;
   const redisEndpoints: RedisEndpoints & {
     readonly identity_cache_hmac_key?: string;
   } = { ...connection.redis };
@@ -131,15 +128,11 @@ export function imageConfig(
     connection.database[field] = DATABASE_URL;
   }
   connection.redis.url = 'redis://127.0.0.1:6379/0';
-  connection.redis.sandbox_url = 'redis://127.0.0.1:6379/0';
   connection.redis.email_send_rate_url = 'redis://127.0.0.1:6379/2';
   writeFileSync(connectionPath, JSON.stringify(connection));
   writeFileSync(
     resolve(directory, 'email-wal-secrets.json'),
-    JSON.stringify({
-      email_wal_url: DATABASE_URL,
-      sandbox_email_wal_url: DATABASE_URL,
-    }),
+    JSON.stringify({ email_wal_url: DATABASE_URL }),
   );
 
   copyFileSync(

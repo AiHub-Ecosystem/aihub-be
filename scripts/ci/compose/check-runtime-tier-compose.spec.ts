@@ -4,13 +4,34 @@ const { validateRuntimeTierCompose } =
   };
 
 const CONNECTION_FILE = '/run/secrets/aihub/connection-secrets.json';
+const REALM_DIR = {
+  production: '/srv/aihub/secrets/runtime',
+  sandbox: '/srv/aihub/secrets/runtime-sandbox',
+} as const;
 
-function service(scope?: string): { environment: Record<string, string> } {
+function realmMount(source: string): { source: string; target: string } {
+  return { source, target: '/run/secrets/aihub' };
+}
+
+function service(
+  scope?: string,
+  realm: string = scope === 'sandbox'
+    ? REALM_DIR.sandbox
+    : REALM_DIR.production,
+): Record<string, unknown> {
   return {
     environment: {
       AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: CONNECTION_FILE,
       ...(scope === undefined ? {} : { AIHUB_RUNTIME_DATABASE_SCOPE: scope }),
     },
+    volumes: [realmMount(realm)],
+  };
+}
+
+function agent(environment: 'production' | 'sandbox'): Record<string, unknown> {
+  return {
+    environment: { AIHUB_VAULT_ENVIRONMENT: environment },
+    volumes: [realmMount(REALM_DIR[environment])],
   };
 }
 
@@ -26,7 +47,8 @@ function config(): Record<string, unknown> {
       'app-sandbox-slot-b': service('sandbox'),
       migrate: service('production'),
       'migrate-sandbox': service('sandbox'),
-      'vault-agent': { environment: { AIHUB_VAULT_ENVIRONMENT: 'production' } },
+      'vault-agent': agent('production'),
+      'vault-agent-sandbox': agent('sandbox'),
     },
   };
 }
@@ -88,9 +110,44 @@ describe('production Compose Runtime tier declarations', () => {
     );
   });
 
+  it.each([
+    ['app-sandbox', REALM_DIR.production],
+    ['migrate-sandbox', REALM_DIR.production],
+    ['app-slot-b', REALM_DIR.sandbox],
+    ['migrate', REALM_DIR.sandbox],
+  ])(
+    'rejects %s mounting %s, the other tier realm (ADR-0244)',
+    (name, realm) => {
+      const compose = config();
+      const services = compose['services'] as Record<
+        string,
+        Record<string, unknown>
+      >;
+      const declared = name.includes('sandbox') ? 'sandbox' : 'production';
+      services[name] = service(declared, realm);
+
+      expect(() => validateRuntimeTierCompose(compose)).toThrow(
+        `${name} mounts ${realm}, not the ${declared} realm rendered by its Vault agent`,
+      );
+    },
+  );
+
+  it('rejects a runtime service whose tier has no Vault agent', () => {
+    const compose = config();
+    delete (compose['services'] as Record<string, unknown>)[
+      'vault-agent-sandbox'
+    ];
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      'no Vault agent renders the sandbox realm',
+    );
+  });
+
   it('rejects a config with no runtime services, so an empty render cannot pass', () => {
     expect(() =>
-      validateRuntimeTierCompose({ services: { 'vault-agent': {} } }),
+      validateRuntimeTierCompose({
+        services: { 'vault-agent': agent('production') },
+      }),
     ).toThrow('no service loads runtime connections');
   });
 });
