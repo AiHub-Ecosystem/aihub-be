@@ -39,7 +39,7 @@ import {
   type EmailOutboxPort,
 } from './email-delivery/application/email-outbox.port';
 import { EmailDeliveryModule } from './email-delivery/email-delivery.module';
-import { PASSWORD_CHANGE_REPOSITORY } from './local-credentials/application/password-change-repository.port';
+import { PASSWORD_CHANGE_REPOSITORY } from './local-credentials/application/password-change/password-change-repository.port';
 import { PASSWORD_HASHER } from './local-credentials/application/password-hasher.port';
 import { Argon2PasswordHasher } from './local-credentials/infrastructure/argon2-password.hasher';
 import { PostgresPasswordChangeRepository } from './local-credentials/infrastructure/postgres-password-change.repository';

@@ -18,7 +18,7 @@ import {
 import {
   PASSWORD_RECOVERY,
   type PasswordRecoveryPort,
-} from '@/modules/auth/local-credentials/application/password-recovery.port';
+} from '@/modules/auth/local-credentials/application/password-recovery/password-recovery.port';
 import { requestIp } from '@/modules/auth/shared/presentation/auth-request';
 import { clearRefreshCookie } from '@/modules/auth/shared/presentation/session-transport';
 

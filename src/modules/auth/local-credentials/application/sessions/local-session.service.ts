@@ -1,4 +1,16 @@
 import type { LoginRequest } from '@/contracts/auth/local-auth';
+import {
+  type AuthenticatedCredentials,
+  type CredentialCheckPorts,
+  authenticateCredentials,
+  rejectCredentials,
+  upgradePasswordHashIfNeeded,
+} from '@/modules/auth/local-credentials/application/local-credentials';
+import {
+  type IssuedSession,
+  type SessionTokenIssuers,
+  issueSession,
+} from '@/modules/auth/local-credentials/application/session-token-issuers';
 import type {
   AuthMfaServicePort,
   MfaSessionProof,
@@ -16,22 +28,10 @@ import {
 import { withCredentialLoginFailureRecording } from '@/modules/auth/shared/application/record-credential-login-failure';
 import type { RefreshSessionRepositoryPort } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
 import {
-  type AuthenticatedCredentials,
-  type CredentialCheckPorts,
-  authenticateCredentials,
-  rejectCredentials,
-  upgradePasswordHashIfNeeded,
-} from './local-credentials';
-import {
   type LocalSessionPort,
   type LoginOutcome,
   RefreshRotationCommittedError,
 } from './local-session.port';
-import {
-  type IssuedSession,
-  type SessionTokenIssuers,
-  issueSession,
-} from './session-token-issuers';
 
 const SESSION_RATE_LIMITS = {
   refresh: {

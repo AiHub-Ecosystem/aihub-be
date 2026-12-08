@@ -2,6 +2,19 @@ import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import {
+  AUTH_EMAIL_REQUEST_LIMIT,
+  emailDeliveryRequest,
+} from '@/modules/auth/local-credentials/application/auth-email-request';
+import {
+  ARGON2_PREFIX_RATE_LIMIT,
+  type CredentialCheckPorts,
+} from '@/modules/auth/local-credentials/application/local-credentials';
+import {
+  type IssuedSession,
+  type SessionTokenIssuers,
+  issueSession,
+} from '@/modules/auth/local-credentials/application/session-token-issuers';
+import {
   type NormalizedRegistration,
   type RegistrationInput,
   normalizeEmail,
@@ -27,24 +40,11 @@ import {
   browserBindingHash,
   enforceVerificationRateLimit,
 } from '@/modules/auth/verification/public/verification-sign-in';
-import {
-  AUTH_EMAIL_REQUEST_LIMIT,
-  emailDeliveryRequest,
-} from './auth-email-request';
-import {
-  ARGON2_PREFIX_RATE_LIMIT,
-  type CredentialCheckPorts,
-} from './local-credentials';
 import type {
   LocalRegistrationPort,
   RegisteredLocalAccount,
 } from './local-registration.port';
 import type { RegistrationAttemptCounterPort } from './registration-attempt-counter.port';
-import {
-  type IssuedSession,
-  type SessionTokenIssuers,
-  issueSession,
-} from './session-token-issuers';
 
 const REGISTRATION_RATE_LIMITS = {
   register: {

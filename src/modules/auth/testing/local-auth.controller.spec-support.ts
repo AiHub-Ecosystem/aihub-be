@@ -31,12 +31,12 @@ import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/appli
 import {
   PASSWORD_CHANGE_REPOSITORY,
   type PasswordChangeRepositoryPort,
-} from '@/modules/auth/local-credentials/application/password-change-repository.port';
+} from '@/modules/auth/local-credentials/application/password-change/password-change-repository.port';
 import {
   PASSWORD_HASHER,
   type PasswordHasherPort,
 } from '@/modules/auth/local-credentials/application/password-hasher.port';
-import { REGISTRATION_ATTEMPT_COUNTER } from '@/modules/auth/local-credentials/application/registration-attempt-counter.port';
+import { REGISTRATION_ATTEMPT_COUNTER } from '@/modules/auth/local-credentials/application/registration/registration-attempt-counter.port';
 import {
   AUTH_MFA_SERVICE,
   type AuthMfaServicePort,

@@ -2,6 +2,11 @@ import { invalidRequest } from '@/common/errors/invalid-request';
 import type { ResetPasswordRequest } from '@/contracts/auth/local-auth';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import {
+  AUTH_EMAIL_REQUEST_LIMIT,
+  emailDeliveryRequest,
+} from '@/modules/auth/local-credentials/application/auth-email-request';
+import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
+import {
   normalizeEmail,
   validatePassword,
 } from '@/modules/auth/local-credentials/public/local-auth';
@@ -15,11 +20,6 @@ import {
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
 import { invalidPasswordResetToken } from '@/modules/auth/shared/application/local-auth-errors';
-import {
-  AUTH_EMAIL_REQUEST_LIMIT,
-  emailDeliveryRequest,
-} from './auth-email-request';
-import type { PasswordHasherPort } from './password-hasher.port';
 import type { PasswordRecoveryPort } from './password-recovery.port';
 
 const PASSWORD_RECOVERY_RATE_LIMITS = {

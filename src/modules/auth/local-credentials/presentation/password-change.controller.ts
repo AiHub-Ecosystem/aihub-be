@@ -18,7 +18,7 @@ import {
 import {
   PASSWORD_CHANGE,
   type PasswordChangePort,
-} from '@/modules/auth/local-credentials/application/password-change.port';
+} from '@/modules/auth/local-credentials/application/password-change/password-change.port';
 import {
   authenticatedUserId,
   credentialIp,

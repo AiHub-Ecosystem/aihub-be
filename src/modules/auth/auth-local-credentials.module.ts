@@ -29,21 +29,21 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
 import { USER_ACCOUNT_REPOSITORY } from './accounts/application/user-account.port';
 import { AuthRuntimeModule } from './auth-runtime.module';
 import type { CredentialCheckPorts } from './local-credentials/application/local-credentials';
-import { LOCAL_REGISTRATION } from './local-credentials/application/local-registration.port';
-import { LocalRegistrationService } from './local-credentials/application/local-registration.service';
-import { LOCAL_SESSION } from './local-credentials/application/local-session.port';
-import { LocalSessionService } from './local-credentials/application/local-session.service';
-import { PASSWORD_CHANGE_REPOSITORY } from './local-credentials/application/password-change-repository.port';
-import { PASSWORD_CHANGE } from './local-credentials/application/password-change.port';
-import { PasswordChangeService } from './local-credentials/application/password-change.service';
+import { PASSWORD_CHANGE_REPOSITORY } from './local-credentials/application/password-change/password-change-repository.port';
+import { PASSWORD_CHANGE } from './local-credentials/application/password-change/password-change.port';
+import { PasswordChangeService } from './local-credentials/application/password-change/password-change.service';
 import { PASSWORD_HASHER } from './local-credentials/application/password-hasher.port';
-import { PASSWORD_RECOVERY } from './local-credentials/application/password-recovery.port';
-import { PasswordRecoveryService } from './local-credentials/application/password-recovery.service';
+import { PASSWORD_RECOVERY } from './local-credentials/application/password-recovery/password-recovery.port';
+import { PasswordRecoveryService } from './local-credentials/application/password-recovery/password-recovery.service';
+import { LOCAL_REGISTRATION } from './local-credentials/application/registration/local-registration.port';
+import { LocalRegistrationService } from './local-credentials/application/registration/local-registration.service';
 import {
   REGISTRATION_ATTEMPT_COUNTER,
   type RegistrationAttemptCounterPort,
-} from './local-credentials/application/registration-attempt-counter.port';
+} from './local-credentials/application/registration/registration-attempt-counter.port';
 import type { SessionTokenIssuers } from './local-credentials/application/session-token-issuers';
+import { LOCAL_SESSION } from './local-credentials/application/sessions/local-session.port';
+import { LocalSessionService } from './local-credentials/application/sessions/local-session.service';
 import { countRegistrationAttempt } from './local-credentials/infrastructure/postgres-registration-attempt-counter';
 import { LocalAuthController } from './local-credentials/presentation/local-auth.controller';
 import { PasswordChangeController } from './local-credentials/presentation/password-change.controller';

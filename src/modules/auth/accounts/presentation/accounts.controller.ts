@@ -13,7 +13,7 @@ import type { ReadCurrentUserResponse } from '@/contracts/auth/local-auth';
 import {
   LOCAL_SESSION,
   type LocalSessionPort,
-} from '@/modules/auth/local-credentials/application/local-session.port';
+} from '@/modules/auth/local-credentials/application/sessions/local-session.port';
 import { authenticatedUserId } from '@/modules/auth/shared/presentation/auth-request';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/public';
 

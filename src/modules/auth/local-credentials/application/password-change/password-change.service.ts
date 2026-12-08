@@ -1,5 +1,10 @@
 import { invalidRequest } from '@/common/errors/invalid-request';
 import type { UserAccountRepositoryPort } from '@/modules/auth/accounts/application/user-account.port';
+import {
+  checkLoginLimits,
+  rejectCredentials,
+} from '@/modules/auth/local-credentials/application/local-credentials';
+import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import { validatePassword } from '@/modules/auth/local-credentials/public/local-auth';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import type { AuthClock } from '@/modules/auth/shared/application/auth-clock';
@@ -8,10 +13,8 @@ import {
   invalidUserAccessToken,
 } from '@/modules/auth/shared/application/local-auth-errors';
 import type { UserAccessSession } from '@/modules/auth/web-sessions/application/user-access-token.port';
-import { checkLoginLimits, rejectCredentials } from './local-credentials';
 import type { PasswordChangeRepositoryPort } from './password-change-repository.port';
 import type { PasswordChangePort } from './password-change.port';
-import type { PasswordHasherPort } from './password-hasher.port';
 
 export class PasswordChangeService implements PasswordChangePort {
   constructor(

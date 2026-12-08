@@ -1,5 +1,5 @@
 import type { RegisterRequest } from '@/contracts/auth/local-auth';
-import type { IssuedSession } from './session-token-issuers';
+import type { IssuedSession } from '@/modules/auth/local-credentials/application/session-token-issuers';
 
 export interface RegisteredLocalAccount {
   readonly email: string;

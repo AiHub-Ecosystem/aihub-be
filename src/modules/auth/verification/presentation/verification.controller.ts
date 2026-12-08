@@ -21,7 +21,7 @@ import {
 import {
   LOCAL_REGISTRATION,
   type LocalRegistrationPort,
-} from '@/modules/auth/local-credentials/application/local-registration.port';
+} from '@/modules/auth/local-credentials/application/registration/local-registration.port';
 import { requestIp } from '@/modules/auth/shared/presentation/auth-request';
 import { sessionEnvelope } from '@/modules/auth/shared/presentation/session-transport';
 

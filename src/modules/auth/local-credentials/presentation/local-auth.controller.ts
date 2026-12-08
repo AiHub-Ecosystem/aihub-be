@@ -24,12 +24,12 @@ import {
 import {
   LOCAL_REGISTRATION,
   type LocalRegistrationPort,
-} from '@/modules/auth/local-credentials/application/local-registration.port';
+} from '@/modules/auth/local-credentials/application/registration/local-registration.port';
 import {
   LOCAL_SESSION,
   type LocalSessionPort,
   RefreshRotationCommittedError,
-} from '@/modules/auth/local-credentials/application/local-session.port';
+} from '@/modules/auth/local-credentials/application/sessions/local-session.port';
 import {
   invalidCredentials,
   invalidRefreshToken,

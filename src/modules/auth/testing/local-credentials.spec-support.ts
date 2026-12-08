@@ -6,11 +6,11 @@ import type {
 } from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
 import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/application/outbox/email-outbox-backpressure.gate';
-import { LocalRegistrationService } from '@/modules/auth/local-credentials/application/local-registration.service';
-import { LocalSessionService } from '@/modules/auth/local-credentials/application/local-session.service';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
-import { PasswordRecoveryService } from '@/modules/auth/local-credentials/application/password-recovery.service';
-import type { RegistrationAttemptCounterPort } from '@/modules/auth/local-credentials/application/registration-attempt-counter.port';
+import { PasswordRecoveryService } from '@/modules/auth/local-credentials/application/password-recovery/password-recovery.service';
+import { LocalRegistrationService } from '@/modules/auth/local-credentials/application/registration/local-registration.service';
+import type { RegistrationAttemptCounterPort } from '@/modules/auth/local-credentials/application/registration/registration-attempt-counter.port';
+import { LocalSessionService } from '@/modules/auth/local-credentials/application/sessions/local-session.service';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import type { AuthMfaServicePort } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import type {
