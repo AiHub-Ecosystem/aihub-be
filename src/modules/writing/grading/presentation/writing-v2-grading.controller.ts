@@ -17,7 +17,7 @@ import {
   WritingV2GradeTask1RequestSchema,
   WritingV2GradeTask2RequestSchema,
 } from '@/contracts/writing/v2/grading';
-import type { DispatchResult } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   GRADED_PIPELINE_ENGINE,
   type GradedPipelineEnginePort,

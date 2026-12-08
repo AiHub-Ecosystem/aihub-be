@@ -27,7 +27,7 @@ import {
   type DispatchResult,
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   CompleteIdempotencyInput,
   IdempotencyAttemptInput,

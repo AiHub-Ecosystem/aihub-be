@@ -36,7 +36,7 @@ import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded
 import {
   type DispatchResult,
   OPERATION_DISPATCHER,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecution,

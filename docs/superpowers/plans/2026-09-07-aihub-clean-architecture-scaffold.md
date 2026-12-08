@@ -237,7 +237,7 @@ Run `pnpm test -- operation-catalog.spec.ts contracts.spec.ts`, `pnpm type-check
 - `src/modules/identity/user-assertions/application/user-assertion-verifier.ts`
 - `src/modules/identity/domain/identity-scope.ts`
 - `src/modules/gateway/gateway.module.ts`
-- `src/modules/gateway/application/operation-dispatcher.port.ts`
+- `src/modules/gateway/application/dispatcher/operation-dispatcher.port.ts`
 - `src/modules/gateway/application/internal-token-issuer.port.ts`
 - `src/downstream/downstream.types.ts`
 - `src/downstream/downstream-adapter.ts`

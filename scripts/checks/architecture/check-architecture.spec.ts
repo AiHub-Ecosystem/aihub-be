@@ -471,7 +471,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         businessGatewayRule?.to.path ?? '',
-        'src/modules/gateway/dispatch/application/operation-dispatcher.port.ts',
+        'src/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port.ts',
       ),
     ).toBe(true);
   });
@@ -485,7 +485,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/gateway/dispatch/application/operation-dispatcher.port.ts',
+        'src/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port.ts',
       ),
     ).toBe(true);
     // GatewayModule exports RateLimitGuard, so the guard file is seam.
@@ -701,7 +701,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'avatar',
       files: {
         'application/probe.ts':
-          "import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';\nvoid OPERATION_DISPATCHER;\n",
+          "import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';\nvoid OPERATION_DISPATCHER;\n",
       },
     },
     {

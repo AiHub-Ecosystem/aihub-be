@@ -6,7 +6,7 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   DispatchResult,
   ObserveAiServiceAttempt,
-} from './operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 
 /** What the dispatch policy hands the transport for the one call it may make. */
 export interface TransportCall {

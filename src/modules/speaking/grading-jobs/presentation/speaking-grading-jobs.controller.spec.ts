@@ -22,13 +22,13 @@ import {
 } from '@/modules/gateway/admission/application/graded-admission.port';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/dispatch-attempt-policy';
 import type { DispatchObserverPort } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
-import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/guarded-operation-dispatcher';
+import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
 import type {
   OperationTransportPort,
   TransportCall,
 } from '@/modules/gateway/dispatch/application/operation-transport.port';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
 import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import {
   SANDBOX_DISPATCH_BUDGET,

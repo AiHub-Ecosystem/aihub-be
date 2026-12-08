@@ -17,7 +17,7 @@ import type {
 import { speakingGradingJsonAdapter } from '@/downstream/speaking/speaking-grading-json.adapter';
 import { speakingGradingAdapter } from '@/downstream/speaking/speaking-grading.adapter';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,

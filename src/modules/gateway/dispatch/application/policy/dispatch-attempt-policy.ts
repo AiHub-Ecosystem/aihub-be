@@ -1,13 +1,16 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
-import type { DownstreamRetryEventReason } from './dispatch-observer.port';
+import type { DownstreamRetryEventReason } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
+import type {
+  DispatchResult,
+  ResponseFor,
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type { TransportCall } from '@/modules/gateway/dispatch/application/operation-transport.port';
 import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
 } from './downstream-retry-budget.port';
-import type { DispatchResult, ResponseFor } from './operation-dispatcher.port';
-import type { TransportCall } from './operation-transport.port';
 
 export type AttemptSend<O extends OperationId> = (
   call: TransportCall,

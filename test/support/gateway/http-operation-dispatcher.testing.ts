@@ -8,11 +8,11 @@ import type { OperationId } from '@/catalog/operations/operation-id';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
-import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/dispatch-attempt-policy';
-import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
-import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/guarded-operation-dispatcher';
+import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
-import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
+import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
 import type { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {

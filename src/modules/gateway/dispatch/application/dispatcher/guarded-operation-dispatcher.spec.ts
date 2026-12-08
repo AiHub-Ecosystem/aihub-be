@@ -4,23 +4,23 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import type {
+  OperationTransportPort,
+  PreparedDispatch,
+  TransportCall,
+} from '@/modules/gateway/dispatch/application/operation-transport.port';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
+import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
+import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
   DispatchAttemptStart,
 } from '@/modules/metering/public/dispatch-attempts';
-import { DispatchAttemptPolicy } from './dispatch-attempt-policy';
-import type { DownstreamRetryBudgetPort } from './downstream-retry-budget.port';
 import { GuardedOperationDispatcher } from './guarded-operation-dispatcher';
 import type {
   DispatchResult,
   RequestFor,
   ResponseFor,
 } from './operation-dispatcher.port';
-import type {
-  OperationTransportPort,
-  PreparedDispatch,
-  TransportCall,
-} from './operation-transport.port';
 
 const input = {} as RequestFor<'writing.task1.grade'>;
 const result = {

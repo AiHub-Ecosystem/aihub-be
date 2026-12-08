@@ -20,7 +20,7 @@ import type {
   OperationDispatcherPort,
   RequestFor,
   ResponseFor,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import { type GradedPipelineContext } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';

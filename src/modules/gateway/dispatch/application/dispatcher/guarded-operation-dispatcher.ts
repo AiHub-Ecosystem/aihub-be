@@ -22,23 +22,23 @@ import type {
   SandboxAdmission,
   SandboxReservation,
 } from '@/modules/gateway/admission/application/sandbox-admission';
+import type { DispatchObserverPort } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
+import type {
+  OperationTransportPort,
+  PreparedDispatch,
+} from '@/modules/gateway/dispatch/application/operation-transport.port';
+import type { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
+import { requireTimeLeft } from '@/modules/gateway/dispatch/application/policy/dispatch-deadline';
 import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
 } from '@/modules/metering/public/dispatch-attempts';
-import type { DispatchAttemptPolicy } from './dispatch-attempt-policy';
-import { requireTimeLeft } from './dispatch-deadline';
-import type { DispatchObserverPort } from './dispatch-observer.port';
 import type {
   DispatchResult,
   ObserveAiServiceAttempt,
   OperationDispatcherPort,
   ResponseFor,
 } from './operation-dispatcher.port';
-import type {
-  OperationTransportPort,
-  PreparedDispatch,
-} from './operation-transport.port';
 
 /**
  * One dispatch and what it has observed so far: the evidence its outcome is

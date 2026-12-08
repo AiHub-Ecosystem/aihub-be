@@ -32,7 +32,7 @@ import {
   DispatchFairShare,
   type DispatchSlots,
   fairShareRefusal,
-} from '@/modules/gateway/dispatch/application/dispatch-fair-share';
+} from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
 import {
   type DownstreamConcurrencySample,
   recordDownstreamLimitDropped,

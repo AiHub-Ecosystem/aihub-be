@@ -10,7 +10,7 @@ import {
   SpeakingGradeResponseSchema,
 } from '@/contracts/speaking/grading';
 import type { GradeResponse } from '@/contracts/writing/grading';
-import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   IdempotencyExecution,
   IdempotencyExecutionInput,
