@@ -87,13 +87,15 @@ owned by #1990/#1991 or the adoption-report predicate owned by #2175.
 
 ## Elapsed-time deadlines (#2167)
 
-The design interview concluded with final shared-understanding confirmation on
-2026-12-07, and the elapsed-time implementation has landed with deterministic
-regressions in `src/common/postgres/postgres-pool-monotonic.spec.ts`. These
-confirmed decisions clarify the existing
-budgets in [ADR-0088](adr/0088-prisma-for-control-plane-persistence.md) and the
-verification deadline in
+The shared PostgreSQL pool measures local durations in elapsed time. These
+decisions clarify the existing budgets in
+[ADR-0088](adr/0088-prisma-for-control-plane-persistence.md) and the verification
+deadline in
 [ADR-0240](adr/0240-utc-sessions-at-the-shared-postgresql-boundary.md).
+Deterministic regressions in
+`src/common/postgres/postgres-pool-monotonic.spec.ts` exercise the installed
+pool through a synthetic transport; they prove pool lifecycle behavior, not a
+Production occurrence or end-to-end HTTP latency.
 
 - Measure shared-pool checkout and retry deadlines, UTC verification deadlines,
   retry latency, and starvation-breaker cooldown with monotonic elapsed time.

@@ -454,9 +454,8 @@ class TransactionSafePool extends Pool {
     this.active -= 1;
     const expired: PendingConnect[] = [];
     for (;;) {
-      if (this.active >= this.maxConnections && this.waiting.length > 0) break;
-      let next = this.waiting.shift();
-      while (next?.settled) next = this.waiting.shift(); // settled hold no capacity
+      if (this.active >= this.maxConnections) break;
+      const next = this.waiting.shift();
       if (next === undefined) break;
       if (monotonicNow() >= next.deadline) {
         this.beginFailure(next);

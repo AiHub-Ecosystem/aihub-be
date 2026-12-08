@@ -561,31 +561,34 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     reinstallClocks();
     const lateTransport = createSyntheticTransport();
     const latePool = makePool(lateTransport);
-    const lateOutcome = outcomeOf(latePool.connect());
+    let lateCallbacks = 0;
+    let lateError: unknown;
+    latePool.connect((error) => {
+      lateCallbacks += 1;
+      lateError = error;
+    });
     clocks.jumpMono(215);
     lateTransport.clients[0]?.fail(refusedError());
     await flush();
     clocks.jumpMono(270);
     await advance(30);
-    expect(lateOutcome.current).toMatchObject({ code: 'P2024' });
+    // The public callback fires once, not again through a second settlement.
+    expect(lateCallbacks).toBe(1);
+    expect(lateError).toMatchObject({ code: 'P2024' });
     // No second driver connection was started for the expired retry.
     expect(lateTransport.clients).toHaveLength(1);
-    // The held slot came back exactly once: with max=1 the capacity is
-    // provably reusable by a later borrower, which succeeds through a
-    // fresh physical client (a leaked active counter would strand it in
-    // the wrapper queue, and a double release would corrupt the count).
-    lateTransport.succeedAll();
-    const recovered = await latePool.connect();
-    recovered.release();
-    expect(lateTransport.clients).toHaveLength(2);
-    expect(latePool.totalCount).toBe(1);
-    await latePool.end();
+    await assertSlotReturnedExactlyOnce(latePool, lateTransport);
   });
 
   it('refuses a retry executed exactly at the 250 ms admission deadline without a handshake', async () => {
     const transport = createSyntheticTransport();
     const pool = makePool(transport);
-    const outcome = outcomeOf(pool.connect());
+    let callbacks = 0;
+    let refusal: unknown;
+    pool.connect((error) => {
+      callbacks += 1;
+      refusal = error;
+    });
 
     // Failure at 215 ms schedules the retry for 245 ms, inside the window;
     // execution resumes exactly at the 250 ms admission deadline, where
@@ -595,9 +598,10 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
     clocks.jumpMono(POSTGRES_ACQUISITION_TIMEOUT_MS);
     await advance(30);
-    expect(outcome.current).toMatchObject({ code: 'P2024' });
+    expect(callbacks).toBe(1);
+    expect(refusal).toMatchObject({ code: 'P2024' });
     expect(transport.clients).toHaveLength(1);
-    await pool.end();
+    await assertSlotReturnedExactlyOnce(pool, transport);
   });
 
   it('refuses a retry connection completing at exactly 1000 ms and after, disposing it once', async () => {
