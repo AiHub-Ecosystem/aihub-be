@@ -382,11 +382,17 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     kind: 'first' | 'retry',
     connectAt: number,
   ): Promise<{
-    outcome: { current: unknown };
     client: SyntheticClientImpl;
     verification: { complete: () => void };
+    callbackCount: () => number;
+    callbackError: () => unknown;
   }> {
-    const outcome = outcomeOf(pool.connect());
+    let callbacks = 0;
+    let error: unknown;
+    pool.connect((callbackError) => {
+      callbacks += 1;
+      error = callbackError;
+    });
     if (kind === 'retry') await failFirstThenRetry(transport);
     const client =
       kind === 'retry' ? transport.clients[1] : transport.clients[0];
@@ -396,7 +402,12 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     client.succeed();
     await flush();
     expect(client.queryMock).toHaveBeenCalledTimes(1);
-    return { outcome, client, verification };
+    return {
+      client,
+      verification,
+      callbackCount: () => callbacks,
+      callbackError: () => error,
+    };
   }
 
   /**
@@ -444,15 +455,15 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     const pool = makePool(transport);
     const outcome = outcomeOf(pool.connect());
 
-    // First attempt fails at elapsed 100 ms; deterministic retry at 110 ms
-    // (longest first backoff draw is 30 ms, so fail at 80 ms to land the
-    // retry at 110 ms with 890 ms of ceiling remaining).
-    clocks.jumpMono(80);
+    // Original reproduction: first failure at elapsed 100 ms, deterministic
+    // 10 ms backoff, retry at 110 ms with 890 ms of ceiling remaining.
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    clocks.jumpMono(100);
     transport.clients[0]?.fail(refusedError());
     await flush();
     clocks.stepWall(-5_000);
     clocks.jumpMono(110);
-    await advance(30);
+    await advance(10);
     clocks.stepWall(5_000);
 
     expect(transport.clients).toHaveLength(2);
@@ -609,7 +620,12 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       reinstallClocks();
       const transport = createSyntheticTransport();
       const pool = makePool(transport);
-      const outcome = outcomeOf(pool.connect());
+      let callbacks = 0;
+      let refusal: unknown;
+      pool.connect((error) => {
+        callbacks += 1;
+        refusal = error;
+      });
 
       await failFirstThenRetry(transport);
 
@@ -619,13 +635,19 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       transport.clients[1]?.succeed();
       await flush();
 
-      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(callbacks).toBe(1);
+      expect(refusal).toMatchObject({ code: 'P2024' });
       // The late physical client was disposed through pg-pool, never lent,
       // and no business/verification query ran on it.
       expect(transport.removed).toContain(transport.clients[1]);
       expect(transport.clients[1]?.queryMock).not.toHaveBeenCalled();
 
+      // A withheld expiry timer firing after settlement must not deliver a
+      // second public callback.
+      await jest.advanceTimersByTimeAsync(POSTGRES_CONNECT_TIMEOUT_MS);
+      expect(callbacks).toBe(1);
       await assertSlotReturnedExactlyOnce(pool, transport);
+      expect(callbacks).toBe(1);
     }
   });
 
@@ -887,52 +909,59 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await pool.end();
   });
 
-  it('measures retry latency by elapsed time despite wall steps', async () => {
-    const transport = createSyntheticTransport();
-    const pool = makePool(transport);
-    const beforeLine = await metricLine(
-      'aihub_postgres_pool_connect_retry_latency_seconds_count{pool="integration-test",outcome="success"} ',
-    );
-    const before =
-      beforeLine === undefined ? 0 : Number(beforeLine.split(' ').at(-1));
-    const beforeSumLine = await metricLine(
-      'aihub_postgres_pool_connect_retry_latency_seconds_sum{pool="integration-test",outcome="success"} ',
-    );
-    const beforeSum =
-      beforeSumLine === undefined ? 0 : Number(beforeSumLine.split(' ').at(-1));
-    const outcome = outcomeOf(pool.connect());
+  it.each([
+    { direction: 'backward', wallStepMs: -5_000 },
+    { direction: 'forward', wallStepMs: 5_000 },
+  ])(
+    'measures retry latency by elapsed time despite $direction wall steps',
+    async ({ wallStepMs }) => {
+      const transport = createSyntheticTransport();
+      const pool = makePool(transport);
+      const beforeLine = await metricLine(
+        'aihub_postgres_pool_connect_retry_latency_seconds_count{pool="integration-test",outcome="success"} ',
+      );
+      const before =
+        beforeLine === undefined ? 0 : Number(beforeLine.split(' ').at(-1));
+      const beforeSumLine = await metricLine(
+        'aihub_postgres_pool_connect_retry_latency_seconds_sum{pool="integration-test",outcome="success"} ',
+      );
+      const beforeSum =
+        beforeSumLine === undefined
+          ? 0
+          : Number(beforeSumLine.split(' ').at(-1));
+      const outcome = outcomeOf(pool.connect());
 
-    clocks.jumpMono(80);
-    transport.clients[0]?.fail(refusedError());
-    await flush();
-    clocks.jumpMono(110);
-    await advance(30);
-    // Retry attempt runs 100 ms of elapsed time while the wall clock steps
-    // backward by 5 s: latency must observe 0.1 s, not a negative or
-    // 5-second duration.
-    clocks.jumpMono(210);
-    clocks.stepWall(-5_000);
-    transport.clients[1]?.succeed();
-    await flush();
+      clocks.jumpMono(80);
+      transport.clients[0]?.fail(refusedError());
+      await flush();
+      clocks.jumpMono(110);
+      await advance(30);
+      // Retry attempt runs 100 ms of elapsed time while the wall clock steps
+      // by 5 s in either direction: latency must observe 0.1 s.
+      clocks.jumpMono(210);
+      clocks.stepWall(wallStepMs);
+      transport.clients[1]?.succeed();
+      await flush();
 
-    expect(outcome.current).not.toBe('pending');
-    clientOf(outcome).release();
-    const afterLine = await metricLine(
-      'aihub_postgres_pool_connect_retry_latency_seconds_count{pool="integration-test",outcome="success"} ',
-    );
-    const after =
-      afterLine === undefined ? 0 : Number(afterLine.split(' ').at(-1));
-    expect(after).toBe(before + 1);
-    const sumLine = await metricLine(
-      'aihub_postgres_pool_connect_retry_latency_seconds_sum{pool="integration-test",outcome="success"} ',
-    );
-    expect(sumLine).toBeDefined();
-    const sum = sumLine === undefined ? 0 : Number(sumLine.split(' ').at(-1));
-    // Isolated increment: exactly this attempt's 100 ms elapsed duration,
-    // unaffected by the 5 s wall-clock step or other tests' observations.
-    expect(sum - beforeSum).toBeCloseTo(0.1, 6);
-    await pool.end();
-  });
+      expect(outcome.current).not.toBe('pending');
+      clientOf(outcome).release();
+      const afterLine = await metricLine(
+        'aihub_postgres_pool_connect_retry_latency_seconds_count{pool="integration-test",outcome="success"} ',
+      );
+      const after =
+        afterLine === undefined ? 0 : Number(afterLine.split(' ').at(-1));
+      expect(after).toBe(before + 1);
+      const sumLine = await metricLine(
+        'aihub_postgres_pool_connect_retry_latency_seconds_sum{pool="integration-test",outcome="success"} ',
+      );
+      expect(sumLine).toBeDefined();
+      const sum = sumLine === undefined ? 0 : Number(sumLine.split(' ').at(-1));
+      // Isolated increment: exactly this attempt's 100 ms elapsed duration,
+      // unaffected by the 5 s wall-clock step or other tests' observations.
+      expect(sum - beforeSum).toBeCloseTo(0.1, 6);
+      await pool.end();
+    },
+  );
 
   it.each([
     {
@@ -954,21 +983,22 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       const pool = makePool(transport);
       // First attempts acquired their slot at 0 ms (3 s bound); retries share
       // the 1 s ceiling from request creation. Expiry delivery is withheld.
-      const { outcome, client, verification } = await startHeldVerification(
-        transport,
-        pool,
-        kind,
-        connectAt,
-      );
+      const { client, verification, callbackCount, callbackError } =
+        await startHeldVerification(transport, pool, kind, connectAt);
       clocks.jumpMono(completeAt);
       verification.complete();
       await flush();
-      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(callbackCount()).toBe(1);
+      expect(callbackError()).toMatchObject({ code: 'P2024' });
       expect(transport.removed).toContain(client);
       expect(
         transport.removed.filter((entry) => entry === client),
       ).toHaveLength(1);
+      // Overdue expiry delivery after the late completion must not resettle.
+      await jest.advanceTimersByTimeAsync(POSTGRES_CONNECT_TIMEOUT_MS);
+      expect(callbackCount()).toBe(1);
       await assertSlotReturnedExactlyOnce(pool, transport);
+      expect(callbackCount()).toBe(1);
     },
   );
 
@@ -990,16 +1020,13 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     async ({ kind, connectAt, expiryAt, advanceMs }) => {
       const transport = createSyntheticTransport();
       const pool = makePool(transport);
-      const { outcome, client, verification } = await startHeldVerification(
-        transport,
-        pool,
-        kind,
-        connectAt,
-      );
+      const { client, verification, callbackCount, callbackError } =
+        await startHeldVerification(transport, pool, kind, connectAt);
       // Deliver the attempt's expiry timer: settlement and disposal once.
       clocks.jumpMono(expiryAt);
       await advance(advanceMs);
-      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(callbackCount()).toBe(1);
+      expect(callbackError()).toMatchObject({ code: 'P2024' });
       expect(
         transport.removed.filter((entry) => entry === client),
       ).toHaveLength(1);
@@ -1007,11 +1034,13 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       // re-dispose, or lend the connection.
       verification.complete();
       await flush();
-      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(callbackCount()).toBe(1);
+      expect(callbackError()).toMatchObject({ code: 'P2024' });
       expect(
         transport.removed.filter((entry) => entry === client),
       ).toHaveLength(1);
       await assertSlotReturnedExactlyOnce(pool, transport);
+      expect(callbackCount()).toBe(1);
     },
   );
 
