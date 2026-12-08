@@ -85,6 +85,55 @@ or period, with actor and reason; correct a closed period through the next open
 month. This connection rule preserves supplied instants, not the source clock
 owned by #1990/#1991 or the adoption-report predicate owned by #2175.
 
+## Elapsed-time deadlines (#2167)
+
+The shared PostgreSQL pool measures local durations in elapsed time. These
+decisions clarify the existing budgets in
+[ADR-0088](adr/0088-prisma-for-control-plane-persistence.md) and the verification
+deadline in
+[ADR-0240](adr/0240-utc-sessions-at-the-shared-postgresql-boundary.md).
+Deterministic regressions in
+`src/common/postgres/postgres-pool-monotonic.spec.ts` exercise the installed
+pool through a synthetic transport; they prove pool lifecycle behavior, not a
+Production occurrence or end-to-end HTTP latency.
+
+- Measure shared-pool checkout and retry deadlines, UTC verification deadlines,
+  retry latency, and starvation-breaker cooldown with monotonic elapsed time.
+  Keep the numerical budgets, jitter and backoff, breaker policy, error
+  contracts, and business timestamp sources unchanged. This is scoped to the
+  shared PostgreSQL pool, not a repository-wide clock refactor.
+- Eligibility depends on elapsed time when execution resumes, even if an
+  expiry timer has not run. Check before starting a retry, before lending a
+  connection, and after UTC verification. An exact deadline is expired
+  (`now >= deadline`): a retry scheduled for 245 ms but executed at 270 ms must
+  not start; a retry connection completing at 1,005 ms must not be lent.
+  Dispose of a late connection and return its slot exactly once. Timers cannot
+  promise completion at exactly 1,000 ms while the event loop or process is
+  stalled.
+- Recheck the original 250 ms acquisition deadline before promoting a queued
+  request into a connection attempt. An expired waiter receives the existing
+  `P2024` timeout without starting a handshake or gaining a 3-second budget,
+  even if its timeout callback has not run. Continue to the next eligible
+  waiter, preserving FIFO order among eligible requests.
+- If a scheduled retry executes at or after the original 250 ms admission
+  deadline, refuse it immediately with the existing `P2024` timeout and return
+  its held slot exactly once. Do not wait for the 1-second ceiling. Preserve
+  existing handling of connection failures unrelated to an elapsed deadline.
+- The deterministic regressions exercise the installed `pg-pool`
+  implementation through a controlled synthetic client transport boundary,
+  rather than only replacing `Pool.prototype.connect`. They control wall
+  time, monotonic elapsed time, and timer delivery independently, and cover
+  backward and forward wall-clock steps before a retry and after its timers
+  are armed (a forward step must not prematurely refuse eligible work),
+  retry admission just before, exactly at, and after the 250 ms deadline,
+  delayed callbacks, a valid slow initial handshake, UTC verification on
+  initial and retried connections at their 3-second and 1-second boundaries,
+  queued borrowers, physical-client disposal, and slot recovery. Local or CI
+  evidence does not establish a Production occurrence or deployed settings.
+
+Independent late-success or non-completing callback races inside `pg-pool`
+remain tracked by #1391.
+
 ## Database test lane ownership
 
 `bun run test:db` and `bun run test:tenant-isolation` use the local services from
