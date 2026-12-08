@@ -1773,6 +1773,14 @@ jobs:
             image-sbom.cyclonedx.json
             image-sbom.spdx.json.bundle
 
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: ./.github/actions/install-bun
+
       - name: Check Grype exception expiry (#2261)
         run: bun run check:grype-expiry
 
