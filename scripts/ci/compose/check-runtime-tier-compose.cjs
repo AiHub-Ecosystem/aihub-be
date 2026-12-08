@@ -18,6 +18,27 @@ function declaresScope(value) {
 }
 
 /**
+ * The host directory a service mounts at /run/secrets/aihub, the rendered realm.
+ *
+ * @param {unknown} service
+ * @returns {string | undefined}
+ */
+function realmMountSource(service) {
+  const volumes =
+    isRecord(service) && Array.isArray(service.volumes) ? service.volumes : [];
+  for (const volume of volumes) {
+    if (
+      isRecord(volume) &&
+      volume.target === '/run/secrets/aihub' &&
+      typeof volume.source === 'string'
+    ) {
+      return volume.source;
+    }
+  }
+  return undefined;
+}
+
+/**
  * A Runtime tier is declared by the service that runs it, never inherited from
  * a shared block (ADR-0243): an inherited default is how a new service would
  * start against Production without anyone writing "production".
@@ -36,6 +57,19 @@ function validateRuntimeTierCompose(compose) {
   }
 
   const services = isRecord(root.services) ? root.services : {};
+  /** @type {Map<string, string>} */
+  const realmDirs = new Map();
+  for (const service of Object.values(services)) {
+    const environment =
+      isRecord(service) && isRecord(service.environment)
+        ? service.environment
+        : {};
+    const realm = environment.AIHUB_VAULT_ENVIRONMENT;
+    const dir = realmMountSource(service);
+    if (typeof realm === 'string' && dir !== undefined) {
+      realmDirs.set(realm, dir);
+    }
+  }
   /** @type {string[]} */
   const checked = [];
   for (const [name, service] of Object.entries(services)) {
@@ -54,6 +88,17 @@ function validateRuntimeTierCompose(compose) {
     if (declared !== expected) {
       throw new Error(
         `${name} declares Runtime tier ${JSON.stringify(declared)}, expected ${expected}`,
+      );
+    }
+    // Each tier mounts only the realm its own Vault agent renders (ADR-0244).
+    const realmDir = realmDirs.get(expected);
+    if (realmDir === undefined) {
+      throw new Error(`no Vault agent renders the ${expected} realm`);
+    }
+    const mounted = realmMountSource(service);
+    if (mounted !== realmDir) {
+      throw new Error(
+        `${name} mounts ${String(mounted)}, not the ${expected} realm rendered by its Vault agent`,
       );
     }
     checked.push(name);

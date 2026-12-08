@@ -90,6 +90,10 @@ export function loadRuntimeConnectionEnvironment(
     ],
     'database runtime secret bundle',
   );
+  if (scope === 'sandbox') {
+    assertNoProductionField(database, PRODUCTION_DATABASE_FIELDS, 'database.');
+    assertNoProductionField(redis, PRODUCTION_REDIS_FIELDS, 'redis.');
+  }
   if (options.target === 'operator') {
     for (const [environment, key] of [
       ['production', 'url'],
@@ -197,6 +201,9 @@ export function loadRuntimeConnectionEnvironment(
       ['email_wal_url', 'sandbox_email_wal_url'],
       'email WAL secret bundle',
     );
+    if (scope === 'sandbox') {
+      assertNoProductionField(emailWal, ['email_wal_url'], 'email WAL ');
+    }
     env['AIHUB_EMAIL_WAL_DATABASE_URL'] = requiredRecordString(
       emailWal,
       scope === 'sandbox' ? 'sandbox_email_wal_url' : 'email_wal_url',
@@ -224,7 +231,6 @@ export function loadRuntimeConnectionEnvironment(
     'email send rate Redis URL',
   );
 
-  // shortcut: the shared JSON is parsed; upgrade once #351 splits Vault mounts.
   if (scope !== 'sandbox') return;
 
   const sandboxAssertion = root['sandbox-assertion'];
@@ -251,6 +257,33 @@ export function loadRuntimeConnectionEnvironment(
     'key_id',
     'sandbox assertion key id',
   );
+}
+
+// The fields only a Production process reads. The Sandbox realm renders them
+// as null, so a value here means the Sandbox mounted a Production bundle.
+const PRODUCTION_DATABASE_FIELDS = [
+  'url',
+  'pooler_url',
+  'control_plane_pooler_url',
+  'control_plane_read_pooler_url',
+  'email_send_budget_pooler_url',
+] as const;
+const PRODUCTION_REDIS_FIELDS = ['url', 'identity_cache_hmac_key'] as const;
+
+/** A Sandbox process never holds a Production credential (ADR-0244). */
+function assertNoProductionField(
+  record: SecretDocument,
+  fields: readonly string[],
+  label: string,
+): void {
+  for (const field of fields) {
+    const value = record[field];
+    if (value !== undefined && value !== null) {
+      throw configurationError(
+        `the Sandbox realm carries a Production field: ${label}${field}`,
+      );
+    }
+  }
 }
 
 function resolveScope(
@@ -320,7 +353,8 @@ function optionalRecordString(
   label: string,
 ): string | undefined {
   const value = record[key];
-  if (value === undefined) return undefined;
+  // A realm renders the other tier's fields as null: absent, not invalid.
+  if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string' || value.length === 0) {
     throw configurationError(
       `optional runtime connection is invalid: ${label}`,

@@ -41,13 +41,41 @@ function document(): string {
   });
 }
 
-function readRuntimeSecret(path: string): string {
+/** What the Sandbox Vault agent renders (ADR-0244): Production fields are null. */
+function sandboxRealm(): Record<string, Record<string, unknown>> {
+  return {
+    database: {
+      url: null,
+      sandbox_url: 'postgresql://sandbox',
+      sandbox_control_plane_read_url: 'postgresql://sandbox-control-read',
+      email_send_budget_url: 'postgresql://shared-email-budget',
+      pooler_url: null,
+      sandbox_pooler_url: null,
+    },
+    redis: {
+      url: null,
+      sandbox_url: 'redis://sandbox/1',
+      email_send_rate_url: 'redis://shared/2',
+      sandbox_identity_cache_hmac_key: sandboxCacheKey,
+    },
+    'sandbox-assertion': {
+      private_key_pem: 'private-key',
+      key_id: 'sandbox-key',
+    },
+  };
+}
+
+function readSandboxRealm(path: string): string {
   if (path === 'email-wal-sandbox.json') {
     return JSON.stringify({
-      email_wal_url: 'postgresql://email-wal',
+      email_wal_url: null,
       sandbox_email_wal_url: 'postgresql://sandbox-email-wal',
     });
   }
+  return JSON.stringify(sandboxRealm());
+}
+
+function readRuntimeSecret(path: string): string {
   if (path === 'email-wal.json') {
     return JSON.stringify({
       email_wal_url: 'postgresql://email-wal',
@@ -97,7 +125,7 @@ describe('loadRuntimeConnectionEnvironment', () => {
 
     loadRuntimeConnectionEnvironment({
       env,
-      readFile: readRuntimeSecret,
+      readFile: readSandboxRealm,
     });
 
     expect(env['DATABASE_URL']).toBe('postgresql://sandbox');
@@ -115,6 +143,78 @@ describe('loadRuntimeConnectionEnvironment', () => {
     expect(env['AIHUB_IDENTITY_CACHE_HMAC_KEY']).toBe(sandboxCacheKey);
     expect(env['AIHUB_SANDBOX_ASSERTION_PRIVATE_KEY']).toBe('private-key');
     expect(env['AIHUB_SANDBOX_ASSERTION_KID']).toBe('sandbox-key');
+  });
+
+  it.each([
+    ['database', 'url', 'postgresql://production-secret'],
+    ['database', 'pooler_url', 'postgresql://production-pooler-secret'],
+    ['redis', 'url', 'redis://production-secret/0'],
+    ['redis', 'identity_cache_hmac_key', productionCacheKey],
+  ])(
+    'refuses a Sandbox bundle carrying the Production %s.%s (ADR-0244)',
+    (section, field, value) => {
+      const realm = sandboxRealm();
+      const target = realm[section];
+      if (target === undefined) throw new Error(`no ${section} section`);
+      target[field] = value;
+      const env: NodeJS.ProcessEnv = {
+        AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+        AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      };
+
+      const load = (): void =>
+        loadRuntimeConnectionEnvironment({
+          env,
+          readFile: () => JSON.stringify(realm),
+        });
+
+      expect(load).toThrow(
+        `the Sandbox realm carries a Production field: ${section}.${field}`,
+      );
+      expect(load).not.toThrow(value);
+    },
+  );
+
+  it('refuses a Sandbox email WAL bundle carrying the Production URL', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_EMAIL_WAL_SECRETS_FILE: 'email-wal.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+    };
+
+    expect(() =>
+      loadRuntimeConnectionEnvironment({
+        env,
+        readFile: (path) =>
+          path === 'email-wal.json'
+            ? readRuntimeSecret(path)
+            : JSON.stringify(sandboxRealm()),
+      }),
+    ).toThrow(
+      'the Sandbox realm carries a Production field: email WAL email_wal_url',
+    );
+  });
+
+  it('lets a Sandbox operator command run without any Production URL', () => {
+    const env: NodeJS.ProcessEnv = {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: 'connections.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+      AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL: 'stale',
+    };
+
+    loadRuntimeConnectionEnvironment({
+      env,
+      target: 'operator',
+      readFile: readSandboxRealm,
+    });
+
+    expect(env['DATABASE_URL']).toBe('postgresql://sandbox');
+    expect(env['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL']).toBe(
+      'postgresql://sandbox',
+    );
+    expect(
+      env['AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL'],
+    ).toBeUndefined();
   });
 
   it('fails startup in deployed modes when database scope is missing or blank', () => {
