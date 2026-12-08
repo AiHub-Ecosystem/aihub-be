@@ -1,11 +1,11 @@
 import { Queue } from 'bullmq';
 import { ulid } from 'ulid';
 
-import { BullmqSpeakingGradingJobConsumer } from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.consumer';
+import { BullmqSpeakingGradingJobConsumer } from '@/modules/speaking/grading-jobs/infrastructure/queue/bullmq-speaking-grading-job.consumer';
 import {
   BullmqSpeakingGradingJobQueue,
   SPEAKING_GRADING_JOB_QUEUE_NAMES,
-} from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.queue';
+} from '@/modules/speaking/grading-jobs/infrastructure/queue/bullmq-speaking-grading-job.queue';
 
 function testRedisUrl(): string {
   const url = new URL(

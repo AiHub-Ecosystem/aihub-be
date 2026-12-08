@@ -128,7 +128,7 @@ describe('data-ownership check', () => {
 
   it('allows the Speaking worker claim to read Organization metric metadata', () => {
     const result = runCheckInFixture(realSchema, {
-      'src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-worker-claims.ts':
+      'src/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-worker-claims.ts':
         'const x = `SELECT created_by_user_account_id FROM organizations`;\n',
     });
 

@@ -117,14 +117,14 @@ import {
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 import { SpeakingGradingJobSweep } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.sweep';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
-import { BullmqSpeakingGradingJobConsumer } from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.consumer';
-import { BullmqSpeakingGradingJobQueue } from '@/modules/speaking/grading-jobs/infrastructure/bullmq-speaking-grading-job.queue';
+import { SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-repository.provider';
+import { BullmqSpeakingGradingJobConsumer } from '@/modules/speaking/grading-jobs/infrastructure/queue/bullmq-speaking-grading-job.consumer';
+import { BullmqSpeakingGradingJobQueue } from '@/modules/speaking/grading-jobs/infrastructure/queue/bullmq-speaking-grading-job.queue';
 import {
   SpeakingGradingJobQueueAgeRegistrar,
   recordSpeakingGradingJobMetrics,
   recordSpeakingGradingJobOutcome,
 } from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-metrics';
-import { SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER } from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-repository.provider';
 import { SpeakingGradingJobSweepScheduler } from '@/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-sweep-scheduler';
 import { SpeakingQuotaReservationRegistration } from '@/modules/speaking/grading-jobs/infrastructure/speaking-quota-reservation-registration';
 import { EraseSpeakingGradingJobs } from './public/speaking-grading-job-erasure';

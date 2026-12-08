@@ -8,7 +8,7 @@ import {
   speakingGradingJobBacklogRefusal,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import type { SpeakingGradingJobRepositoryPort } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';

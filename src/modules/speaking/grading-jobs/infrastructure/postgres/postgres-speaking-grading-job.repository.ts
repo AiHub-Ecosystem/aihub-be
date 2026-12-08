@@ -27,16 +27,16 @@ import {
   selectKeyedJob,
   selectOldestQueuedCreatedAt,
   settleQuotaReservation as settleQuotaReservationRow,
-} from './speaking-grading-job-row';
+} from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
 
-import { createSpeakingJobWithAdmission } from './create-speaking-job-with-admission';
-import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
-import { jobColumns } from './speaking-grading-job-columns';
-import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
+import { createSpeakingJobWithAdmission } from '@/modules/speaking/grading-jobs/infrastructure/postgres/create-speaking-job-with-admission';
+import { insertSpeakingGradingJob } from '@/modules/speaking/grading-jobs/infrastructure/postgres/insert-speaking-grading-job';
+import { jobColumns } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-columns';
+import { throwStoreUnavailable } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-store-errors';
 import {
   claimNextSpeakingGradingJob,
   claimSpeakingGradingJob,
-} from './speaking-grading-job-worker-claims';
+} from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-worker-claims';
 
 export class PostgresSpeakingGradingJobRepository
   implements SpeakingGradingJobRepositoryPort

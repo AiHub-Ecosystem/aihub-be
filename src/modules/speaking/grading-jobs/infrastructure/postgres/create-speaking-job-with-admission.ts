@@ -8,16 +8,16 @@ import type {
   SpeakingGradingJobCreationOutcome,
   SpeakingGradingJobRepositoryPort,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
-import { insertSpeakingGradingJob } from './insert-speaking-grading-job';
-import { selectSpeakingJobBacklog } from './select-speaking-job-backlog';
+import { insertSpeakingGradingJob } from '@/modules/speaking/grading-jobs/infrastructure/postgres/insert-speaking-grading-job';
+import { selectSpeakingJobBacklog } from '@/modules/speaking/grading-jobs/infrastructure/postgres/select-speaking-job-backlog';
 import {
   clearExpiredKeyedJobs,
   countInFlight,
   isKeyUniquenessViolation,
   selectKeyedJob,
-} from './speaking-grading-job-row';
-import { throwStoreUnavailable } from './speaking-grading-job-store-errors';
+} from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
+import { throwStoreUnavailable } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-store-errors';
+import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 async function withOrganizationTransaction<T>(
   client: PrismaClient,

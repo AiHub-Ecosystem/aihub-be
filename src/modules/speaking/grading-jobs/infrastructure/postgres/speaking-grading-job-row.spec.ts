@@ -1,11 +1,11 @@
 import { isRecord } from '@/common/is-record';
 import { parseSpeakingV2QuestionResult } from '@/downstream/speaking/speaking-v2-question-response.adapter';
-import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
 import {
   type SpeakingGradingJobRow,
   isKeyUniquenessViolation,
   mapJob,
-} from './speaking-grading-job-row';
+} from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
+import { fixtureJson } from '../../../../../../test/support/fixtures/json-fixtures';
 
 function row(result: unknown): SpeakingGradingJobRow {
   return {

@@ -14,7 +14,7 @@ import {
 } from '@/modules/persistence/persistence.module';
 import { SPEAKING_GRADING_JOB_REPOSITORY } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 
-import { PostgresSpeakingGradingJobRepository } from './postgres-speaking-grading-job.repository';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 
 /** The repository provider, kept beside its adapter (ADR-0159). */
 export const SPEAKING_GRADING_JOB_REPOSITORY_PROVIDER: Provider = {

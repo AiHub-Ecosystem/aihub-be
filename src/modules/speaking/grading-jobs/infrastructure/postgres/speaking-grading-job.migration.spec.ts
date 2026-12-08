@@ -6,7 +6,7 @@ describe('Speaking grading jobs migration', () => {
     const sql = readFileSync(
       join(
         __dirname,
-        '../../../../../prisma/migrations/0063_speaking_grading_jobs/migration.sql',
+        '../../../../../../prisma/migrations/0063_speaking_grading_jobs/migration.sql',
       ),
       'utf8',
     );
@@ -38,7 +38,7 @@ describe('Speaking grading jobs migration', () => {
     const sql = readFileSync(
       join(
         __dirname,
-        '../../../../../prisma/migrations/0071_speaking_grading_jobs_end_user_idx/migration.sql',
+        '../../../../../../prisma/migrations/0071_speaking_grading_jobs_end_user_idx/migration.sql',
       ),
       'utf8',
     );

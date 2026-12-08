@@ -22,7 +22,7 @@ import type {
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { hasSpeakingQuotaRoom } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
-import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 
 import { speakingResult } from '../../support/speaking/speaking-grading-jobs.fixtures';
 import {

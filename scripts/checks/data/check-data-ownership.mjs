@@ -129,15 +129,15 @@ const allowlist = new Map([
     'quota reconciliation by org',
   ],
   [
-    'src/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository.ts::organizations',
+    'src/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository.ts::organizations',
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],
   [
-    'src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-worker-claims.ts::organizations',
+    'src/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-worker-claims.ts::organizations',
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],
   [
-    'src/modules/speaking/grading-jobs/infrastructure/speaking-grading-job-row.ts::usage_records',
+    'src/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row.ts::usage_records',
     'excludes a job the meter already counted from the in-flight quota count (#1950)',
   ],
 ]);

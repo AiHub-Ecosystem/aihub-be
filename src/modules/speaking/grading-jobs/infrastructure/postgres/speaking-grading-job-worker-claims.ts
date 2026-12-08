@@ -5,11 +5,11 @@ import type {
 import type { PrismaClient } from '@prisma-client/client';
 
 import { SPEAKING_GRADING_JOB_EXPIRED } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
-import { jobColumns } from './speaking-grading-job-columns';
+import { jobColumns } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-columns';
 import {
   type SpeakingGradingJobClassifiedRow,
   requiredClassifiedJob,
-} from './speaking-grading-job-row';
+} from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row';
 
 export async function claimSpeakingGradingJob(
   client: PrismaClient,

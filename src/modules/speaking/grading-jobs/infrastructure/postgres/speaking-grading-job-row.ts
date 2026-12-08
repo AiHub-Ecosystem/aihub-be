@@ -15,7 +15,7 @@ import type { Prisma, PrismaClient } from '@prisma-client/client';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
-import { jobColumns } from './speaking-grading-job-columns';
+import { jobColumns } from '@/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-columns';
 
 export const SPEAKING_GRADING_QUOTA_LOCK_SQL =
   'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';

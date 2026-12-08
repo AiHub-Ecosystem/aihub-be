@@ -1074,7 +1074,7 @@ describe('Speaking and Avatar CLI facade boundary (#1509)', () => {
     expect(
       matches(
         toPath,
-        'src/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository.ts',
+        'src/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository.ts',
       ),
     ).toBe(true);
     expect(
