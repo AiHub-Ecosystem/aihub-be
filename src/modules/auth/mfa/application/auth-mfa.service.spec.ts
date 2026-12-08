@@ -3,12 +3,12 @@ import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/e
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
-import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory-auth-mfa.adapter';
+import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory/in-memory-auth-mfa.adapter';
 import {
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
 import type { AuthMfaCipherPort } from './auth-mfa-repository.port';
 import { AuthMfaService } from './auth-mfa.service';
 import { hashMfaRecoveryCode, recoveryCodesVersion } from './mfa-policy';

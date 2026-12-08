@@ -2,7 +2,7 @@ import { Value } from '@sinclair/typebox/value';
 
 import { MfaRequiredResponseSchema } from '@/contracts/auth/local-auth';
 import { CreateWebSessionResponseSchema } from '@/contracts/auth/web-session';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   CLIENT_SECRET,
   EMAIL,

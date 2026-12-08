@@ -23,7 +23,7 @@ import { USER_ACCOUNT_REPOSITORY } from './modules/auth/accounts/application/use
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
-} from './modules/auth/testing/user-access-token-verifier.stub';
+} from './modules/auth/testing/stubs/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from './modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 import { USER_ACCESS_TOKEN_VERIFIER } from './modules/auth/web-sessions/application/user-access-token.port';
 import { RUNTIME_CONNECTION_CONFIGURATION } from './modules/secrets/application/runtime-connection-configuration.port';

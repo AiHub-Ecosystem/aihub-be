@@ -6,7 +6,7 @@ import { ulid } from 'ulid';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { Argon2PasswordHasher } from '@/modules/auth/local-credentials/infrastructure/argon2-password.hasher';
 import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-reset/infrastructure/postgres-password-reset-token.repository';
-import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/email-outbox.stub';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
 import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import { racePausedFirst } from '../pause-before-commit';

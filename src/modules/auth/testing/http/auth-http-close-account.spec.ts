@@ -5,14 +5,14 @@ import { waitForBackgroundWork } from '@/common/http/runtime/background-work-tra
 import { AccountClosureSoleOwnerErrorSchema } from '@/contracts/auth/account-closure';
 import type { CloseOwnAccountTransactionResult } from '@/modules/auth/accounts/application/close-own-account.port';
 import type { UserAccountErasureResult } from '@/modules/auth/shared/application/user-account-erasure.port';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   EMAIL,
   type LocalAuthTestContext,
   USER_ID,
   createLocalAuthTestContext,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 
 const SECRET = 'test-bff-client-secret';
 const ORGANIZATION = { id: 'org_blocking', name: 'Example Organization' };

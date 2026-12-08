@@ -1,7 +1,7 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/email-outbox.stub';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { InviteOrganizationMember } from '@/modules/identity/invitations/application/issuing/invite-organization-member';
 import type { OrganizationInviteTokenPort } from '@/modules/identity/invitations/application/issuing/organization-invite-token.port';
 import { RevokeOrganizationInvitation } from '@/modules/identity/invitations/application/management/revoke-organization-invitation';

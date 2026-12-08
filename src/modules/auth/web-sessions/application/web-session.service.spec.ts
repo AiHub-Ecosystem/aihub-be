@@ -9,10 +9,10 @@ import type {
 import {
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
-import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory-web-session.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
+import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-web-session.adapter';
 import type { VerificationTokenPort } from '@/modules/auth/verification/application/verification-token.port';
 import type {
   UserAccessSession,

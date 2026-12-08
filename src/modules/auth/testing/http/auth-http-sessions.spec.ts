@@ -4,7 +4,7 @@ import {
   LoginResponseSchema,
   MfaRequiredResponseSchema,
 } from '@/contracts/auth/local-auth';
-import type { InMemoryAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import type { InMemoryAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   EMAIL,
   USER_ID,

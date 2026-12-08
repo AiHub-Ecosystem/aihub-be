@@ -64,13 +64,13 @@ import {
   type InMemoryAuthState,
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryPasswordResetTokenAdapter } from '@/modules/auth/testing/in-memory-password-reset-token.adapter';
-import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory-refresh-session.adapter';
-import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory-user-access-token-revocation.adapter';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryPasswordResetTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-password-reset-token.adapter';
+import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-refresh-session.adapter';
+import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-access-token-revocation.adapter';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 import {
   USER_ACCESS_TOKEN_REVOCATION_RECORD,
   type UserAccessTokenRevocationRecordPort,

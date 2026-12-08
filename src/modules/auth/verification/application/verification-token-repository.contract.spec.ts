@@ -1,8 +1,8 @@
 import {
   createInMemoryAuthState,
   seedAccount as seedAccountHelper,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
 import {
   type VerificationTokenContractHarness,
   verificationTokenRepositoryContract,

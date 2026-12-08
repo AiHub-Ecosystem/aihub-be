@@ -17,7 +17,7 @@ import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 import type {
   UserAccessTokenIssuerPort,
   UserAccessTokenVerifierPort,

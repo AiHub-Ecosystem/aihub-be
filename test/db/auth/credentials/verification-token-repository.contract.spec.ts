@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
-import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/email-outbox.stub';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import {
   type VerificationTokenContractHarness,
   verificationTokenRepositoryContract,

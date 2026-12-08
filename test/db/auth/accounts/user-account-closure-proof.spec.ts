@@ -19,8 +19,8 @@ import {
   createUserAccountErasure,
 } from '@/modules/auth/public/user-account-status';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/user-access-token.port';
 import type { StoredAvatarObject } from '@/modules/avatar/application/avatar-storage.port';
 import { AvatarErasure } from '@/modules/avatar/application/lifecycle/avatar-erasure';

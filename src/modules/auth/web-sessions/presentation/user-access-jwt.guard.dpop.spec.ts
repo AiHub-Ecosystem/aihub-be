@@ -3,13 +3,13 @@ import type { ExecutionContext } from '@nestjs/common';
 import { AppError } from '@/common/errors/app-error';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { invalidUserAccessToken } from '@/modules/auth/shared/application/local-auth-errors';
-import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import {
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory-user-access-token-revocation.adapter';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-access-token-revocation.adapter';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
+import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import type {
   DpopMode,
   DpopProofInput,

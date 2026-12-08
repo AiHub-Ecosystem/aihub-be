@@ -9,8 +9,8 @@ import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/use
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
-} from '@/modules/auth/testing/user-access-token-verifier.stub';
-import { userAccountStatus } from '@/modules/auth/testing/user-account-status.stub';
+} from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
+import { userAccountStatus } from '@/modules/auth/testing/stubs/user-account-status.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 import {
   USER_ACCESS_TOKEN_ISSUER,

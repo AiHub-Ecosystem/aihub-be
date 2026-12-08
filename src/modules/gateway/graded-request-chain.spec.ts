@@ -26,9 +26,9 @@ import {
   type InMemoryAuthState,
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory-refresh-session.adapter';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-refresh-session.adapter';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
 import {
   AccessTokenIssuerFake,
   HasherFake,

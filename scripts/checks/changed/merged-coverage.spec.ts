@@ -40,7 +40,7 @@ describe('isProductionCode', () => {
   it('drops the in-memory test doubles under testing/', () => {
     expect(
       isProductionCode(
-        'src/modules/auth/testing/in-memory-user-account.adapter.ts',
+        'src/modules/auth/testing/in-memory/in-memory-user-account.adapter.ts',
       ),
     ).toBe(false);
     expect(isProductionCode('src/modules/auth/testing')).toBe(false);

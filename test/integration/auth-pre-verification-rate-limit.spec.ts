@@ -28,19 +28,19 @@ import {
   AUTH_SECURITY_EVENT_RECORDER,
   type AuthSecurityEvent,
 } from '@/modules/auth/shared/application/auth-security-event.port';
-import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory-auth-mfa.adapter';
+import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory/in-memory-auth-mfa.adapter';
 import {
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory-refresh-session.adapter';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
-import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory-web-session.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryRefreshSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-refresh-session.adapter';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
+import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-web-session.adapter';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
-} from '@/modules/auth/testing/user-access-token-verifier.stub';
+} from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 import { VERIFICATION_TOKEN_REPOSITORY } from '@/modules/auth/verification/application/verification-token-repository.port';
 import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';

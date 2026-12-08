@@ -19,8 +19,8 @@ import {
   appConfig,
 } from '@/config/runtime-configuration';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
-import { userAccountStatus } from '@/modules/auth/testing/user-account-status.stub';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
+import { userAccountStatus } from '@/modules/auth/testing/stubs/user-account-status.stub';
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,

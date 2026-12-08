@@ -1,11 +1,11 @@
 import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   type LocalAuthTestContext,
   USER_ID,
   createLocalAuthTestContext,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
-import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
+import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-access-token-verifier.stub';
 
 const OTHER_USER_ID = 'usr_01J00000000000000000000001';
 const BEARER_BUDGET = {

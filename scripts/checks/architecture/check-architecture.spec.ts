@@ -436,7 +436,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/testing/user-access-token-verifier.stub.ts',
+        'src/modules/auth/testing/stubs/user-access-token-verifier.stub.ts',
       ),
     ).toBe(false);
   });

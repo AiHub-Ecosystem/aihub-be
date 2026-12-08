@@ -1,4 +1,4 @@
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   EMAIL,
   RECOVERY_MESSAGE,

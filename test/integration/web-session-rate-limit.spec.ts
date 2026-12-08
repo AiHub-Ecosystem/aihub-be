@@ -12,14 +12,14 @@ import {
   RedisAuthRateLimiter,
 } from '@/modules/auth/rate-limit/infrastructure/redis-auth-rate-limiter';
 import { AUTH_CLOCK } from '@/modules/auth/shared/application/auth-clock';
-import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory-auth-mfa.adapter';
+import { InMemoryAuthMfaAdapter } from '@/modules/auth/testing/in-memory/in-memory-auth-mfa.adapter';
 import {
   createInMemoryAuthState,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory-user-account.adapter';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
-import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory-web-session.adapter';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
+import { InMemoryWebSessionAdapter } from '@/modules/auth/testing/in-memory/in-memory-web-session.adapter';
 import { VERIFICATION_TOKEN_REPOSITORY } from '@/modules/auth/verification/application/verification-token-repository.port';
 import {
   VERIFICATION_TOKEN,

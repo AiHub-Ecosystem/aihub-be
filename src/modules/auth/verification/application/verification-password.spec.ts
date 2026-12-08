@@ -1,5 +1,5 @@
-import { createInMemoryAuthState } from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory-verification-token.adapter';
+import { createInMemoryAuthState } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryVerificationTokenAdapter } from '@/modules/auth/testing/in-memory/in-memory-verification-token.adapter';
 import {
   VERIFICATION_PASSWORD_ATTEMPTS,
   proveVerificationPassword,

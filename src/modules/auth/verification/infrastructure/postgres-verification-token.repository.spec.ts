@@ -1,4 +1,4 @@
-import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/email-outbox.stub';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresVerificationTokenRepository } from './postgres-verification-token.repository';
 

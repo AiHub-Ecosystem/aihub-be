@@ -3,8 +3,8 @@ import { type KeyObject, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 
 import type { RequestLogStream } from '@/common/observability/logging/request-logger';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
-import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory-user-access-token-revocation.adapter';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
+import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-access-token-revocation.adapter';
 import {
   type LocalAuthTestContext,
   USER_ID,

@@ -6,7 +6,7 @@ import {
   preLoginCsrfToken,
   sessionCsrfToken,
 } from '@/modules/auth/shared/presentation/cross-site-csrf';
-import { seedAccount } from '@/modules/auth/testing/in-memory-auth.state';
+import { seedAccount } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   EMAIL,
   type LocalAuthTestContext,

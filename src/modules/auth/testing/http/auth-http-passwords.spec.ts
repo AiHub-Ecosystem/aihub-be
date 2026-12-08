@@ -4,7 +4,7 @@ import { Value } from '@sinclair/typebox/value';
 import {
   type InMemoryAccount,
   seedAccount,
-} from '@/modules/auth/testing/in-memory-auth.state';
+} from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import {
   EMAIL,
   USER_ID,

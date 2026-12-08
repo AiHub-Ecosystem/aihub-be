@@ -1,4 +1,4 @@
-import type { InMemoryAuthState } from '@/modules/auth/testing/in-memory-auth.state';
+import type { InMemoryAuthState } from '@/modules/auth/testing/in-memory/in-memory-auth.state';
 import type {
   CreateWebSessionInput,
   ExchangeableWebSession,
