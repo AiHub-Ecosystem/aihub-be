@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
 import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
@@ -17,8 +17,15 @@ import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastr
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infrastructure/postgres-email-daily-send-budget';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
-import { testDatabaseUrl } from '../../shared/database';
-import type { PostgresAuthClient } from '../postgres-auth.client';
+import {
+  createTestPool,
+  resetIdentityTables,
+  testDatabaseUrl,
+} from '../../shared/database';
+import {
+  type PostgresAuthClient,
+  createPostgresAuthClient,
+} from '../postgres-auth.client';
 import { allowProviderOutagePermit } from './email-dispatch-permits';
 
 export const AT = new Date('2026-12-07T12:00:00.000Z');
@@ -35,6 +42,7 @@ export type CrashBoundary =
   | 'release_failed'
   | 'commit_unacknowledged'
   | 'confirmed'
+  | 'intent_committed'
   | 'response_received'
   | 'circuit_pending';
 export type FixtureOutcome = 409 | 401 | 403 | 429 | 503 | 'transport';
@@ -49,13 +57,15 @@ export interface RefundRow {
   readonly last_error_code: string | null;
   readonly payload_present: boolean;
   readonly failure_reported_at: Date | null;
+  readonly refund_intent: unknown;
 }
 
 export async function rowOf(pool: Pool, id: string): Promise<RefundRow> {
   const result = await pool.query<RefundRow>(
     `SELECT status, attempts, last_attempt_at, lease_owner, lease_expires_at,
       first_provider_handoff_at, last_error_code,
-      payload_ciphertext IS NOT NULL AS payload_present, failure_reported_at
+      payload_ciphertext IS NOT NULL AS payload_present, failure_reported_at,
+      refund_intent
      FROM email_delivery_requests WHERE id = $1`,
     [id],
   );
@@ -205,6 +215,22 @@ export function startWorker(
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+}
+
+export function leaseDatabase() {
+  const pool = createTestPool();
+  const client = createPostgresAuthClient(testDatabaseUrl());
+  const store = PostgresEmailDispatchStore.withKeyring(client, secrets);
+  return {
+    pool,
+    client,
+    store,
+    reset: () => resetIdentityTables(pool),
+    close: async () => {
+      await client.close();
+      await pool.end();
+    },
+  };
 }
 
 export async function waitForBarrier(

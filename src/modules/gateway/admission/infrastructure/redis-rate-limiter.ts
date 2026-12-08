@@ -2,8 +2,8 @@ import { Logger } from '@nestjs/common';
 
 import { AppError, internalError } from '@/common/errors/app-error';
 import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
+import { stableOffsetMs } from '@/common/ids/stable-offset';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
-import { stableOffsetMs } from '@/common/stable-offset';
 import {
   RATE_WINDOW_MS,
   rateLimitDecision,

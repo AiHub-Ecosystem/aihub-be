@@ -1,5 +1,5 @@
-import { connectCliRedis } from '@/cli/clients/cli-redis';
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
+import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { internalError } from '@/common/errors/app-error';
 import {
   type QuotaReconciliationEvent,
@@ -125,7 +125,8 @@ export async function runQuotaReconciliationCommand(
   try {
     redisClient = await connectRedis(input.redisUrl);
   } catch (error) {
-    await repository.close();
+    // Preserve the connect error; a close failure must not replace it (#2294).
+    await repository.close().catch(() => undefined);
     throw error;
   }
 
@@ -137,14 +138,21 @@ export async function runQuotaReconciliationCommand(
   );
   const emit = input.emit ?? console.log;
 
+  let summary: QuotaReconciliationSummary;
   try {
-    return await service.reconcile(
+    summary = await service.reconcile(
       input.requestedMonth,
       (event) => emit(formatQuotaReconciliationEvent(event)),
       { dryRun: input.dryRun === true },
     );
-  } finally {
-    await counter.close();
-    await repository.close();
+  } catch (error) {
+    // Preserve the reconciliation error; cleanup failures must not replace
+    // it, and both closes are still attempted (#2294).
+    await counter.close().catch(() => undefined);
+    await repository.close().catch(() => undefined);
+    throw error;
   }
+  await counter.close();
+  await repository.close();
+  return summary;
 }

@@ -1,11 +1,11 @@
 import type { Static, TSchema } from '@sinclair/typebox';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type {
   AssertTrue,
   OperationContractCoverage,
-} from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-contract';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import type {
   SpeakingGradeInput,
   SpeakingGradeResponse,

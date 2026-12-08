@@ -1,4 +1,4 @@
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { PostgresPublicApiMajorUsageRepository } from '@/modules/metering/public-api-usage/infrastructure/postgres-public-api-major-usage.repository';
 import {
   type PublicApiMajorReport,

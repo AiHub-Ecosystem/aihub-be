@@ -5,9 +5,12 @@ import type {
   FastifyRequest,
 } from 'fastify';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { OPERATION_IDS, type OperationId } from '@/catalog/operation-id';
-import { matchesPathTemplate } from '@/catalog/path-template';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import {
+  OPERATION_IDS,
+  type OperationId,
+} from '@/catalog/operations/operation-id';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import type { ErrorCode } from '@/common/errors/error-code';
 import { clientIpSource } from '@/common/http/client-ip-source';
 import {

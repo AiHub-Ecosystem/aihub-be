@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { RequestContext } from '@/common/request-context/request-context';

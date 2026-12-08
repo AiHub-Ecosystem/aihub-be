@@ -8,7 +8,7 @@ import { Test } from '@nestjs/testing';
 import type { ConnectionError } from 'fastify';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
 import {
   clientErrorResponse,

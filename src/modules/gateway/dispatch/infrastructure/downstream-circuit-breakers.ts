@@ -1,7 +1,10 @@
 import type { OnModuleDestroy } from '@nestjs/common';
 import CircuitBreaker from 'opossum';
 
-import { OPERATION_IDS, type OperationId } from '@/catalog/operation-id';
+import {
+  OPERATION_IDS,
+  type OperationId,
+} from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import {

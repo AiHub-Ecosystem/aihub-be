@@ -23,7 +23,7 @@ async function openRecords(
 ): Promise<ClosableRecords> {
   if (input.records !== undefined) return input.records;
   const { createOperatorNotificationClient } = await import(
-    '@/cli/clients/operator-notification-client'
+    '@/cli/clients/operator/operator-notification-client'
   );
   return createOperatorNotificationClient(input.databaseUrl);
 }

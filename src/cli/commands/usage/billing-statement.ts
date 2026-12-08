@@ -1,5 +1,5 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import {
   type BillingAdjustmentTarget,

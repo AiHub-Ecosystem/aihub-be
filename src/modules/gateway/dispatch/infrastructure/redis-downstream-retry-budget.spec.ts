@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import {
   RECORD_DOWNSTREAM_FIRST_ATTEMPT_SCRIPT,
   RESERVE_DOWNSTREAM_RETRY_SCRIPT,

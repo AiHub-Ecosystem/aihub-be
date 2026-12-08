@@ -181,7 +181,7 @@ point to the distinct application seams that classify those failures.
 
 The Postgres row of the #372 matrix, decided in
 [ADR-0118](../../../adr/0118-postgres-outage-answers-retryable-503.md) and
-proven by `test/db/tenant-isolation/fault-injection/postgres-fault.spec.ts`
+proven by `test/db/tenant-isolation/fault-injection/postgres/postgres-fault.spec.ts`
 (#328).
 
 | Postgres                                 | Bound                                                                                  | Client answer                                                              |

@@ -25,7 +25,7 @@ job outputs when a SHA happens to contain a masked substring. Missing or invalid
 revision data fails the lane before it can choose a different predecessor.
 Pull requests continue to look up the deployed revisions from GitHub history.
 
-`scripts/ci/n-minus-one/previous-deployed-release.ts` finds the deployed image
+`scripts/ci/n-minus-one/previous/previous-deployed-release.ts` finds the deployed image
 for each tier, including when a Sandbox cutover fails after Production has
 advanced. If any main CD run is still active, the lookup fails closed. Rerun CI
 after that deployment settles. The gate pulls the immutable Production digest

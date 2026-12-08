@@ -1,4 +1,4 @@
-import { createOperatorMeteringClient } from '@/cli/clients/operator-metering-client';
+import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-metering-client';
 import { parseUtcTimestamp } from '@/common/time/parse-utc-timestamp';
 import {
   type UsageCompletenessReport,

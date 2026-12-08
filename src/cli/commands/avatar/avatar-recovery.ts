@@ -6,7 +6,7 @@ import {
   type AvatarStoragePort,
 } from '@/modules/avatar/public/avatar-sweep';
 
-import { createCliAvatarStorage } from '@/cli/clients/avatar-storage';
+import { createCliAvatarStorage } from '@/cli/clients/storage/avatar-storage';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { openAvatarOperatorRepository } from '@/cli/sweeps/avatar-sweep';
 import {

@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { DispatchAttemptPolicy } from './dispatch-attempt-policy';
 import type { DownstreamRetryEventReason } from './dispatch-observer.port';

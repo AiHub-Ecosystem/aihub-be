@@ -112,7 +112,7 @@ jobs:
           BENCHMARK_REPETITIONS: ${{ inputs.profile == 'full' && '3' || '1' }}
         run: |
           set -euo pipefail
-          node scripts/ops/capacity-benchmark/summarize-repetitions.mjs "$BENCHMARK_REPETITIONS" artifacts/capacity-benchmark
+          node scripts/ops/capacity-benchmark/probes/summarize-repetitions.mjs "$BENCHMARK_REPETITIONS" artifacts/capacity-benchmark
           cat artifacts/capacity-benchmark/repetitions-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload repetition summary

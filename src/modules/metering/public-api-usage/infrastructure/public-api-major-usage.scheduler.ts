@@ -1,6 +1,6 @@
 import type { BeforeApplicationShutdown, OnModuleInit } from '@nestjs/common';
 
-import { JitteredTimer } from '@/common/jittered-timer';
+import { JitteredTimer } from '@/common/time/jittered-timer';
 import type { PublicApiMajorUsageFlusher } from '@/modules/metering/public-api-usage/application/public-api-major-usage-flusher';
 
 /** How often buffered counts reach the database, jittered per flush (#1869). */

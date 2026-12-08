@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
 import { criticalJourneyForRequest } from './critical-journey';
 

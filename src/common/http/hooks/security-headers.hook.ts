@@ -1,18 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 
-import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operation-catalog';
-import { matchesPathTemplate } from '@/catalog/path-template';
-import { publicApiMajorOf } from '@/catalog/public-api-major';
+import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
 import {
   PUBLIC_API_MAJORS,
   type PublicApiMajorDef,
   findPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
+import {
+  OPERATION_CATALOG,
+  type OperationDef,
+} from '@/catalog/operations/operation-catalog';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 
 const BASELINE_CONTENT_SECURITY_POLICY =
   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";

@@ -3,7 +3,8 @@
 # ignore:
 #   - vulnerability: CVE-YYYY-XXXXX
 #     reason: "Why accepted; expires YYYY-MM-DD"
-# Grype does not support expiry fields; include expiry in reason and remove it manually.
+# Grype does not support expiry fields; the reason carries the expiry,
+# enforced in CI by scripts/ci/image/check-grype-expiry.ts (#2261).
 
 ignore:
   # #2123: matched from the /usr/bin/getopt binary against upstream util-linux.

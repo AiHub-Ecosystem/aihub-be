@@ -1,5 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
-import { stableOffsetMs } from '@/common/stable-offset';
+import { stableOffsetMs } from '@/common/ids/stable-offset';
 import type { GradedAdmissionRequest } from '@/modules/gateway/admission/application/graded-admission.port';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {

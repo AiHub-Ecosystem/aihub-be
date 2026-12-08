@@ -10,11 +10,11 @@ import {
   type ReplicationClientConfig,
 } from 'pg-logical-replication';
 
+import { AppError } from '@/common/errors/app-error';
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
-} from '@/common/background-work-tracker';
-import { AppError } from '@/common/errors/app-error';
+} from '@/common/http/runtime/background-work-tracker';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';

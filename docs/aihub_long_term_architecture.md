@@ -416,7 +416,7 @@ Thresholds documented in [§32.6](#326-should-filesaudio-use-multipart-or-asset_
 
 # 23. Routing Catalog
 
-→ Active operations catalog resides in code: `src/catalog/operation-catalog.ts`.
+→ Active operations catalog resides in code: `src/catalog/operations/operation-catalog.ts`.
 
 Two key design decisions regarding catalog placement:
 

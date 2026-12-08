@@ -1,4 +1,4 @@
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { registry } from '@/common/observability/metrics/metrics';
 import {
   type GradedRequestTiming,

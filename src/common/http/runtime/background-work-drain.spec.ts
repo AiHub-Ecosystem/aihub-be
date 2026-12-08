@@ -1,7 +1,7 @@
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
-} from '@/common/background-work-tracker';
+} from '@/common/http/runtime/background-work-tracker';
 import { waitForBackgroundWork } from './background-work-drain';
 import { backgroundDrainMs, largestRequestTimeoutMs } from './shutdown-budget';
 

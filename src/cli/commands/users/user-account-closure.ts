@@ -1,7 +1,7 @@
 import process from 'node:process';
-import { createCliAvatarStorage } from '@/cli/clients/avatar-storage';
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
+import { createCliAvatarStorage } from '@/cli/clients/storage/avatar-storage';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { internalError } from '@/common/errors/app-error';
 import {

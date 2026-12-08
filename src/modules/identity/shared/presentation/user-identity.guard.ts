@@ -7,9 +7,9 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { FastifyReply } from 'fastify';
 
-import { allowsGeneratedUserIdentity } from '@/catalog/generated-user-identity';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
+import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
 import {

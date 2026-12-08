@@ -1,5 +1,5 @@
-import { connectCliRedis } from '@/cli/clients/cli-redis';
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
+import { connectCliRedis } from '@/cli/clients/runtime/cli-redis';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';

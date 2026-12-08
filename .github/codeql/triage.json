@@ -2,7 +2,7 @@
   "entries": [
     {
       "ruleId": "aihub/request-data-to-log",
-      "path": "scripts/ci/n-minus-one/previous-deployed-release.ts",
+      "path": "scripts/ci/n-minus-one/previous/previous-deployed-release.ts",
       "fingerprint": "d850e93ba7a00bbb:1",
       "reason": "CI tooling prints the message of its own caught error; it serves no request."
     },
@@ -62,7 +62,7 @@
     },
     {
       "ruleId": "js/insufficient-password-hash",
-      "path": "scripts/ci/n-minus-one/n-minus-one-api-key-cache-probe.ts",
+      "path": "scripts/ci/n-minus-one/probes/n-minus-one-api-key-cache-probe.ts",
       "fingerprint": "a8a72e7eae237567:1",
       "reason": "Probe hashes a 256-bit random API key the way the runtime does; it is not a password."
     },
@@ -122,19 +122,19 @@
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "19eb00630cfa3a02:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "baf8cd325c89a376:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "60066774f378005:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },

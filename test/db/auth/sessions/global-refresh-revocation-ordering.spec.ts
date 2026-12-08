@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-status.repository';

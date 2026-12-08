@@ -10,17 +10,37 @@ import { type Server, type Socket, connect, createServer } from 'node:net';
  * - `hang` keeps connections open and holds every byte, like a stalled
  *   dependency on a live TCP connection. Held bytes are delivered in order
  *   when the hang ends, because TCP never drops them.
+ *
+ * Each pair has one FIFO queue, so byte order per direction survives every
+ * mode transition (#2331): switching to `normal` releases pending chunks
+ * immediately in order; switching to `hang` cancels pending slow timers so
+ * an earlier mode's callback cannot bypass the hang or overtake a later
+ * byte; switching to `slow` keeps each chunk's remaining delay counted from
+ * its arrival. Closing a pair (disconnect, `refuse`, or proxy close) drops
+ * its queued bytes and cancels its timer. Queued bytes per pair are bounded
+ * at {@link MAX_HELD_BYTES_PER_PAIR}; exceeding the bound destroys the pair
+ * instead of retaining payloads without limit.
  */
 export type FaultMode = 'normal' | 'refuse' | 'slow' | 'hang';
+
+const MAX_HELD_BYTES_PER_PAIR = 1024 * 1024;
+
+interface QueuedChunk {
+  readonly destination: Socket;
+  readonly data: Buffer;
+  readonly dueAt: number;
+}
 
 interface Pair {
   readonly client: Socket;
   readonly upstream: Socket;
+  readonly queue: QueuedChunk[];
+  queuedBytes: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export class TcpFaultProxy {
   private readonly pairs = new Set<Pair>();
-  private held: { readonly destination: Socket; readonly data: Buffer }[] = [];
   private mode: FaultMode = 'normal';
   private server: Server | undefined;
   private port = 0;
@@ -48,12 +68,10 @@ export class TcpFaultProxy {
   async setMode(mode: FaultMode): Promise<void> {
     const previous = this.mode;
     this.mode = mode;
-    if (previous === 'hang' && mode !== 'hang') {
-      const held = this.held;
-      this.held = [];
-      for (const { destination, data } of held) {
-        if (!destination.destroyed) destination.write(data);
-      }
+    if (mode === 'hang') {
+      for (const pair of this.pairs) this.cancelTimer(pair);
+    } else if (mode !== 'refuse') {
+      for (const pair of this.pairs) this.pump(pair);
     }
     if (mode === 'refuse') {
       this.destroyPairs();
@@ -95,37 +113,101 @@ export class TcpFaultProxy {
       return;
     }
     const upstream = connect(this.target);
-    const pair = { client, upstream };
+    const pair: Pair = {
+      client,
+      upstream,
+      queue: [],
+      queuedBytes: 0,
+      timer: undefined,
+    };
     this.pairs.add(pair);
     let closed = false;
     const close = (): void => {
       if (closed) return;
       closed = true;
       this.closedClients += 1;
-      this.pairs.delete(pair);
+      this.releasePair(pair);
       client.destroy();
       upstream.destroy();
     };
     client.on('error', close).on('close', close);
     upstream.on('error', close).on('close', close);
-    client.on('data', (data) => this.forward(upstream, data));
-    upstream.on('data', (data) => this.forward(client, data));
+    client.on('data', (data) => this.forward(pair, upstream, data));
+    upstream.on('data', (data) => this.forward(pair, client, data));
   }
 
-  private forward(destination: Socket, data: Buffer): void {
-    if (this.mode === 'hang') {
-      this.held.push({ destination, data });
+  private forward(pair: Pair, destination: Socket, data: Buffer): void {
+    if (!this.pairs.has(pair)) return;
+    const dueAt = this.mode === 'slow' ? Date.now() + this.slowMs : Date.now();
+    pair.queue.push({ destination, data, dueAt });
+    pair.queuedBytes += data.length;
+    if (pair.queuedBytes > MAX_HELD_BYTES_PER_PAIR) {
+      this.releasePair(pair);
+      pair.client.destroy();
+      pair.upstream.destroy();
       return;
     }
-    const write = (): void => {
-      if (!destination.destroyed) destination.write(data);
-    };
-    if (this.mode === 'slow') setTimeout(write, this.slowMs);
-    else write();
+    this.pump(pair);
+  }
+
+  private pump(pair: Pair): void {
+    if (!this.pairs.has(pair)) return;
+    if (this.mode === 'normal') {
+      this.flush(pair);
+      return;
+    }
+    if (this.mode !== 'slow' || pair.timer !== undefined) return;
+    const head = pair.queue[0];
+    if (head === undefined) return;
+    const wait = Math.max(0, head.dueAt - Date.now());
+    pair.timer = setTimeout(() => {
+      pair.timer = undefined;
+      if (this.mode === 'slow') {
+        let chunk = pair.queue[0];
+        while (
+          chunk !== undefined &&
+          chunk.dueAt <= Date.now() &&
+          this.mode === 'slow'
+        ) {
+          pair.queue.shift();
+          pair.queuedBytes -= chunk.data.length;
+          if (!chunk.destination.destroyed) chunk.destination.write(chunk.data);
+          chunk = pair.queue[0];
+        }
+        this.pump(pair);
+      } else if (this.mode === 'normal') {
+        this.flush(pair);
+      }
+    }, wait);
+  }
+
+  private flush(pair: Pair): void {
+    this.cancelTimer(pair);
+    let chunk = pair.queue.shift();
+    while (chunk !== undefined) {
+      pair.queuedBytes -= chunk.data.length;
+      if (!chunk.destination.destroyed) chunk.destination.write(chunk.data);
+      chunk = pair.queue.shift();
+    }
+  }
+
+  private cancelTimer(pair: Pair): void {
+    if (pair.timer !== undefined) {
+      clearTimeout(pair.timer);
+      pair.timer = undefined;
+    }
+  }
+
+  private releasePair(pair: Pair): void {
+    this.cancelTimer(pair);
+    pair.queue.length = 0;
+    pair.queuedBytes = 0;
+    this.pairs.delete(pair);
   }
 
   private destroyPairs(): void {
     for (const pair of this.pairs) {
+      this.releasePair(pair);
       pair.client.destroy();
       pair.upstream.destroy();
     }

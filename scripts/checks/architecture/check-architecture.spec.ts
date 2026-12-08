@@ -1126,9 +1126,9 @@ describe('external Auth import boundary fixtures', () => {
     expect(authBoundaryRule?.severity).toBe('error');
     expect(matches(fromPath, 'src/openapi/openapi.controller.ts')).toBe(true);
     expect(matches(fromPath, 'src/modules/auth/auth.module.ts')).toBe(false);
-    expect(matches(fromPath, 'src/cli/clients/operator-auth-client.ts')).toBe(
-      true,
-    );
+    expect(
+      matches(fromPath, 'src/cli/clients/operator/operator-auth-client.ts'),
+    ).toBe(true);
     expect(matches(pathNot, 'src/modules/auth/public/email-outbox.ts')).toBe(
       true,
     );

@@ -12,16 +12,19 @@ import {
 import { Type } from '@sinclair/typebox';
 import type { FastifyReply } from 'fastify';
 
-import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   type PublicApiMajorDef,
   findPublicApiMajor,
   latestPublicApiMajor,
   supportedPublicApiMajors,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
-import { matchesOpenApiEtag, openApiDocument } from './openapi-document';
+import {
+  matchesOpenApiEtag,
+  openApiDocument,
+} from '@/openapi/document/openapi-document';
 
 async function openApiResponse(
   major: PublicApiMajorDef,

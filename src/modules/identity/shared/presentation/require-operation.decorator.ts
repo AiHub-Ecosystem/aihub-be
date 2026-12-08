@@ -1,6 +1,6 @@
 import { SetMetadata, applyDecorators } from '@nestjs/common';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 
 export const REQUIRED_OPERATION_METADATA = 'aihub:required-operation';
 export const ADDITIONAL_OPERATION_SCOPES_METADATA =

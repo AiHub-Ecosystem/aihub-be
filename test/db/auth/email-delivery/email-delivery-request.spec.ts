@@ -2,7 +2,7 @@ import { ulid } from 'ulid';
 
 import type { Pool } from 'pg';
 
-import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime-secret-provider';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryTransaction,

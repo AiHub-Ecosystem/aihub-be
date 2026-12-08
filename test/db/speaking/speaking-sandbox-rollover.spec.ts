@@ -2,7 +2,7 @@ import { Blob } from 'node:buffer';
 import { MockAgent } from 'undici/index.js';
 import { sandboxBudgetFixture } from '../shared/fixtures/sandbox-budget.fixture';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { isRecord } from '@/common/is-record';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { speakingV2QuestionGradingAdapter } from '@/downstream/speaking/speaking-v2.adapters';

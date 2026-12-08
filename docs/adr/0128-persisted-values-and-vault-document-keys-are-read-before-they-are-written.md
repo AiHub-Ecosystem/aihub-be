@@ -26,4 +26,4 @@ The rule is not enforced for every possible new value by tooling. The gate probe
 
 ## Confirmation
 
-Approved by AIHUB owner @lengocanh2005it on 2026-10-28 in #484. The outbox behaviour is pinned by the poller, payload reader and repository specs; the gate probes are `scripts/ci/n-minus-one/n-minus-one-outbox-probes.ts` and `n-minus-one-vault-rehearsal.ts`.
+Approved by AIHUB owner @lengocanh2005it on 2026-10-28 in #484. The outbox behaviour is pinned by the poller, payload reader and repository specs; the gate probes are `scripts/ci/n-minus-one/probes/n-minus-one-outbox-probes.ts` and `scripts/ci/n-minus-one/probes/n-minus-one-vault-rehearsal.ts`.

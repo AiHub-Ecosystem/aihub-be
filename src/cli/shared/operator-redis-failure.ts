@@ -1,4 +1,4 @@
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
 import type {
   OperatorRedisFailurePort,
   OperatorRedisFailureSeam,

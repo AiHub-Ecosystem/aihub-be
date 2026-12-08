@@ -6,11 +6,12 @@ import { resolve } from 'node:path';
 import Redis from 'ioredis';
 import { Pool, type PoolClient } from 'pg';
 
-import { verifyDurableReads } from './n-minus-one-durable-probes';
-import { verifyIncompatibleJwksKeyFormat } from './n-minus-one-jwks-key-format-probe';
-import { queueUnrecognisedKindRow } from './n-minus-one-outbox-probes';
-import { verifyPasswordRolloutCompatibility } from './n-minus-one-password-probes';
-import { verifyRedisCompatibility } from './n-minus-one-redis-probes';
+import { verifyDurableReads } from './probes/n-minus-one-durable-probes';
+import { verifyIncompatibleJwksKeyFormat } from './probes/n-minus-one-jwks-key-format-probe';
+import { queueUnrecognisedKindRow } from './probes/n-minus-one-outbox-probes';
+import { verifyPasswordRolloutCompatibility } from './probes/n-minus-one-password-probes';
+import { verifyRedisCompatibility } from './probes/n-minus-one-redis-probes';
+import { verifyAdditiveVaultKeyRollback } from './probes/n-minus-one-vault-rehearsal';
 import {
   CANDIDATE_PORT,
   COMPAT_DIR,
@@ -33,9 +34,8 @@ import {
   stubState,
   waitFor,
   waitReady,
-} from './n-minus-one-runtime';
-import { verifyAdditiveVaultKeyRollback } from './n-minus-one-vault-rehearsal';
-import { requireSharedRedisEndpoints } from './redis-endpoint-compatibility';
+} from './runtime/n-minus-one-runtime';
+import { requireSharedRedisEndpoints } from './runtime/redis-endpoint-compatibility';
 
 /** Compares candidate and predecessor images to guard deploy and rollback behavior. */
 async function main(): Promise<void> {
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
 
     const writer = spawn(
       'node',
-      ['scripts/ci/n-minus-one/n-minus-one-stubs.mjs'],
+      ['scripts/ci/n-minus-one/runtime/n-minus-one-stubs.mjs'],
       {
         cwd: ROOT,
         env: { ...process.env, AIHUB_COMPAT_DIR: COMPAT_DIR },

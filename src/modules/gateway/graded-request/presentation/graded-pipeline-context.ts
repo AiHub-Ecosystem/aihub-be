@@ -1,8 +1,8 @@
 import type { FastifyReply } from 'fastify';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
-import { matchesPathTemplate } from '@/catalog/path-template';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';

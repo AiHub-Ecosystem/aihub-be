@@ -1,5 +1,5 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { matchesPathTemplate } from '@/catalog/path-template';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import type { ErrorCode } from '@/common/errors/error-code';
 import { createErrorEnvelope } from '@/common/errors/error-envelope';
 import { recordRequestFailure } from '@/common/http/request-failure.recorder';

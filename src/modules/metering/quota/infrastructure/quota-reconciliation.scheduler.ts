@@ -8,7 +8,7 @@ import {
   JITTER_FRACTION,
   JitteredTimer,
   staggerMs,
-} from '@/common/jittered-timer';
+} from '@/common/time/jittered-timer';
 import { quotaPeriod } from '@/modules/metering/public/quota-counter';
 import type { QuotaReconciliationService } from '@/modules/metering/public/quota-reconciliation';
 

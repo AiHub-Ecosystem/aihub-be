@@ -7,11 +7,11 @@ import {
 } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 
-import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/openapi-document-routes';
 import {
   type PublicApiMajorDef,
   latestPublicApiMajor,
-} from '@/catalog/public-api-majors';
+} from '@/catalog/majors/public-api-majors';
+import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
@@ -25,8 +25,8 @@ import { USER_ACCESS_DPOP_POLICY } from '@/modules/auth/web-sessions/application
 import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/user-access-token.port';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { registerRequestHooks } from '@/register-request-hooks';
-import { buildOpenApiDocument } from './build-openapi-document';
 import {
   OpenApiController,
   docsPage,

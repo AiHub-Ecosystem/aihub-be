@@ -2,8 +2,8 @@ import providerResponse from '../../../../../test/fixtures/ai-speaking/grading.r
 
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { isRecord } from '@/common/is-record';
 import type {
   RequestContext,

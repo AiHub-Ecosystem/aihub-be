@@ -1,6 +1,6 @@
 import process from 'node:process';
 
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { internalError } from '@/common/errors/app-error';
 import {
   type AuthMfaCipherPort,
@@ -51,11 +51,16 @@ async function withRepository<Result>(
     createOperatorMfaKeyringRepository(
       await createOperatorAuthClient(input.databaseUrl, 'runtime'),
     );
+  let result: Result;
   try {
-    return await operation(repository);
-  } finally {
-    await repository.close();
+    result = await operation(repository);
+  } catch (error) {
+    // Preserve the operation error; a close failure must not replace it (#2294).
+    await repository.close().catch(() => undefined);
+    throw error;
   }
+  await repository.close();
+  return result;
 }
 
 function resealFailed(summary: {

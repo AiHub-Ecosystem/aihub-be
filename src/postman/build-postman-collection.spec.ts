@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { Collection, type CollectionDefinition } from 'postman-collection';
 
-import { buildOpenApiDocument } from '@/openapi/build-openapi-document';
+import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
 import {
   buildPostmanCollection,

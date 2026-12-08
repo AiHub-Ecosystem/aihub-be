@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 
+import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
 import {
   OPERATION_CATALOG,
   type OperationDef,
-} from '@/catalog/operation-catalog';
-import { matchesPathTemplate } from '@/catalog/path-template';
-import { publicApiMajorOf } from '@/catalog/public-api-major';
+} from '@/catalog/operations/operation-catalog';
+import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import type {

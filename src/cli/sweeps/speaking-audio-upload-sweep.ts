@@ -1,4 +1,4 @@
-import { createCliSpeakingAudioAssetStorage } from '@/cli/clients/speaking-audio-storage';
+import { createCliSpeakingAudioAssetStorage } from '@/cli/clients/storage/speaking-audio-storage';
 import {
   DELETION_CEILING,
   SPEAKING_AUDIO_ORPHAN_GRACE_MS,
@@ -38,7 +38,7 @@ async function openRepository(
     return input.repository;
   }
   const { createOperatorSpeakingAudioClient } = await import(
-    '@/cli/clients/operator-speaking-audio-client'
+    '@/cli/clients/operator/operator-speaking-audio-client'
   );
   return createOperatorSpeakingAudioClient(input.databaseUrl);
 }

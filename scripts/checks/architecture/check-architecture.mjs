@@ -517,7 +517,13 @@ export function collectSourceTextFailures(options) {
     failures.push(message);
   }
 
-  const catalogPath = join(root, 'src', 'catalog', 'operation-catalog.ts');
+  const catalogPath = join(
+    root,
+    'src',
+    'catalog',
+    'operations',
+    'operation-catalog.ts',
+  );
   if (!virtual || sourceFiles.includes(catalogPath)) {
     const catalog = sourceText(catalogPath);
     const expectedPaths = [

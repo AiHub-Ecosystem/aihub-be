@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   BACKGROUND_PAST_RESPONSE_TIMEOUTS,

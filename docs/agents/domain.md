@@ -84,7 +84,7 @@ of claiming universal N-1 write compatibility.
 
 ## Finding Customer Web AIHUB consumers
 
-Start at AIHUB's `src/catalog/operation-catalog.ts` and `src/contracts/` to identify the public operation and its generated OpenAPI response. Follow its controller under `src/modules/**/presentation/` to the runtime route. In the Customer Web checkout, search callers and the E2E mock from its repository root; do not keep an endpoint/file inventory here:
+Start at AIHUB's `src/catalog/operations/operation-catalog.ts` and `src/contracts/` to identify the public operation and its generated OpenAPI response. Follow its controller under `src/modules/**/presentation/` to the runtime route. In the Customer Web checkout, search callers and the E2E mock from its repository root; do not keep an endpoint/file inventory here:
 
 ```sh
 rg -n '"/v1/|`/v1/|/v1/' app/api lib app/demo

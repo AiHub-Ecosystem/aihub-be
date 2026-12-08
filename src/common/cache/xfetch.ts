@@ -1,4 +1,4 @@
-import { Singleflight } from '@/common/singleflight';
+import { Singleflight } from '@/common/cache/singleflight';
 
 export interface XFetchCacheOptions {
   /** Full cache lifetime in ms. */

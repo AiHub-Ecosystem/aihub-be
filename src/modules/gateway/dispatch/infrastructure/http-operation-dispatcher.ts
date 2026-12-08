@@ -1,11 +1,11 @@
 import { Logger } from '@nestjs/common';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type {
   OperationContractMap,
   OperationContractShape,
-} from '@/catalog/operation-contract';
-import type { OperationId } from '@/catalog/operation-id';
+} from '@/catalog/operations/operation-contract';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isDownstreamCredentialRejection } from '@/common/errors/downstream-fault';
 import type { ErrorCode } from '@/common/errors/error-code';

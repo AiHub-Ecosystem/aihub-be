@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { isRecord } from '@/common/is-record';
 import type { MeteringDownstreamId } from '@/modules/metering/usage-recording/application/metering-downstream';

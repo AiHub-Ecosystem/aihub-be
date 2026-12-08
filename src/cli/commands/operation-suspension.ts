@@ -1,6 +1,6 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
-import { createOperatorOperationSuspensionClient } from '@/cli/clients/operator-operation-suspension';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
+import { createOperatorOperationSuspensionClient } from '@/cli/clients/operator/operator-operation-suspension';
 import { internalError } from '@/common/errors/app-error';
 import { generateRequestId } from '@/common/request-context/request-id';
 import type {
@@ -112,8 +112,9 @@ export async function runOperationSuspensionCommand(
     return result.kind === 'changed' ? 'resumed' : 'unchanged';
   }
 
+  let outcome: Awaited<ReturnType<typeof confirmSuspension>>;
   try {
-    return await confirmSuspension(
+    outcome = await confirmSuspension(
       input,
       result,
       repository,
@@ -126,9 +127,13 @@ export async function runOperationSuspensionCommand(
         sleep,
       },
     );
-  } finally {
-    await repository.close();
+  } catch (error) {
+    // Preserve the suspension error; a close failure must not replace it (#2294).
+    await repository.close().catch(() => undefined);
+    throw error;
   }
+  await repository.close();
+  return outcome;
 }
 
 interface DrainOptions {

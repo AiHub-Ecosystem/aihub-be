@@ -11,7 +11,7 @@ import {
 import ts from 'typescript';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 

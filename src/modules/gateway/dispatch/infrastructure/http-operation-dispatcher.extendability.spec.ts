@@ -1,6 +1,6 @@
 import { MockAgent } from 'undici/index.js';
 
-import type { OperationContractMap } from '@/catalog/operation-contract';
+import type { OperationContractMap } from '@/catalog/operations/operation-contract';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';

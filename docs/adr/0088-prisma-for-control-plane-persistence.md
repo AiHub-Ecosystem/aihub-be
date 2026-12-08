@@ -215,7 +215,7 @@ reusable open transaction.
 - The guard is in the factory, so it covers every connection role, the
   operator clients, `$transaction` callers, and `runGuardedTransaction` alike.
 
-`test/db/tenant-isolation/fault-injection/transaction-cleanup-fault.spec.ts`
+`test/db/tenant-isolation/fault-injection/postgres/transaction-cleanup-fault.spec.ts`
 checks the server side from a separate session: a stalled statement, a
 rollback that times out, and a dropped link, with a confirmed rollback and a
 recoverable query error as controls.

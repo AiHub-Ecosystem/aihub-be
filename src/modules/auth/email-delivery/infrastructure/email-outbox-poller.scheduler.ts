@@ -6,12 +6,12 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 
+import { isShuttingDown } from '@/common/http/runtime/background-work-drain';
 import {
   backgroundWorkSettled,
   backgroundWorkStarted,
-} from '@/common/background-work-tracker';
-import { isShuttingDown } from '@/common/http/runtime/background-work-drain';
-import { JitteredTimer, jitteredDelayMs } from '@/common/jittered-timer';
+} from '@/common/http/runtime/background-work-tracker';
+import { JitteredTimer, jitteredDelayMs } from '@/common/time/jittered-timer';
 import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import { RetiredKeyVersionLiveError } from '@/modules/auth/shared/infrastructure/address-window-counter';

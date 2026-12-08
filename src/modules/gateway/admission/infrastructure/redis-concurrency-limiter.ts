@@ -2,16 +2,16 @@ import { randomUUID } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 
-import {
-  backgroundWorkSettled,
-  backgroundWorkStarted,
-} from '@/common/background-work-tracker';
 import { AppError, internalError } from '@/common/errors/app-error';
 import {
   jitteredRetryAfterMs,
   outageRetryAfterMs,
 } from '@/common/errors/retry-jitter';
 import { shutdownStartedAt } from '@/common/http/runtime/background-work-drain';
+import {
+  backgroundWorkSettled,
+  backgroundWorkStarted,
+} from '@/common/http/runtime/background-work-tracker';
 import {
   backgroundDrainMs,
   largestRequestTimeoutMs,

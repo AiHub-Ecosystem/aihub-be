@@ -1,7 +1,10 @@
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import { compilePathTemplate } from '@/catalog/path-template';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { compilePathTemplate } from '@/catalog/operations/path-template';
+import {
+  PUBLIC_ROUTE_TIERS,
+  type RequestTier,
+} from '@/catalog/operations/request-tiers';
 import { PUBLIC_ROUTES, type PublicRouteId } from '@/catalog/public-routes';
-import { PUBLIC_ROUTE_TIERS, type RequestTier } from '@/catalog/request-tiers';
 import { isHealthProbe, pathnameOf } from '@/common/http/request-path';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
 

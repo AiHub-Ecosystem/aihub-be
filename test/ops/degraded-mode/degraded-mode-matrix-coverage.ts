@@ -60,7 +60,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Graded rate-limit decision is down, slow, ambiguous, or malformed': {
     tests: [
       {
-        file: `${FAULT}gateway-redis-fault.spec.ts`,
+        file: `${FAULT}redis/gateway-redis-fault.spec.ts`,
         titles: [
           'refuses graded admission with a retryable 503 inside the bound, then admits again',
         ],
@@ -71,7 +71,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}retry-budget-fault.spec.ts`,
+          file: `${FAULT}redis/retry-budget-fault.spec.ts`,
           titles: [
             'fails closed on Redis disconnects and slow commands, then recovers',
           ],
@@ -82,14 +82,14 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}lost-keys-fault.spec.ts`,
+          file: `${FAULT}redis/lost-keys-fault.spec.ts`,
           titles: [
             'rebuilds a lost quota counter from durable usage, once, for concurrent first requests',
             'refuses a hard-stop Organization whose durable usage already meets its quota',
           ],
         },
         {
-          file: `${FAULT}lost-keys-fault.spec.ts`,
+          file: `${FAULT}redis/lost-keys-fault.spec.ts`,
           titles: [
             'fails a hard-stop Organization closed and admits others as quota_unverified, never reading the lost counter as zero',
             'rebuilds the counter from durable usage once the source returns',
@@ -100,7 +100,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Graded concurrency permit is down, slow, ambiguous, or malformed': {
     tests: [
       {
-        file: `${FAULT}gateway-redis-fault.spec.ts`,
+        file: `${FAULT}redis/gateway-redis-fault.spec.ts`,
         titles: [
           'admits a %s Organization request after concurrent outage attempts leave no leases',
           'frees a permit after Redis returns beyond the bounded retry attempts',
@@ -111,7 +111,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Post-result quota counter increment fails': {
     tests: [
       {
-        file: `${FAULT}quota-counter-fault.spec.ts`,
+        file: `${FAULT}redis/quota-counter-fault.spec.ts`,
         titles: [
           'keeps the result and its usage record, marks it quota_unverified, and counts the seam when Redis is %s',
           'counts again once Redis returns',
@@ -120,7 +120,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       {
         // The counter gap is rebuilt from durable usage, and a hard-stop
         // Organization is still refused at its next admission.
-        file: `${FAULT}lost-keys-fault.spec.ts`,
+        file: `${FAULT}redis/lost-keys-fault.spec.ts`,
         titles: [
           'rebuilds a lost quota counter from durable usage, once, for concurrent first requests',
           'refuses a hard-stop Organization whose durable usage already meets its quota',
@@ -135,7 +135,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Authentication rate limiter is down or slow': {
     tests: [
       {
-        file: `${FAULT}identity-redis-fault.spec.ts`,
+        file: `${FAULT}redis/identity-redis-fault.spec.ts`,
         titles: ['keeps local-auth rate limits at a process-local ceiling'],
       },
     ],
@@ -144,13 +144,13 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}identity-redis-fault.spec.ts`,
+          file: `${FAULT}redis/identity-redis-fault.spec.ts`,
           titles: [
             'authenticates from Postgres and never grants an unknown key',
           ],
         },
         {
-          file: `${FAULT}identity-redis-fault.spec.ts`,
+          file: `${FAULT}redis/identity-redis-fault.spec.ts`,
           titles: [
             'spends uncached lookups from a local bucket of 5 per second with burst 5',
             'refuses an IP after 20 failures inside the 300 s local window, then forgets them',
@@ -162,7 +162,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / API-key cache is down, slow, corrupt, or missing': {
     tests: [
       {
-        file: `${FAULT}identity-redis-fault.spec.ts`,
+        file: `${FAULT}redis/identity-redis-fault.spec.ts`,
         titles: ['authenticates from Postgres and never grants an unknown key'],
       },
     ],
@@ -170,7 +170,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / API-key revoke cache invalidation fails': {
     tests: [
       {
-        file: `${FAULT}api-key-cache-invalidation-fault.spec.ts`,
+        file: `${FAULT}redis/api-key-cache-invalidation-fault.spec.ts`,
         titles: [
           'never fails the committed change when Redis is %s, leaves at most the 60 s positive entry, and a repeat purge removes it',
         ],
@@ -187,7 +187,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / API-key rotation cache invalidation fails': {
     tests: [
       {
-        file: `${FAULT}api-key-cache-invalidation-fault.spec.ts`,
+        file: `${FAULT}redis/api-key-cache-invalidation-fault.spec.ts`,
         titles: [
           'never fails the committed change when Redis is %s, leaves at most the 60 s positive entry, and a repeat purge removes it',
         ],
@@ -201,7 +201,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Organization suspension cache invalidation fails': {
     tests: [
       {
-        file: `${FAULT}api-key-cache-invalidation-fault.spec.ts`,
+        file: `${FAULT}redis/api-key-cache-invalidation-fault.spec.ts`,
         titles: [
           'fails the operator purge inside its bound when Redis is %s, leaves at most the 60 s positive entry, and a repeat purges it',
         ],
@@ -218,11 +218,11 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Customer JWKS cache is down, slow, corrupt, or missing': {
     tests: [
       {
-        file: `${FAULT}identity-redis-fault.spec.ts`,
+        file: `${FAULT}redis/identity-redis-fault.spec.ts`,
         titles: ['fails closed when Redis cannot reserve a verified assertion'],
       },
       {
-        file: `${FAULT}identity-redis-fault.spec.ts`,
+        file: `${FAULT}redis/identity-redis-fault.spec.ts`,
         titles: [
           'answers a retryable 503 IDENTITY_PROVIDER_UNAVAILABLE from the JWKS step, before any replay reservation',
         ],
@@ -232,7 +232,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / DPoP replay marker is down or ambiguous': {
     tests: [
       {
-        file: `${FAULT}redis-seam-fault.spec.ts`,
+        file: `${FAULT}redis/redis-seam-fault.spec.ts`,
         titles: [
           'rejects a claim inside the bound when Redis is %s and counts the seam',
           'detects a replay again once Redis returns',
@@ -249,7 +249,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / User Access JWT revocation publish or subscriber is down': {
     tests: [
       {
-        file: `${FAULT}token-revocation-fault.spec.ts`,
+        file: `${FAULT}redis/token-revocation-fault.spec.ts`,
         titles: [
           'commits the revocation and rejects the token everywhere when the publish fails because Redis is %s',
           'keeps rejecting revoked tokens from PostgreSQL while the subscriber is down, and resubscribes once Redis returns',
@@ -264,7 +264,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Gateway shared load-shedding level is down, slow, or unavailable': {
     tests: [
       {
-        file: `${FAULT}redis-seam-fault.spec.ts`,
+        file: `${FAULT}redis/redis-seam-fault.spec.ts`,
         titles: [
           'trusts a peer level for at most 15 s, keeps the local level, and never sheds for Redis alone',
         ],
@@ -274,7 +274,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Redis / Email-send rate limit is down or slow': {
     tests: [
       {
-        file: `${FAULT}redis-seam-fault.spec.ts`,
+        file: `${FAULT}redis/redis-seam-fault.spec.ts`,
         titles: [
           'defers a send inside the bound when Redis is %s instead of bypassing the shared limit',
           'reserves sends again once Redis returns',
@@ -312,7 +312,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}postgres-fault.spec.ts`,
+          file: `${FAULT}postgres/postgres-fault.spec.ts`,
           titles: [
             'fails API-key lookup and usage writes as a retryable outage inside the bound, then recovers without leaking connections',
             'refuses as a retryable outage inside the bound when Postgres is slower than the connect timeout',
@@ -342,7 +342,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'PostgreSQL / Speaking result-ownership write fails': {
     tests: [
       {
-        file: `${FAULT}postgres-result-write-fault.spec.ts`,
+        file: `${FAULT}postgres/postgres-result-write-fault.spec.ts`,
         titles: [
           'fails the write as a retryable 503 DATABASE_UNAVAILABLE and records nothing when PostgreSQL is %s',
         ],
@@ -365,7 +365,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'PostgreSQL / Metering write fails after an otherwise successful result': {
     tests: [
       {
-        file: `${FAULT}postgres-result-write-fault.spec.ts`,
+        file: `${FAULT}postgres/postgres-result-write-fault.spec.ts`,
         titles: [
           'keeps the successful result inside the write bound and counts the lost write when PostgreSQL is %s',
           'records usage again once PostgreSQL returns',
@@ -500,7 +500,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}ai-service-fault.spec.ts`,
+          file: `${FAULT}downstream/ai-service-fault.spec.ts`,
           titles: [
             'answers 503 AI_SERVICE_UNAVAILABLE at once when the service refuses connections, and releases the permit',
             'grades again once the service returns',
@@ -537,7 +537,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}ai-service-fault.spec.ts`,
+          file: `${FAULT}downstream/ai-service-fault.spec.ts`,
           titles: [
             'answers 504 AI_SERVICE_TIMEOUT inside the deadline when the service hangs, cancels the call, and releases the permit',
           ],
@@ -567,7 +567,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: `${FAULT}legacy-content-fault.spec.ts`,
+          file: `${FAULT}downstream/legacy-content-fault.spec.ts`,
           titles: [
             'answers a refused connection at once with a retryable 503 AI_SERVICE_UNAVAILABLE',
             'answers a hung backend with a retryable 504 AI_SERVICE_TIMEOUT at its 10 s timeout',

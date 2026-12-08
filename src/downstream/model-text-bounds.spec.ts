@@ -11,8 +11,8 @@ import { withWritingErrorPriorityCapture } from '../../test/support/fixtures/wri
 import { parseSpeakingGradeResponse } from './speaking/speaking-grading-response.adapter';
 import { parseSpeakingV2QuestionResult } from './speaking/speaking-v2-question-response.adapter';
 import { parseGradeResponse } from './writing/grade-response.adapter';
+import { parseWritingV3Response } from './writing/v3/writing-v3-response.adapter';
 import { createMicroExerciseAdapter } from './writing/writing-micro-exercises.adapters';
-import { parseWritingV3Response } from './writing/writing-v3-response.adapter';
 
 const BIDI_OVERRIDE = String.fromCodePoint(0x202e);
 

@@ -1,6 +1,6 @@
 import { ulid } from 'ulid';
 
-import { createOperatorIdentityClient } from '@/cli/clients/operator-identity-client';
+import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import type {
   CreateOrganizationResult,

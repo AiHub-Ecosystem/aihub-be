@@ -16,7 +16,7 @@ import {
 import { PARAMS_PROVIDER_TOKEN, Logger as PinoNestLogger } from 'nestjs-pino';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';

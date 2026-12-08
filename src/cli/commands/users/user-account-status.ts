@@ -1,4 +1,4 @@
-import { createOperatorAuthClient } from '@/cli/clients/operator-auth-client';
+import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { createOperatorUserAccountStatusRepository } from '@/modules/auth/public/user-account-status';

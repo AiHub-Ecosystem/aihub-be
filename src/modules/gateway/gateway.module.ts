@@ -6,7 +6,7 @@ import {
   type GatewayRedisReadiness,
 } from './public/redis-readiness';
 
-import type { OperationId } from '@/catalog/operation-id';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import type { DownstreamAdapterFor } from '@/downstream/downstream-adapter';
@@ -23,15 +23,15 @@ import {
 import { task1GradeAdapter } from '@/downstream/writing/task1-grade.adapter';
 import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
 import {
+  writingV3Task1GradeAdapter,
+  writingV3Task2GradeAdapter,
+} from '@/downstream/writing/v3/writing-v3-grade.adapters';
+import {
   createLongWritingExerciseAdapter,
   createMicroExerciseAdapter,
   createPracticeSessionExerciseAdapter,
   gradeMicroExerciseAdapter,
 } from '@/downstream/writing/writing-micro-exercises.adapters';
-import {
-  writingV3Task1GradeAdapter,
-  writingV3Task2GradeAdapter,
-} from '@/downstream/writing/writing-v3-grade.adapters';
 import {
   CONCURRENCY_LIMITER,
   type ConcurrencyLimiterPort,

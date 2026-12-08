@@ -3,8 +3,8 @@ import { createServer } from 'node:http';
 
 import type Redis from 'ioredis';
 
-import { OPERATION_CATALOG } from '@/catalog/operation-catalog';
-import type { OperationId } from '@/catalog/operation-id';
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { speakingV2ResponseGetAdapter } from '@/downstream/speaking/speaking-v2.adapters';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';

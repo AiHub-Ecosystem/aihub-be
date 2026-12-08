@@ -1,15 +1,3 @@
-import type { Pool } from 'pg';
-
-import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
-import {
-  createTestPool,
-  resetIdentityTables,
-  testDatabaseUrl,
-} from '../../shared/database';
-import {
-  type PostgresAuthClient,
-  createPostgresAuthClient,
-} from '../postgres-auth.client';
 import {
   AT,
   type CrashBoundary,
@@ -18,30 +6,19 @@ import {
   PREVIOUS_AT,
   RETRY_AT,
   killWorker,
+  leaseDatabase,
   makePoller,
   providerFixture,
   rowOf,
-  secrets,
   seed,
   startWorker,
   waitForBarrier,
 } from './refund-crash-fixture';
 
 describe('classified email refunds under actual child-process termination (#2343)', () => {
-  let pool: Pool;
-  let client: PostgresAuthClient;
-  let store: PostgresEmailDispatchStore;
-
-  beforeAll(() => {
-    pool = createTestPool();
-    client = createPostgresAuthClient(testDatabaseUrl());
-    store = PostgresEmailDispatchStore.withKeyring(client, secrets);
-  });
-  beforeEach(async () => resetIdentityTables(pool));
-  afterAll(async () => {
-    await client.close();
-    await pool.end();
-  });
+  const { pool, client, store, reset, close } = leaseDatabase();
+  beforeEach(reset);
+  afterAll(close);
 
   async function budgetUsed(): Promise<number> {
     const result = await pool.query<{ used: number }>(
