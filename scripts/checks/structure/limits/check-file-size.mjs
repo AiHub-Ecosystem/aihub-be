@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Source file length ceiling (ADR-0110): hand-written source files are capped
- * at 500 code lines (blank lines and comments excluded). Composition roots,
+ * at 500 code lines (blank lines and comments excluded). Scope (ADR-0110 as
+ * amended 2026-12-08, #1418/#1147): src/ non-spec TypeScript only; scripts/
+ * and spec files are out of scope. Composition roots,
  * single-schema configuration, and catalogues are exempt with stated reasons.
  * The historical grandfather list was removed when its tracked splits landed.
  * Files at 80% of the ceiling or more are listed as a warn-only watchlist

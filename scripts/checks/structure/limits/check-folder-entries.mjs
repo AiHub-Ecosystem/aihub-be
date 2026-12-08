@@ -27,6 +27,9 @@
  *     testing at any depth — plus each direct feature subfolder of one, the
  *     way the Gateway and Metering ceilings are stated since #1555 and the
  *     testing/ ceiling since #1821.
+ *   - The measured set above is the whole ceiling (ADR-0082 as amended,
+ *     #1823): folders outside it are intentionally unbounded and surface
+ *     only through the warn-only watchlist.
  *
  * Over-ceiling folders are grandfathered only through the explicit allowlist
  * below. An entry is a debt record, not a permission to grow: it pins the

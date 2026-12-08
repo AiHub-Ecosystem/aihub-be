@@ -34,3 +34,12 @@ Each grandfathered file's `ponytail:` header links its own split issue (#960 to 
 ## Update (2026-10-25): no grandfathered source files remain
 
 Issue [#962](https://github.com/AiHub-Ecosystem/aihub-be/issues/962) split the last grandfathered repository. The file-size check now enforces the 500-code-line ceiling directly for every hand-written source file, with only the three by-design exemptions above.
+
+## Update (2026-12-08): scope — scripts/ and spec files are outside the file-length ceiling (#1418, #1147)
+
+The 500-code-line ceiling (and the depth/complexity overrides) bind hand-written TypeScript under `src/` outside spec files and `testing/` trees — exactly what `check-file-size.mjs` scans. Two kinds of files are deliberately out of scope:
+
+- `scripts/`: operator tooling and benchmark harnesses. Their length is one-shot tooling economics, not production change risk, and the largest of them (`cli.mjs`) is already being narrowed through the Operator CLI runner seam (#1386–#1388). Bounding them would manufacture grandfather entries without reducing risk.
+- Spec files: length tracks scenario coverage in fault-injection and contract suites. Splitting a spec to satisfy a line count breaks the readability of the scenario it proves; the production-code risk the ceiling exists to bound does not apply.
+
+This records the scope the gates already implemented; no file is newly grandfathered and no follow-up split issues are opened.
