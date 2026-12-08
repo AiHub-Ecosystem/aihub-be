@@ -6,7 +6,7 @@ import {
 } from '@/modules/identity/api-keys/application/organization-api-key-policy';
 import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
-import { identityRows } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 /**
  * The caller's Membership, read inside the mutation's transaction. The

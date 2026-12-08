@@ -8,7 +8,7 @@ import { identityStoreUnavailable } from '@/modules/identity/shared/infrastructu
 import {
   type IdentityRepositoryClient,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 export class PostgresOrganizationCreateRepository
   implements OrganizationCreatePort

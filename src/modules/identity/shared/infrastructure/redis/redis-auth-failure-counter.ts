@@ -13,7 +13,7 @@ import {
   apiKeyLookupBudgetKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
-import { putBounded } from './cache/local-cache-policy';
+import { putBounded } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import {
   type RedisIdentityClient,
   connectRedisIdentityClient,

@@ -39,7 +39,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   INVENTORY_SELECT,
   LOCK_API_KEY_FOR_REVOKE_SQL,

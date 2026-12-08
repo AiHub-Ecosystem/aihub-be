@@ -19,7 +19,7 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'the seam itself',
   ],
   [
-    'src/modules/identity/shared/infrastructure/postgres-identity.client.ts',
+    'src/modules/identity/shared/infrastructure/postgres/postgres-identity.client.ts',
     'the Identity form of the seam and its unscoped pre-tenant form',
   ],
   [
@@ -72,7 +72,7 @@ export const UNSCOPED_IDENTITY_CLIENT_ALLOWED = new Map([
     'scheduled sweep across Organizations, not request-serving',
   ],
   [
-    'src/modules/identity/shared/infrastructure/postgres-operator-redis-failure.repository.ts',
+    'src/modules/identity/shared/infrastructure/postgres/postgres-operator-redis-failure.repository.ts',
     'Operator Redis failure record, no Organization column',
   ],
 ]);

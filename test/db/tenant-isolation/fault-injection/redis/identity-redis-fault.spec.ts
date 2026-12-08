@@ -9,10 +9,10 @@ import { apiKeyLookupBudgetKey } from '@/modules/identity/api-keys/application/a
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
-import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
-import { RedisAuthFailureCounter } from '@/modules/identity/shared/infrastructure/redis-auth-failure-counter';
-import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+import { RedisAuthFailureCounter } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
+import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';

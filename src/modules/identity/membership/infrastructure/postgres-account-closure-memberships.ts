@@ -16,7 +16,7 @@ import {
   membershipRoleValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
-import { identityRows } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 type IdentitySqlClient = Parameters<typeof identityRows>[0];
 

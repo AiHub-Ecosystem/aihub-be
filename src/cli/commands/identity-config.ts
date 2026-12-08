@@ -14,8 +14,8 @@ import {
   type SetOrganizationIdentityConfigForOperatorCommandInput,
   type SetOrganizationIdentityConfigForOperatorResult,
 } from '@/modules/identity/public/operator-identity-config';
-import { IoredisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import { IoredisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import type { JwksCachePort } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks-key-provider';

@@ -13,7 +13,9 @@ export async function createOperatorNotificationClient(
     { PostgresApiKeyNearExpiryNotices },
     { createOperatorEmailOutbox },
   ] = await Promise.all([
-    import('@/modules/identity/shared/infrastructure/postgres-identity.client'),
+    import(
+      '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client'
+    ),
     import('@/modules/persistence/infrastructure/prisma-client'),
     import(
       '@/modules/identity/notifications/infrastructure/postgres-api-key-near-expiry-notices'

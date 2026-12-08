@@ -25,7 +25,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import type { Prisma } from '@prisma-client/client';
 
 const KIND: NotificationKind = 'api-key.near-expiry';

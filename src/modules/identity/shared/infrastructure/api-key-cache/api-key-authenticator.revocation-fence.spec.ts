@@ -6,7 +6,7 @@ import type {
   AuthFailureCounterPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   API_KEY_CACHE_FENCED_SET_SCRIPT,

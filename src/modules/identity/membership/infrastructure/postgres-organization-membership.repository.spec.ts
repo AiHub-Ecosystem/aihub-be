@@ -4,7 +4,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import type {
   PostgresIdentityQueryClient,
   PostgresIdentityTransactionalClient,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresOrganizationMembershipRepository } from './postgres-organization-membership.repository';
 

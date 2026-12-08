@@ -1,7 +1,7 @@
 import { SANDBOX_TRIAL_SCOPE } from '@/modules/identity/api-keys/domain/api-key';
 import type { TrialKeyReader } from '@/modules/identity/sandbox-trial/application/authorize-trial-dispatch';
 import { identityStoreUnavailable } from '@/modules/identity/shared/infrastructure/identity-row';
-import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 export function readTrialDispatchKey(
   client: IdentityRepositoryClient,

@@ -166,9 +166,9 @@ import {
 import { PostgresSandboxTrialRepository } from './sandbox-trial/infrastructure/postgres-sandbox-trial.repository';
 import { SandboxTrialController } from './sandbox-trial/presentation/sandbox-trial.controller';
 import { SandboxTrialDispatchModule } from './sandbox-trial/sandbox-trial-dispatch.module';
-import { createIdentityTransactionRunner } from './shared/infrastructure/postgres-identity.client';
-import { RedisAuthFailureCounter } from './shared/infrastructure/redis-auth-failure-counter';
-import { RedisIdentityStore } from './shared/infrastructure/redis-identity.store';
+import { createIdentityTransactionRunner } from './shared/infrastructure/postgres/postgres-identity.client';
+import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';
+import { RedisIdentityStore } from './shared/infrastructure/redis/redis-identity.store';
 import { SandboxManagementGuard } from './shared/presentation/sandbox-management.guard';
 import { UserIdentityGuard } from './shared/presentation/user-identity.guard';
 import {

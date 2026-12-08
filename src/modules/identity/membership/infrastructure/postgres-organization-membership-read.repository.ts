@@ -34,7 +34,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 // The caller's username rides along because surfaces that record who handled an
 // organization-owned credential report it in the same response (ADR-0027 as amended), and

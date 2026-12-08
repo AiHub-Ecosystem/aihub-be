@@ -3,7 +3,7 @@ import type {
   OperatorRedisFailurePort,
   OperatorRedisFailureSeam,
 } from '@/modules/identity/shared/application/operator-redis-failure.port';
-import { PostgresOperatorRedisFailureRepository } from '@/modules/identity/shared/infrastructure/postgres-operator-redis-failure.repository';
+import { PostgresOperatorRedisFailureRepository } from '@/modules/identity/shared/infrastructure/postgres/postgres-operator-redis-failure.repository';
 
 /** Reopens only after the mutation's client closed, within existing CLI headroom. */
 export async function reportOperatorRedisFailure(

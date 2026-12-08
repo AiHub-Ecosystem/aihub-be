@@ -23,7 +23,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 // Creation keeps the operator CLI's own rule: the Organization must be active.
 // Entitlements and the active-key cap are the Bearer path's, not this one's.

@@ -13,8 +13,8 @@ import {
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
-import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 
 import { openFlushedSandboxRedis } from '../../shared/fixtures/flushed-sandbox-redis';
 

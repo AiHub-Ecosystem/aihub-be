@@ -13,7 +13,7 @@ import type {
   OrganizationRosterPage,
   ResolveMembershipInput,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { PostgresOrganizationMembershipMutationRepository } from './postgres-organization-membership-mutation.repository';
 import { PostgresOrganizationMembershipReadRepository } from './postgres-organization-membership-read.repository';
 

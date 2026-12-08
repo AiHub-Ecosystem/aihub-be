@@ -6,7 +6,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import { jsonWebKeyThumbprint } from '@/modules/identity/organization-identity-configuration/application/jwk-thumbprint';
 import type { SaveOrganizationIdentityConfigInput } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
-import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 import { createTestPool, resetIdentityTables } from '../../shared/database';
 

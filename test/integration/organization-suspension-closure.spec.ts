@@ -15,7 +15,7 @@ import { PostgresOrganizationMembershipRepository } from '@/modules/identity/mem
 import type { RenameOrganizationRecordInput } from '@/modules/identity/organizations/application/organization-rename-record.port';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 import { PostgresOrganizationRenameRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-rename.repository';
-import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import type { IdentityRepositoryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 const USER_ID = 'usr_01J00000000000000000000000';
 const ORGANIZATION_ID = 'org_acme';

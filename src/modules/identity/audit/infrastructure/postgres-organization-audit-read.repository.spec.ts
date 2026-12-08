@@ -5,7 +5,7 @@ import {
   prismaFromQueryFake,
 } from '@/modules/persistence/testing/query-fake-client';
 
-import type { PostgresIdentityQueryClient } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import type { PostgresIdentityQueryClient } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { PostgresOrganizationAuditReadRepository } from './postgres-organization-audit-read.repository';
 
 const ORGANIZATION_ID = 'org_acme';

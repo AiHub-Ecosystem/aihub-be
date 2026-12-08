@@ -2610,7 +2610,7 @@ describe('request-serving persistence opens transactions through the Organizatio
   it('accepts a repository that routes through the seam', () => {
     const result = checkRepository(
       [
-        'import { identityTransaction } from "@/modules/identity/shared/infrastructure/postgres-identity.client";',
+        'import { identityTransaction } from "@/modules/identity/shared/infrastructure/postgres/postgres-identity.client";',
         'export class FixtureRepository {',
         '  async run(client: unknown, organizationId: string) {',
         '    return identityTransaction(client as never, organizationId, async () => 1);',

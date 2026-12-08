@@ -1,4 +1,4 @@
-import { identityRows } from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import type { Prisma } from '@prisma-client/client';
 
 export function findInvitationCredentials(

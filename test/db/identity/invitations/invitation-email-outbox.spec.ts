@@ -51,7 +51,7 @@ import { releaseClosingAccountMemberships } from '@/modules/identity/membership/
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import type { PrismaClient } from '@prisma-client/client';

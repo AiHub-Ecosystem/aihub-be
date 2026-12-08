@@ -22,7 +22,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 const LOCK_ORGANIZATION_SQL = `
   SELECT name, status

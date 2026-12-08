@@ -17,15 +17,15 @@ import {
   generateOrganizationApiKey,
   hashApiKey,
 } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   API_KEY_CACHE_FENCED_SET_SCRIPT,
   API_KEY_CACHE_INVALIDATE_SCRIPT,
-} from './api-key-cache/api-key-cache-fence';
+} from '@/modules/identity/shared/infrastructure/api-key-cache/api-key-cache-fence';
 import {
   signIdentityCacheEntry,
   verifyIdentityCacheEntry,
-} from './identity-cache-envelope';
+} from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
+import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   API_KEY_LOOKUP_BUDGET_SCRIPT,
   RedisAuthFailureCounter,

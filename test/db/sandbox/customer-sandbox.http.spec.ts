@@ -29,7 +29,7 @@ import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/applicati
 import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { generateApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import {
   DISPATCH_ATTEMPT_RECORD,

@@ -8,7 +8,7 @@ import {
   type ApiKeyRecord,
   apiKeyCacheKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 
 import { createTenantIsolationRedis } from '../../fixtures';
 

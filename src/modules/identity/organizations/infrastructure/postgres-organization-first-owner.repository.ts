@@ -20,7 +20,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 // The Organization lock serializes attachments: a second one waits here and
 // then finds the first one's owner among the active memberships.

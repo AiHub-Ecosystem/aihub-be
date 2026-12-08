@@ -1,6 +1,6 @@
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { JwksKeyProvider } from './jwks-key-provider';
 
 // #2111: the real cache adapter and provider together, so a swallowed Redis

@@ -21,7 +21,7 @@ import type { OrganizationMembershipRole } from '@/modules/identity/membership/a
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 import { pauseAtStatement } from '../auth/pause-before-commit';
 import { type PostgresAuthClient } from '../auth/postgres-auth.client';

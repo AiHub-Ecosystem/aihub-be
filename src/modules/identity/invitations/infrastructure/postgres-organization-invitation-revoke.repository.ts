@@ -29,7 +29,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { invalidInvitationInput } from './organization-invitation-input';
 import {
   LOCK_MEMBERSHIP_AUTHORITY_SQL,

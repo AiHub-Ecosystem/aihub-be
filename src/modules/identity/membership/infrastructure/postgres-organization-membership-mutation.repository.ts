@@ -14,7 +14,7 @@ import {
 import {
   type IdentityRepositoryClient,
   identityRows,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   CHANGE_ROLE_SQL,
   DEMOTE_TRANSFER_CALLER_SQL,

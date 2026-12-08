@@ -67,7 +67,7 @@ export function mutateCandidateJwksCache(
     '--input-type=commonjs',
     '-e',
     `void (async () => {
-      const { RedisIdentityStore } = require('./dist/modules/identity/shared/infrastructure/redis-identity.store.js');
+      const { RedisIdentityStore } = require('./dist/modules/identity/shared/infrastructure/redis/redis-identity.store.js');
       const { readFileSync } = require('node:fs');
       const Redis = require('ioredis');
       const redisConfig = JSON.parse(readFileSync(process.env.AIHUB_RUNTIME_CONNECTION_SECRETS_FILE, 'utf8')).redis;

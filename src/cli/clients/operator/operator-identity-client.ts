@@ -8,7 +8,7 @@ export async function createOperatorIdentityClient(
   const [{ createIdentityTransactionRunner }, { createOperatorPrismaClient }] =
     await Promise.all([
       import(
-        '@/modules/identity/shared/infrastructure/postgres-identity.client'
+        '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client'
       ),
       import('@/modules/persistence/infrastructure/prisma-client'),
     ]);

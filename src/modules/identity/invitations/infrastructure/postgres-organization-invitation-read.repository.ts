@@ -12,7 +12,7 @@ import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastr
 import {
   type IdentityRepositoryClient,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { mapOpenOrganizationInvitation } from './map-open-organization-invitation';
 import { invalidInvitationInput } from './organization-invitation-input';
 

@@ -51,7 +51,7 @@ Every consumer of the shared client seam:
   evalNumbers, zrem, quit with disconnect fallback. Consumers:
   concurrency limiter, graded admission, quota counter/seed/reconciliation,
   rate limiter, downstream retry budget.
-- Identity `src/modules/identity/shared/infrastructure/redis-identity.store.ts`
+- Identity `src/modules/identity/shared/infrastructure/redis/redis-identity.store.ts`
   (RedisIdentityClient): get, pttl, set EX [NX], del, incr, eval, expire,
   quit. Consumers: API-key cache, JWKS cache, auth-failure counter via
   incrementRedisCounterWithExpiry.

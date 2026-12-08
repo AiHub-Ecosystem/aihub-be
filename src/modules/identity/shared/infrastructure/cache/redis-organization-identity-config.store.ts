@@ -6,7 +6,7 @@ import {
   verifyIdentityCacheEntry,
 } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import { recordIdentityCacheIntegrityRejection } from '@/modules/identity/shared/infrastructure/identity-cache-integrity-metric';
-import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';
+import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
 import type {
   JwksCacheEntry,
   JwksCachePort,

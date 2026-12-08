@@ -1,6 +1,6 @@
 import { isRecord } from '@/common/is-record';
+import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import { stringValue } from './identity-row';
-import { identityRows } from './postgres-identity.client';
 
 const ACTIVE_ACCOUNT_BY_USERNAME_SQL = `
   SELECT id

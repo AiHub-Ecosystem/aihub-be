@@ -25,12 +25,12 @@ import { PostgresOrganizationMembershipRepository } from '@/modules/identity/mem
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   IoredisIdentityClient,
   type RedisIdentityClient,
-} from '@/modules/identity/shared/infrastructure/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
+} from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 
 import {
   createTestPool,

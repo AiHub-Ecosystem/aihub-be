@@ -14,7 +14,7 @@ import { PostgresOrganizationCreationRepository } from '@/modules/identity/organ
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 import {
   createTestPool,

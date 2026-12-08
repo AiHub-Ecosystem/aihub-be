@@ -14,7 +14,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
   PostgresOrganizationIdentityConfigRepository,
   STORED_CONFIG_COLUMNS_SQL,

@@ -25,7 +25,7 @@ import {
   type IdentityRepositoryClient,
   identityRows,
   identityTransaction,
-} from '@/modules/identity/shared/infrastructure/postgres-identity.client';
+} from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
 // Organization first, then membership: the order every membership mutation
 // takes, so a rename and a concurrent owner transfer queue rather than deadlock.
