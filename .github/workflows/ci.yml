@@ -1410,6 +1410,9 @@ jobs:
       - name: Boot the image and wait for its health check
         run: bash scripts/ci/image/image-boot-check.sh aihub:image-boot
 
+      - name: Check Grype exception expiry (#2261)
+        run: bun run check:grype-expiry
+
       # #331: scan the booted image and operational support images with Grype
       # before allowing the image to be published or deployed.
       # #2123: Grype >= 0.88.0 reads the maintained v6 database schema. The job
@@ -1769,6 +1772,9 @@ jobs:
             image-sbom.spdx.json
             image-sbom.cyclonedx.json
             image-sbom.spdx.json.bundle
+
+      - name: Check Grype exception expiry (#2261)
+        run: bun run check:grype-expiry
 
       # Native Grype scan of the attached SBOM. Fails the release if a vulnerability
       # at or above high is found (threshold recorded in docs/operations/image-sbom-provenance.md).

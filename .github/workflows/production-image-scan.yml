@@ -39,6 +39,12 @@ jobs:
         with:
           node-version: 22
 
+      - name: Set up Bun
+        uses: ./.github/actions/install-bun
+
+      - name: Check Grype exception expiry (#2261)
+        run: bun run check:grype-expiry
+
       # #2123: Grype >= 0.88.0 reads the maintained v6 database schema. The job
       # env fails this step and every scan on a database older than 120h or a
       # feed that cannot be checked, instead of scanning stale data quietly.

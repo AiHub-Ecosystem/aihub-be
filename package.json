@@ -65,6 +65,7 @@
     "test:duplication-register": "node --test scripts/checks/structure/check-duplication-register.spec.mjs",
     "check:duplication": "jscpd src test --config .jscpd.json --baseline-from-ref origin/main --fail-on-new-clones 0 --silent",
     "check:duplication:full": "jscpd src test --config .jscpd.json --baseline-from-ref origin/main --fail-on-new-clones 0",
+    "check:grype-expiry": "bun scripts/ci/image/check-grype-expiry.ts",
     "test:duplication": "node --test scripts/checks/structure/check-duplication.spec.mjs",
     "test:lint-staged": "node --test scripts/checks/hooks/lint-staged-config.spec.mjs",
     "check:staged": "bun scripts/checks/staged/keep-merge-state.mjs --hide-all && bun scripts/checks/staged/check-staged.mjs",

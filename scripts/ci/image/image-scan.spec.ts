@@ -259,8 +259,7 @@ describe('container image vulnerability scanning (#331)', () => {
     expect(content).toContain('.grype.yaml');
     expect(content).toContain('digest');
     expect(content).toContain('--only-fixed');
-    expect(content).toContain(
-      'Grype does not enforce expiry; remove expired exceptions manually.',
-    );
+    expect(content).toContain('Grype itself does not enforce expiry');
+    expect(content).toContain('bun run check:grype-expiry');
   });
 });
