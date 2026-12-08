@@ -8,7 +8,7 @@ import { MeteringService } from '@/modules/metering/usage-recording/application/
 import type {
   UsageRecord,
   UsageRepositoryPort,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 
 /**
  * #405: a Writing grading that outlives its `504` and is then replayed is

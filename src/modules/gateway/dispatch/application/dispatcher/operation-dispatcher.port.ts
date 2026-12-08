@@ -7,8 +7,8 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import type {
   MeteringModel,
   MeteringUsage,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
-import type { AiServiceDispatchAttempt } from '@/modules/metering/usage-recording/application/metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type { AiServiceDispatchAttempt } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 
 /** Observes transport settlement without affecting the dispatch result. */
 export type ObserveAiServiceAttempt = (

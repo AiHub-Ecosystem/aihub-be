@@ -15,7 +15,7 @@ import type { SandboxDispatchBudgetPort } from '@/modules/gateway/public/sandbox
 import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,

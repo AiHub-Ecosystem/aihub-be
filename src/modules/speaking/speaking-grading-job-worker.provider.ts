@@ -21,11 +21,11 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   METERING_TELEMETRY,
   type MeteringTelemetryPort,
-} from '@/modules/metering/usage-recording/application/metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,

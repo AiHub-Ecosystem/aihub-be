@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 
-import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/metering-logger.port';
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/usage-repository.port';
+import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
+import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 
 function safeUsage(
   usage: UsageRecord['usage'],

@@ -37,7 +37,7 @@ import { getMeteringEvidence } from '@/modules/metering/usage-recording/applicat
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { requestOutcome } from '@/modules/metering/usage-recording/application/request-outcome';
 
 interface FrameworkError {

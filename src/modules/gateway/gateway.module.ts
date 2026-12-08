@@ -127,7 +127,7 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
   PersistenceModule,

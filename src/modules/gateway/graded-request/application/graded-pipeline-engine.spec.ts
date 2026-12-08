@@ -3,7 +3,7 @@ import { AppError } from '@/common/errors/app-error';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { GradedPipelineEngine } from './graded-pipeline-engine';
 import {
   type GradedPipelineContext,

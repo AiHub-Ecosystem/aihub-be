@@ -1,5 +1,5 @@
 import type { ErrorCode } from '@/common/errors/error-code';
-import type { MeteringOutcome } from './metering-finalizer.port';
+import type { MeteringOutcome } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 /**
  * How a request ended, in the one vocabulary the Metering record and the

@@ -14,7 +14,7 @@ import type {
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { createPrismaClient } from '@/modules/persistence/persistence.module';
 
 import { createTestPool } from '../../../shared/database';

@@ -19,7 +19,7 @@ import { ContentRateLimitGuard } from '@/modules/content-proxy/presentation/cont
 import { PracticeContentApiKeyGuard } from '@/modules/identity/public/practice-content-api-key-guard';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { getMeteringEvidence } from '@/modules/metering/public/metering-evidence';
-import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import {
   API_KEY_AUTHENTICATOR,

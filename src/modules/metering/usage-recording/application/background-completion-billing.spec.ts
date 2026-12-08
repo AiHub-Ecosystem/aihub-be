@@ -1,6 +1,6 @@
+import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { billBackgroundCompletion } from './background-completion-billing';
 import type { MeteringEvidence } from './metering-evidence';
-import type { MeteringFinalizeInput } from './metering-finalizer.port';
 
 function evidence(overrides: Partial<MeteringEvidence> = {}): MeteringEvidence {
   return {

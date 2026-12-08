@@ -54,7 +54,7 @@ import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
 import {
   USAGE_REPOSITORY,
   type UsageRecord,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { registerRequestHooks } from '@/register-request-hooks';
 import { getOwnPrototypeMethod } from '../../../../../test/support/gateway/own-prototype-method';
 

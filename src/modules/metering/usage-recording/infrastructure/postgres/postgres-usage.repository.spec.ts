@@ -1,4 +1,4 @@
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/usage-repository.port';
+import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { Prisma, type PrismaClient } from '@prisma-client/client';
 import {
   PostgresUsageRepository,

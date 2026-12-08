@@ -10,7 +10,7 @@ import {
 } from '@/modules/metering/quota/infrastructure/redis-metering.client';
 import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
 import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

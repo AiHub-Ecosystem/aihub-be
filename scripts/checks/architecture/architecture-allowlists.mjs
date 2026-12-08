@@ -39,7 +39,7 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'fleet-wide collector coverage, no Organization',
   ],
   [
-    'src/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository.ts',
+    'src/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-retention.repository.ts',
     'fleet-wide usage pruning job',
   ],
   [

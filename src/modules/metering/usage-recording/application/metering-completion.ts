@@ -1,12 +1,12 @@
-import {
-  type MeteringEvidence,
-  attributionFromEvidence,
-} from './metering-evidence';
 import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
   MeteringOutcome,
-} from './metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import {
+  type MeteringEvidence,
+  attributionFromEvidence,
+} from './metering-evidence';
 
 export interface MeteringCompletion {
   readonly requestId: string;

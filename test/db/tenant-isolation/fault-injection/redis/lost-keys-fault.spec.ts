@@ -16,7 +16,7 @@ import {
 import type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';
 import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastructure/postgres-monthly-billable-usage';
 import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

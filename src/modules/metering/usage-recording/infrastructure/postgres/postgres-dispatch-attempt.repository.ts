@@ -15,9 +15,9 @@ import type {
   DispatchAttemptOutcome,
   DispatchAttemptRecordPort,
   DispatchAttemptStart,
-} from '@/modules/metering/usage-recording/application/dispatch-attempt-record.port';
+} from '@/modules/metering/usage-recording/application/ports/dispatch-attempt-record.port';
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
-import type { PrismaMeteringClient } from './prisma-metering.client';
 
 // The deadline is stamped with the database's own clock, so the evidence does
 // not depend on this process's clock or on how long the request waited to start.

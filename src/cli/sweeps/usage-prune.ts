@@ -10,7 +10,7 @@ import {
   type UsageRetentionSummary,
   calculateUsageRetentionCutoff,
 } from '@/modules/metering/public/usage-retention';
-import { PostgresUsageRetentionRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository';
+import { PostgresUsageRetentionRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-retention.repository';
 import {
   WRITING_CHART_REVOCATION_AUDIT_BATCH_SIZE,
   type WritingChartRevocationAuditRepositoryPort,

@@ -32,7 +32,7 @@ import type {
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type AdmitGradedRequestInput,
   admitGradedRequest,

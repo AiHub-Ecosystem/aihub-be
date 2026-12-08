@@ -1,12 +1,12 @@
 import type {
   UsageRecord,
   UsageRepositoryPort,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { Prisma } from '@prisma-client/client';
 
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
-import type { PrismaMeteringClient } from './prisma-metering.client';
-export type { PrismaMeteringClient } from './prisma-metering.client';
+export type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
 export class PostgresUsageRepository implements UsageRepositoryPort {
   constructor(private readonly client: PrismaMeteringClient) {}

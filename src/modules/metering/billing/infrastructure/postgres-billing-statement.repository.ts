@@ -16,7 +16,7 @@ import {
   type NewBillingAdjustment,
   parseBillingMonth,
 } from '@/modules/metering/billing/application/billing-statement';
-import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/billable-request-sql';
+import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import type { Prisma } from '@prisma-client/client';

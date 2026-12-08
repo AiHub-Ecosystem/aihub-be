@@ -39,28 +39,28 @@ import { RedisQuotaCounter } from '@/modules/metering/quota/infrastructure/redis
 import { RedisQuotaReconciliationCounter } from '@/modules/metering/quota/infrastructure/redis-quota-reconciliation.counter';
 import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-quota-seed';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
-import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/usage-recording/application/dispatch-attempt-record.port';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/usage-recording/application/ports/dispatch-attempt-record.port';
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   METERING_FAILURE_LOGGER,
   type MeteringFailureLoggerPort,
-} from '@/modules/metering/usage-recording/application/metering-logger.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import {
   METERING_TELEMETRY,
   type MeteringTelemetryPort,
-} from '@/modules/metering/usage-recording/application/metering-telemetry.port';
-import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
+} from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import {
   USAGE_REPOSITORY,
   type UsageRepositoryPort,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { DispatchAttemptMetricsRegistrar } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics.registrar';
 import { NestMeteringFailureLogger } from '@/modules/metering/usage-recording/infrastructure/nest-metering-failure.logger';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import {
   PersistenceModule,

@@ -5,7 +5,7 @@ import {
   normalizeMeteringTelemetry,
   normalizeMeteringUsage,
 } from '@/modules/metering/public/telemetry';
-import type { MeteringTelemetry } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringTelemetry } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 export function readDispatchTelemetry(
   value: Record<string, unknown>,

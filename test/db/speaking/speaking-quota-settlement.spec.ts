@@ -18,8 +18,8 @@ import { MeteringService } from '@/modules/metering/usage-recording/application/
 import type {
   UsageRecord,
   UsageRepositoryPort,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { hasSpeakingQuotaRoom } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';

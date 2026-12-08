@@ -8,7 +8,7 @@ import type {
   OperationSuspensionOperatorPort,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { DispatchAttemptDrainPort } from '@/modules/metering/public/dispatch-attempts';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
 
 export type OperatorOperationSuspensionClient =
   OperationSuspensionOperatorPort &

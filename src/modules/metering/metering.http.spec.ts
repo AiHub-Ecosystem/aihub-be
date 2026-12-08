@@ -22,7 +22,7 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizeInput,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 class FakeFinalizer {
   readonly inputs: MeteringFinalizeInput[] = [];

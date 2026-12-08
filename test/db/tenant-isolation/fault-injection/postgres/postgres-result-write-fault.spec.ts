@@ -9,7 +9,7 @@ import {
   METERING_WRITE_TIMEOUT_MS,
   MeteringService,
 } from '@/modules/metering/usage-recording/application/metering.service';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import {
   type PrismaClientHolder,

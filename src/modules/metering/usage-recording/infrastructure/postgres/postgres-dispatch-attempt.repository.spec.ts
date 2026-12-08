@@ -1,7 +1,7 @@
 import { OPERATION_IDS } from '@/catalog/operations/operation-id';
 import type { DispatchAttemptStart } from '@/modules/metering/public/dispatch-attempts';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
 import type { PrismaClient } from '@prisma-client/client';
-import { PostgresDispatchAttemptRepository } from './postgres-dispatch-attempt.repository';
 
 function fakePrisma(rows: readonly unknown[] = []) {
   const query = jest.fn(async (text: string) => {

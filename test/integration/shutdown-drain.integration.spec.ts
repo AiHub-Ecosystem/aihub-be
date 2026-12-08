@@ -52,7 +52,7 @@ import {
   USAGE_REPOSITORY,
   type UsageRecord,
   type UsageRepositoryPort,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { registerRequestHooks } from '@/register-request-hooks';
 
 const GRADE_PATH = '/v1/ielts/writing/task1/grade';

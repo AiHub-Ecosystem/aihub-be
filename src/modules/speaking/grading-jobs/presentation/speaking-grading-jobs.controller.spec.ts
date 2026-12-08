@@ -44,7 +44,7 @@ import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentatio
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,
   type SpeakingAudioAssetStoragePort,

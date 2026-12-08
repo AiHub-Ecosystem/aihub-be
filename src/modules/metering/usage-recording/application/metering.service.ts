@@ -10,14 +10,17 @@ import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
   MeteringStatus,
-} from './metering-finalizer.port';
-import type { MeteringFailureLoggerPort } from './metering-logger.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import type {
   MeteringTelemetryPort,
   MeteringWriteOutcome,
-} from './metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
+import type {
+  UsageRecord,
+  UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { normalizeMeteringTelemetry } from './metering.telemetry';
-import type { UsageRecord, UsageRepositoryPort } from './usage-repository.port';
 
 export const DOWNSTREAM_USAGE_REPORTING = {
   'ai-writing': false,

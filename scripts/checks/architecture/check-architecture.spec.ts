@@ -2602,7 +2602,7 @@ describe('request-serving persistence opens transactions through the Organizatio
   it('keeps a named cross-Organization repository off the seam', () => {
     const result = checkRepository(
       'export const run = (client: { $transaction: (cb: () => void) => void }) => client.$transaction(() => {});',
-      'src/modules/metering/usage-recording/infrastructure/postgres-usage-retention.repository.ts',
+      'src/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-retention.repository.ts',
     );
     expect(result.output).not.toContain('use organizationTransaction');
   });
