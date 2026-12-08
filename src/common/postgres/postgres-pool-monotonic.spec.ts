@@ -1,5 +1,18 @@
+import { PassThrough } from 'node:stream';
 import { Logger } from '@nestjs/common';
-import type { PoolClient, PoolConfig } from 'pg';
+import {
+  Client,
+  type PoolClient,
+  type PoolConfig,
+  type QueryArrayConfig,
+  type QueryArrayResult,
+  type QueryConfig,
+  type QueryConfigValues,
+  type QueryResult,
+  type QueryResultRow,
+  type Submittable,
+  type TransactionStatus,
+} from 'pg';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
@@ -9,6 +22,21 @@ import {
   createPostgresPool,
 } from './postgres-pool';
 import { PoolStarvationBreaker } from './postgres-pool-backoff';
+
+/** A socket PassThrough with the ref/unref surface pg's Connection calls. */
+class SyntheticSocket extends PassThrough {
+  destroyCount = 0;
+  override destroy(error?: Error): this {
+    this.destroyCount += 1;
+    return super.destroy(error);
+  }
+  ref(): this {
+    return this;
+  }
+  unref(): this {
+    return this;
+  }
+}
 
 /**
  * Deterministic regressions for issue #2167 through the installed pg-pool.
@@ -33,37 +61,20 @@ import { PoolStarvationBreaker } from './postgres-pool-backoff';
  * - Fake timers own both default clocks, so elapsed time is moved with the
  *   spied performance.now while timer delivery stays withheld until the test
  *   advances timers.
+ *
+ * The transport seam is compiler-checked: `SyntheticClientImpl` extends the
+ * real `pg` `Client`, takes its `ClientConfig`, and is handed to pg-pool as
+ * `PoolConfig['Client']` without any cast. Only the socket, query, and
+ * connect completion are synthetic; pg-pool disposal, release, and queueing
+ * run the installed driver code. Internal driver fields pg-pool reads
+ * (`_queryable`, `_ending`) stay inherited from the real `Client`.
  */
 
-type ConnectCallback = (error: Error | undefined) => void;
-
-interface SyntheticClient {
-  readonly id: number;
-  destroyed: boolean;
-  ended: boolean;
-  transactionStatus: string;
-  readonly connectionTimeoutMillis: number | undefined;
-  readonly query: jest.Mock;
-  readonly release: jest.Mock;
-  readonly stream: { destroy: jest.Mock };
-  connect(callback: ConnectCallback): void;
-  succeed(): void;
-  fail(error: Error): void;
-  isConnected(): boolean;
-  getTransactionStatus(): string;
-  on(event: string, listener: (...args: never[]) => void): void;
-  once(event: string, listener: (...args: never[]) => void): void;
-  removeListener(event: string, listener: (...args: never[]) => void): void;
-  emit(event: string, ...args: never[]): boolean;
-  end(callback?: () => void): void;
-  ref(): void;
-  unref(): void;
-}
-
+type ConnectCallback = (err: Error | null, client?: Client) => void;
 interface SyntheticTransport {
-  readonly clients: SyntheticClient[];
-  readonly removed: SyntheticClient[];
-  readonly Client: PoolConfig['Client'];
+  readonly clients: SyntheticClientImpl[];
+  readonly removed: SyntheticClientImpl[];
+  readonly Client: new (config?: PoolConfig) => SyntheticClientImpl;
   succeedAll(): void;
 }
 
@@ -72,151 +83,174 @@ const refusedError = (): Error =>
     code: 'ECONNREFUSED',
   });
 
-function createSyntheticTransport(): SyntheticTransport {
-  const clients: SyntheticClient[] = [];
-  const removed: SyntheticClient[] = [];
-  let succeedMode = false;
+/** Registry a synthetic instance records itself in; bound at construction. */
+interface SyntheticRegistry {
+  clients: SyntheticClientImpl[];
+  removed: SyntheticClientImpl[];
+  succeedMode: boolean;
+}
 
-  class SyntheticClientImpl {
-    readonly id: number;
-    destroyed = false;
-    ended = false;
-    transactionStatus = 'I';
-    readonly connectionTimeoutMillis: number | undefined;
-    readonly query = jest.fn(function syntheticQuery(
-      this: SyntheticClientImpl,
-      ...args: unknown[]
-    ): Promise<{ rows: Record<string, unknown>[] }> | undefined {
-      const result = { rows: [{ utc: true, v: 1 }] };
-      const callback = args[2];
-      if (typeof callback === 'function') {
-        const respond = callback as (
-          error: Error | undefined,
-          value: typeof result,
-        ) => void;
-        void Promise.resolve()
-          .then(() => undefined)
-          .then(() => {
-            // oxlint-disable-next-line promise/no-callback-in-promise -- synthetic pg Client transport seam
-            respond(undefined, result);
-            return undefined;
+type SyntheticResult = QueryResult<QueryResultRow>;
+const syntheticResult = (rows: QueryResultRow[]): SyntheticResult => ({
+  rows,
+  command: 'SELECT',
+  rowCount: rows.length,
+  oid: 0,
+  fields: [],
+});
+
+class SyntheticClientImpl extends Client {
+  declare release: PoolClient['release'];
+  readonly id: number;
+  ended = false;
+  transactionStatus: TransactionStatus = 'I';
+  readonly connectionTimeoutMillis: number | undefined;
+  readonly queryMock = jest.fn<
+    Promise<QueryResult<QueryResultRow>>,
+    [unknown]
+  >();
+  readonly registry: SyntheticRegistry;
+  private queryHold: ((value: QueryResult<QueryResultRow>) => void) | null =
+    null;
+  private queryHeld = false;
+  private connectCallback: ConnectCallback | undefined;
+  private readonly socket: SyntheticSocket;
+
+  constructor(config: PoolConfig = {}, registry: SyntheticRegistry) {
+    const socket = new SyntheticSocket();
+    super({ ...config, stream: () => socket });
+    this.socket = socket;
+    this.registry = registry;
+    this.id = registry.clients.length + 1;
+    this.connectionTimeoutMillis = config.connectionTimeoutMillis;
+    registry.clients.push(this);
+    this.queryMock.mockImplementation(
+      (...args: unknown[]): Promise<QueryResult<QueryResultRow>> => {
+        void args;
+        if (this.queryHeld) {
+          return new Promise<QueryResult<QueryResultRow>>((resolve) => {
+            this.queryHold = resolve;
           });
-        return undefined;
-      }
-      return Promise.resolve(result);
-    });
-    readonly release = jest.fn<
-      (error?: Error | boolean) => void,
-      [Error | boolean | undefined]
-    >();
-    readonly stream = {
-      destroy: jest.fn(function destroy(): void {
-        // set in the constructor below
-      }),
-    };
-    // pg-pool's connect timeout destroys client.connection.stream when a
-    // connection object is present, exactly as on a real pg Client.
-    readonly connection = { stream: this.stream };
-    // pg-pool reads these on release; a healthy synthetic is queryable.
-    readonly _queryable = true;
-    readonly _ending = false;
-    private connected = false;
-    private connectCallback: ConnectCallback | undefined;
-    private readonly listeners = new Map<
-      string,
-      Set<(...args: never[]) => void>
-    >();
-
-    constructor(config: PoolConfig) {
-      this.id = clients.length + 1;
-      this.connectionTimeoutMillis = config.connectionTimeoutMillis;
-      this.stream.destroy.mockImplementation((): void => {
-        this.destroyed = true;
-      });
-      clients.push(this as unknown as SyntheticClient);
-    }
-
-    connect(callback: ConnectCallback): void {
-      this.connectCallback = callback;
-      if (succeedMode) {
-        // Native Promise delivery, not queueMicrotask: Jest fake timers fake
-        // the global queueMicrotask, which would strand the callback. The
-        // pg Client contract is callback-shaped, so driving it from a
-        // promise is the seam itself, not an async misuse.
-        // oxlint-disable-next-line promise/no-callback-in-promise -- synthetic pg Client transport seam
-        void Promise.resolve().then(() => this.succeed());
-      }
-    }
-
-    succeed(): void {
-      this.connected = true;
-      const callback = this.connectCallback;
-      this.connectCallback = undefined;
-      callback?.(undefined);
-    }
-
-    fail(error: Error): void {
-      const callback = this.connectCallback;
-      this.connectCallback = undefined;
-      callback?.(error);
-    }
-
-    isConnected(): boolean {
-      return this.connected;
-    }
-
-    getTransactionStatus(): string {
-      return this.transactionStatus;
-    }
-
-    on(event: string, listener: (...args: never[]) => void): void {
-      const set = this.listeners.get(event) ?? new Set();
-      set.add(listener);
-      this.listeners.set(event, set);
-    }
-
-    once(event: string, listener: (...args: never[]) => void): void {
-      const wrapped = ((...args: never[]) => {
-        this.removeListener(event, wrapped);
-        listener(...args);
-      }) as (...args: never[]) => void;
-      this.on(event, wrapped);
-    }
-
-    removeListener(event: string, listener: (...args: never[]) => void): void {
-      this.listeners.get(event)?.delete(listener);
-    }
-
-    emit(event: string, ...args: never[]): boolean {
-      const set = this.listeners.get(event);
-      if (set === undefined) return false;
-      for (const listener of set) listener(...args);
-      return true;
-    }
-
-    end(callback?: () => void): void {
-      this.ended = true;
-      if (!removed.includes(this as unknown as SyntheticClient)) {
-        removed.push(this as unknown as SyntheticClient);
-      }
-      callback?.();
-    }
-
-    ref(): void {
-      // noop for the synthetic transport
-    }
-
-    unref(): void {
-      // noop for the synthetic transport
-    }
+        }
+        return Promise.resolve(syntheticResult([{ utc: true, v: 1 }]));
+      },
+    );
   }
 
+  /** Whether pg-pool's connect timeout destroyed this client's socket. */
+  get destroyed(): boolean {
+    return this.socket.destroyCount > 0;
+  }
+
+  override connect(): Promise<this>;
+  override connect(callback: ConnectCallback): void;
+  override connect(callback?: ConnectCallback): Promise<this> | void {
+    if (callback === undefined) return Promise.resolve(this);
+    this.connectCallback = callback;
+    if (this.registry.succeedMode) {
+      // Native Promise delivery: Jest fake timers fake queueMicrotask.
+      // oxlint-disable-next-line promise/no-callback-in-promise -- synthetic pg Client transport seam
+      void Promise.resolve().then(() => this.succeed());
+    }
+    return;
+  }
+
+  succeed(): void {
+    const callback = this.connectCallback;
+    this.connectCallback = undefined;
+    callback?.(null, this);
+  }
+
+  fail(error: Error): void {
+    const callback = this.connectCallback;
+    this.connectCallback = undefined;
+    callback?.(error);
+  }
+
+  holdNextQuery(): void {
+    this.queryHeld = true;
+    this.queryHold = null;
+  }
+
+  completeQuery(): void {
+    const resolve = this.queryHold;
+    this.queryHold = null;
+    this.queryHeld = false;
+    resolve?.(syntheticResult([{ utc: true }]));
+  }
+
+  override query<T extends Submittable>(queryStream: T): T;
+  override query<R extends unknown[] = unknown[], I = unknown[]>(
+    queryConfig: QueryArrayConfig<I>,
+    values?: QueryConfigValues<I>,
+  ): Promise<QueryArrayResult<R>>;
+  override query<R extends QueryResultRow = QueryResultRow, I = unknown>(
+    queryConfig: QueryConfig<I>,
+  ): Promise<QueryResult<R>>;
+  override query<R extends QueryResultRow = QueryResultRow, I = unknown[]>(
+    queryTextOrConfig: string | QueryConfig<I>,
+    values?: QueryConfigValues<I>,
+  ): Promise<QueryResult<R>>;
+  override query<R extends unknown[] = unknown[], I = unknown[]>(
+    queryConfig: QueryArrayConfig<I>,
+    callback: (err: Error, result: QueryArrayResult<R>) => void,
+  ): void;
+  override query<R extends QueryResultRow = QueryResultRow, I = unknown[]>(
+    queryTextOrConfig: string | QueryConfig<I>,
+    callback: (err: Error, result: QueryResult<R>) => void,
+  ): void;
+  override query<R extends QueryResultRow = QueryResultRow, I = unknown[]>(
+    queryText: string,
+    values: QueryConfigValues<I>,
+    callback: (err: Error, result: QueryResult<R>) => void,
+  ): void;
+  override query(...args: unknown[]): unknown {
+    const [queryTextOrConfig, valuesOrCallback, callback] = args;
+    const respond =
+      typeof valuesOrCallback === 'function' ? valuesOrCallback : callback;
+    const result = this.queryMock(queryTextOrConfig);
+    if (typeof respond === 'function') {
+      void result.then((value) => {
+        Reflect.apply(respond, undefined, [null, value]);
+        return undefined;
+      });
+      return undefined;
+    }
+    return result;
+  }
+
+  override getTransactionStatus(): TransactionStatus {
+    return this.transactionStatus;
+  }
+
+  override end(callback?: (err: Error) => void): Promise<void> {
+    this.ended = true;
+    this.registry.removed.push(this);
+    this.socket.destroy();
+    if (callback !== undefined) Reflect.apply(callback, undefined, []);
+    return Promise.resolve();
+  }
+}
+
+function createSyntheticTransport(): SyntheticTransport {
+  const registry: SyntheticRegistry = {
+    clients: [],
+    removed: [],
+    succeedMode: false,
+  };
+  // pg-pool constructs Client with only its PoolConfig; bind this transport's
+  // registry through a factory subclass so instances stay per-transport.
+  class BoundSyntheticClient extends SyntheticClientImpl {
+    constructor(config: PoolConfig = {}) {
+      super(config, registry);
+    }
+  }
   return {
-    clients,
-    removed,
-    Client: SyntheticClientImpl as never,
+    clients: registry.clients,
+    removed: registry.removed,
+    Client: BoundSyntheticClient,
     succeedAll(): void {
-      succeedMode = true;
+      registry.succeedMode = true;
     },
   };
 }
@@ -271,6 +305,18 @@ function outcomeOf<T>(pending: Promise<T>): { current: unknown } {
   return box;
 }
 
+/** Narrows a settled checkout outcome to its borrowed client. */
+function clientOf(outcome: { current: unknown }): PoolClient {
+  const current = outcome.current;
+  if (
+    current instanceof SyntheticClientImpl &&
+    typeof current.release === 'function'
+  ) {
+    return current;
+  }
+  throw new Error('checkout did not resolve to a client');
+}
+
 async function metricLine(prefix: string): Promise<string | undefined> {
   const payload = await getMetrics();
   return payload.split('\n').find((candidate) => candidate.startsWith(prefix));
@@ -308,20 +354,12 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
   }
 
   /** Holds the next UTC verification query pending until completed by the test. */
-  function holdVerification(client: SyntheticClient): {
+  function holdVerification(client: SyntheticClientImpl): {
     complete: () => void;
   } {
-    let completeVerification:
-      | ((value: { rows: { utc: boolean }[] }) => void)
-      | undefined;
-    client.query.mockImplementationOnce(
-      () =>
-        new Promise<{ rows: { utc: boolean }[] }>((resolve) => {
-          completeVerification = resolve;
-        }),
-    );
+    client.holdNextQuery();
     return {
-      complete: () => completeVerification?.({ rows: [{ utc: true }] }),
+      complete: () => client.completeQuery(),
     };
   }
 
@@ -335,6 +373,49 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     clocks.jumpMono(110);
     await advance(30);
     expect(transport.clients).toHaveLength(2);
+  }
+
+  /**
+   * Proves a max:1 pool returned its slot exactly once after a refusal:
+   * while the recovered client is held, a second checkout queues in the
+   * wrapper (waitingCount 1). A double slot release would instead show
+   * waitingCount 0 while pg-pool queues internally, masking the leak.
+   */
+  async function assertSlotReturnedExactlyOnce(
+    pool: ReturnType<typeof makePool>,
+    transport: SyntheticTransport,
+  ): Promise<void> {
+    transport.succeedAll();
+    const recovered = outcomeOf(pool.connect());
+    await flush();
+    if (recovered.current === 'pending') {
+      transport.clients.at(-1)?.succeed();
+      await flush();
+    }
+    expect(recovered.current).not.toBe('pending');
+    const second = outcomeOf(pool.connect());
+    await flush();
+    expect(pool.waitingCount).toBe(1);
+    expect(second.current).toBe('pending');
+    expect(pool.totalCount).toBe(1);
+    expect(pool.idleCount).toBe(0);
+    clientOf(recovered).release();
+    await flush();
+    // pg-pool pulses its internal queue on nextTick after an idle release.
+    const advanceAsync =
+      jest.advanceTimersByTimeAsync ??
+      (async (ms: number) => jest.advanceTimersByTime(ms));
+    await advanceAsync(0);
+    await flush();
+    if (second.current === 'pending') {
+      transport.clients.at(-1)?.succeed();
+      await flush();
+    }
+    expect(second.current).not.toBe('pending');
+    expect(pool.waitingCount).toBe(0);
+    clientOf(second).release();
+    expect(pool.idleCount).toBe(1);
+    await pool.end();
   }
 
   it('does not extend the retry ceiling after a backward wall step before retry', async () => {
@@ -434,7 +515,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
     expect(outcome.current).not.toBe('pending');
     expect(outcome.current).not.toMatchObject({ code: 'P2024' });
-    (outcome.current as PoolClient).release();
+    clientOf(outcome).release();
     await pool.end();
   });
 
@@ -517,12 +598,9 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       // The late physical client was disposed through pg-pool, never lent,
       // and no business/verification query ran on it.
       expect(transport.removed).toContain(transport.clients[1]);
-      expect(transport.clients[1]?.query).not.toHaveBeenCalled();
+      expect(transport.clients[1]?.queryMock).not.toHaveBeenCalled();
 
-      transport.succeedAll();
-      const recovered = await pool.connect();
-      recovered.release();
-      await pool.end();
+      await assertSlotReturnedExactlyOnce(pool, transport);
     }
   });
 
@@ -548,9 +626,9 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     if (firstHolder !== undefined) firstHolder.transactionStatus = 'T';
     firstHolder?.succeed();
     await flush();
-    const borrowed = holderA.current as PoolClient | undefined;
+    const borrowed = holderA.current;
     expect(borrowed).toBeDefined();
-    borrowed?.release();
+    clientOf({ current: borrowed }).release();
     await flush();
 
     expect(expiredWaiter.current).toMatchObject({ code: 'P2024' });
@@ -561,10 +639,10 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     transport.clients.at(-1)?.succeed();
     await flush();
     expect(eligibleWaiter.current).not.toBe('pending');
-    (eligibleWaiter.current as PoolClient).release();
+    clientOf(eligibleWaiter).release();
     transport.clients[1]?.succeed();
     await flush();
-    (holderB.current as PoolClient).release();
+    clientOf(holderB).release();
     await pool.end();
   });
 
@@ -609,7 +687,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     if (firstHolder !== undefined) firstHolder.transactionStatus = 'T';
     firstHolder?.succeed();
     await flush();
-    (holderA.current as PoolClient).release();
+    clientOf(holderA).release();
     await flush();
 
     // The expired callback fired and started its newcomer, but the older
@@ -627,7 +705,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
     expect(order).toEqual(['expired', 'newcomer-started', 'eligible1']);
 
-    (eligible1.current as PoolClient).release();
+    clientOf(eligible1).release();
     await flush();
     // The eligible waiter's slot is reusable: the newcomer is promoted by
     // the wrapper and borrows without exceeding capacity. pg-pool may hand
@@ -641,13 +719,17 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       (async (ms: number) => jest.advanceTimersByTime(ms));
     await advanceAsync(0);
     await flush();
+    if (eligible2.current === 'pending') {
+      transport.clients.at(-1)?.succeed();
+      await flush();
+    }
     expect(order).toEqual([
       'expired',
       'newcomer-started',
       'eligible1',
       'eligible2',
     ]);
-    (eligible2.current as PoolClient).release();
+    clientOf(eligible2).release();
     await flush();
     expect(pool.waitingCount).toBe(0);
     await advanceAsync(0);
@@ -657,15 +739,16 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       await flush();
     }
     expect(newcomer?.current).not.toBe('pending');
-    const newcomerClient = newcomer?.current as PoolClient;
+    const newcomerClient =
+      newcomer === undefined ? undefined : clientOf(newcomer);
     expect(newcomerClient).toBeDefined();
-    newcomerClient.release();
+    newcomerClient?.release();
     transport.clients[1]?.succeed();
     await flush();
-    (holderB.current as PoolClient).release();
+    clientOf(holderB).release();
     transport.clients[2]?.succeed();
     await flush();
-    (holderC.current as PoolClient).release();
+    clientOf(holderC).release();
     await pool.end();
   });
 
@@ -681,7 +764,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     if (firstHolder !== undefined) firstHolder.transactionStatus = 'T';
     transport.clients[0]?.succeed();
     await flush();
-    (holderA.current as PoolClient).release();
+    clientOf(holderA).release();
     await flush();
 
     expect(waiter.current).toMatchObject({ code: 'P2024' });
@@ -690,7 +773,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     expect(transport.clients).toHaveLength(2);
     transport.clients[1]?.succeed();
     await flush();
-    (holderB.current as PoolClient).release();
+    clientOf(holderB).release();
     await pool.end();
   });
 
@@ -708,13 +791,13 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
     expect(second.current).not.toBe('pending');
     expect(second.current).not.toMatchObject({ code: 'P2024' });
-    (second.current as PoolClient).release();
+    clientOf(second).release();
 
     // The first borrower is still in flight; completing it also succeeds.
     transport.clients[0]?.succeed();
     await flush();
     expect(first.current).not.toBe('pending');
-    (first.current as PoolClient).release();
+    clientOf(first).release();
     await pool.end();
   });
 
@@ -735,7 +818,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     if (holder !== undefined) holder.transactionStatus = 'T';
     transport.clients[0]?.succeed();
     await flush();
-    (first.current as PoolClient).release();
+    clientOf(first).release();
     await flush();
     expect(transport.clients.length).toBeGreaterThanOrEqual(2);
     expect(transport.clients.at(-1)?.connectionTimeoutMillis).toBe(
@@ -747,7 +830,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
     expect(second.current).not.toBe('pending');
     expect(second.current).not.toMatchObject({ code: 'P2024' });
-    (second.current as PoolClient).release();
+    clientOf(second).release();
     await pool.end();
   });
 
@@ -780,7 +863,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await flush();
 
     expect(outcome.current).not.toBe('pending');
-    (outcome.current as PoolClient).release();
+    clientOf(outcome).release();
     const afterLine = await metricLine(
       'aihub_postgres_pool_connect_retry_latency_seconds_count{pool="integration-test",outcome="success"} ',
     );
@@ -820,14 +903,14 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       if (kind === 'retry') await failFirstThenRetry(transport);
       const client =
         kind === 'retry' ? transport.clients[1] : transport.clients[0];
-      expect(client).toBeDefined();
-      const verification = holdVerification(client as SyntheticClient);
+      if (client === undefined) throw new Error('expected a synthetic client');
+      const verification = holdVerification(client);
       // First attempts acquired their slot at 0 ms (3 s bound); retries share
       // the 1 s ceiling from request creation. Expiry delivery is withheld.
       clocks.jumpMono(connectAt);
-      client?.succeed();
+      client.succeed();
       await flush();
-      expect(client?.query).toHaveBeenCalledTimes(1);
+      expect(client.queryMock).toHaveBeenCalledTimes(1);
       clocks.jumpMono(completeAt);
       verification.complete();
       await flush();
@@ -836,10 +919,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
       expect(
         transport.removed.filter((entry) => entry === client),
       ).toHaveLength(1);
-      transport.succeedAll();
-      const recovered = await pool.connect();
-      recovered.release();
-      await pool.end();
+      await assertSlotReturnedExactlyOnce(pool, transport);
     },
   );
 
@@ -848,11 +928,11 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     const pool = makePool(transport);
     const outcome = outcomeOf(pool.connect());
     const client = transport.clients[0];
-    expect(client).toBeDefined();
-    const verification = holdVerification(client as SyntheticClient);
-    client?.succeed();
+    if (client === undefined) throw new Error('expected a synthetic client');
+    const verification = holdVerification(client);
+    client.succeed();
     await flush();
-    expect(client?.query).toHaveBeenCalledTimes(1);
+    expect(client.queryMock).toHaveBeenCalledTimes(1);
     // Deliver the 3 s expiry timer: settlement and disposal happen once.
     clocks.jumpMono(POSTGRES_CONNECT_TIMEOUT_MS);
     await advance(POSTGRES_CONNECT_TIMEOUT_MS);
@@ -868,10 +948,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     expect(transport.removed.filter((entry) => entry === client)).toHaveLength(
       1,
     );
-    transport.succeedAll();
-    const recovered = await pool.connect();
-    recovered.release();
-    await pool.end();
+    await assertSlotReturnedExactlyOnce(pool, transport);
   });
 
   it('keeps callback checkout working through the installed pg-pool', async () => {
@@ -902,11 +979,9 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     // pool for reuse: totalCount stays 1 and idleCount returns to 1.
     expect(transport.clients).toHaveLength(1);
     const client = transport.clients[0];
-    expect(client?.query).toHaveBeenCalledWith(
-      'SELECT 1 AS v',
-      undefined,
-      expect.any(Function),
-    );
+    // Call 1 is the UTC verification probe; the business query is call 2.
+    expect(client?.queryMock).toHaveBeenCalledTimes(2);
+    expect(client?.queryMock.mock.calls[1]?.[0]).toBe('SELECT 1 AS v');
     expect(pool.totalCount).toBe(1);
     expect(pool.idleCount).toBe(1);
     await pool.end();
