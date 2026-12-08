@@ -66,6 +66,7 @@ export type EmailProviderSendResult = {
   readonly responseReceivedAt: Date;
   readonly probeToken: string | undefined;
   readonly generation: number | undefined;
+  readonly reservationGeneration: number;
 };
 
 export type AllowedEmailProviderSendPermit = Extract<

@@ -21,6 +21,7 @@ export {
 export {
   EMAIL_DELIVERY_CANCEL_REASONS,
   EMAIL_DELIVERY_ERROR_CODES,
+  EMAIL_REFUND_UNKNOWN_REASONS,
   EMAIL_DELIVERY_REQUEST_STATUSES,
   type SettleStaleEmailDeliveryRequestsInput,
   type ClaimEmailDeliveryRequestsInput,

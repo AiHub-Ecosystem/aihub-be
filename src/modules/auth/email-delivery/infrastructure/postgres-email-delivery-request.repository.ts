@@ -63,6 +63,10 @@ const FAIL_EXHAUSTED_SQL = `
   UPDATE email_delivery_requests
   SET status = 'failed', last_attempt_at = COALESCE(last_attempt_at, $1),
       last_error_code = 'outcome_unknown', payload_ciphertext = NULL,
+      outcome_unknown_reason = CASE
+        WHEN refund_intent IS NULL THEN NULL
+        ELSE 'lease_expired_exhausted'
+      END,
       completed_at = $1, lease_owner = NULL, lease_expires_at = NULL,
       organization_id = NULL, inviter_id = NULL
   WHERE status = 'queued'
@@ -75,7 +79,8 @@ const FAIL_EXHAUSTED_SQL = `
             last_error_code AS "lastErrorCode",
             cancel_reason AS "cancelReason",
             created_at AS "createdAt", completed_at AS "completedAt",
-            provider_message_id AS "providerMessageId"
+            provider_message_id AS "providerMessageId",
+            outcome_unknown_reason AS "outcomeUnknownReason"
 `;
 
 /**
@@ -303,11 +308,8 @@ export class PostgresEmailDeliveryRequestRepository
 
   async markFailed(
     client: AuthSqlClient,
-    input: {
-      id: string;
-      failedAt: Date;
-      errorCode: EmailDeliveryErrorCode;
-      owner: string;
+    input: Parameters<EmailDispatchAttemptOutcomePort['markFailed']>[0] & {
+      readonly failedAt: Date;
     },
   ): Promise<EmailDeliveryRequestRecord> {
     return this.apply(client, input.id, () =>
@@ -317,6 +319,7 @@ export class PostgresEmailDeliveryRequestRepository
           status: 'failed',
           lastAttemptAt: input.failedAt,
           lastErrorCode: input.errorCode,
+          outcomeUnknownReason: input.outcomeUnknownReason ?? null,
           payloadCiphertext: null,
           organizationId: null,
           inviterId: null,

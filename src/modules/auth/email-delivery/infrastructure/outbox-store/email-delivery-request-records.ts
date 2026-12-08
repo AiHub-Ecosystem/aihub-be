@@ -7,6 +7,7 @@ import {
   EMAIL_DELIVERY_ERROR_CODES,
   EMAIL_DELIVERY_KINDS,
   EMAIL_DELIVERY_REQUEST_STATUSES,
+  EMAIL_REFUND_UNKNOWN_REASONS,
   type EmailDeliveryKind,
   type EmailDeliveryRequestRecord,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
@@ -91,10 +92,26 @@ export function toRecord(value: unknown): EmailDeliveryRequestRecord {
     'cancelReason',
     EMAIL_DELIVERY_CANCEL_REASONS,
   );
+  const outcomeUnknownReason =
+    value['outcomeUnknownReason'] === undefined
+      ? undefined
+      : nullableOneOf(
+          value,
+          'outcomeUnknownReason',
+          EMAIL_REFUND_UNKNOWN_REASONS,
+        );
   const createdAt = dateValue(value, 'createdAt');
   const completedAt = nullableDateValue(value, 'completedAt');
   const providerMessageId =
     nullableStringValue(value, 'providerMessageId') ?? null;
+  const reservationGeneration =
+    value['reservationGeneration'] === undefined
+      ? undefined
+      : integerValue(value, 'reservationGeneration');
+  const refundCommittedAt =
+    value['refundCommittedAt'] === undefined
+      ? undefined
+      : nullableDateValue(value, 'refundCommittedAt');
 
   if (
     id === undefined ||
@@ -106,7 +123,11 @@ export function toRecord(value: unknown): EmailDeliveryRequestRecord {
     createdAt === undefined ||
     completedAt === undefined ||
     lastErrorCode === undefined ||
-    cancelReason === undefined
+    cancelReason === undefined ||
+    (value['reservationGeneration'] !== undefined &&
+      reservationGeneration === undefined) ||
+    (value['refundCommittedAt'] !== undefined &&
+      refundCommittedAt === undefined)
   ) {
     throw emailDeliveryStoreError('Email delivery request is invalid');
   }
@@ -122,6 +143,9 @@ export function toRecord(value: unknown): EmailDeliveryRequestRecord {
     cancelReason,
     createdAt,
     completedAt,
+    ...(outcomeUnknownReason === undefined ? {} : { outcomeUnknownReason }),
     ...(providerMessageId === null ? {} : { providerMessageId }),
+    ...(reservationGeneration === undefined ? {} : { reservationGeneration }),
+    ...(refundCommittedAt === undefined ? {} : { refundCommittedAt }),
   };
 }

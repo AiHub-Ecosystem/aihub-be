@@ -8,7 +8,10 @@ import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { dateValue } from '@/modules/auth/shared/infrastructure/auth-row';
+import {
+  dateValue,
+  integerValue,
+} from '@/modules/auth/shared/infrastructure/auth-row';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 // RESERVE_SQL binds fingerprintAddresses' retained versions as $4, never
@@ -40,18 +43,23 @@ const RESERVE_SQL = `
   reservable AS (
     SELECT id FROM email_delivery_requests
     WHERE id = $1 AND status = 'queued' AND lease_owner = $2 AND attempts < 3
+      AND (refund_intent IS NULL OR refund_committed_at IS NOT NULL)
   ),
   reserved AS (
     UPDATE email_delivery_requests
     SET attempts = attempts + 1, last_attempt_at = $3,
+        reservation_generation = reservation_generation + 1,
+        refund_intent = NULL, refund_committed_at = NULL,
         lease_expires_at = GREATEST(lease_expires_at, $6::timestamptz)
     WHERE id IN (SELECT id FROM reservable)
       AND status = 'queued' AND lease_owner = $2 AND attempts < 3
+      AND (refund_intent IS NULL OR refund_committed_at IS NOT NULL)
       AND NOT (SELECT blocked FROM listed)
       AND NOT (SELECT held FROM held)
-    RETURNING lease_expires_at
+    RETURNING lease_expires_at, reservation_generation
   )
   SELECT (SELECT lease_expires_at FROM reserved) AS "leaseExpiresAt",
+         (SELECT reservation_generation FROM reserved) AS "reservationGeneration",
          (SELECT blocked FROM listed)
            AND EXISTS (SELECT 1 FROM reservable) AS blocked,
          (SELECT held FROM held)
@@ -96,6 +104,7 @@ export async function reserveAttemptUnlessUndeliverable(
     readonly blocked: boolean;
     readonly held: boolean;
     readonly leaseExpiresAt: unknown;
+    readonly reservationGeneration: unknown;
   }>(client, RESERVE_SQL, [
     input.id,
     input.owner,
@@ -107,7 +116,10 @@ export async function reserveAttemptUnlessUndeliverable(
   const row = rows[0];
   const leaseExpiresAt =
     row === undefined ? undefined : dateValue(row, 'leaseExpiresAt');
-  if (leaseExpiresAt !== undefined) return { leaseExpiresAt };
+  const reservationGeneration =
+    row === undefined ? undefined : integerValue(row, 'reservationGeneration');
+  if (leaseExpiresAt !== undefined && reservationGeneration !== undefined)
+    return { leaseExpiresAt, reservationGeneration };
   // A matched listing is the stronger answer: it cancels this row durably,
   // while a hold only keeps it queued, so blocked wins when both hold.
   if (row?.blocked === true) return 'recipient_undeliverable';

@@ -113,7 +113,7 @@ describe('email attempt lease protection (#1348)', () => {
         leaseExpiresAt: new Date(NOW.getTime() + 20_000),
         recipient: ADDRESS,
       }),
-    ).resolves.toEqual({ leaseExpiresAt: expiry });
+    ).resolves.toEqual({ leaseExpiresAt: expiry, reservationGeneration: 1 });
     // Remove retry backoff as a reason for refusing B: this assertion isolates the live lease.
     await client.emailDeliveryRequest.update({
       where: { id },
