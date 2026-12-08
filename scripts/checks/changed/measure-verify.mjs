@@ -12,7 +12,7 @@
  * Usage: node scripts/ops/measure-verify.mjs [--out <path>]
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { cpus, freemem, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -240,7 +240,10 @@ async function main() {
       /** @type {Record<string, {samples: Measurement[], elapsed: Summary, exitCodes: (number | null)[]}>} */ ({}),
   };
 
-  const save = () => writeFileSync(outPath, JSON.stringify(results, null, 2));
+  const save = () => {
+    mkdirSync(path.dirname(outPath), { recursive: true });
+    writeFileSync(outPath, `${JSON.stringify(results, null, 2)}\n`);
+  };
   save();
 
   for (const [script, ...extra] of VERIFY_STEPS) {

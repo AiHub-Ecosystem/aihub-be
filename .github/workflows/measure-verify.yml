@@ -42,14 +42,20 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Build first so the whole-verify and step measurements see the dist/
+      # a developer checkout already has (the startup require-graph suite
+      # fails collection without it in CI, by design since #2341).
+      - name: Build application for startup probes
+        run: bun run build
+
       - name: Measure verification steps
-        run: node scripts/checks/changed/measure-verify.mjs --out measure-verify.json
+        run: node scripts/checks/changed/measure-verify.mjs --out temp/measure-verify.json
 
       - name: Upload measurement results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measure-verify-results
-          path: measure-verify.json
+          path: temp/measure-verify.json
           if-no-files-found: error
           retention-days: 90
