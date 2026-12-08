@@ -2,7 +2,7 @@ import {
   type EmailDeliveryTransaction,
   emailDeliveryTransactionBrand,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
-import type { AuthTransactionClient } from '@/modules/auth/shared/infrastructure/auth-prisma';
+import type { AuthTransactionClient } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 export class EmailDeliveryTransactionAdapter
   implements EmailDeliveryTransaction

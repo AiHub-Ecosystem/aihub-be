@@ -1149,7 +1149,10 @@ describe('external Auth import boundary fixtures', () => {
       ),
     ).toBe(true);
     expect(
-      matches(pathNot, 'src/modules/auth/shared/infrastructure/auth-prisma.ts'),
+      matches(
+        pathNot,
+        'src/modules/auth/shared/infrastructure/persistence/auth-prisma.ts',
+      ),
     ).toBe(false);
   });
 
@@ -1206,7 +1209,7 @@ describe('external Auth import boundary fixtures', () => {
     writeFileSync(
       cliPrivateProbe,
       [
-        "import '@/modules/auth/shared/infrastructure/postgres-user-account-status.repository';",
+        "import '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';",
         'export const probe = true;',
         '',
       ].join('\n'),
@@ -1255,7 +1258,7 @@ describe('external Auth import boundary fixtures', () => {
       expect(cliPublicProbeViolations).toEqual([]);
       expect(cliPrivateProbeViolations).toHaveLength(1);
       expect(cliPrivateProbeViolations[0]?.to).toContain(
-        '/auth/shared/infrastructure/postgres-user-account-status.repository',
+        '/auth/shared/infrastructure/persistence/postgres-user-account-status.repository',
       );
     } finally {
       rmSync(publicProbe, { force: true });

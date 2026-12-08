@@ -9,7 +9,7 @@ import {
 import {
   type AuthSqlClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 /**

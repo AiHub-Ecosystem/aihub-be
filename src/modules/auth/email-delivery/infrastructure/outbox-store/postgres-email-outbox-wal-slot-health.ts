@@ -1,10 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
 import type { EmailOutboxWalSlotHealth } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import { oneOf } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
   type AuthSqlClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { oneOf } from '@/modules/auth/shared/infrastructure/auth-row';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 export async function readEmailOutboxWalSlotHealth(
   client: AuthSqlClient,

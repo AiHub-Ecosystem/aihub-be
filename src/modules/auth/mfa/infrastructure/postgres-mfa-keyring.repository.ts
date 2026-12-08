@@ -6,7 +6,7 @@ import type {
 import {
   type AuthRepositoryClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 type ClosableClient = AuthRepositoryClient & {
   readonly close?: () => Promise<void>;

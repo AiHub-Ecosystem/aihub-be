@@ -10,17 +10,17 @@ import type {
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
 import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
-import {
-  type AuthRepositoryClient,
-  type AuthTransactionClient,
-  authQueryRows,
-  authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   LOCK_ACCOUNT_SQL,
   lockActivePasswordIdentity,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import {
+  type AuthRepositoryClient,
+  type AuthTransactionClient,
+  authQueryRows,
+  authTransaction,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
 
 export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {

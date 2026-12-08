@@ -11,7 +11,7 @@ import {
   type AuthSqlClient,
   authQueryRows,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 const EMAIL_OUTBOX_CLAIM_LOCK = 'auth-email-outbox-claim';
 

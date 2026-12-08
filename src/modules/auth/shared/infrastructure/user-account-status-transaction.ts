@@ -7,16 +7,16 @@ import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public
 import type { UserAccountClosureReason } from '@/modules/auth/shared/application/user-account-closure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import {
+  authStoreError,
+  isAccountStatus,
+} from '@/modules/auth/shared/infrastructure/auth-row';
+import {
   type AuthRepositoryClient,
   type AuthSqlClient,
   type AuthTransactionClient,
   authQueryRows,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
-  authStoreError,
-  isAccountStatus,
-} from '@/modules/auth/shared/infrastructure/auth-row';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { ulid } from 'ulid';
 
 /*

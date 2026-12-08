@@ -5,13 +5,13 @@ import {
   loadedKeyVersions,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
-  type AuthSqlClient,
-  authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
   dateValue,
   integerValue,
 } from '@/modules/auth/shared/infrastructure/auth-row';
+import {
+  type AuthSqlClient,
+  authQueryRows,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 // RESERVE_SQL binds fingerprintAddresses' retained versions as $4, never

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { createOperatorEmailOutbox } from '@/modules/auth/public/email-outbox';
-import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-closure.repository';
+import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-closure.repository';
 import { avatarObjectKey } from '@/modules/avatar/domain/avatar';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';
 import type { Pool } from 'pg';

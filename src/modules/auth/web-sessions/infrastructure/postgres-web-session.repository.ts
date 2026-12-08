@@ -2,7 +2,7 @@ import { authorizeMfaSession } from '@/modules/auth/shared/infrastructure/auth-m
 import {
   type AuthRepositoryClient,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { insertWebSession } from '@/modules/auth/shared/infrastructure/web-session-statements';
 import type {
   CreateWebSessionInput,

@@ -15,7 +15,7 @@ import {
   type AuthRepositoryClient,
   authQueryRows,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import {
   cancelVerificationSignIn,
   findActiveActorId,

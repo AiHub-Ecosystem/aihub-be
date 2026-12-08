@@ -3,7 +3,7 @@ import type { MfaSessionProof } from '@/modules/auth/mfa/application/auth-mfa-re
 import {
   type AuthSqlClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 declare const admitted: unique symbol;
 

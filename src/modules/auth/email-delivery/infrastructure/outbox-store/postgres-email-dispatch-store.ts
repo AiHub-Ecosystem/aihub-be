@@ -1,6 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
+  EMAIL_DELIVERY_KINDS,
+  type EmailDeliveryKind,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import {
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
   EMAIL_DELIVERY_REQUEST_STATUSES,
@@ -23,14 +27,10 @@ import type {
   PersistedEmailDeliveryKind,
 } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
-  EMAIL_DELIVERY_KINDS,
-  type EmailDeliveryKind,
-} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
-import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
-import { authQueryRows } from '@/modules/auth/shared/infrastructure/auth-prisma';
+import { authQueryRows } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import type { Prisma } from '@prisma-client/client';
 import {

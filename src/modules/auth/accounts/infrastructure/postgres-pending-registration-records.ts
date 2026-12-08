@@ -2,7 +2,7 @@ import type { PendingRegistrationRecordPort } from '@/modules/auth/accounts/appl
 import {
   type AuthRepositoryClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 // One statement, so an account and its identity and tokens go together or not
 // at all. `SKIP LOCKED` leaves an account a registration or a verification

@@ -19,14 +19,14 @@ import {
   lockUndeliverableRecipientFingerprints,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
-  authQueryRows,
-  authTransaction,
-  isUniqueViolation,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
   EnvelopeCipher,
   type EnvelopeKeyring,
 } from '@/modules/auth/shared/infrastructure/envelope-cipher';
+import {
+  authQueryRows,
+  authTransaction,
+  isUniqueViolation,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 import { UNDELIVERABLE_RECIPIENT_ADDRESS_CIPHER_MESSAGES } from './undeliverable-recipient-address-cipher';
 

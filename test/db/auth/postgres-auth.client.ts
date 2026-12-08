@@ -1,7 +1,7 @@
 import {
   authQueryRows,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { createPrismaClient } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 

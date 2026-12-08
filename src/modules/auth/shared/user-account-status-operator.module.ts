@@ -5,13 +5,13 @@ import type {
   UserAccountClosurePort,
 } from './application/user-account-closure.port';
 import type { UserAccountStatusPort } from './application/user-account-status.port';
+import { isAccountStatus } from './infrastructure/auth-row';
 import {
   type AuthTransactionClient,
   authQueryRows,
-} from './infrastructure/auth-prisma';
-import { isAccountStatus } from './infrastructure/auth-row';
-import { PostgresUserAccountClosureRepository } from './infrastructure/postgres-user-account-closure.repository';
-import { PostgresUserAccountStatusRepository } from './infrastructure/postgres-user-account-status.repository';
+} from './infrastructure/persistence/auth-prisma';
+import { PostgresUserAccountClosureRepository } from './infrastructure/persistence/postgres-user-account-closure.repository';
+import { PostgresUserAccountStatusRepository } from './infrastructure/persistence/postgres-user-account-status.repository';
 
 export async function lockUserAccountStatus(
   transaction: AuthTransactionClient,

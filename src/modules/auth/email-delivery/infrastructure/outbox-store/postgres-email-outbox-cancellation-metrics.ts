@@ -5,11 +5,11 @@ import {
   EMAIL_DELIVERY_KINDS,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxCancellationSample } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
+import { oneOf } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
   type AuthSqlClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { oneOf } from '@/modules/auth/shared/infrastructure/auth-row';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 const CANCELLATION_TIMESTAMP_SQL = `
   SELECT kind, cancel_reason AS reason,

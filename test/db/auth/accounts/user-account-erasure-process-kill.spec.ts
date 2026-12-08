@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { ulid } from 'ulid';
 
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
-import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-erasure.repository';
+import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,

@@ -23,7 +23,7 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'the Identity form of the seam and its unscoped pre-tenant form',
   ],
   [
-    'src/modules/auth/shared/infrastructure/auth-prisma.ts',
+    'src/modules/auth/shared/infrastructure/persistence/auth-prisma.ts',
     'Auth sessions and accounts, not Organization-owned rows',
   ],
   [

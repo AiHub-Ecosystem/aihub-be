@@ -11,12 +11,12 @@ import {
   fingerprintAddresses,
   lockUndeliverableRecipientFingerprints,
 } from '@/modules/auth/shared/infrastructure/address-window-counter';
+import { EnvelopeCipher } from '@/modules/auth/shared/infrastructure/envelope-cipher';
 import {
   type AuthRepositoryClient,
   authQueryRows,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { EnvelopeCipher } from '@/modules/auth/shared/infrastructure/envelope-cipher';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import {
   recordResendWebhookClassification,

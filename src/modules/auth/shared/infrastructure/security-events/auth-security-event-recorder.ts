@@ -5,11 +5,11 @@ import {
   type AuthSecurityEvent,
   type AuthSecurityEventRecorderPort,
 } from '@/modules/auth/shared/application/auth-security-event.port';
+import { AUTH_KEY_ID_RULE } from '@/modules/auth/shared/infrastructure/envelope-cipher';
 import {
   incrementAuthSecurityEvent,
   incrementMfaSeedFailure,
 } from './auth-security-event-metric';
-import { AUTH_KEY_ID_RULE } from './envelope-cipher';
 
 @Injectable()
 export class AuthSecurityEventRecorder

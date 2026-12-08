@@ -7,12 +7,12 @@ import {
   type SessionAdmission,
   assertAdmitted,
 } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
+import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   type AuthSqlClient,
   type AuthTransactionClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { RefreshSessionRowInput } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
 
 /**

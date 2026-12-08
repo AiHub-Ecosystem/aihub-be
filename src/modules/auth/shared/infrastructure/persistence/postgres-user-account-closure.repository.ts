@@ -14,12 +14,12 @@ import type {
 } from '@/modules/auth/shared/application/user-account-closure.port';
 import { closeDecision } from '@/modules/auth/shared/application/user-account-status.policy';
 import { authorizeMfaSession } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
+import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
   authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import {
   lockActorAndTarget,
   recordStatusAudit,

@@ -68,7 +68,7 @@ import { AUTH_RATE_LIMITER } from './rate-limit/application/auth-rate-limiter.po
 import { AuthRateLimitModule } from './rate-limit/public/auth-rate-limit.module';
 import { AUTH_CLOCK, type AuthClock } from './shared/application/auth-clock';
 import { AUTH_SECURITY_EVENT_RECORDER } from './shared/application/auth-security-event.port';
-import { AuthSecurityEventRecorder } from './shared/infrastructure/auth-security-event-recorder';
+import { AuthSecurityEventRecorder } from './shared/infrastructure/security-events/auth-security-event-recorder';
 import {
   REVOKE_USER_ACCESS_TOKEN,
   type RevokeUserAccessTokenPort,

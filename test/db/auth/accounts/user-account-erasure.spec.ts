@@ -16,8 +16,8 @@ import {
   createOperatorUserAccountClosureRepository,
   createUserAccountErasure,
 } from '@/modules/auth/public/user-account-status';
-import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-closure.repository';
-import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-erasure.repository';
+import { PostgresUserAccountClosureRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-closure.repository';
+import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 import {
   eraseAccountInvitations,
   findInvitationCredentials,

@@ -5,7 +5,7 @@ import {
 import {
   type AuthRepositoryClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { UserAccessTokenRevocationRecordPort } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 
 const REVOKE_SQL = `

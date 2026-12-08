@@ -4,8 +4,8 @@ import type {
 } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
 import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 
-import type { AuthSqlClient } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { authStoreError } from '@/modules/auth/shared/infrastructure/auth-row';
+import type { AuthSqlClient } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 /** The two columns of a credential row that decide whether it can be acted on. */
 interface CredentialState {

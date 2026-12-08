@@ -6,17 +6,17 @@ import {
   authorizeMfaSession,
 } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
+  insertEmailDelivery,
+  insertRefreshSession,
+  lockIssuableIdentity,
+} from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import {
   type AuthRepositoryClient,
   type AuthTransactionClient,
   authQueryRows,
   authTransaction,
   isUniqueViolation,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
-  insertEmailDelivery,
-  insertRefreshSession,
-  lockIssuableIdentity,
-} from '@/modules/auth/shared/infrastructure/local-auth-statements';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { insertWebSession } from '@/modules/auth/shared/infrastructure/web-session-statements';
 import {
   type VerificationAccountFacts,

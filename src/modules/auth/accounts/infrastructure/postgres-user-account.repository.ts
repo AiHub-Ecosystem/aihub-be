@@ -10,17 +10,17 @@ import type {
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
-import {
-  type AuthRepositoryClient,
-  authQueryRows,
-  authTransaction,
-  isUniqueViolation,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { isAccountStatus } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
   LOCK_PASSWORD_IDENTITY_SQL,
   insertEmailDelivery,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import {
+  type AuthRepositoryClient,
+  authQueryRows,
+  authTransaction,
+  isUniqueViolation,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 /**
  * One User Account: registration, the login-identity lookup, and the status

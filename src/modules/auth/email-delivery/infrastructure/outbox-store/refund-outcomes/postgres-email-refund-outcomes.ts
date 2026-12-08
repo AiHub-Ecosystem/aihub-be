@@ -3,7 +3,7 @@ import type { EmailRefundUnresolvedAgeSample } from '@/modules/auth/email-delive
 import {
   type AuthSqlClient,
   authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 
 const EMAIL_REFUND_UNRESOLVED_AGE_SQL = [
   "SELECT CASE WHEN kind = ANY($2::text[]) THEN kind ELSE 'unknown' END AS kind,",

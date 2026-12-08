@@ -7,17 +7,17 @@ import type {
   PasswordResetTokenCheckResult,
   PasswordResetTokenRepositoryPort,
 } from '@/modules/auth/password-reset/application/password-reset-token-repository.port';
-import {
-  type AuthRepositoryClient,
-  authQueryRows,
-  authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
 import { isAccountStatus } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
   insertEmailDelivery,
   lockIssuableIdentity,
   lockOwningAccount,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import {
+  type AuthRepositoryClient,
+  authQueryRows,
+  authTransaction,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { cancelVerificationSignIn } from '@/modules/auth/shared/infrastructure/user-account-status-transaction';
 import { revokeUserWebSessions } from '@/modules/auth/shared/infrastructure/web-session-statements';
 

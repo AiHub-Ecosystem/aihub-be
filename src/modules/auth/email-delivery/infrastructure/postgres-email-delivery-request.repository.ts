@@ -33,13 +33,13 @@ import {
 
 import { isRecord } from '@/common/is-record';
 import {
-  type AuthSqlClient,
-  authQueryRows,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
   integerValue,
   oneOf,
 } from '@/modules/auth/shared/infrastructure/auth-row';
+import {
+  type AuthSqlClient,
+  authQueryRows,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import { claimEmailDeliveryRequests } from './outbox-store/email-delivery-claim';
 import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from './outbox-store/email-delivery-stale-settlement';
 import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from './outbox-store/email-delivery-wal.constants';

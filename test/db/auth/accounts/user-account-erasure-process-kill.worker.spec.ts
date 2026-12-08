@@ -1,4 +1,4 @@
-import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/postgres-user-account-erasure.repository';
+import { PostgresUserAccountErasureRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   eraseAccountInvitations,

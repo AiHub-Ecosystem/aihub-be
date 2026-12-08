@@ -8,8 +8,8 @@ import type {
   EraseAccountAvatar,
   EraseUserAccountPort,
 } from './shared/application/user-account-erasure.port';
-import type { AuthTransactionClient } from './shared/infrastructure/auth-prisma';
-import { PostgresUserAccountErasureRepository } from './shared/infrastructure/postgres-user-account-erasure.repository';
+import type { AuthTransactionClient } from './shared/infrastructure/persistence/auth-prisma';
+import { PostgresUserAccountErasureRepository } from './shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 
 export function createUserAccountErasure(
   prisma: PrismaClientHolder['prisma'],

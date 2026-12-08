@@ -33,8 +33,8 @@ import {
   ERASE_USER_ACCOUNT,
   type EraseAccountAvatar,
 } from './shared/application/user-account-erasure.port';
-import type { AuthTransactionClient } from './shared/infrastructure/auth-prisma';
-import { PostgresUserAccountClosureRepository } from './shared/infrastructure/postgres-user-account-closure.repository';
+import type { AuthTransactionClient } from './shared/infrastructure/persistence/auth-prisma';
+import { PostgresUserAccountClosureRepository } from './shared/infrastructure/persistence/postgres-user-account-closure.repository';
 import { createUserAccountErasure } from './user-account-erasure-operator.module';
 
 type ClosureServicePorts = ConstructorParameters<

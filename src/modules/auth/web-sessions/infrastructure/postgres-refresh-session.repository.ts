@@ -3,16 +3,16 @@ import {
   authorizeMfaSession,
 } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
 import {
-  type AuthRepositoryClient,
-  type AuthTransactionClient,
-  authQueryRows,
-  authTransaction,
-} from '@/modules/auth/shared/infrastructure/auth-prisma';
-import {
   LOCK_ACCOUNT_SQL,
   insertRefreshSession,
   lockOwningAccount,
 } from '@/modules/auth/shared/infrastructure/local-auth-statements';
+import {
+  type AuthRepositoryClient,
+  type AuthTransactionClient,
+  authQueryRows,
+  authTransaction,
+} from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type {
   CreateRefreshSessionInput,
   RefreshSessionRepositoryPort,
