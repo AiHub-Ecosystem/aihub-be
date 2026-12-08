@@ -19,7 +19,7 @@ type Mutation = Exclude<ClaimOwnedMethod<EmailDispatchPollerPort>, 'claim'>;
 type Identity = { id: string; owner: string; claim: Date };
 type ContractCase = {
   report?: true;
-  stale: 'throws' | 'false' | 'noop';
+  stale: 'throws' | 'false' | 'refused';
   run: (identity: Identity) => Promise<unknown>;
   expected: object;
 };
@@ -134,7 +134,7 @@ const cases = {
     },
   },
   releaseUnspentAttempt: {
-    stale: 'noop',
+    stale: 'refused',
     run: ({ id, owner }) =>
       store.releaseUnspentAttempt({
         id,
@@ -244,7 +244,7 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
             error: 'Email delivery request is not in a queued state',
           },
           false: { value: false },
-          noop: { value: undefined },
+          refused: { value: 'refused' },
         }[contract.stale],
       );
       expect(

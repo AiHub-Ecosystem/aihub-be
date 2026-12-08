@@ -98,6 +98,7 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
 
     await expect(reserve(id, ADDRESS)).resolves.toEqual({
       leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+      reservationGeneration: 1,
     });
     expect(await attempts(id)).toBe(1);
   });
@@ -135,6 +136,7 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
 
       await expect(reserve(id, ADDRESS)).resolves.toEqual({
         leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+        reservationGeneration: 1,
       });
 
       await listing.query('COMMIT');
@@ -164,6 +166,7 @@ describe('reserveAttempt and the Undeliverable Recipient List', () => {
 
     await expect(reserve(id, ADDRESS)).resolves.toEqual({
       leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+      reservationGeneration: 1,
     });
   });
 

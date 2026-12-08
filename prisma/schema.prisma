@@ -165,6 +165,8 @@ model EmailDeliveryRequest {
   providerMessageId                String?  @unique(map: "email_delivery_requests_provider_message_id_key") @map("provider_message_id")
   /// Durable evidence that one identified attempt reservation ought to be refunded (#2351 prototype).
   refundIntent                    Json?    @map("refund_intent")
+  /// Reservation refund recovery lookup, limited to queued uncommitted intents (#2353).
+  @@index([kind, lastAttemptAt], map: "email_delivery_requests_refund_intent_idx", where: raw("(status = 'queued'::text AND refund_intent IS NOT NULL AND refund_committed_at IS NULL)"))
   /// Monotonic identity for one successful attempt reservation.
   reservationGeneration           Int      @default(0) @map("reservation_generation") // bounded by the three-attempt lifecycle; squawk-ignore prefer-bigint-over-int
   /// Durable evidence that an unspent reservation refund committed.
