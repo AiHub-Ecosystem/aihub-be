@@ -23,7 +23,7 @@ function isApiKeyGeneratorModule(value) {
 // and the SWC `_export` getter hides `generateApiKey` from cjs-module-lexer,
 // so the named import never resolves.
 const apiKeyGeneratorModuleUrl = new URL(
-  '../../../dist/modules/identity/api-keys/application/organization-api-key-generator.js',
+  '../../../../dist/modules/identity/api-keys/application/organization-api-key-generator.js',
   import.meta.url,
 );
 const apiKeyModule = /** @type {{default: unknown}} */ (

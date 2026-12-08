@@ -8,8 +8,8 @@ import {
   parseDownstreamQueued,
   percentile,
   summarizeProbeSamples,
-} from './argon2-contention-probe.mjs';
-import { runProcess } from './capacity-benchmark-process.mjs';
+} from './probes/argon2-contention-probe.mjs';
+import { runProcess } from './runner/capacity-benchmark-process.mjs';
 import {
   adaptiveConcurrencyChecks,
   appendStreamingMarkerChunk,
@@ -33,7 +33,7 @@ import {
   summarizeRepetitions,
   taggedMetricValues,
   task1PayloadFromFixture,
-} from './capacity-benchmark-utils.mjs';
+} from './support/capacity-benchmark-utils.mjs';
 
 await test('adaptive concurrency passes when the limiter refused and the queue stayed bounded', () => {
   assert.deepEqual(
@@ -92,7 +92,7 @@ await test('adaptive concurrency fails when no grading run saw a refusal', () =>
 /** @typedef {{samples: Array<{errorCount: number}>, acceptedP99Ms: Spread | null, goodputRps: Spread | null, overloadChangePercent: Spread | null, timeToBaselineSeconds: Spread | null, p50Ms: Spread | null, p95Ms: Spread | null, p99Ms: Spread, sampleVerdict: string}} RouteSummary */
 /** @typedef {{completionP99Ms: Spread, samples: Array<{status: string, count: number}>}} PathSummary */
 /** @typedef {{p95Ms: Spread | null, samples: Array<{failures: number, missedSamples: number}>}} ProbeSummary */
-/** @typedef {NonNullable<ReturnType<typeof import('./capacity-benchmark-utils.mjs').summarizeRepetitions>>} RepetitionSummary */
+/** @typedef {NonNullable<ReturnType<typeof import('./support/capacity-benchmark-utils.mjs').summarizeRepetitions>>} RepetitionSummary */
 /** @typedef {RepetitionSummary['stages'][number]} StageSummary */
 
 await test('reads Argon2 queue counters from Prometheus exposition', () => {
@@ -459,7 +459,7 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
     'inconclusive',
   );
 
-  /** @type {import('./capacity-benchmark-utils.mjs').BenchmarkReport} */
+  /** @type {import('./support/capacity-benchmark-utils.mjs').BenchmarkReport} */
   const measured = report(1, 10, 'sufficient');
   const [baseline] = measured.runs;
   assert.ok(baseline);

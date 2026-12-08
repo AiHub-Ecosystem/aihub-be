@@ -67,11 +67,11 @@
     "scripts/runtime/runtime-entrypoint.mjs",
     // Compose invokes these through bind mounts and a separate k6 container,
     // so their runtime edges are outside Knip's JavaScript import graph.
-    "scripts/ops/capacity-benchmark/capacity-benchmark-k6.js",
-    "scripts/ops/capacity-benchmark/capacity-benchmark-seed.mjs",
-    "scripts/ops/capacity-benchmark/capacity-benchmark-reset-refresh-tokens.mjs",
-    "scripts/ops/capacity-benchmark/capacity-benchmark-start-app.mjs",
-    "scripts/ops/capacity-benchmark/capacity-benchmark-support.mjs",
+    "scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js",
+    "scripts/ops/capacity-benchmark/runner/capacity-benchmark-seed.mjs",
+    "scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs",
+    "scripts/ops/capacity-benchmark/runner/capacity-benchmark-start-app.mjs",
+    "scripts/ops/capacity-benchmark/support/capacity-benchmark-support.mjs",
     // #1018 type-check probes are standalone tsc project entries, not imports.
     "scripts/ops/kysely-evaluation/kysely-types-probe.ts",
     "scripts/ops/kysely-evaluation/empty-types-probe.ts",

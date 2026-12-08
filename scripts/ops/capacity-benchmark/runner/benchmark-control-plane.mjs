@@ -10,8 +10,8 @@ import { Pool } from 'pg';
 
 const require = createRequire(import.meta.url);
 const prismaClientModule =
-  /** @type {typeof import('../../../dist/generated/prisma/client.js')} */ (
-    require('../../../dist/generated/prisma/client.js')
+  /** @type {typeof import('../../../../dist/generated/prisma/client.js')} */ (
+    require('../../../../dist/generated/prisma/client.js')
   );
 const { PrismaClient } = prismaClientModule;
 
@@ -179,7 +179,7 @@ function parseSeedCounts(value) {
   };
 }
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ORGANIZATION_COUNT = 100;
 const ORGANIZATION_ID = `bench_org_${String(ORGANIZATION_COUNT - 1).padStart(3, '0')}`;
 const API_KEY_COUNT = 100_000;

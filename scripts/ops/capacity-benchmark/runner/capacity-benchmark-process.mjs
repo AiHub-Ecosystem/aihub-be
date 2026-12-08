@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../..',
+  '../../../..',
 );
 
 /** @typedef {import('node:child_process').StdioOptions} StdioOptions */

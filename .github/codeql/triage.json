@@ -122,19 +122,19 @@
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "19eb00630cfa3a02:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "baf8cd325c89a376:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },
     {
       "ruleId": "js/user-controlled-bypass",
-      "path": "scripts/ops/capacity-benchmark/argon2-contention-probe.mjs",
+      "path": "scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs",
       "fingerprint": "60066774f378005:1",
       "reason": "Benchmark flags are chosen by the operator running the probe; not reachable from a request."
     },

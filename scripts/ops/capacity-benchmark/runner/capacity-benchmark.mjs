@@ -6,7 +6,6 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
 import {
   adaptiveConcurrencyChecks,
   appendStreamingMarkerChunk,
@@ -26,15 +25,16 @@ import {
   parseDockerImageIdentity,
   parseDockerStats,
   summarizeGradedPathTimings,
-} from './capacity-benchmark-utils.mjs';
+} from '../support/capacity-benchmark-utils.mjs';
+import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
 
 /** @typedef {'writing_task1' | 'writing_task2' | 'speaking_multipart' | 'speaking_json'} GradingRouteName */
 /** @typedef {'login' | 'refresh' | 'web_session_exchange'} AuthRouteName */
 /** @typedef {GradingRouteName | AuthRouteName} BenchmarkRouteName */
 /** @typedef {BenchmarkRouteName | 'mixed_grading' | 'auth_and_grading'} BenchmarkWorkload */
 /** @typedef {{p50: number | null, p95: number | null, p99: number | null}} Percentiles */
-/** @typedef {import('./capacity-benchmark-utils.mjs').PathPercentiles} PathPercentiles */
-/** @typedef {import('./capacity-benchmark-utils.mjs').PathTimings} PathTimings */
+/** @typedef {import('../support/capacity-benchmark-utils.mjs').PathPercentiles} PathPercentiles */
+/** @typedef {import('../support/capacity-benchmark-utils.mjs').PathTimings} PathTimings */
 /** @typedef {{count: number, requestsPerSecond: number, deadlineMs: number}} RouteGoodput */
 /** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
 /** @typedef {{count: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, errorCount: number, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
@@ -56,7 +56,7 @@ import {
 /** @typedef {{errors: number | Record<string, number>, redisRoundTripDelayMs: number}} StubStats */
 
 const scriptPath = fileURLToPath(import.meta.url);
-const repositoryRoot = path.resolve(path.dirname(scriptPath), '../../..');
+const repositoryRoot = path.resolve(path.dirname(scriptPath), '../../../..');
 const composeFile = path.join(
   repositoryRoot,
   'scripts/ops/capacity-benchmark/capacity-benchmark.compose.yml',
@@ -155,21 +155,21 @@ await Promise.all([
   copyFile(
     path.join(
       repositoryRoot,
-      'scripts/ops/capacity-benchmark/capacity-benchmark-k6.js',
+      'scripts/ops/capacity-benchmark/k6/capacity-benchmark-k6.js',
     ),
     k6ScriptSnapshot,
   ),
   copyFile(
     path.join(
       repositoryRoot,
-      'scripts/ops/capacity-benchmark/capacity-benchmark-utils.mjs',
+      'scripts/ops/capacity-benchmark/support/capacity-benchmark-utils.mjs',
     ),
     utilsScriptSnapshot,
   ),
   copyFile(
     path.join(
       repositoryRoot,
-      'scripts/ops/capacity-benchmark/argon2-contention-probe.mjs',
+      'scripts/ops/capacity-benchmark/probes/argon2-contention-probe.mjs',
     ),
     argon2ProbeScriptSnapshot,
   ),
@@ -388,7 +388,7 @@ try {
   /** @type {Record<GradingRouteName, number>} */
   const deadlines = gradingRouteDeadlinesMs;
   const mixedRuns =
-    /** @type {import('./capacity-benchmark-utils.mjs').BenchmarkRun[]} */ (
+    /** @type {import('../support/capacity-benchmark-utils.mjs').BenchmarkRun[]} */ (
       runs.filter((run) => run.workload === 'mixed_grading')
     );
   const mixedSafeRate = highestPassingRate(
@@ -403,7 +403,7 @@ try {
       {
         deadlineMs: deadlines[name],
         highestPassingRateRps: highestPassingRate(
-          /** @type {import('./capacity-benchmark-utils.mjs').BenchmarkRun[]} */ (
+          /** @type {import('../support/capacity-benchmark-utils.mjs').BenchmarkRun[]} */ (
             runs.filter((run) => run.workload === name)
           ),
           [name],
@@ -1066,7 +1066,7 @@ async function runK6({
         '--no-deps',
         'seed',
         'node',
-        'scripts/ops/capacity-benchmark/capacity-benchmark-reset-refresh-tokens.mjs',
+        'scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs',
       ],
       { timeout: 60_000, killProcessGroup: true, killSignal: 'SIGKILL' },
     );

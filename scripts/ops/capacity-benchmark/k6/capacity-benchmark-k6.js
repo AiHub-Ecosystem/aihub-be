@@ -10,7 +10,7 @@ import {
   hasOneUserPerVu,
   isGradingRouteName,
   task1PayloadFromFixture,
-} from './capacity-benchmark-utils.mjs';
+} from '../support/capacity-benchmark-utils.mjs';
 
 /** @typedef {'writing_task1' | 'writing_task2' | 'speaking_multipart' | 'speaking_json'} GradingRouteName */
 /** @typedef {GradingRouteName | 'login' | 'refresh' | 'web_session_exchange'} RouteName */

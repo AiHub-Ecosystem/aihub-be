@@ -205,7 +205,7 @@ were absent from earlier rows; the `JOB_COLUMNS` copy was confirmed directly.
 - B1, I6 and the other consolidations closed under #1315 leave three known
   residual spellings, each kept on purpose: the billing statement's
   `excluded_replays` writes the complement (`billable_requests = 0`) by hand;
-  `scripts/ops/capacity-benchmark/benchmark-control-plane.mjs` and
+  `scripts/ops/capacity-benchmark/runner/benchmark-control-plane.mjs` and
   `scripts/ops/postgres-query-plan-baseline/query-set.ts` keep a comment-synced
   copy of the usage aggregate because scripts do not import `src`; and three
   guards still test `organizationStatus !== 'active'` under their own row locks

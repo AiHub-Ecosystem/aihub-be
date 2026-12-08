@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
-import { summarizeRepetitions } from './capacity-benchmark-utils.mjs';
+import { summarizeRepetitions } from '../support/capacity-benchmark-utils.mjs';
 
 /** @typedef {{p50: number | null, p95: number | null, p99: number | null}} Percentiles */
 /** @typedef {{count: number, p50: number | null, p95: number | null, p99: number | null}} PathPercentiles */
