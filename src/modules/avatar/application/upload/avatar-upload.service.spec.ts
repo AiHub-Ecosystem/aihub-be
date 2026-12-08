@@ -6,13 +6,13 @@ import {
   RasterImageProcessingAbortedError,
   serializeRasterImageProcessing,
 } from '@/common/image/raster-image';
-import { InMemoryAvatarRepository } from '@/modules/avatar/testing/in-memory-avatar.repository';
 import type {
   AvatarStoragePort,
   ListedAvatarObject,
   StagedAvatarObject,
   StoredAvatarObject,
-} from './avatar-storage.port';
+} from '@/modules/avatar/application/avatar-storage.port';
+import { InMemoryAvatarRepository } from '@/modules/avatar/testing/in-memory-avatar.repository';
 import { AvatarUploadImageSanitizer } from './avatar-upload-image-sanitizer';
 import {
   AVATAR_OPEN_UPLOAD_MAX,

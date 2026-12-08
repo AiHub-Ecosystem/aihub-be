@@ -23,7 +23,7 @@ type CoreOwner = OwnerBase<'production'>;
 import type {
   AvatarAuditEvent,
   AvatarRepositoryPort,
-} from './avatar-repository.port';
+} from '@/modules/avatar/application/avatar-repository.port';
 import { storageUnavailable } from './avatar-upload-session.policy';
 import type { AvatarCoreStorageAdapter } from './avatar-upload-session.storage-adapter';
 import {

@@ -1,6 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { uploadNotFound } from '@/common/errors/upload-errors';
+import type { AvatarStoragePort } from '@/modules/avatar/application/avatar-storage.port';
 import {
   AVATAR_COMPLETION_WINDOW_MS,
   AVATAR_MAX_BYTES,
@@ -8,7 +9,6 @@ import {
   isAvatarContentType,
 } from '@/modules/avatar/domain/avatar';
 import type { UploadSessionStoragePort } from '@/modules/uploads/public';
-import type { AvatarStoragePort } from './avatar-storage.port';
 import { storageUnavailable } from './avatar-upload-session.policy';
 
 function storedTooLarge(): AppError {

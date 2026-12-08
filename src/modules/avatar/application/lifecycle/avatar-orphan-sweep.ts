@@ -5,11 +5,11 @@ import {
 } from '@/modules/avatar/domain/avatar';
 import type { UploadSessionSweep } from '@/modules/uploads/public';
 
-import type { AvatarRepositoryPort } from './avatar-repository.port';
+import type { AvatarRepositoryPort } from '@/modules/avatar/application/avatar-repository.port';
 import type {
   AvatarStoragePort,
   ListedAvatarObject,
-} from './avatar-storage.port';
+} from '@/modules/avatar/application/avatar-storage.port';
 
 export interface AvatarSweepSummary {
   /** Every object storage listed under the Avatar prefix. */

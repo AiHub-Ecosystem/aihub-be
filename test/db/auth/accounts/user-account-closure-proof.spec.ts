@@ -22,8 +22,8 @@ import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-ra
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/allow-all-auth-rate-limiter';
 import { verifiedUserAccessToken } from '@/modules/auth/testing/user-access-token-verifier.stub';
 import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/user-access-token.port';
-import { AvatarErasure } from '@/modules/avatar/application/avatar-erasure';
 import type { StoredAvatarObject } from '@/modules/avatar/application/avatar-storage.port';
+import { AvatarErasure } from '@/modules/avatar/application/lifecycle/avatar-erasure';
 import { avatarObjectKey } from '@/modules/avatar/domain/avatar';
 import { PostgresAvatarRepository } from '@/modules/avatar/infrastructure/postgres-avatar.repository';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';

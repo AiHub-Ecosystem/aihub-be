@@ -15,8 +15,8 @@ import {
 import type {
   AvatarAuditEvent,
   AvatarRepositoryPort,
-} from './avatar-repository.port';
-import type { AvatarStoragePort } from './avatar-storage.port';
+} from '@/modules/avatar/application/avatar-repository.port';
+import type { AvatarStoragePort } from '@/modules/avatar/application/avatar-storage.port';
 import {
   AvatarCoreRepositoryAdapter,
   avatarChanged,

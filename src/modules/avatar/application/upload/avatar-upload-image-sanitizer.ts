@@ -5,6 +5,7 @@ import {
   sanitizeRasterImage,
   serializeRasterImageProcessing,
 } from '@/common/image/raster-image';
+import type { AvatarStoragePort } from '@/modules/avatar/application/avatar-storage.port';
 import {
   AVATAR_COMPLETION_WINDOW_MS,
   AVATAR_MAX_BYTES,
@@ -12,7 +13,6 @@ import {
   type AvatarContentType,
   avatarObjectKey,
 } from '@/modules/avatar/domain/avatar';
-import type { AvatarStoragePort } from './avatar-storage.port';
 import { reserveAvatarRasterImageProcessing } from './avatar-upload.policy';
 
 export interface SanitizedAvatarUpload {

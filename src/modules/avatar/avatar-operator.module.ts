@@ -2,12 +2,12 @@ import type { S3Client } from '@aws-sdk/client-s3';
 
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 
+import type { AvatarRepositoryPort } from './application/avatar-repository.port';
+import type { AvatarStoragePort } from './application/avatar-storage.port';
 import {
   AvatarErasure,
   type AvatarErasureStatus,
-} from './application/avatar-erasure';
-import type { AvatarRepositoryPort } from './application/avatar-repository.port';
-import type { AvatarStoragePort } from './application/avatar-storage.port';
+} from './application/lifecycle/avatar-erasure';
 import { PostgresAvatarRepository } from './infrastructure/postgres-avatar.repository';
 import {
   type AvatarStorageOptions,

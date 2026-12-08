@@ -1,9 +1,9 @@
+import type { AvatarRepositoryPort } from '@/modules/avatar/application/avatar-repository.port';
+import type { AvatarStoragePort } from '@/modules/avatar/application/avatar-storage.port';
 import {
   avatarObjectKey,
   isAvatarObjectKey,
 } from '@/modules/avatar/domain/avatar';
-import type { AvatarRepositoryPort } from './avatar-repository.port';
-import type { AvatarStoragePort } from './avatar-storage.port';
 
 const OBJECTS_PER_PASS = 20;
 const PASS_DEADLINE_MS = 20_000;

@@ -1,9 +1,9 @@
-import { AvatarOrphanSweep } from './avatar-orphan-sweep';
-import type { AvatarRepositoryPort } from './avatar-repository.port';
+import type { AvatarRepositoryPort } from '@/modules/avatar/application/avatar-repository.port';
 import type {
   AvatarStoragePort,
   ListedAvatarObject,
-} from './avatar-storage.port';
+} from '@/modules/avatar/application/avatar-storage.port';
+import { AvatarOrphanSweep } from './avatar-orphan-sweep';
 
 const KEY =
   'users/usr_01J00000000000000000000000/avatar/ava_01J00000000000000000000001/original';

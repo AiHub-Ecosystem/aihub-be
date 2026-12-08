@@ -130,7 +130,7 @@ also stores is the one fact the ceilings need: a count of outstanding grants.
 6. A grant that has outlived its URL holds no slot, so an abandoned upload
    frees its slot without any cleanup job. Grants need no sweep of their own.
 
-The values live in `src/modules/avatar/application/avatar-upload.policy.ts`
+The values live in `src/modules/avatar/application/upload/avatar-upload.policy.ts`
 beside the use case that applies them.
 
 ### Considered options for the ceilings

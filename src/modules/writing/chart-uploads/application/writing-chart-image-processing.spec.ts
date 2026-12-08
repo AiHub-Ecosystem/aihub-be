@@ -1,5 +1,5 @@
 import { RasterImageProcessingCapacityError } from '@/common/image/raster-image';
-import { reserveAvatarRasterImageProcessing } from '@/modules/avatar/application/avatar-upload.policy';
+import { reserveAvatarRasterImageProcessing } from '@/modules/avatar/application/upload/avatar-upload.policy';
 import { serializeWritingChartImageProcessing } from './writing-chart-image-processing';
 import { reserveWritingChartRasterImageProcessing } from './writing-chart-upload.policy';
 

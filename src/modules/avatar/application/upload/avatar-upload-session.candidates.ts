@@ -7,11 +7,11 @@ import type {
   UploadSessionRepositoryPort,
 } from '@/modules/uploads/public';
 
-import type { AvatarRepositoryPort } from './avatar-repository.port';
+import type { AvatarRepositoryPort } from '@/modules/avatar/application/avatar-repository.port';
 import type {
   AvatarStoragePort,
   ListedAvatarObject,
-} from './avatar-storage.port';
+} from '@/modules/avatar/application/avatar-storage.port';
 
 export class AvatarCoreCandidateSource
   implements

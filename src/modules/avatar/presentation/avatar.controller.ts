@@ -26,7 +26,7 @@ import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import {
   AvatarUploadService,
   type PublishedAvatar,
-} from '@/modules/avatar/application/avatar-upload.service';
+} from '@/modules/avatar/application/upload/avatar-upload.service';
 import { AVATAR_CACHE_CONTROL } from '@/modules/avatar/domain/avatar';
 
 function authenticatedUser(request: FastifyRequest): {
