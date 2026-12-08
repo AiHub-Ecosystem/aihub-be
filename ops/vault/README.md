@@ -184,8 +184,9 @@ and update only `api_keys.last_used_at`. It cannot change control-plane data.
 
 `email-limits.json` holds `email_send_budget_url`, a dedicated login on the
 Production database with access only to `email_daily_send_budgets`, and
-`email_send_rate_url`, the dedicated shared Redis connection for the Resend
-account-wide email pace. Every deployment using the Resend account shares both.
+`email_send_rate_url`, the `aihub_email_limiter` user on `redis-production`
+(`redis://aihub_email_limiter:<password>@redis-production:6379/2`, ADR-0245),
+for the Resend account-wide email pace. Every deployment using the Resend account shares both.
 The WAL URLs are direct PostgreSQL connections for dedicated `LOGIN
 REPLICATION` users with `pg_monitor` access, one per environment database.
 They bypass PgBouncer and are not pooler credentials.
@@ -222,11 +223,12 @@ the application runtime identity cannot read it.
 
 Use a dedicated Redis ACL user limited to the two keys the limiter touches: the
 pacing key `aihub:resend:email-send-rate:last-reservation-ms` and the
-provider-outage state `aihub:resend:email-provider-outage` (ADR-0122). Create it
-with exactly this grant, replacing `<password>` and `<limiter-db>`:
+provider-outage state `aihub:resend:email-provider-outage` (ADR-0122). Declare it
+in the `redis-production` config file with exactly this grant, replacing
+`<password>` and `<limiter-db>` (`2`):
 
 ```text
-ACL SETUSER aihub_email_limiter on ><password> resetkeys ~aihub:resend:email-send-rate:last-reservation-ms ~aihub:resend:email-provider-outage -@all +select|<limiter-db> +client|setinfo +info +eval +time +get +set +hget +hmget +hset +hdel +pexpire +del
+user aihub_email_limiter on ><password> resetkeys ~aihub:resend:email-send-rate:last-reservation-ms ~aihub:resend:email-provider-outage -@all +select|<limiter-db> +client|setinfo +info +eval +time +get +set +hget +hmget +hset +hdel +pexpire +del
 ```
 
 `SELECT` is limited to the limiter database; `CLIENT SETINFO` and `INFO` are
@@ -235,9 +237,8 @@ call. `redis-email-send-rate-limiter.acl.spec.ts` compares this line with the
 keys and commands in the source, so a script that reads a new key or runs a new
 command fails CI until this grant is updated. Redis refuses an ungranted key with
 `NOPERM` and the limiter then reports itself unavailable, so no email is sent;
-apply any change to this line to the running Redis too. Persist the user with
-`ACL SAVE` against a configured, durable ACL file before storing its URL in
-Vault. Verify authentication and a read-only script with that user, and use
+apply any change to this line to the config file and, with `ACL SETUSER`, to
+the running Redis. Verify authentication and a read-only script with that user, and use
 `ACL DRYRUN` to verify `SET` access without reserving a real send slot.
 
 Deliver both the Role ID and the Secret ID to Vault Agent through the

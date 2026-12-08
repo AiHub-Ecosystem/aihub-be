@@ -113,14 +113,14 @@ groups:
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#postgresql
 
       - alert: AIHUBRedisMemoryAboveBound
-        expr: redis_memory_used_bytes{job="aihub-redis"} > 214748365
+        expr: redis_memory_used_bytes{job="aihub-redis"} > 0.75 * (redis_memory_max_bytes{job="aihub-redis"} > 0)
         for: 5m
         labels:
           severity: warning
           owner: aihub-operations
         annotations:
-          summary: "AIHUB Redis used more than 80% of configured maxmemory"
-          description: "Redis memory is above 80% of the observed 256 MiB maxmemory setting. Recheck the configured bound after Redis changes."
+          summary: "AIHUB Redis used more than 75% of its maxmemory"
+          description: "{{ $labels.redis }} Redis memory is above 75% of its own maxmemory (spec 04-redis F.6). It runs noeviction, so writes fail when it is full."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#redis
 
       - alert: AIHUBRedisCommandLatencyAboveBound
@@ -279,7 +279,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "cefa03f273d18d6ff2ed943dce014d638cc32e9e993087f0082e52cdf7bffb30"
+          rules_sha256: "d4a4c918c7819f84c9ae5b0172c1a23ab4476f081301ed5a5b00eb95112671ec"
 
   - name: aihub-speaking-grading-jobs
     rules:

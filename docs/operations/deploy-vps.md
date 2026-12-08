@@ -1,11 +1,11 @@
 # VPS deployment
 
 This is the production baseline for the single-node Compose deployment. It uses
-the existing production `aihub-db` and Wispace Redis, and renders downstream
+the existing production `aihub-db`, runs one Redis per Runtime tier
+(`redis-production`, `redis-sandbox`; ADR-0245), and renders downstream
 runtime credentials through Vault Agent. When sandbox isolation is enabled,
 `app-sandbox` is a second container from the same image. Its usage,
-idempotency, and dispatch budgets use `aihub_sandbox` and Redis logical
-database `/1`; Organization, API-key, and identity-configuration records stay
+idempotency, and dispatch budgets use `aihub_sandbox` and `redis-sandbox`; Organization, API-key, and identity-configuration records stay
 in the production control-plane database and are read through a least-privilege
 database login.
 
@@ -52,8 +52,8 @@ are implemented and verified. This decision is recorded in
 - A Production Vault AppRole that can read only Production bundles, and a
   separate Sandbox AppRole that can read only Sandbox bundles when Sandbox is
   enabled.
-- A Vault operator session that can provision the AIHUB bundles, including the
-  existing Wispace Redis credential, without using the runtime identity.
+- A Vault operator session that can provision the AIHUB bundles without using
+  the runtime identity.
 - A CA file trusted by Vault and a role ID plus Secret ID file for each Agent.
   The Agent needs both; a role ID and the shared Docker gateway are not enough.
 - A release image in the registry, or a local Docker build.
@@ -257,18 +257,19 @@ directories, then provision each directory to its own Vault path:
 // sandbox/database.json
 {"url":"postgresql://<sandbox-only-login>:<password>@aihub-db:5432/aihub_sandbox","sandbox_control_plane_read_url":"postgresql://aihub_sandbox_reader:<password>@aihub-db:5432/aihub","email_send_budget_url":"postgresql://<email-budget-login>:<password>@aihub-db:5432/aihub","sandbox_email_wal_url":"postgresql://<email-wal-sandbox>:<password>@aihub-db:5432/aihub_sandbox"}
 // production/redis.json
-{"url":"redis://<production-user>:<password>@redis.aihubproduction.com:6379/0","email_send_rate_url":"redis://<shared-limiter-user>:<password>@redis.aihubproduction.com:6379/2"}
+{"url":"redis://:<password>@redis-production:6379/0"}
 // sandbox/redis.json
-{"url":"redis://<sandbox-only-user>:<password>@redis.aihubproduction.com:6379/1","email_send_rate_url":"redis://<shared-limiter-user>:<password>@redis.aihubproduction.com:6379/2"}
+{"sandbox_url":"redis://:<password>@redis-sandbox:6379/1"}
+// production/email-limits.json, written to secret/aihub/shared/email-limits
+{"email_send_budget_url":"postgresql://<email-budget-login>:<password>@aihub-db:5432/aihub","email_send_rate_url":"redis://aihub_email_limiter:<password>@redis-production:6379/2"}
 ```
 
 The application reads only its tier's URLs from Vault Agent at startup; neither
-URL is passed through Compose interpolation. Set the same dedicated
-`email_send_rate_url` in both bundles, separate from the environment-specific
-`url` values, so Production and Sandbox share the account limiter. The Sandbox
-database and environment-specific Redis credentials must be valid only for
-their Sandbox data stores. Redis database `/1` alone is not an isolation
-boundary; use an ACL identity limited to Sandbox keys and commands.
+URL is passed through Compose interpolation. Both tiers read the one
+`email_send_rate_url` from the shared path, so Production and Sandbox share
+the account limiter. The Sandbox database credentials must be valid only for
+their Sandbox data stores; each Redis password is valid only for its own
+instance (ADR-0245).
 
 The email daily budget URL in both database bundles is the same shared
 Production database, authenticated with a dedicated login. After migration
@@ -1424,12 +1425,8 @@ docker network inspect "${AIHUB_DATABASE_NETWORK:-aihub_aihub-network}" >/dev/nu
 docker inspect --format '{{.State.Health.Status}}' aihub-db
 ```
 
-The production Redis endpoint is `redis.aihubproduction.com:6379`; verify that
-the VPS firewall permits the Redis protocol before starting the gateway. Do not
-grant the AIHUB runtime AppRole access to the `wispace-bots` path; the operator
-copies only the required password into the AIHUB `redis` bundle. Redis `/1` is not a
-durable isolation boundary: it keeps sandbox counters/cache keys out of the
-production logical database, while Postgres remains the durable boundary.
+Each Runtime tier has its own Redis in this Compose project; see
+[AIHUB Redis](#aihub-redis). Neither publishes a port.
 
 ### Postgres backups
 
@@ -1694,35 +1691,53 @@ owner and mode `0700`. Run `bun run vault:smoke` with
 `production` as the Production AppRole: each passes only when its own paths
 are readable and every path of the other tier is denied.
 
-### Sandbox Redis
+### AIHUB Redis
 
-`redis-sandbox` keeps Sandbox cache, counter, queue and pub/sub state off the
-shared Redis, whose `default` login Production uses. Write its config once,
-readable only by the Redis user:
+Each Runtime tier has its own Redis (ADR-0245): `redis-production` and
+`redis-sandbox` run the same pinned image on the `backend` network, publish
+no port, and hold only state Postgres can rebuild. Each reads one config file,
+readable only by the Redis user (owner `999:1000`, mode `0400`), at
+`AIHUB_PRODUCTION_REDIS_CONFIG_FILE` and `AIHUB_SANDBOX_REDIS_CONFIG_FILE`:
 
 ```text
 requirepass <generated password>
+user aihub_exporter on ><exporter password> resetkeys resetchannels -@all +ping +info +client|setname +latency|latest +memory|stats
 bind * -::*
 port 6379
-appendonly yes
-appendfsync everysec
-save ""
+appendonly no
+save 900 1
 maxmemory 256mb
 maxmemory-policy noeviction
 ```
 
-Install it at `AIHUB_SANDBOX_REDIS_CONFIG_FILE` with owner `999:1000` and mode
-`0400`, and put `redis://:<password>@redis-sandbox:6379/1` in the Sandbox
-`redis` bundle as `sandbox_url`. The email send-rate counter stays on the
-shared Redis as a Shared connection.
+The `redis-production` file also declares `aihub_email_limiter` with the
+grant in `ops/vault/README.md`, so Sandbox reaches the shared email pace with
+that user alone. Each app logs in as `default` on its own instance: put
+`redis://:<password>@redis-production:6379/0` in the Production `redis`
+bundle as `url`, and `redis://:<password>@redis-sandbox:6379/1` in the
+Sandbox bundle as `sandbox_url`. The exporter's password map is described in
+`docs/operations/aihub-observability.md`.
 
-### Start the Sandbox agent and Redis
+To rotate a Redis password without downtime, overlap the old and new one:
 
-CD never starts or recreates `vault-agent-sandbox` or `redis-sandbox`; Sandbox
-app slots start with `--no-deps` and need both running. Start them once, and
-again after changing their configuration:
+1. Add the new password to the user on the running instance with
+   `ACL SETUSER <user> ><new>`. The user, `default` included, then accepts both
+   passwords.
+2. Put the new password in the config file, and in Vault or the exporter's
+   password map.
+3. Recreate the matching Vault Agent so it renders the new URL, then deploy so
+   every app slot reconnects with it; recreate `redis-exporter` for its map.
+4. Remove the old password with `ACL SETUSER <user> <<old>`, then confirm the
+   config file and the running ACL agree with `ACL LIST`.
+
+### Start the agents and Redis
+
+CD never starts or recreates the Vault Agents or the Redis instances; app slots
+start with `--no-deps` and need them running. Start them once, and again after
+changing their configuration:
 
 ```sh
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --no-deps redis-production
 docker compose --env-file .env.production -f docker-compose.production.yml   --profile sandbox up -d --no-deps vault-agent-sandbox redis-sandbox
 ```
 
@@ -1826,8 +1841,8 @@ image still using it. The pre-Web-Session image rejects the new
 is unsafe. Production and staging use the following coordinated cutover, with
 planned downtime for the application:
 
-For #438, `redis.json` must contain the same dedicated `email_send_rate_url` in
-the Production and Sandbox Vault bundles. Verify Resend's account `limit` and
+For #438, both tiers read the one dedicated `email_send_rate_url` from
+`secret/aihub/shared/email-limits`. Verify Resend's account `limit` and
 `duration`, then set the positive `AIHUB_EMAIL_SEND_RATE_LIMIT` and
 `AIHUB_EMAIL_SEND_RATE_DURATION_MS` values in `.env.production` before the
 cutover. The connection loader rejects unknown fields, so do not render the new

@@ -53,10 +53,21 @@ scrape_configs:
       - targets: [172.27.0.1:9100]
         labels: { host: monitoring }
 
+  # One exporter on the Production host scrapes each AIHUB Redis (ADR-0245).
   - job_name: aihub-redis
+    metrics_path: /scrape
     static_configs:
-      - targets: [aihub-redis-exporter:9121]
-        labels: { host: monitoring, redis: aihub }
+      - targets: [redis://aihub_exporter@redis-production:6379]
+        labels: { host: production, redis: production }
+      - targets: [redis://aihub_exporter@redis-sandbox:6379]
+        labels: { host: production, redis: sandbox }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [redis]
+        target_label: instance
+      - target_label: __address__
+        replacement: 172.27.0.1:19106
 
   - job_name: aihub-blackbox
     static_configs:

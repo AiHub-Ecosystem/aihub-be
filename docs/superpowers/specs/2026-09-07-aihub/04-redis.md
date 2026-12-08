@@ -78,7 +78,7 @@ Nightly job:    SELECT count(*) FROM usage_records
 
 The Redis counter acts as a **fast gating heuristic**; `usage_records` is the definitive number used for invoicing. The nightly job reconciles the counter against truth, ensuring any intraday drift never impacts billing.
 
-**A missing counter is never zero usage (#371).** The shared Redis can lose a key to a restart, eviction, or `FLUSHDB` (#348). When the current month's key is absent, admission rebuilds it from `usage_records` with the reconciliation job's filter and writes it with `SET NX`, so concurrent requests seed it once (one durable read per process, the first writer across processes). `aihub_quota_counter_seeds_total{outcome}` counts each rebuild. If the durable read fails, the request is admitted as `quota_unverified`, or refused with retryable `503 REDIS_UNAVAILABLE` for a hard-stop Organization. A post-result increment never recreates a missing counter at 1; it leaves the rebuild to the next admission.
+**A missing counter is never zero usage (#371).** Redis can lose a key to a restart or a `FLUSHDB`, and a new instance starts empty (#348). When the current month's key is absent, admission rebuilds it from `usage_records` with the reconciliation job's filter and writes it with `SET NX`, so concurrent requests seed it once (one durable read per process, the first writer across processes). `aihub_quota_counter_seeds_total{outcome}` counts each rebuild. If the durable read fails, the request is admitted as `quota_unverified`, or refused with retryable `503 REDIS_UNAVAILABLE` for a hard-stop Organization. A post-result increment never recreates a missing counter at 1; it leaves the rebuild to the next admission.
 
 Exceeded quota → `429 QUOTA_EXCEEDED`, with `retry_after_ms` calculated to the start of the next calendar month plus a fixed per-Organization offset of 0–10 minutes, so hard-stopped Organizations do not all return at 00:00 UTC on the 1st (#403).
 
@@ -167,6 +167,10 @@ A **hung** Redis is far more dangerous than a **dead** Redis. A dead Redis trigg
 ### `maxmemory-policy noeviction`, NOT `allkeys-lru`
 
 All keys declare explicit TTLs, so memory consumption is naturally bounded and minimal (tens of megabytes). With `allkeys-lru`, Redis might silently evict the quota counter of an organization nearing its ceiling — **resetting their quota back to 0**. Under `noeviction`, an out-of-memory condition cleanly triggers write errors, which are caught and handled by the fail-open paths in [§F.5](#f5-what-happens-when-redis-dies-item-by-item-decisions). Alert configured at 75% maxmemory.
+
+### Placement: One Instance per Runtime Tier
+
+Each Runtime tier has its own Redis on the app host, reachable only on the private Compose network ([ADR-0245](../../../adr/0245-each-runtime-tier-has-its-own-redis-on-the-app-host.md)). A logical database on a shared server is not an access boundary, and its memory is not a budget of its own.
 
 ### Persistence: Unnecessary
 

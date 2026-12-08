@@ -147,6 +147,8 @@ x-app-service: &app-service
   depends_on:
     vault-agent:
       condition: service_healthy
+    redis-production:
+      condition: service_healthy
   healthcheck: &app-healthcheck
     test:
       [
@@ -233,11 +235,12 @@ services:
       - ./ops/vault/templates/email-wal-secrets.json.ctmpl:/etc/aihub/vault/email-wal-secrets.json.ctmpl:ro
       - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub
 
-  # The Sandbox tier's own Redis (ADR-0244): a logical database on the shared
-  # server is not an access boundary, and pub/sub is server-wide. It holds
-  # cache, counters and queue state only; durable state stays in Postgres.
-  redis-sandbox:
-    image: redis:7-alpine
+  # Each Runtime tier has its own Redis on this host (ADR-0244, ADR-0245): a
+  # logical database on a shared server is not an access boundary, and pub/sub
+  # is server-wide. It holds cache, counter and queue state only; durable state
+  # stays in Postgres. No port is published, so it never leaves this host.
+  redis-sandbox: &aihub-redis
+    image: redis:8.8.0-alpine
     logging: *container-logging
     profiles: [sandbox]
     restart: unless-stopped
@@ -265,6 +268,15 @@ services:
       timeout: 3s
       start_period: 10s
       retries: 3
+
+  # Production's Redis also holds the email send-rate Shared connection, which
+  # Sandbox reaches through a user limited to its two keys (ADR-0245).
+  redis-production:
+    <<: *aihub-redis
+    profiles: []
+    volumes:
+      - ${AIHUB_PRODUCTION_REDIS_CONFIG_FILE:?AIHUB_PRODUCTION_REDIS_CONFIG_FILE is required}:/usr/local/etc/redis/redis.conf:ro
+      - redis-production-data:/data
 
   pgbouncer-agent:
     image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
@@ -522,3 +534,4 @@ networks:
 
 volumes:
   redis-sandbox-data:
+  redis-production-data:

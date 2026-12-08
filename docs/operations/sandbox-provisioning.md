@@ -8,8 +8,8 @@ Organization, API-key, and identity-configuration records live in the
 production control-plane database. The Sandbox application reads those records
 through the restricted `sandbox_control_plane_read_url` Vault connection.
 Sandbox allowance policy, usage, idempotency records, and monthly dispatch
-reservations live in the Sandbox runtime database `aihub_sandbox`; Redis uses
-logical database `/1` for sandbox cache and pacing state.
+reservations live in the Sandbox runtime database `aihub_sandbox`; Sandbox cache and
+pacing state live on its own Redis, `redis-sandbox` (ADR-0244, ADR-0245).
 
 Customer keys created through the customer-facing key-creation path are bound to
 one public environment (Sandbox or Production) and issued under that
