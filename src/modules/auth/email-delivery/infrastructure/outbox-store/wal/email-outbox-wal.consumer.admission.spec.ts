@@ -2,12 +2,14 @@ import { Logger } from '@nestjs/common';
 import { LogicalReplicationService } from 'pg-logical-replication';
 
 import {
+  events,
   WalHarness,
+  coalescedAcks,
   deferred,
   installFakeReplicationTransport,
   pump,
   pumpUntil,
-} from '../../../../../../test/support/auth/email-wal-consumer.spec-support';
+} from '../../../../../../../test/support/auth/email-wal-consumer.spec-support';
 
 const ROUTINE = 'organization_invite_email';
 const NOTICE = 'password_changed_notification';
@@ -17,18 +19,6 @@ function requestIds(count: number, offset = 0): string[] {
   return Array.from(
     { length: count },
     (_, index) => `edr_${(index + offset).toString().padStart(26, '0')}`,
-  );
-}
-
-function events(
-  spy: { mock: { calls: unknown[][] } },
-  name: string,
-): unknown[][] {
-  return spy.mock.calls.filter(
-    ([entry]) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      (entry as { event?: unknown }).event === name,
   );
 }
 
@@ -270,7 +260,8 @@ describe('email outbox WAL admission recovery', () => {
     await pump();
     expect(harness.queuedIdsCalls).toHaveLength(readsAfterRecovery);
     expect(harness.clients).toHaveLength(1);
-    expect(jest.getTimerCount()).toBe(0);
+    // Only the connection-owned standby-status schedule remains.
+    expect(jest.getTimerCount()).toBe(1);
   });
 
   it('ignores a successful startup read released as its connection ends', async () => {
@@ -281,6 +272,9 @@ describe('email outbox WAL admission recovery', () => {
     const id = 'edr_00000000000000000000000001';
     harness.insert(id, RESET, 0);
     harness.client.terminate();
+    // Release the read only once the old connection is closed and the loop is
+    // in its reconnect wait, so the stale answer cannot be admitted.
+    await pumpUntil(() => jest.getTimerCount() === 1);
     gate.resolve();
     await pump();
     await jest.advanceTimersByTimeAsync(100);
@@ -300,7 +294,8 @@ describe('email outbox WAL admission recovery', () => {
   it('cancels the last-completion recovery timer at shutdown', async () => {
     await drainStartupBacklog();
     expect(harness.handoffs).toHaveLength(450);
-    expect(jest.getTimerCount()).toBe(1);
+    // The last-completion recovery timer plus the heartbeat interval.
+    expect(jest.getTimerCount()).toBe(2);
     await harness.stop();
     expect(jest.getTimerCount()).toBe(0);
     await jest.advanceTimersByTimeAsync(300_000);
@@ -357,7 +352,8 @@ describe('email outbox WAL admission recovery', () => {
       expect(harness.queuedIdsCalls).toHaveLength(readsBeforeOldResult);
       expect(harness.handoffs).toHaveLength(451);
       expect(harness.rows.get(newId)?.attempts).toBe(0);
-      expect(jest.getTimerCount()).toBe(0);
+      // The replacement connection keeps its own heartbeat interval.
+      expect(jest.getTimerCount()).toBe(1);
       expect(events(logs, 'email_outbox_wal_admission_read_recovered')).toEqual(
         [],
       );
@@ -396,7 +392,11 @@ describe('email outbox WAL admission recovery', () => {
     await pumpUntil(
       () => harness.rows.get(early)?.status === 'provider_accepted',
     );
-    expect(harness.client.connection.acks).toEqual(['0/A', '0/100', '0/200']);
+    expect(coalescedAcks(harness.client.connection.acks)).toEqual([
+      '0/A',
+      '0/100',
+      '0/200',
+    ]);
     expect(harness.confirmedLsn).toBe('0/200');
   });
 
@@ -447,7 +447,9 @@ describe('email outbox WAL admission recovery', () => {
         ).length === 453,
     );
     expect(harness.clients).toHaveLength(2);
-    expect(harness.clients[1]?.connection.acks).toEqual(['0/200']);
+    expect(coalescedAcks(harness.clients[1]?.connection.acks ?? [])).toEqual([
+      '0/200',
+    ]);
     expect(harness.confirmedLsn).toBe('0/200');
     expect(harness.handoffs).toHaveLength(453);
     expect(new Set(harness.handoffs).size).toBe(453);

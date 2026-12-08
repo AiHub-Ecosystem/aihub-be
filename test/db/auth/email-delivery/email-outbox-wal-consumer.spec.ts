@@ -18,8 +18,8 @@ import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/p
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { recordEmailOutboxFirstHandoff } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
-import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-wal.consumer';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
@@ -207,6 +207,14 @@ describe('email outbox WAL consumer', () => {
       [walSlot],
     );
     return result.rows[0]?.active === true;
+  }
+
+  async function senderPid(): Promise<number | null> {
+    const result = await pool.query<{ active_pid: number | null }>(
+      'SELECT active_pid FROM pg_replication_slots WHERE slot_name = $1',
+      [walSlot],
+    );
+    return result.rows[0]?.active_pid ?? null;
   }
 
   async function confirmedLsn(): Promise<string> {
@@ -483,6 +491,107 @@ describe('email outbox WAL consumer', () => {
     expect(drained).toBe(true);
     expect(sender.idempotencyKeys).toHaveLength(452);
     expect(new Set(sender.idempotencyKeys).size).toBe(452);
+  }, 240_000);
+
+  it('keeps one sender through sender-timeout windows while admission backpressure holds', async () => {
+    // Shorten the timeout this database hands to a new walsender; the
+    // consumer reads it on connect and must keep up with it (#2171).
+    await pool.query(
+      `DO $$ BEGIN
+         EXECUTE format(
+           'ALTER DATABASE %I SET wal_sender_timeout = %L',
+           current_database(), '6s'
+         );
+       END $$`,
+    );
+    try {
+      let backlogIds: string[] = [];
+      await commit(async (connection) => {
+        backlogIds = await invitationRetryBacklog(connection, 450);
+        return [];
+      });
+      const reads: Array<readonly string[]> = [];
+      await startConsumer({
+        queuedIds: (input) => {
+          reads.push(input.kinds);
+          return store.queuedIds(input);
+        },
+        readKinds: (ids) => store.readKinds(ids),
+        readDispatchStates: (ids) => store.readDispatchStates(ids),
+        readDispatchState: (id) => store.readDispatchState(id),
+      });
+      // Startup reconciliation holds all 450 routine positions until their
+      // one-minute retry timers fire, one hundred at a time.
+      expect(
+        await waitFor(
+          () =>
+            reads.filter(([kind]) => kind === 'organization_invite_email')
+              .length >= 5,
+          15_000,
+        ),
+      ).toBe(true);
+      const pid = await senderPid();
+      expect(pid).not.toBeNull();
+      // The last position the slot durably confirmed before the held commit.
+      const safeLsn = await confirmedLsn();
+
+      // A 451st routine commit waits for a routine position.
+      let blockedId = '';
+      await commit(async (connection) => {
+        blockedId = (await invitationRetryBacklog(connection, 1, 0))[0] ?? '';
+        return [blockedId];
+      });
+      // The reset committed behind it is admitted into protected capacity
+      // while the blocked handler keeps the stream paused.
+      let resetId = '';
+      await commit(async (connection) => {
+        resetId = await passwordReset(connection);
+        return [resetId];
+      });
+
+      // More than two real sender-timeout windows (6s each): the same backend
+      // must still own the slot, and liveness must not pass the held commit.
+      for (let tick = 0; tick < 3; tick += 1) {
+        // real-timer-ok: a walsender timeout only elapses in real time.
+        await sleep(5_000);
+        expect(await senderPid()).toBe(pid);
+        // Liveness repeats the safe prefix; it never acknowledges the held
+        // commit or its unfinished request.
+        expect(await acknowledgedPast(safeLsn)).toBe(false);
+        expect(sender.received.has(blockedId)).toBe(false);
+      }
+      expect(await slotActive()).toBe(true);
+      expect((await rows([blockedId]))[0]?.status).toBe('queued');
+      expect(await waitFor(() => sender.received.has(resetId), 10_000)).toBe(
+        true,
+      );
+
+      // Capacity frees at the one-minute retry, so the held commit and the
+      // backlog drain without a reconnect.
+      expect(await waitFor(() => sender.received.has(blockedId), 90_000)).toBe(
+        true,
+      );
+      expect(await waitFor(() => acknowledgedPast(safeLsn), 30_000)).toBe(true);
+      expect(
+        await waitFor(
+          async () =>
+            (await rows(backlogIds)).every(
+              (row) => row.status === 'provider_accepted',
+            ),
+          // The shared send-rate limiter paces 450 handoffs at ten per second.
+          120_000,
+        ),
+      ).toBe(true);
+      expect(await senderPid()).toBe(pid);
+    } finally {
+      await pool.query(
+        `DO $$ BEGIN
+           EXECUTE format(
+             'ALTER DATABASE %I RESET wal_sender_timeout', current_database()
+           );
+         END $$`,
+      );
+    }
   }, 240_000);
 
   it.each([

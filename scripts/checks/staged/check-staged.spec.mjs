@@ -177,6 +177,7 @@ await test('stops after the first failing staged check', () => {
 });
 
 await test('spawns Jest with connection strings and local .env keys stripped (#1894)', () => {
+  /** @type {{ env?: Record<string, string | undefined> } | undefined} */
   let jestOptions;
   runStagedChecks({
     stagedFiles: ['src/feature.ts'],
@@ -186,6 +187,7 @@ await test('spawns Jest with connection strings and local .env keys stripped (#1
     },
   });
 
+  assert.ok(jestOptions, 'Jest should be spawned with options');
   assert.deepEqual(jestOptions.env, expectedStrippedEnv());
 });
 

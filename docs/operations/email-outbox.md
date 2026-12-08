@@ -973,6 +973,37 @@ startup reconciliation dispatches the row. If it keeps rising after every
 replica runs the newer release, a writer is ahead of the reader rollout
 (ADR-0128).
 
+### Liveness during admission backpressure (#2171)
+
+Each replication connection owns a standby-status schedule that starts with
+its subscription, so staying alive does not depend on a blocked data handler
+finishing. The schedule repeats the connection's confirmed safe contiguous
+position: it starts from the slot's `confirmed_flush_lsn` and advances only
+after completion feedback for a fully durable commit prefix. Receiving later
+WAL never advances it, and no acknowledgement ever names a latest-received
+position.
+
+The interval comes from the effective `wal_sender_timeout` read on every new
+replication connection, before streaming starts. A positive timeout of at
+least three seconds uses one third of it, capped at ten seconds; a disabled
+timeout (`0`) uses ten seconds without changing the setting. An unreadable
+timeout, or a positive one below three seconds, refuses to stream: the
+consumer logs `email_outbox_wal_connection_failed` and retries on the normal
+five-second reconnect loop. Keep `wal_sender_timeout` at `0` or at least
+three seconds in any deployment running this consumer.
+
+A heartbeat or completion acknowledgement that throws or returns `false` ends
+that connection and lets the same five-second loop replace it; pending
+dispatches and request retry timers are preserved and replayed from the
+safe position. Lowering `wal_sender_timeout` while a connection is live can
+disconnect it before the reconnect reads the new value, so lower it together
+with a consumer restart. Liveness also assumes a functioning event loop and
+transport: a process stall longer than the timeout still disconnects.
+
+An active connection is not dispatch progress. Keeping the slot's consumer
+alive does not release WAL retained by unfinished requests; the queue-age and
+retained-byte signals above still describe delivery progress.
+
 #### Password-reset handoff latency
 
 `aihub_email_outbox_first_handoff_seconds{kind}` records one sample per
