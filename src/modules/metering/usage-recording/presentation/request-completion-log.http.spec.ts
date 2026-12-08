@@ -36,7 +36,7 @@ import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded
 import {
   type DispatchResult,
   OPERATION_DISPATCHER,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecution,
@@ -54,7 +54,7 @@ import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
 import {
   USAGE_REPOSITORY,
   type UsageRecord,
-} from '@/modules/metering/usage-recording/application/usage-repository.port';
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import { registerRequestHooks } from '@/register-request-hooks';
 import { getOwnPrototypeMethod } from '../../../../../test/support/gateway/own-prototype-method';
 

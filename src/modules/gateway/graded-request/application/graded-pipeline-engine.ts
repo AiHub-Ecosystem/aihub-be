@@ -25,14 +25,14 @@ import { requireOperationEnabled } from '@/modules/gateway/admission/application
 import type {
   RequestFor,
   ResponseFor,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   IdempotencyBackgroundLifecycle,
   IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type AdmitGradedRequestInput,
   admitGradedRequest,

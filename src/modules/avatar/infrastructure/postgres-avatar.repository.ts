@@ -12,7 +12,7 @@ import type {
 import {
   AVATAR_COMPLETION_LOCK_TRANSACTION_TIMEOUT_MS,
   AVATAR_LOCK_IDLE_TRANSACTION_TIMEOUT_MS,
-} from '@/modules/avatar/application/avatar-upload.policy';
+} from '@/modules/avatar/application/upload/avatar-upload.policy';
 import {
   type Avatar,
   isAvatarContentType,

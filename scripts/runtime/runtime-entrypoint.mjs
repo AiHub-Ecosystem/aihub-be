@@ -5,6 +5,10 @@ const runtimeConnectionModule = new URL(
   '../../dist/modules/secrets/infrastructure/runtime-connection.environment.js',
   import.meta.url,
 );
+const runtimeTierModule = new URL(
+  '../../dist/modules/secrets/infrastructure/runtime-tier.verification.js',
+  import.meta.url,
+);
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -13,6 +17,11 @@ function isRecord(value) {
 
 /** @param {unknown} value @returns {value is (options: {env: NodeJS.ProcessEnv, target?: 'runtime' | 'operator'}) => void} */
 function isRuntimeConnectionLoader(value) {
+  return typeof value === 'function';
+}
+
+/** @param {unknown} value @returns {value is (env: NodeJS.ProcessEnv) => Promise<void>} */
+function isRuntimeTierVerifier(value) {
   return typeof value === 'function';
 }
 
@@ -77,6 +86,26 @@ async function main() {
     env: process.env,
     target: connectionTarget,
   });
+
+  // Every deployed process passes here (API, migrations, operator commands),
+  // so a wrong declared Runtime tier stops before the target starts any
+  // background worker against the other tier's data (ADR-0243).
+  if (!existsSync(runtimeTierModule)) {
+    throw new Error('runtime tier verifier is unavailable');
+  }
+  const runtimeTier = /** @type {unknown} */ (
+    await import(runtimeTierModule.href)
+  );
+  const verifyRuntimeTier = isRecord(runtimeTier)
+    ? (runtimeTier.verifyRuntimeTier ??
+      (isRecord(runtimeTier.default)
+        ? runtimeTier.default.verifyRuntimeTier
+        : undefined))
+    : undefined;
+  if (!isRuntimeTierVerifier(verifyRuntimeTier)) {
+    throw new Error('runtime tier verifier is unavailable');
+  }
+  await verifyRuntimeTier(process.env);
 
   args.shift();
   // The target sees its own arguments: `runtime-entrypoint.mjs scripts/cli/cli.mjs

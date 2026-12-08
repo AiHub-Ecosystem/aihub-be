@@ -3,19 +3,22 @@ import type { QuotaCounterPort } from '@/modules/metering/quota/application/quot
 import type {
   MeteringFinalizeInput,
   MeteringStatus,
-} from './metering-finalizer.port';
-import type { MeteringFailureLoggerPort } from './metering-logger.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
 import type {
   MeteringTelemetryPort,
   MeteringWriteOutcome,
-} from './metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
+import type {
+  UsageRecord,
+  UsageRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
 import {
   DOWNSTREAM_USAGE_REPORTING,
   METERING_WRITE_TIMEOUT_MS,
   MeteringService,
   resolveMeteringStatus,
 } from './metering.service';
-import type { UsageRecord, UsageRepositoryPort } from './usage-repository.port';
 
 class FakeUsageRepository implements UsageRepositoryPort {
   readonly records: UsageRecord[] = [];

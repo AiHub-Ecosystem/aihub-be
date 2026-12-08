@@ -10,7 +10,7 @@ import {
   type RedisGatewayClient,
   createRedisGatewayClient,
 } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import {
   type PrismaClientHolder,
   createPrismaClient,

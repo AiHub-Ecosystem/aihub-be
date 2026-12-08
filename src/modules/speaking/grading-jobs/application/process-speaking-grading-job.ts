@@ -16,8 +16,8 @@ import type {
   MeteringFinalizeInput,
   MeteringStatus,
 } from '@/modules/metering/public/metering-finalizer';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
-import type { MeteringTelemetryPort } from '@/modules/metering/usage-recording/application/metering-telemetry.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type { MeteringTelemetryPort } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioUploadRepositoryPort,

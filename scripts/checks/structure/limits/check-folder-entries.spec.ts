@@ -71,6 +71,18 @@ describe('folder-entry ceiling check', () => {
     expect(result.output).toMatch(/Folder-entry ceiling check passed/);
   });
 
+  it('does not fail out-of-scope folders past every ceiling (#1823)', () => {
+    const result = runOnFixture({
+      'src/catalog': 21,
+      'src/modules/auth': 21,
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toContain(
+      'folder-entries watchlist: src/catalog holds 21 direct entries',
+    );
+  });
+
   it('fails when test/db gains an entry past its ceiling (#1829)', () => {
     const result = runOnFixture({ 'test/db': 16 });
 

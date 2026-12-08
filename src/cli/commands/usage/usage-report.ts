@@ -14,7 +14,7 @@ import {
   UsagePruneError,
   calculateUsageRetentionCutoff,
 } from '@/modules/metering/public/usage-retention';
-import { PostgresUsageCompletenessReportRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage-completeness-report.repository';
+import { PostgresUsageCompletenessReportRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-completeness-report.repository';
 
 export interface UsageReportCliInput {
   readonly databaseUrl: string;

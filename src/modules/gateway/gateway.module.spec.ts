@@ -10,7 +10,7 @@ import type { GradeTask1Request } from '@/contracts/writing/grading';
 import {
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import {

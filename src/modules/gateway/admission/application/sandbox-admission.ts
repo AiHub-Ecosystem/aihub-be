@@ -5,7 +5,7 @@ import {
   isPostgresUnavailable,
 } from '@/common/postgres/postgres-unavailable-error';
 import type { RequestContext } from '@/common/request-context/request-context';
-import { requireTimeLeft } from '@/modules/gateway/dispatch/application/dispatch-deadline';
+import { requireTimeLeft } from '@/modules/gateway/dispatch/application/policy/dispatch-deadline';
 import { quotaExceededError } from '@/modules/metering/public/quota-counter';
 import type { SandboxDispatchBudgetPort } from './sandbox-dispatch-budget.port';
 

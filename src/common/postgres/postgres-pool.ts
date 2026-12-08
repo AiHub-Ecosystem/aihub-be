@@ -19,6 +19,7 @@ import {
 import {
   PoolStarvationBreaker,
   isRetryableConnectError,
+  monotonicNow,
   nextBackoffMs,
 } from './postgres-pool-backoff';
 import {
@@ -30,6 +31,9 @@ import {
 const logger = new Logger('PostgresPool');
 const pools = new Map<PostgresPoolName, Set<Pool>>();
 const rolesByPool = new WeakMap<Pool, readonly PostgresConnectionRole[]>();
+
+// Every local duration below uses the monotonic clock (#2167), so wall-clock
+// steps cannot move a checkout's budget. Business timestamps keep their sources.
 
 export type PostgresTimeouts = Pick<
   PoolConfig,
@@ -199,9 +203,9 @@ class TransactionSafePool extends Pool {
       backoffMs: 0,
       retryTimer: undefined,
       refuseVerification: undefined,
-      expiresAt: Date.now() + POSTGRES_ACQUISITION_TIMEOUT_MS,
-      deadline: Date.now() + POSTGRES_ACQUISITION_TIMEOUT_MS,
-      ceiling: Date.now() + POSTGRES_RETRY_CEILING_MS,
+      expiresAt: monotonicNow() + POSTGRES_ACQUISITION_TIMEOUT_MS,
+      deadline: monotonicNow() + POSTGRES_ACQUISITION_TIMEOUT_MS,
+      ceiling: monotonicNow() + POSTGRES_RETRY_CEILING_MS,
       timer: setTimeout(
         () => this.expire(request),
         POSTGRES_ACQUISITION_TIMEOUT_MS,
@@ -229,7 +233,7 @@ class TransactionSafePool extends Pool {
     // attempt gets its own budget so a slow handshake is not mistaken for a
     // database outage.
     clearTimeout(request.timer);
-    request.expiresAt = Date.now() + POSTGRES_CONNECT_TIMEOUT_MS;
+    request.expiresAt = monotonicNow() + POSTGRES_CONNECT_TIMEOUT_MS;
     request.timer = setTimeout(
       () => this.expire(request),
       POSTGRES_CONNECT_TIMEOUT_MS,
@@ -243,7 +247,7 @@ class TransactionSafePool extends Pool {
    * together and the slot is not held for a further handshake budget.
    */
   private capRetry(request: PendingConnect): void {
-    const remaining = Math.max(1, request.ceiling - Date.now());
+    const remaining = Math.max(1, request.ceiling - monotonicNow());
     this.options.connectionTimeoutMillis = remaining;
     // The ceiling is always earlier than the first attempt's 3 s expiry, which
     // counts from a slot held no earlier than the request was made.
@@ -253,12 +257,18 @@ class TransactionSafePool extends Pool {
   }
 
   private attempt(request: PendingConnect): void {
-    const attemptStarted = Date.now();
+    // A retry resumed at/after its admission deadline (#2167) is refused with
+    // P2024 before any driver connection starts, even if its timer has not run.
+    if (request.attempts > 0 && monotonicNow() >= request.deadline) {
+      this.failStartedRequest(request);
+      return;
+    }
+    const attemptStarted = monotonicNow();
     const retried = request.attempts > 0;
     request.attempts += 1;
 
     const onConnect: PoolConnectCallback = (error, client, done) => {
-      if (!request.settled && Date.now() >= request.expiresAt)
+      if (!request.settled && monotonicNow() >= request.expiresAt)
         this.expire(request);
       if (request.settled) {
         if (client !== undefined) done(true);
@@ -270,7 +280,7 @@ class TransactionSafePool extends Pool {
           observePostgresConnectRetryLatency(
             this.poolName,
             client === undefined ? 'failure' : 'success',
-            Date.now() - attemptStarted,
+            monotonicNow() - attemptStarted,
           ),
         );
       }
@@ -279,7 +289,7 @@ class TransactionSafePool extends Pool {
         const delay = nextBackoffMs(request.backoffMs);
         if (
           isRetryableConnectError(failure) &&
-          Date.now() + delay < request.deadline
+          monotonicNow() + delay < request.deadline
         ) {
           request.backoffMs = delay;
           this.observe(() => observePostgresConnectRetry(this.poolName, delay));
@@ -290,11 +300,7 @@ class TransactionSafePool extends Pool {
           }, delay);
           return;
         }
-        clearTimeout(request.timer);
-        request.settled = true;
-        this.recordFailure();
-        this.releaseSlot();
-        this.deliverError(request, failure);
+        this.failStartedRequest(request, failure);
         return;
       }
       if (!this.verified.has(client)) {
@@ -339,7 +345,7 @@ class TransactionSafePool extends Pool {
   ): Promise<void> {
     const reason = await verifyPostgresUtc(client);
     if (request.settled) return;
-    if (Date.now() >= request.expiresAt) {
+    if (monotonicNow() >= request.expiresAt) {
       this.expire(request);
       return;
     }
@@ -356,12 +362,13 @@ class TransactionSafePool extends Pool {
 
   private expire(request: PendingConnect): void {
     if (request.settled) return;
-    request.settled = true;
+    // Leave the queue before feeding the breaker, or an opening breaker's
+    // drain would shed this same request and settle it twice.
     if (!request.started) {
       const index = this.waiting.indexOf(request);
       if (index >= 0) this.waiting.splice(index, 1);
     }
-    this.recordFailure();
+    this.beginFailure(request);
     request.refuseVerification?.();
     request.refuseVerification = undefined;
     if (request.retryTimer !== undefined) {
@@ -371,6 +378,13 @@ class TransactionSafePool extends Pool {
       this.releaseSlot();
     }
     this.deliverError(request, poolAcquisitionTimeout());
+  }
+
+  /** Settles a request failed once, clears its timer, and feeds the breaker. */
+  private beginFailure(request: PendingConnect): void {
+    request.settled = true;
+    clearTimeout(request.timer);
+    this.recordFailure();
   }
 
   private shed(request: PendingConnect): void {
@@ -432,44 +446,65 @@ class TransactionSafePool extends Pool {
     }
   }
 
+  /**
+   * Returns a held slot, reserving queued borrowers in FIFO order before
+   * notifying expired ones: an expired waiter's synchronous callback may
+   * re-enter pool.connect() and must not steal the freed slot. */
   private releaseSlot(): void {
     this.active -= 1;
-    const next = this.waiting.shift();
-    if (next !== undefined) this.start(next);
+    const expired: PendingConnect[] = [];
+    for (;;) {
+      if (this.active >= this.maxConnections) break;
+      const next = this.waiting.shift();
+      if (next === undefined) break;
+      if (monotonicNow() >= next.deadline) {
+        this.beginFailure(next);
+        expired.push(next);
+        continue;
+      }
+      this.start(next);
+    }
+    for (const request of expired)
+      this.deliverError(request, poolAcquisitionTimeout());
+  }
+
+  /**
+   * Settles a request that already holds a slot and returns its slot once.
+   * The original connection error is preserved when given; otherwise the
+   * request fails with the P2024 acquisition timeout.
+   */
+  private failStartedRequest(request: PendingConnect, error?: Error): void {
+    this.beginFailure(request);
+    this.releaseSlot();
+    this.deliverError(request, error ?? poolAcquisitionTimeout());
   }
 
   private guard(client: PoolClient, onRelease: () => void): PoolClient {
     const release = client.release.bind(client);
     let released = false;
-    const releaseSlot = () => {
+    const releaseSlot = (): void => {
       if (released) return;
       released = true;
       onRelease();
     };
-    client.release = (error?: Error | boolean): void => {
-      if (error !== undefined && error !== false) {
-        try {
-          release(error);
-        } finally {
-          releaseSlot();
-        }
-        return;
-      }
-      const status = client.getTransactionStatus();
-      if (status === 'I') {
-        try {
-          release();
-        } finally {
-          releaseSlot();
-        }
-        return;
-      }
-      this.onDiscard(client, status ?? 'unknown');
+    const releaseOnce = (call: () => void): void => {
       try {
-        release(internalError('PostgreSQL connection left a transaction open'));
+        call();
       } finally {
         releaseSlot();
       }
+    };
+    client.release = (error?: Error | boolean): void => {
+      if (error !== undefined && error !== false) {
+        releaseOnce(() => release(error));
+        return;
+      }
+      const status = client.getTransactionStatus();
+      if (status !== 'I') this.onDiscard(client, status ?? 'unknown');
+      const msg = 'PostgreSQL connection left a transaction open';
+      releaseOnce(() =>
+        status === 'I' ? release() : release(internalError(msg)),
+      );
     };
     return client;
   }

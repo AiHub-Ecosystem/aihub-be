@@ -15,8 +15,8 @@ import { recordDownstreamCredentialRejection } from '@/common/observability/metr
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
+import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
-import type { DispatchResult } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
 import type {
   OperationTransportPort,
   PreparedDispatch,

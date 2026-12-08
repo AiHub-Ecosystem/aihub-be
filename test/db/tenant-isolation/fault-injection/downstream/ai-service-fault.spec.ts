@@ -9,7 +9,7 @@ import type { GradeTask2Request } from '@/contracts/writing/grading';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import { CONCURRENCY_RETRY_AFTER_MS } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
-import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import {
   type RedisGatewayClient,

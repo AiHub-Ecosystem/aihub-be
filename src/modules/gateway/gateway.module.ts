@@ -63,17 +63,17 @@ import { RedisRateLimiter } from '@/modules/gateway/admission/infrastructure/red
 import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
 import { SheddingLevelStore } from '@/modules/gateway/admission/infrastructure/shedding/shedding-level.store';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/dispatch-attempt-policy';
-import {
-  DOWNSTREAM_RETRY_BUDGET,
-  type DownstreamRetryBudgetPort,
-} from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
-import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/guarded-operation-dispatcher';
-import { INTERNAL_TOKEN_ISSUER } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
 import {
   OPERATION_DISPATCHER,
   type OperationDispatcherPort,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { INTERNAL_TOKEN_ISSUER } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
+import {
+  DOWNSTREAM_RETRY_BUDGET,
+  type DownstreamRetryBudgetPort,
+} from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import {
   WRITING_PRACTICE_ROUTING,
   type WritingPracticeRoutingPort,
@@ -127,7 +127,7 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
   PersistenceModule,

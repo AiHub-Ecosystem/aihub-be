@@ -58,11 +58,25 @@ export const API_KEY_LAST_USED_THROTTLE_MS = 60_000;
 
 export const API_KEY_REPOSITORY = Symbol('API_KEY_REPOSITORY');
 
+/**
+ * Positive-fill authority captured before a durable lookup: the fill's deadline
+ * and the invalidation sequence it must not predate once a fence is lost.
+ */
+export interface ApiKeyCacheFillTicket {
+  readonly freshUntil: number;
+  readonly invalidationSequence: number;
+}
+
 export interface ApiKeyCachePort {
   /** undefined = cache miss, null = cached negative lookup. */
   get(hashHex: string): Promise<ApiKeyRecord | null | undefined>;
-  newPositiveFreshUntil(): number;
-  set(hashHex: string, record: ApiKeyRecord, freshUntil: number): Promise<void>;
+  /** Taken before the durable lookup whose result the fill will cache. */
+  beginPositiveFill(): ApiKeyCacheFillTicket;
+  set(
+    hashHex: string,
+    record: ApiKeyRecord,
+    ticket: ApiKeyCacheFillTicket,
+  ): Promise<void>;
   setMiss(hashHex: string): Promise<void>;
   delete(
     hashHex: string,

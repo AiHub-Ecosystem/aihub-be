@@ -5,7 +5,7 @@ import type {
   DispatchResult,
   RequestFor,
   ResponseFor,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type {
   MeteringEvidence,
   MeteringGatheredEvidence,

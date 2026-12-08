@@ -4,7 +4,7 @@ import type {
   MeteringModel,
   MeteringTelemetry,
   MeteringUsage,
-} from './metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 function nonNegativeInteger(value: unknown): number | undefined {
   return isUsableCount(value) ? value : undefined;

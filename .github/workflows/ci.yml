@@ -1360,7 +1360,7 @@ jobs:
           docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
             | node scripts/ci/compose/check-production-compose-logs.cjs
 
-      - name: Validate production Compose defaults and trusted proxy
+      - name: Validate production Compose defaults, trusted proxy and Runtime tier
         env:
           AIHUB_EMAIL_SEND_RATE_LIMIT: "1"
           AIHUB_EMAIL_SEND_RATE_DURATION_MS: "1000"
@@ -1371,6 +1371,8 @@ jobs:
           set -o pipefail
           docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
             | node scripts/ci/compose/check-trusted-proxy-compose.cjs
+          docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
+            | node scripts/ci/compose/check-runtime-tier-compose.cjs
 
       # Built and loaded into this runner's daemon, not pushed: the boot check
       # below has to start the exact image, and buildx cannot both load an image

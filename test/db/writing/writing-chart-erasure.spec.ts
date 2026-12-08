@@ -1,6 +1,6 @@
 import { ulid } from 'ulid';
 
-import { WRITING_CHART_UPLOAD_URL_TTL_SECONDS } from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
+import { WRITING_CHART_UPLOAD_URL_TTL_SECONDS } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import {
   writingChartPublishedKey,
   writingChartStagingKey,

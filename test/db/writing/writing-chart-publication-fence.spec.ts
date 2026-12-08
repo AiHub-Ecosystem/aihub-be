@@ -7,9 +7,9 @@ import { UploadSessionService } from '@/modules/uploads/public';
 import {
   writingChartUploadSessionPolicy,
   writingChartUploadVerification,
-} from '@/modules/writing/chart-uploads/application/writing-chart-upload-session.policy';
-import type { WritingChartUploadRepositoryPort } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
-import { WritingChartUploadService } from '@/modules/writing/chart-uploads/application/writing-chart-upload.service';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload-session.policy';
+import type { WritingChartUploadRepositoryPort } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
+import { WritingChartUploadService } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.service';
 import type {
   WritingChartAsset,
   WritingChartContentType,

@@ -242,8 +242,8 @@ git commit -m "refactor(uploads): add Avatar lifecycle seams"
 
 **Files:**
 
-- Create: `src/modules/avatar/application/avatar-upload-session.policy.ts`
-- Test: `src/modules/avatar/application/avatar-upload-session.policy.spec.ts`
+- Create: `src/modules/avatar/application/upload/avatar-upload-session.policy.ts`
+- Test: `src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts`
 
 **Interfaces:**
 
@@ -252,7 +252,7 @@ git commit -m "refactor(uploads): add Avatar lifecycle seams"
 
 - [ ] **Step 1: Write the failing test**
 
-Create `src/modules/avatar/application/avatar-upload-session.policy.spec.ts`:
+Create `src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts`:
 
 ```ts
 import { avatarUploadSessionPolicy } from "./avatar-upload-session.policy";
@@ -276,12 +276,12 @@ describe("avatarUploadSessionPolicy", () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `bun run test -- ./src/modules/avatar/application/avatar-upload-session.policy.spec.ts`
+Run: `bun run test -- ./src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts`
 Expected: FAIL with "Cannot find module './avatar-upload-session.policy'".
 
 - [ ] **Step 3: Write the policy**
 
-Create `src/modules/avatar/application/avatar-upload-session.policy.ts`:
+Create `src/modules/avatar/application/upload/avatar-upload-session.policy.ts`:
 
 ```ts
 import { AppError } from "@/common/errors/app-error";
@@ -408,13 +408,13 @@ export function avatarUploadSessionPolicy(): UploadSessionPolicy {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `bun run test -- ./src/modules/avatar/application/avatar-upload-session.policy.spec.ts`
+Run: `bun run test -- ./src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/avatar/application/avatar-upload-session.policy.ts src/modules/avatar/application/avatar-upload-session.policy.spec.ts
+git add src/modules/avatar/application/upload/avatar-upload-session.policy.ts src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts
 git commit -m "feat(avatar): add upload session policy"
 ```
 
@@ -424,7 +424,7 @@ git commit -m "feat(avatar): add upload session policy"
 
 **Files:**
 
-- Create: `src/modules/avatar/application/avatar-upload-session.adapters.ts`
+- Create: `src/modules/avatar/application/upload/avatar-upload-session.adapters.ts`
 
 **Interfaces:**
 
@@ -433,7 +433,7 @@ git commit -m "feat(avatar): add upload session policy"
 
 - [ ] **Step 1: Write the adapter file**
 
-Create `src/modules/avatar/application/avatar-upload-session.adapters.ts` with these exact rules:
+Create `src/modules/avatar/application/upload/avatar-upload-session.adapters.ts` with these exact rules:
 
 ```ts
 import type { AppError } from "@/common/errors/app-error";
@@ -544,7 +544,7 @@ Expected: PASS.
 - [ ] **Step 3: Commit**
 
 ```bash
-git add src/modules/avatar/application/avatar-upload-session.adapters.ts
+git add src/modules/avatar/application/upload/avatar-upload-session.adapters.ts
 git commit -m "feat(avatar): add shared-core adapters"
 ```
 
@@ -554,8 +554,8 @@ git commit -m "feat(avatar): add shared-core adapters"
 
 **Files:**
 
-- Modify: `src/modules/avatar/application/avatar-upload.service.ts`
-- Modify: `src/modules/avatar/application/avatar-orphan-sweep.ts`
+- Modify: `src/modules/avatar/application/upload/avatar-upload.service.ts`
+- Modify: `src/modules/avatar/application/lifecycle/avatar-orphan-sweep.ts`
 - Modify: `src/modules/avatar/avatar.module.ts`
 
 **Interfaces:**
@@ -651,21 +651,21 @@ import {
   AvatarCoreCandidateSource,
   AvatarCoreRepositoryAdapter,
   AvatarCoreStorageAdapter,
-} from "./application/avatar-upload-session.adapters";
-import { avatarUploadSessionPolicy } from "./application/avatar-upload-session.policy";
+} from "./application/upload/avatar-upload-session.adapters";
+import { avatarUploadSessionPolicy } from "./application/upload/avatar-upload-session.policy";
 ```
 
 Add providers: `UPLOAD_SESSION_SERVICE` factory builds `UploadSessionService(new AvatarCoreRepositoryAdapter(avatars), new AvatarCoreStorageAdapter(storage), avatarUploadSessionPolicy(), prefixedIdGenerator('ava_'))`; `UPLOAD_SESSION_SWEEP` factory builds `UploadSessionSweep(new AvatarCoreRepositoryAdapter(avatars), new AvatarCoreStorageAdapter(storage), policy, 2_000, 2, new AvatarCoreCandidateSource(avatars, storage))`. Inject `UPLOAD_SESSION_SERVICE` into `AvatarUploadService` and `UPLOAD_SESSION_SWEEP` into `AvatarOrphanSweep`. Keep `exports: [AvatarOrphanSweep]`.
 
 - [ ] **Step 4: Run focused tests**
 
-Run: `bun run test -- ./src/modules/avatar/application/avatar-upload-session.policy.spec.ts ./src/modules/avatar/application/avatar-upload.service.spec.ts ./src/modules/avatar/application/avatar-orphan-sweep.spec.ts ./src/modules/avatar/presentation/avatar.controller.spec.ts`
+Run: `bun run test -- ./src/modules/avatar/application/upload/avatar-upload-session.policy.spec.ts ./src/modules/avatar/application/upload/avatar-upload.service.spec.ts ./src/modules/avatar/application/lifecycle/avatar-orphan-sweep.spec.ts ./src/modules/avatar/presentation/avatar.controller.spec.ts`
 Expected: PASS with existing assertions unchanged.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/modules/avatar/application/avatar-upload.service.ts src/modules/avatar/application/avatar-orphan-sweep.ts src/modules/avatar/avatar.module.ts
+git add src/modules/avatar/application/upload/avatar-upload.service.ts src/modules/avatar/application/lifecycle/avatar-orphan-sweep.ts src/modules/avatar/avatar.module.ts
 git commit -m "refactor(avatar): use shared upload session core"
 ```
 

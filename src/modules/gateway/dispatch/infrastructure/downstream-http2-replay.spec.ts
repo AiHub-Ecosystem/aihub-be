@@ -12,7 +12,7 @@ import { getMetrics } from '@/common/observability/metrics/metrics';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
-import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
+import type { DownstreamRetryBudgetPort } from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';

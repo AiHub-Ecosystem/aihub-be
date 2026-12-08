@@ -25,12 +25,13 @@ import {
   UploadSessionSweep,
 } from '@/modules/uploads/public';
 import { UploadsModule } from '@/modules/uploads/uploads.module';
-import { EraseWritingChartUploads } from './chart-uploads/application/erase-writing-chart-uploads';
+import { EraseWritingChartUploads } from './chart-uploads/application/lifecycle/erase-writing-chart-uploads';
+import { WritingChartUploadSweep } from './chart-uploads/application/lifecycle/writing-chart-upload.sweep';
 import {
   writingChartUploadSessionPolicy,
   writingChartUploadVerification,
-} from './chart-uploads/application/writing-chart-upload-session.policy';
-import { WRITING_CHART_ORPHAN_GRACE_MS } from './chart-uploads/application/writing-chart-upload.policy';
+} from './chart-uploads/application/upload/writing-chart-upload-session.policy';
+import { WRITING_CHART_ORPHAN_GRACE_MS } from './chart-uploads/application/upload/writing-chart-upload.policy';
 import {
   WRITING_CHART_UPLOAD_CLOCK,
   WRITING_CHART_UPLOAD_REPOSITORY,
@@ -38,9 +39,8 @@ import {
   WRITING_CHART_UPLOAD_STORAGE,
   type WritingChartUploadRepositoryPort,
   type WritingChartUploadStoragePort,
-} from './chart-uploads/application/writing-chart-upload.port';
-import { WritingChartUploadService } from './chart-uploads/application/writing-chart-upload.service';
-import { WritingChartUploadSweep } from './chart-uploads/application/writing-chart-upload.sweep';
+} from './chart-uploads/application/upload/writing-chart-upload.port';
+import { WritingChartUploadService } from './chart-uploads/application/upload/writing-chart-upload.service';
 import {
   type WritingChartAsset,
   type WritingChartContentType,

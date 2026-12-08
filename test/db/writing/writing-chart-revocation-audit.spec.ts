@@ -3,7 +3,7 @@ import { ulid } from 'ulid';
 
 import { runUsagePruneCommand } from '@/cli/sweeps/usage-prune';
 import type { UsageRetentionPort } from '@/modules/metering/usage-recording/application/retention/usage-retention';
-import { calculateWritingChartRevocationAuditCutoff } from '@/modules/writing/chart-uploads/application/writing-chart-revocation-audit-retention';
+import { calculateWritingChartRevocationAuditCutoff } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-revocation-audit-retention';
 import { PostgresWritingChartRevocationAuditRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-revocation-audit.repository';
 import {
   createSandboxTestPool,

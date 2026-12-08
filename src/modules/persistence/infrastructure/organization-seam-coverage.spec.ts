@@ -16,8 +16,8 @@ import { PostgresOrganizationAuditReadRepository } from '@/modules/identity/audi
 import { PostgresOrganizationInvitationReadRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-read.repository';
 import { PostgresOrganizationMembershipReadRepository } from '@/modules/identity/membership/infrastructure/postgres-organization-membership-read.repository';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';
-import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-dispatch-attempt.repository';
-import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
+import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres-speaking-grading-job.repository';

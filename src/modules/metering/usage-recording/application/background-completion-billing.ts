@@ -1,8 +1,8 @@
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type MeteringEvidence,
   attributionFromEvidence,
 } from './metering-evidence';
-import type { MeteringFinalizerPort } from './metering-finalizer.port';
 
 /** Structurally the idempotency background lifecycle, without importing it. */
 export interface BackgroundWorkLifecycle {

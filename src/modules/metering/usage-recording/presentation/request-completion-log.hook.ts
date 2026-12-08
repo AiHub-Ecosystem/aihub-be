@@ -35,7 +35,7 @@ import {
   type MeteringEvidence,
   getMeteringEvidence,
 } from '@/modules/metering/usage-recording/application/metering-evidence';
-import type { MeteringOutcome } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringOutcome } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { requestOutcome } from '@/modules/metering/usage-recording/application/request-outcome';
 import {
   criticalJourneyForRequest,

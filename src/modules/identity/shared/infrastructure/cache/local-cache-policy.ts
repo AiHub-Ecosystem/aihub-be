@@ -3,16 +3,17 @@ export function shortenedTtl(maxTtl: number): number {
   return Math.floor(maxTtl * (0.5 + random * 0.5));
 }
 
+/** Inserts as newest and evicts the oldest entry past `limit`, returning it. */
 export function putBounded<K, V>(
   entries: Map<K, V>,
   key: K,
   value: V,
   limit: number,
-): void {
+): readonly [K, V] | undefined {
   entries.delete(key);
   entries.set(key, value);
-  if (entries.size > limit) {
-    const oldest = entries.keys().next().value;
-    if (oldest !== undefined) entries.delete(oldest);
-  }
+  if (entries.size <= limit) return undefined;
+  const oldest = entries.entries().next().value;
+  if (oldest !== undefined) entries.delete(oldest[0]);
+  return oldest;
 }

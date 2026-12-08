@@ -6,7 +6,7 @@ import type { UserIdentityMode } from '@/common/request-context/request-context'
 import {
   type DispatchResult,
   type ObserveAiServiceAttempt,
-} from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+} from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
 

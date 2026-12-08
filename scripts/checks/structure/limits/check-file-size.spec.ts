@@ -108,6 +108,15 @@ describe('file-size ceiling check', () => {
     expect(result.output).toMatch(/exceeds the 500-line ceiling/);
   });
 
+  it('does not bound scripts or spec files (ADR-0110 scope, #1418/#1147)', () => {
+    const result = runOnFixture({
+      'scripts/big.ts': codeLines(501),
+      'src/big.spec.ts': codeLines(501),
+    });
+
+    expect(result.status).toBe(0);
+  });
+
   it('passes on the real tree', () => {
     expect(runCheck(process.cwd()).status).toBe(0);
   });

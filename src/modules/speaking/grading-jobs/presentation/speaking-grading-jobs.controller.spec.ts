@@ -22,13 +22,13 @@ import {
 } from '@/modules/gateway/admission/application/graded-admission.port';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/dispatch-attempt-policy';
 import type { DispatchObserverPort } from '@/modules/gateway/dispatch/application/dispatch-observer.port';
-import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/guarded-operation-dispatcher';
+import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
 import type {
   OperationTransportPort,
   TransportCall,
 } from '@/modules/gateway/dispatch/application/operation-transport.port';
+import { DispatchAttemptPolicy } from '@/modules/gateway/dispatch/application/policy/dispatch-attempt-policy';
 import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import {
   SANDBOX_DISPATCH_BUDGET,
@@ -44,7 +44,7 @@ import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentatio
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
-import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,
   type SpeakingAudioAssetStoragePort,

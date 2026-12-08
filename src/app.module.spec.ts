@@ -120,6 +120,7 @@ describe('AppModule wiring', () => {
       controllers: [BoomController],
     });
     moduleBuilder.overrideProvider(RUNTIME_CONNECTION_CONFIGURATION).useValue({
+      databaseScope: 'production',
       databaseUrl: undefined,
       controlPlaneDatabaseUrl: undefined,
       controlPlaneReadDatabaseUrl: undefined,
@@ -184,6 +185,8 @@ describe('AppModule wiring', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
       status: 'error',
+      runtimeTier: 'production',
+      database: null,
       dependencies: {
         'runtime-postgres': 'down',
         'control-plane-write-postgres': 'down',

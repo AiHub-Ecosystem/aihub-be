@@ -86,12 +86,18 @@ import { ReadOrganizationAuditEvents } from './audit/application/read-organizati
 import { READ_ORGANIZATION_AUDIT_EVENTS } from './audit/application/read-organization-audit-events.port';
 import { PostgresOrganizationAuditReadRepository } from './audit/infrastructure/postgres-organization-audit-read.repository';
 import { OrganizationAuditEventController } from './audit/presentation/organization-audit-event.controller';
-import { AcceptOrganizationInvitation } from './invitations/application/accept-organization-invitation';
-import { ACCEPT_ORGANIZATION_INVITATION } from './invitations/application/accept-organization-invitation.port';
-import { InviteOrganizationMember } from './invitations/application/invite-organization-member';
-import { INVITE_ORGANIZATION_MEMBER } from './invitations/application/invite-organization-member.port';
-import { ListOpenOrganizationInvitations } from './invitations/application/list-open-organization-invitations';
-import { LIST_OPEN_ORGANIZATION_INVITATIONS } from './invitations/application/list-open-organization-invitations.port';
+import { AcceptOrganizationInvitation } from './invitations/application/issuing/accept-organization-invitation';
+import { ACCEPT_ORGANIZATION_INVITATION } from './invitations/application/issuing/accept-organization-invitation.port';
+import { InviteOrganizationMember } from './invitations/application/issuing/invite-organization-member';
+import { INVITE_ORGANIZATION_MEMBER } from './invitations/application/issuing/invite-organization-member.port';
+import {
+  ORGANIZATION_INVITE_TOKEN,
+  type OrganizationInviteTokenPort,
+} from './invitations/application/issuing/organization-invite-token.port';
+import { ListOpenOrganizationInvitations } from './invitations/application/management/list-open-organization-invitations';
+import { LIST_OPEN_ORGANIZATION_INVITATIONS } from './invitations/application/management/list-open-organization-invitations.port';
+import { RevokeOrganizationInvitation } from './invitations/application/management/revoke-organization-invitation';
+import { REVOKE_ORGANIZATION_INVITATION } from './invitations/application/management/revoke-organization-invitation.port';
 import {
   OPEN_ORGANIZATION_INVITATION_RECORD,
   ORGANIZATION_INVITATION_ACCEPTANCE_RECORD,
@@ -102,12 +108,6 @@ import {
   type OrganizationInvitationCreationRecordPort,
   type OrganizationInvitationRevocationRecordPort,
 } from './invitations/application/organization-invitation.port';
-import {
-  ORGANIZATION_INVITE_TOKEN,
-  type OrganizationInviteTokenPort,
-} from './invitations/application/organization-invite-token.port';
-import { RevokeOrganizationInvitation } from './invitations/application/revoke-organization-invitation';
-import { REVOKE_ORGANIZATION_INVITATION } from './invitations/application/revoke-organization-invitation.port';
 import { PostgresOrganizationInvitationAcceptRepository } from './invitations/infrastructure/postgres-organization-invitation-accept.repository';
 import { PostgresOrganizationInvitationCreateRepository } from './invitations/infrastructure/postgres-organization-invitation-create.repository';
 import { PostgresOrganizationInvitationReadRepository } from './invitations/infrastructure/postgres-organization-invitation-read.repository';

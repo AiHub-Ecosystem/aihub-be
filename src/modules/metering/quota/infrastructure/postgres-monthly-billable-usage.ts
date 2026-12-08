@@ -1,7 +1,7 @@
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { internalError } from '@/common/errors/app-error';
 import type { MonthlyBillableUsagePort } from '@/modules/metering/quota/application/monthly-billable-usage.port';
-import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/billable-request-sql';
+import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
 /** One Organization's billable count, with the reconciliation job's filter. */

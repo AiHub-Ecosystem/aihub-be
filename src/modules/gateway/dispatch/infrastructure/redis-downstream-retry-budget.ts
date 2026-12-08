@@ -6,7 +6,7 @@ import type { DownstreamId } from '@/downstream/downstream.types';
 import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
-} from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
+} from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import type { RedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
 const WINDOW_MS = 60_000;

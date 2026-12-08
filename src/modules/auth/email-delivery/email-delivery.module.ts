@@ -93,9 +93,9 @@ import {
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
 import { missingQueuedEmailPayloadKeyVersions } from './infrastructure/outbox-store/email-outbox-key-retention';
-import { EmailOutboxWalConsumer } from './infrastructure/outbox-store/email-outbox-wal.consumer';
 import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres-email-dispatch-store';
 import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres-email-outbox-queue-age';
+import { EmailOutboxWalConsumer } from './infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import { createEmailPayloadCipher } from './infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailDailySendBudget } from './infrastructure/postgres-email-daily-send-budget';
 import { PostgresEmailDeliveryRequestRepository } from './infrastructure/postgres-email-delivery-request.repository';
@@ -368,10 +368,11 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           undefined,
           walSlotName,
         );
+        const replicationUrl = connections.emailWalDatabaseUrl ?? '';
         return new EmailOutboxWalConsumer({
           enabled: connections.emailWalDatabaseUrl !== undefined,
           applicationScope: connections.databaseScope,
-          replicationUrl: connections.emailWalDatabaseUrl ?? '',
+          replicationUrl,
           store,
           scheduler,
           slotName: walSlotName,

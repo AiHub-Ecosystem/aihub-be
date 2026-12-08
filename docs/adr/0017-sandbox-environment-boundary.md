@@ -1,6 +1,6 @@
 # ADR-0017: Sandbox as a hostname-bound fourth environment
 
-- Status: Accepted; control-plane placement amended by [ADR-0056](0056-customer-sandbox-test-tier.md); Production and Sandbox still share the runtime secret bundle, with isolation tracked by [#351](https://github.com/AiHub-Ecosystem/aihub-be/issues/351)
+- Status: Accepted; control-plane placement amended by [ADR-0056](0056-customer-sandbox-test-tier.md); Production and Sandbox still share the runtime secret bundle, with isolation tracked by [#351](https://github.com/AiHub-Ecosystem/aihub-be/issues/351); a process proves its Runtime tier before starting, per [ADR-0243](0243-runtime-tier-is-a-verified-trust-boundary.md)
 - Related issues: #47, #50
 
 ## Runtime secret isolation status (#351)

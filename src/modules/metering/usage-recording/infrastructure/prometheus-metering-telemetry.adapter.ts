@@ -9,7 +9,7 @@ import type {
   AiServiceDispatchAttempt,
   MeteringTelemetryPort,
   MeteringWriteOutcome,
-} from '@/modules/metering/usage-recording/application/metering-telemetry.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 
 const writeDuration = new Histogram({
   name: 'aihub_metering_write_duration_seconds',

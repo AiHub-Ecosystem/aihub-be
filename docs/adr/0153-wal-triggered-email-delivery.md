@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150); admission-read recovery accepted for [#2220](https://github.com/AiHub-Ecosystem/aihub-be/issues/2220)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150); admission-read recovery accepted for [#2220](https://github.com/AiHub-Ecosystem/aihub-be/issues/2220); keepalive implemented for [#2171](https://github.com/AiHub-Ecosystem/aihub-be/issues/2171)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
@@ -186,3 +186,98 @@ retention and confirmed absence
 This amendment preserves the current treatment of missing rows and
 unrecognised kinds. It does not enable latest-received-LSN acknowledgement
 or introduce periodic queued-row dispatch scans.
+
+## Keepalive during admission backpressure for #2171
+
+The following choices and the consolidated shared understanding were
+confirmed on 2026-12-08. No design questions remain open, and this amendment
+records the accepted design now implemented by the WAL consumer.
+
+Each replication connection owns an independent standby-status schedule,
+started when its subscription starts. It runs even while startup
+reconciliation or an asynchronous data handler is waiting. Preserve manual
+acknowledgement and flow control. Liveness feedback repeats only the
+connection's already-confirmed safe contiguous acknowledgement position;
+receiving later WAL does not make that position safe. The dependency's
+built-in periodic acknowledgement is unsuitable because it uses the received
+LSN.
+
+Before subscribing, seed the safe position from the slot's confirmed flush
+LSN. A failed read, absent position, or invalid position prevents streaming
+and heartbeat startup, reports a safe connection failure, and uses the
+existing reconnect loop. Do not invent `0/00000000` as a fallback or use the
+latest received position. A missing or lost slot still requires the existing
+operator recovery; this change never creates, drops, or advances a slot to
+bypass it.
+
+Read the effective `wal_sender_timeout` on that replication connection before
+starting the stream. For a positive timeout of at least three seconds, use
+one third of that timeout, capped at ten seconds, as the standby-status
+interval. This bounds scheduled heartbeat traffic to at most one per second.
+If the server already has its timeout disabled (`0`), send status every ten
+seconds without changing that setting. An unreadable, invalid, or positive
+timeout below three seconds prevents streaming and follows safe failure
+reporting and the existing reconnect loop; never guess a default after a
+failed read. This avoids a new environment variable or an assumption that
+every deployment uses PostgreSQL's default timeout.
+
+Read the timeout again on every replacement connection, without periodic
+queries during streaming. The runbook must explain that lowering the timeout
+on an existing connection can cause a disconnect before reconnect reads the
+new value; coordinate a consumer reconnect when reducing it. Liveness assumes
+a functioning event loop and transport, and is not a guarantee through a
+process stall longer than the timeout.
+
+Serialize all feedback on the owning connection's acknowledgement queue.
+Select the current safe LSN when the feedback is sent, not when the heartbeat
+is queued: a completion acknowledgement may have advanced it in between.
+Heartbeat feedback does not advance a checkpoint or the safe position; only
+successful completion feedback for the contiguous durable terminal prefix
+may do so. Keep at most one heartbeat pending or in flight per connection,
+coalescing additional timer ticks and requested-keepalive responses instead
+of growing a heartbeat queue. Admission and storage waits do not hold the
+feedback queue.
+
+A heartbeat or completion-feedback send that throws or returns `false`
+while its connection still owns the work ends that connection and its
+heartbeat work, then uses the existing five-second reconnect loop. Do not
+silently swallow completion-feedback failures and leave a completed prefix
+without another opportunity to acknowledge it. Preserve consumer-owned
+pending dispatch work and request retry timers, then rebuild the connection's
+checkpoint associations through safe replay. Report the failure once through
+the existing safe connection failure reporting. A stale callback or one
+running after shutdown cannot send feedback, trigger a replacement reconnect,
+or change the replacement connection's state.
+
+A successful return from the pinned library's acknowledgement method means
+the client send path completed; it is not a server confirmation that the
+feedback was received. The safe position starts at the server's confirmed
+flush LSN and may subsequently track successfully sent completion feedback
+for a contiguous durable terminal prefix. Database verification must observe
+the server's real confirmed flush position rather than infer it from that
+return value.
+
+Use existing connection failure reporting and slot-health, queue-age, and WAL
+retention signals. Add no heartbeat metric, alert, or per-tick log. The
+runbook must distinguish an active connection from dispatch progress: keeping
+it alive does not release WAL pinned by unfinished requests. Standby
+ownership/failover and terminal-row retention remain separate work.
+
+Verification requires both deterministic schedules over the real consumer
+and pinned replication library, and a focused PostgreSQL/WAL regression.
+Deterministic schedules cover feedback while startup or a data handler is
+blocked, the safe contiguous prefix, bounded pending heartbeat work, cleanup
+on subscription failure, send failure, reconnect and shutdown, and stale
+callbacks after replacement. They also cover absent or unreadable initial
+positions, disabled, unsupported and unreadable sender timeouts, and both
+`false` and rejected feedback sends on current and superseded connections.
+A real database regression uses a shortened
+sender timeout (approximately six seconds), a 450-request routine retry
+backlog, and a blocked later routine commit. Observe the same active sender
+PID over multiple timeout windows, a confirmed flush position that cannot
+pass unfinished work, a later eligible password reset using protected
+capacity, and eventual drain when capacity becomes available. Checking only
+that the slot is active at the end cannot distinguish survival from a
+reconnect. The regression must fail against the pre-fix consumer. Preserve
+production retry delays and use controlled provider behavior rather than
+external provider calls.

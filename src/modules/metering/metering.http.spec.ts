@@ -10,7 +10,7 @@ import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
-import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecution,
@@ -22,7 +22,7 @@ import {
 import {
   METERING_FINALIZER,
   type MeteringFinalizeInput,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 class FakeFinalizer {
   readonly inputs: MeteringFinalizeInput[] = [];

@@ -5,7 +5,7 @@ import type {
   MeteringModel,
   MeteringStatus,
   MeteringUsage,
-} from './metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 export interface GradedRequestTiming {
   readonly identityMode: 'declared_id' | 'signed_assertion' | 'unknown';

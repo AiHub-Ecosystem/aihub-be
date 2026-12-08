@@ -1,6 +1,6 @@
 # ADR-0082: Group repository files by feature and purpose
 
-- Status: Accepted; feature grouping amended by [ADR-0232](0232-business-module-layout-by-feature-count.md), implemented locally under #1579.
+- Status: Accepted; feature grouping amended by [ADR-0232](0232-business-module-layout-by-feature-count.md), implemented locally under #1579. Folder-ceiling scope amended in place 2026-12-08 (#1823).
 - Date: 2026-10-08
 - Related: [#341](https://github.com/AiHub-Ecosystem/aihub-be/issues/341)
 
@@ -16,6 +16,14 @@ Issue #341 addresses folders where files for many Identity features, script purp
 #1826 records a conflict with this decision: root `ops/` stays outside the `scripts/` grouping as an explicit exemption in `AGENTS.md`, holding host-deployed configuration and operator commands (`nginx/`, `firewall/`, `monitoring/`, `logs/`, `host-jobs/`, `dast/`, `vault/`, `status.sh`). This decision still governs every other script; the exemption is limited to that deployment surface.
 
 Feature-first Identity grouping was chosen over feature subfolders inside each existing layer. The issue prefers the smaller layer-first move unless the architecture check cannot express its rules; a temporary layer-first fixture confirmed that `bun run arch-check` catches application-to-infrastructure, presentation-to-infrastructure, and infrastructure-to-presentation imports. During grooming, the repository owner explicitly approved feature-first because it places one feature's application, infrastructure, and presentation files together for navigation. This is an approved choice despite the checker supporting layer-first, not a limitation of the checker. The permanent architecture test verifies the same three rules in the feature-first layout.
+
+## Amendment (2026-12-08): the measured set is the whole ceiling (#1823)
+
+The entry-count ceilings are hard gates only inside the measured set: the eleven 15-entry roots (`scripts/{ci,cli,generate,checks,ops,runtime}`, `src/cli/`, `test/`, `test/cli/`, `test/integration/`, `test/db/`), each direct subfolder of `test/db/` at 15, and every layer folder under `src/modules/` plus each direct feature subfolder at 20 (including module `testing/` folders since #1821). That measured set is the whole ceiling: widening it is a new decision, not drift of this one.
+
+Every other folder — module roots, `src/catalog`, `src/openapi`, script subfolders below the roots — is intentionally unbounded by a hard gate. Those folders surface only through the warn-only watchlist (at least 16 direct entries, #1731), which has repeatedly led to voluntary splits by concern (thirteen folders left the watchlist this way, most recently the catalog, clients, OpenAPI, structure-check and metering folders). A hard ceiling there would convert a navigation signal into forced churn in whatever feature is hottest; the measured set already covers the roots whose growth silently breaks the grouping this decision exists to protect.
+
+Exempt trees stay exempt for the recorded reasons: `test/fixtures/` (captured/generated payloads) and `prisma/migrations/` (append-only history) track artifacts, not authored organization (#1829). The over-ceiling allowlist remains an exception mechanism, not a planning tool: an entry needs a stated reason and a tracked reduction, pins its baseline count, fails on growth past it, and is reported for removal once the folder is back within its ceiling.
 
 ## Consequences
 

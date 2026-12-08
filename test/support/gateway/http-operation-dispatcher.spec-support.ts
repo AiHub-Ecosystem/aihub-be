@@ -12,11 +12,11 @@ import type {
 import type { DownstreamAdapter } from '@/downstream/downstream-adapter';
 import type { DownstreamRequest } from '@/downstream/downstream.types';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
+import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
 import type {
   DownstreamRetryBudgetDecision,
   DownstreamRetryBudgetPort,
-} from '@/modules/gateway/dispatch/application/downstream-retry-budget.port';
-import type { InternalTokenIssuerPort } from '@/modules/gateway/dispatch/application/internal-token-issuer.port';
+} from '@/modules/gateway/dispatch/application/policy/downstream-retry-budget.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import type {
   DispatchAttemptOutcome,

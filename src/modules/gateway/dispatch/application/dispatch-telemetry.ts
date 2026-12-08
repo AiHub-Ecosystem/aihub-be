@@ -1,11 +1,11 @@
 import { isRecord } from '@/common/is-record';
+import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   normalizeMeteringModels,
   normalizeMeteringTelemetry,
   normalizeMeteringUsage,
 } from '@/modules/metering/public/telemetry';
-import type { MeteringTelemetry } from '@/modules/metering/usage-recording/application/metering-finalizer.port';
-import type { DispatchResult } from './operation-dispatcher.port';
+import type { MeteringTelemetry } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 
 export function readDispatchTelemetry(
   value: Record<string, unknown>,

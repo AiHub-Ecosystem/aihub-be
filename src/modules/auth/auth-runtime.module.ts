@@ -168,6 +168,7 @@ function createUserAccessTokenCrypto(
       inject: [RUNTIME_PRISMA_CLIENT],
       useFactory: (runtime: PrismaClientHolder): AuthPostgresReadiness => ({
         check: (timeoutMs) => runtime.checkConnection(timeoutMs),
+        currentDatabase: (timeoutMs) => runtime.currentDatabase(timeoutMs),
       }),
     },
     // One adapter per aggregate, all four over the shared runtime client: the

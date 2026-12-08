@@ -61,6 +61,9 @@ export interface PrismaClientHolder {
    */
   checkConnection(timeoutMs: number): Promise<void>;
 
+  /** The database this client's pool reached, for `/ready` (ADR-0243). */
+  currentDatabase(timeoutMs: number): Promise<string>;
+
   close(): Promise<void>;
 }
 

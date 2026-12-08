@@ -62,7 +62,9 @@ function productionAppEnvironmentNames(): string[] {
     }
     names.push(match[1]);
   }
-  return names;
+  // The app service declares its own Runtime tier rather than inheriting it
+  // from the shared anchor (ADR-0243).
+  return [...names, 'AIHUB_RUNTIME_DATABASE_SCOPE'];
 }
 
 describe('CI boot configuration', () => {
@@ -240,16 +242,18 @@ describe('CI boot configuration', () => {
       );
     };
 
-    // Base app-environment specifies production scope
+    // The shared anchor declares no tier, so no service inherits one (ADR-0243).
     const appEnvIndex = compose.indexOf('x-app-environment: &app-environment');
     const appServiceIndex = compose.indexOf('x-app-service: &app-service');
     const appEnvironment = compose.slice(appEnvIndex, appServiceIndex);
-    expect(appEnvironment).toMatch(
-      /AIHUB_RUNTIME_DATABASE_SCOPE:\s*production/,
-    );
+    expect(appEnvironment).not.toMatch(/^\s*AIHUB_RUNTIME_DATABASE_SCOPE:/m);
 
+    // Production services declare production scope themselves
     for (const serviceName of ['migrate', 'app', 'app-slot-b']) {
       expect(serviceBlock(serviceName)).toContain('*app-environment');
+      expect(serviceBlock(serviceName)).toMatch(
+        /AIHUB_RUNTIME_DATABASE_SCOPE:\s*production/,
+      );
     }
 
     // Sandbox services override to sandbox scope

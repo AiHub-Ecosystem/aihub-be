@@ -123,7 +123,10 @@ export function createTestAuthMocks(
 export function createMockApiKeyCache(): jest.Mocked<ApiKeyCachePort> {
   return {
     get: jest.fn(),
-    newPositiveFreshUntil: jest.fn(() => Date.now() + 60_000),
+    beginPositiveFill: jest.fn(() => ({
+      freshUntil: Date.now() + 60_000,
+      invalidationSequence: 0,
+    })),
     set: jest.fn(),
     setMiss: jest.fn(),
     delete: jest.fn().mockResolvedValue(undefined),

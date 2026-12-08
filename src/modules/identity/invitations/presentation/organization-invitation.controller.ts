@@ -40,20 +40,20 @@ import { ORGANIZATION_INVITATION_CREATE_OPERATION } from '@/modules/idempotency/
 import {
   ACCEPT_ORGANIZATION_INVITATION,
   type AcceptOrganizationInvitationPort,
-} from '@/modules/identity/invitations/application/accept-organization-invitation.port';
-import type { InvitedOrganizationMember } from '@/modules/identity/invitations/application/invite-organization-member';
+} from '@/modules/identity/invitations/application/issuing/accept-organization-invitation.port';
+import type { InvitedOrganizationMember } from '@/modules/identity/invitations/application/issuing/invite-organization-member';
 import {
   INVITE_ORGANIZATION_MEMBER,
   type InviteOrganizationMemberPort,
-} from '@/modules/identity/invitations/application/invite-organization-member.port';
+} from '@/modules/identity/invitations/application/issuing/invite-organization-member.port';
 import {
   LIST_OPEN_ORGANIZATION_INVITATIONS,
   type ListOpenOrganizationInvitationsPort,
-} from '@/modules/identity/invitations/application/list-open-organization-invitations.port';
+} from '@/modules/identity/invitations/application/management/list-open-organization-invitations.port';
 import {
   REVOKE_ORGANIZATION_INVITATION,
   type RevokeOrganizationInvitationPort,
-} from '@/modules/identity/invitations/application/revoke-organization-invitation.port';
+} from '@/modules/identity/invitations/application/management/revoke-organization-invitation.port';
 import { bearerRequestContext } from '@/modules/identity/shared/presentation/bearer-request-context';
 import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';

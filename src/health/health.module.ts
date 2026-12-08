@@ -22,7 +22,12 @@ import {
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 
 import { HealthController } from './health.controller';
-import { READINESS_PROBES, type ReadinessProbe } from './readiness-probes';
+import {
+  READINESS_PROBES,
+  RUNTIME_TIER_REPORT,
+  type ReadinessProbe,
+  type RuntimeTierReport,
+} from './readiness-probes';
 import { ReadinessTerminusModule } from './readiness-terminus.module';
 
 export function uniquePostgresProbes(
@@ -86,6 +91,18 @@ export function uniquePostgresProbes(
           },
           { name: 'redis', check: () => redis.check() },
         ]),
+    },
+    {
+      provide: RUNTIME_TIER_REPORT,
+      inject: [RUNTIME_CONNECTION_CONFIGURATION, AUTH_POSTGRES_READINESS],
+      useFactory: (
+        configuration: RuntimeConnectionConfigurationPort,
+        runtimePostgres: AuthPostgresReadiness,
+      ): RuntimeTierReport => ({
+        tier: configuration.databaseScope,
+        currentDatabase: (timeoutMs) =>
+          runtimePostgres.currentDatabase(timeoutMs),
+      }),
     },
   ],
 })

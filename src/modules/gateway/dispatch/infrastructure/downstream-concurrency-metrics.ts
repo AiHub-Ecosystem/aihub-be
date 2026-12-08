@@ -6,7 +6,7 @@ import {
 } from '@prometheus-io/client';
 
 import { registry as sharedRegistry } from '@/common/observability/metrics/metrics';
-import type { FairQueueDepthSample } from '@/modules/gateway/dispatch/application/dispatch-fair-share';
+import type { FairQueueDepthSample } from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
 
 export interface DownstreamConcurrencySample {
   readonly origin: string;

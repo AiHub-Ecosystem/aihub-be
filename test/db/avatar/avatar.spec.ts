@@ -3,7 +3,6 @@ import sharp from 'sharp';
 import { ulid } from 'ulid';
 
 import { createOperatorUserAccountClosureRepository } from '@/modules/auth/public/user-account-status';
-import { AvatarErasure } from '@/modules/avatar/application/avatar-erasure';
 import type { AvatarAuditEvent } from '@/modules/avatar/application/avatar-repository.port';
 import type {
   AvatarStoragePort,
@@ -11,7 +10,8 @@ import type {
   StagedAvatarObject,
   StoredAvatarObject,
 } from '@/modules/avatar/application/avatar-storage.port';
-import { AvatarUploadService } from '@/modules/avatar/application/avatar-upload.service';
+import { AvatarErasure } from '@/modules/avatar/application/lifecycle/avatar-erasure';
+import { AvatarUploadService } from '@/modules/avatar/application/upload/avatar-upload.service';
 import { type Avatar, avatarObjectKey } from '@/modules/avatar/domain/avatar';
 import { PostgresAvatarRepository } from '@/modules/avatar/infrastructure/postgres-avatar.repository';
 import { releaseClosingAccountMemberships } from '@/modules/identity/membership/infrastructure/postgres-account-closure-memberships';

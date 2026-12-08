@@ -14,7 +14,7 @@ import {
 import type {
   MeteringFinalizeInput,
   MeteringFinalizerPort,
-} from '@/modules/metering/usage-recording/application/metering-finalizer.port';
+} from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { SuccessEnvelopeInterceptor } from './success-envelope.interceptor';
 
 function httpContextFor(

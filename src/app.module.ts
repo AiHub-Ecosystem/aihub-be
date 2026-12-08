@@ -10,7 +10,7 @@ import type { RuntimeConfiguration } from './config/runtime-configuration';
 import { RuntimeConfigurationModule } from './config/runtime-configuration.module';
 import { HealthModule } from './health/health.module';
 import { AccountClosureModule, AuthModule } from './modules/auth/auth.module';
-import { AvatarErasure } from './modules/avatar/application/avatar-erasure';
+import { AvatarErasure } from './modules/avatar/application/lifecycle/avatar-erasure';
 import { AvatarModule } from './modules/avatar/avatar.module';
 import { ContentProxyModule } from './modules/content-proxy/content-proxy.module';
 import { GatewayModule } from './modules/gateway/gateway.module';

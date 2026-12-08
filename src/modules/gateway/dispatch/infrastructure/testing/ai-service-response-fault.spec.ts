@@ -4,8 +4,8 @@ import { type Server, createServer } from 'node:http';
 
 import type { GradeTask2Request } from '@/contracts/writing/grading';
 import { task2GradeAdapter } from '@/downstream/writing/task2-grade.adapter';
-import { DISPATCH_FAIR_SHARE_POLICY } from '@/modules/gateway/dispatch/application/dispatch-fair-share';
-import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/operation-dispatcher.port';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { DISPATCH_FAIR_SHARE_POLICY } from '@/modules/gateway/dispatch/application/policy/dispatch-fair-share';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/downstream-circuit-breakers';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';
 import { GRADIENT2_DEFAULT_CONFIG } from '@/modules/gateway/dispatch/infrastructure/gradient2-concurrency-limiter';

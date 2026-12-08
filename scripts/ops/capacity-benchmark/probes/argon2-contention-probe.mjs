@@ -240,7 +240,7 @@ function importChartVerifierFromApp() {
   return /** @type {Promise<ChartVerifierModule>} */ (
     import(
       /** @type {any} */ (
-        '/app/dist/modules/writing/chart-uploads/application/writing-chart-image-verifier.js'
+        '/app/dist/modules/writing/chart-uploads/application/image/writing-chart-image-verifier.js'
       )
     )
   );
@@ -251,7 +251,7 @@ function importChartProcessingFromApp() {
   return /** @type {Promise<ChartProcessingModule>} */ (
     import(
       /** @type {any} */ (
-        '/app/dist/modules/writing/chart-uploads/application/writing-chart-image-processing.js'
+        '/app/dist/modules/writing/chart-uploads/application/image/writing-chart-image-processing.js'
       )
     )
   );

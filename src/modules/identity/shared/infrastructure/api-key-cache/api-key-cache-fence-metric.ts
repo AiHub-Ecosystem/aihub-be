@@ -27,3 +27,20 @@ export function recordApiKeyCacheFenceRefusal(
     // Metrics must not change an authentication or invalidation decision.
   }
 }
+
+const LIVE_LOCAL_TOMBSTONE_EVICTIONS = new Counter({
+  name: 'aihub_api_key_cache_local_tombstone_evictions_total',
+  help: 'Unexpired local API-key invalidation tombstones evicted by the bounded map; each refuses fills that began before it.',
+  registers: [registry],
+});
+
+LIVE_LOCAL_TOMBSTONE_EVICTIONS.inc(0);
+
+/** Records that the bounded local map dropped a still-live revocation fence. */
+export function recordLiveLocalTombstoneEviction(): void {
+  try {
+    LIVE_LOCAL_TOMBSTONE_EVICTIONS.inc();
+  } catch {
+    // Metrics must not change an authentication or invalidation decision.
+  }
+}

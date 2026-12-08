@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { setDispatchAttemptUnresolvedSource } from '@/common/observability/metrics/metrics';
-import { PostgresDispatchAttemptRepository } from './postgres-dispatch-attempt.repository';
+import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
 
 @Injectable()
 export class DispatchAttemptMetricsRegistrar

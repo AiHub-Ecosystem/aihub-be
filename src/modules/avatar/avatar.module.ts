@@ -20,8 +20,6 @@ import {
   type UploadSessionServicePort,
   UploadSessionSweep,
 } from '@/modules/uploads/public';
-import { AvatarErasure } from './application/avatar-erasure';
-import { AvatarOrphanSweep } from './application/avatar-orphan-sweep';
 import {
   AVATAR_REPOSITORY,
   type AvatarRepositoryPort,
@@ -30,14 +28,16 @@ import {
   AVATAR_STORAGE,
   type AvatarStoragePort,
 } from './application/avatar-storage.port';
-import { AvatarCoreRepositoryAdapter } from './application/avatar-upload-session.adapters';
-import { AvatarCoreCandidateSource } from './application/avatar-upload-session.candidates';
+import { AvatarErasure } from './application/lifecycle/avatar-erasure';
+import { AvatarOrphanSweep } from './application/lifecycle/avatar-orphan-sweep';
+import { AvatarCoreRepositoryAdapter } from './application/upload/avatar-upload-session.adapters';
+import { AvatarCoreCandidateSource } from './application/upload/avatar-upload-session.candidates';
 import {
   avatarUploadSessionPolicy,
   avatarUploadSessionVerification,
-} from './application/avatar-upload-session.policy';
-import { AvatarCoreStorageAdapter } from './application/avatar-upload-session.storage-adapter';
-import { AvatarUploadService } from './application/avatar-upload.service';
+} from './application/upload/avatar-upload-session.policy';
+import { AvatarCoreStorageAdapter } from './application/upload/avatar-upload-session.storage-adapter';
+import { AvatarUploadService } from './application/upload/avatar-upload.service';
 import { type AvatarContentType } from './domain/avatar';
 import { PostgresAvatarRepository } from './infrastructure/postgres-avatar.repository';
 import { S3AvatarStorage } from './infrastructure/s3-avatar.storage';
