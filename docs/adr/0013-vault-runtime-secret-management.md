@@ -3,7 +3,7 @@
 - Status: Accepted and implemented; amended by ADR-0170 and superseded by ADR-0171
 - Date: 2026-09-12; production cutover 2026-09-20
 - Related issue: [#30](https://github.com/AiHub-Ecosystem/aihub-be/issues/30)
-- Amended by: [ADR-0171](0171-vault-runtime-login-requires-a-secret-id.md) (AppRole auto-auth mechanism)
+- Amended by: [ADR-0171](0171-vault-runtime-login-requires-a-secret-id.md) (AppRole auto-auth mechanism), [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md) (one realm and rendered bundle per Runtime tier)
 
 ## Context
 

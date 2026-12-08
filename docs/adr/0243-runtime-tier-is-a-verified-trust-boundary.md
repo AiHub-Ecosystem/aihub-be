@@ -1,6 +1,6 @@
 # ADR-0243: The Runtime tier is a verified trust boundary
 
-- Status: Accepted; implemented locally (#1969), release pending.
+- Status: Accepted; implemented and released 2026-12-08 (#1969); amended by [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md).
 - Date: 2026-12-08
 - Approval: User accepted the recommended answers to Q1–Q17 in the issue #1969 design discussion and confirmed the shared understanding on 2026-12-08.
 - Related issue: [#1969](https://github.com/AiHub-Ecosystem/aihub-be/issues/1969)
