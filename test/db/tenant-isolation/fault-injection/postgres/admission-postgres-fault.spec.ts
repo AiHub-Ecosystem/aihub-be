@@ -16,14 +16,14 @@ import {
   createPrismaClient,
 } from '@/modules/persistence/persistence.module';
 
-import { createTestPool } from '../../shared/database';
+import { createTestPool } from '../../../shared/database';
 import {
   ORGANIZATION_A,
   type TenantIsolationFixture,
   createTenantIsolationRedis,
-} from '../fixtures';
+} from '../../fixtures';
 
-import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
+import type { TcpFaultProxy } from '../../../../support/gateway/tcp-fault-proxy';
 import {
   inflight,
   postgresThroughProxy,
@@ -31,7 +31,7 @@ import {
   redisTarget,
   resetAndSeedTenants,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // Scenario 4 of #328 (2026-10-09): Postgres slows down while gradings hold
 // their Organization permits. The usage write is awaited on the response

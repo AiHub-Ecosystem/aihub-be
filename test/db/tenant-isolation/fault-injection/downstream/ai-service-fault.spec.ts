@@ -15,11 +15,11 @@ import {
   type RedisGatewayClient,
   createRedisGatewayClient,
 } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
-import { createHttpOperationDispatcher } from '../../../support/gateway/http-operation-dispatcher.testing';
+import { createHttpOperationDispatcher } from '../../../../support/gateway/http-operation-dispatcher.testing';
 
-import { createTenantIsolationRedis } from '../fixtures';
+import { createTenantIsolationRedis } from '../../fixtures';
 
-import { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
+import { TcpFaultProxy } from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   inflight,
@@ -28,7 +28,7 @@ import {
   redisTarget,
   rejection,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 const OPERATION = 'writing.task2.grade' as const;
 const DEADLINE_MS = 600;

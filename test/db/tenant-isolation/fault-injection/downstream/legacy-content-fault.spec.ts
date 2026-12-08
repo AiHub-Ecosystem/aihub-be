@@ -4,8 +4,8 @@ import { type Server, createServer } from 'node:http';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { HttpLegacyContentClient } from '@/modules/content-proxy/infrastructure/http-legacy-content.client';
 
-import { rejection, timed } from '../../../support/gateway/fault-timing';
-import { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
+import { rejection, timed } from '../../../../support/gateway/fault-timing';
+import { TcpFaultProxy } from '../../../../support/gateway/tcp-fault-proxy';
 
 // It needs no database, but stays in this Jest-on-Node lane: under the unit
 // lane's Bun runner the client would use Bun's fetch, not the undici fetch

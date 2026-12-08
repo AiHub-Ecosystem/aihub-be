@@ -22,14 +22,14 @@ import {
   createPrismaClient,
 } from '@/modules/persistence/persistence.module';
 
-import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createTestPool, testDatabaseUrl } from '../../../shared/database';
 import {
   ORGANIZATION_A,
   type TenantIsolationFixture,
   createTenantIsolationRedis,
-} from '../fixtures';
+} from '../../fixtures';
 
-import type { TcpFaultProxy } from '../../../support/gateway/tcp-fault-proxy';
+import type { TcpFaultProxy } from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   metricValue,
@@ -37,7 +37,7 @@ import {
   redisAnswers,
   redisTarget,
   resetAndSeedTenants,
-} from './fault-targets';
+} from '../fault-targets';
 
 // Scenario 5 of #328 (2026-10-09), with #371: the shared Redis loses the
 // quota, rate-limit, and in-flight keys while requests run. A lost quota

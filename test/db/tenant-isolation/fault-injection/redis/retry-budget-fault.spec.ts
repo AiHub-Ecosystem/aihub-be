@@ -5,7 +5,7 @@ import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastru
 import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
 import { createRedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
-import { redisAnswers, redisThroughProxy } from './fault-targets';
+import { redisAnswers, redisThroughProxy } from '../fault-targets';
 
 describe('Graded admission through a Redis fault proxy', () => {
   it('fails closed on Redis disconnects and slow commands, then recovers', async () => {

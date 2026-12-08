@@ -43,12 +43,12 @@ import { RedisQuotaSeeder } from '@/modules/metering/quota/infrastructure/redis-
 import {
   createTenantIsolationRedis,
   createTenantIsolationRedisClients,
-} from '../fixtures';
+} from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   inflight,
@@ -58,7 +58,7 @@ import {
   rejection,
   sandboxInflight,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // The gateway client's commandTimeout is 200 ms; a refusal must not wait out
 // a reconnect or a stalled reply much longer than that.

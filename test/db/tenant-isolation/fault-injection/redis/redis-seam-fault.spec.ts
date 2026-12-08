@@ -17,12 +17,12 @@ import {
   createRedisGatewayClient,
 } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
-import { createTenantIsolationRedis } from '../fixtures';
+import { createTenantIsolationRedis } from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   redisAnswers,
@@ -30,7 +30,7 @@ import {
   redisUnavailableCount,
   rejection,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // Redis seams of the #2019 matrix whose fallback is decided in the adapter:
 // DPoP replay markers, the shared shedding level, and the email send rate.

@@ -16,24 +16,24 @@ import {
   createPrismaClient,
 } from '@/modules/persistence/persistence.module';
 
-import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createTestPool, testDatabaseUrl } from '../../../shared/database';
 import {
   ORGANIZATION_A,
   type TenantIsolationFixture,
   createTenantIsolationRedis,
-} from '../fixtures';
+} from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   redisThroughProxy,
   redisUnavailableCount,
   resetAndSeedTenants,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // The post-result quota increment row of the #2019 matrix: the client keeps
 // its result, the durable usage record lands, and the record says the quota

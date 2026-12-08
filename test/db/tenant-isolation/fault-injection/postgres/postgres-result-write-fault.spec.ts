@@ -17,17 +17,17 @@ import {
 } from '@/modules/persistence/persistence.module';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 
-import { createTestPool } from '../../shared/database';
+import { createTestPool } from '../../../shared/database';
 import {
   ORGANIZATION_A,
   type TenantIsolationFixture,
   createTenantIsolationRedis,
-} from '../fixtures';
+} from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   metricValue,
@@ -35,7 +35,7 @@ import {
   rejection,
   resetAndSeedTenants,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // Two PostgreSQL writes that follow a successful grading, from the #2019
 // matrix. The metering write is best-effort: the client keeps its result. The

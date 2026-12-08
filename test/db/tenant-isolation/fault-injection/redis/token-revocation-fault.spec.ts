@@ -11,19 +11,19 @@ import {
 import { BloomFilterUserAccessTokenRevocationAdapter } from '@/modules/auth/user-access-tokens/infrastructure/bloom-filter/bloom-filter-user-access-token-revocation.adapter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
 
-import { createPostgresAuthClient } from '../../auth/postgres-auth.client';
-import { createTestPool, testDatabaseUrl } from '../../shared/database';
+import { createPostgresAuthClient } from '../../../auth/postgres-auth.client';
+import { createTestPool, testDatabaseUrl } from '../../../shared/database';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   redisThroughProxy,
   redisUnavailableCount,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // The User Access JWT revocation row of the #2019 matrix: PostgreSQL is the
 // authority, Redis Pub/Sub only feeds a local Bloom filter.

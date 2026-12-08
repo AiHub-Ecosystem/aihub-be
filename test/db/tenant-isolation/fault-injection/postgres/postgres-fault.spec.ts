@@ -17,25 +17,25 @@ import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres-usage.repository';
 import { createPrismaClient } from '@/modules/persistence/persistence.module';
 
-import { createTestPool } from '../../shared/database';
+import { createTestPool } from '../../../shared/database';
 import {
   ORGANIZATION_A,
   TEST_NOW,
   type TenantIsolationFixture,
   createTenantIsolationRedis,
-} from '../fixtures';
+} from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   postgresThroughProxy,
   rejection,
   resetAndSeedTenants,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 const REFUSED_BOUND_MS = 2_000;
 const STALLED_BOUND_MS =

@@ -86,7 +86,7 @@ does not establish that property.
 The real Redis and PostgreSQL regressions live in
 `test/db/tenant-isolation/concurrency-ownership.spec.ts`; lost-reply cleanup and
 outage recovery run in
-`test/db/tenant-isolation/fault-injection/gateway-redis-fault.spec.ts`. Limiter
+`test/db/tenant-isolation/fault-injection/redis/gateway-redis-fault.spec.ts`. Limiter
 unit specs retain coverage of bounded recovery, pre-write refusal and shutdown
 draining. The deterministic age tests inject Redis time at the client boundary
 and exercise the real scripts without waiting out the stale window.

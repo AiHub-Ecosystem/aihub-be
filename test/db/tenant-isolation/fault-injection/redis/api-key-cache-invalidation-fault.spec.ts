@@ -10,12 +10,12 @@ import {
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
 
-import { createTenantIsolationRedis } from '../fixtures';
+import { createTenantIsolationRedis } from '../../fixtures';
 
 import type {
   FaultMode,
   TcpFaultProxy,
-} from '../../../support/gateway/tcp-fault-proxy';
+} from '../../../../support/gateway/tcp-fault-proxy';
 import {
   eventually,
   redisTarget,
@@ -23,7 +23,7 @@ import {
   redisUnavailableCount,
   rejection,
   timed,
-} from './fault-targets';
+} from '../fault-targets';
 
 // The revoke, rotation, and suspension cache-invalidation rows of the #2019
 // matrix. The durable change is already committed when the purge runs; these
