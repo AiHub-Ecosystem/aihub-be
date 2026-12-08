@@ -7,7 +7,6 @@ import {
 import {
   LogicalReplicationService,
   type Pgoutput,
-  PgoutputPlugin,
   type ReplicationClientConfig,
 } from 'pg-logical-replication';
 
@@ -30,12 +29,19 @@ import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infras
 import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
-  EMAIL_DELIVERY_WAL_PUBLICATION,
-} from './email-delivery-wal.constants';
+  isWalLsn,
+} from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
 import {
   type WalCheckpoint,
   WalConnection,
 } from './email-outbox-wal.connection';
+import {
+  failConnection,
+  flushCompletedFeedback,
+  reportConnectionFailure,
+  requestHeartbeat,
+} from './email-outbox-wal.liveness';
+import { EmailWalOutputPlugin } from './email-outbox-wal.output-plugin';
 
 const RECONNECT_DELAY_MS = 5_000;
 const DISPATCH_BATCH_WINDOW_MS = 100;
@@ -118,25 +124,34 @@ export class EmailOutboxWalConsumer
       const connection = new WalConnection(service, this.logger);
       this.connection = connection;
       let initialize: Promise<void> | undefined;
+      let heartbeatIntervalMs: number | undefined;
       let ids: string[] = [];
       service.on('start', () => {
-        if (!this.owns(connection)) {
+        if (!this.owns(connection) || heartbeatIntervalMs === undefined) {
           void service.stop();
           return;
         }
         connection.connectionFailureReported = false;
+        connection.startHeartbeat(heartbeatIntervalMs, () =>
+          requestHeartbeat(
+            connection,
+            () => this.owns(connection),
+            this.logger,
+          ),
+        );
         initialize = this.reconcileQueuedRequests(connection, 'startup');
         void initialize.catch(() => service.stop());
       });
-      service.on('error', () => {
-        if (connection.connectionFailureReported) return;
-        connection.connectionFailureReported = true;
-        this.logger.error({ event: 'email_outbox_wal_connection_failed' });
-      });
+      service.on('error', () =>
+        reportConnectionFailure(connection, this.logger),
+      );
       service.on('heartbeat', (_lsn, _timestamp, shouldRespond) => {
-        const acknowledgedLsn = connection.lastAcknowledgedLsn;
-        if (shouldRespond && acknowledgedLsn !== undefined) {
-          void this.acknowledgeKeepalive(connection, acknowledgedLsn);
+        if (shouldRespond) {
+          requestHeartbeat(
+            connection,
+            () => this.owns(connection),
+            this.logger,
+          );
         }
       });
       service.on('data', async (_lsn, message: Pgoutput.Message) => {
@@ -208,20 +223,28 @@ export class EmailOutboxWalConsumer
       });
 
       try {
-        connection.lastAcknowledgedLsn =
-          (await this.options.readConfirmedLsn()) ?? '0/00000000';
+        const confirmedLsn = await this.options.readConfirmedLsn();
+        if (!isWalLsn(confirmedLsn)) {
+          throw new AppError({
+            code: 'INTERNAL_ERROR',
+            message: 'Email logical replication safe position is unreadable',
+            retryable: true,
+          });
+        }
+        connection.lastAcknowledgedLsn = confirmedLsn;
         if (this.owns(connection)) {
           await service.subscribe(
-            new PgoutputPlugin({
-              protoVersion: 1,
-              publicationNames: [EMAIL_DELIVERY_WAL_PUBLICATION],
-              messages: true,
+            new EmailWalOutputPlugin((intervalMs) => {
+              heartbeatIntervalMs = intervalMs;
             }),
             this.options.slotName,
           );
         }
       } catch {
         // Reconnect below; never log a connection string or provider detail.
+        if (!this.stopped) {
+          reportConnectionFailure(connection, this.logger);
+        }
       } finally {
         connection.close();
         if (this.connection === connection) this.connection = undefined;
@@ -518,35 +541,10 @@ export class EmailOutboxWalConsumer
   }
 
   private async acknowledgeCompleted(connection: WalConnection): Promise<void> {
+    const owns = (): boolean => this.owns(connection);
     connection.acknowledging = connection.acknowledging
-      .then(() => this.flushAcknowledgements(connection))
-      .catch(() => undefined);
+      .then(() => flushCompletedFeedback(connection, owns, this.logger))
+      .catch(() => failConnection(connection, owns, this.logger));
     await connection.acknowledging;
-  }
-
-  private async acknowledgeKeepalive(
-    connection: WalConnection,
-    lsn: string,
-  ): Promise<void> {
-    connection.acknowledging = connection.acknowledging
-      .then(() => {
-        if (!this.owns(connection)) return;
-        return connection.service.acknowledge(lsn).then(() => undefined);
-      })
-      .catch(() => undefined);
-    await connection.acknowledging;
-  }
-
-  private async flushAcknowledgements(
-    connection: WalConnection,
-  ): Promise<void> {
-    while (connection.checkpoints[0]?.complete === true) {
-      if (!this.owns(connection)) return;
-      const checkpoint = connection.checkpoints[0];
-      if (!(await connection.service.acknowledge(checkpoint.lsn))) return;
-      if (!this.owns(connection)) return;
-      connection.lastAcknowledgedLsn = checkpoint.lsn;
-      connection.checkpoints.shift();
-    }
   }
 }

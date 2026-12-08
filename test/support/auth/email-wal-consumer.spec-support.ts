@@ -4,7 +4,7 @@ import type { EmailDeliveryDispatchState } from '@/modules/auth/email-delivery/a
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import type { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
-import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-wal.consumer';
+import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 
 export type WalRowStatus = 'queued' | 'provider_accepted';
 
@@ -108,9 +108,14 @@ class FakeConnection {
 
   sendCopyFromChunk(buffer: Buffer): void {
     const lsn = readAcknowledgedLsn(buffer);
+    const harness = FakeReplicationClient.harness;
+    if (harness !== undefined && harness.ackThrows > 0) {
+      harness.ackThrows -= 1;
+      throw new Error('standby status write failed');
+    }
     this.acks.push(lsn);
-    if (FakeReplicationClient.harness !== undefined) {
-      FakeReplicationClient.harness.confirmedLsn = lsn;
+    if (harness !== undefined) {
+      harness.confirmedLsn = lsn;
     }
   }
 
@@ -170,9 +175,26 @@ class FakeReplicationClient {
     this.subscription?.reject(error);
   }
 
-  query(sql: string): Promise<void> {
-    if (!sql.startsWith('START_REPLICATION')) return Promise.resolve();
-    return new Promise((resolve, reject) => {
+  query(sql: string): Promise<unknown> {
+    if (!sql.startsWith('START_REPLICATION')) {
+      const harness = FakeReplicationClient.harness;
+      if (harness === undefined) {
+        return Promise.reject(new Error('no replication harness'));
+      }
+      harness.senderTimeoutReads += 1;
+      if (harness.senderTimeoutError !== undefined) {
+        return Promise.reject(harness.senderTimeoutError);
+      }
+      return Promise.resolve({
+        rows: [{ setting: String(harness.senderTimeoutMs) }],
+      });
+    }
+    const harness = FakeReplicationClient.harness;
+    if (harness?.rejectSubscription === true) {
+      harness.rejectSubscription = false;
+      return Promise.reject(new Error('could not start WAL streaming'));
+    }
+    return new Promise<void>((resolve, reject) => {
       this.subscription = { resolve, reject };
       this.started = true;
       this.connection.emit('replicationStart' as never);
@@ -215,6 +237,8 @@ export class WalHarness {
     exclude: number;
   }> = [];
   confirmedLsnReads = 0;
+  confirmedLsnError: Error | undefined;
+  senderTimeoutReads = 0;
   kindsReads = 0;
   private readonly retryable = new Set<string>();
   private queuedIdsFailures = 0;
@@ -228,7 +252,12 @@ export class WalHarness {
   consumer: EmailOutboxWalConsumer | undefined;
   held = false;
   readonly heldKinds = new Set<string>();
-  confirmedLsn = CONFIRMED_LSN;
+  confirmedLsn: string | null = CONFIRMED_LSN;
+  senderTimeoutMs = 60_000;
+  senderTimeoutError: Error | undefined;
+  rejectSubscription = false;
+  /** How many upcoming standby status writes throw instead of sending. */
+  ackThrows = 0;
 
   constructor() {
     FakeReplicationClient.instances = [];
@@ -325,6 +354,11 @@ export class WalHarness {
           const gate = this.confirmedLsnGate;
           this.confirmedLsnGate = undefined;
           await gate;
+        }
+        if (this.confirmedLsnError !== undefined) {
+          const error = this.confirmedLsnError;
+          this.confirmedLsnError = undefined;
+          throw error;
         }
         return this.confirmedLsn;
       },
@@ -427,6 +461,24 @@ export class WalHarness {
 
 export async function pump(turns = 2_000): Promise<void> {
   for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+}
+
+/** Structured logger calls carrying one event name. */
+export function events(
+  spy: { mock: { calls: unknown[][] } },
+  name: string,
+): unknown[][] {
+  return spy.mock.calls.filter(
+    ([entry]) =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      (entry as { event?: unknown }).event === name,
+  );
+}
+
+/** Standby positions in send order, with repeated keepalive positions collapsed. */
+export function coalescedAcks(acks: readonly string[]): string[] {
+  return acks.filter((lsn, index) => index === 0 || lsn !== acks[index - 1]);
 }
 
 export async function pumpUntil(

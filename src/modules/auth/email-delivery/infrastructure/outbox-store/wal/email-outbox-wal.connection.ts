@@ -1,7 +1,7 @@
 import type { Logger } from '@nestjs/common';
 import type { LogicalReplicationService } from 'pg-logical-replication';
 
-import { emailOutboxFailureClass } from './email-outbox-failure-class';
+import { emailOutboxFailureClass } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-failure-class';
 
 export interface WalCheckpoint {
   readonly lsn: string;
@@ -21,8 +21,11 @@ export class WalConnection {
   lastAcknowledgedLsn: string | undefined;
   acknowledging: Promise<void> = Promise.resolve();
   connectionFailureReported = false;
+  /** One standby-status send is queued or in flight; ticks coalesce into it. */
+  heartbeatPending = false;
   private readonly failedAdmissionReads = new Set<string>();
   reconciliationRetryTimer: NodeJS.Timeout | undefined;
+  private heartbeatTimer: NodeJS.Timeout | undefined;
   closed = false;
 
   constructor(
@@ -53,9 +56,21 @@ export class WalConnection {
     this.logger.log({ event: 'email_outbox_wal_admission_read_recovered' });
   }
 
+  /**
+   * Owned by this connection, so it stops with the socket even when a data
+   * handler or startup reconciliation is still waiting (#2171).
+   */
+  startHeartbeat(intervalMs: number, beat: () => void): void {
+    if (this.closed || this.heartbeatTimer !== undefined) return;
+    this.heartbeatTimer = setInterval(beat, intervalMs);
+    this.heartbeatTimer.unref();
+  }
+
   close(): void {
     this.closed = true;
     clearTimeout(this.reconciliationRetryTimer);
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = undefined;
   }
 
   retryReconciliation(

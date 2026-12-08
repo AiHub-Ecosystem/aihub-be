@@ -1,8 +1,8 @@
 import { ulid } from 'ulid';
 
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
-import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-wal.consumer';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { EmailOutboxWalConsumer } from '@/modules/auth/email-delivery/infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import {
   createTestPool,
   resetIdentityTables,
