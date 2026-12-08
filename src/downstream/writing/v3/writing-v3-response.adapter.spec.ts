@@ -6,7 +6,7 @@ import { Value } from '@sinclair/typebox/value';
 import { isRecord } from '@/common/is-record';
 import { MODEL_TEXT_MAX_LENGTH } from '@/contracts/model-text';
 import { WritingV2GradeResponseSchema } from '@/contracts/writing/v2/grading';
-import { withWritingErrorPriorityCapture } from '../../../test/support/fixtures/writing-error-priority-fixture';
+import { withWritingErrorPriorityCapture } from '../../../../test/support/fixtures/writing-error-priority-fixture';
 import { parseWritingV3Response } from './writing-v3-response.adapter';
 
 function fixture(name: string): Record<string, unknown> {

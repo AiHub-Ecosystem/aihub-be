@@ -12,7 +12,7 @@ import type { ErrorEnvelope } from '@/common/errors/error-envelope';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { WritingV2GradeResponseSchema } from '@/contracts/writing/v2/grading';
-import { providerOrganizationId } from '@/downstream/writing/writing-v3-organization-id';
+import { providerOrganizationId } from '@/downstream/writing/v3/writing-v3-organization-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/downstream-http.client';

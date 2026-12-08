@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import { withWritingErrorPriorityCapture } from '../../../test/support/fixtures/writing-error-priority-fixture';
+import { withWritingErrorPriorityCapture } from '../../../../test/support/fixtures/writing-error-priority-fixture';
 import {
   writingV3Task1GradeAdapter,
   writingV3Task2GradeAdapter,
