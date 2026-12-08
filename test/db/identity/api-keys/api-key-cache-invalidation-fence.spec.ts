@@ -303,7 +303,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       barrierRepoA,
       revokeUseCase,
     } = buildActors();
-    const freshUntilSpy = jest.spyOn(storeA, 'beginPositiveFill');
+    const fillTicketSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const barrier = barrierRepoA.holdNextLookup();
 
     const preRevocationAuth = authenticatorA.authenticate({
@@ -313,7 +313,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
     });
     await barrier.started;
     const deadline = (
-      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+      fillTicketSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
     )?.freshUntil as number;
 
     await revokeUseCase.revoke({
@@ -360,7 +360,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       barrierRepoA,
       rotateUseCase,
     } = buildActors();
-    const freshUntilSpy = jest.spyOn(storeA, 'beginPositiveFill');
+    const fillTicketSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const barrier = barrierRepoA.holdNextLookup();
 
     const preRotationAuth = authenticatorA.authenticate({
@@ -370,7 +370,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
     });
     await barrier.started;
     const deadline = (
-      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+      fillTicketSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
     )?.freshUntil as number;
 
     const rotated = await rotateUseCase.rotate({
@@ -661,7 +661,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       {},
       controlsB,
     );
-    const freshUntilSpy = jest.spyOn(storeB, 'beginPositiveFill');
+    const fillTicketSpy = jest.spyOn(storeB, 'beginPositiveFill');
 
     await authenticatorB.authenticate({
       value: key.raw,
@@ -669,7 +669,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       clientIp: '198.51.100.24',
     });
     const deadline = (
-      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+      fillTicketSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
     )?.freshUntil as number;
 
     await revokeUseCase.revoke({

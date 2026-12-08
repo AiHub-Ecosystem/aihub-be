@@ -252,17 +252,18 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
 
   private rememberLocalTombstone(hashHex: string): void {
     this.invalidationSequence += 1;
-    this.localApiKeyTombstones.delete(hashHex);
-    this.localApiKeyTombstones.set(hashHex, {
-      expiresAt:
-        performance.now() + API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
-      invalidationSequence: this.invalidationSequence,
-    });
-    if (this.localApiKeyTombstones.size <= MAX_LOCAL_API_KEY_ENTRIES) return;
-
-    const [oldestHash, oldest] = this.localApiKeyTombstones.entries().next()
-      .value as [string, LocalApiKeyTombstone];
-    this.localApiKeyTombstones.delete(oldestHash);
+    const evicted = putBounded(
+      this.localApiKeyTombstones,
+      hashHex,
+      {
+        expiresAt:
+          performance.now() + API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
+        invalidationSequence: this.invalidationSequence,
+      },
+      MAX_LOCAL_API_KEY_ENTRIES,
+    );
+    if (evicted === undefined) return;
+    const [, oldest] = evicted;
     if (oldest.expiresAt <= performance.now()) return;
     // The evicted hash loses its fence: refuse every fill that predates it.
     this.lostFenceWatermark = Math.max(

@@ -149,7 +149,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
         releaseLookup = resolve;
       }).then(() => snapshot);
     };
-    const freshUntil = jest.spyOn(storeA, 'beginPositiveFill');
+    const fillTicketSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const authenticatorA = new ApiKeyAuthenticator(
       repository,
       storeA,
@@ -163,7 +163,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
 
     await lookupStarted;
     const originalDeadline = (
-      freshUntil.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+      fillTicketSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
     )?.freshUntil as number;
     repository.record = { ...ACTIVE_RECORD, status: 'revoked' };
     await storeB.delete(hash);

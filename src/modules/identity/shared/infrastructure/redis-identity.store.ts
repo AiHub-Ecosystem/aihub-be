@@ -91,8 +91,10 @@ export class RedisIdentityStore
     return this.apiKeyCache.beginPositiveFill();
   }
 
-  // The ticket stays optional here because the N-1 compatibility probe calls
-  // set(hash, record) on both releases; a ticket taken now is still fenced.
+  // The ticket stays optional for callers with no earlier lookup to protect:
+  // the N-1 compatibility probe calls set(hash, record) on both releases, and
+  // the store specs do too. A ticket taken now is fenced by the local and Redis
+  // tombstones but can never predate the watermark; lookups must pass theirs.
   set(
     hashHex: string,
     record: ApiKeyRecord,
