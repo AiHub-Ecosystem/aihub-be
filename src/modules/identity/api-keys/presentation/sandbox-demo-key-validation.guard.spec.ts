@@ -4,7 +4,7 @@ import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-hos
 import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import { SandboxDemoKeyValidationGuard } from './sandbox-demo-key-validation.guard';
 

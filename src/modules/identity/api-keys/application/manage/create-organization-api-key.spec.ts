@@ -1,10 +1,10 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import { CreateOrganizationApiKey } from './create-organization-api-key';
 import type {
   CreateOrganizationApiKeyRecordInput,
   CreateOrganizationApiKeyRecordResult,
   OrganizationApiKeyPort,
-} from './organization-api-key.port';
+} from '@/modules/identity/api-keys/application/organization-api-key.port';
+import { CreateOrganizationApiKey } from './create-organization-api-key';
 
 const CREATED_AT = new Date('2026-10-13T00:00:00.000Z');
 const CONTEXT = createRequestContext({

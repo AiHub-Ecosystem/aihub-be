@@ -11,7 +11,7 @@ import {
   type ApiKeyLookupBudgetDecision,
   type AuthFailureCounterPort,
   apiKeyLookupBudgetKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import { putBounded } from './cache/local-cache-policy';
 import {

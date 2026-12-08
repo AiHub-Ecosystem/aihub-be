@@ -3,7 +3,7 @@ import type {
   ApiKeyCacheFillTicket,
   ApiKeyCachePort,
   ApiKeyRecord,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type {
   JwksCacheEntry,
   JwksCachePort,

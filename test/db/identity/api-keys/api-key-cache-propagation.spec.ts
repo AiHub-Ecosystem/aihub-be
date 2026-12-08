@@ -1,7 +1,7 @@
 import Redis from 'ioredis';
 
 import { numberReply } from '@/common/redis/number-reply';
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import {
   type ApiKeyCacheFillTicket,
   type ApiKeyRecord,
@@ -10,7 +10,7 @@ import {
   apiKeyCacheKey,
   apiKeyCacheMissKey,
   apiKeyCacheTombstoneKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis-identity-client';

@@ -20,7 +20,7 @@ import {
   type UserAccessTokenVerifierPort,
   type VerifiedUserAccessToken,
 } from '@/modules/auth/web-sessions/application/user-access-token.port';
-import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { OrganizationApiKeyPort } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import {
   ORGANIZATION_MEMBERSHIP,

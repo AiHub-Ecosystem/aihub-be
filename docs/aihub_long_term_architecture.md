@@ -196,7 +196,7 @@ Evaluated at the intersection of two distinct layers:
 Organization Entitlement  ∩  API Key Scope  →  Effective Scope
 ```
 
-→ Implemented, fail-closed: `src/modules/identity/api-keys/application/api-key-authenticator.ts`. Rationale and examples: [`05-auth-identity.md` §G.10](superpowers/specs/2026-09-07-aihub/05-auth-identity.md).
+→ Implemented, fail-closed: `src/modules/identity/api-keys/application/authentication/api-key-authenticator.ts`. Rationale and examples: [`05-auth-identity.md` §G.10](superpowers/specs/2026-09-07-aihub/05-auth-identity.md).
 
 ---
 

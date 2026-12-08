@@ -3,7 +3,7 @@ import { INCREMENT_WITH_EXPIRY_SCRIPT } from '@/common/redis/increment-with-expi
 import {
   AUTH_FAILURE_LIMIT,
   ApiKeyAuthenticator,
-} from '@/modules/identity/api-keys/application/api-key-authenticator';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import {
   API_KEY_LOOKUP_BUDGET_BURST,
   API_KEY_LOOKUP_FALLBACK_BURST,
@@ -12,7 +12,7 @@ import {
   apiKeyCacheKey,
   apiKeyCacheMissKey,
   apiKeyLookupBudgetKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import {
   generateOrganizationApiKey,
   hashApiKey,

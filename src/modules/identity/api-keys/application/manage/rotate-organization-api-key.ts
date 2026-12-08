@@ -1,7 +1,12 @@
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 
-import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import type {
+  MintedOrganizationApiKey,
+  OrganizationApiKeyPort,
+} from '@/modules/identity/api-keys/application/organization-api-key.port';
 import {
   isKeyEnvironment,
   rotatedKeyEnvironments,
@@ -12,11 +17,6 @@ import {
 } from '@/modules/identity/membership/application/organization-admission';
 import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
-import { generateOrganizationApiKey } from './organization-api-key-generator';
-import type {
-  MintedOrganizationApiKey,
-  OrganizationApiKeyPort,
-} from './organization-api-key.port';
 
 export interface RotateOrganizationApiKeyInput {
   readonly context: RequestContext;

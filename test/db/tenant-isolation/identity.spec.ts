@@ -1,6 +1,6 @@
 import { Response } from 'undici';
 
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import {
   generateOrganizationApiKey,
   hashApiKey,

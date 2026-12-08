@@ -23,7 +23,7 @@ import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { writeRequestCompletion } from '@/modules/metering/public/http-hooks';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
 import { RUNTIME_CONNECTION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';

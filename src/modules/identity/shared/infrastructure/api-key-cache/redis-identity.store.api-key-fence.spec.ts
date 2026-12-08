@@ -7,7 +7,7 @@ import {
   apiKeyCacheKey,
   apiKeyCacheMissKey,
   apiKeyCacheTombstoneKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { signIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';

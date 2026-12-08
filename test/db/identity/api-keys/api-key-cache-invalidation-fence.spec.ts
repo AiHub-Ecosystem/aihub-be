@@ -4,7 +4,7 @@ import { ulid } from 'ulid';
 
 import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import {
   type ApiKeyCacheFillTicket,
   type ApiKeyRecord,
@@ -12,13 +12,13 @@ import {
   type AuthFailureCounterPort,
   apiKeyCacheKey,
   apiKeyCacheTombstoneKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { RevokeOrganizationApiKey } from '@/modules/identity/api-keys/application/manage/revoke-organization-api-key';
+import { RotateOrganizationApiKey } from '@/modules/identity/api-keys/application/manage/rotate-organization-api-key';
 import {
   generateOrganizationApiKey,
   hashApiKey,
 } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { RevokeOrganizationApiKey } from '@/modules/identity/api-keys/application/revoke-organization-api-key';
-import { RotateOrganizationApiKey } from '@/modules/identity/api-keys/application/rotate-organization-api-key';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
 import { PostgresOrganizationMembershipRepository } from '@/modules/identity/membership/infrastructure/postgres-organization-membership.repository';

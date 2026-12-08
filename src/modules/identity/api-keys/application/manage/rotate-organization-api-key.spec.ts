@@ -1,11 +1,11 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import type { ApiKeyCachePort } from './api-key-authenticator.port';
+import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type {
   OrganizationApiKeyPort,
   OrganizationApiKeyRecord,
   RotateOrganizationApiKeyRecordInput,
   RotateOrganizationApiKeyRecordResult,
-} from './organization-api-key.port';
+} from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { RotateOrganizationApiKey } from './rotate-organization-api-key';
 
 const NOW = new Date('2026-10-13T00:00:00.000Z');

@@ -4,8 +4,8 @@ import { once } from 'node:events';
 
 import { numberReply } from '@/common/redis/number-reply';
 import { RedisAuthRateLimiter } from '@/modules/auth/rate-limit/infrastructure/redis-auth-rate-limiter';
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
-import { apiKeyLookupBudgetKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
+import { apiKeyLookupBudgetKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity/organization-identity-configuration/infrastructure/postgres-organization-identity-config.repository';

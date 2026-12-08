@@ -8,7 +8,7 @@ import { OrganizationApiKeySecretResponseSchema } from '@/contracts/organization
 import {
   API_KEY_CACHE,
   type ApiKeyCachePort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import {
   ORGANIZATION_API_KEY,
   type OrganizationApiKeyPort,

@@ -559,13 +559,13 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         gatewayIdentityRule?.to.path ?? '',
-        'src/modules/identity/api-keys/application/api-key-authenticator.port',
+        'src/modules/identity/api-keys/application/authentication/api-key-authenticator.port',
       ),
     ).toBe(true);
     expect(
       matches(
         gatewayIdentityRule?.from.path ?? '',
-        'src/modules/identity/api-keys/application/api-key-authenticator.port',
+        'src/modules/identity/api-keys/application/authentication/api-key-authenticator.port',
       ),
     ).toBe(false);
   });
@@ -711,7 +711,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'gateway',
       files: {
         'application/probe.ts':
-          "import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';\nexport type Probe = AuthenticatedApiKey;\n",
+          "import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';\nexport type Probe = AuthenticatedApiKey;\n",
       },
     },
     {

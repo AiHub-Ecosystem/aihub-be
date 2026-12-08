@@ -1,4 +1,4 @@
-import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 
 declare module 'fastify' {

@@ -7,7 +7,7 @@ import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import {
   sandboxTrialApprovedForMonth,
   sandboxTrialDenied,

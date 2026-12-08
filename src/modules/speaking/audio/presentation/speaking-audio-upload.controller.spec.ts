@@ -17,7 +17,7 @@ import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limit
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,

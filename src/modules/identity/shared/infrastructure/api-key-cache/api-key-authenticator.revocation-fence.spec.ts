@@ -1,10 +1,10 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import type {
   ApiKeyRecord,
   ApiKeyRepositoryPort,
   AuthFailureCounterPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';

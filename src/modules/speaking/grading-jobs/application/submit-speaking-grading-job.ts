@@ -28,7 +28,7 @@ import {
   SPEAKING_GRADING_JOB_CREATE_OPERATION,
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
-import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type {
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,

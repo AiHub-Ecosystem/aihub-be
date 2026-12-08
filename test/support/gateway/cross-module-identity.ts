@@ -9,7 +9,7 @@ export {
   PRACTICE_CONTENT_API_KEY_SCOPES,
   PracticeContentApiKeyGuard,
 } from '@/modules/identity/public/practice-content-api-key-guard';
-export { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+export { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 export { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 export {
   GRADED_REQUEST_GUARDS,
@@ -28,7 +28,7 @@ export {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
   type ApiKeyRecord,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 export {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,

@@ -7,11 +7,11 @@ import {
 } from '@/common/postgres/postgres-pool';
 import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 
-import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import type {
   ApiKeyCachePort,
   AuthFailureCounterPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';

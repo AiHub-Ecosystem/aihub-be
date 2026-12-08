@@ -42,7 +42,7 @@ import {
   type IdentityPostgresReadiness,
 } from './public/postgres-readiness';
 
-import { ApiKeyAuthenticator } from './api-keys/application/api-key-authenticator';
+import { ApiKeyAuthenticator } from './api-keys/application/authentication/api-key-authenticator';
 import {
   API_KEY_AUTHENTICATOR,
   API_KEY_CACHE,
@@ -51,19 +51,19 @@ import {
   type ApiKeyCachePort,
   type ApiKeyRepositoryPort,
   type AuthFailureCounterPort,
-} from './api-keys/application/api-key-authenticator.port';
-import { CreateOrganizationApiKey } from './api-keys/application/create-organization-api-key';
-import { CREATE_ORGANIZATION_API_KEY } from './api-keys/application/create-organization-api-key.port';
-import { ListOrganizationApiKeys } from './api-keys/application/list-organization-api-keys';
-import { LIST_ORGANIZATION_API_KEYS } from './api-keys/application/list-organization-api-keys.port';
+} from './api-keys/application/authentication/api-key-authenticator.port';
+import { CreateOrganizationApiKey } from './api-keys/application/manage/create-organization-api-key';
+import { CREATE_ORGANIZATION_API_KEY } from './api-keys/application/manage/create-organization-api-key.port';
+import { ListOrganizationApiKeys } from './api-keys/application/manage/list-organization-api-keys';
+import { LIST_ORGANIZATION_API_KEYS } from './api-keys/application/manage/list-organization-api-keys.port';
+import { RevokeOrganizationApiKey } from './api-keys/application/manage/revoke-organization-api-key';
+import { REVOKE_ORGANIZATION_API_KEY } from './api-keys/application/manage/revoke-organization-api-key.port';
+import { RotateOrganizationApiKey } from './api-keys/application/manage/rotate-organization-api-key';
+import { ROTATE_ORGANIZATION_API_KEY } from './api-keys/application/manage/rotate-organization-api-key.port';
 import {
   ORGANIZATION_API_KEY,
   type OrganizationApiKeyPort,
 } from './api-keys/application/organization-api-key.port';
-import { RevokeOrganizationApiKey } from './api-keys/application/revoke-organization-api-key';
-import { REVOKE_ORGANIZATION_API_KEY } from './api-keys/application/revoke-organization-api-key.port';
-import { RotateOrganizationApiKey } from './api-keys/application/rotate-organization-api-key';
-import { ROTATE_ORGANIZATION_API_KEY } from './api-keys/application/rotate-organization-api-key.port';
 import { PostgresApiKeyRepository } from './api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from './api-keys/infrastructure/postgres-organization-api-key.repository';
 import { ApiKeyUserIdentityGuard } from './api-keys/presentation/api-key-user-identity.guard';

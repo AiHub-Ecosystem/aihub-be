@@ -5,12 +5,12 @@ import { AppError } from '@/common/errors/app-error';
 import {
   AUTH_FAILURE_LIMIT,
   ApiKeyAuthenticator,
-} from '@/modules/identity/api-keys/application/api-key-authenticator';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import type {
   ApiKeyCachePort,
   ApiKeyRepositoryPort,
   AuthFailureCounterPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import { authenticateApiKey } from './authenticate-api-key';

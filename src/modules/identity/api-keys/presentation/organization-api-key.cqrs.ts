@@ -11,30 +11,30 @@ import {
 import {
   type CreateOrganizationApiKeyInput,
   type CreatedOrganizationApiKey,
-} from '@/modules/identity/api-keys/application/create-organization-api-key';
+} from '@/modules/identity/api-keys/application/manage/create-organization-api-key';
 import {
   CREATE_ORGANIZATION_API_KEY,
   type CreateOrganizationApiKeyPort,
-} from '@/modules/identity/api-keys/application/create-organization-api-key.port';
-import type { ListOrganizationApiKeysCommand as ListOrganizationApiKeysInput } from '@/modules/identity/api-keys/application/list-organization-api-keys';
+} from '@/modules/identity/api-keys/application/manage/create-organization-api-key.port';
+import type { ListOrganizationApiKeysCommand as ListOrganizationApiKeysInput } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import {
   LIST_ORGANIZATION_API_KEYS,
   type ListOrganizationApiKeysPort,
-} from '@/modules/identity/api-keys/application/list-organization-api-keys.port';
-import { type OrganizationApiKeyView } from '@/modules/identity/api-keys/application/organization-api-key-view';
-import type { RevokeOrganizationApiKeyCommand as RevokeOrganizationApiKeyInput } from '@/modules/identity/api-keys/application/revoke-organization-api-key';
+} from '@/modules/identity/api-keys/application/manage/list-organization-api-keys.port';
+import type { RevokeOrganizationApiKeyCommand as RevokeOrganizationApiKeyInput } from '@/modules/identity/api-keys/application/manage/revoke-organization-api-key';
 import {
   REVOKE_ORGANIZATION_API_KEY,
   type RevokeOrganizationApiKeyPort,
-} from '@/modules/identity/api-keys/application/revoke-organization-api-key.port';
+} from '@/modules/identity/api-keys/application/manage/revoke-organization-api-key.port';
 import {
   type RotateOrganizationApiKeyInput,
   type RotatedOrganizationApiKey,
-} from '@/modules/identity/api-keys/application/rotate-organization-api-key';
+} from '@/modules/identity/api-keys/application/manage/rotate-organization-api-key';
 import {
   ROTATE_ORGANIZATION_API_KEY,
   type RotateOrganizationApiKeyPort,
-} from '@/modules/identity/api-keys/application/rotate-organization-api-key.port';
+} from '@/modules/identity/api-keys/application/manage/rotate-organization-api-key.port';
+import { type OrganizationApiKeyView } from '@/modules/identity/api-keys/application/organization-api-key-view';
 
 export class CreateOrganizationApiKeyCommand extends Command<CreatedOrganizationApiKey> {
   constructor(readonly input: CreateOrganizationApiKeyInput) {

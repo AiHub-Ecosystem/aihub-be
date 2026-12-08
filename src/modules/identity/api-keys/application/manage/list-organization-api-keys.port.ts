@@ -1,5 +1,5 @@
+import type { OrganizationApiKeyView } from '@/modules/identity/api-keys/application/organization-api-key-view';
 import type { ListOrganizationApiKeysCommand } from './list-organization-api-keys';
-import type { OrganizationApiKeyView } from './organization-api-key-view';
 
 export interface ListOrganizationApiKeysPort {
   list(

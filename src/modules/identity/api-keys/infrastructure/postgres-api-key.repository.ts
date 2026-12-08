@@ -3,7 +3,7 @@ import {
   type ApiKeyRecord,
   type ApiKeyRepositoryPort,
   type DurableApiKeyStatus,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 
 import { isRecord } from '@/common/is-record';

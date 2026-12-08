@@ -1,6 +1,11 @@
 import { publishedScopes } from '@/catalog/operations/operation-catalog';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import type { RequestContext } from '@/common/request-context/request-context';
+import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import type {
+  MintedOrganizationApiKey,
+  OrganizationApiKeyPort,
+} from '@/modules/identity/api-keys/application/organization-api-key.port';
 import {
   type KeyEnvironment,
   entitlementOfScope,
@@ -13,11 +18,6 @@ import {
 import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { isDisplayText } from '@/modules/identity/shared/domain/display-text';
-import { generateOrganizationApiKey } from './organization-api-key-generator';
-import type {
-  MintedOrganizationApiKey,
-  OrganizationApiKeyPort,
-} from './organization-api-key.port';
 
 /** Only the two public customer environments have an issued key prefix. */
 type CustomerKeyEnvironment = Exclude<KeyEnvironment, 'staging'>;

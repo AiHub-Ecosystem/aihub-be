@@ -12,7 +12,7 @@ import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
 import {
   USER_IDENTITY_RESOLVER,

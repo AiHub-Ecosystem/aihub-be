@@ -5,7 +5,7 @@ import { getMetrics } from '@/common/observability/metrics/metrics';
 import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import { REQUIRED_API_KEY_SCOPE_METADATA } from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
 import type {

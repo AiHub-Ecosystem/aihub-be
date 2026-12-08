@@ -2,6 +2,7 @@ import { AppError } from '@/common/errors/app-error';
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
   SANDBOX_TRIAL_SCOPE,
   entitlementOfScope,
@@ -17,7 +18,6 @@ import {
   type AuthFailureCounterPort,
   type AuthenticatedApiKey,
 } from './api-key-authenticator.port';
-import { hashApiKey } from './organization-api-key-generator';
 
 // The credential format lives in the domain so that the self-service endpoint,
 // this authenticator, and the operator CLI share one definition. Only

@@ -1,4 +1,4 @@
-import type { OrganizationApiKeyView } from './organization-api-key-view';
+import type { OrganizationApiKeyView } from '@/modules/identity/api-keys/application/organization-api-key-view';
 import type { RevokeOrganizationApiKeyCommand } from './revoke-organization-api-key';
 
 export interface RevokeOrganizationApiKeyPort {

@@ -3,7 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import type { SandboxAssertionPolicyPort } from '@/modules/identity/user-assertions/application/sandbox-assertion-policy.port';
 import { SandboxApiKeyGuard } from './sandbox-api-key.guard';

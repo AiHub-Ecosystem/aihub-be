@@ -8,7 +8,7 @@ import { CONTROL_PLANE_READ_PRISMA_CLIENT } from '@/modules/persistence/persiste
 import {
   API_KEY_REPOSITORY,
   type ApiKeyRepositoryPort,
-} from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import {
   ORGANIZATION_AUDIT_EVENT_READ,
   type OrganizationAuditEventReadPort,

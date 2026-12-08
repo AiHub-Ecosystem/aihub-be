@@ -3,11 +3,11 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import {
   type OrganizationApiKeyView,
   organizationApiKeyView,
-} from './organization-api-key-view';
+} from '@/modules/identity/api-keys/application/organization-api-key-view';
 
+import type { OrganizationApiKeyPort } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { admitOrganizationApiKey } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
-import type { OrganizationApiKeyPort } from './organization-api-key.port';
 
 export interface ListOrganizationApiKeysCommand {
   readonly context: RequestContext;

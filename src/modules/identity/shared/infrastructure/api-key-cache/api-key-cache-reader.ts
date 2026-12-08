@@ -1,5 +1,5 @@
 import { isRecord } from '@/common/is-record';
-import type { ApiKeyRecord } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { ApiKeyRecord } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { apiKeyRecordFromRow } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { verifyIdentityCacheEntry } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import { recordIdentityCacheIntegrityRejection } from '@/modules/identity/shared/infrastructure/identity-cache-integrity-metric';

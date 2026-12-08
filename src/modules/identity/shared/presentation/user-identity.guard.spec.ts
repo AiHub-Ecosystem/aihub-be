@@ -1,7 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
+import type { AuthenticatedApiKey } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { UserIdentityResolverPort } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import {
   LOCAL_DEVELOPMENT_ORGANIZATION_ID,

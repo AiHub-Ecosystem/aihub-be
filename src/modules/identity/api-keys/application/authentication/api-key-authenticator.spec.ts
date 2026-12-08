@@ -4,6 +4,7 @@ import type {
   AuthenticatedApiKey as GatewayAuthenticatedApiKey,
   ResolvedUserIdentity as GatewayResolvedUserIdentity,
 } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
+import { hashApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import type { ResolvedUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import {
   API_KEY_LAST_USED_TOUCH_TRACKING_LIMIT,
@@ -19,7 +20,6 @@ import type {
   AuthFailureCounterPort,
   AuthenticatedApiKey,
 } from './api-key-authenticator.port';
-import { hashApiKey } from './organization-api-key-generator';
 
 const VALID_KEY = `aihub_sk_${'A'.repeat(43)}`;
 
