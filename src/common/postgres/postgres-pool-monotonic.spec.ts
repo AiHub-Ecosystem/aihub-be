@@ -375,6 +375,30 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     expect(transport.clients).toHaveLength(2);
   }
 
+  /** Starts a first or retried attempt whose UTC verification stays pending. */
+  async function startHeldVerification(
+    transport: SyntheticTransport,
+    pool: ReturnType<typeof makePool>,
+    kind: 'first' | 'retry',
+    connectAt: number,
+  ): Promise<{
+    outcome: { current: unknown };
+    client: SyntheticClientImpl;
+    verification: { complete: () => void };
+  }> {
+    const outcome = outcomeOf(pool.connect());
+    if (kind === 'retry') await failFirstThenRetry(transport);
+    const client =
+      kind === 'retry' ? transport.clients[1] : transport.clients[0];
+    if (client === undefined) throw new Error('expected a synthetic client');
+    const verification = holdVerification(client);
+    clocks.jumpMono(connectAt);
+    client.succeed();
+    await flush();
+    expect(client.queryMock).toHaveBeenCalledTimes(1);
+    return { outcome, client, verification };
+  }
+
   /**
    * Proves a max:1 pool returned its slot exactly once after a refusal:
    * while the recovered client is held, a second checkout queues in the
@@ -777,6 +801,29 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     await pool.end();
   });
 
+  it('delivers one P2024 callback when the breaker opens on an expiring waiter', async () => {
+    const transport = createSyntheticTransport();
+    const pool = makePool(transport, 1);
+    const holder = outcomeOf(pool.connect());
+    const waiterCallbacks = [0, 0, 0, 0, 0];
+
+    // Four ordinary expiries feed the breaker; the fifth opens it while that
+    // same waiter is still queued for the drain.
+    for (let index = 0; index < waiterCallbacks.length; index += 1) {
+      pool.connect(() => {
+        waiterCallbacks[index] = (waiterCallbacks[index] ?? 0) + 1;
+      });
+      expect(pool.waitingCount).toBe(1);
+      await advance(POSTGRES_ACQUISITION_TIMEOUT_MS);
+    }
+
+    expect(waiterCallbacks).toEqual([1, 1, 1, 1, 1]);
+    transport.clients[0]?.succeed();
+    await flush();
+    clientOf(holder).release();
+    await pool.end();
+  });
+
   it('lets a healthy slow first handshake succeed at 1500 ms and starts its budget at slot acquisition', async () => {
     const transport = createSyntheticTransport();
     const pool = makePool(transport, 2);
@@ -809,10 +856,8 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     const second = outcomeOf(pool.connect());
     expect(pool.waitingCount).toBe(1);
 
-    // Release the holder at elapsed 249 ms (inside the waiter's 250 ms
-    // queue budget). pg-pool hands the waiter an idle client, so complete
-    // that handshake 1500 ms later: the 3 s budget from acquisition allows
-    // it, and it is not cut at the 1 s retry ceiling.
+    // Release the holder at elapsed 249 ms (inside the waiter's 250 ms queue
+    // budget), so a 3 s budget measured from creation would end at 3000 ms.
     clocks.jumpMono(249);
     const holder = transport.clients[0];
     if (holder !== undefined) holder.transactionStatus = 'T';
@@ -821,12 +866,22 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     clientOf(first).release();
     await flush();
     expect(transport.clients.length).toBeGreaterThanOrEqual(2);
-    expect(transport.clients.at(-1)?.connectionTimeoutMillis).toBe(
+    const connecting = transport.clients.at(-1);
+    if (connecting === undefined) throw new Error('expected a handshake');
+    expect(connecting.connectionTimeoutMillis).toBe(
       POSTGRES_CONNECT_TIMEOUT_MS,
     );
 
-    clocks.jumpMono(249 + 1_500);
-    transport.clients.at(-1)?.succeed();
+    // Complete the handshake and UTC verification at 3100 ms: after a
+    // creation-origin deadline (3000 ms) but before the 3249 ms deadline
+    // measured from slot acquisition.
+    const verification = holdVerification(connecting);
+    clocks.jumpMono(1_000);
+    connecting.succeed();
+    await flush();
+    expect(connecting.queryMock).toHaveBeenCalledTimes(1);
+    clocks.jumpMono(3_100);
+    verification.complete();
     await flush();
     expect(second.current).not.toBe('pending');
     expect(second.current).not.toMatchObject({ code: 'P2024' });
@@ -899,18 +954,14 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     async ({ kind, connectAt, completeAt }) => {
       const transport = createSyntheticTransport();
       const pool = makePool(transport);
-      const outcome = outcomeOf(pool.connect());
-      if (kind === 'retry') await failFirstThenRetry(transport);
-      const client =
-        kind === 'retry' ? transport.clients[1] : transport.clients[0];
-      if (client === undefined) throw new Error('expected a synthetic client');
-      const verification = holdVerification(client);
       // First attempts acquired their slot at 0 ms (3 s bound); retries share
       // the 1 s ceiling from request creation. Expiry delivery is withheld.
-      clocks.jumpMono(connectAt);
-      client.succeed();
-      await flush();
-      expect(client.queryMock).toHaveBeenCalledTimes(1);
+      const { outcome, client, verification } = await startHeldVerification(
+        transport,
+        pool,
+        kind,
+        connectAt,
+      );
       clocks.jumpMono(completeAt);
       verification.complete();
       await flush();
@@ -923,33 +974,48 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     },
   );
 
-  it('settles a UTC verification expiring by timer and ignores its later completion exactly once', async () => {
-    const transport = createSyntheticTransport();
-    const pool = makePool(transport);
-    const outcome = outcomeOf(pool.connect());
-    const client = transport.clients[0];
-    if (client === undefined) throw new Error('expected a synthetic client');
-    const verification = holdVerification(client);
-    client.succeed();
-    await flush();
-    expect(client.queryMock).toHaveBeenCalledTimes(1);
-    // Deliver the 3 s expiry timer: settlement and disposal happen once.
-    clocks.jumpMono(POSTGRES_CONNECT_TIMEOUT_MS);
-    await advance(POSTGRES_CONNECT_TIMEOUT_MS);
-    expect(outcome.current).toMatchObject({ code: 'P2024' });
-    expect(transport.removed.filter((entry) => entry === client)).toHaveLength(
-      1,
-    );
-    // The verification query completing after settlement must not re-settle,
-    // re-dispose, or lend the connection.
-    verification.complete();
-    await flush();
-    expect(outcome.current).toMatchObject({ code: 'P2024' });
-    expect(transport.removed.filter((entry) => entry === client)).toHaveLength(
-      1,
-    );
-    await assertSlotReturnedExactlyOnce(pool, transport);
-  });
+  it.each([
+    {
+      kind: 'first',
+      connectAt: 0,
+      expiryAt: POSTGRES_CONNECT_TIMEOUT_MS,
+      advanceMs: POSTGRES_CONNECT_TIMEOUT_MS,
+    },
+    {
+      kind: 'retry',
+      connectAt: 110,
+      expiryAt: POSTGRES_RETRY_CEILING_MS,
+      advanceMs: POSTGRES_RETRY_CEILING_MS - 110,
+    },
+  ] as const)(
+    'settles a $kind UTC verification expiring by timer and ignores its later completion exactly once',
+    async ({ kind, connectAt, expiryAt, advanceMs }) => {
+      const transport = createSyntheticTransport();
+      const pool = makePool(transport);
+      const { outcome, client, verification } = await startHeldVerification(
+        transport,
+        pool,
+        kind,
+        connectAt,
+      );
+      // Deliver the attempt's expiry timer: settlement and disposal once.
+      clocks.jumpMono(expiryAt);
+      await advance(advanceMs);
+      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(
+        transport.removed.filter((entry) => entry === client),
+      ).toHaveLength(1);
+      // The verification query completing after settlement must not re-settle,
+      // re-dispose, or lend the connection.
+      verification.complete();
+      await flush();
+      expect(outcome.current).toMatchObject({ code: 'P2024' });
+      expect(
+        transport.removed.filter((entry) => entry === client),
+      ).toHaveLength(1);
+      await assertSlotReturnedExactlyOnce(pool, transport);
+    },
+  );
 
   it('keeps callback checkout working through the installed pg-pool', async () => {
     const transport = createSyntheticTransport();

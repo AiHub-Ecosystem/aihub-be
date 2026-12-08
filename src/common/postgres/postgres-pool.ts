@@ -362,11 +362,13 @@ class TransactionSafePool extends Pool {
 
   private expire(request: PendingConnect): void {
     if (request.settled) return;
-    this.beginFailure(request);
+    // Leave the queue before feeding the breaker, or an opening breaker's
+    // drain would shed this same request and settle it twice.
     if (!request.started) {
       const index = this.waiting.indexOf(request);
       if (index >= 0) this.waiting.splice(index, 1);
     }
+    this.beginFailure(request);
     request.refuseVerification?.();
     request.refuseVerification = undefined;
     if (request.retryTimer !== undefined) {
