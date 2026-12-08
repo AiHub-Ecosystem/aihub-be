@@ -14,7 +14,7 @@ import fastify, {
 import { Pool } from 'pg';
 
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';

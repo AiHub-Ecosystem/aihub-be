@@ -1,4 +1,4 @@
-import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
 
 /** Retry a reservation outage on the next poll pass without spending an attempt. */
 export const EMAIL_SEND_RATE_LIMIT_RETRY_MS = 5_000;

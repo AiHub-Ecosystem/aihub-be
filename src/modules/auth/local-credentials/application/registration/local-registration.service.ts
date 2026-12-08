@@ -1,6 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   AUTH_EMAIL_REQUEST_LIMIT,
   emailDeliveryRequest,

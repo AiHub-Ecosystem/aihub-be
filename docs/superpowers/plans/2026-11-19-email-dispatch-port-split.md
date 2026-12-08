@@ -23,14 +23,14 @@
 
 **Create**
 
-- `src/modules/auth/email-delivery/application/email-delivery-request.types.ts` — shared request status, error/cancellation vocabularies, records, and store input/output types.
-- `src/modules/auth/email-delivery/application/email-payload-cipher.port.ts` — payload cipher interface, context, and cipher errors.
-- `src/modules/auth/email-delivery/application/email-credential-actionability.port.ts` — credential state and actionability interface.
-- `src/modules/auth/email-delivery/application/email-dispatch-store.port.ts` — role ports and the narrow poller, maintenance, and WAL-read contracts.
+- `src/modules/auth/email-delivery/application/ports/email-delivery-request.types.ts` — shared request status, error/cancellation vocabularies, records, and store input/output types.
+- `src/modules/auth/email-delivery/application/ports/email-payload-cipher.port.ts` — payload cipher interface, context, and cipher errors.
+- `src/modules/auth/email-delivery/application/ports/email-credential-actionability.port.ts` — credential state and actionability interface.
+- `src/modules/auth/email-delivery/application/ports/email-dispatch-store.port.ts` — role ports and the narrow poller, maintenance, and WAL-read contracts.
 
 **Modify**
 
-- `src/modules/auth/email-delivery/application/email-delivery-request.port.ts` — keep the request-writer contract and established import seam; re-export focused contracts with named sections.
+- `src/modules/auth/email-delivery/application/ports/email-delivery-request.port.ts` — keep the request-writer contract and established import seam; re-export focused contracts with named sections.
 - `src/modules/auth/email-delivery/application/poller/email-delivery-poller.ts` — consume focused types and extract the named dispatch steps.
 - `src/modules/auth/email-delivery/application/poller/email-delivery-poller-dispatch-steps.ts` — implement the named dispatch steps without expanding the already-at-ceiling poller file.
 - `src/modules/auth/email-delivery/application/poller/email-delivery-poller.types.ts` — keep the poller options and dispatch outcome contract separate from stage implementation.

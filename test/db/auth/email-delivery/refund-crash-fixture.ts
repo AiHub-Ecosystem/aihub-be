@@ -9,9 +9,9 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
-import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
-import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';

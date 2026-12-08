@@ -11,7 +11,7 @@ import { userAccountReferences } from '../../shared/fixtures/user-account-refere
 import { AppModule } from '@/app.module';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { generateRequestId } from '@/common/request-context/request-id';
-import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {

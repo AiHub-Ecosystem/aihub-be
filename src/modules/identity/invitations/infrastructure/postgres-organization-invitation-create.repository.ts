@@ -3,8 +3,8 @@ import { isRecord } from '@/common/is-record';
 import {
   type EmailDeliveryTransaction,
   emailDeliveryTransactionBrand,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   auditStamp,
   recordOrganizationAuditEvent,

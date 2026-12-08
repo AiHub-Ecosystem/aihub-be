@@ -1,9 +1,9 @@
-import type { EmailDeliveryKind } from './email-delivery-request.port';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { EmailDailySendBudgetCategory } from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 import {
   EMAIL_DELIVERY_KINDS,
   EMAIL_KIND_POLICIES,
 } from './email-kind-handler.registry';
-import type { EmailDailySendBudgetCategory } from './email-send-daily-budget.port';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

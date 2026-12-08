@@ -397,7 +397,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/email-delivery/application/email-outbox.port.ts',
+        'src/modules/auth/email-delivery/application/ports/email-outbox.port.ts',
       ),
     ).toBe(true);
     // A public/ facade.
@@ -1138,7 +1138,7 @@ describe('external Auth import boundary fixtures', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/email-delivery/application/email-outbox.port.ts',
+        'src/modules/auth/email-delivery/application/ports/email-outbox.port.ts',
       ),
     ).toBe(true);
     expect(matches(pathNot, 'src/modules/auth/auth.module.ts')).toBe(true);
@@ -1176,7 +1176,7 @@ describe('external Auth import boundary fixtures', () => {
       [
         "import '@/modules/auth/auth.module';",
         "import '@/modules/auth/public/email-outbox';",
-        "import '@/modules/auth/email-delivery/application/email-outbox.port';",
+        "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
         "import '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';",
         "import '@/modules/auth/web-sessions/presentation/web-session-client.guard';",
         'export const probe = true;',
@@ -1196,7 +1196,7 @@ describe('external Auth import boundary fixtures', () => {
       [
         "import '@/modules/auth/auth.module';",
         "import '@/modules/auth/public/email-outbox';",
-        "import '@/modules/auth/email-delivery/application/email-outbox.port';",
+        "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
         "import '@/modules/auth/public/pending-registration-expiry';",
         "import '@/modules/auth/public/user-account-status';",
         'export const probe = true;',

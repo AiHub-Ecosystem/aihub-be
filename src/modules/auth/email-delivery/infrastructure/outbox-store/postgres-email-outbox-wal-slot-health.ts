@@ -1,5 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
-import type { EmailOutboxWalSlotHealth } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { EmailOutboxWalSlotHealth } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   type AuthSqlClient,
   authQueryRows,

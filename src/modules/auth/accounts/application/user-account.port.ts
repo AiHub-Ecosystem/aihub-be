@@ -1,6 +1,6 @@
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 
-import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 
 export interface RegisterLocalAccountInput {
   readonly email: string;

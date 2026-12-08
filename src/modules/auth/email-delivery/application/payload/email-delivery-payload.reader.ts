@@ -1,12 +1,12 @@
-import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import {
   EMAIL_KIND_POLICIES,
   type ValidatedEmailDelivery,
 } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import {
   type EmailPayloadCipherPort,
   EnvelopeCipherError,
-} from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+} from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
 
 /**
  * What a claimed request's payload turned out to be.

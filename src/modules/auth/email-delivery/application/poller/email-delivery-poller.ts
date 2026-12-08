@@ -1,13 +1,13 @@
-import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
-import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
-import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
-import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
+import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
+import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
+import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import {
   EMAIL_ATTEMPT_TIMEOUT_MS,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { claimEmailDeliveryBatch } from './email-delivery-poller-claim';
 import { EmailDeliveryPollerDispatchSteps } from './email-delivery-poller-dispatch-steps';
 import { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';

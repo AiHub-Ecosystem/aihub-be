@@ -9,11 +9,11 @@ import {
 import type {
   EmailProviderOutageCircuitPort,
   EmailProviderSendPermit,
-} from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
+} from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
 import type {
   EmailSendRateLimiterPort,
   EmailSendRateReservation,
-} from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+} from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 
 const RETRY_WHEN_UNAVAILABLE_MS = 5_000;
 // The shared Redis host is a separate machine, about 100 ms away from the

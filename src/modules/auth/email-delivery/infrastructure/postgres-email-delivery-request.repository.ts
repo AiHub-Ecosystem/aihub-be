@@ -11,8 +11,8 @@ import {
   type EmailDeliveryTransaction,
   type InsertEmailDeliveryRequestInput,
   type SettleStaleEmailDeliveryRequestsInput,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { reserveAuthenticationEmailRecipient } from './auth-email-recipient-limit';

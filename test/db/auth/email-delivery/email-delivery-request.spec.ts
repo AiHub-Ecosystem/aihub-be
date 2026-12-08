@@ -6,7 +6,7 @@ import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-se
 import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryTransaction,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { createPostgresAuthClient } from '../postgres-auth.client';

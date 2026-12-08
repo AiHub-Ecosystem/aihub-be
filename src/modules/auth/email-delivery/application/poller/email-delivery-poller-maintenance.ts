@@ -1,3 +1,7 @@
+import {
+  EMAIL_DELIVERY_KINDS,
+  EMAIL_KIND_POLICIES,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   ClaimedFailureReport,
   EmailDeliveryCancelReason,
@@ -7,19 +11,15 @@ import type {
   EmailRefundOutcomeState,
   EmailRefundReason,
   ReleaseUnspentEmailAttemptInput,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import type {
   EmailDispatchAttemptOutcomePort,
   EmailDispatchMaintenancePort,
-} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import {
-  EMAIL_DELIVERY_KINDS,
-  EMAIL_KIND_POLICIES,
-} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+} from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import type {
   EmailIdempotencyConflict,
   EmailProviderResponse,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/email-provider-retry-after.policy';
 import { invitationRecipientRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/invitation-recipient-rate-limit';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';

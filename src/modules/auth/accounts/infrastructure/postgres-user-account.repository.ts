@@ -7,7 +7,7 @@ import type {
   RegisterLocalAccountInput,
   UserAccountRepositoryPort,
 } from '@/modules/auth/accounts/application/user-account.port';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import {

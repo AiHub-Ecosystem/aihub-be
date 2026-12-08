@@ -1,4 +1,4 @@
-import type { ApiKeyNearExpiryNotificationPayload } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { ApiKeyNearExpiryNotificationPayload } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 
 export interface RecordedApiKeyNearExpiryEvent {
   readonly organizationId: string;

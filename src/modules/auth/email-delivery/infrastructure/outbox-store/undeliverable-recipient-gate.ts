@@ -1,4 +1,4 @@
-import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailAttemptReservation } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
   UNDELIVERABLE_RECIPIENT_PURPOSE,
   fingerprintAddresses,

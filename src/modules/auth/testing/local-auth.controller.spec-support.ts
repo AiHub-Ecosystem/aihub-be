@@ -19,15 +19,15 @@ import {
   type CloseOwnAccountStore,
 } from '@/modules/auth/accounts/application/close-own-account.port';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
+import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/application/outbox/email-outbox-backpressure.gate';
 import type {
   BackpressureEmailKind,
   EmailOutboxQueueAgePort,
-} from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
-} from '@/modules/auth/email-delivery/application/email-outbox.port';
-import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/application/outbox/email-outbox-backpressure.gate';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   PASSWORD_CHANGE_REPOSITORY,
   type PasswordChangeRepositoryPort,

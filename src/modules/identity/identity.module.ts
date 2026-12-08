@@ -12,11 +12,11 @@ import { AuthModule } from '@/modules/auth/auth.module';
 import {
   EMAIL_NOTICE_RESOLVERS,
   type EmailNoticeResolvers,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
-} from '@/modules/auth/email-delivery/application/email-outbox.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,

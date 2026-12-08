@@ -37,7 +37,7 @@ import { webSessionServiceProvider } from './auth-web-session.provider';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
-} from './email-delivery/application/email-outbox.port';
+} from './email-delivery/application/ports/email-outbox.port';
 import { EmailDeliveryModule } from './email-delivery/email-delivery.module';
 import { PASSWORD_CHANGE_REPOSITORY } from './local-credentials/application/password-change/password-change-repository.port';
 import { PASSWORD_HASHER } from './local-credentials/application/password-hasher.port';

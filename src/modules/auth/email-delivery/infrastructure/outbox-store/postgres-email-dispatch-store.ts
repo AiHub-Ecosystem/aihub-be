@@ -12,7 +12,7 @@ import {
   type EmailRefundUnknownReason,
   type ReleaseUnspentEmailAttemptInput,
   type SettleStaleEmailDeliveryRequestsInput,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import type {
   EmailAttemptReservation,
   EmailDispatchAttemptOutcomePort,
@@ -21,7 +21,7 @@ import type {
   EmailDispatchSweepPort,
   EmailDispatchWalReadPort,
   PersistedEmailDeliveryKind,
-} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+} from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryKind,

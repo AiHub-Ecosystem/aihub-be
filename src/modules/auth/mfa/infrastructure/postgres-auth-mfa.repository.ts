@@ -2,7 +2,7 @@ import { internalError } from '@/common/errors/app-error';
 import {
   type EmailOutboxPort,
   type QueueEmailDeliveryRequestInput,
-} from '@/modules/auth/email-delivery/application/email-outbox.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type {
   AuthMfaFactorRecord,
   AuthMfaRepositoryPort,

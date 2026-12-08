@@ -14,12 +14,12 @@ import { generateRequestId } from '@/common/request-context/request-id';
 import type {
   EmailDeliveryKind,
   EmailPayloadCipherPort,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   EMAIL_SENDER,
   type EmailProviderResponse,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import {

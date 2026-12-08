@@ -2,9 +2,9 @@ import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
-import type { EmailOutboxPort } from './application/email-outbox.port';
 import { EmailOutbox } from './application/outbox/email-outbox';
 import { EmailOutboxBackpressureGate } from './application/outbox/email-outbox-backpressure.gate';
+import type { EmailOutboxPort } from './application/ports/email-outbox.port';
 import { recordEmailOutboxBackpressureRefusal } from './infrastructure/metrics/email-delivery-metrics';
 import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres-email-dispatch-store';
 import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres-email-outbox-queue-age';

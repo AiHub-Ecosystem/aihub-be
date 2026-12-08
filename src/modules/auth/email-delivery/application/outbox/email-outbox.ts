@@ -1,18 +1,18 @@
 import type { IdMinter } from '@/common/ids/prefixed-id';
+import { EMAIL_KIND_POLICIES } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   EmailDeliveryCancelReason,
   EmailDeliveryKind,
   EmailDeliveryRequestWriterPort,
   EmailDeliveryTransaction,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import { EMAIL_KIND_POLICIES } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
-import type { AdmitEmailRequestPort } from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { AdmitEmailRequestPort } from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
 import type {
   EmailDeliveryPayloadByKind,
   EmailOutboxPort,
   QueueEmailDeliveryRequestInput,
-} from '@/modules/auth/email-delivery/application/email-outbox.port';
-import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
 
 export class EmailOutbox implements EmailOutboxPort {
   constructor(

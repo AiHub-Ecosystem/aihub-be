@@ -2,7 +2,7 @@ import {
   API_KEY_NEAR_EXPIRY_WINDOW_MS,
   type ApiKeyNearExpiryNotificationPayload,
   type EmailNoticeResolvers,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   HOUR,
   NOW,

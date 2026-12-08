@@ -37,43 +37,43 @@ import {
 } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import {
+  EMAIL_BACKPRESSURE_KINDS,
+  EMAIL_DELIVERY_KINDS,
+} from './application/email-kind-handler.registry';
+import { normalizeCustomerWebBaseUrl } from './application/email-message.composer';
+import { EmailOutbox } from './application/outbox/email-outbox';
+import { EmailOutboxBackpressureGate } from './application/outbox/email-outbox-backpressure.gate';
+import { EmailDeliveryPoller } from './application/poller/email-delivery-poller';
+import {
   EMAIL_DELIVERY_ID,
   EMAIL_DELIVERY_REQUEST_WRITER,
   EMAIL_NOTICE_RESOLVERS,
   EMAIL_PAYLOAD_CIPHER,
   type EmailDeliveryRequestWriterPort,
   type EmailNoticeResolvers,
-} from './application/email-delivery-request.port';
-import {
-  EMAIL_BACKPRESSURE_KINDS,
-  EMAIL_DELIVERY_KINDS,
-} from './application/email-kind-handler.registry';
-import { normalizeCustomerWebBaseUrl } from './application/email-message.composer';
-import { ADMIT_EMAIL_REQUEST } from './application/email-outbox-backpressure.port';
+} from './application/ports/email-delivery-request.port';
+import { ADMIT_EMAIL_REQUEST } from './application/ports/email-outbox-backpressure.port';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
-} from './application/email-outbox.port';
-import type { EmailPayloadCipherPort } from './application/email-payload-cipher.port';
+} from './application/ports/email-outbox.port';
+import type { EmailPayloadCipherPort } from './application/ports/email-payload-cipher.port';
 import {
   EMAIL_PROVIDER_OUTAGE_CIRCUIT,
   type EmailProviderOutageCircuitPort,
-} from './application/email-provider-outage-circuit.port';
+} from './application/ports/email-provider-outage-circuit.port';
 import {
   EMAIL_DAILY_SEND_BUDGET,
   type EmailDailySendBudgetPort,
-} from './application/email-send-daily-budget.port';
+} from './application/ports/email-send-daily-budget.port';
 import {
   EMAIL_SEND_RATE_LIMITER,
   type EmailSendRateLimiterPort,
-} from './application/email-send-rate-limiter.port';
+} from './application/ports/email-send-rate-limiter.port';
 import {
   EMAIL_SENDER,
   type EmailSenderPort,
-} from './application/email-sender.port';
-import { EmailOutbox } from './application/outbox/email-outbox';
-import { EmailOutboxBackpressureGate } from './application/outbox/email-outbox-backpressure.gate';
-import { EmailDeliveryPoller } from './application/poller/email-delivery-poller';
+} from './application/ports/email-sender.port';
 import { emailDailySendBudgetLimits } from './application/send-policy/email-send-daily-budget.policy';
 import {
   EMAIL_OUTBOX_RECONCILE_INTERVAL_MS,

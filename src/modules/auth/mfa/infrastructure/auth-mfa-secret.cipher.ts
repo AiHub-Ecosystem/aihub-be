@@ -3,7 +3,7 @@ import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import { readUtf8File } from '@/common/security/secret-document';
 
-import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type {
   AuthMfaCipherPort,
   AuthMfaKeyring,

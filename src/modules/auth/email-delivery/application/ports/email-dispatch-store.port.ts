@@ -1,3 +1,4 @@
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   ClaimEmailDeliveryRequestsInput,
   ClaimedFailureReport,
@@ -9,7 +10,6 @@ import type {
   ReleaseUnspentEmailAttemptInput,
   SettleStaleEmailDeliveryRequestsInput,
 } from './email-delivery-request.types';
-import type { EmailDeliveryKind } from './email-kind-handler.registry';
 
 /** A kind as persisted; it may be one only a newer release knows (ADR-0128). */
 export type PersistedEmailDeliveryKind = string;

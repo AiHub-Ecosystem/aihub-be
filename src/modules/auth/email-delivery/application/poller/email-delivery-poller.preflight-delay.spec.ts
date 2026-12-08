@@ -1,4 +1,4 @@
-import type { EmailSendRateReservation } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+import type { EmailSendRateReservation } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import {
   FakeEmailSendRateLimiter,
   NOW,

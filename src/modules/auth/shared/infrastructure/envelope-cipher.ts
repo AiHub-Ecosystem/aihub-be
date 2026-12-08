@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 
 export type EnvelopeLayout = 'compact' | 'self-describing';
 

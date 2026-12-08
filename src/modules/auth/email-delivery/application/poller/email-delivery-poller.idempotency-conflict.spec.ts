@@ -1,14 +1,14 @@
 import type {
   ApiKeyNearExpiryNotificationPayload,
   EmailNoticeResolvers,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   type EmailDispatchOptions,
   type EmailMessage,
   type EmailProviderResponse,
   EmailProviderTransportError,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import {
   FakeCredentials,
   FakeEmailProviderOutageCircuit,

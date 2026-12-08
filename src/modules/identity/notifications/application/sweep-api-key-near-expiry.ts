@@ -1,5 +1,5 @@
 import type { IdMinter } from '@/common/ids/prefixed-id';
-import { API_KEY_NEAR_EXPIRY_WINDOW_MS } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { API_KEY_NEAR_EXPIRY_WINDOW_MS } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 
 import type {
   ApiKeyNearExpiryNoticeRecordPort,

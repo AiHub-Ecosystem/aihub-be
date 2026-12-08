@@ -8,7 +8,7 @@ import {
   EMAIL_SENDER,
   type EmailProviderResponse,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/user-access-token.port';
 import {
   type AcceptOrganizationInvitationInput,

@@ -3,7 +3,7 @@ import { asDate } from '@/common/postgres/row-readers';
 import type {
   ClaimedFailureReport,
   EmailDeliveryRequestRecord,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 
 /**
  * Terminal requests whose alert never went out. A request only reaches `failed`

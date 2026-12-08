@@ -1,12 +1,12 @@
+import type { EmailDeliveryPayloadByKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type {
   EmailDeliveryCancelReason,
   EmailDeliveryKind,
   EmailDeliveryTransaction,
 } from './email-delivery-request.port';
-import type { EmailDeliveryPayloadByKind } from './email-kind-handler.registry';
 import type { BackpressureEmailKind } from './email-outbox-backpressure.port';
 
-export type { EmailDeliveryPayloadByKind } from './email-kind-handler.registry';
+export type { EmailDeliveryPayloadByKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 
 /** The kinds that carry a single-use credential minted for this email. */
 type CredentialEmailKind =

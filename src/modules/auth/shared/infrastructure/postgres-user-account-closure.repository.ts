@@ -3,7 +3,7 @@ import type {
   CloseOwnAccountTransactionInput,
   CloseOwnAccountTransactionResult,
 } from '@/modules/auth/accounts/application/close-own-account.port';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type {
   CloseUserAccountInput,
   CloseUserAccountResult,

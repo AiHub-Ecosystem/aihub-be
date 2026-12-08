@@ -12,8 +12,8 @@ import {
   backgroundWorkStarted,
 } from '@/common/http/runtime/background-work-tracker';
 import { JitteredTimer, jitteredDelayMs } from '@/common/time/jittered-timer';
-import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 import { RetiredKeyVersionLiveError } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import {
   type EmailDeliveryKindLabel,

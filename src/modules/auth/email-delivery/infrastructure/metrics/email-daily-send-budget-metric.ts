@@ -1,6 +1,6 @@
 import { Gauge, type Registry } from '@prometheus-io/client';
 
-import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+import type { EmailDailySendBudgetUsage } from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 
 import { createSingleFlightMetric } from './single-flight-metric';
 

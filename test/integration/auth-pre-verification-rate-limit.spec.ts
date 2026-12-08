@@ -5,7 +5,7 @@ import {
   ReadMfaStatusResponseSchema,
 } from '@/contracts/auth/mfa';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
-import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { PASSWORD_HASHER } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import {
   AUTH_MFA_CIPHER,

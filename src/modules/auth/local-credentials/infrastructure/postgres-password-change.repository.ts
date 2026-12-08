@@ -1,4 +1,4 @@
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { PasswordChangeRepositoryPort } from '@/modules/auth/local-credentials/application/password-change/password-change-repository.port';
 import {
   type AuthRepositoryClient,

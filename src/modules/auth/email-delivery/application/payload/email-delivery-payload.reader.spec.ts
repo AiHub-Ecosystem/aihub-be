@@ -2,7 +2,7 @@ import { isRecord } from '@/common/is-record';
 import {
   type EmailPayloadCipherPort,
   EnvelopeCipherError,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   VERIFICATION_PAYLOAD,
   claimed,

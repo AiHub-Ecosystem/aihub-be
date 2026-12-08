@@ -1,7 +1,10 @@
+import type { EmailDeliveryPayload } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type { EmailNoticeResolvers } from '@/modules/auth/email-delivery/application/payload/email-delivery-payload';
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import type {
   EmailCredentialActionabilityPort,
   EmailCredentialState,
-} from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
+} from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
 import {
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
@@ -10,33 +13,30 @@ import {
   type EmailDeliveryKind,
   type EmailDeliveryRequestRecord,
   type ReleaseUnspentEmailAttemptInput,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import type {
   EmailAttemptReservation,
   EmailDispatchPollerPort,
-} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailDeliveryPayload } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+} from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
   type EmailPayloadCipherPort,
   EmailPayloadUnknownKeyVersionError,
-} from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+} from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
 import type {
   EmailProviderOutageCircuitPort,
   EmailProviderSendPermit,
-} from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
-import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+} from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 import type {
   EmailSendRateLimiterPort,
   EmailSendRateReservation,
-} from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+} from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
   EmailProviderResponse,
   EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
-import type { EmailNoticeResolvers } from '@/modules/auth/email-delivery/application/payload/email-delivery-payload';
-import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
 export const NOW = new Date('2026-10-05T12:00:00.000Z');

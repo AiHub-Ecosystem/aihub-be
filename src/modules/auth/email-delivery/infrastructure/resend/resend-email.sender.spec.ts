@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
   type EmailMessage,
   EmailProviderTransportError,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { ResendEmailSender } from './resend-email.sender';
 
 describe('ResendEmailSender', () => {

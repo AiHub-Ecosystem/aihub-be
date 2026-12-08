@@ -1,18 +1,18 @@
-import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
-import type { EmailNoticeResolvers } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
+import type { EmailNoticeResolvers } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
+import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
+import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
 import type {
   EmailProviderOutageCircuitPort,
   EmailProviderSendPermit,
-} from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
-import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
-import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+} from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailDailySendBudgetPort } from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
+import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import type {
   EmailProviderResponse,
   EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import type {
   EmailDeliveryPollerMaintenance,
   EmailDeliveryPollerMaintenanceOptions,

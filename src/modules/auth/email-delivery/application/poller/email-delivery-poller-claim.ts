@@ -1,5 +1,5 @@
-import type { ClaimEmailDeliveryRequestsInput } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailDispatchClaimPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { ClaimEmailDeliveryRequestsInput } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
+import type { EmailDispatchClaimPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 
 export function claimEmailDeliveryBatch(
   store: EmailDispatchClaimPort,

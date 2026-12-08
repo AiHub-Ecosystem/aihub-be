@@ -1,4 +1,4 @@
-import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
+import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
   ADDRESS,
   NOW,

@@ -1,11 +1,11 @@
-import type {
-  ClaimEmailDeliveryRequestsInput,
-  EmailDeliveryRequestRecord,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import {
   EMAIL_DELIVERY_KINDS,
   EMAIL_KIND_POLICIES,
 } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type {
+  ClaimEmailDeliveryRequestsInput,
+  EmailDeliveryRequestRecord,
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   type AuthRepositoryClient,
   type AuthSqlClient,

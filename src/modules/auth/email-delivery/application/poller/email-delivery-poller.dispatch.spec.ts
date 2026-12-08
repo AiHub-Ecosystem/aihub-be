@@ -1,11 +1,11 @@
 import type {
   EmailDeliveryPayload,
   EmailPayloadCipherPort,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   EmailProviderTransportError,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { EMAIL_PROVIDER_RATE_LIMIT_RETRY_MS } from '@/modules/auth/email-delivery/application/send-policy/email-provider-retry-after.policy';
 import {
   FakeCredentials,

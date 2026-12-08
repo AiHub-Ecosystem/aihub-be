@@ -10,7 +10,7 @@ import {
   EMAIL_REFUND_UNKNOWN_REASONS,
   type EmailDeliveryKind,
   type EmailDeliveryRequestRecord,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   dateValue,
   integerValue,

@@ -1,9 +1,9 @@
+import type { BackpressureEmailKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import type { EmailDeliveryKind } from './email-delivery-request.port';
-import type { BackpressureEmailKind } from './email-kind-handler.registry';
 
 export const ADMIT_EMAIL_REQUEST = Symbol('ADMIT_EMAIL_REQUEST');
 
-export type { BackpressureEmailKind } from './email-kind-handler.registry';
+export type { BackpressureEmailKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 
 /**
  * Asked by a route before it queues a credential email. It rejects with a

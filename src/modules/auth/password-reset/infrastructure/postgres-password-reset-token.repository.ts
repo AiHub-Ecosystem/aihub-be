@@ -1,5 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type {
   IssuePasswordResetTokenInput,
   PasswordResetResult,

@@ -3,7 +3,7 @@ import type { ConfigType } from '@nestjs/config';
 
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
-import { EMAIL_OUTBOX } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import { EMAIL_OUTBOX } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { EmailDeliveryModule } from '@/modules/auth/email-delivery/email-delivery.module';
 import { AUTH_MFA_SERVICE } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { PASSWORD_RESET_TOKEN_REPOSITORY } from '@/modules/auth/password-reset/application/password-reset-token-repository.port';

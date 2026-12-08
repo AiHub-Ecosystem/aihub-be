@@ -1,7 +1,7 @@
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { Logger } from '@nestjs/common';
 
-import type { InsertEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { InsertEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   type QueryFake,
   ScriptedPrisma,

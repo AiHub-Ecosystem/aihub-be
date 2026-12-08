@@ -22,7 +22,7 @@ import { AuthRuntimeModule } from './auth-runtime.module';
 import {
   EMAIL_OUTBOX,
   type EmailOutboxPort,
-} from './email-delivery/application/email-outbox.port';
+} from './email-delivery/application/ports/email-outbox.port';
 import { PASSWORD_HASHER } from './local-credentials/application/password-hasher.port';
 import { AUTH_MFA_SERVICE } from './mfa/application/auth-mfa-repository.port';
 import { AUTH_RATE_LIMITER } from './rate-limit/application/auth-rate-limiter.port';

@@ -8,7 +8,7 @@ export {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryKind,
   type EmailDeliveryPayload,
-} from './email-kind-handler.registry';
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 export {
   API_KEY_NEAR_EXPIRY_WINDOW_MS,
   type ApiKeyNearExpiryNotificationInput,
@@ -17,7 +17,7 @@ export {
   type AuthEmailDeliveryPayload,
   type EmailNoticeResolvers,
   isApiKeyNearExpiryNotificationPayload,
-} from './payload/email-delivery-payload';
+} from '@/modules/auth/email-delivery/application/payload/email-delivery-payload';
 export {
   EMAIL_DELIVERY_CANCEL_REASONS,
   EMAIL_DELIVERY_ERROR_CODES,

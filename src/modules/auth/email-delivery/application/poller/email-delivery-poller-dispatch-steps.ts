@@ -1,26 +1,26 @@
-import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/email-credential-actionability.port';
-import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type {
-  EmailAttemptReservation,
-  EmailDispatchAttemptOutcomePort,
-} from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
 import {
   EMAIL_KIND_POLICIES,
   type ValidatedEmailDelivery,
 } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
-import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/email-payload-cipher.port';
+import { readEmailPayload } from '@/modules/auth/email-delivery/application/payload/email-delivery-payload.reader';
+import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
+import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
+import type {
+  EmailAttemptReservation,
+  EmailDispatchAttemptOutcomePort,
+} from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
+import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
 import type {
   EmailProviderOutageCircuitPort,
   EmailProviderSendPermit,
-} from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
-import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/email-send-rate-limiter.port';
+} from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import {
   type EmailMessage,
   type EmailProviderResponse,
   EmailProviderTransportError,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
-import { readEmailPayload } from '@/modules/auth/email-delivery/application/payload/email-delivery-payload.reader';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import {
   cancelReasonOf,
   errorCodeOf,

@@ -1,6 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { parseCustomerWebBaseUrl } from '@/config/customer-web-base-url';
-import type { EmailMessage } from './email-sender.port';
+import type { EmailMessage } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import {
   API_KEY_NEAR_EXPIRY_WINDOW_MS,
   type ApiKeyNearExpiryNotificationInput,

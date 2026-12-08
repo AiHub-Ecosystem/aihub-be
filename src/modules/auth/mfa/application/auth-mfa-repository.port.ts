@@ -1,4 +1,4 @@
-import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 
 export interface AuthMfaFactorRecord {
   readonly factorId: string;

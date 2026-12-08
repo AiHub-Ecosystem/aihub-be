@@ -3,7 +3,7 @@ import { isRecord } from '@/common/is-record';
 import {
   EMAIL_DELIVERY_CANCEL_REASONS,
   EMAIL_DELIVERY_KINDS,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxCancellationSample } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
   type AuthSqlClient,

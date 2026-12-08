@@ -4,7 +4,7 @@ import { AppModule } from '@/app.module';
 import {
   EMAIL_NOTICE_RESOLVERS,
   type EmailNoticeResolvers,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 
 import { PostgresApiKeyNearExpiryNotices } from './postgres-api-key-near-expiry-notices';
 

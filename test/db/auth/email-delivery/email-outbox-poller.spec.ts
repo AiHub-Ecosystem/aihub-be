@@ -6,24 +6,24 @@ import { ulid } from 'ulid';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import {
+  DEFER_RETRY_MS,
+  EmailDeliveryPoller,
+  type EmailDeliveryPollerOptions,
+} from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryKind,
   type EmailDeliveryRequestRecord,
   type EmailPayloadCipherPort,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/email-provider-outage-circuit.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { EmailDispatchPollerPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
 import type {
   EmailDispatchOptions,
   EmailMessage,
   EmailProviderResponse,
   EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
-import {
-  DEFER_RETRY_MS,
-  EmailDeliveryPoller,
-  type EmailDeliveryPollerOptions,
-} from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { emailDailySendBudgetLimits } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { reportTerminalEmailDeliveryFailure } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';

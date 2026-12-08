@@ -7,7 +7,7 @@ import type {
   AdmitEmailRequestPort,
   BackpressureEmailKind,
   EmailOutboxQueueAgePort,
-} from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
 
 /**
  * A request is refused once the backlog has used this share of the lifetime of

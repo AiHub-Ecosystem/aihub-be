@@ -8,7 +8,7 @@ import {
   type EmailProviderResponse,
   EmailProviderTransportError,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import type { ResendRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';

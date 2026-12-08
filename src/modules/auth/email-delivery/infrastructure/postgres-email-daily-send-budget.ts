@@ -6,7 +6,7 @@ import type {
   EmailDailySendBudgetLimits,
   EmailDailySendBudgetPort,
   EmailDailySendBudgetUsage,
-} from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+} from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 import {
   PASSWORD_RESET_RESERVE_DIVISOR,
   emailDailySendBudgetUsage,

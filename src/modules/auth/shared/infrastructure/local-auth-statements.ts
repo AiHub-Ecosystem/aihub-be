@@ -1,7 +1,7 @@
 import type {
   EmailOutboxPort,
   QueueEmailDeliveryRequestInput,
-} from '@/modules/auth/email-delivery/application/email-outbox.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import {
   type SessionAdmission,

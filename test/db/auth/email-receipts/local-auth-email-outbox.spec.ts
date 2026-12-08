@@ -19,17 +19,17 @@ import {
 } from '@/contracts/auth/local-auth';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
+import { EmailOutbox } from '@/modules/auth/email-delivery/application/outbox/email-outbox';
 import {
   type EmailDeliveryKind,
   type EmailPayloadCipherPort,
-} from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import { EMAIL_OUTBOX } from '@/modules/auth/email-delivery/application/email-outbox.port';
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import { EMAIL_OUTBOX } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   EMAIL_SENDER,
   type EmailProviderResponse,
   type EmailSenderPort,
-} from '@/modules/auth/email-delivery/application/email-sender.port';
-import { EmailOutbox } from '@/modules/auth/email-delivery/application/outbox/email-outbox';
+} from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';

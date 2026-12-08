@@ -1,4 +1,4 @@
-import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh-token.port';
 import type { IssuedWebSessionToken } from '@/modules/auth/web-sessions/application/web-session-token.port';
 

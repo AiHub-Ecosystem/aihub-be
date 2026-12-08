@@ -1,10 +1,10 @@
-import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
 import { EMAIL_KIND_POLICIES } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type {
   EmailDailySendBudgetCategory,
   EmailDailySendBudgetLimits,
   EmailDailySendBudgetUsage,
-} from '@/modules/auth/email-delivery/application/email-send-daily-budget.port';
+} from '@/modules/auth/email-delivery/application/ports/email-send-daily-budget.port';
 
 export const PASSWORD_RESET_RESERVE_DIVISOR = 2;
 

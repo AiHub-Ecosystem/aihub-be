@@ -4,7 +4,7 @@ import { OPAQUE_TOKEN_BINDINGS } from '@/common/security/opaque-token-issuer';
 import type {
   BackpressureEmailKind,
   EmailOutboxQueueAgePort,
-} from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
 import {
   BACKPRESSURE_MAX_RETRY_MS,
   BACKPRESSURE_MIN_RETRY_MS,

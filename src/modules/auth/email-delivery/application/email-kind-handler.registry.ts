@@ -3,6 +3,7 @@ import { Value } from '@sinclair/typebox/value';
 
 import { isRecord } from '@/common/is-record';
 import { OPAQUE_TOKEN_BINDINGS } from '@/common/security/opaque-token-issuer';
+import type { EmailMessage } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import {
   type MfaSecurityNotificationInput,
   composeAccountClosureConfirmation,
@@ -13,7 +14,6 @@ import {
   composePasswordResetEmail,
   composeVerificationEmail,
 } from './email-message.composer';
-import type { EmailMessage } from './email-sender.port';
 import {
   API_KEY_NEAR_EXPIRY_WINDOW_MS,
   type ApiKeyNearExpiryNotificationPayload,

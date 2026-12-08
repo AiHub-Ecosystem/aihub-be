@@ -1,11 +1,11 @@
 import { AppError } from '@/common/errors/app-error';
-import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/application/outbox/email-outbox-backpressure.gate';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type {
   BackpressureEmailKind,
   EmailOutboxQueueAgePort,
-} from '@/modules/auth/email-delivery/application/email-outbox-backpressure.port';
-import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/email-outbox.port';
-import { EmailOutboxBackpressureGate } from '@/modules/auth/email-delivery/application/outbox/email-outbox-backpressure.gate';
+} from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import { PasswordRecoveryService } from '@/modules/auth/local-credentials/application/password-recovery/password-recovery.service';
 import { LocalRegistrationService } from '@/modules/auth/local-credentials/application/registration/local-registration.service';

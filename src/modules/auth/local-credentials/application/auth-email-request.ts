@@ -1,5 +1,5 @@
-import type { AuthEmailDeliveryPayload } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
-import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/email-outbox.port';
+import type { AuthEmailDeliveryPayload } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 
 /**
  * The per-caller, per-address ceiling on authentication emails. Registration,

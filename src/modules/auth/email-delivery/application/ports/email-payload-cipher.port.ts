@@ -1,4 +1,4 @@
-import type { EmailDeliveryKind } from './email-kind-handler.registry';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 
 /**
  * The only way an Email Delivery Request's payload can be sealed and read back.

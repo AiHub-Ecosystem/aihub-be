@@ -1,5 +1,5 @@
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
-import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EnvelopeCipherError } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { PasswordHasherPort } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import type { AuthSecurityEventRecorderPort } from '@/modules/auth/shared/application/auth-security-event.port';
