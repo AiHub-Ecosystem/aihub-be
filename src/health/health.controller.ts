@@ -87,9 +87,17 @@ export class HealthController {
 
     // A failed lookup reports no name rather than a reason: the driver's error
     // can carry the host and user, and runtime-postgres already reports down.
-    const database = this.tierReport
-      .currentDatabase(READINESS_TIMEOUT_MS)
-      .catch(() => null);
+    // Bounded like the dependency checks: a connection stuck in session
+    // verification must not hold the probe open.
+    let timer: NodeJS.Timeout | undefined;
+    const database = Promise.race([
+      this.tierReport.currentDatabase(READINESS_TIMEOUT_MS),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(resolve, READINESS_TIMEOUT_MS, null);
+      }),
+    ])
+      .catch(() => null)
+      .finally(() => clearTimeout(timer));
 
     try {
       const result = await this.healthCheck.check(checks);

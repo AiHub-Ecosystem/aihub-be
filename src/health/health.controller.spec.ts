@@ -113,6 +113,16 @@ describe('HealthController', () => {
     });
   });
 
+  it('bounds a hung database-name lookup like the dependency checks', async () => {
+    tierReport.currentDatabase = () => new Promise<string>(() => undefined);
+    const startedAt = performance.now();
+
+    const response = await app.inject({ method: 'GET', url: '/ready' });
+
+    expect(response.json()).toMatchObject({ database: null });
+    expect(performance.now() - startedAt).toBeLessThan(2_000);
+  });
+
   it('reports no database name when the runtime connection cannot say', async () => {
     tierReport.currentDatabase = async () => {
       throw new Error('postgres://user:password@db.internal:5432/aihub');

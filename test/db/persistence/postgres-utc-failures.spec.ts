@@ -8,7 +8,10 @@ import { Pool, type QueryConfig } from 'pg';
 
 import { runBillingStatementCommand } from '@/cli/commands/usage/billing-statement';
 import { HealthController } from '@/health/health.controller';
-import { READINESS_PROBES } from '@/health/readiness-probes';
+import {
+  READINESS_PROBES,
+  RUNTIME_TIER_REPORT,
+} from '@/health/readiness-probes';
 import { ReadinessTerminusModule } from '@/health/readiness-terminus.module';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
@@ -118,6 +121,14 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
                       runtime.checkConnection(timeout),
                   },
                 ],
+              },
+              {
+                provide: RUNTIME_TIER_REPORT,
+                useValue: {
+                  tier: 'production',
+                  currentDatabase: (timeout: number) =>
+                    runtime.currentDatabase(timeout),
+                },
               },
             ],
           }).compile();
