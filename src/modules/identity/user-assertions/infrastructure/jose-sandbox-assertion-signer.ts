@@ -4,7 +4,7 @@ import { AppError } from '@/common/errors/app-error';
 import type {
   SandboxAssertionClaims,
   SandboxAssertionSignerPort,
-} from '@/modules/identity/user-assertions/application/sandbox-assertion-signer.port';
+} from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-signer.port';
 import { type SandboxSigningMaterial } from './sandbox-assertion.config';
 
 function notConfigured(): AppError {

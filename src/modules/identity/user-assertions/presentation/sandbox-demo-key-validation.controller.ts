@@ -24,7 +24,7 @@ import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
 } from '@/modules/identity/shared/presentation/authenticated-request';
-import { ValidateSandboxDemoKey } from '@/modules/identity/user-assertions/application/validate-sandbox-demo-key';
+import { ValidateSandboxDemoKey } from '@/modules/identity/user-assertions/application/sandbox/validate-sandbox-demo-key';
 
 interface ValidationEnvelope {
   readonly data: SandboxDemoKeyValidationResponse;

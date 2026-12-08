@@ -14,7 +14,7 @@ import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import { identityProviderUnavailable } from './user-identity-errors';
+import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
 /** Same Safe Authorization Denial the guards give, message included. */
 const NOT_AUTHORIZED = 'API key is not authorized for this operation';

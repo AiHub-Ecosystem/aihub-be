@@ -179,13 +179,14 @@ import {
   JWKS_KEY_PROVIDER,
   type JwksKeyProviderPort,
 } from './user-assertions/application/jwks-key-provider.port';
-import { MintSandboxAssertion } from './user-assertions/application/mint-sandbox-assertion';
-import { SANDBOX_ASSERTION_MINTER } from './user-assertions/application/sandbox-assertion-minter.port';
-import { SANDBOX_ASSERTION_POLICY } from './user-assertions/application/sandbox-assertion-policy.port';
+import { MintSandboxAssertion } from './user-assertions/application/sandbox/mint-sandbox-assertion';
+import { SANDBOX_ASSERTION_MINTER } from './user-assertions/application/sandbox/sandbox-assertion-minter.port';
+import { SANDBOX_ASSERTION_POLICY } from './user-assertions/application/sandbox/sandbox-assertion-policy.port';
 import {
   SANDBOX_ASSERTION_SIGNER,
   type SandboxAssertionSignerPort,
-} from './user-assertions/application/sandbox-assertion-signer.port';
+} from './user-assertions/application/sandbox/sandbox-assertion-signer.port';
+import { ValidateSandboxDemoKey } from './user-assertions/application/sandbox/validate-sandbox-demo-key';
 import {
   USER_ASSERTION_CRYPTO,
   type UserAssertionCryptoPort,
@@ -197,7 +198,6 @@ import {
 import { UserAssertionVerifier } from './user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from './user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from './user-assertions/application/user-identity-resolver.port';
-import { ValidateSandboxDemoKey } from './user-assertions/application/validate-sandbox-demo-key';
 import { EnvSandboxAssertionPolicy } from './user-assertions/infrastructure/env-sandbox-assertion-policy';
 import { JoseSandboxAssertionSigner } from './user-assertions/infrastructure/jose-sandbox-assertion-signer';
 import { JoseUserAssertionCrypto } from './user-assertions/infrastructure/jose-user-assertion-crypto';

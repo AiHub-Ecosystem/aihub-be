@@ -27,7 +27,7 @@ import {
 import {
   SANDBOX_ASSERTION_MINTER,
   type SandboxAssertionMinterPort,
-} from '@/modules/identity/user-assertions/application/sandbox-assertion-minter.port';
+} from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-minter.port';
 
 /**
  * No downstream call, no key import beyond the first: a mint is bounded by one

@@ -8,7 +8,7 @@ import type {
   PublicJsonWebKeySet,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
-import { MintSandboxAssertion } from '@/modules/identity/user-assertions/application/mint-sandbox-assertion';
+import { MintSandboxAssertion } from '@/modules/identity/user-assertions/application/sandbox/mint-sandbox-assertion';
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { JoseSandboxAssertionSigner } from './jose-sandbox-assertion-signer';

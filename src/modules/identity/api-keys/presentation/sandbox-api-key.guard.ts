@@ -19,7 +19,7 @@ import {
 import {
   SANDBOX_ASSERTION_POLICY,
   type SandboxAssertionPolicyPort,
-} from '@/modules/identity/user-assertions/application/sandbox-assertion-policy.port';
+} from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-policy.port';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { authenticateApiKey, forbidden } from './authenticate-api-key';
 

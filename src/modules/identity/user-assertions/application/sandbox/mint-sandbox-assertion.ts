@@ -6,6 +6,7 @@ import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import { isSandboxUserId } from '@/modules/identity/user-assertions/domain/sandbox-user-id';
 import type {
   MintSandboxAssertionInput,
@@ -16,7 +17,6 @@ import {
   SANDBOX_ASSERTION_AUDIENCE,
   type SandboxAssertionSignerPort,
 } from './sandbox-assertion-signer.port';
-import { identityProviderUnavailable } from './user-identity-errors';
 
 function configurationError(cause?: unknown): AppError {
   return new AppError({
