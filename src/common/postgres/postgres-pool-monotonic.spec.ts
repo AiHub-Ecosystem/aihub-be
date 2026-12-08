@@ -426,10 +426,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     clientOf(recovered).release();
     await flush();
     // pg-pool pulses its internal queue on nextTick after an idle release.
-    const advanceAsync =
-      jest.advanceTimersByTimeAsync ??
-      (async (ms: number) => jest.advanceTimersByTime(ms));
-    await advanceAsync(0);
+    await jest.advanceTimersByTimeAsync(0);
     await flush();
     if (second.current === 'pending') {
       transport.clients.at(-1)?.succeed();
@@ -738,10 +735,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     expect(pool.waitingCount).toBe(1);
     // pg-pool pulses its internal queue on nextTick after an idle release;
     // advanceTimersByTimeAsync drains that queue between timer turns.
-    const advanceAsync =
-      jest.advanceTimersByTimeAsync ??
-      (async (ms: number) => jest.advanceTimersByTime(ms));
-    await advanceAsync(0);
+    await jest.advanceTimersByTimeAsync(0);
     await flush();
     if (eligible2.current === 'pending') {
       transport.clients.at(-1)?.succeed();
@@ -756,7 +750,7 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
     clientOf(eligible2).release();
     await flush();
     expect(pool.waitingCount).toBe(0);
-    await advanceAsync(0);
+    await jest.advanceTimersByTimeAsync(0);
     await flush();
     if (newcomer?.current === 'pending') {
       transport.clients.at(-1)?.succeed();
@@ -1057,7 +1051,6 @@ describe('Postgres pool monotonic deadlines (#2167)', () => {
 describe('Postgres starvation breaker monotonic cooldown (#2167)', () => {
   it('measures cooldown by elapsed time with an injected clock, one probe', () => {
     let mono = 0;
-    let wall = 1_000_000;
     const states: string[] = [];
     const breaker = new PoolStarvationBreaker(
       (state) => states.push(state),
@@ -1069,18 +1062,15 @@ describe('Postgres starvation breaker monotonic cooldown (#2167)', () => {
       breaker.failure();
     }
     expect(states).toContain('open');
-    // The breaker reads only the injected monotonic clock, so wall steps in
-    // either direction cannot move probe eligibility across the cooldown.
-    wall -= 60_000;
+    // Cooldown is measured with the injected elapsed clock: 999 ms is still
+    // cooling down and the next millisecond admits exactly one probe.
     mono += 999;
     expect(breaker.admit()).toBe(false);
-    wall += 120_000;
     mono += 1;
     expect(breaker.admit()).toBe(true);
     expect(states).toContain('half_open');
     // Single half-open probe.
     expect(breaker.admit()).toBe(false);
-    expect(wall).toBeGreaterThan(0);
   });
 
   it('uses the production monotonic default clock, immune to wall steps', () => {
