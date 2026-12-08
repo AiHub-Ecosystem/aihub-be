@@ -46,3 +46,7 @@ path "secret/data/aihub/production/auth-mfa" {
 path "secret/data/aihub/production/legacy-content-backend" {
   capabilities = ["read"]
 }
+
+path "secret/data/aihub/shared/email-limits" {
+  capabilities = ["read"]
+}

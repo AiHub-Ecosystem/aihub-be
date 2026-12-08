@@ -149,7 +149,7 @@ x-app-service: &app-service
     retries: 12
 
 services:
-  vault-agent:
+  vault-agent: &vault-agent
     image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
     logging: *container-logging
     restart: unless-stopped
@@ -167,7 +167,7 @@ services:
     mem_limit: 256m
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
-    environment:
+    environment: &vault-agent-environment
       AIHUB_VAULT_ENVIRONMENT: production
       VAULT_ADDR: ${VAULT_ADDR:?VAULT_ADDR is required}
       VAULT_CACERT: /etc/aihub/vault/ca.pem
@@ -199,6 +199,27 @@ services:
       timeout: 3s
       start_period: 30s
       retries: 3
+
+  # The Sandbox realm (ADR-0244): its own AppRole and rendered directory, so a
+  # Sandbox container never receives a Production credential. Same templates;
+  # AIHUB_VAULT_ENVIRONMENT selects secret/aihub/sandbox/*.
+  vault-agent-sandbox:
+    <<: *vault-agent
+    profiles: [sandbox]
+    environment:
+      <<: *vault-agent-environment
+      AIHUB_VAULT_ENVIRONMENT: sandbox
+    volumes:
+      - ${VAULT_SANDBOX_ROLE_ID_FILE:?VAULT_SANDBOX_ROLE_ID_FILE is required}:/run/secrets/vault/role_id:ro
+      - ${VAULT_SANDBOX_SECRET_ID_FILE:?VAULT_SANDBOX_SECRET_ID_FILE is required}:/run/secrets/vault/secret_id:ro
+      - ${VAULT_CA_CERT_FILE:?VAULT_CA_CERT_FILE is required}:/etc/aihub/vault/ca.pem:ro
+      - ./ops/vault/agent/aihub-runtime.hcl:/etc/aihub/vault/agent.hcl:ro
+      - ./ops/vault/templates/runtime-secrets.json.ctmpl:/etc/aihub/vault/runtime-secrets.json.ctmpl:ro
+      - ./ops/vault/templates/writing-practice-preview-token.ctmpl:/etc/aihub/vault/writing-practice-preview-token.ctmpl:ro
+      - ./ops/vault/templates/auth-mfa-secrets.json.ctmpl:/etc/aihub/vault/auth-mfa-secrets.json.ctmpl:ro
+      - ./ops/vault/templates/connection-secrets.json.ctmpl:/etc/aihub/vault/connection-secrets.json.ctmpl:ro
+      - ./ops/vault/templates/email-wal-secrets.json.ctmpl:/etc/aihub/vault/email-wal-secrets.json.ctmpl:ro
+      - ${AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR:?AIHUB_SANDBOX_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub
 
   pgbouncer-agent:
     image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
