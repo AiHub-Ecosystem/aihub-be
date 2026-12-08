@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import {
   type ClaimEmailDeliveryRequestsInput,
   type ClaimedFailureReport,
@@ -8,6 +9,7 @@ import {
   type EmailDeliveryErrorCode,
   type EmailDeliveryRequestRecord,
   type EmailOutboxWalSlotHealth,
+  type EmailRefundUnknownReason,
   type ReleaseUnspentEmailAttemptInput,
   type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
@@ -20,19 +22,24 @@ import type {
   EmailDispatchWalReadPort,
   PersistedEmailDeliveryKind,
 } from '@/modules/auth/email-delivery/application/email-dispatch-store.port';
-import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import {
+  EMAIL_DELIVERY_KINDS,
+  type EmailDeliveryKind,
+} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
+import type { Prisma } from '@prisma-client/client';
 import {
   EMAIL_KIND_PRIORITY_SQL,
   type claimEmailDeliveryRequests,
 } from './email-delivery-claim';
 import { readEmailOutboxCancellationTimestamps } from './postgres-email-outbox-cancellation-metrics';
 import { readEmailOutboxWalSlotHealth } from './postgres-email-outbox-wal-slot-health';
+import { readEmailRefundUnresolvedAge } from './refund-outcomes/postgres-email-refund-outcomes';
 
 /**
  * WAL reconciliation candidates: kind priority, then invitation fair share,
@@ -228,6 +235,7 @@ export class PostgresEmailDispatchStore
     readonly id: string;
     readonly failedAt: Date;
     readonly errorCode: EmailDeliveryErrorCode;
+    readonly outcomeUnknownReason?: EmailRefundUnknownReason;
     readonly owner: string;
   }): Promise<void> {
     await this.requests.markFailed(this.client, input);
@@ -277,34 +285,69 @@ export class PostgresEmailDispatchStore
 
   async releaseUnspentAttempt(
     input: ReleaseUnspentEmailAttemptInput,
-  ): Promise<void> {
-    let updated: { readonly count: number };
+  ): Promise<'committed' | 'unresolved' | 'refused' | void> {
+    const intent: Prisma.InputJsonObject = {
+      owner: input.owner,
+      reservationGeneration: input.reservationGeneration ?? 0,
+      previousAttempts: input.previousAttempts,
+      previousAttemptAt: input.previousAttemptAt?.toISOString() ?? null,
+      retryAt: input.retryAt.toISOString(),
+      reason: input.reason ?? 'unknown',
+    };
+    const where = {
+      id: input.id,
+      status: 'queued',
+      leaseOwner: input.owner,
+      attempts: input.previousAttempts + 1,
+      reservationGeneration: input.reservationGeneration ?? 0,
+    } as const;
     try {
-      updated = await this.client.emailDeliveryRequest.updateMany({
-        where: {
-          id: input.id,
-          status: 'queued',
-          leaseOwner: input.owner,
-          attempts: { gt: 0 },
-        },
-        data: {
-          attempts: { decrement: 1 },
-          lastAttemptAt: input.previousAttemptAt,
-          leaseOwner: null,
-          leaseExpiresAt: input.retryAt,
-        },
+      await this.client.emailDeliveryRequest.updateMany({
+        where,
+        data: { refundIntent: intent },
       });
     } catch (error) {
-      if ((await this.unspentAttemptState(input)) !== 'still_owed') return;
+      const state = await this.unspentAttemptState(input);
+      if (state === 'committed' || state === 'refused') return state;
+      if (state === 'unresolved') return 'unresolved';
       throw error;
     }
-    if (updated.count > 0) return;
-    if ((await this.unspentAttemptState(input)) !== 'still_owed') return;
+    const refunded = await this.client.emailDeliveryRequest.updateMany({
+      where: { ...where, refundIntent: { equals: intent } },
+      data: {
+        attempts: input.previousAttempts,
+        lastAttemptAt: input.previousAttemptAt,
+        leaseOwner: null,
+        leaseExpiresAt: input.retryAt,
+        refundCommittedAt: new Date(),
+      },
+    });
+    if (refunded.count > 0) return 'committed';
+    const state = await this.unspentAttemptState(input);
+    if (state === 'committed' || state === 'refused') return state;
+    if (state === 'unresolved') return 'unresolved';
     throw new AppError({
       code: 'INTERNAL_ERROR',
       message: 'Email delivery request is not in a queued state',
       retryable: false,
     });
+  }
+
+  async recoverPendingRefunds(): Promise<void> {
+    await this.client.$executeRawUnsafe(`
+      UPDATE email_delivery_requests
+      SET attempts = (refund_intent->>'previousAttempts')::integer,
+          last_attempt_at = NULLIF(refund_intent->>'previousAttemptAt', '')::timestamptz,
+          lease_owner = NULL,
+          lease_expires_at = (refund_intent->>'retryAt')::timestamptz,
+          refund_committed_at = now()
+      WHERE status = 'queued'
+        AND refund_intent IS NOT NULL
+        AND refund_committed_at IS NULL
+        AND attempts = (refund_intent->>'previousAttempts')::integer + 1
+        AND reservation_generation =
+          COALESCE((refund_intent->>'reservationGeneration')::integer, 0)
+    `);
   }
 
   /**
@@ -318,7 +361,7 @@ export class PostgresEmailDispatchStore
    */
   private async unspentAttemptState(
     input: ReleaseUnspentEmailAttemptInput,
-  ): Promise<'released' | 'not_ours' | 'still_owed'> {
+  ): Promise<'committed' | 'refused' | 'unresolved' | 'still_ours'> {
     const row = await this.client.emailDeliveryRequest.findUnique({
       where: { id: input.id },
       select: {
@@ -327,19 +370,32 @@ export class PostgresEmailDispatchStore
         lastAttemptAt: true,
         leaseExpiresAt: true,
         leaseOwner: true,
+        reservationGeneration: true,
+        refundIntent: true,
+        refundCommittedAt: true,
       },
     });
+    const storedIntent = row?.refundIntent;
+    const sameIntent =
+      isRecord(storedIntent) &&
+      storedIntent['owner'] === input.owner &&
+      storedIntent['reservationGeneration'] ===
+        (input.reservationGeneration ?? 0) &&
+      storedIntent['previousAttempts'] === input.previousAttempts &&
+      storedIntent['previousAttemptAt'] ===
+        (input.previousAttemptAt?.toISOString() ?? null) &&
+      storedIntent['retryAt'] === input.retryAt.toISOString() &&
+      storedIntent['reason'] === (input.reason ?? 'unknown');
+    if (sameIntent && row?.refundCommittedAt !== null) return 'committed';
+    if (sameIntent && row?.leaseOwner === input.owner) return 'unresolved';
     if (
       row?.status === 'queued' &&
-      row.attempts === input.previousAttempts &&
-      row.lastAttemptAt?.getTime() === input.previousAttemptAt?.getTime() &&
-      row.leaseExpiresAt?.getTime() === input.retryAt.getTime()
+      row.leaseOwner === input.owner &&
+      row.reservationGeneration === (input.reservationGeneration ?? 0)
     ) {
-      return 'released';
+      return 'still_ours';
     }
-    return row?.status === 'queued' && row.leaseOwner === input.owner
-      ? 'still_owed'
-      : 'not_ours';
+    return 'refused';
   }
 
   async releaseDeferred(input: {
@@ -368,6 +424,15 @@ export class PostgresEmailDispatchStore
     typeof readEmailOutboxCancellationTimestamps
   > {
     return readEmailOutboxCancellationTimestamps(this.client);
+  }
+
+  refundUnresolvedAge(input: { readonly now: Date }): ReturnType<
+    typeof readEmailRefundUnresolvedAge
+  > {
+    return readEmailRefundUnresolvedAge(this.client, {
+      ...input,
+      kinds: EMAIL_DELIVERY_KINDS,
+    });
   }
 
   claimUnreportedFailures(input: {

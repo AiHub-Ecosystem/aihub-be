@@ -19,6 +19,7 @@ import {
   type EmailDeliveryKindLabel,
   type EmailOutboxBacklogSample,
   type EmailOutboxCancellationSample,
+  type EmailRefundUnresolvedAgeSample,
   recordEmailDeliveryFailed,
   recordEmailOutboxUndeliverableKeyHeld,
   recordEmailOutboxUnrecognisedPayload,
@@ -28,6 +29,7 @@ import {
   setEmailOutboxUndeliverableKeyHeldSource,
   setEmailOutboxWalHealthSource,
   setEmailProviderOutageDurationSource,
+  setEmailRefundUnresolvedAgeSource,
 } from './metrics/email-delivery-metrics';
 import { emailOutboxFailureClass } from './outbox-store/email-outbox-failure-class';
 
@@ -46,6 +48,9 @@ export interface EmailOutboxPollerSchedulerOptions {
   readonly pruneUndeliverableRecipients?: () => Promise<number>;
   readonly cancellations?: () => Promise<
     readonly EmailOutboxCancellationSample[]
+  >;
+  readonly refundUnresolvedAge?: () => Promise<
+    readonly EmailRefundUnresolvedAgeSample[]
   >;
   readonly dailyBudget?: () => Promise<EmailDailySendBudgetUsage>;
   readonly providerOutageDuration?: () => Promise<number>;
@@ -101,6 +106,9 @@ export class EmailOutboxPollerScheduler
   private readonly cancellations?:
     | (() => Promise<readonly EmailOutboxCancellationSample[]>)
     | undefined;
+  private readonly refundUnresolvedAge?:
+    | (() => Promise<readonly EmailRefundUnresolvedAgeSample[]>)
+    | undefined;
   private readonly dailyBudget?:
     | EmailOutboxPollerSchedulerOptions['dailyBudget']
     | undefined;
@@ -138,6 +146,7 @@ export class EmailOutboxPollerScheduler
     this.pruneResendWebhookEvents = options.pruneResendWebhookEvents;
     this.pruneUndeliverableRecipients = options.pruneUndeliverableRecipients;
     this.cancellations = options.cancellations;
+    this.refundUnresolvedAge = options.refundUnresolvedAge;
     this.dailyBudget = options.dailyBudget;
     this.providerOutageDuration = options.providerOutageDuration;
     this.verifyRecipientKeyVersions = options.verifyRecipientKeyVersions;
@@ -183,6 +192,7 @@ export class EmailOutboxPollerScheduler
     if (this.cancellations !== undefined) {
       setEmailOutboxCancellationSource(this.cancellations);
     }
+    setEmailRefundUnresolvedAgeSource(this.refundUnresolvedAge);
     if (this.dailyBudget !== undefined) {
       setEmailDailySendBudgetSource(this.dailyBudget);
     }
@@ -272,6 +282,7 @@ export class EmailOutboxPollerScheduler
     if (this.cancellations !== undefined) {
       setEmailOutboxCancellationSource(undefined);
     }
+    setEmailRefundUnresolvedAgeSource(undefined);
     if (this.dailyBudget !== undefined) {
       setEmailDailySendBudgetSource(undefined);
     }

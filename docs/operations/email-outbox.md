@@ -17,13 +17,15 @@ not require the application to be the thing that pages.
 
 AIHUB emits the signals monitoring consumes and stops there:
 
-| Signal                                                                     | Where it is read                        |
-| -------------------------------------------------------------------------- | --------------------------------------- |
-| `aihub_email_delivery_failed_total{kind="..."}`                            | `/metrics` on each application instance |
-| `aihub_email_outbox_oldest_queued_age_seconds{kind="..."}`                 | `/metrics`, read from Postgres          |
-| `aihub_email_delivery_cancelled_timestamp_seconds{kind,reason}`            | `/metrics`, read from durable rows      |
-| one `ERROR` log line per terminal failure, context `[EmailOutboxDispatch]` | the instance log                        |
-| one `ERROR` log line per provider credential outage, same context          | the instance log                        |
+| Signal                                                                     | Where it is read                             |
+| -------------------------------------------------------------------------- | -------------------------------------------- |
+| `aihub_email_delivery_failed_total{kind="..."}`                            | `/metrics` on each application instance      |
+| `aihub_email_outbox_oldest_queued_age_seconds{kind="..."}`                 | `/metrics`, read from Postgres               |
+| `aihub_email_delivery_cancelled_timestamp_seconds{kind,reason}`            | `/metrics`, read from durable rows           |
+| `aihub_email_refund_outcomes_total{kind,state}`                            | `/metrics`, process-observed outcomes        |
+| `aihub_email_refund_unresolved_age_seconds{kind}`                          | `/metrics`, read from unresolved intent rows |
+| one `ERROR` log line per terminal failure, context `[EmailOutboxDispatch]` | the instance log                             |
+| one `ERROR` log line per provider credential outage, same context          | the instance log                             |
 
 Prometheus scrapes each environment's `/metrics` endpoint through a dedicated
 loopback-only Nginx listener on the Production host and the restricted SSH
@@ -355,16 +357,31 @@ provider request keeps its rate-cap and daily-budget charges. Queued age and
 first-handoff evidence remain available, and credential expiry, actionability,
 and per-kind stale settlement still govern the delivery window.
 
-The refund guarantee starts when the database release commits. That release
-restores the previous consumed-attempt count and timestamp, clears the lease
-owner, and persists the retry deadline. A new poller observes this committed
-state. Same-process recovery reconciles a lost acknowledgement and retries an
 outstanding refund while it still owns the row. An obsolete worker respects a
-terminal row or a newer claimant's ownership. Pending refund intent is held in
-process memory. Process death or ownership takeover before commit may leave
-the reservation consumed, and an unrefunded third reservation can settle as
-terminal `outcome_unknown` after lease expiry. This is the accepted recovery
-boundary for #1390.
+The poller first persists a bounded refund intent tied to the reservation
+generation, then commits the attempt restoration. This makes a confirmed
+non-consuming result recoverable after process death. Any later poller applies
+the same intent before stale and exhausted-request settlement. A later
+reservation cannot overtake an unresolved intent. A reservation with no refund
+intent, such as process death before the provider result was classified, stays
+consumed and can settle as `outcome_unknown` after its lease expires.
+
+### Refund attribution and investigation
+
+`aihub_email_refund_outcomes_total` counts `classified`, `committed`,
+`unresolved`, and `refused` transitions by bounded email kind. It is a process
+counter and resets on restart. `aihub_email_refund_unresolved_age_seconds` is
+read from durable rows and reports the oldest unresolved intent per kind, with
+unknown persisted kinds folded into `kind="unknown"`. Alert when that age
+continues rising beyond the normal five-second reconciliation interval.
+
+For an alert, inspect only request ID, kind, attempts, generation, lease expiry,
+refund commit timestamp, and the bounded refund reason. Do not select payload or
+recipient columns. A pending intent normally resolves on the next poller pass.
+If it does not, check database availability and whether the request lease and
+intent columns continue to change. A terminal `outcome_unknown` with
+`outcome_unknown_reason = 'lease_expired_exhausted'` means the attempt reached
+the three-attempt cap without a durable classified refund.
 
 Resend answers `invalid_idempotent_request` when the retry's payload differs
 from the earlier attempt's, for example because a near-expiry notice re-read

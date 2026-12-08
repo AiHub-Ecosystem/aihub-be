@@ -272,6 +272,18 @@ refunded. It is separate from the attempt counter and from the provider capacity
 already charged for the call.
 _Avoid_: refund completed, delivery failure.
 
+**Reservation Generation**:
+The monotonically increasing identity of an Email Delivery Request's successful
+attempt reservations. It distinguishes one reservation from later attempts on
+the same request.
+_Avoid_: attempt number, which can be refunded and reused.
+
+**Refund State**:
+The operational interpretation of persisted attempt reservation evidence. It
+distinguishes a classified refundable response, a committed refund, an
+unresolved refund, and a settled terminal outcome.
+_Avoid_: delivery status, which describes the outbox lifecycle.
+
 **Unknown Email Outcome**:
 An unresolved **Email Delivery Request** outcome after a possible provider
 handoff. It establishes neither provider rejection nor non-delivery.

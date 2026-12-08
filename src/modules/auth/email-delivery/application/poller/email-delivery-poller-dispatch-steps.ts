@@ -26,9 +26,9 @@ import {
   errorCodeOf,
   isCredentialExpired,
 } from '@/modules/auth/email-delivery/application/send-policy/email-delivery-outcome.policy';
-import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/email-provider-retry-after.policy';
 import { emailDailySendBudgetCategory } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';
+import { deferForProviderOutageResponse } from './email-delivery-poller-provider-outage';
 import type {
   AllowedEmailProviderSendPermit,
   EmailDeliveryPollerDispatchDependencies,
@@ -374,6 +374,8 @@ export class EmailDeliveryPollerDispatchSteps {
       await this.maintenance.releaseUnspentAttempt(
         request,
         new Date(handoffAt.getTime() + 60_000),
+        reservation.reservationGeneration ?? 0,
+        'lease_protection_elapsed',
       );
       return 'deferred';
     }
@@ -385,7 +387,12 @@ export class EmailDeliveryPollerDispatchSteps {
       if (error instanceof EmailProviderTransportError) {
         const failedAt = this.now();
         const retryAt = await this.pause.open(0, failedAt, permit.probeToken);
-        await this.maintenance.releaseUnspentAttempt(request, retryAt);
+        await this.maintenance.releaseUnspentAttempt(
+          request,
+          retryAt,
+          reservation.reservationGeneration ?? 0,
+          'provider_transport',
+        );
         return 'provider_outage';
       }
       await this.pause.releaseProbe(permit.probeToken);
@@ -401,6 +408,7 @@ export class EmailDeliveryPollerDispatchSteps {
       responseReceivedAt: this.now(),
       probeToken: permit.probeToken,
       generation: permit.generation,
+      reservationGeneration: reservation.reservationGeneration ?? 0,
     };
   }
 
@@ -410,18 +418,28 @@ export class EmailDeliveryPollerDispatchSteps {
     readonly responseReceivedAt: Date;
     readonly probeToken: string | undefined;
     readonly generation: number | undefined;
+    readonly reservationGeneration: number;
   }): Promise<EmailDispatchOutcome> {
-    const { request, response, responseReceivedAt, probeToken, generation } =
-      input;
+    const {
+      request,
+      response,
+      responseReceivedAt,
+      probeToken,
+      generation,
+      reservationGeneration,
+    } = input;
     if (
       response.status === 429 ||
       (response.status >= 500 && response.status < 600)
     ) {
-      return this.translateProviderOutageResponse({
+      return deferForProviderOutageResponse({
         request,
         response,
         responseReceivedAt,
         probeToken,
+        reservationGeneration,
+        maintenance: this.maintenance,
+        pause: this.pause,
       });
     }
 
@@ -436,6 +454,8 @@ export class EmailDeliveryPollerDispatchSteps {
       await this.maintenance.releaseUnspentAttempt(
         request,
         new Date(this.pause.until),
+        reservationGeneration,
+        'provider_authentication',
       );
       return 'configuration_failure';
     }
@@ -446,6 +466,7 @@ export class EmailDeliveryPollerDispatchSteps {
         response.idempotencyConflict,
         responseReceivedAt,
         response.retryAfter,
+        reservationGeneration,
       );
     }
 
@@ -471,28 +492,6 @@ export class EmailDeliveryPollerDispatchSteps {
       responseReceivedAt,
     );
     return (this.providerConfigurationAlerted = false), 'provider_accepted';
-  }
-
-  private async translateProviderOutageResponse(input: {
-    readonly request: EmailDeliveryRequestRecord;
-    readonly response: EmailProviderResponse;
-    readonly responseReceivedAt: Date;
-    readonly probeToken: string | undefined;
-  }): Promise<'provider_outage'> {
-    const retryAfterMs =
-      input.response.status === 429
-        ? emailProviderRetryAfterMs(
-            input.response.retryAfter,
-            input.responseReceivedAt,
-          )
-        : 0;
-    const retryAt = await this.pause.open(
-      retryAfterMs,
-      input.responseReceivedAt,
-      input.probeToken,
-    );
-    await this.maintenance.releaseUnspentAttempt(input.request, retryAt);
-    return 'provider_outage';
   }
 
   private async deferForProviderOutage(

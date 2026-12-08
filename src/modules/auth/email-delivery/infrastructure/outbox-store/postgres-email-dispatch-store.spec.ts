@@ -50,8 +50,11 @@ describe('PostgresEmailDispatchStore', () => {
     });
   });
 
-  it('releases the reserved attempt and defers without a follow-up read', async () => {
-    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  it('persists refund intent before committing the attempt refund', async () => {
+    const updateMany = jest
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 });
     const findUnique = jest.fn();
     const store = new PostgresEmailDispatchStore({
       emailDeliveryRequest: { updateMany, findUnique },
@@ -59,28 +62,48 @@ describe('PostgresEmailDispatchStore', () => {
       typeof PostgresEmailDispatchStore
     >[0]);
 
-    await store.releaseUnspentAttempt({
-      id: ROW_ID,
-      owner: 'instance-a',
-      previousAttempts: 1,
-      previousAttemptAt: PREVIOUS_ATTEMPT_AT,
-      retryAt: RETRY_AT,
-    });
-
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
+    await store
+      .releaseUnspentAttempt({
         id: ROW_ID,
-        status: 'queued',
-        leaseOwner: 'instance-a',
-        attempts: { gt: 0 },
-      },
-      data: {
-        attempts: { decrement: 1 },
-        lastAttemptAt: PREVIOUS_ATTEMPT_AT,
-        leaseOwner: null,
-        leaseExpiresAt: RETRY_AT,
-      },
+        owner: 'instance-a',
+        previousAttempts: 1,
+        previousAttemptAt: PREVIOUS_ATTEMPT_AT,
+        reservationGeneration: 2,
+        reason: 'provider_transport',
+        retryAt: RETRY_AT,
+      })
+      .then((outcome) => expect(outcome).toBe('committed'));
+
+    const calls = updateMany.mock.calls as unknown as readonly [
+      { readonly where: object; readonly data: object },
+    ][];
+    const firstUpdate = calls[0]?.[0] as {
+      readonly where: { readonly reservationGeneration: number };
+      readonly data: {
+        readonly refundIntent: Record<string, unknown>;
+      };
+    };
+    expect(firstUpdate.where.reservationGeneration).toBe(2);
+    expect(firstUpdate.data.refundIntent).toEqual({
+      owner: 'instance-a',
+      reservationGeneration: 2,
+      previousAttempts: 1,
+      previousAttemptAt: PREVIOUS_ATTEMPT_AT.toISOString(),
+      retryAt: RETRY_AT.toISOString(),
+      reason: 'provider_transport',
     });
+    const refundUpdate = calls[1]?.[0] as {
+      readonly where: { readonly refundIntent: { readonly equals: unknown } };
+      readonly data: {
+        readonly attempts: number;
+        readonly refundCommittedAt: Date;
+      };
+    };
+    expect(refundUpdate.where.refundIntent.equals).toEqual(
+      firstUpdate.data.refundIntent,
+    );
+    expect(refundUpdate.data.attempts).toBe(1);
+    expect(refundUpdate.data.refundCommittedAt).toBeInstanceOf(Date);
     expect(findUnique).not.toHaveBeenCalled();
   });
 
@@ -90,6 +113,17 @@ describe('PostgresEmailDispatchStore', () => {
       attempts: 1,
       lastAttemptAt: PREVIOUS_ATTEMPT_AT,
       leaseExpiresAt: RETRY_AT,
+      leaseOwner: null,
+      reservationGeneration: 0,
+      refundIntent: {
+        owner: 'instance-a',
+        reservationGeneration: 0,
+        previousAttempts: 1,
+        previousAttemptAt: PREVIOUS_ATTEMPT_AT.toISOString(),
+        retryAt: RETRY_AT.toISOString(),
+        reason: 'unknown',
+      },
+      refundCommittedAt: RETRY_AT,
     };
     let updates = 0;
     const updateMany = jest.fn(async () => {
@@ -119,9 +153,9 @@ describe('PostgresEmailDispatchStore', () => {
     await expect(store.releaseUnspentAttempt(input)).rejects.toThrow(
       'database read failed',
     );
-    await expect(store.releaseUnspentAttempt(input)).resolves.toBeUndefined();
+    await expect(store.releaseUnspentAttempt(input)).resolves.toBe('committed');
 
-    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenCalledTimes(3);
     expect(findUnique).toHaveBeenCalledTimes(2);
   });
 
@@ -175,8 +209,8 @@ describe('PostgresEmailDispatchStore', () => {
 
         await expect(
           storeOver(updateMany, findUnique).releaseUnspentAttempt(input),
-        ).resolves.toBeUndefined();
-        expect(updateMany).toHaveBeenCalledTimes(1);
+        ).resolves.toBe('refused');
+        expect(updateMany).toHaveBeenCalledTimes(2);
       },
     );
 
@@ -190,6 +224,9 @@ describe('PostgresEmailDispatchStore', () => {
         lastAttemptAt: RETRY_AT,
         leaseExpiresAt: RETRY_AT,
         leaseOwner: 'instance-a',
+        reservationGeneration: 0,
+        refundIntent: null,
+        refundCommittedAt: null,
       });
 
       await expect(

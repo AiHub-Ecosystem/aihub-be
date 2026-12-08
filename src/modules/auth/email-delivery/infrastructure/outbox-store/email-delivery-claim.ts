@@ -33,6 +33,7 @@ const CLAIM_SQL = `
     WHERE status = 'queued'
       AND kind = ANY($5::text[])
       AND (attempts < 3 OR provider_message_id IS NOT NULL)
+      AND (refund_intent IS NULL OR refund_committed_at IS NOT NULL)
       AND ($6::text[] IS NULL OR id = ANY($6::text[]))
       AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
       AND (
@@ -117,6 +118,7 @@ const CLAIM_SQL = `
     FROM email_delivery_requests request
     JOIN claim_candidates candidate ON candidate.id = request.id
     WHERE request.status = 'queued'
+      AND (request.refund_intent IS NULL OR request.refund_committed_at IS NOT NULL)
       AND (request.lease_expires_at IS NULL OR request.lease_expires_at <= $1)
     ORDER BY candidate.priority, candidate.candidate_tier,
              candidate.created_at, candidate.id
@@ -135,7 +137,10 @@ const CLAIM_SQL = `
             request.cancel_reason AS "cancelReason",
             request.created_at AS "createdAt",
             request.completed_at AS "completedAt",
-            request.provider_message_id AS "providerMessageId"
+            request.provider_message_id AS "providerMessageId",
+            request.reservation_generation AS "reservationGeneration",
+            request.refund_committed_at AS "refundCommittedAt",
+            request.outcome_unknown_reason AS "outcomeUnknownReason"
 `;
 
 async function claimEmailDeliveryRequestsInTransaction(

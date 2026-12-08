@@ -24,6 +24,33 @@ export const EMAIL_DELIVERY_ERROR_CODES = [
   'key_unavailable',
 ] as const;
 
+export const EMAIL_REFUND_UNKNOWN_REASONS = [
+  'process_death_before_refund',
+  'payload_changed_conflict',
+  'lease_expired_exhausted',
+  'unknown',
+] as const;
+
+export const EMAIL_REFUND_REASONS = [
+  'provider_transport',
+  'provider_authentication',
+  'provider_rate_limited',
+  'provider_server_error',
+  'concurrent_idempotency_conflict',
+  'lease_protection_elapsed',
+] as const;
+
+export type EmailRefundUnknownReason =
+  (typeof EMAIL_REFUND_UNKNOWN_REASONS)[number];
+
+export type EmailRefundReason = (typeof EMAIL_REFUND_REASONS)[number];
+
+export type EmailRefundOutcomeState =
+  | 'classified'
+  | 'committed'
+  | 'unresolved'
+  | 'refused';
+
 export type EmailDeliveryErrorCode =
   (typeof EMAIL_DELIVERY_ERROR_CODES)[number];
 
@@ -50,6 +77,9 @@ export interface EmailDeliveryRequestRecord {
   readonly cancelReason: EmailDeliveryCancelReason | null;
   readonly createdAt: Date;
   readonly completedAt: Date | null;
+  readonly reservationGeneration?: number;
+  readonly refundCommittedAt?: Date | null;
+  readonly outcomeUnknownReason?: EmailRefundUnknownReason | null;
   /** Provider ID staged before terminal settlement so a lost transition cannot resend. */
   readonly providerMessageId?: string | null;
 }
@@ -103,6 +133,8 @@ export interface ReleaseUnspentEmailAttemptInput {
   readonly owner: string;
   readonly previousAttempts: number;
   readonly previousAttemptAt: Date | null;
+  readonly reservationGeneration?: number;
+  readonly reason?: EmailRefundReason;
   readonly retryAt: Date;
 }
 

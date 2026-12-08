@@ -88,6 +88,7 @@ import {
   recordEmailOutboxBackpressureRefusal,
   recordEmailOutboxFirstHandoff,
   recordEmailProviderMessageIdParseError,
+  recordEmailRefundOutcome,
   registerEmailDeliveryMetrics,
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
@@ -258,6 +259,8 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
               recordEmailProviderMessageIdParseError,
             onProviderConfigurationFailure:
               reportEmailProviderConfigurationFailure,
+            onRefundOutcome: ({ kind, state }) =>
+              recordEmailRefundOutcome(kind, state),
             dailySendBudget,
             invitationEmailRateLimiter,
             notices,
@@ -310,6 +313,8 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           pruneUndeliverableRecipients: () =>
             resendWebhookEvents.pruneClosedRecipients(new Date()),
           cancellations: () => store.cancellationTimestamps(),
+          refundUnresolvedAge: () =>
+            store.refundUnresolvedAge({ now: new Date() }),
           dailyBudget: () => dailyBudget.usage(),
           walSlotHealth: () => store.readWalSlotHealth(),
           providerOutageDuration: () =>

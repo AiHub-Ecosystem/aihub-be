@@ -1,3 +1,4 @@
+import type { EmailRefundOutcomeState } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import { Counter, Histogram } from '@prometheus-io/client';
 
 import { registry } from '@/common/observability/metrics/metrics';
@@ -17,8 +18,13 @@ import {
   registerEmailOutboxWalMetric,
 } from './email-outbox-wal-metric';
 import { registerEmailProviderOutageMetric } from './email-provider-outage-metric';
+import {
+  type EmailRefundUnresolvedAgeSample,
+  registerEmailRefundOutcomeMetrics,
+} from './email-refund-outcomes-metric';
 
 export type { EmailOutboxWalSlotHealthSample } from './email-outbox-wal-metric';
+export type { EmailRefundUnresolvedAgeSample } from './email-refund-outcomes-metric';
 export type { EmailOutboxBacklogSample } from './email-outbox-backlog-metric';
 export type {
   EmailDeliveryKindLabel,
@@ -29,6 +35,7 @@ const emailOutboxWalMetric = registerEmailOutboxWalMetric(registry);
 const emailOutboxBacklogMetric = registerEmailOutboxBacklogMetric(registry);
 const emailOutboxUndeliverableKeyHeldMetric =
   registerEmailOutboxUndeliverableKeyHeldMetric(registry);
+const emailRefundOutcomeMetric = registerEmailRefundOutcomeMetrics(registry);
 
 /**
  * The bounded email kinds are the whole label domain, so this counter cannot grow
@@ -171,12 +178,28 @@ export const setEmailDailySendBudgetSource =
 export const setEmailProviderOutageDurationSource =
   registerEmailProviderOutageMetric(registry);
 
+export function setEmailRefundUnresolvedAgeSource(
+  source:
+    | (() => Promise<readonly EmailRefundUnresolvedAgeSample[]>)
+    | undefined,
+): void {
+  emailRefundOutcomeMetric.setSource(source);
+}
+
+export function recordEmailRefundOutcome(
+  kind: EmailDeliveryKindLabel,
+  state: EmailRefundOutcomeState,
+): void {
+  emailRefundOutcomeMetric.record(kind, state);
+}
+
 /** Registers the bounded labels supplied by the owning Auth module. */
 export function registerEmailDeliveryMetrics(
   kinds: readonly EmailDeliveryKindLabel[],
   backpressureKinds: readonly EmailDeliveryKindLabel[],
 ): void {
   emailOutboxBacklogMetric.setLabels(kinds);
+  emailRefundOutcomeMetric.setKinds(kinds);
   for (const kind of kinds) {
     emailProviderAcceptedTotal.inc({ kind }, 0);
     emailDeliveryFailedTotal.inc({ kind }, 0);

@@ -5,6 +5,7 @@ import type {
   EmailDeliveryDispatchState,
   EmailDeliveryErrorCode,
   EmailDeliveryRequestRecord,
+  EmailRefundUnknownReason,
   ReleaseUnspentEmailAttemptInput,
   SettleStaleEmailDeliveryRequestsInput,
 } from './email-delivery-request.types';
@@ -19,7 +20,10 @@ export type PersistedEmailDeliveryKind = string;
  * (#2307). A held row stays queued without spending an attempt.
  */
 export type EmailAttemptReservation =
-  | { readonly leaseExpiresAt: Date }
+  | {
+      readonly leaseExpiresAt: Date;
+      readonly reservationGeneration?: number;
+    }
   | 'recipient_undeliverable'
   | 'held_unavailable_listing';
 
@@ -81,7 +85,9 @@ export interface EmailDispatchAttemptOutcomePort {
    * second writer.
    */
   /** Reverts a known non-consuming provider response and defers the row atomically. */
-  releaseUnspentAttempt(input: ReleaseUnspentEmailAttemptInput): Promise<void>;
+  releaseUnspentAttempt(
+    input: ReleaseUnspentEmailAttemptInput,
+  ): Promise<'committed' | 'unresolved' | 'refused' | void>;
   markProviderAccepted(input: {
     readonly id: string;
     readonly attemptedAt: Date;
@@ -92,6 +98,7 @@ export interface EmailDispatchAttemptOutcomePort {
     readonly id: string;
     readonly failedAt: Date;
     readonly errorCode: EmailDeliveryErrorCode;
+    readonly outcomeUnknownReason?: EmailRefundUnknownReason;
     readonly owner: string;
   }): Promise<void>;
   markCancelled(input: {
@@ -217,4 +224,6 @@ export interface EmailDispatchMaintenancePort
   extends EmailDispatchAttemptOutcomePort,
     EmailDispatchSweepPort,
     EmailDispatchFailureReportPort,
-    EmailDispatchStateReadPort {}
+    EmailDispatchStateReadPort {
+  recoverPendingRefunds?(): Promise<void>;
+}

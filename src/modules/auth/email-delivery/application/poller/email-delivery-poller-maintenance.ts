@@ -4,6 +4,8 @@ import type {
   EmailDeliveryErrorCode,
   EmailDeliveryKind,
   EmailDeliveryRequestRecord,
+  EmailRefundOutcomeState,
+  EmailRefundReason,
   ReleaseUnspentEmailAttemptInput,
 } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
 import type {
@@ -39,13 +41,20 @@ export interface EmailDeliveryPollerMaintenanceOptions {
     reason: 'missing' | 'malformed',
   ) => void;
   readonly onUndeliverableKeyHeld?: () => void;
+  readonly onRefundOutcome?: (outcome: {
+    readonly kind: EmailDeliveryKind;
+    readonly state: EmailRefundOutcomeState;
+  }) => void;
 }
 
 /** Keeps queued-row cleanup and terminal reporting active during provider outages. */
 export class EmailDeliveryPollerMaintenance {
   private readonly pendingUnspentAttempts = new Map<
     string,
-    ReleaseUnspentEmailAttemptInput
+    {
+      readonly input: ReleaseUnspentEmailAttemptInput;
+      readonly kind: EmailDeliveryKind;
+    }
   >();
   /** One held signal per pass: a pass can hold many rows for the same reason. */
   private reportedHeld = false;
@@ -168,6 +177,11 @@ export class EmailDeliveryPollerMaintenance {
 
   async reconcile(): Promise<{ cancelled: number; failed: number }> {
     this.reportedHeld = false;
+    try {
+      await this.store.recoverPendingRefunds?.();
+    } catch {
+      // Durable refund intent remains visible and is retried on the next pass.
+    }
     // Settled first: a row whose conflict outcome lands is no longer queued, so
     // the stale sweep cannot cancel it and lose the outcome (#441).
     await this.retryPendingConflictFailures();
@@ -219,17 +233,28 @@ export class EmailDeliveryPollerMaintenance {
   async releaseUnspentAttempt(
     request: EmailDeliveryRequestRecord,
     retryAt: Date,
-  ): Promise<void> {
+    reservationGeneration: number,
+    reason: EmailRefundReason,
+  ): Promise<'committed' | 'unresolved' | 'refused'> {
     const input = {
       id: request.id,
       owner: this.options.owner,
       previousAttempts: request.attempts,
       previousAttemptAt: request.lastAttemptAt,
+      reservationGeneration,
+      reason,
       retryAt,
     };
-    this.pendingUnspentAttempts.set(request.id, input);
-    await this.store.releaseUnspentAttempt(input);
+    this.options.onRefundOutcome?.({ kind: request.kind, state: 'classified' });
+    this.pendingUnspentAttempts.set(request.id, {
+      input,
+      kind: request.kind,
+    });
+    const state =
+      (await this.store.releaseUnspentAttempt(input)) ?? 'committed';
     this.pendingUnspentAttempts.delete(request.id);
+    this.options.onRefundOutcome?.({ kind: request.kind, state });
+    return state;
   }
 
   async recordFailure(
@@ -268,6 +293,7 @@ export class EmailDeliveryPollerMaintenance {
     conflict: EmailIdempotencyConflict,
     at: Date,
     retryAfter: string | undefined,
+    reservationGeneration: number,
   ): Promise<'deferred' | 'failed'> {
     if (conflict === 'concurrent') {
       const retryAfterMs = Math.max(
@@ -277,6 +303,8 @@ export class EmailDeliveryPollerMaintenance {
       await this.releaseUnspentAttempt(
         request,
         new Date(at.getTime() + retryAfterMs),
+        reservationGeneration,
+        'concurrent_idempotency_conflict',
       );
       return 'deferred';
     }
@@ -284,6 +312,7 @@ export class EmailDeliveryPollerMaintenance {
       id: request.id,
       failedAt: at,
       errorCode: 'outcome_unknown',
+      outcomeUnknownReason: 'payload_changed_conflict',
       owner: this.options.owner,
     } as const;
     // Remembered until the write lands: a rejected write leaves the row queued,
@@ -339,10 +368,12 @@ export class EmailDeliveryPollerMaintenance {
   }
 
   private async retryPendingUnspentAttempts(): Promise<void> {
-    for (const [id, input] of this.pendingUnspentAttempts) {
+    for (const [id, { input, kind }] of this.pendingUnspentAttempts) {
       try {
-        await this.store.releaseUnspentAttempt(input);
+        const state =
+          (await this.store.releaseUnspentAttempt(input)) ?? 'committed';
         this.pendingUnspentAttempts.delete(id);
+        this.options.onRefundOutcome?.({ kind, state });
       } catch {
         // Keep the known non-consuming outcome ahead of the exhausted sweep.
       }
