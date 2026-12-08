@@ -8,6 +8,7 @@ const script = join(
   'scripts',
   'checks',
   'structure',
+  'limits',
   'check-folder-entries.mjs',
 );
 

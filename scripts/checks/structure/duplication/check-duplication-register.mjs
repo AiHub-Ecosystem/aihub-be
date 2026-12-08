@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const MANUAL_NO_STORE_HEADER =
   /(?:\b(?:reply|response)\.header|@Header)\(\s*(['"])Cache-Control\1\s*,\s*(['"])no-store\2\s*\)/giu;
 

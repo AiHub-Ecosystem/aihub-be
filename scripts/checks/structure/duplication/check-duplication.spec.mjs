@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+const ROOT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
 const JSCPD = join(ROOT, 'node_modules/jscpd/run-jscpd.js');
 const TEMP_ROOT = join(ROOT, 'temp');
 

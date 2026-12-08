@@ -8,6 +8,7 @@ const script = join(
   'scripts',
   'checks',
   'structure',
+  'limits',
   'check-file-size.mjs',
 );
 const SPLIT_MEMBERSHIP_ENTRY =
