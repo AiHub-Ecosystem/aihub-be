@@ -72,6 +72,9 @@
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-reset-refresh-tokens.mjs",
     "scripts/ops/capacity-benchmark/runner/capacity-benchmark-start-app.mjs",
     "scripts/ops/capacity-benchmark/support/capacity-benchmark-support.mjs",
+    // Standalone measurement harness (#2218); run manually with node, no
+    // package script or import edge reaches it.
+    "scripts/checks/changed/measure-verify.mjs",
     // #1018 type-check probes are standalone tsc project entries, not imports.
     "scripts/ops/kysely-evaluation/kysely-types-probe.ts",
     "scripts/ops/kysely-evaluation/empty-types-probe.ts",
