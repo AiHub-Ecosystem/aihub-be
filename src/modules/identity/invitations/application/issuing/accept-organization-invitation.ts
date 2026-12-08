@@ -1,8 +1,8 @@
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 
+import type { OrganizationInvitationAcceptanceRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
 import type { OrganizationMembershipRole } from '@/modules/identity/membership/application/organization-membership.port';
-import type { OrganizationInvitationAcceptanceRecordPort } from './organization-invitation.port';
 import type { OrganizationInviteTokenPort } from './organization-invite-token.port';
 
 export interface AcceptOrganizationInvitationCommand {

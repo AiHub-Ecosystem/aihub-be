@@ -15,15 +15,15 @@ import type {
   ReserveIdempotencyInput,
 } from '@/modules/idempotency/application/idempotency-repository.port';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
+import type {
+  CreateOrganizationInvitationInput,
+  OrganizationInvitationCreationRecordPort,
+} from '@/modules/identity/invitations/application/organization-invitation.port';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   InviteOrganizationMember,
   type InvitedOrganizationMember,
 } from './invite-organization-member';
-import type {
-  CreateOrganizationInvitationInput,
-  OrganizationInvitationCreationRecordPort,
-} from './organization-invitation.port';
 import type {
   IssuedOrganizationInviteToken,
   OrganizationInviteTokenPort,

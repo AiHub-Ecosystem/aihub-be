@@ -2,10 +2,10 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/email-outbox.stub';
-import { InviteOrganizationMember } from '@/modules/identity/invitations/application/invite-organization-member';
+import { InviteOrganizationMember } from '@/modules/identity/invitations/application/issuing/invite-organization-member';
+import type { OrganizationInviteTokenPort } from '@/modules/identity/invitations/application/issuing/organization-invite-token.port';
+import { RevokeOrganizationInvitation } from '@/modules/identity/invitations/application/management/revoke-organization-invitation';
 import type { OrganizationInvitationCreationRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
-import type { OrganizationInviteTokenPort } from '@/modules/identity/invitations/application/organization-invite-token.port';
-import { RevokeOrganizationInvitation } from '@/modules/identity/invitations/application/revoke-organization-invitation';
 import { PostgresOrganizationInvitationAcceptRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-accept.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-revoke.repository';
 import { ManageOrganizationMembership } from '@/modules/identity/membership/application/manage-organization-membership';

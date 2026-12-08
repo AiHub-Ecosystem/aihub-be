@@ -1,11 +1,11 @@
 import type { RequestContext } from '@/common/request-context/request-context';
 
-import { admitOrganizationRead } from '@/modules/identity/membership/application/organization-admission';
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import type {
   OpenOrganizationInvitationRecord,
   OpenOrganizationInvitationRecordPort,
-} from './organization-invitation.port';
+} from '@/modules/identity/invitations/application/organization-invitation.port';
+import { admitOrganizationRead } from '@/modules/identity/membership/application/organization-admission';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 
 export interface ListOpenOrganizationInvitationsCommand {
   readonly context: RequestContext;

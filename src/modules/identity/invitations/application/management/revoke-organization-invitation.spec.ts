@@ -1,12 +1,12 @@
 import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import type {
   OrganizationInvitationRevocationRecordPort,
   RevokeOrganizationInvitationInput,
   RevokeOrganizationInvitationResult,
-} from './organization-invitation.port';
+} from '@/modules/identity/invitations/application/organization-invitation.port';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { RevokeOrganizationInvitation } from './revoke-organization-invitation';
 
 const USER_ID = 'usr_01J00000000000000000000000';

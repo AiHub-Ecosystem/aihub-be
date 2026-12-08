@@ -1,10 +1,10 @@
 import { createRequestContext } from '@/common/request-context/request-context.factory';
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
-import { ListOpenOrganizationInvitations } from './list-open-organization-invitations';
 import type {
   OpenOrganizationInvitationRecord,
   OpenOrganizationInvitationRecordPort,
-} from './organization-invitation.port';
+} from '@/modules/identity/invitations/application/organization-invitation.port';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+import { ListOpenOrganizationInvitations } from './list-open-organization-invitations';
 
 const context = createRequestContext({
   requestId: 'req_01J00000000000000000000000',

@@ -1,12 +1,12 @@
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 
+import type { OrganizationInvitationRevocationRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
 import {
   forbidden,
   requireMembershipOfOpenOrganization,
 } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
-import type { OrganizationInvitationRevocationRecordPort } from './organization-invitation.port';
 
 const INVITATION_REVOCATION_FORBIDDEN =
   'Organization invitation revocation is forbidden';

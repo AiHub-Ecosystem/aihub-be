@@ -6,6 +6,8 @@ import { normalizeEmail } from '@/modules/auth/public/local-auth';
 import { ORGANIZATION_INVITATION_EMAIL_RATE_LIMIT } from '@/modules/auth/public/organization-invitation-email-rate-limit';
 import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
+import { mayGrantInvitationRole } from '@/modules/identity/invitations/application/organization-invitation.grant-authority.policy';
+import type { OrganizationInvitationCreationRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
 import {
   forbidden,
   requireOrganizationManager,
@@ -14,8 +16,6 @@ import type {
   OrganizationMembershipPort,
   OrganizationMembershipRole,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import { mayGrantInvitationRole } from './organization-invitation.grant-authority.policy';
-import type { OrganizationInvitationCreationRecordPort } from './organization-invitation.port';
 import type { OrganizationInviteTokenPort } from './organization-invite-token.port';
 
 const INVITATION_SENDING_FORBIDDEN =
