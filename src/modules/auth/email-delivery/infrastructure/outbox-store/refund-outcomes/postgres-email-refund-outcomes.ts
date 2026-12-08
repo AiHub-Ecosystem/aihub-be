@@ -1,4 +1,4 @@
-import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailRefundUnresolvedAgeSample } from '@/modules/auth/email-delivery/infrastructure/metrics/email-refund-outcomes-metric';
 import {
   type AuthSqlClient,

@@ -1,4 +1,4 @@
-import type { EmailRefundOutcomeState } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
+import type { EmailRefundOutcomeState } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import { Counter, Histogram } from '@prometheus-io/client';
 
 import { registry } from '@/common/observability/metrics/metrics';

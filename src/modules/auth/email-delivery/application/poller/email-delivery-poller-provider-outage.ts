@@ -1,5 +1,5 @@
-import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/email-delivery-request.types';
-import type { EmailProviderResponse } from '@/modules/auth/email-delivery/application/email-sender.port';
+import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
+import type { EmailProviderResponse } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import { emailProviderRetryAfterMs } from '@/modules/auth/email-delivery/application/send-policy/email-provider-retry-after.policy';
 import type { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';
 import { EmailProviderPause } from './email-provider-pause';

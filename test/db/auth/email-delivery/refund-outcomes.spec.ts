@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-delivery-request.port';
+import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { readEmailRefundUnresolvedAge } from '@/modules/auth/email-delivery/infrastructure/outbox-store/refund-outcomes/postgres-email-refund-outcomes';
 import {
   createTestPool,
