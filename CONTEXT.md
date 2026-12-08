@@ -98,6 +98,7 @@ Stable structural terms are defined in [GLOSSARY.md](GLOSSARY.md); the linked en
 - **Environment:** the request tier derived from its deployment hostname; an API key may be restricted to a set of allowed environments.
 - **Sandbox environment:** AIHUB's fourth, hostname-bound request tier for controlled testing. Under the approved design in [ADR-0056](docs/adr/0056-customer-sandbox-test-tier.md), Organization, key, and identity-configuration data use the production control plane, while sandbox usage, idempotency, and dispatch reservations use the separate sandbox database and Redis logical database `/1`.
 - **Deployment secret realm:** the environment scope used to select runtime credentials; `sandbox` is not a separate realm and sandbox traffic uses the enclosing deployment's credentials.
+- **Runtime tier:** the role a running AIHUB process plays, `production` or `sandbox`, which decides the database, Redis, and background work it acts on. It is distinct from a request's Environment and from the Deployment secret realm, and a process must prove its declared Runtime tier against what it reached rather than take its own word for it.
 - **User Identity:** the value of `X-User-Identity` on user-scoped operations; its form is chosen by Organization Identity Readiness, never by the shape of the value.
 - **Signed User Assertion:** defined in [GLOSSARY.md#signed-user-assertion](GLOSSARY.md#signed-user-assertion).
 - **Declared User ID:** defined in [GLOSSARY.md#declared-user-id](GLOSSARY.md#declared-user-id).
