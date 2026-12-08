@@ -15,7 +15,12 @@ import {
   HealthIndicatorService,
 } from '@nestjs/terminus';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { READINESS_PROBES, type ReadinessProbe } from './readiness-probes';
+import {
+  READINESS_PROBES,
+  RUNTIME_TIER_REPORT,
+  type ReadinessProbe,
+  type RuntimeTierReport,
+} from './readiness-probes';
 
 const READINESS_TIMEOUT_MS = 1_000;
 
@@ -46,6 +51,8 @@ export class HealthController {
     private readonly healthIndicator: HealthIndicatorService,
     @Inject(READINESS_PROBES)
     private readonly readinessProbes: readonly ReadinessProbe[],
+    @Inject(RUNTIME_TIER_REPORT)
+    private readonly tierReport: RuntimeTierReport,
   ) {}
 
   @Get('health')
@@ -60,6 +67,8 @@ export class HealthController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<{
     readonly status: 'ok' | 'error';
+    readonly runtimeTier: 'production' | 'sandbox';
+    readonly database: string | null;
     readonly dependencies: Readonly<Record<string, 'up' | 'down'>>;
   }> {
     // Dependency state is for host-local monitoring (`docker exec`), and every
@@ -76,10 +85,19 @@ export class HealthController {
         .withTimeout(READINESS_TIMEOUT_MS),
     );
 
+    // A failed lookup reports no name rather than a reason: the driver's error
+    // can carry the host and user, and runtime-postgres already reports down.
+    const database = this.tierReport
+      .currentDatabase(READINESS_TIMEOUT_MS)
+      .catch(() => null);
+    const tier = { runtimeTier: this.tierReport.tier };
+
     try {
       const result = await this.healthCheck.check(checks);
       return {
         status: 'ok',
+        ...tier,
+        database: await database,
         dependencies: safeDependencies(result.details),
       };
     } catch (error) {
@@ -95,6 +113,8 @@ export class HealthController {
           : {};
       return {
         status: 'error',
+        ...tier,
+        database: await database,
         dependencies: safeDependencies(details),
       };
     }

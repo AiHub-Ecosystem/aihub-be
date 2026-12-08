@@ -63,9 +63,9 @@ x-app-environment: &app-environment
   AIHUB_AUTH_MFA_SECRETS_FILE: ${AIHUB_AUTH_MFA_SECRETS_FILE:?AIHUB_AUTH_MFA_SECRETS_FILE is required}
   AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: /run/secrets/aihub/connection-secrets.json
   AIHUB_EMAIL_WAL_SECRETS_FILE: /run/secrets/aihub/email-wal-secrets.json
-  # Deploy-time gate for the Web Session routes. The runtime value AIHUB
-  # compares against comes from the Vault `web-session` bundle.
-  AIHUB_RUNTIME_DATABASE_SCOPE: production
+  # No AIHUB_RUNTIME_DATABASE_SCOPE here: each service declares its own
+  # Runtime tier, and the entrypoint proves it against the database it reaches
+  # (ADR-0243, scripts/ci/compose/check-runtime-tier-compose.cjs).
   AIHUB_DATABASE_POOLER_ENABLED: ${AIHUB_DATABASE_POOLER_ENABLED:-false}
   AIHUB_POSTGRES_POOL_MAX_RUNTIME: ${AIHUB_POSTGRES_POOL_MAX_RUNTIME:-}
   AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE: ${AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE:-}
@@ -334,7 +334,9 @@ services:
       - migration
     entrypoint: ["node", "scripts/runtime/runtime-entrypoint.mjs"]
     command: ["scripts/cli/migrate.mjs"]
-    environment: *app-environment
+    environment:
+      <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
     networks: *app-database-networks
     volumes:
       - ${AIHUB_RUNTIME_SECRETS_HOST_DIR:?AIHUB_RUNTIME_SECRETS_HOST_DIR is required}:/run/secrets/aihub:ro
@@ -365,6 +367,7 @@ services:
     <<: *app-service
     environment:
       <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
       AIHUB_LISTEN_SOCKET: ${AIHUB_SOCKET_DIR:+/run/aihub-sock/app.sock}
     ports:
       - "127.0.0.1:${AIHUB_APP_PORT:-3021}:3000"
@@ -375,6 +378,7 @@ services:
       - blue-green
     environment:
       <<: *app-environment
+      AIHUB_RUNTIME_DATABASE_SCOPE: production
       AIHUB_LISTEN_SOCKET: ${AIHUB_SOCKET_DIR:+/run/aihub-sock/app-slot-b.sock}
     ports:
       - "127.0.0.1:3023:3000"

@@ -5,23 +5,38 @@ import {
 import { Test } from '@nestjs/testing';
 
 import { HealthController } from './health.controller';
-import { READINESS_PROBES, type ReadinessProbe } from './readiness-probes';
+import {
+  READINESS_PROBES,
+  RUNTIME_TIER_REPORT,
+  type ReadinessProbe,
+  type RuntimeTierReport,
+} from './readiness-probes';
 import { ReadinessTerminusModule } from './readiness-terminus.module';
 
 describe('HealthController', () => {
   let app: NestFastifyApplication;
   let probes: ReadinessProbe[];
+  let tierReport: {
+    -readonly [K in keyof RuntimeTierReport]: RuntimeTierReport[K];
+  };
 
   beforeEach(async () => {
     probes = [
       { name: 'runtime-postgres', check: async () => undefined },
       { name: 'redis', check: async () => undefined },
     ];
+    tierReport = {
+      tier: 'sandbox',
+      currentDatabase: async () => 'aihub_sandbox',
+    };
 
     const moduleRef = await Test.createTestingModule({
       imports: [ReadinessTerminusModule],
       controllers: [HealthController],
-      providers: [{ provide: READINESS_PROBES, useFactory: () => probes }],
+      providers: [
+        { provide: READINESS_PROBES, useFactory: () => probes },
+        { provide: RUNTIME_TIER_REPORT, useFactory: () => tierReport },
+      ],
     }).compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(
@@ -76,11 +91,40 @@ describe('HealthController', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       status: 'ok',
+      runtimeTier: 'sandbox',
+      database: 'aihub_sandbox',
       dependencies: {
         'runtime-postgres': 'up',
         redis: 'up',
       },
     });
+  });
+
+  // The deploy path compares these with the slot it is promoting (ADR-0243);
+  // the database name is what the runtime connection reached, not configuration.
+  it('reports the database the runtime connection actually reached', async () => {
+    tierReport.currentDatabase = async () => 'aihub';
+
+    const response = await app.inject({ method: 'GET', url: '/ready' });
+
+    expect(response.json()).toMatchObject({
+      runtimeTier: 'sandbox',
+      database: 'aihub',
+    });
+  });
+
+  it('reports no database name when the runtime connection cannot say', async () => {
+    tierReport.currentDatabase = async () => {
+      throw new Error('postgres://user:password@db.internal:5432/aihub');
+    };
+
+    const response = await app.inject({ method: 'GET', url: '/ready' });
+
+    expect(response.json()).toMatchObject({
+      runtimeTier: 'sandbox',
+      database: null,
+    });
+    expect(response.body).not.toContain('password');
   });
 
   it('returns 503 and only dependency names and states when a check fails', async () => {
@@ -94,6 +138,8 @@ describe('HealthController', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
       status: 'error',
+      runtimeTier: 'sandbox',
+      database: 'aihub_sandbox',
       dependencies: {
         'runtime-postgres': 'down',
         redis: 'up',

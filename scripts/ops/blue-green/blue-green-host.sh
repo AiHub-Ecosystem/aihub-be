@@ -600,9 +600,18 @@ compose_override_supported() {
 }
 
 probe_container_dependencies() {
-  local id="$1" allow_legacy="${2:-false}" probe_path
+  local id="$1" allow_legacy="${2:-false}" probe_path service tier=production
   probe_path="$(container_probe_path "$id" "$allow_legacy")" || return 1
-  sudo -n docker exec "$id" node "$probe_path"
+  # The slot's Runtime tier comes from its Compose service name, not from the
+  # container's own declaration, so a container declared with the wrong tier
+  # cannot vouch for itself (ADR-0243). Images older than the check ignore it.
+  service="$(sudo -n docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")" || return 1
+  if [[ -z "$service" ]]; then
+    printf 'container %s has no Compose service label\n' "$id" >&2
+    return 1
+  fi
+  [[ "$service" == *sandbox* ]] && tier=sandbox
+  sudo -n docker exec -e "AIHUB_EXPECTED_RUNTIME_TIER=$tier" "$id" node "$probe_path"
 }
 
 probe_host() {

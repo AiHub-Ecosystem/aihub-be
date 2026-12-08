@@ -12,6 +12,10 @@ const READINESS_CHECKS = [
   'control-plane-read-postgres',
   'redis',
 ];
+// The database each Runtime tier owns (ADR-0017, ADR-0243). The deploy path
+// names the tier of the slot it promotes; the app reports what it reached.
+/** @type {Readonly<Record<string, string>>} */
+const TIER_DATABASE = { production: 'aihub', sandbox: 'aihub_sandbox' };
 const DOWNSTREAMS = /** @type {const} */ ([
   ['ai-writing', 'DOWNSTREAM_AI_WRITING_URL'],
   ['ai-speaking', 'DOWNSTREAM_AI_SPEAKING_URL'],
@@ -88,8 +92,14 @@ function probeDependencyUrl(value, timeoutMs = PROBE_TIMEOUT_MS) {
   });
 }
 
-/** @param {typeof fetch} [fetchImpl] @returns {Promise<ProbeResult>} */
-async function probeReadiness(fetchImpl = fetch) {
+/** @param {typeof fetch} [fetchImpl] @param {string} [expectedTier] @returns {Promise<ProbeResult>} */
+async function probeReadiness(fetchImpl = fetch, expectedTier) {
+  if (
+    expectedTier !== undefined &&
+    !Object.hasOwn(TIER_DATABASE, expectedTier)
+  ) {
+    return { name: 'postgres-redis', ok: false, result: 'TIER_UNKNOWN' };
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5_000);
 
@@ -158,6 +168,14 @@ async function probeReadiness(fetchImpl = fetch) {
       };
     }
 
+    if (
+      expectedTier !== undefined &&
+      (bodyRecord?.runtimeTier !== expectedTier ||
+        bodyRecord?.database !== TIER_DATABASE[expectedTier])
+    ) {
+      return { name: 'postgres-redis', ok: false, result: 'TIER_MISMATCH' };
+    }
+
     return {
       name: 'postgres-redis',
       ok: true,
@@ -184,7 +202,8 @@ async function probeRuntimeDependencies({
   fetchImpl = fetch,
   connect = probeDependencyUrl,
 } = {}) {
-  const readiness = await probeReadiness(fetchImpl);
+  const expectedTier = env.AIHUB_EXPECTED_RUNTIME_TIER?.trim() || undefined;
+  const readiness = await probeReadiness(fetchImpl, expectedTier);
   const downstream = await Promise.all(
     DOWNSTREAMS.map(async ([name, variable]) => {
       const value = env[variable];

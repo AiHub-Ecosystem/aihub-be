@@ -1369,6 +1369,10 @@ await test('check:compose runs the validators CI runs over the rendered config',
     command.includes('scripts/ci/compose/check-trusted-proxy-compose.cjs'),
     'the compose gate must run the trusted-proxy validator',
   );
+  assert.ok(
+    command.includes('scripts/ci/compose/check-runtime-tier-compose.cjs'),
+    'the compose gate must run the Runtime tier validator',
+  );
 });
 
 // #1766: the image gate CI runs — build the production image, check the

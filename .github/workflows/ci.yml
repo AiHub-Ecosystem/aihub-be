@@ -1372,6 +1372,17 @@ jobs:
           docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
             | node scripts/ci/compose/check-trusted-proxy-compose.cjs
 
+      - name: Validate production Compose Runtime tier declarations
+        env:
+          AIHUB_EMAIL_SEND_RATE_LIMIT: "1"
+          AIHUB_EMAIL_SEND_RATE_DURATION_MS: "1000"
+          AIHUB_EMAIL_DAILY_SEND_BUDGET: "80"
+          AIHUB_PGBOUNCER_VAULT_ROLE_ID_FILE: ""
+        run: |
+          set -o pipefail
+          docker compose --profile "*" --env-file .env.production.example -f docker-compose.production.yml config --format json \
+            | node scripts/ci/compose/check-runtime-tier-compose.cjs
+
       # Built and loaded into this runner's daemon, not pushed: the boot check
       # below has to start the exact image, and buildx cannot both load an image
       # and emit the manifest list a push needs. The push is a separate step

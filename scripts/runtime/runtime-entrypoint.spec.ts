@@ -56,6 +56,10 @@ describe('runtime entrypoint failure reporting', () => {
         loader,
         'export function loadRuntimeConnectionEnvironment() {}',
       );
+      writeFileSync(
+        join(loaderDirectory, 'runtime-tier.verification.js'),
+        'export async function verifyRuntimeTier() {}',
+      );
       writeFileSync(target, 'setInterval(() => {}, 60_000);');
 
       const result = spawnSync(
