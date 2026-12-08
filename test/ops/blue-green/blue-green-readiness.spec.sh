@@ -17,7 +17,7 @@ extract() {
   ' scripts/ops/blue-green/blue-green-host.sh
 }
 
-for function_name in container_probe_path container_ready probe_container_dependencies; do
+for function_name in container_probe_path container_expected_tier container_ready probe_container_dependencies; do
   definition="$(extract "$function_name")"
   [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
   eval "$definition"
@@ -75,13 +75,19 @@ available_probe=current
 : >"$observed_tiers"
 for container_service in app app-slot-b app-sandbox app-sandbox-slot-b; do
   probe_container_dependencies app-container
+  container_ready app-container healthy
 done
 [[ "$(cat "$observed_tiers")" == "AIHUB_EXPECTED_RUNTIME_TIER=production
 AIHUB_EXPECTED_RUNTIME_TIER=production
+AIHUB_EXPECTED_RUNTIME_TIER=production
+AIHUB_EXPECTED_RUNTIME_TIER=production
 AIHUB_EXPECTED_RUNTIME_TIER=sandbox
-AIHUB_EXPECTED_RUNTIME_TIER=sandbox" ]] || fail "dependency probe did not expect each slot's tier"
+AIHUB_EXPECTED_RUNTIME_TIER=sandbox
+AIHUB_EXPECTED_RUNTIME_TIER=sandbox
+AIHUB_EXPECTED_RUNTIME_TIER=sandbox" ]] || fail "readiness and dependency probes did not expect each slot's tier"
 
 container_service=
 assert_fails probe_container_dependencies app-container
+assert_fails container_ready app-container healthy
 
 printf 'blue-green readiness spec: current and legacy probe paths pass\n'

@@ -230,6 +230,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  TIER_DATABASE,
   probeDependencyUrl,
   probeReadiness,
   probeRuntimeDependencies,

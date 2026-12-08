@@ -2,8 +2,16 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 
-const { probeDependencyUrl, probeReadiness, probeRuntimeDependencies } =
+import { TIER_DATABASE as APP_TIER_DATABASE } from '@/modules/secrets/infrastructure/runtime-tier.verification';
+
+const {
+  TIER_DATABASE,
+  probeDependencyUrl,
+  probeReadiness,
+  probeRuntimeDependencies,
+} =
   require('../../../scripts/ops/monitoring/probe-runtime-dependencies.cjs') as {
+    TIER_DATABASE: Readonly<Record<string, string>>;
     probeDependencyUrl(
       this: void,
       value: string,
@@ -220,6 +228,12 @@ describe('runtime dependency probe', () => {
 // The blue-green path passes the tier of the slot it is promoting, read from
 // the Compose service name rather than from the container (ADR-0243).
 describe('runtime dependency probe against an expected Runtime tier', () => {
+  // The probe runs standalone in the container and keeps its own copy of the
+  // map the boot proof uses; a drift would fail every deploy or pass a wrong one.
+  it('expects the same database per tier as the boot proof', () => {
+    expect(TIER_DATABASE).toEqual(APP_TIER_DATABASE);
+  });
+
   const ready = (runtimeTier: unknown, database: unknown) =>
     jest.fn().mockResolvedValue({
       ok: true,

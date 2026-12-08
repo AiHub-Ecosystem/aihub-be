@@ -90,6 +90,9 @@ async function main() {
   // Every deployed process passes here (API, migrations, operator commands),
   // so a wrong declared Runtime tier stops before the target starts any
   // background worker against the other tier's data (ADR-0243).
+  if (!existsSync(runtimeTierModule)) {
+    throw new Error('runtime tier verifier is unavailable');
+  }
   const runtimeTier = /** @type {unknown} */ (
     await import(runtimeTierModule.href)
   );

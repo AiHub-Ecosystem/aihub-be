@@ -90,13 +90,12 @@ export class HealthController {
     const database = this.tierReport
       .currentDatabase(READINESS_TIMEOUT_MS)
       .catch(() => null);
-    const tier = { runtimeTier: this.tierReport.tier };
 
     try {
       const result = await this.healthCheck.check(checks);
       return {
         status: 'ok',
-        ...tier,
+        runtimeTier: this.tierReport.tier,
         database: await database,
         dependencies: safeDependencies(result.details),
       };
@@ -113,7 +112,7 @@ export class HealthController {
           : {};
       return {
         status: 'error',
-        ...tier,
+        runtimeTier: this.tierReport.tier,
         database: await database,
         dependencies: safeDependencies(details),
       };

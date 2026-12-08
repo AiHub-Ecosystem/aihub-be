@@ -8,7 +8,7 @@ type CurrentDatabase = (databaseUrl: string) => Promise<string>;
 // ADR-0017 fixes one Postgres server with a database per tier and one Redis
 // with a logical database per tier; a deployment that names them otherwise
 // fails here until someone records a decision (ADR-0243).
-const TIER_DATABASE: Readonly<Record<RuntimeTier, string>> = {
+export const TIER_DATABASE: Readonly<Record<RuntimeTier, string>> = {
   production: 'aihub',
   sandbox: 'aihub_sandbox',
 };

@@ -4,7 +4,6 @@ import type { ConfigType } from '@nestjs/config';
 import Redis from 'ioredis';
 
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
-import { isRecord } from '@/common/is-record';
 import {
   REDIS_NO_REPLAY_OPTIONS,
   createRedisClient,
@@ -169,17 +168,7 @@ function createUserAccessTokenCrypto(
       inject: [RUNTIME_PRISMA_CLIENT],
       useFactory: (runtime: PrismaClientHolder): AuthPostgresReadiness => ({
         check: (timeoutMs) => runtime.checkConnection(timeoutMs),
-        currentDatabase: async (timeoutMs) => {
-          const { rows } = await runtime.pool.query({
-            text: 'SELECT current_database() AS name',
-            query_timeout: timeoutMs,
-          });
-          const name = isRecord(rows[0]) ? rows[0]['name'] : undefined;
-          if (typeof name !== 'string') {
-            throw internalError('current_database() returned no name');
-          }
-          return name;
-        },
+        currentDatabase: (timeoutMs) => runtime.currentDatabase(timeoutMs),
       }),
     },
     // One adapter per aggregate, all four over the shared runtime client: the

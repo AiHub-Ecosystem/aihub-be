@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import { PrismaPg } from '@prisma/adapter-pg';
+import type { QueryConfig } from 'pg';
 
 import type {
   PostgresConnectionRole,
@@ -115,6 +117,19 @@ export function createPrismaClient(
     pool,
     checkConnection: (timeoutMs) =>
       checkPostgresPoolConnection(pool, timeoutMs),
+    currentDatabase: async (timeoutMs) => {
+      // pg reads query_timeout at runtime; @types/pg only declares it on
+      // PoolConfig, as in checkPostgresPoolConnection.
+      const { rows } = await pool.query({
+        text: 'SELECT current_database() AS name',
+        query_timeout: timeoutMs,
+      } as QueryConfig);
+      const name = isRecord(rows[0]) ? rows[0]['name'] : undefined;
+      if (typeof name !== 'string') {
+        throw internalError('current_database() returned no name');
+      }
+      return name;
+    },
     close: async () => {
       await prisma.$disconnect();
       await pool.end();
@@ -185,6 +200,7 @@ function unconfiguredPrismaClient(): PrismaClientHolder {
       return unconfigured();
     },
     checkConnection: async () => unconfigured(),
+    currentDatabase: async () => unconfigured(),
     close: async () => undefined,
   };
 }
