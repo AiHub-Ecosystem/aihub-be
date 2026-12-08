@@ -1,5 +1,5 @@
 import { serializeRasterImageProcessing } from '@/common/image/raster-image';
-import { reserveWritingChartRasterImageProcessing } from './writing-chart-upload.policy';
+import { reserveWritingChartRasterImageProcessing } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 
 export function serializeWritingChartImageProcessing<T>(
   admission: ReturnType<typeof reserveWritingChartRasterImageProcessing>,

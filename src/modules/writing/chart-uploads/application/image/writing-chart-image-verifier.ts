@@ -1,9 +1,9 @@
 import { sanitizeRasterImage } from '@/common/image/raster-image';
-import type { WritingChartContentType } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 import {
   WRITING_CHART_MAX_BYTES,
   WRITING_CHART_MAX_PIXELS,
-} from './writing-chart-upload.policy';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
+import type { WritingChartContentType } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
 export async function sanitizeWritingChartImage(input: {
   readonly contentType: WritingChartContentType;

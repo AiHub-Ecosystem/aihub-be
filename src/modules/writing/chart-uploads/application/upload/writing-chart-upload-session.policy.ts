@@ -15,6 +15,15 @@ import {
   type UploadSessionVerificationPort,
   byteEqualityRefusal,
 } from '@/modules/uploads/public';
+import { serializeWritingChartImageProcessing } from '@/modules/writing/chart-uploads/application/image/writing-chart-image-processing';
+import { sanitizeWritingChartImage } from '@/modules/writing/chart-uploads/application/image/writing-chart-image-verifier';
+import {
+  WRITING_CHART_INTENT_TTL_MS,
+  WRITING_CHART_MAX_BYTES,
+  WRITING_CHART_ORPHAN_GRACE_MS,
+  WRITING_CHART_RATE_WINDOW_MS,
+  reserveWritingChartRasterImageProcessing,
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import {
   type WritingChartContentType,
   type WritingChartEnvironment,
@@ -24,15 +33,6 @@ import {
   writingChartPublishedKey,
   writingChartStagingKey,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import { serializeWritingChartImageProcessing } from './writing-chart-image-processing';
-import { sanitizeWritingChartImage } from './writing-chart-image-verifier';
-import {
-  WRITING_CHART_INTENT_TTL_MS,
-  WRITING_CHART_MAX_BYTES,
-  WRITING_CHART_ORPHAN_GRACE_MS,
-  WRITING_CHART_RATE_WINDOW_MS,
-  reserveWritingChartRasterImageProcessing,
-} from './writing-chart-upload.policy';
 
 function rateLimited(): AppError {
   return new AppError({

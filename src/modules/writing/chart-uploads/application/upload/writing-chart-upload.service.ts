@@ -3,12 +3,12 @@ import {
   LegacyUploadCompletionQueue,
   type UploadSessionServicePort,
 } from '@/modules/uploads/public';
+import type { WritingChartUploadServicePort } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import type {
   WritingChartAsset,
   WritingChartContentType,
   WritingChartEnvironment,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import type { WritingChartUploadServicePort } from './writing-chart-upload.port';
 
 /** Maps Writing's vocabulary onto the shared core; no lifecycle logic here. */
 export class WritingChartUploadService

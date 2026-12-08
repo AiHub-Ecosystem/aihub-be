@@ -6,14 +6,14 @@ import {
   UploadSessionService,
   UploadSessionSweep,
 } from '@/modules/uploads/public';
+import { WritingChartUploadSweep } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-upload.sweep';
 import {
   writingChartUploadSessionPolicy,
   writingChartUploadVerification,
-} from '@/modules/writing/chart-uploads/application/writing-chart-upload-session.policy';
-import { WRITING_CHART_ORPHAN_GRACE_MS } from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
-import type { WritingChartUploadOwner } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
-import { WritingChartUploadService } from '@/modules/writing/chart-uploads/application/writing-chart-upload.service';
-import { WritingChartUploadSweep } from '@/modules/writing/chart-uploads/application/writing-chart-upload.sweep';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload-session.policy';
+import { WRITING_CHART_ORPHAN_GRACE_MS } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
+import type { WritingChartUploadOwner } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
+import { WritingChartUploadService } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.service';
 import type {
   WritingChartAsset,
   WritingChartContentType,

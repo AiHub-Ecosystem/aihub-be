@@ -1,8 +1,8 @@
-import { EraseWritingChartUploads } from './erase-writing-chart-uploads';
 import type {
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
-} from './writing-chart-upload.port';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
+import { EraseWritingChartUploads } from './erase-writing-chart-uploads';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 // The last upload URL is signed before the intent expires and lives 5 minutes.

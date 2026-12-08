@@ -9,7 +9,7 @@ import {
   WRITING_CHART_RETENTION_MS,
   hasWritingChartErasureStateChanged,
   isWritingChartErasurePending,
-} from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import type {
   WritingChartCleanupCandidate,
   WritingChartErasureCandidate,
@@ -18,7 +18,7 @@ import type {
   WritingChartUploadLookup,
   WritingChartUploadOwner,
   WritingChartUploadRepositoryPort,
-} from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import {
   type WritingChartAsset,
   type WritingChartUploadIntent,

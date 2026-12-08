@@ -1,7 +1,7 @@
 import { RasterImageProcessingCapacityError } from '@/common/image/raster-image';
 import { reserveAvatarRasterImageProcessing } from '@/modules/avatar/application/upload/avatar-upload.policy';
-import { serializeWritingChartImageProcessing } from './writing-chart-image-processing';
-import { reserveWritingChartRasterImageProcessing } from './writing-chart-upload.policy';
+import { serializeWritingChartImageProcessing } from '@/modules/writing/chart-uploads/application/image/writing-chart-image-processing';
+import { reserveWritingChartRasterImageProcessing } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 
 describe('serializeWritingChartImageProcessing', () => {
   it('bounds retained processing requests independently by lane', () => {

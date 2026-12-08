@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
-import type { WritingChartUploadOwner } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
+import type { WritingChartUploadOwner } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import {
   PostgresWritingChartUploadRepository,
   writingChartPublicationLockKey,

@@ -3,7 +3,7 @@ import type {
   WritingChartCleanupCandidate,
   WritingChartUploadRepositoryPort,
   WritingChartUploadStoragePort,
-} from './writing-chart-upload.port';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import { WritingChartUploadSweep } from './writing-chart-upload.sweep';
 
 const candidates: WritingChartCleanupCandidate[] = [

@@ -1,5 +1,5 @@
 import { createRasterImageProcessingAdmission } from '@/common/image/raster-image';
-import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
+import type { WritingChartErasureCandidate } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 
 export const WRITING_CHART_MAX_BYTES = 10 * 1024 * 1024;
 export const WRITING_CHART_MAX_PIXELS = 20_000_000;

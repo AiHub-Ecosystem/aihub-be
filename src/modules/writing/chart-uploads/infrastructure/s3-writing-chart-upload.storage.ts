@@ -13,12 +13,12 @@ import {
   objectStorageUnavailable,
 } from '@/modules/secrets/public/object-storage';
 import { isSafeObjectKey } from '@/modules/uploads/public';
-import type { WritingChartRevocationStoragePort } from '@/modules/writing/chart-uploads/application/writing-chart-revocation.port';
+import type { WritingChartRevocationStoragePort } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-revocation.port';
 import {
   WRITING_CHART_MAX_BYTES,
   WRITING_CHART_UPLOAD_URL_TTL_SECONDS,
-} from '@/modules/writing/chart-uploads/application/writing-chart-upload.policy';
-import type { WritingChartUploadStoragePort } from '@/modules/writing/chart-uploads/application/writing-chart-upload.port';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
+import type { WritingChartUploadStoragePort } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 import {
   type WritingChartContentType,
   type WritingChartEnvironment,

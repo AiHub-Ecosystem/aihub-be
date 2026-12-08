@@ -1,11 +1,11 @@
 import sharp from 'sharp';
 
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import { sanitizeWritingChartImage } from './writing-chart-image-verifier';
+import { sanitizeWritingChartImage } from '@/modules/writing/chart-uploads/application/image/writing-chart-image-verifier';
 import {
   WRITING_CHART_MAX_BYTES,
   WRITING_CHART_MAX_PIXELS,
-} from './writing-chart-upload.policy';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 
 async function image(format: 'jpeg' | 'png' | 'webp', width = 2, height = 2) {
   const pipeline = sharp({

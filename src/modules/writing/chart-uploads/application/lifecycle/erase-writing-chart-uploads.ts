@@ -1,10 +1,10 @@
-import { isWritingChartErasurePending } from './writing-chart-upload.policy';
+import { isWritingChartErasurePending } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import type {
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
   WritingChartErasureSubject,
   WritingChartUploadStoragePort,
-} from './writing-chart-upload.port';
+} from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 
 export interface WritingChartErasureResult {
   readonly erased: number;
