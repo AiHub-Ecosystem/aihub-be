@@ -275,16 +275,28 @@ describe('CI boot configuration', () => {
   it('mints fresh keys on every run, so none is ever committed', () => {
     const keys = (): string[] => [
       readFileSync(join(directory, 'runtime-secrets.json'), 'utf8'),
-      readFileSync(join(directory, 'connection-secrets.json'), 'utf8'),
       readFileSync(join(directory, 'auth-mfa-secrets.json'), 'utf8'),
     ];
     writeBootConfig(directory);
-    const [firstRuntime, firstConnection, firstMfa] = keys();
+    const [firstRuntime, firstMfa] = keys();
     writeBootConfig(directory);
-    const [secondRuntime, secondConnection, secondMfa] = keys();
+    const [secondRuntime, secondMfa] = keys();
 
     expect(secondRuntime).not.toBe(firstRuntime);
-    expect(secondConnection).not.toBe(firstConnection);
     expect(secondMfa).not.toBe(firstMfa);
+  });
+
+  it('boots Production from a Production realm with no Sandbox field (ADR-0244)', () => {
+    writeBootConfig(directory);
+    const connection = readFileSync(
+      join(directory, 'connection-secrets.json'),
+      'utf8',
+    );
+    const emailWal = readFileSync(
+      join(directory, 'email-wal-secrets.json'),
+      'utf8',
+    );
+
+    expect(`${connection}${emailWal}`).not.toMatch(/sandbox/u);
   });
 });

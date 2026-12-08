@@ -90,9 +90,12 @@ export function loadRuntimeConnectionEnvironment(
     ],
     'database runtime secret bundle',
   );
-  if (scope === 'sandbox') {
-    assertNoProductionField(database, PRODUCTION_DATABASE_FIELDS, 'database.');
-    assertNoProductionField(redis, PRODUCTION_REDIS_FIELDS, 'redis.');
+  assertNoOtherTierField(scope, database, 'database', 'database.');
+  assertNoOtherTierField(scope, redis, 'redis', 'redis.');
+  if (scope === 'production' && root['sandbox-assertion'] !== undefined) {
+    throw configurationError(
+      'the Production realm carries a Sandbox field: sandbox-assertion',
+    );
   }
   if (options.target === 'operator') {
     for (const [environment, key] of [
@@ -201,9 +204,7 @@ export function loadRuntimeConnectionEnvironment(
       ['email_wal_url', 'sandbox_email_wal_url'],
       'email WAL secret bundle',
     );
-    if (scope === 'sandbox') {
-      assertNoProductionField(emailWal, ['email_wal_url'], 'email WAL ');
-    }
+    assertNoOtherTierField(scope, emailWal, 'emailWal', 'email WAL ');
     env['AIHUB_EMAIL_WAL_DATABASE_URL'] = requiredRecordString(
       emailWal,
       scope === 'sandbox' ? 'sandbox_email_wal_url' : 'email_wal_url',
@@ -259,28 +260,49 @@ export function loadRuntimeConnectionEnvironment(
   );
 }
 
-// The fields only a Production process reads. The Sandbox realm renders them
-// as null, so a value here means the Sandbox mounted a Production bundle.
-const PRODUCTION_DATABASE_FIELDS = [
-  'url',
-  'pooler_url',
-  'control_plane_pooler_url',
-  'control_plane_read_pooler_url',
-  'email_send_budget_pooler_url',
-] as const;
-const PRODUCTION_REDIS_FIELDS = ['url', 'identity_cache_hmac_key'] as const;
+// The fields only the other tier reads. Each realm renders them as null, so a
+// value here means the process mounted the other tier's realm (ADR-0244).
+const OTHER_TIER_FIELDS = {
+  sandbox: {
+    tier: 'Production',
+    database: [
+      'url',
+      'pooler_url',
+      'control_plane_pooler_url',
+      'control_plane_read_pooler_url',
+      'email_send_budget_pooler_url',
+    ],
+    redis: ['url', 'identity_cache_hmac_key'],
+    emailWal: ['email_wal_url'],
+  },
+  production: {
+    tier: 'Sandbox',
+    database: [
+      'sandbox_url',
+      'sandbox_control_plane_read_url',
+      'sandbox_pooler_url',
+      'sandbox_control_plane_pooler_url',
+      'sandbox_control_plane_read_pooler_url',
+      'sandbox_email_send_budget_pooler_url',
+    ],
+    redis: ['sandbox_url', 'sandbox_identity_cache_hmac_key'],
+    emailWal: ['sandbox_email_wal_url'],
+  },
+} as const;
 
-/** A Sandbox process never holds a Production credential (ADR-0244). */
-function assertNoProductionField(
+/** A process never holds the other Runtime tier's credential (ADR-0244). */
+function assertNoOtherTierField(
+  scope: RuntimeConnectionScope,
   record: SecretDocument,
-  fields: readonly string[],
+  bundle: 'database' | 'redis' | 'emailWal',
   label: string,
 ): void {
-  for (const field of fields) {
+  const other = OTHER_TIER_FIELDS[scope];
+  for (const field of other[bundle]) {
     const value = record[field];
     if (value !== undefined && value !== null) {
       throw configurationError(
-        `the Sandbox realm carries a Production field: ${label}${field}`,
+        `the ${scope === 'sandbox' ? 'Sandbox' : 'Production'} realm carries a ${other.tier} field: ${label}${field}`,
       );
     }
   }

@@ -63,20 +63,11 @@ function connectionSecrets() {
   return {
     database: {
       url: DATABASE_URL,
-      sandbox_url: DATABASE_URL,
-      sandbox_control_plane_read_url: DATABASE_URL,
       email_send_budget_url: DATABASE_URL,
     },
     redis: {
       url: redis,
-      sandbox_url: redis,
       email_send_rate_url: 'redis://cache.invalid/2',
-    },
-    'sandbox-assertion': {
-      private_key_pem: privateKeyPem(
-        generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey,
-      ),
-      key_id: FAKE,
     },
   };
 }
@@ -157,10 +148,7 @@ function writeBootConfig(directory) {
   );
   writeFileSync(
     path.join(directory, 'email-wal-secrets.json'),
-    JSON.stringify({
-      email_wal_url: DATABASE_URL,
-      sandbox_email_wal_url: DATABASE_URL,
-    }),
+    JSON.stringify({ email_wal_url: DATABASE_URL }),
   );
   writeFileSync(
     path.join(directory, 'auth-mfa-secrets.json'),

@@ -85,20 +85,12 @@ function credentials() {
       access_key_id: 'fixture',
       secret_access_key: 'fixture',
     },
-    'database.json': {
-      url: 'fixture',
-      sandbox_url: 'fixture',
-      sandbox_control_plane_read_url: 'fixture',
+    'database.json': { url: 'fixture', email_wal_url: 'fixture' },
+    'redis.json': { url: 'fixture' },
+    'email-limits.json': {
       email_send_budget_url: 'fixture',
-      email_wal_url: 'fixture',
-      sandbox_email_wal_url: 'fixture',
-    },
-    'redis.json': {
-      url: 'fixture',
-      sandbox_url: 'fixture',
       email_send_rate_url: 'fixture',
     },
-    'sandbox-assertion.json': { private_key_pem: 'fixture', key_id: 'fixture' },
     'email-outbox.json': { current_key_id: 'fixture', keys: '{}' },
     'web-session.json': { client_secret: 'fixture' },
     'auth-mfa.json': { current_key_id: 'fixture', keys: '{}' },
@@ -152,13 +144,15 @@ function credentials() {
 function runProvision(
   scenario = 'success',
   existingRuntimeSecret = false,
+  environment = 'development',
+  bundles: Record<string, unknown> = credentials(),
 ): ProvisionResult {
   mkdirSync(temporaryRoot, { recursive: true });
   const workspace = mkdtempSync(join(temporaryRoot, 'vault-provision-'));
   try {
     const credentialsDirectory = join(workspace, 'credentials');
     mkdirSync(credentialsDirectory);
-    for (const [fileName, value] of Object.entries(credentials())) {
+    for (const [fileName, value] of Object.entries(bundles)) {
       writeFileSync(
         join(credentialsDirectory, fileName),
         JSON.stringify(value),
@@ -187,7 +181,7 @@ function runProvision(
         env: {
           ...process.env,
           AIHUB_VAULT_PROVISION_ALLOW: 'true',
-          AIHUB_VAULT_ENVIRONMENT: 'development',
+          AIHUB_VAULT_ENVIRONMENT: environment,
           AIHUB_VAULT_CREDENTIALS_DIR: credentialsDirectory,
           AIHUB_VAULT_AGENT_CIDR: '172.16.2.1/32',
           AIHUB_VAULT_SECRET_ID_FILE: runtimeSecretFile,
@@ -248,6 +242,78 @@ function expectNoSecretSentinels(output: string): void {
     expect(output.includes(sentinel)).toBe(false);
   }
 }
+
+/** The Sandbox realm's bundles (ADR-0244): its own fields and the signer. */
+function sandboxCredentials(): Record<string, unknown> {
+  const shared: Record<string, unknown> = { ...credentials() };
+  for (const production of [
+    'database.json',
+    'redis.json',
+    'email-limits.json',
+    'database-pooler.json',
+  ]) {
+    delete shared[production];
+  }
+  return {
+    ...shared,
+    'database.json': {
+      sandbox_url: 'fixture',
+      sandbox_control_plane_read_url: 'fixture',
+      sandbox_email_wal_url: 'fixture',
+    },
+    'redis.json': { sandbox_url: 'fixture' },
+    'sandbox-assertion.json': { private_key_pem: 'fixture', key_id: 'fixture' },
+  };
+}
+
+function kvPutPaths(result: ProvisionResult): string[] {
+  return result.calls
+    .filter((call) => call.args[0] === 'kv' && call.args[1] === 'put')
+    .map((call) => call.args[2] ?? '');
+}
+
+describe('Vault runtime realm provisioning (ADR-0244)', () => {
+  it('writes the Sandbox signer only to the Sandbox realm and leaves shared paths alone', () => {
+    const sandbox = runProvision(
+      'success',
+      false,
+      'sandbox',
+      sandboxCredentials(),
+    );
+    const production = runProvision('success', false, 'production');
+
+    expect(sandbox.status).toBe(0);
+    expect(kvPutPaths(sandbox)).toContain(
+      'secret/aihub/sandbox/sandbox-assertion',
+    );
+    expect(kvPutPaths(sandbox)).not.toContain(
+      'secret/aihub/shared/email-limits',
+    );
+    expect(production.status).toBe(0);
+    expect(kvPutPaths(production)).toContain(
+      'secret/aihub/shared/email-limits',
+    );
+    expect(
+      kvPutPaths(production).some((path) =>
+        path.endsWith('/sandbox-assertion'),
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses a Sandbox database bundle carrying a Production field', () => {
+    const bundles = sandboxCredentials();
+    bundles['database.json'] = {
+      ...(bundles['database.json'] as object),
+      url: 'fixture',
+    };
+
+    const result = runProvision('success', false, 'sandbox', bundles);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('invalid schema: database.json');
+    expect(kvPutPaths(result)).not.toContain('secret/aihub/sandbox/database');
+  });
+});
 
 describe('Vault runtime Secret ID provisioning', () => {
   it('unwraps runtime and PgBouncer Secret IDs through the child environment', () => {

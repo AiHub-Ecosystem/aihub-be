@@ -4,7 +4,6 @@ export type RedisCutoverDecision =
 
 export interface RedisEndpoints {
   readonly url: string;
-  readonly sandbox_url: string;
   readonly email_send_rate_url: string;
 }
 
@@ -45,22 +44,20 @@ export function requireSharedRedisEndpoints(
   previousSha: string,
   candidateSha: string,
 ): string[] {
-  return (['url', 'sandbox_url', 'email_send_rate_url'] as const).map(
-    (channel) => {
-      let decision: RedisCutoverDecision;
-      try {
-        decision = redisCutoverDecision(previous[channel], candidate[channel]);
-      } catch {
-        throw new Error(
-          `RELEASE HOLD: N-1 ${previousSha} and N ${candidateSha} have an invalid ${channel} Redis endpoint`,
-        );
-      }
-      if (decision.kind === 'hold-drain') {
-        throw new Error(
-          `RELEASE HOLD: N-1 ${previousSha} and N ${candidateSha}; ${channel}: ${decision.reason}`,
-        );
-      }
-      return decision.identity;
-    },
-  );
+  return (['url', 'email_send_rate_url'] as const).map((channel) => {
+    let decision: RedisCutoverDecision;
+    try {
+      decision = redisCutoverDecision(previous[channel], candidate[channel]);
+    } catch {
+      throw new Error(
+        `RELEASE HOLD: N-1 ${previousSha} and N ${candidateSha} have an invalid ${channel} Redis endpoint`,
+      );
+    }
+    if (decision.kind === 'hold-drain') {
+      throw new Error(
+        `RELEASE HOLD: N-1 ${previousSha} and N ${candidateSha}; ${channel}: ${decision.reason}`,
+      );
+    }
+    return decision.identity;
+  });
 }

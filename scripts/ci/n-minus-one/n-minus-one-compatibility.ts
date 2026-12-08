@@ -318,7 +318,7 @@ async function main(): Promise<void> {
     '',
     `- Candidate image: \`${candidateSha}\``,
     `- Previous ${previousTier} image: \`${previousSha}@${previousDigest}\``,
-    `- Redis endpoints: primary \`${redisSummary[0] ?? 'not checked'}\`, sandbox \`${redisSummary[1] ?? 'not checked'}\`, email rate \`${redisSummary[2] ?? 'not checked'}\``,
+    `- Redis endpoints: primary \`${redisSummary[0] ?? 'not checked'}\`, email rate \`${redisSummary[1] ?? 'not checked'}\``,
     ...report.map((line) => `- ${line}`),
     ...failures.map(
       (line) =>

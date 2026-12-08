@@ -1195,10 +1195,16 @@ async function operationSuspensionCommand(options, suspend) {
         (process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() === targetEnvironment
           ? (process.env.DATABASE_URL ?? '')
           : '');
+      // Each tier's CLI holds only its own runtime database (ADR-0244). The
+      // suspension still applies to the other tier; its drain stays unconfirmed.
       if (databaseUrl.trim().length === 0) {
-        throw new Error(
-          `runtime evidence database URL for ${targetEnvironment} is required`,
+        console.error(
+          JSON.stringify({
+            event: 'operator_cli_suspension_runtime_target_unavailable',
+            environment: targetEnvironment,
+          }),
         );
+        continue;
       }
       const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
       if (target.deployment !== targetEnvironment) {
