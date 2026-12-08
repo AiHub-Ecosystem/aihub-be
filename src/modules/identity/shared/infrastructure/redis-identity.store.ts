@@ -1,5 +1,6 @@
 import type { ApiKeyCacheInvalidationSeam } from '@/common/observability/metrics/redis-unavailable-metric';
 import type {
+  ApiKeyCacheFillTicket,
   ApiKeyCachePort,
   ApiKeyRecord,
 } from '@/modules/identity/api-keys/application/api-key-authenticator.port';
@@ -86,16 +87,18 @@ export class RedisIdentityStore
     return this.apiKeyCache.get(hashHex);
   }
 
-  newPositiveFreshUntil(): number {
-    return this.apiKeyCache.newPositiveFreshUntil();
+  beginPositiveFill(): ApiKeyCacheFillTicket {
+    return this.apiKeyCache.beginPositiveFill();
   }
 
+  // The ticket stays optional here because the N-1 compatibility probe calls
+  // set(hash, record) on both releases; a ticket taken now is still fenced.
   set(
     hashHex: string,
     record: ApiKeyRecord,
-    freshUntil?: number,
+    ticket?: ApiKeyCacheFillTicket,
   ): Promise<void> {
-    return this.apiKeyCache.set(hashHex, record, freshUntil);
+    return this.apiKeyCache.set(hashHex, record, ticket);
   }
 
   setMiss(hashHex: string): Promise<void> {

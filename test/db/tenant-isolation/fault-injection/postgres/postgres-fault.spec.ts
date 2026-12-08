@@ -43,7 +43,10 @@ const STALLED_BOUND_MS =
 
 const noCache: ApiKeyCachePort = {
   get: async () => undefined,
-  newPositiveFreshUntil: () => Date.now() + 60_000,
+  beginPositiveFill: () => ({
+    freshUntil: Date.now() + 60_000,
+    invalidationSequence: 0,
+  }),
   set: async () => undefined,
   setMiss: async () => undefined,
   delete: async () => undefined,

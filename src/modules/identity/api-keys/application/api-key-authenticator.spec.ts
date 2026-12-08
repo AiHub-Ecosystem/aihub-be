@@ -12,6 +12,7 @@ import {
   isApiKeyFormat,
 } from './api-key-authenticator';
 import type {
+  ApiKeyCacheFillTicket,
   ApiKeyCachePort,
   ApiKeyRecord,
   ApiKeyRepositoryPort,
@@ -81,12 +82,12 @@ class FakeCache implements ApiKeyCachePort {
   getCalls = 0;
   setCalls = 0;
   missCalls = 0;
-  freshUntilCalls = 0;
+  fillTicketCalls = 0;
   setFreshUntil: number | undefined;
 
-  newPositiveFreshUntil(): number {
-    this.freshUntilCalls += 1;
-    return Date.now() + 60_000;
+  beginPositiveFill(): ApiKeyCacheFillTicket {
+    this.fillTicketCalls += 1;
+    return { freshUntil: Date.now() + 60_000, invalidationSequence: 0 };
   }
 
   get(_hashHex: string): Promise<ApiKeyRecord | null | undefined> {
@@ -97,8 +98,9 @@ class FakeCache implements ApiKeyCachePort {
   set(
     _hashHex: string,
     record: ApiKeyRecord,
-    freshUntil?: number,
+    ticket?: ApiKeyCacheFillTicket,
   ): Promise<void> {
+    const freshUntil = ticket?.freshUntil;
     this.setCalls += 1;
     this.setFreshUntil = freshUntil;
     this.value =
@@ -581,7 +583,7 @@ describe('ApiKeyAuthenticator', () => {
     ).resolves.toHaveLength(2);
     expect(repository.calls).toBe(2);
     expect(cache.getCalls).toBe(0);
-    expect(cache.freshUntilCalls).toBe(0);
+    expect(cache.fillTicketCalls).toBe(0);
     expect(cache.setCalls).toBe(0);
     expect(cache.missCalls).toBe(0);
   });
@@ -603,7 +605,7 @@ describe('ApiKeyAuthenticator', () => {
     expect(repository.calls).toBe(1);
     expect(failures.sandboxLookups).toBe(1);
     expect(cache.getCalls).toBe(0);
-    expect(cache.freshUntilCalls).toBe(0);
+    expect(cache.fillTicketCalls).toBe(0);
     expect(cache.setCalls).toBe(0);
     expect(cache.missCalls).toBe(0);
   });

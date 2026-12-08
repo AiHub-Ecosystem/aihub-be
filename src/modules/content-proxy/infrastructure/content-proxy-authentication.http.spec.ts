@@ -128,7 +128,10 @@ async function createApp(scope: 'production' | 'sandbox') {
     },
     {
       get: async (hash) => records.get(hash),
-      newPositiveFreshUntil: () => Date.now() + 60_000,
+      beginPositiveFill: () => ({
+        freshUntil: Date.now() + 60_000,
+        invalidationSequence: 0,
+      }),
       set: async () => undefined,
       setMiss: async () => undefined,
       delete: async () => undefined,

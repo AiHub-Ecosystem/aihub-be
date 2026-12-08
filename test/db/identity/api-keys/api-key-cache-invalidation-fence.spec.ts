@@ -6,6 +6,7 @@ import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/api-key-authenticator';
 import {
+  type ApiKeyCacheFillTicket,
   type ApiKeyRecord,
   type ApiKeyRepositoryPort,
   type AuthFailureCounterPort,
@@ -302,7 +303,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       barrierRepoA,
       revokeUseCase,
     } = buildActors();
-    const freshUntilSpy = jest.spyOn(storeA, 'newPositiveFreshUntil');
+    const freshUntilSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const barrier = barrierRepoA.holdNextLookup();
 
     const preRevocationAuth = authenticatorA.authenticate({
@@ -311,7 +312,9 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       clientIp: '198.51.100.10',
     });
     await barrier.started;
-    const deadline = freshUntilSpy.mock.results[0]?.value as number;
+    const deadline = (
+      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+    )?.freshUntil as number;
 
     await revokeUseCase.revoke({
       context: mutationContext(),
@@ -357,7 +360,7 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       barrierRepoA,
       rotateUseCase,
     } = buildActors();
-    const freshUntilSpy = jest.spyOn(storeA, 'newPositiveFreshUntil');
+    const freshUntilSpy = jest.spyOn(storeA, 'beginPositiveFill');
     const barrier = barrierRepoA.holdNextLookup();
 
     const preRotationAuth = authenticatorA.authenticate({
@@ -366,7 +369,9 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       clientIp: '198.51.100.12',
     });
     await barrier.started;
-    const deadline = freshUntilSpy.mock.results[0]?.value as number;
+    const deadline = (
+      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+    )?.freshUntil as number;
 
     const rotated = await rotateUseCase.rotate({
       context: mutationContext(),
@@ -656,14 +661,16 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
       {},
       controlsB,
     );
-    const freshUntilSpy = jest.spyOn(storeB, 'newPositiveFreshUntil');
+    const freshUntilSpy = jest.spyOn(storeB, 'beginPositiveFill');
 
     await authenticatorB.authenticate({
       value: key.raw,
       environment: 'production',
       clientIp: '198.51.100.24',
     });
-    const deadline = freshUntilSpy.mock.results[0]?.value as number;
+    const deadline = (
+      freshUntilSpy.mock.results[0]?.value as ApiKeyCacheFillTicket | undefined
+    )?.freshUntil as number;
 
     await revokeUseCase.revoke({
       context: mutationContext(),
