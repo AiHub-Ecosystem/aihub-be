@@ -49,7 +49,7 @@ import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
+import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
 import {
   USAGE_REPOSITORY,

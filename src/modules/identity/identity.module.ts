@@ -66,18 +66,18 @@ import {
 } from './api-keys/application/organization-api-key.port';
 import { PostgresApiKeyRepository } from './api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from './api-keys/infrastructure/postgres-organization-api-key.repository';
-import { ApiKeyUserIdentityGuard } from './api-keys/presentation/api-key-user-identity.guard';
-import { ApiKeyGuard } from './api-keys/presentation/api-key.guard';
-import { OrganizationApiKeyController } from './api-keys/presentation/organization-api-key.controller';
+import { ApiKeyUserIdentityGuard } from './api-keys/presentation/guards/api-key-user-identity.guard';
+import { ApiKeyGuard } from './api-keys/presentation/guards/api-key.guard';
+import { PracticeContentApiKeyGuard } from './api-keys/presentation/guards/practice-content-api-key.guard';
+import { SandboxApiKeyGuard } from './api-keys/presentation/guards/sandbox-api-key.guard';
+import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/guards/sandbox-demo-key-validation.guard';
+import { OrganizationApiKeyController } from './api-keys/presentation/organization-api-key/organization-api-key.controller';
 import {
   CreateOrganizationApiKeyHandler,
   ListOrganizationApiKeysHandler,
   RevokeOrganizationApiKeyHandler,
   RotateOrganizationApiKeyHandler,
-} from './api-keys/presentation/organization-api-key.cqrs';
-import { PracticeContentApiKeyGuard } from './api-keys/presentation/practice-content-api-key.guard';
-import { SandboxApiKeyGuard } from './api-keys/presentation/sandbox-api-key.guard';
-import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/sandbox-demo-key-validation.guard';
+} from './api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   ORGANIZATION_AUDIT_EVENT_READ,
   type OrganizationAuditEventReadPort,

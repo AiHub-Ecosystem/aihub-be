@@ -176,7 +176,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/identity/api-keys/presentation/organization-api-key-revoke.controller.spec.ts',
+        file: 'src/modules/identity/api-keys/presentation/organization-api-key/organization-api-key-revoke.controller.spec.ts',
         titles: [
           'still succeeds when the cache purge fails',
           'purges again on a repeated withdrawal, so a retry closes a window a failed purge left open',
@@ -193,7 +193,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/identity/api-keys/presentation/organization-api-key-rotate.controller.spec.ts',
+        file: 'src/modules/identity/api-keys/presentation/organization-api-key/organization-api-key-rotate.controller.spec.ts',
         titles: ['still returns the replacement when the cache purge fails'],
       },
     ],

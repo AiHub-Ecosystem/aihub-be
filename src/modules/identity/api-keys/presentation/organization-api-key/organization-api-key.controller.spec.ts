@@ -10,7 +10,7 @@ import {
   ORGANIZATION_API_KEY,
   type OrganizationApiKeyPort,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { CreateOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key.cqrs';
+import { CreateOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,

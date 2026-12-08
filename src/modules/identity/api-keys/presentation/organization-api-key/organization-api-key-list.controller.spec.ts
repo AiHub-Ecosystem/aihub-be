@@ -11,7 +11,7 @@ import {
   type OrganizationApiKeyPort,
   type OrganizationApiKeyRecord,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { ListOrganizationApiKeysQuery } from '@/modules/identity/api-keys/presentation/organization-api-key.cqrs';
+import { ListOrganizationApiKeysQuery } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,

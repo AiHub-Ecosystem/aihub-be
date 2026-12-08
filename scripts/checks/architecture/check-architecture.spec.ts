@@ -882,7 +882,7 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/api-keys/presentation/api-key.guard.ts',
+        'src/modules/identity/api-keys/presentation/guards/api-key.guard.ts',
       ),
     ).toBe(true);
     // A file in the same folder that its module does not export stays private,
@@ -890,7 +890,7 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/api-keys/presentation/sandbox-api-key.guard.ts',
+        'src/modules/identity/api-keys/presentation/guards/sandbox-api-key.guard.ts',
       ),
     ).toBe(false);
   });

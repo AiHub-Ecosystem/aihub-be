@@ -3,8 +3,8 @@
  * decorators, and test doubles for Identity ports. Runtime Gateway source declares its own shapes and never imports
  * Identity (#2056); these composition fixtures are outside the module tree.
  */
-export { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/api-key-user-identity.guard';
-export { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
+export { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/guards/api-key-user-identity.guard';
+export { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 export {
   PRACTICE_CONTENT_API_KEY_SCOPES,
   PracticeContentApiKeyGuard,

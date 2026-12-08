@@ -29,6 +29,11 @@ import {
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
+import {
+  authenticateApiKey,
+  forbidden,
+  forwardedVisitorIp,
+} from '@/modules/identity/api-keys/presentation/authenticate-api-key';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import {
@@ -43,11 +48,6 @@ import {
 } from '@/modules/identity/shared/presentation/require-operation.decorator';
 import { openMeteringEvidence } from '@/modules/metering/public/metering-evidence';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
-import {
-  authenticateApiKey,
-  forbidden,
-  forwardedVisitorIp,
-} from './authenticate-api-key';
 
 function visitorIpForBffRequest(
   request: AuthenticatedRequest,

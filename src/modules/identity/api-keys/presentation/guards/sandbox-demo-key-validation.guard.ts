@@ -10,11 +10,14 @@ import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import {
+  authenticateApiKey,
+  forwardedVisitorIp,
+} from '@/modules/identity/api-keys/presentation/authenticate-api-key';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
 import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
-import { authenticateApiKey, forwardedVisitorIp } from './authenticate-api-key';
 
 /**
  * Authenticates demo key checks without entering the metered grading chain.

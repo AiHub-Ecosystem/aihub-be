@@ -14,7 +14,7 @@ import {
   type OrganizationApiKeyPort,
   type RotateOrganizationApiKeyRecordInput,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { RotateOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key.cqrs';
+import { RotateOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,

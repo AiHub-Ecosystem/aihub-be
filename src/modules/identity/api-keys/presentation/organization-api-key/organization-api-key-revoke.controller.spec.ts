@@ -14,7 +14,7 @@ import {
   type OrganizationApiKeyPort,
   type RevokeOrganizationApiKeyRecordInput,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { RevokeOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key.cqrs';
+import { RevokeOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,
