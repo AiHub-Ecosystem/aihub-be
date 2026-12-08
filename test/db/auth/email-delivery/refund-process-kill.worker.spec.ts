@@ -1,4 +1,5 @@
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { recordRefundIntent } from '@/modules/auth/email-delivery/infrastructure/outbox-store/refund-intent';
 import { createTestPool, testDatabaseUrl } from '../../shared/database';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 import { allowProviderOutagePermit } from './email-dispatch-permits';
@@ -35,6 +36,28 @@ describe('refund crash worker', () => {
     };
     store.releaseUnspentAttempt = async (input) => {
       releaseAttempted = true;
+      if (boundary === 'intent_committed') {
+        const current = await pool.query<{
+          attempts: number;
+          last_attempt_at: Date;
+        }>(
+          `SELECT attempts, last_attempt_at
+           FROM email_delivery_requests WHERE id = $1`,
+          [input.id],
+        );
+        const reservation = current.rows[0];
+        if (reservation === undefined)
+          throw new Error('refund worker reservation missing');
+        await recordRefundIntent(client, {
+          id: input.id,
+          owner: input.owner,
+          attemptedAt: reservation.last_attempt_at.toISOString(),
+          previousAttempts: input.previousAttempts,
+          previousAttemptAt: input.previousAttemptAt?.toISOString() ?? null,
+          retryAt: input.retryAt.toISOString(),
+        });
+        await barrier(boundary);
+      }
       if (boundary === 'release_failed')
         throw new Error('fixture failure before release commit');
       await release(input);
