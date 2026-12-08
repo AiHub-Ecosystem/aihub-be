@@ -90,7 +90,12 @@ Git Bash on Windows as well as in CI.
 - `boot.env`, the non-secret variables `docker-compose.production.yml` sets
   for the app.
 
-Every value is fake: hosts use the reserved `.invalid` domain, and the
+Every value is fake except the runtime database: the entrypoint proves the
+Runtime tier with `SELECT current_database()` before the app starts
+([ADR-0243](../adr/0243-runtime-tier-is-a-verified-trust-boundary.md)), so
+`image-boot-check.sh` points `database.url` at the job's PostgreSQL service,
+database `aihub` (override with `IMAGE_BOOT_DATABASE_URL`). Other hosts use
+the reserved `.invalid` domain, and the
 User Access JWT (RSA) and sandbox assertion (EC P-256) signing keys are minted
 on each run, so no private key is committed. The production image refuses the
 environment secret source, so the files are required, exactly as on the VPS.
@@ -116,6 +121,7 @@ existing non-secret value is caught only by the boot itself.
 ## Limits of the CI coverage
 
 - **No production database, Redis, SeaweedFS, or downstream connectivity.**
+  The first boot reaches only the job's throwaway PostgreSQL, for the tier proof.
   The N-1 check uses isolated PostgreSQL and Redis services plus local provider
   fixtures; it does not connect to production or external providers.
 - **No production secrets:** the shapes match the Vault templates, but not what

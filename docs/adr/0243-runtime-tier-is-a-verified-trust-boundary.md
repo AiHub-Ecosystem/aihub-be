@@ -32,5 +32,5 @@ A process proves its declared Runtime tier before it starts, and the deploy path
 
 - A wrong declaration can no longer act on the other tier's data, from the API, a migration, or a scheduled operator command.
 - **Residual risk until #351:** a wrongly declared container still _holds_ the other tier's credentials, because the bundle is shared. This decision stops it acting on them; it does not stop it reading them. #351 removes the exposure.
-- A container now needs its database at boot. If Postgres is down, the process exits and restarts under Compose's policy instead of starting degraded; blue-green does not promote such a slot, and the active slot keeps serving.
+- A container now needs its database at boot, including the CI image boot, which points the runtime database at the job's PostgreSQL service. If Postgres is down, the process exits and restarts under Compose's policy instead of starting degraded; blue-green does not promote such a slot, and the active slot keeps serving.
 - The deployment runbook (`docs/operations/deploy-vps.md`) describes per-tier credential directories that are #351's target state, not today's shared bundle; it is corrected under #351.

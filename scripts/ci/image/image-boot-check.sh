@@ -18,6 +18,18 @@ cleanup() {
 trap cleanup EXIT
 
 node "$(dirname "$0")/../boot/ci-boot-config.cjs" "$config_dir"
+# The entrypoint proves the Runtime tier against the database it reaches
+# before the app starts (ADR-0243), so the runtime database is the one real
+# dependency: the job's PostgreSQL service, named for the production tier.
+# Every other value stays fake.
+database_url="${IMAGE_BOOT_DATABASE_URL:-postgres://postgres:postgres@host.docker.internal:5432/aihub}"
+node -e '
+  const fs = require("node:fs");
+  const [file, url] = process.argv.slice(1);
+  const document = JSON.parse(fs.readFileSync(file, "utf8"));
+  document.database.url = url;
+  fs.writeFileSync(file, JSON.stringify(document));
+' "$config_dir/connection-secrets.json" "$database_url"
 # The image runs as uid 10001; the mounted files must be readable by it.
 chmod 0755 "$config_dir"
 chmod 0644 "$config_dir"/*
@@ -34,6 +46,7 @@ fi
 # start period too. The start period itself still applies, so probes before
 # the server listens do not count against it.
 docker run --detach --name "$container" \
+  --add-host host.docker.internal:host-gateway \
   --env-file "$host_dir/boot.env" \
   --volume "$host_dir:/run/secrets/aihub:ro" \
   --health-interval 2s \
