@@ -16,7 +16,7 @@ import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/red
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
-import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
 import { createTestPool, testDatabaseUrl } from '../../../shared/database';
 import {

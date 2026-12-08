@@ -586,7 +586,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       // specs inject the failing source instead.
       tests: [
         {
-          file: 'src/modules/identity/user-assertions/infrastructure/jwks-key-provider.spec.ts',
+          file: 'src/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider.spec.ts',
           titles: [
             'serves stale keys when a refresh fails within the stale window',
             'returns the contracted unavailable error when there is no usable cache',
@@ -609,7 +609,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
           ],
         },
         {
-          file: 'src/modules/identity/user-assertions/infrastructure/jwks-remote-fetch.spec.ts',
+          file: 'src/modules/identity/user-assertions/infrastructure/jwks/jwks-remote-fetch.spec.ts',
           titles: [
             'gives up at the 3 s fetch deadline with a retryable IDENTITY_JWKS_SOURCE_UNAVAILABLE',
           ],

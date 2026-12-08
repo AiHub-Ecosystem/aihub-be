@@ -18,7 +18,7 @@ import { IoredisIdentityClient } from '@/modules/identity/shared/infrastructure/
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import type { JwksCachePort } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
-import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
 export interface SetIdentityConfigCliInput {
   readonly databaseUrl: string;

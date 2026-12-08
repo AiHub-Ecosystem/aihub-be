@@ -201,7 +201,7 @@ import { USER_IDENTITY_RESOLVER } from './user-assertions/application/user-ident
 import { EnvSandboxAssertionPolicy } from './user-assertions/infrastructure/env-sandbox-assertion-policy';
 import { JoseSandboxAssertionSigner } from './user-assertions/infrastructure/jose-sandbox-assertion-signer';
 import { JoseUserAssertionCrypto } from './user-assertions/infrastructure/jose-user-assertion-crypto';
-import { JwksKeyProvider } from './user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from './user-assertions/infrastructure/jwks/jwks-key-provider';
 import { readSandboxSigningMaterial } from './user-assertions/infrastructure/sandbox-assertion.config';
 import { SandboxAssertionController } from './user-assertions/presentation/sandbox-assertion.controller';
 import { SandboxDemoKeyValidationController } from './user-assertions/presentation/sandbox-demo-key-validation.controller';
