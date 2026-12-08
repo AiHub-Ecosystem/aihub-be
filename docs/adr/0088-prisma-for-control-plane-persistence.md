@@ -190,6 +190,94 @@ PostgreSQL statement and lock timeout errors map to retryable
 `DATABASE_UNAVAILABLE` responses; the structured log records only the timeout
 kind and never the SQL or its parameters.
 
+### Pool-breaker recovery ownership (#2241; 2026-12-08)
+
+The owner approved interview decisions Q1–Q11 and confirmed the final shared
+understanding on 2026-12-08. The interview is complete with no open design
+questions. The implementation is on the issue branch; its local verification is
+recorded in the change summary, and Production evidence remains separate.
+
+A checkout may change breaker state or consecutive-failure accounting only while
+its admission belongs to the current breaker generation. Opening the breaker
+invalidates previously admitted checkouts for that purpose. Their later success
+or failure cannot change the open state, interfere with a current half-open
+probe, or affect a later recovery cycle. Checking the breaker's current state
+alone is insufficient because a stale completion can arrive during a new probe.
+
+Admission to serve a caller is separate from authority to recover the breaker.
+A previously admitted checkout may still return a connection to its waiting
+caller if its own deadline and UTC verification permit it. Opening the breaker
+does not cancel otherwise eligible in-flight work. Existing refusal and disposal
+rules still apply after a checkout expires or settles.
+
+One recovery probe is one admitted checkout, including its bounded slot wait,
+eligible connection retries and UTC verification. It succeeds only when a
+connection is eligible to be lent; a terminal checkout failure fails the probe.
+Retries retain that checkout's authority rather than creating another probe.
+Business-statement outcomes after checkout do not decide this breaker.
+
+A probe admitted after cooldown uses the ordinary bounded slot queue when all
+slots are occupied. It neither takes a borrowed connection away nor increases
+capacity. If its 250 ms slot-wait budget expires, it fails with P2024 and opens
+the breaker for another cooldown measured from that failure. Other requests
+remain shed while this probe is pending. A verified idle connection can satisfy
+the probe; do not require a fresh socket or an extra health query. New and
+replacement connections still require UTC verification before lending.
+
+Within the current closed generation, a successful checkout resets consecutive
+failures and a terminal failed checkout contributes once. Intermediate retry
+failures do not contribute separately. Breaker refusals and queue-overflow
+refusals retain their existing behavior without feeding that counter. Stale
+checkouts neither add to nor reset the current generation's failure count.
+
+A probe's authority ends when its checkout settles or expires. A later connect
+or UTC-verification completion cannot restore that authority, affect a newer
+probe or change the answer already returned to its caller. Preserve one-time
+settlement, disposal and slot return through their applicable lifecycle paths.
+
+Preserve the five-consecutive-failure threshold, one half-open probe, monotonic
+cooldown with its existing 1,000–1,500 ms jitter, pool and queue bounds, FIFO,
+backoff, timeout/error translation, and existing metrics and safe logs. Preserve
+the 250 ms slot-wait budget, the first attempt's 3-second allowance from slot
+acquisition, and the one-second retry ceiling from checkout creation. The
+independent upstream late-connect race remains with #1391.
+
+The primary regression exercises `createPostgresPool()` and the installed
+pg-pool with a controlled synthetic client transport and independently controlled
+clock/timer delivery, reusing the approach from #2167. Direct breaker tests are
+supplementary; replacing `Pool.prototype.connect` or asserting an internal
+generation alone is insufficient. Observe checkout outcomes, shedding, physical
+client lifecycle, capacity recovery and existing metrics rather than private
+call order. The agreed regression covers:
+
+- Six held slots and five queued checkouts expiring at 250 ms open the breaker.
+  A pre-open handshake succeeding at 300 ms may serve its eligible caller but
+  cannot close the breaker; new requests remain shed until cooldown.
+- Old success and failure results cannot change the open state, interfere with
+  a current probe, or alter consecutive failures after recovery or in a later
+  cycle.
+- Exactly one probe is admitted at the cooldown boundary. It may wait for a
+  slot, reuse a verified idle client, or expire at the exact 250 ms queue
+  deadline and reopen the breaker.
+- Retry attempts share the checkout's authority. UTC verification precedes
+  success; connect or verification callbacks arriving after probe expiry cannot
+  settle it again, restore authority, dispose twice or return a slot twice.
+- Promise checkout, callback checkout and `pool.query()` retain their behavior.
+  A public callback re-entering `connect()` cannot admit another simultaneous
+  probe. Transition metrics count actual state changes and shedding metrics
+  continue to count refused requests.
+
+Run the relevant existing PostgreSQL resilience, reconnect and UTC regressions
+through the dedicated database lane, including supported PgBouncer coverage
+where the changed connection path applies. Deterministic tests establish race
+ordering and deadline boundaries; real database regressions establish connection
+and recovery compatibility. Preserve existing #2167 coverage without duplicating
+it. Run focused tests, `bun run check:changed` after implementation batches, and
+`bun run verify` before implementation handoff. Record unrun checks and actual
+environment blockers. Synthetic or local database evidence is not Production
+evidence; runtime issue closure still requires the fix on remote main and
+separately authorized post-CD observations under the issue-tracker policy.
+
 ### Connections with an unconfirmed transaction (#1285; 2026-10-29)
 
 A client-side `query_timeout` rejects the caller but leaves the server

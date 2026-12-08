@@ -193,7 +193,9 @@ class TransactionSafePool extends Pool {
             rejectPromise = reject;
           })
         : undefined;
+
     const request: PendingConnect = {
+      admission: this.breaker.admit(),
       callback,
       resolve: resolvePromise,
       reject: rejectPromise,
@@ -212,7 +214,7 @@ class TransactionSafePool extends Pool {
       ),
     };
 
-    if (!this.breaker.admit()) {
+    if (request.admission === undefined) {
       this.shed(request);
     } else if (this.active < this.maxConnections) {
       this.start(request);
@@ -314,7 +316,7 @@ class TransactionSafePool extends Pool {
       }
       clearTimeout(request.timer);
       request.settled = true;
-      this.breaker.success();
+      this.breaker.success(request.admission);
       const guarded = this.guard(client, () => this.releaseSlot());
       request.callback?.(undefined, guarded, (releaseError) => {
         guarded.release(releaseError);
@@ -384,7 +386,8 @@ class TransactionSafePool extends Pool {
   private beginFailure(request: PendingConnect): void {
     request.settled = true;
     clearTimeout(request.timer);
-    this.recordFailure();
+    if (!this.breaker.failure(request.admission)) return;
+    for (const waiter of this.waiting.splice(0)) this.shed(waiter);
   }
 
   private shed(request: PendingConnect): void {
@@ -403,12 +406,6 @@ class TransactionSafePool extends Pool {
         reason,
       }),
     );
-  }
-
-  /** A request ended without a connection; enough in a row open the breaker. */
-  private recordFailure(): void {
-    if (!this.breaker.failure()) return;
-    for (const request of this.waiting.splice(0)) this.shed(request);
   }
 
   private onBreakerChange(state: PostgresBreakerState): void {
@@ -511,6 +508,8 @@ class TransactionSafePool extends Pool {
 }
 
 interface PendingConnect {
+  /** The breaker generation that admitted this checkout (#2241). */
+  readonly admission: number | undefined;
   readonly callback: PoolConnectCallback | undefined;
   readonly resolve: ((client: PoolClient) => void) | undefined;
   readonly reject: ((error: Error) => void) | undefined;
