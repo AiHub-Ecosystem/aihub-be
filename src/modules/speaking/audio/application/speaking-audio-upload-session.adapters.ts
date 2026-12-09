@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import type { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
-import { storageUnavailable } from '@/common/errors/upload-errors';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { SPEAKING_AUDIO_COMPLETION_DEADLINE_MS } from '@/modules/speaking/audio/application/speaking-audio-completion-timeouts';
 import {
@@ -11,115 +10,32 @@ import {
   type SpeakingAudioContentType,
   type SpeakingAudioEnvironment,
   type SpeakingAudioUploadIntent,
-  isSpeakingAudioContentType,
   speakingAudioStagingObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import {
-  type UploadSessionCleanupCandidate as CleanupBase,
-  type UploadSessionIntent as IntentBase,
-  type UploadSessionLookup as LookupBase,
-  type UploadSessionOwner as OwnerBase,
-  type PublishedUploadSession as PubBase,
-  type UploadSessionRepositoryPort,
-} from '@/modules/uploads/public';
+import type { UploadSessionRepositoryPort } from '@/modules/uploads/public';
 
-type CorePublished = PubBase<
-  SpeakingAudioContentType,
-  SpeakingAudioEnvironment
->;
-type CoreCandidate = CleanupBase<SpeakingAudioEnvironment>;
-type CoreIntent = IntentBase<
-  SpeakingAudioContentType,
-  SpeakingAudioEnvironment
->;
-type CoreLookup = LookupBase<
-  SpeakingAudioContentType,
-  SpeakingAudioEnvironment
->;
-type CoreOwner = OwnerBase<SpeakingAudioEnvironment>;
 type LegacyGateOutcome =
   | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
   | { readonly kind: 'refused'; readonly refusal: AppError }
   | { readonly kind: 'released' };
 import { decideSpeakingAudioCeiling } from './speaking-audio-org-ceiling.policy';
+import {
+  type CoreCandidate,
+  type CoreIntent,
+  type CoreLookup,
+  type CoreOwner,
+  type CorePublished,
+  coreAsset,
+  coreIntent,
+  speakingCleanupCandidate,
+  speakingCleanupIntent,
+  speakingIntent,
+  speakingOwner,
+} from './speaking-audio-upload-session-mapping';
 import type {
-  SpeakingAudioCleanupCandidate,
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
 } from './speaking-audio-upload.port';
-
-function speakingOwner(owner: CoreOwner): SpeakingAudioUploadOwner {
-  if (
-    owner.organizationId === undefined ||
-    (owner.environment !== 'production' && owner.environment !== 'sandbox')
-  ) {
-    throw storageUnavailable(
-      'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
-      'Speaking audio storage is unavailable',
-    );
-  }
-  return {
-    assetId: owner.assetId,
-    organizationId: owner.organizationId,
-    endUserId: owner.endUserId,
-    environment: owner.environment,
-  };
-}
-
-function speakingIntent(intent: CoreIntent): SpeakingAudioUploadIntent {
-  const owner = speakingOwner(intent);
-  return {
-    ...owner,
-    objectKey: intent.publishedKey,
-    contentType: intent.contentType,
-    byteSize: intent.byteSize,
-    createdAt: intent.createdAt,
-    expiresAt: intent.expiresAt,
-    status: intent.status === 'rejected' ? 'rejected' : 'open',
-  };
-}
-
-function coreIntent(intent: SpeakingAudioUploadIntent): CoreIntent {
-  return {
-    assetId: intent.assetId,
-    organizationId: intent.organizationId,
-    endUserId: intent.endUserId,
-    environment: intent.environment,
-    stagingKey: speakingAudioStagingObjectKey(
-      intent.organizationId,
-      intent.assetId,
-    ),
-    publishedKey: intent.objectKey,
-    contentType: intent.contentType,
-    byteSize: intent.byteSize,
-    createdAt: intent.createdAt,
-    expiresAt: intent.expiresAt,
-    status: intent.status === 'rejected' ? 'rejected' : 'open',
-  };
-}
-
-function coreAsset(asset: SpeakingAudioAsset, created: boolean): CorePublished {
-  return {
-    assetId: asset.assetId,
-    organizationId: asset.organizationId,
-    endUserId: asset.endUserId,
-    environment: asset.environment,
-    stagingKey: speakingAudioStagingObjectKey(
-      asset.organizationId,
-      asset.assetId,
-    ),
-    publishedKey: asset.objectKey,
-    contentType: asset.contentType,
-    byteSize: asset.byteSize,
-    createdAt: asset.acceptedAt,
-    expiresAt: asset.retentionExpiresAt,
-    status: 'published',
-    publishedAt: asset.acceptedAt,
-    retentionExpiresAt: asset.retentionExpiresAt,
-    imageUrl: '',
-    created,
-  };
-}
 
 export class SpeakingAudioCoreRepositoryAdapter
   implements
@@ -454,68 +370,6 @@ export class SpeakingAudioCoreRepositoryAdapter
           expiredBefore: candidate.orphanBefore,
         });
   }
-}
-
-function speakingCleanupIntent(
-  candidate: CoreCandidate,
-): SpeakingAudioUploadIntent | undefined {
-  if (
-    candidate.kind !== 'intent' ||
-    candidate.organizationId === undefined ||
-    candidate.endUserId === undefined ||
-    candidate.contentType === undefined ||
-    !isSpeakingAudioContentType(candidate.contentType) ||
-    candidate.byteSize === undefined ||
-    candidate.expiresAt === undefined ||
-    (candidate.status !== 'open' && candidate.status !== 'rejected')
-  ) {
-    return undefined;
-  }
-  return {
-    assetId: candidate.assetId,
-    organizationId: candidate.organizationId,
-    endUserId: candidate.endUserId,
-    environment: candidate.environment,
-    objectKey: candidate.publishedKey,
-    contentType: candidate.contentType,
-    byteSize: candidate.byteSize,
-    createdAt: candidate.createdAt,
-    expiresAt: candidate.expiresAt,
-    status: candidate.status,
-  };
-}
-
-function speakingCleanupCandidate(
-  candidate: CoreCandidate,
-): SpeakingAudioCleanupCandidate | undefined {
-  if (
-    (candidate.kind !== 'intent' && candidate.kind !== 'reservation') ||
-    candidate.organizationId === undefined ||
-    candidate.endUserId === undefined ||
-    candidate.status === undefined ||
-    candidate.expiresAt === undefined ||
-    (candidate.kind === 'reservation' && candidate.reservationId === undefined)
-  ) {
-    return undefined;
-  }
-  return {
-    kind: candidate.kind,
-    candidateId: candidate.candidateId ?? candidate.assetId,
-    assetId: candidate.assetId,
-    organizationId: candidate.organizationId,
-    endUserId: candidate.endUserId,
-    environment: candidate.environment,
-    objectKey: candidate.publishedKey,
-    createdAt: candidate.createdAt,
-    expiresAt: candidate.expiresAt,
-    status: candidate.status,
-    ...(candidate.reservationId === undefined
-      ? {}
-      : { reservationId: candidate.reservationId }),
-    ...(candidate.lastCleanedAt === undefined
-      ? {}
-      : { lastCleanedAt: candidate.lastCleanedAt }),
-  };
 }
 
 export { SpeakingAudioCoreStorageAdapter } from './speaking-audio-upload-storage-adapter';
