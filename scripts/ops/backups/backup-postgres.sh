@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hourly encrypted dump of the AIHUB databases to off-host object storage (#281).
 #
-# For each database: `pg_dump -Fc` inside the `aihub-db` container, encrypted on
+# For each database: `pg_dump -Fc` inside the database container
+# (`AIHUB_POSTGRES_CONTAINER` from the host config, default `aihub-db`), encrypted on
 # the host with `age` to a public key, then copied to Cloudflare R2 with
 # `rclone`. The private key never reaches this host, so a backup read off the
 # bucket or the host is useless without it.
@@ -14,6 +15,7 @@
 #
 # Configuration lives in a mode-0600 file on the host, never in the repository:
 #   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, AGE_RECIPIENT
+#   AIHUB_POSTGRES_CONTAINER (optional; default aihub-db)
 # One log line per database; the exit status is non-zero when any database fails.
 set -uo pipefail
 umask 077
@@ -21,7 +23,6 @@ umask 077
 readonly AGE_VERSION=v1.3.2
 readonly AGE_TARBALL_SHA256=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
 readonly RCLONE_IMAGE=rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
-readonly DB_CONTAINER=${AIHUB_POSTGRES_CONTAINER:-aihub-db}
 readonly DATABASES=(aihub aihub_sandbox)
 readonly STEP_TIMEOUT_SECONDS=900
 readonly CONFIG_FILE=${AIHUB_BACKUP_CONFIG:-$HOME/.aihub-backup.env}
@@ -91,6 +92,9 @@ for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET AGE_RE
   [[ -n "${!name:-}" ]] || fail "config_missing_$name"
 done
 [[ "$AGE_RECIPIENT" == age1* ]] || fail config_invalid_AGE_RECIPIENT
+# Resolved after sourcing so the host config can repoint the backup at the
+# cutover container; the CD-managed crontab cannot (#298).
+readonly DB_CONTAINER=${AIHUB_POSTGRES_CONTAINER:-aihub-db}
 
 # A static, checksum-verified age binary in the operator's home: the host has
 # no package manager access, and an unverified download must never run.

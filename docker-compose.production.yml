@@ -313,8 +313,11 @@ services:
       POSTGRES_INITDB_ARGS: --data-checksums
     cap_drop:
       - ALL
+    # DAC_READ_SEARCH (#298): the entrypoint's root phase searches and chowns
+    # PGDATA and reads the superuser password file before dropping privileges.
     cap_add:
       - CHOWN
+      - DAC_READ_SEARCH
       - FOWNER
       - SETGID
       - SETUID

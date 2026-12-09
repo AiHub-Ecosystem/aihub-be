@@ -52,6 +52,12 @@ function migrationService(
   };
 }
 
+function aihubPostgres(
+  capAdd: string[] = ['CHOWN', 'DAC_READ_SEARCH', 'FOWNER', 'SETGID', 'SETUID'],
+): Record<string, unknown> {
+  return { cap_drop: ['ALL'], cap_add: capAdd };
+}
+
 function agent(environment: 'production' | 'sandbox'): Record<string, unknown> {
   return {
     environment: { AIHUB_VAULT_ENVIRONMENT: environment },
@@ -77,6 +83,7 @@ function config(): Record<string, unknown> {
       'app-sandbox-slot-b': service('sandbox'),
       migrate: migrationService('production'),
       'migrate-sandbox': migrationService('sandbox'),
+      'aihub-postgres': aihubPostgres(),
       'vault-agent': agent('production'),
       'vault-agent-sandbox': agent('sandbox'),
     },
@@ -192,6 +199,16 @@ describe('production Compose Runtime tier declarations', () => {
 
     expect(() => validateRuntimeTierCompose(compose)).toThrow(
       'no Vault agent renders the sandbox realm',
+    );
+  });
+
+  it('rejects aihub-postgres without DAC_READ_SEARCH (#298)', () => {
+    const compose = config();
+    (compose['services'] as Record<string, unknown>)['aihub-postgres'] =
+      aihubPostgres(['CHOWN', 'FOWNER', 'SETGID', 'SETUID']);
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      'aihub-postgres must drop ALL and add exactly CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID (#298)',
     );
   });
 

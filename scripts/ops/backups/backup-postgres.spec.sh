@@ -40,6 +40,7 @@ case "$1" in
     [[ "$5" == *'export PGAPPNAME="$2"'* ]] || exit 10
     db="${*: -2:1}"
     app_name="${*: -1}"
+    printf '%s %s %s\n' "$2" "$db" "$app_name" >>"$FAKE_DUMP_CONTAINERS"
     printf '%s %s\n' "$db" "$app_name" >>"$FAKE_DUMP_APPNAMES"
     [[ "$db" == "${FAKE_DUMP_FAIL:-none}" ]] && { echo "pg_dump: database \"$db\" is broken" >&2; exit 1; }
     printf 'PGDMP fake dump of %s\n' "$db"
@@ -88,6 +89,7 @@ run_backup() {
     AIHUB_BACKUP_LOG="$test_root/backup.log" \
     FAKE_RCLONE_CALLS="$test_root/rclone.calls" \
     FAKE_DUMP_APPNAMES="$test_root/dump-appnames" \
+    FAKE_DUMP_CONTAINERS="$test_root/dump-containers" \
     "$@" bash "$script"
 }
 
@@ -96,6 +98,8 @@ run_backup() {
 run_backup env AIHUB_BACKUP_NOW=2026-10-18T13:47:00Z
 assert_contains "$test_root/backup.log" 'backup aihub exit=0'
 assert_contains "$test_root/backup.log" 'backup aihub_sandbox exit=0'
+assert_contains "$test_root/dump-containers" 'aihub-db aihub aihub-be:production:backup'
+assert_contains "$test_root/dump-containers" 'aihub-db aihub_sandbox aihub-be:sandbox:backup'
 assert_contains "$test_root/dump-appnames" 'aihub aihub-be:production:backup'
 assert_contains "$test_root/dump-appnames" 'aihub_sandbox aihub-be:sandbox:backup'
 assert_contains "$test_root/backup.log" 'prefixes=hourly object=aihub-20261018T134700Z.dump.age'
@@ -145,4 +149,14 @@ rm "$metrics/postgres-backup-failure.prom"
 run_backup env AIHUB_BACKUP_NOW=2026-10-18T15:47:00Z || true
 assert_contains "$metrics/postgres-backup-failure.prom" 'aihub_host_job_last_failure_timestamp_seconds{task="postgres-backup"} '
 
-printf 'postgres backup test passed: prefixes, per-database logging, dump failure, config checks, job metrics\n'
+# The host config repoints the backup at the cutover container (#298).
+mv "$config.away" "$config"
+printf 'AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1\n' >>"$config"
+chmod 600 "$config"
+: >"$test_root/dump-containers"
+run_backup env AIHUB_BACKUP_NOW=2026-10-18T16:47:00Z
+assert_contains "$test_root/dump-containers" 'aihub-production-aihub-postgres-1 aihub aihub-be:production:backup'
+assert_contains "$test_root/dump-containers" 'aihub-production-aihub-postgres-1 aihub_sandbox aihub-be:sandbox:backup'
+assert_not_contains "$test_root/dump-containers" 'aihub-db'
+
+printf 'postgres backup test passed: prefixes, per-database logging, dump failure, config checks, job metrics, container selection\n'

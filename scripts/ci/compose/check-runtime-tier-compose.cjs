@@ -146,6 +146,36 @@ function validateRuntimeTierCompose(compose) {
   if (checked.length === 0) {
     throw new Error('no service loads runtime connections');
   }
+  // The postgres entrypoint's root phase searches and chowns PGDATA and
+  // reads the superuser password file; without DAC_READ_SEARCH it
+  // restart-loops on the 0700 data directory (#298).
+  const postgres = services['aihub-postgres'];
+  const expectedCaps = [
+    'CHOWN',
+    'DAC_READ_SEARCH',
+    'FOWNER',
+    'SETGID',
+    'SETUID',
+  ];
+  const capDrop =
+    isRecord(postgres) && Array.isArray(postgres.cap_drop)
+      ? postgres.cap_drop
+      : [];
+  const capAdd =
+    isRecord(postgres) && Array.isArray(postgres.cap_add)
+      ? postgres.cap_add
+      : [];
+  if (
+    !isRecord(postgres) ||
+    capDrop.length !== 1 ||
+    capDrop[0] !== 'ALL' ||
+    capAdd.length !== expectedCaps.length ||
+    !expectedCaps.every((cap) => capAdd.includes(cap))
+  ) {
+    throw new Error(
+      `aihub-postgres must drop ALL and add exactly ${expectedCaps.join(', ')} (#298)`,
+    );
+  }
   return checked;
 }
 

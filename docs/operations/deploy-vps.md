@@ -56,8 +56,10 @@ are implemented and verified. This decision is recorded in
   `docker-compose.production.yml`, its own `aihub-postgres-data` volume, and
   only the loopback port `127.0.0.1:5434` published (postgres-exporter and
   the operator tunnel). Its `postgres` superuser password is a host file, not
-  a Vault bundle: set `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE` to a mode-`0400`
-  file owned by the container's `postgres` user (uid 70). No application
+  a Vault bundle: set `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE` to a file owned
+  `70:0` (`postgres` uid, root gid) with mode `0440` — root has no
+  `DAC_OVERRIDE`, so the entrypoint reads it through the root group's read
+  bit. No application
   bundle holds that password; the operator and backups reach the superuser
   only through `docker exec`. Apply minor PostgreSQL releases within 30 days;
   PostgreSQL 16 end of life is 2028-11-09.
@@ -1515,9 +1517,11 @@ restarting the apps; `aihub-db` is left untouched either way.
    directories (`AIHUB_MIGRATION_SECRETS_HOST_DIR`,
    `AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR`), because the Vault Agent
    healthcheck and `migrate` require the bundle. Also create the superuser
-   password file, since Compose requires
-   `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE`.
-1. **Stand up the new instance.** Create the superuser password file, start
+   password file (owner `70:0`, mode `0440`; see step 1), since Compose
+   requires `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE`.
+1. **Stand up the new instance.** Create the superuser password file owned
+   `70:0` with mode `0440` — root has no `DAC_OVERRIDE`, so the entrypoint
+   reads it through the root group's read bit — then start
    `aihub-postgres`, and run `ops/postgres/provision-roles.sql` as the
    `postgres` superuser with every role password passed as a `psql`
    variable — every login on the new instance gets a new password (Q12).
@@ -1566,8 +1570,8 @@ pg_stat_statements` lines and every `aihub_monitoring`
    URLs (each tier's policy reads only its own `database-migration` path),
    restart both Vault Agents, then start `migrate`/`migrate-sandbox` and the
    app slots. Point the backup job at the new container with
-   `AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1` in its host
-   config.
+   `AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1` in
+   `~/.aihub-backup.env` (not the CD-managed crontab, which CD rewrites).
 7. **Verify, then wait.** Health, tier proof, email WAL slot active, queue
    draining, row counts against the pre-stop snapshot. Rollback inside the
    window is restoring the previous Vault secret versions and restarting
@@ -1604,9 +1608,11 @@ version until the restart is verified:
 
 `scripts/ops/backups/backup-postgres.sh` runs from the CD-managed crontab at minute 47
 of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
-`pg_dump -Fc` inside the database container (`AIHUB_POSTGRES_CONTAINER`,
-default `aihub-db` until the cutover flips it to
-`aihub-production-aihub-postgres-1`), encrypts the dump on the host with `age` to a
+`pg_dump -Fc` inside the database container selected by
+`AIHUB_POSTGRES_CONTAINER` in `~/.aihub-backup.env` (default `aihub-db`
+until the cutover sets it to `aihub-production-aihub-postgres-1`; the
+CD-managed crontab cannot carry it, because CD rewrites that file),
+encrypts the dump on the host with `age` to a
 public key, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
