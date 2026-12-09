@@ -10,10 +10,11 @@ import {
   OPERATION_CATALOG,
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import {
-  PUBLIC_ROUTES,
   type PublicRouteDef,
+  publicRouteEntries,
   publicRoutePaths,
 } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
@@ -28,17 +29,17 @@ import {
 const BASELINE_CONTENT_SECURITY_POLICY =
   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-const DEPRECATED_ROUTES = Object.values(PUBLIC_ROUTES).filter(
-  (route) => (route as PublicRouteDef).sunset !== undefined,
-) as PublicRouteDef[];
+const DEPRECATED_ROUTES: PublicRouteDef[] = publicRouteEntries()
+  .map(([, route]) => route)
+  .filter((route) => route.sunset !== undefined);
 
 type DeprecatedRoute = Pick<PublicRouteDef, 'method' | 'path' | 'sunset'>;
 
 const NO_STORE_ROUTES = new Set(
   [
     ...Object.values(OPENAPI_DOCUMENT_ROUTES),
-    ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]),
-    ...(Object.values(OPERATION_CATALOG) as OperationDef[]),
+    ...publicRouteEntries().map(([, route]) => route),
+    ...operationEntries().map(([, operation]) => operation),
   ]
     .filter((route) => route.cacheControl?.value === 'no-store')
     .flatMap((route) =>

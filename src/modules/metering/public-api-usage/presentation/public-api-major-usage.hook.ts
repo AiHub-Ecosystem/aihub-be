@@ -1,16 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import {
-  PUBLIC_ROUTES,
-  type PublicRouteDef,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import type {
   PublicApiCallerKind,
@@ -24,13 +17,13 @@ import { requestOutcome } from '@/modules/metering/usage-recording/application/r
  * Every AI dispatch operation takes an Organization API key.
  */
 const CALLER_KINDS = new Map<string, PublicApiCallerKind>([
-  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]).flatMap((route) =>
+  ...publicRouteEntries().flatMap(([, route]) =>
     publicRoutePaths(route).map(
       (path) => [`${route.method} ${path}`, route.callerAuth] as const,
     ),
   ),
-  ...(Object.values(OPERATION_CATALOG) as OperationDef[]).map(
-    (operation) =>
+  ...operationEntries().map(
+    ([, operation]) =>
       [`${operation.method} ${operation.path}`, 'api-key'] as const,
   ),
 ]);
@@ -39,8 +32,8 @@ function callerKindOf(method: string, template: string): PublicApiCallerKind {
   const routeMethod = method === 'HEAD' ? 'GET' : method;
   const exact = CALLER_KINDS.get(`${routeMethod} ${template}`);
   if (exact !== undefined) return exact;
-  return (Object.values(OPERATION_CATALOG) as OperationDef[]).some(
-    (operation) =>
+  return operationEntries().some(
+    ([, operation]) =>
       operation.method === routeMethod &&
       matchesPathTemplate(operation.path, template),
   )

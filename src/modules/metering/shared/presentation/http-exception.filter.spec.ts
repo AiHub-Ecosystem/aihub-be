@@ -8,7 +8,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { PublicApiMajorDef } from '@/catalog/majors/public-api-majors';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { clientImpactForRoute } from '@/catalog/route-compatibility';
 import { AppError } from '@/common/errors/app-error';
 import { retiredPublicApiMajor } from '@/modules/metering/public-api-usage/presentation/retired-public-api-major';
 import { HttpExceptionFilter } from './http-exception.filter';
@@ -276,7 +275,8 @@ describe('HttpExceptionFilter for a retired Public API major', () => {
         details: {
           route_id: 'speaking.grading-json',
           successor: null,
-          client_impact: clientImpactForRoute('speaking.grading-json'),
+          client_impact:
+            'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
         },
       },
     });

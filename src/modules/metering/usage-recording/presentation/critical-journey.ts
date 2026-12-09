@@ -1,6 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import {
-  PUBLIC_ROUTES,
+  publicRouteEntries,
   publicRouteFamily,
   publicRoutePaths,
 } from '@/catalog/public-routes';
@@ -12,7 +12,7 @@ export type CriticalJourney =
   | 'api_key_management';
 
 const PUBLIC_ROUTE_ID_BY_SIGNATURE = new Map<string, string>(
-  Object.entries(PUBLIC_ROUTES).flatMap(([id, route]) =>
+  publicRouteEntries().flatMap(([id, route]) =>
     publicRoutePaths(route).map(
       (path) => [`${route.method} ${path}`, id] as const,
     ),
