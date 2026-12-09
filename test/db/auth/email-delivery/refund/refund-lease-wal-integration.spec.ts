@@ -912,6 +912,9 @@ describe('refund recovery with lease fencing and WAL admission (#2352)', () => {
       const { beginShutdown } = await import(
         '@/common/http/runtime/background-work-drain'
       );
+      const { EmailOutboxPollerScheduler: IsolatedScheduler } = await import(
+        '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler'
+      );
       let store: PostgresEmailDispatchStore;
       let reads = 0;
       let releaseRead: ((ids: ReadonlyMap<string, string>) => void) | undefined;
@@ -946,7 +949,7 @@ describe('refund recovery with lease fencing and WAL admission (#2352)', () => {
           now: () => new Date(),
           sent,
         });
-        scheduler = new EmailOutboxPollerScheduler({
+        scheduler = new IsolatedScheduler({
           poller,
           enabled: false,
         });
