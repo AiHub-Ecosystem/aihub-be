@@ -31,6 +31,7 @@ export const IMAGE_SURFACE_FILES: readonly string[] = [
 ];
 
 export const WORKFLOW_SURFACE_DIRECTORY = '.github/workflows';
+export const ACTION_SURFACE_DIRECTORY = '.github/actions';
 
 function isExemptReference(reference: string): boolean {
   return (
@@ -80,15 +81,25 @@ export function findImagePinViolations(
   return violations;
 }
 
+function yamlFiles(root: string, directoryPath: string): ImageSurfaceFile[] {
+  const directory = join(root, directoryPath);
+  const files: ImageSurfaceFile[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = `${directoryPath}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...yamlFiles(root, path));
+    } else if (entry.name.endsWith('.yml') || entry.name.endsWith('.yaml')) {
+      files.push({ path, text: readFileSync(join(root, path), 'utf8') });
+    }
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 function workflowFiles(root: string): ImageSurfaceFile[] {
-  const directory = join(root, WORKFLOW_SURFACE_DIRECTORY);
-  return readdirSync(directory)
-    .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
-    .sort()
-    .map((name) => {
-      const path = `${WORKFLOW_SURFACE_DIRECTORY}/${name}`;
-      return { path, text: readFileSync(join(root, path), 'utf8') };
-    });
+  return [
+    ...yamlFiles(root, WORKFLOW_SURFACE_DIRECTORY),
+    ...yamlFiles(root, ACTION_SURFACE_DIRECTORY),
+  ];
 }
 
 function main(): void {
