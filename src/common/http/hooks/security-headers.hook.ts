@@ -6,10 +6,6 @@ import {
   type PublicApiMajorDef,
   findPublicApiMajor,
 } from '@/catalog/majors/public-api-majors';
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operations/operation-catalog';
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import {
@@ -132,8 +128,8 @@ export function registerSecurityHeaders(
     if (
       NO_STORE_ROUTES.has(`${routeMethod} ${routePath}`) ||
       (routePath !== undefined &&
-        (Object.values(OPERATION_CATALOG) as OperationDef[]).some(
-          (operation) =>
+        operationEntries().some(
+          ([, operation]) =>
             operation.cacheControl?.value === 'no-store' &&
             operation.method === routeMethod &&
             matchesPathTemplate(operation.path, routePath),
