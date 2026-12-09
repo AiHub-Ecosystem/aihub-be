@@ -1,6 +1,6 @@
 # Organization API key list boundary
 
-- Status: accepted
+- Status: Accepted; amended by ADR-0251
 
 The organization API-key view is a Bearer-authenticated, organization-scoped read available only to active owners and admins; a suspended Organization is denied, matching the open-invitation listing rather than the caller-scoped self-roster, because both are organization-scoped management lists behind the same authority while the roster is a different shape. The response carries unpaginated key metadata in the shared shape the creation endpoint already returns—identifier, name, display prefix, scopes, allowed environments, status, expiry, last-used time, and creation time—never the credential hash or any raw credential, in deterministic newest-first order by creation time with the identifier as tie-break. An Organization with no keys receives an empty list rather than an error.
 
