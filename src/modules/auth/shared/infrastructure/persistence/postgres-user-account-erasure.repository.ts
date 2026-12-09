@@ -1,14 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
-import {
-  confirmedErasure,
-  erasureStatusFor,
-  identityAlreadyErased,
-  newErasurePlaceholder,
-} from '@/modules/auth/shared/application/user-account-erasure';
+import { erasureStatusFor } from '@/modules/auth/shared/application/user-account-erasure';
 import { ulid } from 'ulid';
 
 import type {
-  AccountErasureSubject,
   AccountOrganizationErasure,
   CredentialErasureStores,
   ErasureStoreStatus,
@@ -24,10 +18,11 @@ import {
   authTransaction,
 } from './auth-prisma';
 
-type EraseAccountEmail = (
-  transaction: AuthTransactionClient,
-  subject: AccountErasureSubject,
-) => Promise<ErasureStoreStatus>;
+import {
+  type EraseAccountEmail,
+  eraseAccountIdentity,
+  erasureEvidenceStatus,
+} from './postgres-user-account-erasure-identity';
 
 const ERASURE_STEP_NAMES = [
   'avatar',
@@ -43,16 +38,6 @@ const ERASURE_STEP_NAMES = [
   'auth_identities',
   'user_accounts',
 ] as const;
-
-// shortcut: legacy outbox matching scans under a 60-second budget, add resumable matching if backlogs outgrow it.
-const ERASURE_TRANSACTION_OPTIONS = { maxWait: 1_000, timeout: 60_000 };
-
-class UnconfirmedOutbox extends Error {
-  constructor(readonly status: ErasureStoreStatus) {
-    super('Email outbox erasure is incomplete');
-  }
-}
-
 export class PostgresUserAccountErasureRepository
   implements UserAccountErasureStore
 {
@@ -129,7 +114,7 @@ export class PostgresUserAccountErasureRepository
           [workflow.operation_id, stepName],
         );
         if (step?.status === 'completed')
-          return this.evidenceStatus(step.completion_evidence);
+          return erasureEvidenceStatus(step.completion_evidence);
 
         await authQueryRows(
           transaction,
@@ -187,221 +172,18 @@ export class PostgresUserAccountErasureRepository
         [userAccountId, stepName],
       );
       return step?.status === 'completed'
-        ? this.evidenceStatus(step.completion_evidence)
+        ? erasureEvidenceStatus(step.completion_evidence)
         : 'failed';
     }
   }
 
-  private evidenceStatus(
-    evidence: { status?: string } | null,
-  ): ErasureStoreStatus {
-    return evidence?.status === 'erased' ||
-      evidence?.status === 'already absent'
-      ? evidence.status
-      : 'failed';
-  }
-
   async eraseIdentity(userAccountId: string): Promise<IdentityErasureStores> {
-    const pending = {
-      email_delivery_requests: 'in progress',
-      organization_audit_labels: 'in progress',
-      organization_invitations: 'in progress',
-      auth_identities: 'in progress',
-      user_accounts: 'in progress',
-    } satisfies IdentityErasureStores;
-    let stage: keyof typeof pending = 'user_accounts';
-    try {
-      return await authTransaction(
-        this.client,
-        async (transaction) => {
-          const [workflow] = await authQueryRows<{ operation_id: string }>(
-            transaction,
-            'SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1',
-            [userAccountId],
-          );
-          if (workflow === undefined)
-            throw internalError('Account erasure workflow is unavailable');
-          const existingSteps = await authQueryRows<{
-            step_name: keyof IdentityErasureStores;
-            status: string;
-            completion_evidence: { status?: string } | null;
-          }>(
-            transaction,
-            `SELECT step_name, status, completion_evidence
-             FROM user_account_erasure_steps
-             WHERE operation_id = $1 AND step_name = ANY($2::text[])
-             FOR UPDATE`,
-            [workflow.operation_id, Object.keys(pending)],
-          );
-          if (
-            existingSteps.length === Object.keys(pending).length &&
-            existingSteps.every(({ status }) => status === 'completed')
-          ) {
-            const statusFor = (stepName: keyof IdentityErasureStores) =>
-              this.evidenceStatus(
-                existingSteps.find((step) => step.step_name === stepName)
-                  ?.completion_evidence ?? null,
-              );
-            return {
-              email_delivery_requests: statusFor('email_delivery_requests'),
-              organization_audit_labels: statusFor('organization_audit_labels'),
-              organization_invitations: statusFor('organization_invitations'),
-              auth_identities: statusFor('auth_identities'),
-              user_accounts: statusFor('user_accounts'),
-            };
-          }
-          await authQueryRows(
-            transaction,
-            `UPDATE user_account_erasure_steps
-             SET status = 'running', attempts = attempts + 1,
-                 claim_token = claim_token + 1, last_error_code = NULL,
-                 claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
-             WHERE operation_id = $1 AND step_name = ANY($2::text[])`,
-            [workflow.operation_id, Object.keys(pending)],
-          );
-          const [account] = await authQueryRows<{ username: string }>(
-            transaction,
-            "SELECT username FROM user_accounts WHERE id = $1 AND status = 'closed' FOR UPDATE",
-            [userAccountId],
-          );
-          if (account === undefined)
-            throw internalError('Closed User Account is unavailable');
-          stage = 'auth_identities';
-          const identities = await transaction.authIdentity.findMany({
-            where: { userAccountId },
-            select: { canonicalEmail: true },
-          });
-          const canonicalEmails = [
-            ...new Set(identities.map(({ canonicalEmail }) => canonicalEmail)),
-          ].sort();
-          if (identityAlreadyErased(account.username, canonicalEmails.length)) {
-            stage = 'organization_audit_labels';
-            const auditRows = await this.organizations.redactAccountAudit(
-              transaction,
-              canonicalEmails,
-              userAccountId,
-            );
-            const stores = {
-              email_delivery_requests: 'already absent',
-              organization_audit_labels: erasureStatusFor(auditRows),
-              organization_invitations: 'already absent',
-              auth_identities: 'already absent',
-              user_accounts: 'already absent',
-            } satisfies Record<keyof typeof pending, ErasureStoreStatus>;
-            await this.recordIdentityCompletion(
-              transaction,
-              workflow.operation_id,
-              stores,
-            );
-            return stores;
-          }
-          const placeholder = newErasurePlaceholder();
-          stage = 'organization_invitations';
-          for (const email of canonicalEmails) {
-            await this.organizations.lockInvitationRecipient(
-              transaction,
-              email,
-            );
-          }
-          stage = 'email_delivery_requests';
-          const emailStatus = await this.eraseEmail(transaction, {
-            id: userAccountId,
-            username: account.username,
-            canonicalEmails,
-            placeholder,
-          });
-          if (!confirmedErasure(emailStatus))
-            throw new UnconfirmedOutbox(emailStatus);
-          stage = 'organization_audit_labels';
-          const auditRows = await this.organizations.redactAccountAudit(
-            transaction,
-            canonicalEmails,
-            userAccountId,
-          );
-          stage = 'organization_invitations';
-          const invitations = await this.organizations.eraseAccountInvitations(
-            transaction,
-            canonicalEmails,
-          );
-          stage = 'auth_identities';
-          const { count } = await transaction.authIdentity.deleteMany({
-            where: { userAccountId },
-          });
-          stage = 'user_accounts';
-          await transaction.userAccount.update({
-            where: { id: userAccountId },
-            data: { username: placeholder, updatedAt: new Date() },
-          });
-          const stores = {
-            email_delivery_requests: emailStatus,
-            organization_audit_labels: erasureStatusFor(auditRows),
-            organization_invitations: erasureStatusFor(invitations),
-            auth_identities: erasureStatusFor(count),
-            user_accounts: 'erased',
-          } satisfies Record<keyof typeof pending, ErasureStoreStatus>;
-          await this.recordIdentityCompletion(
-            transaction,
-            workflow.operation_id,
-            stores,
-          );
-          return stores;
-        },
-        ERASURE_TRANSACTION_OPTIONS,
-      );
-    } catch (error) {
-      const stores = {
-        ...pending,
-        [stage]: error instanceof UnconfirmedOutbox ? error.status : 'failed',
-      };
-      const status = stores[stage];
-      const code =
-        error instanceof UnconfirmedOutbox
-          ? status === 'in progress'
-            ? 'outbox_busy'
-            : 'outbox_unavailable'
-          : 'identity_erasure_failed';
-      await authQueryRows(
-        this.client,
-        `UPDATE user_account_erasure_steps
-         SET status = $3, attempts = attempts + 1, last_error_code = $4,
-             completion_evidence = jsonb_build_object('status', $5::text, 'recorded_at', now()),
-             claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
-         WHERE operation_id = (SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1)
-           AND step_name = $2 AND status <> 'completed'`,
-        [
-          userAccountId,
-          stage,
-          status === 'in progress' ? 'unresolved' : 'failed',
-          code,
-          status,
-        ],
-      );
-      return stores;
-    }
-  }
-
-  private async recordIdentityCompletion(
-    transaction: AuthTransactionClient,
-    operationId: string,
-    stores: IdentityErasureStores,
-  ): Promise<void> {
-    for (const stepName of [
-      'email_delivery_requests',
-      'organization_audit_labels',
-      'organization_invitations',
-      'auth_identities',
-      'user_accounts',
-    ] as const) {
-      await authQueryRows(
-        transaction,
-        `UPDATE user_account_erasure_steps
-         SET status = 'completed', last_error_code = NULL,
-             completion_evidence = jsonb_build_object('status', $3::text, 'recorded_at', now()),
-             claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
-         WHERE operation_id = $1 AND step_name = $2`,
-        [operationId, stepName, stores[stepName]],
-      );
-    }
+    return eraseAccountIdentity(
+      this.client,
+      this.eraseEmail,
+      this.organizations,
+      userAccountId,
+    );
   }
 
   async claimStep(
