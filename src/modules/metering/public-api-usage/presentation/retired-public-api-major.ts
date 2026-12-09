@@ -42,21 +42,21 @@ export function retiredPublicApiMajor(
 
   const retired = `v${major.major}`;
   const known = knownPublicRoute(method, url);
-  const routeNext = known === undefined ? undefined : routeSuccessor(known.id);
+  const successor = known === undefined ? undefined : routeSuccessor(known.id);
   const successorMajor = `v${major.sunset.successor}`;
   const successorDocs = `/docs?version=${successorMajor}`;
   const link =
     known === undefined
       ? `<${successorDocs}>; rel="successor-version"; title="${successorMajor}"`
-      : routeNext === undefined
+      : successor === undefined
         ? undefined
-        : successorLink(routeNext);
+        : successorLink(successor);
   const message =
     known === undefined
       ? `API version ${retired} is retired; use ${successorMajor}`
-      : routeNext === undefined
+      : successor === undefined
         ? `API route ${known.id} is retired without a successor: ${'successor' in known ? (known.successor?.impact ?? 'See the published client impact.') : 'See the published client impact.'}`
-        : `API route ${known.id} is retired; use ${routeNext.id}`;
+        : `API route ${known.id} is retired; use ${successor.id}`;
   const details =
     known === undefined
       ? {
@@ -68,15 +68,15 @@ export function retiredPublicApiMajor(
           retired_major: retired,
           route_id: known.id,
           successor:
-            routeNext === undefined
+            successor === undefined
               ? null
               : {
-                  id: routeNext.id,
-                  method: routeNext.method,
-                  path: routeNext.path,
-                  docs: routeNext.docs,
+                  id: successor.id,
+                  method: successor.method,
+                  path: successor.path,
+                  docs: successor.docs,
                 },
-          ...(routeNext === undefined && 'successor' in known
+          ...(successor === undefined && 'successor' in known
             ? { client_impact: known.successor?.impact }
             : {}),
         };

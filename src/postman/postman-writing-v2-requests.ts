@@ -144,7 +144,7 @@ export function writingV2Folder(): Record<string, unknown> {
   return {
     name: WRITING_V2_FOLDER_NAME,
     description:
-      'Writing grading uses the v3 pipeline; exercises use the AI Writing exercise endpoints. Set `apiKey` with `writing.grade` for grading or `writing.exercise` for exercise routes, and set `baseUrl`. Grading calls can take up to 120 seconds: raise the request timeout in Postman to at least 160 seconds (Settings, General, Request timeout). An essay of more than 1,000 words is refused with `400 INVALID_REQUEST`. Task 1 takes its `image_url` from the chart upload routes in the /v1 folder.',
+      'Writing grading uses the v3 pipeline; exercises use the AI Writing exercise endpoints. Set `apiKey` with `writing.grade` for grading or `writing.exercise` for exercise routes, and set `baseUrl`. Grading calls can take up to 120 seconds: raise the request timeout in Postman to at least 160 seconds (Settings, General, Request timeout). An essay of more than 1,000 words is refused with `400 INVALID_REQUEST`. Task 1 takes its `image_url` from the compatible `/v2/ielts/writing/task1/chart-uploads` routes.',
     item: [
       gradeRequest(
         '1. Grade a Task 1 essay',

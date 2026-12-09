@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { Collection, type CollectionDefinition } from 'postman-collection';
 
@@ -94,17 +98,22 @@ describe('committed aihub.postman_collection.json', () => {
         (entry.request?.url ?? '').replace(/\{\{(?:v2\w+|\$guid)\}\}/g, '{id}'),
       );
 
-    for (const path of Object.keys(v2.paths)) {
-      const compatibleAlias = Object.values(PUBLIC_ROUTES).some(
+    const compatibleRoutes = (Object.values(PUBLIC_ROUTES) as PublicRouteDef[])
+      .filter(
         (route) =>
-          route.path.startsWith('/v1/') &&
-          publicRoutePaths(route).some(
-            (routePath) => toOpenApiPath(routePath) === path,
-          ),
+          route.path.startsWith('/v1/') && route.successorPath !== undefined,
+      )
+      .flatMap((route) =>
+        publicRoutePaths(route).map((routePath) => toOpenApiPath(routePath)),
       );
-      if (compatibleAlias) continue;
+    for (const path of Object.keys(v2.paths).filter(
+      (path) => !compatibleRoutes.includes(path),
+    )) {
       expect(urls).toContain(`{{baseUrl}}${path.replace(/\{\w+\}/g, '{id}')}`);
     }
+    expect(
+      compatibleRoutes.filter((path) => Object.hasOwn(v2.paths, path)),
+    ).toHaveLength(53);
   });
 
   it('parses as a well-formed Postman Collection v2.1 — the same check Postman itself runs on import', () => {

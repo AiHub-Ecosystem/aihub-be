@@ -49,7 +49,10 @@ client reading only `openapi/v1.json` cannot discover the runtime sunset.
    unknown path or method under a retired major returns the major successor
    documentation when one exists. If no successor was decided, the error omits
    successor documentation and states the client impact in the published
-   contract. The response remains distinguishable from `NOT_FOUND`.
+   contract. The response remains distinguishable from `NOT_FOUND`. A
+   retiring release removes the retired major's served handlers and OpenAPI
+   document; its catalog records stay only as retirement metadata for these
+   responses. This clarifies ADR-0127's "removes the major's routes" wording.
 6. **OpenAPI lifecycle.** Every supported superseded major document exposes a
    generated `x-api-major-lifecycle` document extension containing
    `deprecationAt`, `sunsetAt`, `successorMajor`, and successor documentation.

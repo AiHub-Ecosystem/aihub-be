@@ -1082,7 +1082,7 @@ Create an intent with `POST /v2/ielts/writing/task1/chart-uploads` and
 accepted up to 10 MiB compressed and 20 megapixels. SVG is rejected. Upload
 bytes directly to the signed `POST` URL as `multipart/form-data`, including
 every returned `fields` entry and the file under the `file` field, then call
-`POST /v1/ielts/writing/task1/chart-uploads/{asset_id}/complete`. An expired
+`POST /v2/ielts/writing/task1/chart-uploads/{asset_id}/complete`. An expired
 five-minute URL can be refreshed while the one-hour intent is open; refresh
 does not extend the intent. Completion downloads the complete staged object,
 decodes and verifies the image, applies EXIF orientation, strips source
@@ -1153,14 +1153,14 @@ complete:
 | --------------------------------------- | ----------------- | ----------------- | -------------------------------------------------------------------------- |
 | `/v1/sandbox/assertions`                | Not used          | None              | Dedicated demo Organization only; see section 3a                           |
 | `/v1/ielts/speaking/questions`          | Not used          | None              | Public question catalog; no API key needed                                 |
-| `/v1/speaking/audio/uploads`            | Optional at start | None              | Requires `speaking.grade`; create, refresh, and complete recording uploads |
-| `/v1/ielts/writing/task1/chart-uploads` | Optional at start | None              | Requires `writing.grade` or `writing.exercise`; see section 3d             |
+| `/v2/speaking/audio/uploads`            | Optional at start | None              | Requires `speaking.grade`; create, refresh, and complete recording uploads |
+| `/v2/ielts/writing/task1/chart-uploads` | Optional at start | None              | Requires `writing.grade` or `writing.exercise`; see section 3d             |
 
 `/v1/sandbox/assertions` takes an API key and a `user_id` in its body; it does
 not take `X-User-Identity` because issuing that value is what the route does.
 `/v1/ielts/speaking/questions` takes neither credential and is described in
 the Speaking grading section. The create, refresh, and complete
-`/v1/speaking/audio/uploads` routes require an API key with `speaking.grade`
+`/v2/speaking/audio/uploads` routes require an API key with `speaking.grade`
 and bind the recording to the same End-User ID. Refresh and complete require
 `X-User-Identity`, including when AIHUB assigned the ID at creation.
 
@@ -1487,7 +1487,7 @@ nothing. To store a recording as a durable AIHUB asset, upload it directly to
 object storage instead. Audio bytes never pass through AIHUB. The create,
 refresh, and complete routes all require an API key with `speaking.grade`.
 
-1. `POST /v1/speaking/audio/uploads` with
+1. `POST /v2/speaking/audio/uploads` with
    `{ "content_type": "audio/wav", "byte_size": 204800 }`. It answers `201`
    with an `asset_id`, an `upload_url`, `method: "PUT"`, the two headers you
    must send unchanged (`Content-Type`, `Content-Length`), `expires_at` for
@@ -1496,13 +1496,13 @@ refresh, and complete routes all require an API key with `speaking.grade`.
    on refresh, completion, and grading requests for that recording.
 2. `PUT` the bytes to `upload_url` with exactly those headers, within five
    minutes.
-3. `POST /v1/speaking/audio/uploads/{asset_id}/complete` within one hour of
+3. `POST /v2/speaking/audio/uploads/{asset_id}/complete` within one hour of
    step 1. It verifies the stored object's type and size, then answers `201`
    with the asset and `retention_expires_at` 30 days later. Repeating a
    successful completion answers `200` with the same asset.
 
 ```bash
-curl -sS -X POST "$AIHUB_BASE_URL/v1/speaking/audio/uploads" \
+curl -sS -X POST "$AIHUB_BASE_URL/v2/speaking/audio/uploads" \
   -H "X-API-Key: $AIHUB_API_KEY" \
   -H "X-User-Identity: $ASSERTION" \
   -H 'Content-Type: application/json' \
@@ -1524,7 +1524,7 @@ curl -sS -X POST "$AIHUB_BASE_URL/v1/speaking/audio/uploads" \
 ```
 
 The URL is short-lived while the upload stays open for an hour. If it expires
-first, `POST /v1/speaking/audio/uploads/{asset_id}/refresh` issues a new
+first, `POST /v2/speaking/audio/uploads/{asset_id}/refresh` issues a new
 five-minute URL for the same asset, key, content type, and byte size; it does
 not extend the one-hour window. AIHUB chooses the object key, so no filename
 and no Organization or End-User ID is ever taken from your request body.
@@ -1544,7 +1544,7 @@ Each Organization is limited to **8** open upload intents, **60** new intents
 per rolling hour, and **5 GiB** of stored Audio at once (completed assets plus
 what open intents may still store). These cap the Organization across all of
 its API keys, not one key. Past either intent limit,
-`POST /v1/speaking/audio/uploads` answers `429 RATE_LIMITED` with
+`POST /v2/speaking/audio/uploads` answers `429 RATE_LIMITED` with
 `retry_after_ms`; past the storage limit it answers `429 QUOTA_EXCEEDED`. Either
 refusal returns no `upload_url` and creates no intent. An intent that expires
 unused frees its slot, so abandoning an upload never blocks the next one.

@@ -202,9 +202,11 @@ export function routeCompatibilityMatrix(): readonly RouteCompatibilityEntry[] {
       }
 
       const flowDependencies =
-        UPLOAD_FLOW_DEPENDENCIES[
-          route.id as keyof typeof UPLOAD_FLOW_DEPENDENCIES
-        ];
+        route.id in UPLOAD_FLOW_DEPENDENCIES
+          ? UPLOAD_FLOW_DEPENDENCIES[
+              route.id as OperationId | keyof typeof PUBLIC_ROUTES
+            ]
+          : undefined;
 
       return {
         major,
