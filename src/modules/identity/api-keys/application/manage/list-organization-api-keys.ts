@@ -13,16 +13,35 @@ export interface ListOrganizationApiKeysCommand {
   readonly context: RequestContext;
   readonly userId: string;
   readonly organizationId: string;
+  /** Keyset position from a previous page's `next`; absent reads the first page. */
+  readonly after?: {
+    readonly createdAt: Date;
+    readonly id: string;
+  };
+  readonly limit: number;
+}
+
+export interface OrganizationApiKeyCursorPosition {
+  readonly createdAt: string;
+  readonly id: string;
+}
+
+export interface OrganizationApiKeyPage {
+  readonly keys: readonly OrganizationApiKeyView[];
+  /** Present only when a further page exists; its last row is this page's last key. */
+  readonly next?: OrganizationApiKeyCursorPosition;
 }
 
 /**
- * Reads an Organization's live API-key inventory for an authorized owner or
- * admin.
+ * Reads one page of an Organization's live API-key inventory for an
+ * authorized owner or admin (ADR-0248).
  *
  * A suspended Organization is denied, matching the open-invitation listing
  * rather than the self-roster: both are organization-scoped management lists
  * behind this authority, while the roster is a caller's own view across every
- * Organization and is a different shape.
+ * Organization and is a different shape. Pagination changes only the
+ * response size: admission is re-evaluated on every page by the caller
+ * surface, and the store's newest-first order is projected unchanged.
  */
 export class ListOrganizationApiKeys {
   constructor(
@@ -36,7 +55,7 @@ export class ListOrganizationApiKeys {
 
   async list(
     input: ListOrganizationApiKeysCommand,
-  ): Promise<readonly OrganizationApiKeyView[]> {
+  ): Promise<OrganizationApiKeyPage> {
     const admission = await admitOrganizationApiKey(this.membership, {
       context: input.context,
       userId: input.userId,
@@ -47,14 +66,34 @@ export class ListOrganizationApiKeys {
       throw admission.refusal;
     }
 
-    const now = this.now();
-    const keys = await this.apiKeys.listApiKeys({
+    const records = await this.apiKeys.listApiKeys({
       context: input.context,
       organizationId: input.organizationId,
+      ...(input.after === undefined ? {} : { after: input.after }),
+      limit: input.limit + 1,
     });
+
+    const hasNext = records.length > input.limit;
+    const pageRecords = hasNext ? records.slice(0, input.limit) : records;
 
     // The store settles which keys and in what order; this only projects the
     // published lifecycle onto each one.
-    return keys.map((key) => organizationApiKeyView(key, now));
+    const now = this.now();
+    const keys = pageRecords.map((key) => organizationApiKeyView(key, now));
+
+    if (!hasNext) {
+      return { keys };
+    }
+
+    const last = pageRecords[pageRecords.length - 1];
+    return last === undefined
+      ? { keys }
+      : {
+          keys,
+          next: {
+            createdAt: last.createdAt.toISOString(),
+            id: last.apiKeyId,
+          },
+        };
   }
 }

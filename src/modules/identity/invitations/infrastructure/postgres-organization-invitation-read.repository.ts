@@ -9,6 +9,7 @@ import {
   invalidIdentityData,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
+import { isValidPageRequest } from '@/modules/identity/shared/infrastructure/page-request';
 import {
   type IdentityRepositoryClient,
   identityTransaction,
@@ -35,14 +36,7 @@ export class PostgresOrganizationInvitationReadRepository
       input.organizationId.trim().length === 0 ||
       !(input.now instanceof Date) ||
       Number.isNaN(input.now.getTime()) ||
-      typeof input.limit !== 'number' ||
-      !Number.isInteger(input.limit) ||
-      input.limit <= 0 ||
-      (input.after !== undefined &&
-        (!(input.after.createdAt instanceof Date) ||
-          Number.isNaN(input.after.createdAt.getTime()) ||
-          typeof input.after.id !== 'string' ||
-          input.after.id.trim().length === 0))
+      !isValidPageRequest(input.limit, input.after)
     ) {
       throw invalidInvitationInput();
     }

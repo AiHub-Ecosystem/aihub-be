@@ -1834,8 +1834,11 @@ Rules that hold for every collection route:
   response without `next_cursor` as the last page.
 - Send only the query parameters a route documents. A route answers
   `400 INVALID_REQUEST` to any other, including on routes that once ignored them.
-- `GET /v1/organizations/{organization_id}/api-keys` is not paginated: it lists
-  only active keys, and an Organization holds at most 50 of them.
+- `GET /v1/organizations/{organization_id}/api-keys` lists only active
+  customer keys and is paginated: follow `data.next_cursor` until it is
+  `null`. Self-serve key creation stops at 50 customer keys per
+  Organization; keys an operator issues for you can take the total higher,
+  and every one of them is reachable by following the cursor.
 
 A cursor represents a position in the collection order and never conveys authorization:
 caller permissions, tenant scope, and Organization active status are re-evaluated on

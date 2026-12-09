@@ -73,6 +73,9 @@ export class RotateOrganizationApiKey {
       await this.apiKeys.listApiKeys({
         context: input.context,
         organizationId: input.organizationId,
+        // A lookup, not a listing: pagination (ADR-0248) must never hide the
+        // key being rotated behind a page boundary.
+        limit: Number.MAX_SAFE_INTEGER,
       })
     ).find((key) => key.apiKeyId === input.apiKeyId);
     const retiredAllowedEnvironments = retired?.allowedEnvironments ?? [];

@@ -16,7 +16,10 @@ import {
   CREATE_ORGANIZATION_API_KEY,
   type CreateOrganizationApiKeyPort,
 } from '@/modules/identity/api-keys/application/manage/create-organization-api-key.port';
-import type { ListOrganizationApiKeysCommand as ListOrganizationApiKeysInput } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
+import type {
+  ListOrganizationApiKeysCommand as ListOrganizationApiKeysInput,
+  OrganizationApiKeyPage,
+} from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import {
   LIST_ORGANIZATION_API_KEYS,
   type ListOrganizationApiKeysPort,
@@ -102,9 +105,7 @@ export class RevokeOrganizationApiKeyHandler
   }
 }
 
-export class ListOrganizationApiKeysQuery extends Query<
-  readonly OrganizationApiKeyView[]
-> {
+export class ListOrganizationApiKeysQuery extends Query<OrganizationApiKeyPage> {
   constructor(readonly input: ListOrganizationApiKeysInput) {
     super();
   }
@@ -121,7 +122,7 @@ export class ListOrganizationApiKeysHandler
 
   execute(
     query: ListOrganizationApiKeysQuery,
-  ): Promise<readonly OrganizationApiKeyView[]> {
+  ): Promise<OrganizationApiKeyPage> {
     return this.useCase.list(query.input);
   }
 }

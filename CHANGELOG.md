@@ -60,6 +60,19 @@ supported during migration, with its published sunset on 2027-11-02.
   verification returns retryable `503 DATABASE_UNAVAILABLE`. A `202` confirms
   durable acceptance without guaranteeing success or a completion deadline.
 
+## [1.27.0] - 2026-12-09
+
+### Changed
+
+- `GET /v1/organizations/{organization_id}/api-keys` is now paginated by
+  `limit` and `cursor` and returns `data.next_cursor` (ADR-0251, accepted
+  under the ADR-0134 compatibility rule). The array beside `next_cursor` is
+  one page, not the whole inventory: follow `next_cursor` until it is
+  `null`. An Organization at or below the default page sees the same keys
+  with `next_cursor: null`. Internal keys no longer appear in the inventory
+  and no longer count toward the 50-key Bearer creation limit; operator
+  issuance still bypasses that limit.
+
 ## [1.26.1] - 2026-12-10
 
 ### Changed

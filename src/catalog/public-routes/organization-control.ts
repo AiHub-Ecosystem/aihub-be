@@ -15,13 +15,17 @@ import {
   ReadOrganizationIdentityConfigResponseSchema,
   SetOrganizationIdentityConfigRequestSchema,
 } from '@/contracts/organization/identity-config';
+import {
+  DEFAULT_COLLECTION_PAGE_SIZE,
+  MAX_COLLECTION_PAGE_SIZE,
+} from '@/contracts/organization/pagination';
 
 export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
   'organizations.apiKeys.list': {
     openApi: {
       summary: 'List an organization API key inventory',
       description:
-        'Returns the organization live API keys as metadata only. Revoked keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate.',
+        'Returns one page of the organization live customer API keys as metadata only, paginated by limit and an opaque cursor (ADR-0248). Revoked and internal keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate. A traversal is a live read, not a snapshot: rows added before the cursor appear after a restart, and rows revoked or expiring mid-traversal can disappear.',
       parameters: [
         {
           name: 'organization_id',
@@ -29,6 +33,27 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
           required: true,
           description: 'The organization whose API keys are listed.',
           schema: { $ref: '#/components/schemas/OrganizationId' },
+        },
+        {
+          name: 'limit',
+          in: 'query',
+          required: false,
+          description:
+            'API keys per page. A value outside the range is rejected rather than clamped, because a silently shortened page is indistinguishable from the end of the collection.',
+          schema: {
+            type: 'integer',
+            minimum: 1,
+            maximum: MAX_COLLECTION_PAGE_SIZE,
+            default: DEFAULT_COLLECTION_PAGE_SIZE,
+          },
+        },
+        {
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          description:
+            'Opaque position from a previous `next_cursor`. Bound to the organization it was issued under: replaying it under a different organization is rejected.',
+          schema: { type: 'string', minLength: 1 },
         },
       ],
       successDescription:
@@ -43,7 +68,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ListOrganizationApiKeysResponseSchema,
-    errorStatuses: [401, 403, 429, 500, 503],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.apiKeys.create': {
     cacheControl: { value: 'no-store' },

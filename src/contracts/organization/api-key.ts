@@ -1,7 +1,10 @@
 import { type Static, Type } from '@sinclair/typebox';
 
 import '@/contracts/date-time-format';
-import { ResponseMetaSchema } from '@/contracts/response-meta';
+import {
+  NextCursorSchema,
+  ResponseMetaSchema,
+} from '@/contracts/response-meta';
 
 /**
  * The lifecycle the API publishes, which is wider than the durable column:
@@ -115,14 +118,30 @@ export type OrganizationApiKeySecretResponse = Static<
   typeof OrganizationApiKeySecretResponseSchema
 >;
 
+/** Query parameters of the paginated inventory (ADR-0130, ADR-0248). */
+export const ListOrganizationApiKeysQuerySchema = Type.Object(
+  {
+    limit: Type.Optional(Type.String()),
+    cursor: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export type ListOrganizationApiKeysQuery = Static<
+  typeof ListOrganizationApiKeysQuerySchema
+>;
+
 /**
- * The live-credential inventory: revoked keys are absent, so the response is
- * bounded by the active-key cap and needs no pagination.
+ * One page of the live-credential inventory: revoked and internal keys are
+ * absent, and `next_cursor` is null at the end of the traversal (ADR-0248).
  */
 export const ListOrganizationApiKeysResponseSchema = Type.Object(
   {
     data: Type.Object(
-      { api_keys: Type.Array(OrganizationApiKeySchema) },
+      {
+        api_keys: Type.Array(OrganizationApiKeySchema),
+        next_cursor: NextCursorSchema,
+      },
       { additionalProperties: false },
     ),
     meta: ResponseMetaSchema,

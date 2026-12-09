@@ -35,6 +35,13 @@ export type CreateOrganizationApiKeyRecordResult =
 export interface ListOrganizationApiKeysInput {
   readonly context: RequestContext;
   readonly organizationId: string;
+  /** Rows to return; callers inflated by one ask for `limit + 1` to detect a following page. */
+  readonly limit: number;
+  /** Keyset position: rows strictly after this (createdAt, id) in newest-first order (ADR-0248). */
+  readonly after?: {
+    readonly createdAt: Date;
+    readonly id: string;
+  };
 }
 
 /**

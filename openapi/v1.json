@@ -8,7 +8,7 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.26.1"
+    "version": "1.27.0"
   },
   "servers": [
     {
@@ -7062,7 +7062,7 @@
       "get": {
         "operationId": "organizations.apiKeys.list",
         "summary": "List an organization API key inventory",
-        "description": "Returns the organization live API keys as metadata only. Revoked keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate.",
+        "description": "Returns one page of the organization live customer API keys as metadata only, paginated by limit and an opaque cursor (ADR-0248). Revoked and internal keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate. A traversal is a live read, not a snapshot: rows added before the cursor appear after a restart, and rows revoked or expiring mid-traversal can disappear.",
         "x-identity-scope": "organization",
         "security": [
           {
@@ -7081,6 +7081,28 @@
             "schema": {
               "$ref": "#/components/schemas/OrganizationId"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "API keys per page. A value outside the range is rejected rather than clamped, because a silently shortened page is indistinguishable from the end of the collection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under: replaying it under a different organization is rejected.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -7096,7 +7118,7 @@
                     "data": {
                       "additionalProperties": true,
                       "type": "object",
-                      "required": ["api_keys"],
+                      "required": ["api_keys", "next_cursor"],
                       "properties": {
                         "api_keys": {
                           "type": "array",
@@ -7207,6 +7229,17 @@
                               }
                             }
                           }
+                        },
+                        "next_cursor": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -7225,6 +7258,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -7501,11 +7537,36 @@
             "schema": {
               "$ref": "#/components/schemas/OrganizationId"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "API keys per page. A value outside the range is rejected rather than clamped, because a silently shortened page is indistinguishable from the end of the collection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under: replaying it under a different organization is rejected.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Success; same headers as GET, without a response body."
+          },
+          "400": {
+            "description": "Same status as GET, without a response body."
           },
           "401": {
             "description": "Same status as GET, without a response body."
