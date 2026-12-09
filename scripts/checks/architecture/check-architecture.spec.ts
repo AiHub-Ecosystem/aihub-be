@@ -334,7 +334,7 @@ describe('cross-module import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/authenticated-request.ts',
+        'src/modules/identity/shared/presentation/user-identity/authenticated-request.ts',
       ),
     ).toBe(true);
     // Another Identity presentation file remains private.
@@ -721,7 +721,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'gateway',
       files: {
         'presentation/probe.spec.ts':
-          "import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';\nexport type Probe = AuthenticatedRequest;\n",
+          "import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';\nexport type Probe = AuthenticatedRequest;\n",
       },
     },
   ].map(({ name, folder, rule, module, files }) => ({
@@ -903,13 +903,13 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/require-operation.decorator.ts',
+        'src/modules/identity/shared/presentation/access-control/require-operation.decorator.ts',
       ),
     ).toBe(true);
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/graded-request.decorator.ts',
+        'src/modules/identity/shared/presentation/access-control/graded-request.decorator.ts',
       ),
     ).toBe(true);
     // A file that is neither exported nor a decorator stays private, which is

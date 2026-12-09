@@ -5,7 +5,7 @@ import {
   DEFAULT_COLLECTION_PAGE_SIZE,
   MAX_COLLECTION_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   isMemberCursorPosition,
   parseOrganizationMembershipQuery as parseValidatedQuery,

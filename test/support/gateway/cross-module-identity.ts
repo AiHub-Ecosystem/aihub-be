@@ -15,15 +15,15 @@ export {
   GRADED_REQUEST_GUARDS,
   GRADED_REQUEST_INTERCEPTORS,
   GRADED_REQUEST_OPERATIONS,
-} from '@/modules/identity/shared/presentation/graded-request.decorator';
+} from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
 export {
   REQUIRED_API_KEY_SCOPE_METADATA,
   RequireApiKeyScope,
-} from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
+} from '@/modules/identity/shared/presentation/access-control/require-api-key-scope.decorator';
 export {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   REQUIRED_OPERATION_METADATA,
-} from '@/modules/identity/shared/presentation/require-operation.decorator';
+} from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 export {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,

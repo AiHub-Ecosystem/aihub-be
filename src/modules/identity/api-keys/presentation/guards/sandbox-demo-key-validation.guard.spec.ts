@@ -5,7 +5,7 @@ import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { SandboxDemoKeyValidationGuard } from './sandbox-demo-key-validation.guard';
 
 const CONFIG = {

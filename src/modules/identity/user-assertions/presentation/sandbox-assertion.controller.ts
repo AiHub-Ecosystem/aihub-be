@@ -23,7 +23,7 @@ import { SandboxApiKeyGuard } from '@/modules/identity/api-keys/presentation/gua
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/authenticated-request';
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   SANDBOX_ASSERTION_MINTER,
   type SandboxAssertionMinterPort,

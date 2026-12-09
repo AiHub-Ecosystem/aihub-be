@@ -18,7 +18,7 @@ const path = require('node:path');
 
 const { writeBootConfig } = require('../boot/ci-boot-config.cjs');
 // The app resolves its request environment from the Host header's hostname
-// (src/modules/identity/shared/presentation/request-environment.ts), so the
+// (src/modules/identity/shared/presentation/user-identity/request-environment.ts), so the
 // scanner must use this exact name. The job adds it to the runner's
 // /etc/hosts pointing at 127.0.0.1.
 const DAST_PRODUCTION_HOST = 'dast.aihub.invalid';

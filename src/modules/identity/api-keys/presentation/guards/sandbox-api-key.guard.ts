@@ -15,11 +15,11 @@ import {
   forbidden,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   type RequestEnvironmentConfig,
   resolveAihubEnvironment,
-} from '@/modules/identity/shared/presentation/request-environment';
+} from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import {
   SANDBOX_ASSERTION_POLICY,
   type SandboxAssertionPolicyPort,

@@ -14,8 +14,8 @@ import {
   authenticateApiKey,
   forbidden,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
-import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 export const PRACTICE_CONTENT_API_KEY_SCOPES = [

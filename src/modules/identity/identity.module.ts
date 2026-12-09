@@ -170,7 +170,7 @@ import { createIdentityTransactionRunner } from './shared/infrastructure/postgre
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';
 import { RedisIdentityStore } from './shared/infrastructure/redis/redis-identity.store';
 import { SandboxManagementGuard } from './shared/presentation/sandbox-management.guard';
-import { UserIdentityGuard } from './shared/presentation/user-identity.guard';
+import { UserIdentityGuard } from './shared/presentation/user-identity/user-identity.guard';
 import {
   JWKS_CACHE,
   type JwksCachePort,

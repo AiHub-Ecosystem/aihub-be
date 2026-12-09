@@ -12,6 +12,7 @@ import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
+import { REQUIRED_OPERATION_METADATA } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
@@ -27,7 +28,6 @@ import {
   type RequestEnvironmentConfig,
   isLocalAuthBypassEnabled,
 } from './request-environment';
-import { REQUIRED_OPERATION_METADATA } from './require-operation.decorator';
 import { resolveRequestUserIdentity } from './resolve-user-identity';
 
 @Injectable()

@@ -35,17 +35,17 @@ import {
   forwardedVisitorIp,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import {
+  ADDITIONAL_OPERATION_SCOPES_METADATA,
+  REQUIRED_OPERATION_METADATA,
+} from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   LOCAL_DEVELOPMENT_ORGANIZATION_ID,
   type RequestEnvironmentConfig,
   isLocalAuthBypassEnabled,
   resolveAihubEnvironment,
-} from '@/modules/identity/shared/presentation/request-environment';
-import {
-  ADDITIONAL_OPERATION_SCOPES_METADATA,
-  REQUIRED_OPERATION_METADATA,
-} from '@/modules/identity/shared/presentation/require-operation.decorator';
+} from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { openMeteringEvidence } from '@/modules/metering/public/metering-evidence';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 

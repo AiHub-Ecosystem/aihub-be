@@ -7,7 +7,7 @@ import {
   computeScopeHash,
   encodeCursor,
   tryDecodeCursor,
-} from '@/modules/identity/shared/presentation/cursor-codec';
+} from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 
 /** The version the audit trail wrote before it moved to the shared codec. */
 const LEGACY_CURSOR_VERSION = 1;

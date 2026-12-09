@@ -47,7 +47,7 @@ import {
   type OrganizationMembershipRole,
   type OrganizationMembershipStatus,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   applyTestAuthModuleOverrides,
   createTestAuthMocks,

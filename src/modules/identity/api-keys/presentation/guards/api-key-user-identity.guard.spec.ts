@@ -6,8 +6,8 @@ import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
-import { REQUIRED_API_KEY_SCOPE_METADATA } from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
+import { REQUIRED_API_KEY_SCOPE_METADATA } from '@/modules/identity/shared/presentation/access-control/require-api-key-scope.decorator';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import type {
   ResolvedUserIdentity,
   UserIdentityInput,

@@ -3,7 +3,7 @@ import {
   DEFAULT_ROSTER_PAGE_SIZE,
   MAX_ROSTER_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 
 import {
   parseOrganizationRosterQuery,

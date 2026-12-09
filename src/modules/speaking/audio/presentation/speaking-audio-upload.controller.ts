@@ -24,11 +24,11 @@ import {
 } from '@/contracts/speaking/audio-upload';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/guards/api-key-user-identity.guard';
+import { RequireApiKeyScope } from '@/modules/identity/shared/presentation/access-control/require-api-key-scope.decorator';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/authenticated-request';
-import { RequireApiKeyScope } from '@/modules/identity/shared/presentation/require-api-key-scope.decorator';
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   SPEAKING_AUDIO_UPLOAD_SERVICE,
   type SpeakingAudioUploadGrant,

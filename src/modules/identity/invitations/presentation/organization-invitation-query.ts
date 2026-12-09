@@ -1,7 +1,7 @@
 import { isRecord } from '@/common/is-record';
 import type { ListOpenOrganizationInvitationsQuery } from '@/contracts/organization/invitation';
-import { decodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
-import { parsePageLimit } from '@/modules/identity/shared/presentation/page-limit';
+import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
+import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
 export interface InvitationCursorPosition {
   readonly createdAt: string;

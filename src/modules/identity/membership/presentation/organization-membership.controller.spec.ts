@@ -36,7 +36,7 @@ import {
   type OrganizationMembershipPort,
   type OrganizationRosterOrganization,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { rosterCursorScope } from './organization-roster-query';
 
 const ORGANIZATION_ROSTER_PATH =

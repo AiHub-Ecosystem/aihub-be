@@ -166,7 +166,7 @@ Key operational rule: **Never store Organization API Keys in frontend or mobile 
 
 **Deployment hostname is the source of truth for the environment.** API keys bind to `allowed_environments` but cannot dictate the environment of an incoming request.
 
-→ Implemented, with caveats that the `Host` header is client-provided and requires reverse-proxy validation: [`05-auth-identity.md` §G.11](superpowers/specs/2026-09-07-aihub/05-auth-identity.md). Code: `src/modules/identity/shared/presentation/request-environment.ts`.
+→ Implemented, with caveats that the `Host` header is client-provided and requires reverse-proxy validation: [`05-auth-identity.md` §G.11](superpowers/specs/2026-09-07-aihub/05-auth-identity.md). Code: `src/modules/identity/shared/presentation/user-identity/request-environment.ts`.
 
 ---
 

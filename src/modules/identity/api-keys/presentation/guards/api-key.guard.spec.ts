@@ -9,11 +9,11 @@ import type {
   ApiKeyAuthenticatorPort,
   AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   REQUIRED_OPERATION_METADATA,
-} from '@/modules/identity/shared/presentation/require-operation.decorator';
+} from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { ApiKeyGuard } from './api-key.guard';
 
 // writing.task1.grade requires the `writing.grade` Scope.

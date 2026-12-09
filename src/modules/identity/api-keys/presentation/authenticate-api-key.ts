@@ -12,11 +12,11 @@ import {
   sandboxTrialApprovedForMonth,
   sandboxTrialDenied,
 } from '@/modules/identity/sandbox-trial/application/sandbox-trial-policy';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   type RequestEnvironmentConfig,
   resolveAihubEnvironment,
-} from '@/modules/identity/shared/presentation/request-environment';
+} from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { invalidUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
 export const PRACTICE_CONTENT_TRIAL_OPERATION =
