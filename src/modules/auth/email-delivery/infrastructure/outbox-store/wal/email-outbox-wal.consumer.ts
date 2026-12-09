@@ -15,22 +15,27 @@ import {
   backgroundWorkSettled,
   backgroundWorkStarted,
 } from '@/common/http/runtime/background-work-tracker';
-import { EMAIL_DELIVERY_KINDS } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
-  EMAIL_WAL_ADMISSION_KINDS,
-  type EmailWalAdmissionClass,
   MAX_PENDING_EMAIL_REQUESTS,
   emailWalAdmissionClass,
-  freeEmailWalPositions,
 } from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
-import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
   isWalLsn,
 } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler';
+import {
+  type EmailOutboxWalAdmissionContext,
+  RECONNECT_DELAY_MS,
+  admitWalRequest,
+  enqueueWalRequest,
+  isSupportedWalKind,
+  readWalKinds,
+  reconcileQueuedWalRequests,
+  wait,
+} from './email-outbox-wal.admission';
 import {
   type WalCheckpoint,
   WalConnection,
@@ -43,24 +48,9 @@ import {
 } from './email-outbox-wal.liveness';
 import { EmailWalOutputPlugin } from './email-outbox-wal.output-plugin';
 
-const RECONNECT_DELAY_MS = 5_000;
 const DISPATCH_BATCH_WINDOW_MS = 100;
-const RECONCILE_PAGE_SIZE = 100;
 const MAX_PENDING_CHECKPOINTS = 1_000;
 const EMAIL_REQUEST_ID = /^edr_[0-9A-HJKMNP-TV-Z]{26}$/;
-
-const RECONCILE_CLASSES = {
-  startup: ['password_reset', 'protected', 'routine'],
-  protected: ['password_reset', 'protected'],
-  completion: ['password_reset', 'protected', 'routine'],
-} as const;
-
-const wait = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
-type QueuedIdsRead =
-  | { readonly status: 'ids'; readonly ids: readonly string[] }
-  | { readonly status: 'read_failed' | 'stale' };
 
 export interface EmailOutboxWalConsumerOptions {
   readonly enabled?: boolean;
@@ -89,8 +79,22 @@ export class EmailOutboxWalConsumer
   private running: Promise<void> | undefined;
   private connection: WalConnection | undefined;
   private dispatchTimer: NodeJS.Timeout | undefined;
+  private readonly admissionContext: EmailOutboxWalAdmissionContext;
 
-  constructor(private readonly options: EmailOutboxWalConsumerOptions) {}
+  constructor(private readonly options: EmailOutboxWalConsumerOptions) {
+    this.admissionContext = {
+      store: options.store,
+      logger: this.logger,
+      pendingDispatchIds: this.pendingDispatchIds,
+      activeRequests: this.activeRequests,
+      routineRequests: this.routineRequests,
+      requestTimers: this.requestTimers,
+      reportedUnsupportedKinds: this.reportedUnsupportedKinds,
+      owns: (connection) => this.owns(connection),
+      isStopped: () => this.stopped,
+      scheduleDispatchBatch: () => this.scheduleDispatchBatch(),
+    };
+  }
 
   onModuleInit(): void {
     if (this.options.enabled === false) return;
@@ -139,7 +143,11 @@ export class EmailOutboxWalConsumer
             this.logger,
           ),
         );
-        initialize = this.reconcileQueuedRequests(connection, 'startup');
+        initialize = reconcileQueuedWalRequests(
+          this.admissionContext,
+          connection,
+          'startup',
+        );
         void initialize.catch(() => service.stop());
       });
       service.on('error', () =>
@@ -188,16 +196,26 @@ export class EmailOutboxWalConsumer
           });
         }
         while (this.owns(connection) && this.retentionFull(connection)) {
-          await this.reconcileQueuedRequests(connection, 'protected');
+          await reconcileQueuedWalRequests(
+            this.admissionContext,
+            connection,
+            'protected',
+          );
           if (!this.owns(connection) || !this.retentionFull(connection)) break;
           await wait(RECONNECT_DELAY_MS);
         }
         if (!this.owns(connection)) return;
-        const kinds = await this.readKinds(ids, connection);
+        const kinds = await readWalKinds(
+          this.admissionContext,
+          ids,
+          connection,
+        );
         if (!this.owns(connection) || kinds === undefined) return;
         // A kind only a newer release knows keeps its queued row for that
         // release's reconciliation; it must not hold this checkpoint (#2005).
-        const supported = ids.filter((id) => this.isSupported(kinds.get(id)));
+        const supported = ids.filter((id) =>
+          isSupportedWalKind(this.admissionContext, kinds.get(id)),
+        );
         const checkpoint: WalCheckpoint = {
           lsn: message.commitEndLsn,
           remaining: supported.length,
@@ -210,7 +228,8 @@ export class EmailOutboxWalConsumer
           entries.push(checkpoint);
           connection.requestCheckpoints.set(id, entries);
           if (
-            !(await this.admit(
+            !(await admitWalRequest(
+              this.admissionContext,
               id,
               emailWalAdmissionClass(kinds.get(id)),
               connection,
@@ -267,172 +286,6 @@ export class EmailOutboxWalConsumer
       connection.requestCheckpoints.size >= MAX_PENDING_EMAIL_REQUESTS
     );
   }
-
-  /**
-   * Fill available positions without waiting for routine retries. While WAL
-   * applies backpressure, recheck protected rows so unused reserved positions
-   * remain useful even for a reset committed behind the blocked message.
-   */
-  private async reconcileQueuedRequests(
-    connection: WalConnection,
-    mode: 'startup' | 'protected' | 'completion',
-  ): Promise<void> {
-    if (mode !== 'protected') connection.reconciliationPending = false;
-    for (const admissionClass of RECONCILE_CLASSES[mode]) {
-      while (this.owns(connection)) {
-        const capacity = this.freePositions(admissionClass);
-        if (capacity <= 0) {
-          if (mode !== 'protected') connection.reconciliationPending = true;
-          break;
-        }
-        const limit = Math.min(RECONCILE_PAGE_SIZE, capacity);
-        const read = await this.readQueuedIds(
-          connection,
-          {
-            kinds: EMAIL_WAL_ADMISSION_KINDS[admissionClass],
-            excludeIds: [
-              ...new Set([
-                ...this.pendingDispatchIds,
-                ...this.activeRequests,
-                ...this.requestTimers.keys(),
-              ]),
-            ],
-            limit,
-          },
-          mode,
-        );
-        if (!this.owns(connection)) return;
-        if (read.status !== 'ids') return;
-        if (!read.ids.every((id) => this.tryAdmit(id, admissionClass))) {
-          connection.reconciliationPending = true;
-          return;
-        }
-        if (read.ids.length < limit) break;
-      }
-    }
-  }
-
-  /**
-   * A reconciliation read that rejects keeps the interrupted admission and its
-   * retry in the current handler. One failure log opens the episode and one
-   * recovery log closes it, never one per five-second retry (#2220). A
-   * completion-driven read leaves its retry outside the dispatch drain.
-   */
-  private async readQueuedIds(
-    connection: WalConnection,
-    input: Parameters<EmailDispatchWalReadPort['queuedIds']>[0],
-    mode: 'startup' | 'protected' | 'completion',
-  ): Promise<QueuedIdsRead> {
-    while (this.owns(connection)) {
-      try {
-        const ids = await this.options.store.queuedIds(input);
-        if (!this.owns(connection)) return { status: 'stale' };
-        connection.reportReadRecovered(input.kinds);
-        return { status: 'ids', ids };
-      } catch (error) {
-        if (!this.owns(connection)) return { status: 'stale' };
-        connection.reportReadFailed(error, input.kinds);
-        if (mode === 'completion') {
-          connection.reconciliationPending = true;
-          connection.retryReconciliation(
-            RECONNECT_DELAY_MS,
-            () => this.reconcileQueuedRequests(connection, 'completion'),
-            () => this.owns(connection),
-          );
-          return { status: 'read_failed' };
-        }
-        await wait(RECONNECT_DELAY_MS);
-      }
-    }
-    return { status: 'stale' };
-  }
-
-  private async readKinds(
-    ids: readonly string[],
-    connection: WalConnection,
-  ): Promise<ReadonlyMap<string, string> | undefined> {
-    if (ids.length === 0) return new Map();
-    while (this.owns(connection)) {
-      try {
-        return await this.options.store.readKinds(ids);
-      } catch {
-        if (!this.owns(connection)) return undefined;
-        await wait(RECONNECT_DELAY_MS);
-      }
-    }
-    return undefined;
-  }
-
-  /** A missing row keeps the supported path, as before. */
-  private isSupported(kind: string | undefined): boolean {
-    if (kind === undefined || EMAIL_DELIVERY_KINDS.some((k) => k === kind)) {
-      return true;
-    }
-    recordEmailOutboxUnsupportedKind();
-    if (!this.reportedUnsupportedKinds.has(kind)) {
-      this.reportedUnsupportedKinds.add(kind);
-      this.logger.warn({ event: 'email_outbox_unsupported_kind', kind });
-    }
-    return false;
-  }
-
-  private async admit(
-    id: string,
-    admissionClass: EmailWalAdmissionClass,
-    connection: WalConnection,
-  ): Promise<boolean> {
-    while (this.owns(connection) && !this.tryAdmit(id, admissionClass)) {
-      await this.reconcileQueuedRequests(connection, 'protected');
-      if (!this.owns(connection)) return false;
-      await wait(RECONNECT_DELAY_MS);
-    }
-    return this.owns(connection);
-  }
-
-  private tryAdmit(
-    id: string,
-    admissionClass: EmailWalAdmissionClass,
-  ): boolean {
-    if (this.stopped) return false;
-    if (this.isTracked(id)) return true;
-    if (this.freePositions(admissionClass) <= 0) return false;
-    if (admissionClass === 'routine') this.routineRequests.add(id);
-    this.enqueue(id);
-    return true;
-  }
-
-  private freePositions(admissionClass: EmailWalAdmissionClass): number {
-    return freeEmailWalPositions(
-      {
-        pending: this.pendingRequestCount(),
-        routine: this.routineRequests.size,
-      },
-      admissionClass,
-    );
-  }
-
-  private isTracked(id: string): boolean {
-    return (
-      this.requestTimers.has(id) ||
-      this.activeRequests.has(id) ||
-      this.pendingDispatchIds.has(id)
-    );
-  }
-
-  private pendingRequestCount(): number {
-    return (
-      this.pendingDispatchIds.size +
-      this.requestTimers.size +
-      this.activeRequests.size
-    );
-  }
-
-  private enqueue(id: string): void {
-    if (this.isTracked(id)) return;
-    this.pendingDispatchIds.add(id);
-    this.scheduleDispatchBatch();
-  }
-
   /**
    * Hands every pending id to one claim, which ranks by kind priority, FIFO
    * and invitation fair share before taking a batch (#2005). One batch runs at
@@ -486,7 +339,11 @@ export class EmailOutboxWalConsumer
         connection.reconciliationRetryTimer === undefined &&
         !this.stopped
       ) {
-        await this.reconcileQueuedRequests(connection, 'completion');
+        await reconcileQueuedWalRequests(
+          this.admissionContext,
+          connection,
+          'completion',
+        );
       }
       this.dispatching = false;
       backgroundWorkSettled();
@@ -523,7 +380,7 @@ export class EmailOutboxWalConsumer
       id,
       setTimeout(() => {
         this.requestTimers.delete(id);
-        this.enqueue(id);
+        enqueueWalRequest(this.admissionContext, id);
       }, due - now),
     );
   }
