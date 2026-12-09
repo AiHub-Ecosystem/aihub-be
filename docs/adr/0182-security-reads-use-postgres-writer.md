@@ -32,3 +32,31 @@ Authorization follows current revocation and identity-policy state, at the
 cost of additional reads on the writer. #2020 owns the routing change and tests;
 it must check pool budgets against #560 before adding another database pool.
 This ADR records the target policy, not implementation evidence.
+
+## Authorization source-of-truth inventory
+
+The durable API-key, Organization Identity Configuration and audit reads routed
+by #2020 use the Production writer. Sandbox uses its restricted control-plane
+login against that same primary, as required by the deployment realm boundary
+in [ADR-0244](0244-sandbox-is-its-own-deployment-secret-realm.md) and #351.
+
+The Sandbox trial dispatch recheck (#2356) selects
+`CONTROL_PLANE_PRISMA_CLIENT` in Production. In Sandbox it selects
+`CONTROL_PLANE_READ_PRISMA_CLIENT`, whose restricted login reaches the
+Production primary containing trial credentials. Sandbox's control-plane writer
+belongs to its own database and cannot supply those credentials. Both routes
+project `pg_is_in_recovery()` alongside the exact Organization, API-key,
+End-User and trial-scope lookup. A standby projection refuses dispatch with the
+existing generic `UNAUTHORIZED` response. Primary outages retain the existing
+identity-store error mapping and never trigger a replica fallback.
+
+This reuses the existing pools and connection settings. The restricted Sandbox
+login keeps its existing privileges. The approved UTC month, Sandbox request
+environment, expiry, Organization status and required `writing` entitlement
+remain authorization predicates immediately before downstream dispatch.
+
+`sandbox-trial-dispatch.module.spec.ts` keeps distinct writer and read clients,
+holds the reader on the pre-transition valid snapshot and checks real gateway
+dispatch refusal for revocation, expiry, suspension and entitlement removal.
+The Sandbox cases mark that snapshot as a standby result. The database lane
+also checks the query against PostgreSQL and the four committed transitions.
