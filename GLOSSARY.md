@@ -514,7 +514,8 @@ _Avoid_: cache trust
 
 **Identity Cache Freshness Deadline**:
 The absolute time until an Identity Cache Entry may be used. Storage expiry may
-shorten this window but cannot extend it.
+shorten this window but cannot extend it. At a process-local tier, the entry is
+bounded by elapsed process time instead of wall-clock time.
 _Avoid_: cache TTL
 
 **Signed User Assertion**:

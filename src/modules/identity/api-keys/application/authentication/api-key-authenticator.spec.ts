@@ -84,10 +84,17 @@ class FakeCache implements ApiKeyCachePort {
   missCalls = 0;
   fillTicketCalls = 0;
   setFreshUntil: number | undefined;
+  issuedTicket: ApiKeyCacheFillTicket | undefined;
+  setTicket: ApiKeyCacheFillTicket | undefined;
 
   beginPositiveFill(): ApiKeyCacheFillTicket {
     this.fillTicketCalls += 1;
-    return { freshUntil: Date.now() + 60_000, invalidationSequence: 0 };
+    this.issuedTicket = {
+      freshUntil: Date.now() + 60_000,
+      elapsedFreshUntil: performance.now() + 60_000,
+      invalidationSequence: 0,
+    };
+    return this.issuedTicket;
   }
 
   get(_hashHex: string): Promise<ApiKeyRecord | null | undefined> {
@@ -102,6 +109,7 @@ class FakeCache implements ApiKeyCachePort {
   ): Promise<void> {
     const freshUntil = ticket?.freshUntil;
     this.setCalls += 1;
+    this.setTicket = ticket;
     this.setFreshUntil = freshUntil;
     this.value =
       freshUntil !== undefined && freshUntil <= Date.now() ? undefined : record;
@@ -514,6 +522,21 @@ describe('ApiKeyAuthenticator', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('hands the ticket taken before the lookup to the cache unchanged, so its elapsed deadline survives the durable read', async () => {
+    const { authenticator, cache } = createAuthenticator();
+
+    await authenticator.authenticate({
+      value: VALID_KEY,
+      environment: 'production',
+      clientIp: '203.0.113.10',
+    });
+
+    expect(cache.fillTicketCalls).toBe(1);
+    expect(cache.issuedTicket?.elapsedFreshUntil).toBeDefined();
+    // Same object, not a rebuilt copy that could drop the elapsed deadline.
+    expect(cache.setTicket).toBe(cache.issuedTicket);
   });
 
   it('rejects a new hash at flight capacity while coalescing an existing hash', async () => {
