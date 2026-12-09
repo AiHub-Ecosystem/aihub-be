@@ -22,7 +22,7 @@ function fakePrisma(rows: readonly unknown[] = []) {
 }
 
 describe('PostgresUsageRetentionRepository', () => {
-  it('uses a strict cutoff and skip-locked keyset batch in a transaction', async () => {
+  it('calls the append-only prune function with batch and cursor in a transaction, never the cutoff', async () => {
     const { client, query, runTransaction } = fakePrisma([
       {
         created_at: new Date('2025-02-01T00:00:00.000Z'),
@@ -50,11 +50,10 @@ describe('PostgresUsageRetentionRepository', () => {
     });
     expect(runTransaction.mock.calls).toHaveLength(1);
     expect(query).toHaveBeenCalledWith(
-      expect.any(String),
-      request.cutoff,
-      null,
-      null,
+      expect.stringContaining('prune_expired_usage_records'),
       1000,
+      null,
+      null,
     );
   });
 
@@ -73,11 +72,10 @@ describe('PostgresUsageRetentionRepository', () => {
     });
 
     expect(query).toHaveBeenCalledWith(
-      expect.any(String),
-      new Date('2025-03-01T00:00:00.000Z'),
+      expect.stringContaining('prune_expired_usage_records'),
+      1000,
       after.createdAt,
       after.requestId,
-      1000,
     );
   });
 

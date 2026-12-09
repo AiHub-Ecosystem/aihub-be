@@ -12,24 +12,12 @@ import {
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 
-export const USAGE_RETENTION_BATCH_SQL = [
-  '  WITH candidates AS (',
-  '    SELECT request_id, created_at',
-  '    FROM usage_records',
-  '    WHERE created_at < $1',
-  '      AND (',
-  '        $2::timestamptz IS NULL',
-  '        OR (created_at, request_id) > ($2::timestamptz, $3::text)',
-  '      )',
-  '    ORDER BY created_at, request_id',
-  '    LIMIT $4',
-  '    FOR UPDATE SKIP LOCKED',
-  '  )',
-  '  DELETE FROM usage_records AS usage',
-  '  USING candidates',
-  '  WHERE usage.request_id = candidates.request_id',
-  '  RETURNING usage.created_at, usage.request_id',
-].join('\n');
+// The prune runs inside a SECURITY DEFINER function that computes its own
+// 13-month cutoff: the runtime role holds no DELETE on usage_records (#298).
+export const USAGE_RETENTION_BATCH_SQL = `
+  SELECT created_at, request_id
+  FROM public.prune_expired_usage_records($1, $2, $3)
+`;
 
 export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
   WITH candidates AS (
@@ -97,10 +85,9 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
         readonly UsageRetentionRow[]
       >(
         USAGE_RETENTION_BATCH_SQL,
-        request.cutoff,
+        request.batchSize,
         request.after?.createdAt ?? null,
         request.after?.requestId ?? null,
-        request.batchSize,
       );
       const cursors = rows.map(cursorFromRow).sort(compareUsageRetentionCursor);
       const nextCursor = cursors[cursors.length - 1];
