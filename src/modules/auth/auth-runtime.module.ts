@@ -1,13 +1,7 @@
-import { internalError } from '@/common/errors/app-error';
 import { Module } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import Redis from 'ioredis';
 
 import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
-import {
-  REDIS_NO_REPLAY_OPTIONS,
-  createRedisClient,
-} from '@/common/redis/create-redis-client';
 import {
   OPAQUE_TOKEN_BINDINGS,
   opaqueTokenIssuer,
@@ -22,14 +16,6 @@ import {
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
-import {
-  RUNTIME_CONNECTION_CONFIGURATION,
-  type RuntimeConnectionConfigurationPort,
-} from '@/modules/secrets/application/runtime-connection-configuration.port';
-import {
-  RUNTIME_SECRET_PROVIDER,
-  type RuntimeSecretProvider,
-} from '@/modules/secrets/application/runtime-secret-provider.port';
 import { SecretsModule } from '@/modules/secrets/secrets.module';
 import { USER_ACCOUNT_REPOSITORY } from './accounts/application/user-account.port';
 import { PostgresUserAccountRepository } from './accounts/infrastructure/postgres-user-account.repository';
@@ -75,8 +61,8 @@ import {
 } from './user-access-tokens/application/revoke-user-access-token.port';
 import { RevokeUserAccessTokenService } from './user-access-tokens/application/revoke-user-access-token.service';
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from './user-access-tokens/application/user-access-token-revocation-record.port';
-import { BloomFilterUserAccessTokenRevocationAdapter } from './user-access-tokens/infrastructure/bloom-filter/bloom-filter-user-access-token-revocation.adapter';
 import { PostgresUserAccessTokenRevocationRepository } from './user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
+import { USER_ACCESS_TOKEN_REVOCATION_PROVIDERS } from './user-access-tokens/infrastructure/user-access-token-revocation.providers';
 import { UserAccessTokenController } from './user-access-tokens/presentation/user-access-token.controller';
 import { VERIFICATION_TOKEN_REPOSITORY } from './verification/application/verification-token-repository.port';
 import {
@@ -84,43 +70,20 @@ import {
   type VerificationTokenPort,
 } from './verification/application/verification-token.port';
 import { PostgresVerificationTokenRepository } from './verification/infrastructure/postgres-verification-token.repository';
-import { userAccessTokenAudience } from './web-sessions/application/access-token/user-access-token-audience';
-import {
-  DPOP_REPLAY_CACHE,
-  type DpopGuardPolicy,
-  type DpopReplayCachePort,
-  USER_ACCESS_DPOP_POLICY,
-} from './web-sessions/application/access-token/user-access-token-dpop.port';
+import { USER_ACCESS_DPOP_POLICY } from './web-sessions/application/access-token/user-access-token-dpop.port';
 import {
   USER_ACCESS_TOKEN_ISSUER,
   USER_ACCESS_TOKEN_VERIFIER,
 } from './web-sessions/application/access-token/user-access-token.port';
 import { REFRESH_SESSION_REPOSITORY } from './web-sessions/application/refresh/refresh-session-repository.port';
 import { REFRESH_TOKEN_ISSUER } from './web-sessions/application/refresh/refresh-token.port';
-import {
-  WEB_SESSION_CLIENT_SECRET,
-  type WebSessionClientSecretPort,
-} from './web-sessions/application/web-session-client-secret.port';
-import { WEB_SESSION_POLICY } from './web-sessions/application/web-session-policy';
-import { WEB_SESSION_REPOSITORY } from './web-sessions/application/web-session-repository.port';
-import {
-  WEB_SESSION_ID,
-  WEB_SESSION_TOKEN_ISSUER,
-  type WebSessionTokenIssuerPort,
-} from './web-sessions/application/web-session-token.port';
+import { WEB_SESSION_CLIENT_SECRET } from './web-sessions/application/web-session-client-secret.port';
 import { CryptoRefreshToken } from './web-sessions/infrastructure/crypto-refresh-token';
-import { JoseDpopProofVerifier } from './web-sessions/infrastructure/jose-dpop-proof.verifier';
-import {
-  JoseUserAccessTokenService,
-  USER_ACCESS_TOKEN_CRYPTO,
-} from './web-sessions/infrastructure/jose-user-access-token.service';
 import { PostgresRefreshSessionRepository } from './web-sessions/infrastructure/postgres-refresh-session.repository';
-import { PostgresWebSessionRepository } from './web-sessions/infrastructure/postgres-web-session.repository';
 import {
-  RedisDpopReplayCache,
-  UNAVAILABLE_DPOP_REPLAY_CACHE,
-} from './web-sessions/infrastructure/redis-dpop-replay-cache';
-import { recordUserAccessTokenUse } from './web-sessions/infrastructure/user-access-token-use-metric';
+  USER_ACCESS_TOKEN_CRYPTO_PROVIDERS,
+  WEB_SESSION_PROVIDERS,
+} from './web-sessions/infrastructure/web-session.providers';
 import { UserAccessJwtGuard } from './web-sessions/presentation/guards/user-access-jwt.guard';
 import {
   OptionalWebSessionClientGuard,
@@ -129,29 +92,6 @@ import {
 import { WebSessionController } from './web-sessions/presentation/web-session/web-session.controller';
 
 /** Shared by User Access JWT verification and DPoP proof `iat` checks. */
-const USER_ACCESS_CLOCK_SKEW_SECONDS = 60;
-
-/** Binds access-token verification to the configured database scope. */
-function createUserAccessTokenCrypto(
-  provider: RuntimeSecretProvider,
-  configuration: ConfigType<typeof appConfig>,
-): JoseUserAccessTokenService {
-  const issuer = configuration.AIHUB_USER_ACCESS_ISSUER?.trim();
-  if (issuer === undefined || issuer.length === 0) {
-    throw internalError('AIHUB_USER_ACCESS_ISSUER is required');
-  }
-  const runtime = provider.getSnapshot().userAccessJwt;
-  return new JoseUserAccessTokenService({
-    privateKeyPem: runtime.privateKeyPem,
-    keyId: runtime.keyId,
-    issuer,
-    audience: userAccessTokenAudience(
-      configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
-    ),
-    expiresInSeconds: 900,
-    clockSkewSeconds: USER_ACCESS_CLOCK_SKEW_SECONDS,
-  });
-}
 
 @Module({
   imports: [
@@ -284,117 +224,8 @@ function createUserAccessTokenCrypto(
       provide: REFRESH_SESSION_REPOSITORY,
       useExisting: PostgresRefreshSessionRepository,
     },
-    {
-      provide: BloomFilterUserAccessTokenRevocationAdapter,
-      inject: [
-        PostgresUserAccessTokenRevocationRepository,
-        RUNTIME_PRISMA_CLIENT,
-        RUNTIME_CONNECTION_CONFIGURATION,
-      ],
-      useFactory: (
-        underlying: PostgresUserAccessTokenRevocationRepository,
-        runtime: PrismaClientHolder,
-        connectionConfig: RuntimeConnectionConfigurationPort,
-      ): BloomFilterUserAccessTokenRevocationAdapter => {
-        const redisUrl = connectionConfig.redisUrl?.trim();
-        let publisher: Redis | undefined;
-        let subscriber: Redis | undefined;
-        if (redisUrl !== undefined && redisUrl.length > 0) {
-          publisher = createRedisClient(redisUrl, {
-            commandTimeoutMs: 500,
-            ...REDIS_NO_REPLAY_OPTIONS,
-          });
-          // arch-check: pub/sub subscriber only, not request-path; it needs the offline queue and unlimited retries so a SUBSCRIBE survives a reconnect (#1993).
-          subscriber = new Redis(redisUrl, {
-            lazyConnect: true,
-            enableOfflineQueue: true,
-            maxRetriesPerRequest: null,
-            connectTimeout: 1_000,
-          });
-          subscriber.on('error', () => undefined);
-        }
-        return new BloomFilterUserAccessTokenRevocationAdapter({
-          underlying,
-          checkStoreReady: (timeoutMs) => runtime.checkConnection(timeoutMs),
-          redisPublisher: publisher,
-          redisSubscriber: subscriber,
-        });
-      },
-    },
-    {
-      provide: USER_ACCESS_TOKEN_REVOCATION_RECORD,
-      useExisting: BloomFilterUserAccessTokenRevocationAdapter,
-    },
-    {
-      // A Redis client exists only when DPoP is on; with `off` nothing connects.
-      provide: DPOP_REPLAY_CACHE,
-      inject: [appConfig.KEY, RUNTIME_CONNECTION_CONFIGURATION],
-      useFactory: (
-        configuration: ConfigType<typeof appConfig>,
-        connectionConfig: RuntimeConnectionConfigurationPort,
-      ): DpopReplayCachePort => {
-        const redisUrl = connectionConfig.redisUrl?.trim();
-        if (
-          configuration.AIHUB_DPOP_MODE === 'off' ||
-          redisUrl === undefined ||
-          redisUrl.length === 0
-        ) {
-          return UNAVAILABLE_DPOP_REPLAY_CACHE;
-        }
-        return new RedisDpopReplayCache(
-          createRedisClient(redisUrl, {
-            commandTimeoutMs: 500,
-            ...REDIS_NO_REPLAY_OPTIONS,
-          }),
-        );
-      },
-    },
-    {
-      provide: USER_ACCESS_DPOP_POLICY,
-      inject: [appConfig.KEY, DPOP_REPLAY_CACHE],
-      useFactory: (
-        configuration: ConfigType<typeof appConfig>,
-        replayCache: DpopReplayCachePort,
-      ): DpopGuardPolicy => ({
-        mode: configuration.AIHUB_DPOP_MODE,
-        recordUse: recordUserAccessTokenUse,
-        verifier: new JoseDpopProofVerifier(replayCache, {
-          clockSkewSeconds: USER_ACCESS_CLOCK_SKEW_SECONDS,
-        }),
-      }),
-    },
-    {
-      // Web Sessions live in their own table beside the four refresh tables, so
-      // they get their own adapter over the same pool: the pool and its shutdown
-      // stay single without this module's data living in one giant class.
-      provide: PostgresWebSessionRepository,
-      inject: [RUNTIME_PRISMA_CLIENT],
-      useFactory: (runtime: PrismaClientHolder): PostgresWebSessionRepository =>
-        new PostgresWebSessionRepository(runtime.prisma),
-    },
-    {
-      provide: WEB_SESSION_REPOSITORY,
-      useExisting: PostgresWebSessionRepository,
-    },
-    {
-      provide: WEB_SESSION_TOKEN_ISSUER,
-      useFactory: (): WebSessionTokenIssuerPort =>
-        opaqueTokenIssuer(WEB_SESSION_POLICY.prefix, WEB_SESSION_POLICY.ttlMs),
-    },
-    {
-      provide: WEB_SESSION_ID,
-      useFactory: () => prefixedIdGenerator(WEB_SESSION_POLICY.prefix),
-    },
-    {
-      // The runtime provider owns the live value; absent local configuration fails closed.
-      provide: WEB_SESSION_CLIENT_SECRET,
-      inject: [RUNTIME_SECRET_PROVIDER],
-      useFactory: (
-        provider: RuntimeSecretProvider,
-      ): WebSessionClientSecretPort => ({
-        resolve: () => provider.getSnapshot().webSession?.clientSecret,
-      }),
-    },
+    ...USER_ACCESS_TOKEN_REVOCATION_PROVIDERS,
+    ...WEB_SESSION_PROVIDERS,
     webSessionServiceProvider,
     {
       provide: PASSWORD_HASHER,
@@ -427,19 +258,7 @@ function createUserAccessTokenCrypto(
       provide: AUTH_CLOCK,
       useFactory: (): AuthClock => ({ now: () => new Date() }),
     },
-    {
-      provide: USER_ACCESS_TOKEN_CRYPTO,
-      useFactory: createUserAccessTokenCrypto,
-      inject: [RUNTIME_SECRET_PROVIDER, appConfig.KEY],
-    },
-    {
-      provide: USER_ACCESS_TOKEN_ISSUER,
-      useExisting: USER_ACCESS_TOKEN_CRYPTO,
-    },
-    {
-      provide: USER_ACCESS_TOKEN_VERIFIER,
-      useExisting: USER_ACCESS_TOKEN_CRYPTO,
-    },
+    ...USER_ACCESS_TOKEN_CRYPTO_PROVIDERS,
     {
       provide: REVOKE_USER_ACCESS_TOKEN,
       useFactory: (
