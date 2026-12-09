@@ -211,6 +211,16 @@ export const PUBLIC_ROUTES = {
 
 export type PublicRouteId = keyof typeof PUBLIC_ROUTES;
 
+/** Every public-route entry with its typed id, in catalog order. */
+export function publicRouteEntries(): readonly (readonly [
+  PublicRouteId,
+  PublicRouteDef,
+])[] {
+  return (Object.keys(PUBLIC_ROUTES) as PublicRouteId[]).map(
+    (id) => [id, PUBLIC_ROUTES[id]] as const,
+  );
+}
+
 const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
   Object.entries(NON_DISPATCH_ROUTE_FAMILIES).flatMap(([family, routes]) =>
     Object.keys(routes).map((id) => [id, family] as const),
@@ -230,6 +240,21 @@ export function publicRoutePaths(
   return 'successorPath' in route && route.successorPath !== undefined
     ? [route.path, route.successorPath]
     : [route.path];
+}
+
+export interface CompatiblePublicRoute {
+  readonly id: PublicRouteId;
+  readonly route: PublicRouteDef;
+  readonly successorPath: string;
+}
+
+/** Every non-dispatch route entry with its declared successor path. */
+export function compatiblePublicRoutes(): readonly CompatiblePublicRoute[] {
+  return publicRouteEntries().flatMap(([id, route]) =>
+    route.successorPath === undefined
+      ? []
+      : [{ id, route, successorPath: route.successorPath }],
+  );
 }
 
 /**

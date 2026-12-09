@@ -79,11 +79,6 @@ interface OperationDefBase {
   readonly cacheControl?: CacheControlPolicy;
   readonly method: 'GET' | 'POST';
   readonly path: string;
-  readonly successor?: {
-    // Stored as string because OperationId is keyof this catalog; route-compatibility validates it via isOperationId.
-    readonly operationId: string | null;
-    readonly impact: string;
-  };
   readonly requiredScope: string;
   readonly identityScope: IdentityScope;
   readonly execution: 'sync';
@@ -131,11 +126,6 @@ export const OPERATION_CATALOG = {
     openApi: { summary: 'Grade a Writing Task 1 essay' },
     method: 'POST',
     path: '/v1/ielts/writing/task1/grade',
-    successor: {
-      operationId: 'writing.v2.task1.grade',
-      impact:
-        'Migrate to the Writing v3 response contract described in ADR-0143.',
-    },
     requiredScope: 'writing.grade',
     identityScope: 'user',
     execution: 'sync',
@@ -155,11 +145,6 @@ export const OPERATION_CATALOG = {
     openApi: { summary: 'Grade a Writing Task 2 essay' },
     method: 'POST',
     path: '/v1/ielts/writing/task2/grade',
-    successor: {
-      operationId: 'writing.v2.task2.grade',
-      impact:
-        'Migrate to the Writing v3 response contract described in ADR-0143.',
-    },
     requiredScope: 'writing.grade',
     identityScope: 'user',
     execution: 'sync',
@@ -304,11 +289,6 @@ export const OPERATION_CATALOG = {
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading',
-    successor: {
-      operationId: 'speaking.v2.question-grading',
-      impact:
-        'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
-    },
     requiredScope: 'speaking.grade',
     identityScope: 'user',
     execution: 'sync',
@@ -339,11 +319,6 @@ export const OPERATION_CATALOG = {
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading-json',
-    successor: {
-      operationId: null,
-      impact:
-        'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
-    },
     requiredScope: 'speaking.grade',
     identityScope: 'user',
     execution: 'sync',

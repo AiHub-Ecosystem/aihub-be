@@ -4,13 +4,15 @@ import {
   OPERATION_CATALOG,
   type OperationDef,
 } from './operations/operation-catalog';
-import { type OperationId, isOperationId } from './operations/operation-id';
+import { type OperationId, operationEntries } from './operations/operation-id';
 import { matchesPathTemplate } from './operations/path-template';
 import {
   type CallerAuth,
   PUBLIC_ROUTES,
   type PublicRouteDef,
   type PublicRouteId,
+  isPublicRouteId,
+  publicRouteEntries,
   publicRouteFamily,
   publicRoutePaths,
 } from './public-routes';
@@ -40,10 +42,54 @@ export interface RouteCompatibilityEntry {
   readonly flowDependencies: readonly (RouteSuccessor | null)[];
 }
 
-const PUBLIC_ROUTE_BY_ID: Readonly<Record<string, PublicRouteDef>> =
-  PUBLIC_ROUTES;
-const OPERATION_BY_ID: Readonly<Record<string, OperationDef>> =
-  OPERATION_CATALOG;
+const PUBLIC_ROUTE_ENTRIES = publicRouteEntries();
+const OPERATION_ENTRIES = operationEntries();
+
+interface OperationSuccessor {
+  readonly operationId: OperationId | null;
+  readonly impact: string;
+}
+
+// Operation successors live beside the compatibility matrix so both ids are
+// checked against their catalogs at compile time; OperationId is keyof the
+// operation catalog, so it cannot be referenced from inside that catalog.
+const OPERATION_SUCCESSORS: Readonly<
+  Partial<Record<OperationId, OperationSuccessor>>
+> = {
+  'writing.task1.grade': {
+    operationId: 'writing.v2.task1.grade',
+    impact:
+      'Migrate to the Writing v3 response contract described in ADR-0143.',
+  },
+  'writing.task2.grade': {
+    operationId: 'writing.v2.task2.grade',
+    impact:
+      'Migrate to the Writing v3 response contract described in ADR-0143.',
+  },
+  'speaking.grading': {
+    operationId: 'speaking.v2.question-grading',
+    impact:
+      'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
+  },
+  'speaking.grading-json': {
+    operationId: null,
+    impact:
+      'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
+  },
+};
+
+const OPERATION_SUCCESSOR_BY_ID: ReadonlyMap<RouteId, OperationSuccessor> =
+  new Map(
+    operationEntries().flatMap(([id]) => {
+      const successor = OPERATION_SUCCESSORS[id];
+      return successor === undefined ? [] : [[id, successor] as const];
+    }),
+  );
+
+/** Client impact for a retired route with an explicit retirement decision. */
+export function clientImpactForRoute(id: RouteId): string | undefined {
+  return OPERATION_SUCCESSOR_BY_ID.get(id)?.impact;
+}
 
 function documentationTarget(
   id: RouteId,
@@ -57,20 +103,16 @@ function documentationTarget(
 
 /** Resolve only a successor explicitly declared in either public catalog. */
 export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
-  const route = PUBLIC_ROUTE_BY_ID[id];
-  if (route !== undefined) {
+  if (isPublicRouteId(id)) {
+    const route: PublicRouteDef = PUBLIC_ROUTES[id];
     return route.successorPath === undefined
       ? undefined
       : documentationTarget(id, route.method, route.successorPath);
   }
 
-  const operation = OPERATION_BY_ID[id as OperationId];
-  const targetId = operation?.successor?.operationId;
+  const targetId = OPERATION_SUCCESSOR_BY_ID.get(id)?.operationId;
   if (targetId === undefined || targetId === null) return undefined;
-  if (!isOperationId(targetId)) {
-    throw internalError(`Unknown successor for ${id}: ${targetId}`);
-  }
-  const target = OPERATION_BY_ID[targetId];
+  const target = OPERATION_CATALOG[targetId];
   if (target === undefined)
     throw internalError(`Missing route successor ${targetId}`);
   return documentationTarget(targetId, target.method, target.path);
@@ -78,11 +120,11 @@ export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
 
 /** Resolve the direct catalog location named by route-level sunset metadata. */
 export function routeDocumentation(id: RouteId): RouteSuccessor | undefined {
-  const route = PUBLIC_ROUTE_BY_ID[id];
-  if (route !== undefined) {
+  if (isPublicRouteId(id)) {
+    const route = PUBLIC_ROUTES[id];
     return documentationTarget(id, route.method, route.path);
   }
-  const operation = OPERATION_BY_ID[id as OperationId];
+  const operation = OPERATION_CATALOG[id];
   return operation === undefined
     ? undefined
     : documentationTarget(id, operation.method, operation.path);
@@ -110,20 +152,11 @@ export function earlierSunset<
 
 type CatalogRoute = (PublicRouteDef | OperationDef) & { readonly id: RouteId };
 const CATALOG_ROUTES: readonly CatalogRoute[] = [
-  ...Object.entries(PUBLIC_ROUTE_BY_ID).map(
-    ([id, route]) =>
-      ({
-        id,
-        ...route,
-      }) as CatalogRoute,
-  ),
-  ...Object.entries(OPERATION_BY_ID).map(
-    ([id, operation]) =>
-      ({
-        id,
-        ...operation,
-      }) as CatalogRoute,
-  ),
+  ...PUBLIC_ROUTE_ENTRIES.map(([id, route]) => ({ id, ...route })),
+  ...OPERATION_ENTRIES.map(([id, operation]) => ({
+    id,
+    ...operation,
+  })),
 ];
 
 export function knownPublicRoute(
@@ -200,8 +233,7 @@ export function routeCompatibilityMatrix(): readonly RouteCompatibilityEntry[] {
       const major = publicApiMajorOf(path);
       const successor =
         path === route.path ? routeSuccessor(route.id) : undefined;
-      const clientImpact =
-        'successor' in route ? (route.successor?.impact ?? null) : null;
+      const clientImpact = clientImpactForRoute(route.id) ?? null;
       if (major === 1 && successor === undefined && clientImpact === null) {
         throw internalError(
           `${route.id} has no v2 successor or retirement impact`,

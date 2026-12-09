@@ -4,6 +4,7 @@ import {
   findPublicApiMajor,
 } from '@/catalog/majors/public-api-majors';
 import {
+  clientImpactForRoute,
   knownPublicRoute,
   routeSuccessor,
   successorLink,
@@ -43,6 +44,8 @@ export function retiredPublicApiMajor(
   const retired = `v${major.major}`;
   const known = knownPublicRoute(method, url);
   const successor = known === undefined ? undefined : routeSuccessor(known.id);
+  const clientImpact =
+    known === undefined ? undefined : clientImpactForRoute(known.id);
   const successorMajor = `v${major.sunset.successor}`;
   const successorDocs = `/docs?version=${successorMajor}`;
   const link =
@@ -55,7 +58,7 @@ export function retiredPublicApiMajor(
     known === undefined
       ? `API version ${retired} is retired; use ${successorMajor}`
       : successor === undefined
-        ? `API route ${known.id} is retired without a successor: ${'successor' in known ? (known.successor?.impact ?? 'See the published client impact.') : 'See the published client impact.'}`
+        ? `API route ${known.id} is retired without a successor: ${clientImpact ?? 'See the published client impact.'}`
         : `API route ${known.id} is retired; use ${successor.id}`;
   const details =
     known === undefined
@@ -76,8 +79,8 @@ export function retiredPublicApiMajor(
                   path: successor.path,
                   docs: successor.docs,
                 },
-          ...(successor === undefined && 'successor' in known
-            ? { client_impact: known.successor?.impact }
+          ...(successor === undefined && clientImpact !== undefined
+            ? { client_impact: clientImpact }
             : {}),
         };
   return {

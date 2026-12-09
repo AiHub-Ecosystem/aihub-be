@@ -20,13 +20,13 @@ describe('registerRequestLifecycle', () => {
     await app?.close();
   });
 
-  it('creates a lifecycle signal on every compatible timed route', async () => {
+  it('keeps the ingress deadline on every compatible timed route', async () => {
     const routes = (Object.values(PUBLIC_ROUTES) as PublicRouteDef[])
       .filter((route) => route.timeoutMs !== undefined)
       .flatMap((route) =>
         publicRoutePaths(route).map((path) => ({ ...route, path })),
       );
-    const signals: AbortSignal[] = [];
+    const timeouts: number[] = [];
     app = Fastify();
     registerRequestLifecycle(app);
     for (const route of routes) {
@@ -35,7 +35,7 @@ describe('registerRequestLifecycle', () => {
         url: route.path,
         handler: async (request) => {
           const lifecycle = getRequestLifecycle(request.raw);
-          if (lifecycle !== undefined) signals.push(lifecycle.signal);
+          if (lifecycle !== undefined) timeouts.push(lifecycle.timeoutMs);
           return { ok: true };
         },
       });
@@ -47,8 +47,7 @@ describe('registerRequestLifecycle', () => {
       });
       expect(response.statusCode).toBe(200);
     }
-    expect(signals).toHaveLength(routes.length);
-    expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
+    expect(timeouts).toEqual(routes.map((route) => route.timeoutMs));
   });
 
   it('leaves body parsing to Fastify on a timed route without a body-cancellation owner', async () => {

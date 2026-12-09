@@ -34,6 +34,7 @@ interface LifecycleRequest {
 
 export interface RequestLifecycleState {
   readonly receivedAt: Date;
+  readonly timeoutMs: number;
   readonly signal: AbortSignal;
   readonly dispose: () => void;
 }
@@ -59,6 +60,7 @@ export function createRequestLifecycleState(
 
   return {
     receivedAt,
+    timeoutMs,
     signal,
     dispose: () => {
       if (disposed) {
