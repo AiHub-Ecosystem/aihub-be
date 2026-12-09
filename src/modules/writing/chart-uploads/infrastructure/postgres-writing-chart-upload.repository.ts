@@ -1,7 +1,5 @@
-import { AppError, internalError } from '@/common/errors/app-error';
+import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
-import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
-import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import {
   WRITING_CHART_ORG_HOURLY_LIMIT,
   WRITING_CHART_PUBLICATION_LEASE_MS,
@@ -24,7 +22,7 @@ import {
   type WritingChartUploadIntent,
   isWritingChartEnvironment,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import type { Prisma, PrismaClient } from '@prisma-client/client';
+import type { PrismaClient } from '@prisma-client/client';
 import {
   advisoryKey,
   mapAsset,
@@ -33,24 +31,16 @@ import {
   ownerWhere,
   writingChartPublicationLockKey,
 } from './postgres-writing-chart-upload-mapping';
+import {
+  isRevoked,
+  lockWritingChart,
+  writingChartErasureTransaction,
+  writingChartRun,
+  writingChartTransaction,
+} from './postgres-writing-chart-upload-transactions';
 
 export { writingChartPublicationLockKey };
-
-// Prisma's query path cannot deserialize PostgreSQL's void result.
-export const WRITING_CHART_LOCK_SQL =
-  'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-/** An operator requested this asset's revocation: it may never publish (#1206). */
-async function isRevoked(
-  client: Prisma.TransactionClient | PrismaClient,
-  assetId: string,
-): Promise<boolean> {
-  const fence = await client.writingChartRevocationAudit.findFirst({
-    where: { assetId, phase: 'requested' },
-    select: { id: true },
-  });
-  return fence !== null;
-}
+export { WRITING_CHART_LOCK_SQL } from './postgres-writing-chart-upload-transactions';
 
 export class PostgresWritingChartUploadRepository
   implements WritingChartUploadRepositoryPort, WritingChartErasureRepositoryPort
@@ -61,56 +51,65 @@ export class PostgresWritingChartUploadRepository
     intent: WritingChartUploadIntent,
     rateWindowMs: number = WRITING_CHART_RATE_WINDOW_MS,
   ): Promise<boolean> {
-    return this.transaction(intent.organizationId, async (client) => {
-      await this.lock(client, advisoryKey(intent, 'intents'));
-      const since = new Date(intent.createdAt.getTime() - rateWindowMs);
-      const count = await client.writingChartUpload.count({
-        where: {
-          organizationId: intent.organizationId,
-          createdAt: { gt: since },
-        },
-      });
-      if (count >= WRITING_CHART_ORG_HOURLY_LIMIT) return false;
-      await client.writingChartUpload.create({
-        data: {
-          id: intent.assetId,
-          organizationId: intent.organizationId,
-          endUserId: intent.endUserId,
-          environment: intent.environment,
-          stagingKey: intent.stagingKey,
-          publishedKey: intent.publishedKey,
-          contentType: intent.contentType,
-          byteSize: intent.byteSize,
-          status: 'open',
-          createdAt: intent.createdAt,
-          expiresAt: intent.expiresAt,
-        },
-      });
-      return true;
-    });
+    return writingChartTransaction(
+      this.client,
+      intent.organizationId,
+      async (client) => {
+        await lockWritingChart(client, advisoryKey(intent, 'intents'));
+        const since = new Date(intent.createdAt.getTime() - rateWindowMs);
+        const count = await client.writingChartUpload.count({
+          where: {
+            organizationId: intent.organizationId,
+            createdAt: { gt: since },
+          },
+        });
+        if (count >= WRITING_CHART_ORG_HOURLY_LIMIT) return false;
+        await client.writingChartUpload.create({
+          data: {
+            id: intent.assetId,
+            organizationId: intent.organizationId,
+            endUserId: intent.endUserId,
+            environment: intent.environment,
+            stagingKey: intent.stagingKey,
+            publishedKey: intent.publishedKey,
+            contentType: intent.contentType,
+            byteSize: intent.byteSize,
+            status: 'open',
+            createdAt: intent.createdAt,
+            expiresAt: intent.expiresAt,
+          },
+        });
+        return true;
+      },
+    );
   }
 
   async findUpload(
     owner: WritingChartUploadOwner,
   ): Promise<WritingChartUploadLookup> {
-    return this.transaction(owner.organizationId, async (client) => {
-      const row = await client.writingChartUpload.findFirst({
-        where: ownerWhere(owner),
-      });
-      if (row === null) return { kind: 'missing' } as const;
-      if (await isRevoked(client, row.id)) return { kind: 'missing' } as const;
-      if (['open', 'rejected', 'publishing'].includes(row.status)) {
-        return { kind: 'intent', intent: mapIntent(row) } as const;
-      }
-      const asset = mapAsset(row);
-      return asset === undefined
-        ? ({ kind: 'missing' } as const)
-        : ({ kind: 'asset', asset } as const);
-    });
+    return writingChartTransaction(
+      this.client,
+      owner.organizationId,
+      async (client) => {
+        const row = await client.writingChartUpload.findFirst({
+          where: ownerWhere(owner),
+        });
+        if (row === null) return { kind: 'missing' } as const;
+        if (await isRevoked(client, row.id))
+          return { kind: 'missing' } as const;
+        if (['open', 'rejected', 'publishing'].includes(row.status)) {
+          return { kind: 'intent', intent: mapIntent(row) } as const;
+        }
+        const asset = mapAsset(row);
+        return asset === undefined
+          ? ({ kind: 'missing' } as const)
+          : ({ kind: 'asset', asset } as const);
+      },
+    );
   }
 
   async rejectIntent(owner: WritingChartUploadOwner, now: Date): Promise<void> {
-    await this.transaction(owner.organizationId, (client) =>
+    await writingChartTransaction(this.client, owner.organizationId, (client) =>
       client.writingChartUpload.updateMany({
         where: {
           ...ownerWhere(owner),
@@ -127,75 +126,82 @@ export class PostgresWritingChartUploadRepository
     readonly now: Date;
     readonly rateWindowMs?: number;
   }): Promise<'started' | 'published' | 'limited' | 'in_progress' | 'missing'> {
-    return this.transaction(input.owner.organizationId, async (client) => {
-      await this.lock(client, advisoryKey(input.owner, 'publications'));
-      const row = await client.writingChartUpload.findFirst({
-        where: ownerWhere(input.owner),
-      });
-      if (row === null || (await isRevoked(client, row.id))) return 'missing';
-      if (row.status === 'published') return 'published';
-      if (
-        !['open', 'publishing'].includes(row.status) ||
-        row.expiresAt.getTime() <= input.now.getTime()
-      )
-        return 'missing';
-      const publicationLeaseCutoff = new Date(
-        input.now.getTime() - WRITING_CHART_PUBLICATION_LEASE_MS,
-      );
-      if (row.status === 'publishing') {
-        // A null timestamp belongs to a pre-fence release; do not steal a
-        // reservation while its publisher could still be writing the object.
+    return writingChartTransaction(
+      this.client,
+      input.owner.organizationId,
+      async (client) => {
+        await lockWritingChart(
+          client,
+          advisoryKey(input.owner, 'publications'),
+        );
+        const row = await client.writingChartUpload.findFirst({
+          where: ownerWhere(input.owner),
+        });
+        if (row === null || (await isRevoked(client, row.id))) return 'missing';
+        if (row.status === 'published') return 'published';
         if (
-          row.publicationStartedAt === null ||
-          row.publicationStartedAt > publicationLeaseCutoff
-        ) {
-          return 'in_progress';
+          !['open', 'publishing'].includes(row.status) ||
+          row.expiresAt.getTime() <= input.now.getTime()
+        )
+          return 'missing';
+        const publicationLeaseCutoff = new Date(
+          input.now.getTime() - WRITING_CHART_PUBLICATION_LEASE_MS,
+        );
+        if (row.status === 'publishing') {
+          // A null timestamp belongs to a pre-fence release; do not steal a
+          // reservation while its publisher could still be writing the object.
+          if (
+            row.publicationStartedAt === null ||
+            row.publicationStartedAt > publicationLeaseCutoff
+          ) {
+            return 'in_progress';
+          }
         }
-      }
 
-      const since = new Date(
-        input.now.getTime() -
-          (input.rateWindowMs ?? WRITING_CHART_RATE_WINDOW_MS),
-      );
-      const [published, publishing] = await Promise.all([
-        client.writingChartUpload.count({
+        const since = new Date(
+          input.now.getTime() -
+            (input.rateWindowMs ?? WRITING_CHART_RATE_WINDOW_MS),
+        );
+        const [published, publishing] = await Promise.all([
+          client.writingChartUpload.count({
+            where: {
+              organizationId: input.owner.organizationId,
+              status: 'published',
+              publishedAt: { gt: since },
+            },
+          }),
+          // A reservation past its lease belongs to a publisher that crashed or
+          // gave up; it no longer holds a slot (#915). Rows the release before
+          // 0055 reserved have no start time and still count.
+          client.writingChartUpload.count({
+            where: {
+              organizationId: input.owner.organizationId,
+              status: 'publishing',
+              OR: [
+                { publicationStartedAt: null },
+                {
+                  publicationStartedAt: { gt: publicationLeaseCutoff },
+                },
+              ],
+            },
+          }),
+        ]);
+        if (published + publishing >= WRITING_CHART_ORG_HOURLY_LIMIT) {
+          return 'limited';
+        }
+        const reservation = await client.writingChartUpload.updateMany({
           where: {
-            organizationId: input.owner.organizationId,
-            status: 'published',
-            publishedAt: { gt: since },
+            ...ownerWhere(input.owner),
+            status: row.status,
+            ...(row.status === 'publishing'
+              ? { publicationStartedAt: { lte: publicationLeaseCutoff } }
+              : {}),
           },
-        }),
-        // A reservation past its lease belongs to a publisher that crashed or
-        // gave up; it no longer holds a slot (#915). Rows the release before
-        // 0055 reserved have no start time and still count.
-        client.writingChartUpload.count({
-          where: {
-            organizationId: input.owner.organizationId,
-            status: 'publishing',
-            OR: [
-              { publicationStartedAt: null },
-              {
-                publicationStartedAt: { gt: publicationLeaseCutoff },
-              },
-            ],
-          },
-        }),
-      ]);
-      if (published + publishing >= WRITING_CHART_ORG_HOURLY_LIMIT) {
-        return 'limited';
-      }
-      const reservation = await client.writingChartUpload.updateMany({
-        where: {
-          ...ownerWhere(input.owner),
-          status: row.status,
-          ...(row.status === 'publishing'
-            ? { publicationStartedAt: { lte: publicationLeaseCutoff } }
-            : {}),
-        },
-        data: { status: 'publishing', publicationStartedAt: input.now },
-      });
-      return reservation.count === 1 ? 'started' : 'missing';
-    });
+          data: { status: 'publishing', publicationStartedAt: input.now },
+        });
+        return reservation.count === 1 ? 'started' : 'missing';
+      },
+    );
   }
 
   async markPublished(input: {
@@ -204,64 +210,75 @@ export class PostgresWritingChartUploadRepository
     readonly publicationStartedAt: Date;
     readonly imageUrl: string;
   }): Promise<WritingChartAsset | 'revoked' | undefined> {
-    return this.transaction(input.owner.organizationId, async (client) => {
-      await this.lock(client, advisoryKey(input.owner, 'publications'));
-      if (await isRevoked(client, input.owner.assetId)) {
-        await client.writingChartUpload.updateMany({
+    return writingChartTransaction(
+      this.client,
+      input.owner.organizationId,
+      async (client) => {
+        await lockWritingChart(
+          client,
+          advisoryKey(input.owner, 'publications'),
+        );
+        if (await isRevoked(client, input.owner.assetId)) {
+          await client.writingChartUpload.updateMany({
+            where: {
+              ...ownerWhere(input.owner),
+              status: { in: ['publishing', 'rejected'] },
+              publicationStartedAt: input.publicationStartedAt,
+            },
+            data: {
+              status: 'rejected',
+              publicationStartedAt: null,
+            },
+          });
+          return 'revoked';
+        }
+        const marked = await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(input.owner),
-            status: { in: ['publishing', 'rejected'] },
+            status: 'publishing',
             publicationStartedAt: input.publicationStartedAt,
           },
           data: {
-            status: 'rejected',
             publicationStartedAt: null,
+            status: 'published',
+            publishedAt: input.now,
+            retentionExpiresAt: new Date(
+              input.now.getTime() + WRITING_CHART_RETENTION_MS,
+            ),
+            imageUrl: input.imageUrl,
           },
         });
-        return 'revoked';
-      }
-      const marked = await client.writingChartUpload.updateMany({
-        where: {
-          ...ownerWhere(input.owner),
-          status: 'publishing',
-          publicationStartedAt: input.publicationStartedAt,
-        },
-        data: {
-          publicationStartedAt: null,
-          status: 'published',
-          publishedAt: input.now,
-          retentionExpiresAt: new Date(
-            input.now.getTime() + WRITING_CHART_RETENTION_MS,
-          ),
-          imageUrl: input.imageUrl,
-        },
-      });
-      if (marked.count !== 1) return undefined;
-      const row = await client.writingChartUpload.findFirst({
-        where: { ...ownerWhere(input.owner), status: 'published' },
-      });
-      return row === null ? undefined : mapAsset(row);
-    });
+        if (marked.count !== 1) return undefined;
+        const row = await client.writingChartUpload.findFirst({
+          where: { ...ownerWhere(input.owner), status: 'published' },
+        });
+        return row === null ? undefined : mapAsset(row);
+      },
+    );
   }
 
   async releasePublication(
     owner: WritingChartUploadOwner,
     publicationStartedAt: Date,
   ): Promise<void> {
-    await this.transaction(owner.organizationId, async (client) => {
-      await this.lock(client, advisoryKey(owner, 'publications'));
-      const status = (await isRevoked(client, owner.assetId))
-        ? 'rejected'
-        : 'open';
-      await client.writingChartUpload.updateMany({
-        where: {
-          ...ownerWhere(owner),
-          status: 'publishing',
-          publicationStartedAt,
-        },
-        data: { status, publicationStartedAt: null },
-      });
-    });
+    await writingChartTransaction(
+      this.client,
+      owner.organizationId,
+      async (client) => {
+        await lockWritingChart(client, advisoryKey(owner, 'publications'));
+        const status = (await isRevoked(client, owner.assetId))
+          ? 'rejected'
+          : 'open';
+        await client.writingChartUpload.updateMany({
+          where: {
+            ...ownerWhere(owner),
+            status: 'publishing',
+            publicationStartedAt,
+          },
+          data: { status, publicationStartedAt: null },
+        });
+      },
+    );
   }
 
   async cleanupCandidates(input: {
@@ -270,7 +287,7 @@ export class PostgresWritingChartUploadRepository
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly WritingChartCleanupCandidate[]> {
-    const rows = await this.run(() =>
+    const rows = await writingChartRun(() =>
       this.client.writingChartUpload.findMany({
         where: {
           AND: [
@@ -324,7 +341,7 @@ export class PostgresWritingChartUploadRepository
   async removeCleanupCandidate(
     candidate: WritingChartCleanupCandidate,
   ): Promise<boolean> {
-    const result = await this.run(() =>
+    const result = await writingChartRun(() =>
       this.client.writingChartUpload.deleteMany({
         where: {
           id: candidate.assetId,
@@ -345,7 +362,8 @@ export class PostgresWritingChartUploadRepository
     // ponytail: one read per pair; uploads are capped at 5 an hour per
     // Organization and live about 48 hours. Page on (created_at, id) if
     // either limit grows.
-    const rows = await this.erasureTransaction(
+    const rows = await writingChartErasureTransaction(
+      this.client,
       subject.organizationId,
       (client) =>
         client.writingChartUpload.findMany({
@@ -363,77 +381,30 @@ export class PostgresWritingChartUploadRepository
     candidate: WritingChartErasureCandidate,
     now: Date,
   ): Promise<'deleted' | 'pending' | 'absent'> {
-    return this.erasureTransaction(candidate.organizationId, async (client) => {
-      await this.lock(
-        client,
-        writingChartPublicationLockKey(candidate.organizationId),
-      );
-      const where = {
-        id: candidate.assetId,
-        organizationId: candidate.organizationId,
-        endUserId: candidate.endUserId,
-      };
-      const row = await client.writingChartUpload.findFirst({ where });
-      if (row === null) return 'absent';
-      const current = mapErasureCandidate(row);
-      if (
-        hasWritingChartErasureStateChanged(candidate, current) ||
-        isWritingChartErasurePending(current, now)
-      )
-        return 'pending';
-      await client.writingChartUpload.deleteMany({ where });
-      return 'deleted';
-    });
-  }
-
-  /** The erasure workflow retries a database outage, so it reads as one. */
-  private async erasureTransaction<T>(
-    organizationId: string,
-    run: (client: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await organizationTransaction(this.client, organizationId, run);
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw databaseUnavailableError(error, 'Writing chart store unavailable');
-    }
-  }
-
-  private async lock(
-    client: Prisma.TransactionClient,
-    key: string,
-  ): Promise<void> {
-    await client.$executeRawUnsafe(WRITING_CHART_LOCK_SQL, key);
-  }
-
-  private async transaction<T>(
-    organizationId: string,
-    run: (client: Prisma.TransactionClient) => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await organizationTransaction(this.client, organizationId, run);
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw storeUnavailable(
-        'INTERNAL_ERROR',
-        'Writing chart store is unavailable',
-        false,
-        error,
-      );
-    }
-  }
-
-  private async run<T>(operation: () => Promise<T>): Promise<T> {
-    try {
-      return await operation();
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      throw storeUnavailable(
-        'INTERNAL_ERROR',
-        'Writing chart store is unavailable',
-        false,
-        error,
-      );
-    }
+    return writingChartErasureTransaction(
+      this.client,
+      candidate.organizationId,
+      async (client) => {
+        await lockWritingChart(
+          client,
+          writingChartPublicationLockKey(candidate.organizationId),
+        );
+        const where = {
+          id: candidate.assetId,
+          organizationId: candidate.organizationId,
+          endUserId: candidate.endUserId,
+        };
+        const row = await client.writingChartUpload.findFirst({ where });
+        if (row === null) return 'absent';
+        const current = mapErasureCandidate(row);
+        if (
+          hasWritingChartErasureStateChanged(candidate, current) ||
+          isWritingChartErasurePending(current, now)
+        )
+          return 'pending';
+        await client.writingChartUpload.deleteMany({ where });
+        return 'deleted';
+      },
+    );
   }
 }
