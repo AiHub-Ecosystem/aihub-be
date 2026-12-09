@@ -3,7 +3,6 @@ import type { Prisma } from '@prisma-client/client';
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
-  type OrganizationApiKeyCallerRefusal,
   hasRequiredOrganizationApiKeyEntitlements,
   reachedOrganizationApiKeyLimit,
 } from '@/modules/identity/api-keys/application/organization-api-key-policy';
@@ -19,13 +18,11 @@ import type {
   RotateOrganizationApiKeyRecordResult,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { apiKeyStatus } from '@/modules/identity/api-keys/domain/api-key';
-import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
 import {
   dateValue,
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
-  organizationStatusValue,
   stringArrayValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
@@ -44,10 +41,9 @@ import {
   INVENTORY_SELECT,
   LOCK_API_KEY_FOR_REVOKE_SQL,
   LOCK_API_KEY_SQL,
-  LOCK_ORGANIZATION_SQL,
   handlingAttributionValue,
 } from './organization-api-key-attribution';
-import { organizationApiKeyCallerRefusalFor } from './organization-api-key-caller-authority';
+import { lockOrganizationAndAuthorize } from './organization-api-key-caller-authority';
 
 import { mapListRow } from './postgres-organization-api-key-mapping';
 
@@ -62,68 +58,6 @@ export class PostgresOrganizationApiKeyRepository
     callback: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
     return identityTransaction(this.client, organizationId, callback);
-  }
-
-  /**
-   * The one first statement every key mutation makes: lock the Organization,
-   * then evaluate the caller under that lock. Create, rotate and revoke share
-   * this order, so a second key mutation waits instead of deadlocking.
-   */
-  private async lockOrganizationAndAuthorize(
-    transaction: Parameters<typeof identityRows>[0],
-    input: { readonly organizationId: string; readonly actorUserId: string },
-    surface: OrganizationApiKeySurface,
-  ): Promise<
-    | {
-        readonly kind: 'refusal';
-        readonly refusal: OrganizationApiKeyCallerRefusal;
-      }
-    | {
-        readonly kind: 'organization';
-        readonly organization: Record<string, unknown>;
-      }
-  > {
-    const organizationRows = await identityRows(
-      transaction,
-      LOCK_ORGANIZATION_SQL,
-      [input.organizationId],
-    );
-    const organization = organizationRows[0];
-    if (!isRecord(organization)) {
-      return { kind: 'refusal', refusal: 'organization_unavailable' };
-    }
-    const refusal = await this.callerRefusal(
-      transaction,
-      input,
-      surface,
-      organization,
-    );
-    if (refusal !== undefined) {
-      return { kind: 'refusal', refusal };
-    }
-    return { kind: 'organization', organization };
-  }
-
-  /**
-   * The one caller-authority evaluation every key mutation makes under its
-   * Organization lock: the policy decides, this only supplies the rows and
-   * the locked Organization status, and create, rotate, and revoke share it.
-   */
-  private callerRefusal(
-    transaction: Parameters<typeof identityRows>[0],
-    input: { readonly organizationId: string; readonly actorUserId: string },
-    surface: OrganizationApiKeySurface,
-    organization: Record<string, unknown>,
-  ): Promise<OrganizationApiKeyCallerRefusal | undefined> {
-    const status = organizationStatusValue(organization, 'status');
-    if (status === undefined) throw invalidIdentityData();
-    return organizationApiKeyCallerRefusalFor(
-      transaction,
-      input.organizationId,
-      input.actorUserId,
-      surface,
-      status,
-    );
   }
 
   async rotateApiKey(
@@ -147,7 +81,7 @@ export class PostgresOrganizationApiKeyRepository
         // ADR-0188 (decision 2): the caller is re-read under the Organization
         // lock, so a disable or demotion that committed while this request
         // waited refuses it instead of leaving a fresh credential behind.
-        const locked = await this.lockOrganizationAndAuthorize(
+        const locked = await lockOrganizationAndAuthorize(
           transaction,
           input,
           'api_key_rotate',
@@ -301,7 +235,7 @@ export class PostgresOrganizationApiKeyRepository
         // ADR-0188 (decision 2): a caller demoted or disabled while this
         // request waited is refused here, so a revoked-then-reread key cannot
         // be closed by an authority that no longer exists.
-        const locked = await this.lockOrganizationAndAuthorize(
+        const locked = await lockOrganizationAndAuthorize(
           transaction,
           input,
           'api_key_revoke',
@@ -432,7 +366,7 @@ export class PostgresOrganizationApiKeyRepository
         // ADR-0188 (decision 2): an admin disabled during an incident must not
         // complete a concurrent creation and walk away with a fresh
         // credential. The same evaluation refuses a suspended Organization.
-        const locked = await this.lockOrganizationAndAuthorize(
+        const locked = await lockOrganizationAndAuthorize(
           transaction,
           input,
           'api_key_create',
