@@ -22,119 +22,19 @@ import type {
 import {
   type WritingChartAsset,
   type WritingChartUploadIntent,
-  isWritingChartContentType,
   isWritingChartEnvironment,
-  isWritingChartUploadStatus,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
-import type {
-  Prisma,
-  PrismaClient,
-  WritingChartUpload as WritingChartUploadModel,
-} from '@prisma-client/client';
+import type { Prisma, PrismaClient } from '@prisma-client/client';
+import {
+  advisoryKey,
+  mapAsset,
+  mapErasureCandidate,
+  mapIntent,
+  ownerWhere,
+  writingChartPublicationLockKey,
+} from './postgres-writing-chart-upload-mapping';
 
-function mapIntent(row: WritingChartUploadModel): WritingChartUploadIntent {
-  if (
-    !isWritingChartContentType(row.contentType) ||
-    !isWritingChartUploadStatus(row.status) ||
-    !isWritingChartEnvironment(row.environment)
-  ) {
-    throw storeUnavailable(
-      'INTERNAL_ERROR',
-      'Writing chart store is unavailable',
-      false,
-      internalError('Writing chart upload intent is invalid'),
-    );
-  }
-  return {
-    assetId: row.id,
-    organizationId: row.organizationId,
-    endUserId: row.endUserId,
-    environment: row.environment,
-    stagingKey: row.stagingKey,
-    publishedKey: row.publishedKey,
-    contentType: row.contentType,
-    byteSize: row.byteSize,
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    status: row.status,
-  };
-}
-
-function mapAsset(row: WritingChartUploadModel): WritingChartAsset | undefined {
-  if (row.status === 'deleted') return undefined;
-  if (
-    row.status !== 'published' ||
-    !isWritingChartContentType(row.contentType) ||
-    (row.environment !== 'production' && row.environment !== 'sandbox') ||
-    row.publishedAt === null ||
-    row.retentionExpiresAt === null ||
-    row.imageUrl === null
-  ) {
-    throw storeUnavailable(
-      'INTERNAL_ERROR',
-      'Writing chart store is unavailable',
-      false,
-      internalError('Writing chart asset is invalid'),
-    );
-  }
-  return {
-    ...mapIntent({ ...row, status: 'open' }),
-    status: 'published',
-    publishedAt: row.publishedAt,
-    retentionExpiresAt: row.retentionExpiresAt,
-    imageUrl: row.imageUrl,
-  };
-}
-
-function mapErasureCandidate(
-  row: WritingChartUploadModel,
-): WritingChartErasureCandidate {
-  if (
-    !isWritingChartEnvironment(row.environment) ||
-    (row.status !== 'published' && !isWritingChartUploadStatus(row.status))
-  )
-    throw storeUnavailable(
-      'INTERNAL_ERROR',
-      'Writing chart store is unavailable',
-      false,
-      internalError('Writing chart upload is invalid'),
-    );
-  return {
-    assetId: row.id,
-    organizationId: row.organizationId,
-    endUserId: row.endUserId,
-    environment: row.environment,
-    stagingKey: row.stagingKey,
-    publishedKey: row.publishedKey,
-    status: row.status,
-    expiresAt: row.expiresAt,
-    publicationStartedAt: row.publicationStartedAt,
-  };
-}
-
-function ownerWhere(owner: WritingChartUploadOwner) {
-  return {
-    id: owner.assetId,
-    organizationId: owner.organizationId,
-    endUserId: owner.endUserId,
-    environment: owner.environment,
-  };
-}
-
-function advisoryKey(
-  owner: Pick<WritingChartUploadOwner, 'organizationId'>,
-  action: string,
-) {
-  return `${owner.organizationId}:writing-chart:${action}`;
-}
-
-/**
- * The lock publication and revocation share (#1206): a revocation requested
- * under it is seen by every later reservation and every later markPublished.
- */
-export function writingChartPublicationLockKey(organizationId: string): string {
-  return advisoryKey({ organizationId }, 'publications');
-}
+export { writingChartPublicationLockKey };
 
 // Prisma's query path cannot deserialize PostgreSQL's void result.
 export const WRITING_CHART_LOCK_SQL =
