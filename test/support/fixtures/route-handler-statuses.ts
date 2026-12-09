@@ -44,6 +44,14 @@ function metadataList(key: string, target: object): readonly unknown[] {
   return Array.isArray(list) ? list : [];
 }
 
+/** Nest route decorators accept one path or several for the same handler. */
+export function routePathsFromMetadata(path: unknown): readonly string[] {
+  if (typeof path === 'string') return [path];
+  return Array.isArray(path)
+    ? path.filter((value): value is string => typeof value === 'string')
+    : [];
+}
+
 /** Every controller reachable from `AppModule` through module imports. */
 function registeredControllers(): Set<Controller> {
   const controllers = new Set<Controller>();
@@ -134,8 +142,7 @@ function servedHandlers(
       const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
       const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
       if (typeof method !== 'number') continue;
-      for (const routePath of Array.isArray(path) ? path : [path]) {
-        if (typeof routePath !== 'string') continue;
+      for (const routePath of routePathsFromMetadata(path)) {
         served.set(`${RequestMethod[method]} ${joinPath(prefix, routePath)}`, {
           controller,
           name,

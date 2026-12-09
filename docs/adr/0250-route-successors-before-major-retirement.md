@@ -2,9 +2,9 @@
 
 - Status: Accepted by the AIHUB owner on 2026-12-09 in the design discussion for [#2129](https://github.com/AiHub-Ecosystem/aihub-be/issues/2129). Backend implementation follows [spec #2386](https://github.com/AiHub-Ecosystem/aihub-be/issues/2386). Customer Web migration and the later retirement release remain pending.
 - Date: 2026-12-09
-- Amends: [ADR-0127](0127-public-api-uri-major-versioning.md)
+- Amends: [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0143](0143-public-v2-serves-ai-writing-v3-grading.md) decision 4
 - Related issue: [#2129](https://github.com/AiHub-Ecosystem/aihub-be/issues/2129)
-- Related: [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [ADR-0143](0143-public-v2-serves-ai-writing-v3-grading.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md)
+- Related: [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md)
 
 ## Context
 
@@ -38,7 +38,9 @@ client reading only `openapi/v1.json` cannot discover the runtime sunset.
    decision. Uploads in both majors use the same asset identity and publication
    records. An asset created through either major remains usable by both majors
    during dual-run, subject to the same Organization, End-User ID, and
-   Environment checks.
+   Environment checks. This amends ADR-0143 decision 4 and its rejected
+   alternative: `/v2` Writing and Speaking flows no longer depend on `/v1`
+   upload routes, while `/v1` uploads remain available during dual-run.
 4. **Lifecycle headers.** Until a route successor exists, `/v1` routes keep
    the major-level `Deprecation` and `Sunset` headers but do not receive a
    `Link: rel="successor-version"` that names `/v2`. A route with a successor

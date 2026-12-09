@@ -18,6 +18,7 @@ import { MfaController } from '@/modules/auth/mfa/presentation/mfa.controller';
 import { PasswordResetController } from '@/modules/auth/password-reset/presentation/password-reset.controller';
 import { UserAccessTokenController } from '@/modules/auth/user-access-tokens/presentation/user-access-token.controller';
 import { VerificationController } from '@/modules/auth/verification/presentation/verification.controller';
+import { routePathsFromMetadata } from '../../../../test/support/fixtures/route-handler-statuses';
 
 type Controller = new (...args: never[]) => object;
 type ControllerModule =
@@ -82,12 +83,7 @@ function routeIdsOf(controller: Controller): string[] {
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
     if (typeof method !== 'number') return [];
-    const paths = Array.isArray(path)
-      ? path.filter((value): value is string => typeof value === 'string')
-      : typeof path === 'string'
-        ? [path]
-        : [];
-    return paths.map((routePath) => {
+    return routePathsFromMetadata(path).map((routePath) => {
       const [routeId] =
         Object.entries(PUBLIC_ROUTES).find(
           ([, route]) =>

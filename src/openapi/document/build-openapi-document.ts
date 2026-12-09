@@ -102,6 +102,7 @@ function addHeadOperations(paths: Record<string, unknown>): void {
 export function buildOpenApiDocument(
   major: PublicApiMajorDef = latestPublicApiMajor(),
   operationCatalog: Readonly<Record<string, OperationDef>> = OPERATION_CATALOG,
+  publicRoutes: Readonly<Record<string, PublicRouteDef>> = PUBLIC_ROUTES,
 ): unknown {
   const paths: Record<string, unknown> = {};
   const groupedErrors = errorsByStatus();
@@ -119,7 +120,7 @@ export function buildOpenApiDocument(
     sandboxDemoKeyValidationPathItem(groupedErrors);
   paths[routePathOf('sandbox.demo-key.trial')] =
     sandboxTrialPathItem(groupedErrors);
-  for (const [routeId, route] of Object.entries(PUBLIC_ROUTES) as [
+  for (const [routeId, route] of Object.entries(publicRoutes) as [
     PublicRouteId,
     PublicRouteDef,
   ][]) {
@@ -127,7 +128,7 @@ export function buildOpenApiDocument(
   }
   Object.assign(paths, localAuthPathItems());
   Object.assign(paths, webSessionPathItems());
-  for (const route of Object.values(PUBLIC_ROUTES) as PublicRouteDef[]) {
+  for (const route of Object.values(publicRoutes) as PublicRouteDef[]) {
     if (route.successorPath === undefined) continue;
     const source = paths[toOpenApiPath(route.path)];
     if (!isRecord(source)) continue;
@@ -142,7 +143,7 @@ export function buildOpenApiDocument(
 
   const errorResponses = buildErrorResponses(groupedErrors, major.major === 2);
 
-  for (const [routeId, route] of Object.entries(PUBLIC_ROUTES) as [
+  for (const [routeId, route] of Object.entries(publicRoutes) as [
     PublicRouteId,
     PublicRouteDef,
   ][]) {

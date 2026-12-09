@@ -10,7 +10,10 @@ import type {
   CacheControlPolicy,
   PublicRouteOpenApiMetadata,
 } from './operations/openapi-operation-metadata';
-import type { IdempotencyMode } from './operations/operation-catalog';
+import type {
+  IdempotencyMode,
+  OperationDef,
+} from './operations/operation-catalog';
 import type { OperationId } from './operations/operation-id';
 import {
   AUTH_PUBLIC_ROUTES,
@@ -220,11 +223,13 @@ export function publicRouteFamily(routeId: string): string | undefined {
 
 /** All explicitly declared paths served by one compatible handler. */
 export function publicRoutePaths(
-  route: Pick<PublicRouteDef, 'path' | 'successorPath'>,
+  route:
+    | Pick<PublicRouteDef, 'path' | 'successorPath'>
+    | Pick<OperationDef, 'path'>,
 ): string[] {
-  return route.successorPath === undefined
-    ? [route.path]
-    : [route.path, route.successorPath];
+  return 'successorPath' in route && route.successorPath !== undefined
+    ? [route.path, route.successorPath]
+    : [route.path];
 }
 
 /**

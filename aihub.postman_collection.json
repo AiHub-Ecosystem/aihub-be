@@ -4934,6 +4934,1072 @@
       ]
     },
     {
+      "name": "Public API /v2 (compatible route successors)",
+      "description": "Compatible `/v2` successors generated from the public route catalog. Each request uses the same handler, operation ID, and contract as its `/v1` route; replace path variables and credentials before sending.",
+      "item": [
+        {
+          "name": "speaking.questions (GET /v2/ielts/speaking/questions)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/ielts/speaking/questions",
+            "description": "Compatible successor for speaking.questions. The same handler serves /v1/ielts/speaking/questions and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "speaking.audioUploads.create (POST /v2/speaking/audio/uploads)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/speaking/audio/uploads",
+            "description": "Compatible successor for speaking.audioUploads.create. The same handler serves /v1/speaking/audio/uploads and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "speaking.audioUploads.refresh (POST /v2/speaking/audio/uploads/{asset_id}/refresh)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/speaking/audio/uploads/{asset_id}/refresh",
+            "description": "Compatible successor for speaking.audioUploads.refresh. The same handler serves /v1/speaking/audio/uploads/{asset_id}/refresh and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "speaking.audioUploads.complete (POST /v2/speaking/audio/uploads/{asset_id}/complete)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/speaking/audio/uploads/{asset_id}/complete",
+            "description": "Compatible successor for speaking.audioUploads.complete. The same handler serves /v1/speaking/audio/uploads/{asset_id}/complete and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "writing.chartUploads.create (POST /v2/ielts/writing/task1/chart-uploads)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/ielts/writing/task1/chart-uploads",
+            "description": "Compatible successor for writing.chartUploads.create. The same handler serves /v1/ielts/writing/task1/chart-uploads and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "writing.chartUploads.refresh (POST /v2/ielts/writing/task1/chart-uploads/{asset_id}/refresh)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/ielts/writing/task1/chart-uploads/{asset_id}/refresh",
+            "description": "Compatible successor for writing.chartUploads.refresh. The same handler serves /v1/ielts/writing/task1/chart-uploads/{asset_id}/refresh and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "writing.chartUploads.complete (POST /v2/ielts/writing/task1/chart-uploads/{asset_id}/complete)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/ielts/writing/task1/chart-uploads/{asset_id}/complete",
+            "description": "Compatible successor for writing.chartUploads.complete. The same handler serves /v1/ielts/writing/task1/chart-uploads/{asset_id}/complete and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.avatar.uploads.create (POST /v2/me/avatar/uploads)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/avatar/uploads",
+            "description": "Compatible successor for me.avatar.uploads.create. The same handler serves /v1/me/avatar/uploads and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.avatar.uploads.complete (POST /v2/me/avatar/uploads/{asset_id}/complete)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/avatar/uploads/{asset_id}/complete",
+            "description": "Compatible successor for me.avatar.uploads.complete. The same handler serves /v1/me/avatar/uploads/{asset_id}/complete and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.avatar.read (GET /v2/me/avatar)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/avatar",
+            "description": "Compatible successor for me.avatar.read. The same handler serves /v1/me/avatar and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.avatar.remove (DELETE /v2/me/avatar)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me/avatar",
+            "description": "Compatible successor for me.avatar.remove. The same handler serves /v1/me/avatar and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.create (POST /v2/organizations)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations",
+            "description": "Compatible successor for organizations.create. The same handler serves /v1/organizations and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.rename (PATCH /v2/organizations/{organization_id})",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}",
+            "description": "Compatible successor for organizations.rename. The same handler serves /v1/organizations/{organization_id} and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.me.members.list (GET /v2/organizations/me/members)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/me/members",
+            "description": "Compatible successor for organizations.me.members.list. The same handler serves /v1/organizations/me/members and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.members.list (GET /v2/organizations/{organization_id}/members)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/members",
+            "description": "Compatible successor for organizations.members.list. The same handler serves /v1/organizations/{organization_id}/members and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.invitations.list (GET /v2/organizations/{organization_id}/invitations)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/invitations",
+            "description": "Compatible successor for organizations.invitations.list. The same handler serves /v1/organizations/{organization_id}/invitations and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.invitations.create (POST /v2/organizations/{organization_id}/invitations)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/invitations",
+            "description": "Compatible successor for organizations.invitations.create. The same handler serves /v1/organizations/{organization_id}/invitations and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.invitations.revoke (DELETE /v2/organizations/{organization_id}/invitations/{invitation_id})",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/invitations/{invitation_id}",
+            "description": "Compatible successor for organizations.invitations.revoke. The same handler serves /v1/organizations/{organization_id}/invitations/{invitation_id} and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.invitations.accept (POST /v2/organizations/invitations/accept)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/invitations/accept",
+            "description": "Compatible successor for organizations.invitations.accept. The same handler serves /v1/organizations/invitations/accept and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.members.change_role (PATCH /v2/organizations/{organization_id}/members/{username})",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/members/{username}",
+            "description": "Compatible successor for organizations.members.change_role. The same handler serves /v1/organizations/{organization_id}/members/{username} and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.members.disable (DELETE /v2/organizations/{organization_id}/members/{username})",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/members/{username}",
+            "description": "Compatible successor for organizations.members.disable. The same handler serves /v1/organizations/{organization_id}/members/{username} and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.members.transfer (POST /v2/organizations/{organization_id}/members/{username}/transfer)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/members/{username}/transfer",
+            "description": "Compatible successor for organizations.members.transfer. The same handler serves /v1/organizations/{organization_id}/members/{username}/transfer and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.apiKeys.list (GET /v2/organizations/{organization_id}/api-keys)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/api-keys",
+            "description": "Compatible successor for organizations.apiKeys.list. The same handler serves /v1/organizations/{organization_id}/api-keys and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.apiKeys.create (POST /v2/organizations/{organization_id}/api-keys)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/api-keys",
+            "description": "Compatible successor for organizations.apiKeys.create. The same handler serves /v1/organizations/{organization_id}/api-keys and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.apiKeys.revoke (DELETE /v2/organizations/{organization_id}/api-keys/{api_key_id})",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/api-keys/{api_key_id}",
+            "description": "Compatible successor for organizations.apiKeys.revoke. The same handler serves /v1/organizations/{organization_id}/api-keys/{api_key_id} and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.apiKeys.rotate (POST /v2/organizations/{organization_id}/api-keys/{api_key_id}/rotate)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/api-keys/{api_key_id}/rotate",
+            "description": "Compatible successor for organizations.apiKeys.rotate. The same handler serves /v1/organizations/{organization_id}/api-keys/{api_key_id}/rotate and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.identityConfig.set (PUT /v2/organizations/{organization_id}/identity-config)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/identity-config",
+            "description": "Compatible successor for organizations.identityConfig.set. The same handler serves /v1/organizations/{organization_id}/identity-config and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.identityConfig.read (GET /v2/organizations/{organization_id}/identity-config)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/identity-config",
+            "description": "Compatible successor for organizations.identityConfig.read. The same handler serves /v1/organizations/{organization_id}/identity-config and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "organizations.auditEvents.list (GET /v2/organizations/{organization_id}/audit-events)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/organizations/{organization_id}/audit-events",
+            "description": "Compatible successor for organizations.auditEvents.list. The same handler serves /v1/organizations/{organization_id}/audit-events and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.register (POST /v2/auth/register)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/register",
+            "description": "Compatible successor for auth.register. The same handler serves /v1/auth/register and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.login (POST /v2/auth/login)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/login",
+            "description": "Compatible successor for auth.login. The same handler serves /v1/auth/login and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.mfa.enrollment (POST /v2/auth/mfa/enrollment)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/mfa/enrollment",
+            "description": "Compatible successor for auth.mfa.enrollment. The same handler serves /v1/auth/mfa/enrollment and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.mfa.enrollment.confirm (POST /v2/auth/mfa/enrollment/confirm)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/mfa/enrollment/confirm",
+            "description": "Compatible successor for auth.mfa.enrollment.confirm. The same handler serves /v1/auth/mfa/enrollment/confirm and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.mfa.remove (DELETE /v2/auth/mfa)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/mfa",
+            "description": "Compatible successor for auth.mfa.remove. The same handler serves /v1/auth/mfa and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.mfa.status (GET /v2/auth/mfa)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/mfa",
+            "description": "Compatible successor for auth.mfa.status. The same handler serves /v1/auth/mfa and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.mfa.recovery_codes.regenerate (POST /v2/auth/mfa/recovery-codes/regenerate)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/mfa/recovery-codes/regenerate",
+            "description": "Compatible successor for auth.mfa.recovery_codes.regenerate. The same handler serves /v1/auth/mfa/recovery-codes/regenerate and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.verify_email (POST /v2/auth/verify-email)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/verify-email",
+            "description": "Compatible successor for auth.verify_email. The same handler serves /v1/auth/verify-email and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.resend_verification (POST /v2/auth/resend-verification)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/resend-verification",
+            "description": "Compatible successor for auth.resend_verification. The same handler serves /v1/auth/resend-verification and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 202', function () { pm.response.to.have.status(202); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.forgot_password (POST /v2/auth/forgot-password)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/forgot-password",
+            "description": "Compatible successor for auth.forgot_password. The same handler serves /v1/auth/forgot-password and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 202', function () { pm.response.to.have.status(202); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.reset_password (POST /v2/auth/reset-password)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/reset-password",
+            "description": "Compatible successor for auth.reset_password. The same handler serves /v1/auth/reset-password and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.change_password (POST /v2/auth/change-password)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/change-password",
+            "description": "Compatible successor for auth.change_password. The same handler serves /v1/auth/change-password and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.close_account (POST /v2/auth/close-account)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/close-account",
+            "description": "Compatible successor for auth.close_account. The same handler serves /v1/auth/close-account and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.refresh (POST /v2/auth/refresh)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/refresh",
+            "description": "Compatible successor for auth.refresh. The same handler serves /v1/auth/refresh and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.logout (POST /v2/auth/logout)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/logout",
+            "description": "Compatible successor for auth.logout. The same handler serves /v1/auth/logout and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.user_access_tokens.revoke (POST /v2/auth/user-access-tokens/revoke)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/user-access-tokens/revoke",
+            "description": "Compatible successor for auth.user_access_tokens.revoke. The same handler serves /v1/auth/user-access-tokens/revoke and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "me.profile.read (GET /v2/me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v2/me",
+            "description": "Compatible successor for me.profile.read. The same handler serves /v1/me and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.web_sessions.create (POST /v2/auth/web-sessions)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/web-sessions",
+            "description": "Compatible successor for auth.web_sessions.create. The same handler serves /v1/auth/web-sessions and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.web_sessions.verification (POST /v2/auth/web-sessions/verification)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/web-sessions/verification",
+            "description": "Compatible successor for auth.web_sessions.verification. The same handler serves /v1/auth/web-sessions/verification and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.web_sessions.exchange (POST /v2/auth/web-sessions/exchange)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/web-sessions/exchange",
+            "description": "Compatible successor for auth.web_sessions.exchange. The same handler serves /v1/auth/web-sessions/exchange and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "auth.web_sessions.logout (POST /v2/auth/web-sessions/logout)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/auth/web-sessions/logout",
+            "description": "Compatible successor for auth.web_sessions.logout. The same handler serves /v1/auth/web-sessions/logout and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 204', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "sandbox.assertions.mint (POST /v2/sandbox/assertions)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/sandbox/assertions",
+            "description": "Compatible successor for sandbox.assertions.mint. The same handler serves /v1/sandbox/assertions and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "sandbox.demo-key.trial (POST /v2/sandbox/demo/api-keys/trial)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/sandbox/demo/api-keys/trial",
+            "description": "Compatible successor for sandbox.demo-key.trial. The same handler serves /v1/sandbox/demo/api-keys/trial and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 201', function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "sandbox.demo-key.validate (POST /v2/sandbox/demo/api-keys/validate)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/v2/sandbox/demo/api-keys/validate",
+            "description": "Compatible successor for sandbox.demo-key.validate. The same handler serves /v1/sandbox/demo/api-keys/validate and this path."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('responds with HTTP 200', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "D1 handover test cases (docs/history/aihub-deliverable-1-historical-contract.md §G)",
       "item": [
         {

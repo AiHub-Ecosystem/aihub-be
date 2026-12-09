@@ -11,6 +11,7 @@ import {
   MODULE_METADATA,
   PATH_METADATA,
 } from '@nestjs/common/constants';
+import { routePathsFromMetadata } from '../../../../../../test/support/fixtures/route-handler-statuses';
 import {
   OptionalWebSessionClientGuard,
   WebSessionClientGuard,
@@ -61,16 +62,10 @@ function guardedRouteIds(controller: Controller): string[] {
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
     if (typeof method !== 'number') continue;
-    const paths = Array.isArray(path)
-      ? path.filter((value): value is string => typeof value === 'string')
-      : typeof path === 'string'
-        ? [path]
-        : [];
-
     const guards = [...classGuards, ...listOf(GUARDS_METADATA, handler)];
     if (!guards.some((guard) => WEB_SESSION_GUARDS.includes(guard))) continue;
 
-    for (const routePath of paths) {
+    for (const routePath of routePathsFromMetadata(path)) {
       const [id] =
         Object.entries(PUBLIC_ROUTES).find(
           ([, route]) =>

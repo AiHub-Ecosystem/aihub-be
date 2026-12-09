@@ -4,17 +4,21 @@ import {
   OPERATION_CATALOG,
   type OperationDef,
 } from './operations/operation-catalog';
-import type { OperationId } from './operations/operation-id';
+import { type OperationId, isOperationId } from './operations/operation-id';
 import { matchesPathTemplate } from './operations/path-template';
 import {
+  type CallerAuth,
   PUBLIC_ROUTES,
   type PublicRouteDef,
+  type PublicRouteId,
   publicRouteFamily,
   publicRoutePaths,
 } from './public-routes';
 
+export type RouteId = OperationId | PublicRouteId;
+
 export interface RouteSuccessor {
-  readonly id: string;
+  readonly id: RouteId;
   readonly method: string;
   readonly path: string;
   readonly major: number;
@@ -23,12 +27,12 @@ export interface RouteSuccessor {
 
 export interface RouteCompatibilityEntry {
   readonly major: number | undefined;
-  readonly routeId: string;
+  readonly routeId: RouteId;
   readonly method: string;
   readonly path: string;
   readonly successor: RouteSuccessor | null;
   readonly clientImpact: string | null;
-  readonly callerType: string;
+  readonly callerType: CallerAuth;
   readonly openApiLocation: string;
   readonly integrationGuideSection: string;
   readonly customerWebDependency: 'unknown-until-customer-web-manifest';
@@ -42,7 +46,7 @@ const OPERATION_BY_ID: Readonly<Record<string, OperationDef>> =
   OPERATION_CATALOG;
 
 function documentationTarget(
-  id: string,
+  id: RouteId,
   method: string,
   path: string,
 ): RouteSuccessor {
@@ -52,7 +56,7 @@ function documentationTarget(
 }
 
 /** Resolve only a successor explicitly declared in either public catalog. */
-export function routeSuccessor(id: string): RouteSuccessor | undefined {
+export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
   const route = PUBLIC_ROUTE_BY_ID[id];
   if (route !== undefined) {
     return route.successorPath === undefined
@@ -60,9 +64,12 @@ export function routeSuccessor(id: string): RouteSuccessor | undefined {
       : documentationTarget(id, route.method, route.successorPath);
   }
 
-  const operation = OPERATION_BY_ID[id];
+  const operation = OPERATION_BY_ID[id as OperationId];
   const targetId = operation?.successor?.operationId;
   if (targetId === undefined || targetId === null) return undefined;
+  if (!isOperationId(targetId)) {
+    throw internalError(`Unknown successor for ${id}: ${targetId}`);
+  }
   const target = OPERATION_BY_ID[targetId];
   if (target === undefined)
     throw internalError(`Missing route successor ${targetId}`);
@@ -70,12 +77,12 @@ export function routeSuccessor(id: string): RouteSuccessor | undefined {
 }
 
 /** Resolve the direct catalog location named by route-level sunset metadata. */
-export function routeDocumentation(id: string): RouteSuccessor | undefined {
+export function routeDocumentation(id: RouteId): RouteSuccessor | undefined {
   const route = PUBLIC_ROUTE_BY_ID[id];
   if (route !== undefined) {
     return documentationTarget(id, route.method, route.path);
   }
-  const operation = OPERATION_BY_ID[id];
+  const operation = OPERATION_BY_ID[id as OperationId];
   return operation === undefined
     ? undefined
     : documentationTarget(id, operation.method, operation.path);
@@ -101,16 +108,22 @@ export function earlierSunset<
   };
 }
 
-type CatalogRoute = (PublicRouteDef | OperationDef) & { readonly id: string };
+type CatalogRoute = (PublicRouteDef | OperationDef) & { readonly id: RouteId };
 const CATALOG_ROUTES: readonly CatalogRoute[] = [
-  ...Object.entries(PUBLIC_ROUTE_BY_ID).map(([id, route]) => ({
-    id,
-    ...route,
-  })),
-  ...Object.entries(OPERATION_BY_ID).map(([id, operation]) => ({
-    id,
-    ...operation,
-  })),
+  ...Object.entries(PUBLIC_ROUTE_BY_ID).map(
+    ([id, route]) =>
+      ({
+        id,
+        ...route,
+      }) as CatalogRoute,
+  ),
+  ...Object.entries(OPERATION_BY_ID).map(
+    ([id, operation]) =>
+      ({
+        id,
+        ...operation,
+      }) as CatalogRoute,
+  ),
 ];
 
 export function knownPublicRoute(
@@ -128,35 +141,29 @@ export function knownPublicRoute(
   );
 }
 
-const UPLOAD_FLOW_DEPENDENCIES: Readonly<
-  Partial<
-    Record<
-      OperationId | keyof typeof PUBLIC_ROUTES,
-      readonly (keyof typeof PUBLIC_ROUTES)[]
-    >
-  >
-> = {
-  'speaking.gradingJobs.create': [
-    'speaking.audioUploads.create',
-    'speaking.audioUploads.complete',
-  ],
-  'writing.v2.task1.grade': [
-    'writing.chartUploads.create',
-    'writing.chartUploads.complete',
-  ],
-  'writing.v2.micro-exercises.create': [
-    'writing.chartUploads.create',
-    'writing.chartUploads.complete',
-  ],
-  'writing.v2.practice-sessions.micro-exercises.create': [
-    'writing.chartUploads.create',
-    'writing.chartUploads.complete',
-  ],
-  'writing.v2.long-writing-exercises.create': [
-    'writing.chartUploads.create',
-    'writing.chartUploads.complete',
-  ],
-};
+const UPLOAD_FLOW_DEPENDENCIES: ReadonlyMap<RouteId, readonly PublicRouteId[]> =
+  new Map<RouteId, readonly PublicRouteId[]>([
+    [
+      'speaking.gradingJobs.create',
+      ['speaking.audioUploads.create', 'speaking.audioUploads.complete'],
+    ],
+    [
+      'writing.v2.task1.grade',
+      ['writing.chartUploads.create', 'writing.chartUploads.complete'],
+    ],
+    [
+      'writing.v2.micro-exercises.create',
+      ['writing.chartUploads.create', 'writing.chartUploads.complete'],
+    ],
+    [
+      'writing.v2.practice-sessions.micro-exercises.create',
+      ['writing.chartUploads.create', 'writing.chartUploads.complete'],
+    ],
+    [
+      'writing.v2.long-writing-exercises.create',
+      ['writing.chartUploads.create', 'writing.chartUploads.complete'],
+    ],
+  ]);
 
 function rollbackPath(method: string, path: string): string | null {
   const predecessor = CATALOG_ROUTES.find(
@@ -201,12 +208,7 @@ export function routeCompatibilityMatrix(): readonly RouteCompatibilityEntry[] {
         );
       }
 
-      const flowDependencies =
-        route.id in UPLOAD_FLOW_DEPENDENCIES
-          ? UPLOAD_FLOW_DEPENDENCIES[
-              route.id as OperationId | keyof typeof PUBLIC_ROUTES
-            ]
-          : undefined;
+      const flowDependencies = UPLOAD_FLOW_DEPENDENCIES.get(route.id);
 
       return {
         major,

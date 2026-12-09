@@ -14,6 +14,7 @@ import {
   type PublicRouteDef,
   publicRoutePaths,
 } from '@/catalog/public-routes';
+import { routePathsFromMetadata } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   ApiKeyGuard,
@@ -59,12 +60,7 @@ function routesServedBy(controller: Controller_): Map<string, Handler> {
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
     if (typeof method !== 'number') continue;
-    const paths = Array.isArray(path)
-      ? path.filter((value): value is string => typeof value === 'string')
-      : typeof path === 'string'
-        ? [path]
-        : [];
-    for (const routePath of paths) {
+    for (const routePath of routePathsFromMetadata(path)) {
       routes.set(
         `${RequestMethod[method]} ${joinPath(prefix, routePath)}`,
         handler as Handler,

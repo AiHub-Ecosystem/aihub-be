@@ -1,18 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  PUBLIC_ROUTES,
-  type PublicRouteDef,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
-import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { Collection, type CollectionDefinition } from 'postman-collection';
 
 import {
   buildPostmanCollection,
   preservePostmanIds,
 } from './build-postman-collection';
+import { COMPATIBLE_V2_FOLDER_NAME } from './postman-compatible-v2-requests';
 import { PRACTICE_V2_FOLDER_NAME } from './postman-practice-v2-requests';
 import { SPEAKING_V2_FOLDER_NAME } from './postman-speaking-v2-requests';
 import { WRITING_V2_FOLDER_NAME } from './postman-writing-v2-requests';
@@ -86,6 +81,7 @@ describe('committed aihub.postman_collection.json', () => {
     };
     const folders = collection.item.filter((entry) =>
       [
+        COMPATIBLE_V2_FOLDER_NAME,
         SPEAKING_V2_FOLDER_NAME,
         WRITING_V2_FOLDER_NAME,
         PRACTICE_V2_FOLDER_NAME,
@@ -94,26 +90,20 @@ describe('committed aihub.postman_collection.json', () => {
     // A path parameter stands for the collection variable that holds its value.
     const urls = folders
       .flatMap((folder) => folder.item ?? [])
-      .map((entry) =>
-        (entry.request?.url ?? '').replace(/\{\{(?:v2\w+|\$guid)\}\}/g, '{id}'),
-      );
+      .map((entry) => {
+        const url = (entry.request?.url ?? '').replaceAll(
+          '{{baseUrl}}',
+          '__BASE_URL__',
+        );
+        return url
+          .replace(/\{\{[^}]+\}\}/g, '{id}')
+          .replace(/\{[^{}]*\}/g, '{id}')
+          .replaceAll('__BASE_URL__', '{{baseUrl}}');
+      });
 
-    const compatibleRoutes = (Object.values(PUBLIC_ROUTES) as PublicRouteDef[])
-      .filter(
-        (route) =>
-          route.path.startsWith('/v1/') && route.successorPath !== undefined,
-      )
-      .flatMap((route) =>
-        publicRoutePaths(route).map((routePath) => toOpenApiPath(routePath)),
-      );
-    for (const path of Object.keys(v2.paths).filter(
-      (path) => !compatibleRoutes.includes(path),
-    )) {
+    for (const path of Object.keys(v2.paths)) {
       expect(urls).toContain(`{{baseUrl}}${path.replace(/\{\w+\}/g, '{id}')}`);
     }
-    expect(
-      compatibleRoutes.filter((path) => Object.hasOwn(v2.paths, path)),
-    ).toHaveLength(53);
   });
 
   it('parses as a well-formed Postman Collection v2.1 — the same check Postman itself runs on import', () => {
