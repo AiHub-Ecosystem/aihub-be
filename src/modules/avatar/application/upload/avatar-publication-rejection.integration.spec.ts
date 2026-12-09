@@ -31,7 +31,8 @@ describe('Avatar publication transaction rejection (#2117)', () => {
   it('keeps a transaction failure request-scoped while storage publication is pending', () => {
     let stdout: string;
     try {
-      stdout = execFileSync(process.execPath, ['--import', 'tsx', PROBE], {
+      // Spawn Node explicitly: the policy under test is Node's (CI installs Node 22), and `process.execPath` is Bun in the default lane.
+      stdout = execFileSync('node', ['--import', 'tsx', PROBE], {
         cwd: REPOSITORY_ROOT,
         encoding: 'utf8',
         timeout: 60_000,
