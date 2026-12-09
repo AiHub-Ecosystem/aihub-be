@@ -1,29 +1,16 @@
-import { File } from 'node:buffer';
 import { lookup as systemDnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
-import { context } from '@opentelemetry/api';
 
-import {
-  type Dispatcher,
-  Pool,
-  FormData as UndiciFormData,
-} from 'undici/index.js';
+import { type Dispatcher, Pool } from 'undici/index.js';
 
-import {
-  AppError,
-  internalError,
-  timeoutError,
-} from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
+import { AppError } from '@/common/errors/app-error';
 import {
   type DownstreamPoolQueuedSample,
   setDownstreamPoolQueuedSource,
 } from '@/common/observability/metrics/metrics';
-import { createTraceContextHeaders } from '@/common/observability/tracing/inbound-trace-context-propagator';
 import { contractViolation } from '@/downstream/contract-violation';
 import type {
   DownstreamId,
-  DownstreamMultipartBody,
   DownstreamRequest,
   InternalAIServiceResponse,
 } from '@/downstream/downstream.types';
@@ -44,6 +31,25 @@ import {
   type Gradient2Config,
 } from '@/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter';
 import { createCachingDnsLookup } from './downstream-dns-cache';
+import {
+  configurationError,
+  isTransportFailure,
+  markNotDispatched,
+  transportError,
+} from './downstream-http-errors';
+import {
+  aiServiceRequestHeaders,
+  isMultipartBody,
+  normalizeHeaders,
+  readJsonWithin,
+  toRequestBody,
+} from './downstream-http-support';
+
+export {
+  isDefinitelyNotDispatched,
+  isRetryablePreSendConnectionFailure,
+  markNotDispatched,
+} from './downstream-http-errors';
 
 export type DownstreamTarget = DownstreamId | 'ai-writing-practice-preview';
 
@@ -78,8 +84,6 @@ type DownstreamHeaders = Readonly<
 // excess work well before the Pool queues it (#1590, ADR-0185).
 export const MAX_CONCURRENT_REQUESTS_PER_ORIGIN = 20;
 
-const definitelyNotDispatched = new WeakSet<AppError>();
-const retryablePreSendConnectionFailures = new WeakSet<AppError>();
 const downstreamPools = new Map<string, Set<Pool>>();
 
 setDownstreamPoolQueuedSource(() => {
@@ -101,186 +105,6 @@ setDownstreamPoolQueuedSource(() => {
   }
   return samples;
 });
-
-export function isDefinitelyNotDispatched(error: unknown): boolean {
-  return error instanceof AppError && definitelyNotDispatched.has(error);
-}
-
-export function isRetryablePreSendConnectionFailure(error: unknown): boolean {
-  return (
-    error instanceof AppError && retryablePreSendConnectionFailures.has(error)
-  );
-}
-
-export function markNotDispatched(error: AppError): AppError {
-  definitelyNotDispatched.add(error);
-  return error;
-}
-
-function markRetryablePreSendConnectionFailure(error: AppError): AppError {
-  definitelyNotDispatched.add(error);
-  retryablePreSendConnectionFailures.add(error);
-  return error;
-}
-
-function configurationError(reason: string): AppError {
-  return markNotDispatched(
-    new AppError({
-      code: 'INTERNAL_ERROR',
-      message: 'Downstream HTTP client is not configured',
-      retryable: false,
-      cause: internalError(reason),
-    }),
-  );
-}
-
-function transportError(error: unknown, signalAborted = false): AppError {
-  const name = errorName(error);
-  const code = errorCode(error);
-  const preSendConnectionFailure =
-    !signalAborted &&
-    [
-      'UND_ERR_CONNECT_TIMEOUT',
-      'ECONNREFUSED',
-      'ENOTFOUND',
-      'EAI_AGAIN',
-      'EHOSTUNREACH',
-      'ENETUNREACH',
-    ].includes(code);
-
-  const timeout =
-    signalAborted ||
-    name === 'AbortError' ||
-    name === 'TimeoutError' ||
-    code === 'UND_ERR_HEADERS_TIMEOUT' ||
-    code === 'UND_ERR_BODY_TIMEOUT' ||
-    code === 'UND_ERR_CONNECT_TIMEOUT';
-  const mapped = preSendConnectionFailure
-    ? new AppError({
-        code: 'AI_SERVICE_UNAVAILABLE',
-        message: 'AI service is temporarily unavailable',
-        retryable: true,
-        cause: error,
-      })
-    : timeout
-      ? timeoutError(error)
-      : new AppError({
-          code: 'AI_SERVICE_UNAVAILABLE',
-          message: 'AI service is temporarily unavailable',
-          retryable: true,
-          cause: error,
-        });
-
-  return preSendConnectionFailure
-    ? markRetryablePreSendConnectionFailure(mapped)
-    : mapped;
-}
-
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : '';
-}
-
-function errorCode(error: unknown): string {
-  return isRecord(error) && 'code' in error ? String(error['code']) : '';
-}
-
-function withoutTraceContextHeaders(
-  source: object | undefined,
-): Record<string, string> {
-  const headers: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source ?? {})) {
-    if (
-      typeof value === 'string' &&
-      !['traceparent', 'tracestate', 'baggage'].includes(key.toLowerCase())
-    ) {
-      headers[key] = value;
-    }
-  }
-  return headers;
-}
-
-function aiServiceRequestHeaders(
-  requestHeaders: DownstreamRequest['headers'] | undefined,
-  authorization: string | undefined,
-  contentType: string | undefined,
-  requestId: string,
-  deadlineMs: number,
-  configuredHeaders: Readonly<Record<string, string>> | undefined,
-): Record<string, string> {
-  const headers: Record<string, string> = {
-    ...createTraceContextHeaders(context.active()),
-    ...withoutTraceContextHeaders(requestHeaders),
-    ...(authorization === undefined ? {} : { authorization }),
-    ...(contentType === undefined ? {} : { 'content-type': contentType }),
-    'x-request-id': requestId,
-    'x-request-deadline': String(deadlineMs),
-    // Configured credentials are applied last so an adapter cannot replace
-    // the per-service credential header AIHUB owns (#1866).
-    ...withoutTraceContextHeaders(configuredHeaders),
-  };
-  return headers;
-}
-
-function isTransportFailure(error: unknown): boolean {
-  const name = errorName(error);
-  const code = errorCode(error);
-  return (
-    name === 'AbortError' ||
-    name === 'TimeoutError' ||
-    code.startsWith('UND_ERR_') ||
-    code === 'ECONNRESET' ||
-    code === 'ECONNREFUSED' ||
-    code === 'EPIPE' ||
-    code === 'ETIMEDOUT'
-  );
-}
-
-function normalizeHeaders(
-  headers: ResponseHeaders,
-): Readonly<Record<string, string>> {
-  const normalized: Record<string, string> = {};
-
-  for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined) {
-      continue;
-    }
-
-    normalized[name.toLowerCase()] = Array.isArray(value)
-      ? value.join(', ')
-      : value;
-  }
-
-  return normalized;
-}
-
-/**
- * Reads a response body as JSON, counting the bytes as they arrive. Past the
- * limit the body is destroyed, which cancels the stream and frees its
- * connection, before an oversized value is allocated. The limit applies to the
- * bytes on the wire: the client does not ask for or decode a content encoding,
- * so those are also the bytes that become the JSON text (#377).
- */
-async function readJsonWithin(
-  body: AsyncIterable<unknown> & { destroy(): unknown },
-  maxBytes: number,
-): Promise<unknown> {
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for await (const chunk of body) {
-    const bytes =
-      chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk));
-    received += bytes.byteLength;
-    if (received > maxBytes) {
-      body.destroy();
-      throw contractViolation(
-        `response body exceeds the ${maxBytes} byte limit`,
-      );
-    }
-    chunks.push(bytes);
-  }
-  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
-}
-
 export class DownstreamHttpClient {
   private readonly dispatchers = new Map<string, Dispatcher>();
   private readonly inFlightByOrigin = new Map<string, number>();
@@ -558,30 +382,3 @@ export class DownstreamHttpClient {
     return url;
   }
 }
-
-function isMultipartBody(value: unknown): value is DownstreamMultipartBody {
-  return isRecord(value) && 'kind' in value && value['kind'] === 'multipart';
-}
-
-function toRequestBody(
-  value: unknown,
-): Dispatcher.RequestOptions['body'] | undefined {
-  if (isMultipartBody(value)) {
-    const form = new UndiciFormData();
-    form.set(
-      value.file.fieldName,
-      // A File built from a Blob references its data; it does not copy it.
-      new File([value.file.blob], value.file.filename, {
-        type: value.file.contentType,
-      }),
-      value.file.filename,
-    );
-    for (const [name, fieldValue] of Object.entries(value.fields)) {
-      form.set(name, fieldValue);
-    }
-    return form;
-  }
-
-  return JSON.stringify(value);
-}
-type ResponseHeaders = Record<string, string | string[] | undefined>;
