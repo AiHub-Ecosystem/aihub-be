@@ -4,7 +4,7 @@ import type { RequestContext } from '@/common/request-context/request-context';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import type {
   MintedOrganizationApiKey,
-  OrganizationApiKeyPort,
+  OrganizationApiKeyCreationRecordPort,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import {
   type KeyEnvironment,
@@ -140,7 +140,7 @@ export class CreateOrganizationApiKey {
       OrganizationMembershipPort,
       'resolveMembership'
     >,
-    private readonly apiKeys: OrganizationApiKeyPort,
+    private readonly apiKeys: OrganizationApiKeyCreationRecordPort,
     private readonly now: () => Date = () => new Date(),
   ) {}
 

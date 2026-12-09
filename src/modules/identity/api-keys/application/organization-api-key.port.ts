@@ -154,10 +154,19 @@ export type RevokeOrganizationApiKeyRecordResult =
   /** The caller's Membership no longer admits this surface (ADR-0027 as amended). */
   | { readonly kind: 'caller_not_authorized' };
 
-export interface OrganizationApiKeyPort {
+/**
+ * The creation write on its own: `CreateOrganizationApiKey` depends on this
+ * narrow port instead of the full management port, so its test double fakes
+ * exactly the operation it calls.
+ */
+export interface OrganizationApiKeyCreationRecordPort {
   createApiKey(
     input: CreateOrganizationApiKeyRecordInput,
   ): Promise<CreateOrganizationApiKeyRecordResult>;
+}
+
+export interface OrganizationApiKeyPort
+  extends OrganizationApiKeyCreationRecordPort {
   listApiKeys(
     input: ListOrganizationApiKeysInput,
   ): Promise<readonly OrganizationApiKeyRecord[]>;
