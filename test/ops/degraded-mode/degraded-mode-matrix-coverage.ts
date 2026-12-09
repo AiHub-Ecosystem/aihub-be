@@ -283,7 +283,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       {
         // The outbox answer to `reserved: false` is the same whether the cap
         // is full or Redis cannot answer: the request stays queued.
-        file: 'src/modules/auth/email-delivery/application/poller/email-delivery-poller.dispatch.spec.ts',
+        file: 'src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts',
         titles: [
           'keeps a request queued without spending an attempt when the shared rate cap is full',
         ],
@@ -452,7 +452,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Email provider / Resend returns 429/5xx, times out, or transport fails': {
     tests: [
       {
-        file: 'src/modules/auth/email-delivery/application/poller/email-delivery-poller.dispatch.spec.ts',
+        file: 'src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts',
         titles: [
           'refunds an attempt and pauses the rest of the batch after a provider-wide 5xx',
           'defers 429 without spending an attempt and honours Retry-After',
@@ -487,7 +487,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
   'Email provider / Resend returns credential 401/403': {
     tests: [
       {
-        file: 'src/modules/auth/email-delivery/application/poller/email-delivery-poller.dispatch.spec.ts',
+        file: 'src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts',
         titles: ['holds the queue and emits one configuration alert for %s'],
       },
       {

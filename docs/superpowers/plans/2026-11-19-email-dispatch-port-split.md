@@ -66,7 +66,7 @@ Cross-module consumers continue using the existing `email-delivery-request.port.
 Run:
 
 ```powershell
-bun run test -- ./src/modules/auth/email-delivery/application/poller/email-delivery-poller.dispatch.spec.ts
+bun run test -- ./src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts
 bun run test -- ./src/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store.spec.ts
 bun run test -- ./src/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository.spec.ts
 bun run test -- ./src/modules/auth/email-delivery/application/outbox/email-outbox.spec.ts
@@ -101,8 +101,8 @@ Expected: behavior specs and all changed-file gates pass; no existing assertion 
 Run:
 
 ```powershell
-bun run test -- ./src/modules/auth/email-delivery/application/poller/email-delivery-poller.dispatch.spec.ts
-bun run test -- ./src/modules/auth/email-delivery/application/poller/email-delivery-poller.resend-handoff.spec.ts
+bun run test -- ./src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts
+bun run test -- ./src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.resend-handoff.spec.ts
 ```
 
 Expected: both pass before extraction. Do not rewrite assertions to match implementation details.

@@ -1,3 +1,4 @@
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import type {
   ApiKeyNearExpiryNotificationPayload,
   EmailNoticeResolvers,
@@ -20,8 +21,7 @@ import {
   claimed,
   harness,
   sealed,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { EmailDeliveryPoller } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
   it('defers a concurrent conflict without consuming a delivery attempt', async () => {

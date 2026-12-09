@@ -1,3 +1,4 @@
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
   FakeCredentials,
   FakeEmailProviderOutageCircuit,
@@ -9,8 +10,7 @@ import {
   VERIFICATION_PAYLOAD,
   claimed,
   sealed,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { EmailDeliveryPoller } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 function pollerStoppedBy(
   shouldStop: () => boolean,

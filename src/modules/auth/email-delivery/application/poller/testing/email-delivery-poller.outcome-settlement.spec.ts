@@ -1,3 +1,4 @@
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
   FakeEmailProviderOutageCircuit,
   NOW,
@@ -5,8 +6,7 @@ import {
   RecordingSender,
   claimed,
   harness,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { EmailDeliveryPoller } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 function clock(): { now: () => Date; advanceMs: (ms: number) => void } {
   let currentMs = NOW.getTime();

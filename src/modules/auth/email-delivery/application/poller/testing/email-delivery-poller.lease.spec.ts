@@ -1,3 +1,4 @@
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
   FakeCredentials,
   FakeEmailProviderOutageCircuit,
@@ -10,8 +11,7 @@ import {
   harness,
   sealed,
   worstCaseBatchMs,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { EmailDeliveryPoller } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 describe('EmailDeliveryPoller', () => {
   it('claims a lease that outlives the whole default batch', async () => {

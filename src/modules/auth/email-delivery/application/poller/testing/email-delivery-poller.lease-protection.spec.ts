@@ -5,7 +5,7 @@ import {
   VERIFICATION_PAYLOAD,
   claimed,
   harness,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 function delayedReservation(delayMs: number, batchSize = 1) {
   let current = NOW.getTime();

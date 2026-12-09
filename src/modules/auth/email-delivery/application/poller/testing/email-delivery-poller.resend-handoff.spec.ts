@@ -1,3 +1,4 @@
+import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import type {
   ApiKeyNearExpiryNotificationPayload,
   EmailNoticeResolvers,
@@ -18,8 +19,7 @@ import {
   ROW_ID,
   claimed,
   sealed,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { EmailDeliveryPoller } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 /** Resend documents idempotency-key retention of 24 hours. */
 const RESEND_IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1000;

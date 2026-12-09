@@ -1,3 +1,8 @@
+import {
+  DEFER_RETRY_MS,
+  EmailDeliveryPoller,
+  MAX_CREDENTIAL_LIFETIME_MS,
+} from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import type {
   EmailDeliveryPayload,
   EmailPayloadCipherPort,
@@ -25,12 +30,7 @@ import {
   sealed,
   unknownKeyVersionCipher,
   unreadableCipher,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import {
-  DEFER_RETRY_MS,
-  EmailDeliveryPoller,
-  MAX_CREDENTIAL_LIFETIME_MS,
-} from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 describe('EmailDeliveryPoller', () => {
   it('claims only request IDs from committed WAL messages', async () => {

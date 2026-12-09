@@ -1,3 +1,4 @@
+import { MAX_CREDENTIAL_LIFETIME_MS } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
 import {
   API_KEY_NEAR_EXPIRY_WINDOW_MS,
   type ApiKeyNearExpiryNotificationPayload,
@@ -9,8 +10,7 @@ import {
   ROW_ID,
   claimed,
   harness,
-} from '../../../../../../test/support/auth/email-delivery-poller.spec-support';
-import { MAX_CREDENTIAL_LIFETIME_MS } from './email-delivery-poller';
+} from '../../../../../../../test/support/auth/email-delivery-poller.spec-support';
 
 describe('EmailDeliveryPoller account closure confirmations', () => {
   it('sends a confirmation without consulting the erased account credentials', async () => {
