@@ -1,12 +1,18 @@
 BEGIN;
 
-CREATE ROLE aihub_monitoring LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aihub_monitoring') THEN
+    CREATE ROLE aihub_monitoring LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+END
+$$;
 GRANT CONNECT ON DATABASE aihub TO aihub_monitoring;
 
-CREATE SCHEMA aihub_monitoring AUTHORIZATION CURRENT_USER;
+CREATE SCHEMA IF NOT EXISTS aihub_monitoring AUTHORIZATION CURRENT_USER;
 REVOKE ALL ON SCHEMA aihub_monitoring FROM PUBLIC;
 
-CREATE FUNCTION aihub_monitoring.snapshot()
+CREATE OR REPLACE FUNCTION aihub_monitoring.snapshot()
 RETURNS TABLE(metric text, database_name text, value double precision)
 LANGUAGE sql
 STABLE

@@ -1551,15 +1551,17 @@ pg_stat_statements` lines and every `aihub_monitoring`
    `--role=aihub_sandbox_owner` for `aihub_sandbox` — so every restored
    object is owner-owned.
 4. **Install monitoring, then re-run provisioning.** As the `postgres`
-   superuser, in each database, install
-   `ops/monitoring/postgres-snapshot.sql` and
-   `ops/monitoring/postgres-statements.sql`: they create the
-   `pg_stat_statements` extension and the `aihub_monitoring` schema,
-   owned by the superuser (the schema outside `public`), because the
-   functions read cluster-wide statistics. Then re-run the provisioning
-   script so ownership and grants cover the restored objects; it fails
-   closed if any object in `public` is not owned by the tier owner (Q10),
-   extension objects excluded.
+   superuser, install `ops/monitoring/postgres-snapshot.sql` in `aihub`
+   only — it grants `CONNECT ON DATABASE aihub` — and
+   `ops/monitoring/postgres-statements.sql` in each database (`aihub`
+   and `aihub_sandbox`). They create the `pg_stat_statements` extension
+   and the `aihub_monitoring` schema, owned by the superuser (the schema
+   outside `public`), because the functions read cluster-wide
+   statistics. The snapshot installer tolerates the `aihub_monitoring`
+   role and schema step 1 already created, so steps 1 then 4 run without
+   error. Then re-run the provisioning script so ownership and grants
+   cover the restored objects; it fails closed if any object in `public`
+   is not owned by the tier owner (Q10), extension objects excluded.
 5. **Recreate logical decoding.** On the new instance, recreate the empty
    `aihub_email_delivery` publication and a fresh `pgoutput` slot per
    database (see [email-outbox](email-outbox.md#postgresql-and-vault-setup));
