@@ -28,7 +28,13 @@
     // `expect-expect` must recognize shared helpers that contain assertions.
     "jest/expect-expect": [
       "error",
-      { "assertFunctionNames": ["expect", "expectRefused"] }
+      {
+        "assertFunctionNames": [
+          "expect",
+          "expectRefused",
+          "expectUnmatchedOkWithoutCompletion"
+        ]
+      }
     ],
     // Ban `@ts-ignore`/`@ts-nocheck` and bare `@ts-expect-error`: the only
     // legal directive is a description-bearing `@ts-expect-error` (issue #811).
