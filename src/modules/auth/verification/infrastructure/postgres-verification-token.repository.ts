@@ -22,7 +22,6 @@ import {
   type VerificationAccountFacts,
   type VerificationDecision,
   type VerificationTokenFacts,
-  type VerificationTokenState,
   decideVerification,
 } from '@/modules/auth/verification/application/verification-decision';
 import type {
@@ -35,97 +34,14 @@ import type {
 } from '@/modules/auth/verification/application/verification-token-repository.port';
 import type { IssuedWebSessionToken } from '@/modules/auth/web-sessions/application/web-session-token.port';
 
-const INVALID: VerificationOutcome = { kind: 'invalid' };
-const VERIFIED: VerificationOutcome = { kind: 'verified' };
-
-type VerificationConsumedReason =
-  | 'verified'
-  | 'superseded'
-  | 'password_attempts';
-
-function isVerificationConsumedReason(
-  value: unknown,
-): value is VerificationConsumedReason {
-  return (
-    value === 'verified' ||
-    value === 'superseded' ||
-    value === 'password_attempts'
-  );
-}
-
-interface LockedVerificationAccount extends VerificationAccountFacts {
-  readonly id: string;
-}
-
-interface LockedVerificationToken {
-  readonly id: string;
-  readonly state: VerificationTokenState;
-  readonly requiresProof: boolean;
-  readonly signInClaimed: boolean;
-  readonly browserBindingHash: string | null;
-}
-
-interface LockedVerificationState {
-  readonly account: LockedVerificationAccount;
-  readonly token: LockedVerificationToken;
-}
-
-function readVerificationAccount(
-  row: Readonly<Record<string, unknown>> | undefined,
-): LockedVerificationAccount | undefined {
-  if (
-    row === undefined ||
-    typeof row['id'] !== 'string' ||
-    (row['status'] !== 'pending_verification' && row['status'] !== 'active')
-  ) {
-    return undefined;
-  }
-  return { id: row['id'], status: row['status'] };
-}
-
-function readVerificationToken(
-  row: Readonly<Record<string, unknown>> | undefined,
-  now: Date,
-): LockedVerificationToken | undefined {
-  if (row === undefined || typeof row['id'] !== 'string') return undefined;
-
-  const expiresAt = row['expires_at'];
-  const consumedAt = row['consumed_at'];
-  const consumedReason = row['consumed_reason'];
-  const browserBindingHash = row['browser_binding_hash'];
-  const signedInAt = row['signed_in_at'];
-  const requiresProof = row['requires_password'];
-
-  if (
-    !(expiresAt instanceof Date) ||
-    Number.isNaN(expiresAt.getTime()) ||
-    (consumedAt !== null &&
-      (!(consumedAt instanceof Date) || Number.isNaN(consumedAt.getTime()))) ||
-    (consumedReason !== null &&
-      !isVerificationConsumedReason(consumedReason)) ||
-    (browserBindingHash !== null && typeof browserBindingHash !== 'string') ||
-    (signedInAt !== null && !(signedInAt instanceof Date)) ||
-    typeof requiresProof !== 'boolean' ||
-    expiresAt.getTime() <= now.getTime()
-  ) {
-    return undefined;
-  }
-
-  const state =
-    consumedAt === null && consumedReason === null
-      ? 'open'
-      : consumedAt instanceof Date && consumedReason === 'verified'
-        ? 'verified'
-        : 'spent';
-  return {
-    id: row['id'],
-    state,
-    requiresProof,
-    signInClaimed: signedInAt !== null,
-    browserBindingHash,
-  };
-}
-const PASSWORD_REQUIRED: VerificationOutcome = { kind: 'password_required' };
+import {
+  INVALID,
+  type LockedVerificationState,
+  PASSWORD_REQUIRED,
+  VERIFIED,
+  readVerificationAccount,
+  readVerificationToken,
+} from './postgres-verification-token-support';
 
 /**
  * One Verification Token: rotation on resend, and consumption, whose outcome
