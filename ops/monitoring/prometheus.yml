@@ -42,11 +42,8 @@ scrape_configs:
     file_sd_configs:
       - files: [/etc/prometheus/sandbox-targets/targets.yml]
 
-  - job_name: aihub-pgbouncer
-    metrics_path: /metrics
-    static_configs:
-      - targets: [172.27.0.1:19105]
-        labels: { host: production, database_cluster: shared }
+  # aihub-pgbouncer (172.27.0.1:19105) returns with the database-pooler
+  # rollout; PgBouncer is not deployed, so the target could only be down.
 
   - job_name: aihub-monitoring-node
     static_configs:

@@ -232,10 +232,9 @@ void test('scrapes both application metrics endpoints through private forwards',
     prometheus,
     /job_name: aihub-sandbox-app\s+metrics_path: \/metrics\s+file_sd_configs:\s+- files: \[\/etc\/prometheus\/sandbox-targets\/targets\.yml\]/,
   );
-  assert.match(
-    prometheus,
-    /job_name: aihub-pgbouncer\s+metrics_path: \/metrics\s+static_configs:\s+- targets: \[172\.27\.0\.1:19105\]/,
-  );
+  // PgBouncer is not deployed until the database-pooler rollout, which
+  // restores this job; until then its target could only be down.
+  assert.doesNotMatch(prometheus, /job_name: aihub-pgbouncer/);
   const alertRules = readFileSync(
     path.resolve(__dirname, '../../../ops/monitoring/alert.rules.yml'),
     'utf8',

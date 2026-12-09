@@ -441,7 +441,10 @@ The L.4 PostgreSQL disk alert is still blocked: the current exporter reports eac
 ### PgBouncer
 
 `aihub-pgbouncer` scrapes the restricted loopback metrics endpoint through SSH
-forward `19105`. The exporter exposes client and PostgreSQL backend connections
+forward `19105`. PgBouncer is not deployed yet (Compose profile
+`database-pooler`), so the job is absent from `prometheus.yml`; restore it in
+the pooler rollout. The forward, `permitopen` entry and firewall rule are
+already in place. The exporter exposes client and PostgreSQL backend connections
 by database alias/state, waiting clients, oldest wait duration, and whether the
 administrative stats scrape succeeded. `AIHUBPgBouncerMetricsUnavailable`
 fires when the endpoint or stats scrape stays unavailable for two minutes.
