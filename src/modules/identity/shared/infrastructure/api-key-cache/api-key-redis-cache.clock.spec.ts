@@ -364,6 +364,29 @@ describe('ApiKeyRedisCache Redis-derived local lease', () => {
     await expect(reader.cache.get(HASH)).resolves.toBeUndefined();
   });
 
+  it('stops a behind-wall reader at the short PTTL, not the long signed deadline, when Redis then goes unavailable', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0); // granted lifetime: 30 s
+    const redis = createFakeRedis();
+    // Blue-green extremes: the writer's wall clock runs two minutes ahead,
+    // the reader's two minutes behind. The signed freshUntil therefore sits
+    // roughly four minutes in the reader's future while the Redis TTL the
+    // writer granted is only the short 30 s.
+    const writer = makeInstance(redis, 120_000);
+    const reader = makeInstance(redis, -120_000);
+
+    await writer.cache.set(HASH, RECORD, writer.cache.beginPositiveFill());
+    await expect(reader.cache.get(HASH)).resolves.toEqual(RECORD);
+
+    redis.failReads = true;
+    reader.advanceElapsed(29_000);
+    await expect(reader.cache.get(HASH)).resolves.toEqual(RECORD);
+
+    // Past the PTTL-derived deadline the hit ends, even though the signed
+    // wall-clock deadline is still minutes away for this reader.
+    reader.advanceElapsed(2_000);
+    await expect(reader.cache.get(HASH)).resolves.toBeUndefined();
+  });
+
   it('ends a lease with the PTTL read for its key, which may outlast the fetched envelope deadline, when the key is replaced mid-read', async () => {
     const redis = createFakeRedis();
     const reader = makeInstance(redis);
@@ -479,8 +502,13 @@ describe('ApiKeyRedisCache Redis-derived local lease', () => {
 
     await expect(reader.cache.get(HASH)).resolves.toBeNull();
     redis.failReads = true;
+    // Advance both clocks together: the fake Redis expiry runs on the real
+    // clock, so keeping the controlled wall and elapsed clocks in lockstep
+    // leaves no wall-only path by which the lease could end or survive.
+    reader.advanceWall(29_000);
     reader.advanceElapsed(29_000);
     await expect(reader.cache.get(HASH)).resolves.toBeNull();
+    reader.advanceWall(2_000);
     reader.advanceElapsed(2_000);
     await expect(reader.cache.get(HASH)).resolves.toBeUndefined();
   });
@@ -515,25 +543,30 @@ describe('ApiKeyRedisCache Redis-derived local lease', () => {
     await expect(reader.cache.get(HASH)).resolves.toEqual(replacement);
   });
 
-  it('treats a Redis entry with no expiry (PTTL -1) as a miss and removes it', async () => {
+  it('treats a Redis entry with no expiry (PTTL -1) as a miss and removes it, without recording temporal skew', async () => {
     const redis = createFakeRedis();
     const reader = makeInstance(redis);
     const key = seedRecord(redis, HASH, reader.wallNow() + 60_000, {
       withExpiry: false,
     });
+    const before = await skewCounts();
 
     await expect(reader.cache.get(HASH)).resolves.toBeUndefined();
     expect(redis.values.has(key)).toBe(false);
+    // A missing expiry is a temporal expiry failure, never clock skew.
+    expect(await skewCounts()).toEqual(before);
   });
 
-  it('treats a Redis entry that vanished before PTTL (PTTL -2) as a miss and removes it', async () => {
+  it('treats a Redis entry that vanished before PTTL (PTTL -2) as a miss and removes it, without recording temporal skew', async () => {
     const redis = createFakeRedis();
     const reader = makeInstance(redis);
     const key = seedRecord(redis, HASH_2, reader.wallNow() + 60_000);
     jest.spyOn(redis, 'pttl').mockResolvedValue(-2);
+    const before = await skewCounts();
 
     await expect(reader.cache.get(HASH_2)).resolves.toBeUndefined();
     expect(redis.values.has(key)).toBe(false);
+    expect(await skewCounts()).toEqual(before);
   });
 });
 
