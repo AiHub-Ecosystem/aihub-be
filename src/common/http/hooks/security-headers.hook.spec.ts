@@ -1,12 +1,9 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import {
   PUBLIC_ROUTES,
-  type PublicRouteDef,
+  publicRouteEntries,
   publicRoutePaths,
 } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
@@ -14,8 +11,8 @@ import { registerSecurityHeaders } from './security-headers.hook';
 
 const CATALOG_ROUTES = [
   ...Object.values(OPENAPI_DOCUMENT_ROUTES),
-  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]),
-  ...(Object.values(OPERATION_CATALOG) as OperationDef[]),
+  ...publicRouteEntries().map(([, route]) => route),
+  ...operationEntries().map(([, operation]) => operation),
 ].flatMap((route) =>
   publicRoutePaths(route).map((path) => ({ ...route, path })),
 );
@@ -154,7 +151,9 @@ describe('registerSecurityHeaders', () => {
 });
 
 describe('registerSecurityHeaders with a sunset Public API major', () => {
-  const DISPATCH_PATH = OPERATION_CATALOG['writing.task1.grade'].path;
+  const DISPATCH_PATH =
+    operationEntries().find(([id]) => id === 'writing.task1.grade')?.[1].path ??
+    '/v1/ielts/writing/task1/grade';
   let app: FastifyInstance;
 
   async function start(sunsetAt: string): Promise<void> {

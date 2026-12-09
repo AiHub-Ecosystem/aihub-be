@@ -1,4 +1,4 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { compilePathTemplate } from '@/catalog/operations/path-template';
 import {
   PUBLIC_ROUTE_TIERS,
@@ -21,7 +21,7 @@ interface TieredRoute {
  * of them is `best-effort`. The non-dispatch registry decides the rest.
  */
 const TIERED_ROUTES: readonly TieredRoute[] = Object.freeze([
-  ...Object.values(OPERATION_CATALOG).map((operation) =>
+  ...operationEntries().map(([, operation]) =>
     Object.freeze({
       method: operation.method,
       path: operation.path,

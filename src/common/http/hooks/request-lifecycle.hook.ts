@@ -1,6 +1,6 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
 import { requestPathname } from '@/common/http/request-path';
 import {
   type DisconnectableRequest,
@@ -9,14 +9,14 @@ import {
 import { isRecord } from '@/common/is-record';
 
 const OPERATION_TIMEOUT_BY_PATH: ReadonlyMap<string, number> = new Map(
-  Object.values(OPERATION_CATALOG).map((operation) => [
+  operationEntries().map(([, operation]) => [
     operation.path,
     operation.timeoutMs,
   ]),
 );
-const OPERATION_TIMEOUTS = Object.values(OPERATION_CATALOG);
+const OPERATION_TIMEOUTS = operationEntries().map(([, operation]) => operation);
 
-const TIMED_ROUTES = Object.values(PUBLIC_ROUTES).flatMap((route) =>
+const TIMED_ROUTES = publicRouteEntries().flatMap(([, route]) =>
   'timeoutMs' in route
     ? publicRoutePaths(route).map((path) => ({
         method: route.method,
