@@ -1,6 +1,6 @@
 # ADR-0216: Redact closed-account ownership transfer audit detail
 
-- Status: Accepted. Implemented by #653. Rollout verification pending.
+- Status: Accepted. Implemented by #653. Rollout verified by #653/#656: deployed to Production and Sandbox, with the checked-in verify query returning zero eligible rows in both databases.
 - Date: 2026-12-02
 - Related issues: [#653](https://github.com/AiHub-Ecosystem/aihub-be/issues/653), [#656](https://github.com/AiHub-Ecosystem/aihub-be/issues/656)
 - Amends: [ADR-0035](0035-organization-audit-trail-boundary.md) on audit redaction, [ADR-0209](0209-user-account-closure.md) decision 5, and [ADR-0213](0213-resumable-user-account-erasure.md) decision 2

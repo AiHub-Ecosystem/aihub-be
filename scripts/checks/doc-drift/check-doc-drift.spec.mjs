@@ -45,6 +45,65 @@ await test('accepts reciprocal ADR status links and existing repository paths', 
   assert.deepEqual(findDocDriftViolations(root), []);
 });
 
+await test('accepts a README index that matches every ADR file (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
+  const root = await fixture(t, {
+    'docs/adr/0001-base.md':
+      '# ADR-0001: Base decision\n\n- Status: Accepted; amended by ADR-0002.\n',
+    'docs/adr/0002-amendment.md':
+      '# ADR-0002: Amendment\n\n- Status: Accepted\n- Amends: ADR-0001\n\n[ADR-0001](0001-base.md)\n',
+    'docs/adr/README.md':
+      '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted; amended by ADR-0002. |\n| [0002](0002-amendment.md) | Amendment | Accepted |\n',
+  });
+
+  assert.deepEqual(findDocDriftViolations(root), []);
+});
+
+await test('fails when an ADR file has no README row (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
+  const root = await fixture(t, {
+    'docs/adr/0001-base.md': '# ADR-0001: Base decision\n\nStatus: Accepted\n',
+    'docs/adr/0002-amendment.md': '# ADR-0002: Amendment\n\nStatus: Accepted\n',
+    'docs/adr/README.md':
+      '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted |\n',
+  });
+
+  assert.ok(
+    findDocDriftViolations(root).some((message) =>
+      message.includes('ADR-0002 has no row in docs/adr/README.md'),
+    ),
+  );
+});
+
+await test('fails when a README row has no ADR file (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
+  const root = await fixture(t, {
+    'docs/adr/0001-base.md': '# ADR-0001: Base decision\n\nStatus: Accepted\n',
+    'docs/adr/README.md':
+      '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted |\n| [0009](0009-ghost.md) | Ghost | Accepted |\n',
+  });
+
+  assert.ok(
+    findDocDriftViolations(root).some((message) =>
+      message.includes(
+        'docs/adr/README.md lists ADR-0009 but no such ADR file exists',
+      ),
+    ),
+  );
+});
+
+await test('fails when a README status disagrees with the file (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
+  const root = await fixture(t, {
+    'docs/adr/0001-base.md':
+      '# ADR-0001: Base decision\n\nStatus: Accepted; implemented by #1\n',
+    'docs/adr/README.md':
+      '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted; implementation pending |\n',
+  });
+
+  assert.ok(
+    findDocDriftViolations(root).some((message) =>
+      message.includes('ADR-0001 README status does not match its Status line'),
+    ),
+  );
+});
+
 await test('requires the target ADR status to name the amending ADR', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
     'docs/adr/0001-base.md': '# ADR-0001\n\nStatus: Accepted.\n',

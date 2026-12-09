@@ -1,6 +1,6 @@
 # ADR-0204: Generate End-User IDs at the start of a request flow
 
-- Status: Proposed for release
+- Status: Accepted. Implemented by #2083; conditional-requirement documentation published by #2085.
 - Amends: [ADR-0053](0053-optional-user-identity-verification.md)
 - Related: [ADR-0007](0007-postgres-idempotency-no-distributed-locks.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md)
 

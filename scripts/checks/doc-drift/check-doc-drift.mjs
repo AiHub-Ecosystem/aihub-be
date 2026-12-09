@@ -174,6 +174,110 @@ function missingOperationsPaths(rootDir) {
   return violations;
 }
 
+/** @param {string} content @returns {string} */
+function adrTitle(content) {
+  const heading = content.split(/\r?\n/u).find((line) => /^#\s+/u.test(line));
+  if (heading === undefined) return '';
+  return heading
+    .replace(/^#\s+/u, '')
+    .replace(/^ADR-\d{4}\s*[:\-–—]\s*/iu, '')
+    .trim();
+}
+
+/** @param {string} content @returns {string | undefined} */
+function adrStatusValue(content) {
+  const line = statusLine(content);
+  if (line === undefined) return undefined;
+  return line.replace(/^\s*-?\s*Status\s*:\s*/iu, '').trim();
+}
+
+/** @param {string} text @returns {string} */
+function normalizeIndexCell(text) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/gu, '$1')
+    .replace(/\\\|/gu, '|')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/**
+ * @param {string} readmeContent
+ * @returns {Map<string, {target: string, title: string, status: string}[]>}
+ */
+function parseAdrIndex(readmeContent) {
+  /** @type {Map<string, {target: string, title: string, status: string}[]>} */
+  const rows = new Map();
+  for (const line of readmeContent.split(/\r?\n/u)) {
+    const match = /^\|\s*\[(\d{4})\]\(([^)]+)\)\s*\|(.*)$/u.exec(line);
+    if (match === null) continue;
+    const cells = match[3].split(/(?<!\\)\|/u).map((cell) => cell.trim());
+    const row = {
+      target: decodeMarkdownTarget((match[2] ?? '').trim()),
+      title: normalizeIndexCell(cells[0] ?? ''),
+      status: normalizeIndexCell(cells[1] ?? ''),
+    };
+    const id = match[1] ?? '';
+    const list = rows.get(id);
+    if (list) list.push(row);
+    else rows.set(id, [row]);
+  }
+  return rows;
+}
+
+/**
+ * The README table must carry one row per ADR file (#2130): a missing row,
+ * a row without a file, or a title/status cell that disagrees with the
+ * record itself all fail. Trees without a README index are not enforced,
+ * matching the fixture style of the existing cases.
+ * @param {string} repositoryRoot
+ * @param {Map<string, string[]>} byId
+ * @returns {string[]}
+ */
+function adrIndexViolations(repositoryRoot, byId) {
+  const readmePath = resolve(repositoryRoot, 'docs/adr/README.md');
+  if (!existsSync(readmePath)) return [];
+  const rows = parseAdrIndex(readFileSync(readmePath, 'utf8'));
+  /** @type {string[]} */
+  const violations = [];
+
+  for (const [id, paths] of byId) {
+    const list = rows.get(id);
+    if (list === undefined) {
+      violations.push(`ADR-${id} has no row in docs/adr/README.md`);
+      continue;
+    }
+    if (list.length > 1) {
+      violations.push(`ADR-${id} has duplicate rows in docs/adr/README.md`);
+      continue;
+    }
+    const row = list[0];
+    const file = paths[0];
+    const expectedTarget = basename(file);
+    if (basename(row.target.replaceAll('\\', '/')) !== expectedTarget) {
+      violations.push(
+        `ADR-${id} README row points at ${row.target}, expected ${expectedTarget}`,
+      );
+    }
+    const content = readFileSync(file, 'utf8');
+    if (row.title !== normalizeIndexCell(adrTitle(content))) {
+      violations.push(`ADR-${id} README title does not match the file heading`);
+    }
+    const status = adrStatusValue(content);
+    if (status !== undefined && row.status !== normalizeIndexCell(status)) {
+      violations.push(`ADR-${id} README status does not match its Status line`);
+    }
+  }
+
+  for (const id of rows.keys()) {
+    if (!byId.has(id)) {
+      violations.push(
+        `docs/adr/README.md lists ADR-${id} but no such ADR file exists`,
+      );
+    }
+  }
+  return violations;
+}
+
 /** @param {string} [rootDir] @returns {string[]} */
 export function findDocDriftViolations(rootDir = REPO_ROOT) {
   const repositoryRoot = resolve(rootDir);
@@ -196,7 +300,7 @@ export function findDocDriftViolations(rootDir = REPO_ROOT) {
     if (paths.length > 1) {
       const named = paths
         .map((path) => relative(repositoryRoot, path).replace(/\\/g, '/'))
-        .sort();
+        .sort((a, b) => a.localeCompare(b));
       violations.push(`ADR-${id} has duplicate files: ${named.join(', ')}`);
     }
   }
@@ -235,6 +339,7 @@ export function findDocDriftViolations(rootDir = REPO_ROOT) {
     violations.push(...missingAdrLinks(path, content));
   }
 
+  violations.push(...adrIndexViolations(repositoryRoot, byId));
   violations.push(...missingOperationsPaths(repositoryRoot));
   return violations;
 }
