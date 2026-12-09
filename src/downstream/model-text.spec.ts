@@ -14,6 +14,12 @@ function nested(depth: number): unknown {
   return value;
 }
 
+function nestedObject(depth: number): unknown {
+  let value: unknown = 'leaf';
+  for (let level = 0; level < depth; level += 1) value = { next: value };
+  return value;
+}
+
 describe('stripControlCharacters', () => {
   it('drops C0, C1 and bidirectional controls but keeps tab, newline and carriage return', () => {
     expect(
@@ -48,6 +54,11 @@ describe('stripControlCharacters', () => {
       done: true,
       nothing: null,
     });
+    expect(Object.getOwnPropertyDescriptor(cleaned, 'band')).toMatchObject({
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   });
 
   it('accepts a body nested exactly to the depth limit', () => {
@@ -57,15 +68,23 @@ describe('stripControlCharacters', () => {
   });
 
   it('refuses a deeper body as a contract violation instead of exhausting the stack', () => {
-    let thrown: unknown;
-    try {
-      stripControlCharacters(nested(10_000));
-    } catch (error) {
-      thrown = error;
-    }
+    for (const value of [
+      nested(MAX_RESPONSE_DEPTH + 1),
+      nestedObject(MAX_RESPONSE_DEPTH + 1),
+    ]) {
+      let thrown: unknown;
+      try {
+        stripControlCharacters(value);
+      } catch (error) {
+        thrown = error;
+      }
 
-    expect(thrown).toBeInstanceOf(AppError);
-    expect(thrown).toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
+      expect(thrown).toBeInstanceOf(AppError);
+      expect(thrown).toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        diagnostic: `response body is nested deeper than ${MAX_RESPONSE_DEPTH} levels`,
+      });
+    }
   });
 });
 
@@ -88,7 +107,10 @@ describe('assertTextWithinLimit', () => {
     }
 
     expect(thrown).toBeInstanceOf(AppError);
-    expect(thrown).toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
+    expect(thrown).toMatchObject({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      diagnostic: 'a text field exceeds 10 units',
+    });
     const logged =
       thrown instanceof AppError
         ? `${thrown.message} ${thrown.diagnostic}`
@@ -111,7 +133,11 @@ describe('stripControlCharacters key collisions', () => {
     }
 
     expect(thrown).toBeInstanceOf(AppError);
-    expect(thrown).toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
+    expect(thrown).toMatchObject({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      diagnostic:
+        'response body has keys that are the same once control characters are removed',
+    });
   });
 
   it('keeps distinct keys that stay distinct once cleaned', () => {

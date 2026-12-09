@@ -6,22 +6,62 @@ import {
   sandboxRequiresOrganizationPolicy,
   sandboxReservationAccepted,
   sandboxReservationPolicy,
+  trialOrganizationDispatchLimit,
 } from './sandbox-dispatch-budget-policy';
 
 describe('Sandbox dispatch budget policy', () => {
-  it.each(['policy_unavailable', 'organization_policy_unavailable'] as const)(
-    'makes %s retryable',
-    (outcome) => {
-      let error: unknown;
-      try {
-        sandboxReservationAccepted(outcome);
-      } catch (caught) {
-        error = caught;
-      }
-      expect(error).toBeInstanceOf(AppError);
-      expect(error).toMatchObject({ code: 'INTERNAL_ERROR', retryable: true });
-    },
-  );
+  it.each([
+    ['policy_unavailable', 'Sandbox allowance policy is unavailable'],
+    [
+      'organization_policy_unavailable',
+      'Sandbox organization policy is unavailable',
+    ],
+  ] as const)('makes %s retryable', (outcome, message) => {
+    let error: unknown;
+    try {
+      sandboxReservationAccepted(outcome);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(AppError);
+    expect(error).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message,
+      publicMessage: 'Internal server error',
+      retryable: true,
+    });
+  });
+
+  it('translates trial exhaustion and unavailability outcomes and returns acceptance booleans', () => {
+    expect(sandboxReservationAccepted('reserved')).toBe(true);
+    expect(sandboxReservationAccepted('held')).toBe(true);
+    expect(sandboxReservationAccepted('organization_limit')).toBe(false);
+    expect(sandboxReservationAccepted('reservation_conflict')).toBe(false);
+
+    let unavailableError: unknown;
+    try {
+      sandboxReservationAccepted('unavailable');
+    } catch (caught) {
+      unavailableError = caught;
+    }
+    expect(unavailableError).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Sandbox trial is unavailable',
+      retryable: false,
+    });
+
+    let keyLimitError: unknown;
+    try {
+      sandboxReservationAccepted('key_limit');
+    } catch (caught) {
+      keyLimitError = caught;
+    }
+    expect(keyLimitError).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      message: 'Sandbox trial key dispatch allowance exhausted',
+      retryable: false,
+    });
+  });
 
   it('counts an existing trial unit once when it enters another approved month', () => {
     const counts = {
@@ -87,11 +127,43 @@ describe('Sandbox dispatch budget policy', () => {
       sandboxDispatchRefusal({
         organizationCount: 0,
         organizationLimit: 5,
+        accountCount: 9,
+        accountLimit: 10,
+        environmentCount: 9,
+      }),
+    ).toBeUndefined();
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 5,
         accountCount: 10,
         accountLimit: 10,
         environmentCount: 10,
       }),
     ).toBe('account_limit');
+  });
+
+  it('caps Sandbox trial monthly usage and computes remaining trial organization dispatch allowance', () => {
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 100,
+        environmentCount: 0,
+        trial: { keyCount: 0, monthlyCount: 49 },
+      }),
+    ).toBeUndefined();
+    expect(
+      sandboxDispatchRefusal({
+        organizationCount: 0,
+        organizationLimit: 100,
+        environmentCount: 0,
+        trial: { keyCount: 0, monthlyCount: 50 },
+      }),
+    ).toBe('trial_limit');
+
+    expect(trialOrganizationDispatchLimit(5, 0)).toBe(5);
+    expect(trialOrganizationDispatchLimit(20, 40)).toBe(10);
+    expect(trialOrganizationDispatchLimit(5, 60)).toBe(0);
   });
 
   it.each([
@@ -218,6 +290,12 @@ describe('Sandbox dispatch budget policy', () => {
     ).toThrow('Sandbox organization policy is unavailable');
   });
   it('requires creator attribution and snapshots standing entitlement', () => {
+    expect(
+      sandboxOrganizationPolicy({
+        creatorId: 'usr_creator',
+        entitlements: [],
+      }),
+    ).toEqual({ creatorId: 'usr_creator', standing: false });
     expect(
       sandboxOrganizationPolicy({
         creatorId: 'usr_creator',

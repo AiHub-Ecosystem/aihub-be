@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto';
+
 import {
+  TOTP_CODE_PATTERN,
   generateMfaRecoveryCodes,
   generateTotpSecret,
   hashMfaRecoveryCode,
+  recoveryCodesVersion,
   verifyTotp,
 } from './mfa-policy';
 
@@ -17,23 +21,36 @@ describe('MFA policy', () => {
     expect(verifyTotp(secret, '468457', new Date(153_568 * 30_000))).toBe(
       false,
     );
-    expect(generateTotpSecret()).toMatch(/^[A-Z2-7]{32}$/u);
+    expect(verifyTotp(secret, '755224', new Date(0))).toBe(true);
+    expect(verifyTotp(secret, '755224', new Date(30_000))).toBe(true);
+    expect(verifyTotp(secret, '000000', new Date(0))).toBe(false);
+    expect(verifyTotp(secret, '026920', new Date(30 * 30_000))).toBe(true);
+    const generated = Array.from({ length: 32 }, generateTotpSecret);
+    expect(generated.every((value) => /^[A-Z2-7]{32}$/u.test(value))).toBe(
+      true,
+    );
+    expect(generated.some((value) => value[0] !== 'A')).toBe(true);
   });
 
-  it.each([' 287082', '287082 ', '0287082', '28708'])(
+  it.each([' 287082', '287082 ', '0287082', '28708', 'abcdef'])(
     'refuses %j, which is not exactly six digits',
     (code) => {
+      expect(TOTP_CODE_PATTERN.test(code)).toBe(false);
       expect(
         verifyTotp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', code, new Date(59_000)),
       ).toBe(false);
+      expect(verifyTotp('not-base32', code, new Date(59_000))).toBe(false);
     },
   );
 
-  it('fails loudly on a stored secret that is not base32 rather than answering false', () => {
-    expect(() =>
-      verifyTotp('gezdgnbv-not-base32', '287082', new Date(59_000)),
-    ).toThrow('TOTP secret is invalid');
-  });
+  it.each(['gezdgnbv-not-base32', 'GEZDGNBV-not-base32'])(
+    'fails loudly on a stored secret %s that is not base32 rather than answering false',
+    (secret) => {
+      expect(() => verifyTotp(secret, '287082', new Date(59_000))).toThrow(
+        'TOTP secret is invalid',
+      );
+    },
+  );
 
   it('generates independent one-time recovery code values and hashes them normalized', () => {
     const codes = generateMfaRecoveryCodes();
@@ -45,8 +62,14 @@ describe('MFA policy', () => {
     expect(hashMfaRecoveryCode(codes[0]!)).toBe(
       hashMfaRecoveryCode(codes[0]!.replaceAll('-', '').toLowerCase()),
     );
+    expect(hashMfaRecoveryCode('  abcd-efgh-ijkl-mnop  ')).toBe(
+      createHash('sha256').update('ABCDEFGHIJKLMNOP').digest('hex'),
+    );
     expect(hashMfaRecoveryCode('not-a-recovery-code')).not.toBe(
       hashMfaRecoveryCode(codes[0]!),
+    );
+    expect(recoveryCodesVersion('mfa_1', 2n)).toBe(
+      createHash('sha256').update('mfa_1:2').digest('hex'),
     );
   });
 });

@@ -46,9 +46,44 @@ describe('SheddingPolicy', () => {
     expect(policy.observe(0.5, 2_000)).toBe(2);
     expect(policy.observe(0.8, 10_000)).toBe(2);
     expect(policy.observe(0.5, 11_000)).toBe(2);
+    expect(policy.observe(0.5, 2_000 + SHEDDING_POLICY.recoverAfterMs)).toBe(2);
     expect(policy.observe(0.5, 11_000 + SHEDDING_POLICY.recoverAfterMs)).toBe(
       1,
     );
+
+    // Reaching recoverBelow exactly holds the recovery timer reset as well.
+    expect(policy.observe(0.5, 32_000)).toBe(1);
+    expect(policy.observe(SHEDDING_POLICY.recoverBelow, 40_000)).toBe(1);
+    expect(policy.observe(0.5, 41_000)).toBe(1);
+    expect(policy.observe(0.5, 32_000 + SHEDDING_POLICY.recoverAfterMs)).toBe(
+      1,
+    );
+    expect(policy.observe(0.5, 41_000 + SHEDDING_POLICY.recoverAfterMs)).toBe(
+      0,
+    );
+  });
+
+  it('resets the recovery window when utilization returns to the current tier and does not reset escalation cooldown on steady load', () => {
+    const policy = new SheddingPolicy();
+    expect(policy.observe(SHEDDING_POLICY.enterShedLevel1, 0)).toBe(1);
+    expect(policy.observe(0.5, 1_000)).toBe(1);
+    // Holding at tier 1 clears belowSince without treating steady load as an escalation.
+    expect(policy.observe(SHEDDING_POLICY.enterShedLevel1, 1_500)).toBe(1);
+    expect(policy.observe(SHEDDING_POLICY.enterShedLevel2, 2_000)).toBe(2);
+
+    const steadyRecovery = new SheddingPolicy();
+    expect(steadyRecovery.observe(SHEDDING_POLICY.enterShedLevel1, 0)).toBe(1);
+    expect(steadyRecovery.observe(0.5, 1_000)).toBe(1);
+    expect(
+      steadyRecovery.observe(SHEDDING_POLICY.enterShedLevel1, 15_000),
+    ).toBe(1);
+    expect(steadyRecovery.observe(0.5, 16_000)).toBe(1);
+    expect(
+      steadyRecovery.observe(0.5, 1_000 + SHEDDING_POLICY.recoverAfterMs),
+    ).toBe(1);
+    expect(
+      steadyRecovery.observe(0.5, 16_000 + SHEDDING_POLICY.recoverAfterMs),
+    ).toBe(0);
   });
 
   it('ignores a non-finite sample', () => {

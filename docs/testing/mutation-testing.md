@@ -79,3 +79,30 @@ equivalent:
   rejects an empty string, so the explicit `length === 0` check is redundant.
   The redundant check was removed for #2153, with empty-ID rejection retained
   in the cipher tests.
+
+### Nightly policy shard triage (#2367)
+
+- `auth-caller-group.ts:20, 42`: `String.prototype.split()` always produces
+  index `0`, so the `= ''` / `?? ''` fallbacks required by
+  `noUncheckedIndexedAccess` are unreachable.
+- `auth-caller-group.ts:23`: `URL` canonicalization ensures `tail` after `::`
+  is either empty or non-empty hex groups; any trailing empty element from
+  `''.split(':')` sits past the `/64` prefix `words.slice(0, 4)` and does not
+  change the returned group.
+- `mfa-policy.ts:32`: iterating `offset` over the symmetric set `[-1, 0, 1]`
+  checks the same three steps (`counter - 1`, `counter`, `counter + 1`) under
+  both `counter + offset` and `counter - offset`.
+- `mfa-policy.ts:65`: HMAC-SHA1 always produces a 20-byte `Buffer`, so
+  `digest[digest.length - 1]` is never `undefined` (`noUncheckedIndexedAccess`
+  guard).
+- `mfa-policy.ts:83` (`encodeBase32` trailing `if (bits > 0)`): both callers pass
+  exact multiples of 5 bytes (10 and 20 bytes), so `bits` always ends at `0`;
+  the unreachable branch was removed for #2367.
+- `gradient2-concurrency-limiter.ts:63`: when `rttMs === this.longRtt`, the
+  EWMA expression `this.longRtt * (1 - factor) + rttMs * factor` evaluates to
+  `this.longRtt`, making `<` and `<=` equivalent.
+- `gradient2-concurrency-limiter.ts:149`: when `demandQueued` is `true`,
+  `release()` passes `load = Math.max(inFlight, limit.getLimit())`, which is
+  always `>= estimatedLimit / 2` for `estimatedLimit >= 2`, so the low-load
+  branch `inFlight < this.estimatedLimit / 2` is already `false` regardless of
+  `!demandQueued`.

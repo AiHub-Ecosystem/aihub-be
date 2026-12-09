@@ -206,10 +206,13 @@ describe('admitOrganizationRead', () => {
   it('refuses a caller with no membership in the Organization', async () => {
     const decision = await admit({ kind: 'missing' });
 
-    expect(decision.admitted).toBe(false);
-    expect(refusalOf(decision)).toBe(
-      ORGANIZATION_READ_ADMISSION.open_invitations.refusal,
-    );
+    expect(decision).toMatchObject({
+      admitted: false,
+      refusal: {
+        message: ORGANIZATION_READ_ADMISSION.open_invitations.refusal,
+        retryable: false,
+      },
+    });
   });
 
   it('refuses a disabled membership', async () => {

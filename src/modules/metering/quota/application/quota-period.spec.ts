@@ -1,4 +1,13 @@
-import { parseQuotaMonth, quotaMonth, quotaPeriod } from './quota-period';
+import { AppError } from '@/common/errors/app-error';
+import { stableOffsetMs } from '@/common/ids/stable-offset';
+import {
+  QUOTA_ROLLOVER_SPREAD_MS,
+  parseQuotaMonth,
+  quotaExceededError,
+  quotaMonth,
+  quotaPeriod,
+  quotaUnverifiableError,
+} from './quota-period';
 
 describe('quotaPeriod', () => {
   it('answers the whole question for a mid-month instant', () => {
@@ -72,6 +81,7 @@ describe('quotaMonth', () => {
     expect(quotaMonth(2026, 11).end).toEqual(
       new Date('2027-01-01T00:00:00.000Z'),
     );
+    expect(quotaMonth(42, 0).key).toBe('0042-01');
   });
 });
 
@@ -95,6 +105,7 @@ describe('parseQuotaMonth', () => {
 
   it('returns undefined for a malformed label', () => {
     expect(parseQuotaMonth('2026-7')).toBeUndefined();
+    expect(parseQuotaMonth('2026-00')).toBeUndefined();
     expect(parseQuotaMonth('2026-13')).toBeUndefined();
     expect(parseQuotaMonth('10-2026')).toBeUndefined();
     expect(parseQuotaMonth('')).toBeUndefined();
@@ -104,5 +115,34 @@ describe('parseQuotaMonth', () => {
   it('does not trim, so the caller owns strictness', () => {
     expect(parseQuotaMonth(' 2026-09')).toBeUndefined();
     expect(parseQuotaMonth('2026-09 ')).toBeUndefined();
+  });
+});
+
+describe('quota error builders', () => {
+  it('builds a retryable QUOTA_EXCEEDED error spread past the month boundary', () => {
+    const now = new Date('2026-09-30T23:59:59.000Z');
+    const offset = stableOffsetMs('org_acme', QUOTA_ROLLOVER_SPREAD_MS);
+    expect(QUOTA_ROLLOVER_SPREAD_MS).toBe(600_000);
+    expect(offset).toBeGreaterThan(0);
+
+    const error = quotaExceededError(now, 'org_acme');
+    expect(error).toBeInstanceOf(AppError);
+    expect(error).toMatchObject({
+      code: 'QUOTA_EXCEEDED',
+      message: 'Monthly request quota exceeded',
+      retryable: true,
+      retryAfterMs: 1_000 + offset,
+    });
+  });
+
+  it('builds a retryable REDIS_UNAVAILABLE error when hard-stop quota cannot be verified', () => {
+    const error = quotaUnverifiableError();
+    expect(error).toBeInstanceOf(AppError);
+    expect(error).toMatchObject({
+      code: 'REDIS_UNAVAILABLE',
+      message: 'Quota could not be verified',
+      retryable: true,
+    });
+    expect(error.retryAfterMs).toBeGreaterThanOrEqual(1_000);
   });
 });

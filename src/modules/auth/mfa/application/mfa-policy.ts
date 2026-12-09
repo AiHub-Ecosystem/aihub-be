@@ -80,7 +80,7 @@ function encodeBase32(value: Uint8Array): string {
       bits -= 5;
     }
   }
-  if (bits > 0) encoded += BASE32[(buffer << (5 - bits)) & 31];
+  // Both callers pass exact multiples of 5 bytes (10 and 20), leaving bits === 0.
   return encoded;
 }
 

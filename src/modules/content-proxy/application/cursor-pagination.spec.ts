@@ -9,6 +9,9 @@ describe('Practice Content cursors', () => {
 
   it('starts at page one and reads a cursor bound to the requested limit', () => {
     expect(decodeCursor(undefined, 20)).toEqual({ page: 1 });
+    expect(decodeCursor(encodeCursor({ page: 1, limit: 20 }), 20)).toEqual({
+      page: 1,
+    });
     expect(decodeCursor(SECOND_PAGE, 20)).toEqual({ page: 2 });
   });
 
@@ -39,7 +42,17 @@ describe('Practice Content cursors', () => {
     'not JSON',
   ])('refuses malformed cursor payload %s', (payload) => {
     const cursor = Buffer.from(payload).toString('base64url');
-    expect(() => decodeCursor(cursor, 20)).toThrow('Request failed validation');
+    let error: unknown;
+    try {
+      decodeCursor(cursor, 20);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      message: 'Request failed validation',
+      cause: 'Invalid cursor',
+    });
   });
 });
 
@@ -59,7 +72,17 @@ describe('Practice Content page limit', () => {
   it.each(['', '0', '-1', '1.5', '201', 'NaN', 'Infinity', 'not-a-number'])(
     'refuses the invalid limit %p',
     (value) => {
-      expect(() => parseLimit(value)).toThrow('Request failed validation');
+      let error: unknown;
+      try {
+        parseLimit(value);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toMatchObject({
+        code: 'INVALID_REQUEST',
+        message: 'Request failed validation',
+        cause: 'limit must be an integer between 1 and 200',
+      });
     },
   );
 
