@@ -7,6 +7,7 @@ import {
   type SandboxDispatchBudgetConfiguration,
 } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { selectSandboxOrganizationPolicyReader } from '@/modules/gateway/gateway-sandbox-budget.module';
+import { organizationPolicyReaderHolder } from '../../support/gateway/sandbox-budget.spec-support';
 import {
   createSandboxTestPool,
   createTestPool,
@@ -29,12 +30,6 @@ const reader = createFixturePrismaClient(testDatabaseUrl());
 const writer = createFixturePrismaClient(testDatabaseUrl());
 const budgets: PostgresSandboxDispatchBudget[] = [];
 let now = SEPTEMBER;
-
-function holder(prisma: typeof reader) {
-  return { prisma } as unknown as Parameters<
-    typeof selectSandboxOrganizationPolicyReader
-  >[1];
-}
 
 function staleReader(entitlements: readonly string[]) {
   return {
@@ -72,8 +67,8 @@ function openSelectorBudget(
       ...configuration,
       organizationPolicyReader: selectSandboxOrganizationPolicyReader(
         'production',
-        holder(writer),
-        holder(staleReader(staleEntitlements)),
+        organizationPolicyReaderHolder(writer),
+        organizationPolicyReaderHolder(staleReader(staleEntitlements)),
       ),
     },
   );
@@ -147,6 +142,19 @@ it('uses the writer grant while the read client still holds the prior snapshot',
     ['writer-grant'],
   );
   expect(granted.rows).toEqual([{ pool: 'standing' }]);
+
+  await sandbox.query(
+    `INSERT INTO sandbox_dispatch_reservations (request_id, organization_id, month_start, pool)
+     SELECT 'shared-seed-' || n, 'org_unrelated', DATE '2026-09-01', 'customer' FROM generate_series(1, 94) AS n`,
+  );
+  await expect(
+    budget.reserve({ organizationId, requestId: 'writer-grant-shared-limit' }),
+  ).resolves.toBe(false);
+  const sharedLimited = await sandbox.query(
+    'SELECT pool FROM sandbox_dispatch_reservations WHERE request_id = $1',
+    ['writer-grant-shared-limit'],
+  );
+  expect(sharedLimited.rows).toEqual([]);
 
   await controlPlane.query(
     'UPDATE organizations SET entitlements = ARRAY[]::text[] WHERE id = $1',

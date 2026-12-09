@@ -3,6 +3,7 @@ import {
   SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   SANDBOX_STANDING_MONTHLY_RESERVE,
+  type SandboxDispatchPool,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
@@ -221,7 +222,7 @@ export class PostgresSandboxDispatchBudget
         Parameters<typeof sandboxDispatchRefusal>[0],
         'organizationLimit'
       > & {
-        readonly pool: 'customer' | 'standing';
+        readonly pool: SandboxDispatchPool;
       })
     | null
   > {

@@ -1,12 +1,9 @@
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 
 import { selectSandboxOrganizationPolicyReader } from '@/modules/gateway/gateway-sandbox-budget.module';
+import { organizationPolicyReaderHolder } from '../../../test/support/gateway/sandbox-budget.spec-support';
 
 type PolicyReader = PrismaClientHolder['prisma'];
-
-function holder(prisma: PolicyReader): PrismaClientHolder {
-  return { prisma } as unknown as PrismaClientHolder;
-}
 
 describe('Sandbox organization policy reader selection', () => {
   const writer = { id: 'writer' } as unknown as PolicyReader;
@@ -16,8 +13,8 @@ describe('Sandbox organization policy reader selection', () => {
     expect(
       selectSandboxOrganizationPolicyReader(
         'production',
-        holder(writer),
-        holder(read),
+        organizationPolicyReaderHolder(writer),
+        organizationPolicyReaderHolder(read),
       ),
     ).toBe(writer);
   });
@@ -26,8 +23,8 @@ describe('Sandbox organization policy reader selection', () => {
     expect(
       selectSandboxOrganizationPolicyReader(
         'sandbox',
-        holder(writer),
-        holder(read),
+        organizationPolicyReaderHolder(writer),
+        organizationPolicyReaderHolder(read),
       ),
     ).toBe(read);
   });

@@ -1,11 +1,13 @@
+import type { SandboxDispatchPool } from '@/modules/gateway/admission/application/sandbox-dispatch-budget-policy';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import type { PrismaClient } from '@prisma-client/client';
 
 type BudgetClient = ConstructorParameters<
   typeof PostgresSandboxDispatchBudget
 >[0];
 
-export type SandboxPool = 'customer' | 'standing';
+export type SandboxPool = SandboxDispatchPool;
 
 export const OCTOBER = new Date('2026-10-13T09:00:00.000Z');
 export const OCTOBER_START = new Date('2026-10-01T00:00:00.000Z');
@@ -198,6 +200,12 @@ export function organizationPolicyReader(
       },
     ],
   } as unknown as PrismaClient;
+}
+
+export function organizationPolicyReaderHolder(
+  prisma: PrismaClientHolder['prisma'],
+): PrismaClientHolder {
+  return { prisma } as unknown as PrismaClientHolder;
 }
 
 export function createBudget(
