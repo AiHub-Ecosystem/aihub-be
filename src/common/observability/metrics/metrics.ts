@@ -2,7 +2,9 @@ import { registry } from './registry';
 
 export { registry, secondsOf } from './registry';
 export * from './argon2-metrics';
-export * from './downstream-metrics';
+export * from './dispatch-attempts-metrics';
+export * from './downstream-duration-metrics';
+export * from './downstream-pool-metrics';
 export * from './http-request-metrics';
 export * from './identity-cache-metrics';
 export * from './object-storage-metrics';

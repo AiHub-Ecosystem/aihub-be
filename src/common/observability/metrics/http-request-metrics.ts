@@ -1,6 +1,6 @@
 import { Counter, Histogram } from '@prometheus-io/client';
 
-import { recordDownstreamDuration } from './downstream-metrics';
+import { recordDownstreamDuration } from './downstream-duration-metrics';
 import { registry, secondsOf } from './registry';
 
 const requestsTotal = new Counter({
