@@ -278,4 +278,89 @@ describe('append-only runtime role privileges', () => {
     );
     expect(remaining.rows).toEqual([{ request_id: retainedId }]);
   });
+
+  it('fails closed when a public function is owned by another role', async () => {
+    // The ownership check from ops/postgres/provision-roles.sql, with the
+    // lane admin user standing in for the tier owner role: on the lane
+    // database every migrated object belongs to the admin user.
+    const ownershipCheck = `
+      DO $$
+      DECLARE
+        owner_oid oid := (SELECT oid FROM pg_roles WHERE rolname = '${adminUser}');
+        offending text;
+      BEGIN
+        SELECT string_agg(format('%s public.%s', kind, name), ', ' ORDER BY kind, name)
+        INTO offending
+        FROM (
+          SELECT
+            CASE c.relkind
+              WHEN 'S' THEN 'sequence'
+              WHEN 'v' THEN 'view'
+              WHEN 'm' THEN 'materialized view'
+              WHEN 'f' THEN 'foreign table'
+              ELSE 'table'
+            END AS kind,
+            c.relname AS name
+          FROM pg_class AS c
+          JOIN pg_namespace AS n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+            AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+            AND c.relowner <> owner_oid
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_depend AS d
+              WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'e'
+            )
+          UNION ALL
+          SELECT
+            'function',
+            p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+          FROM pg_proc AS p
+          JOIN pg_namespace AS n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+            AND p.proowner <> owner_oid
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_depend AS d
+              WHERE d.objid = p.oid AND d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
+            )
+        ) AS objects;
+        IF offending IS NOT NULL THEN
+          RAISE EXCEPTION 'objects in schema public not owned by ${adminUser}: %', offending;
+        END IF;
+      END
+      $$;
+    `;
+    try {
+      // Stand the two functions back under the expected owner, then plant a
+      // function owned by the runtime role (a restore run as another role).
+      await admin.query(
+        `ALTER FUNCTION public.redact_account_audit_events(text[], text) OWNER TO "${adminUser}"`,
+      );
+      await admin.query(
+        `ALTER FUNCTION public.prune_expired_usage_records(integer, timestamptz, text) OWNER TO "${adminUser}"`,
+      );
+      await admin.query(
+        'CREATE FUNCTION public.append_only_wrong_owner() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$',
+      );
+      await admin.query(
+        `ALTER FUNCTION public.append_only_wrong_owner() OWNER TO ${RUNTIME_ROLE}`,
+      );
+
+      await expect(admin.query(ownershipCheck)).rejects.toThrow(
+        /append_only_wrong_owner/,
+      );
+
+      await admin.query('DROP FUNCTION public.append_only_wrong_owner()');
+      await expect(admin.query(ownershipCheck)).resolves.toBeDefined();
+    } finally {
+      await admin.query(
+        'DROP FUNCTION IF EXISTS public.append_only_wrong_owner()',
+      );
+      await admin.query(
+        `ALTER FUNCTION public.redact_account_audit_events(text[], text) OWNER TO ${OWNER_ROLE}`,
+      );
+      await admin.query(
+        `ALTER FUNCTION public.prune_expired_usage_records(integer, timestamptz, text) OWNER TO ${OWNER_ROLE}`,
+      );
+    }
+  });
 });

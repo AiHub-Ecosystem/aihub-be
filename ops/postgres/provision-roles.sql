@@ -185,6 +185,57 @@ BEGIN
 END
 $$;
 
+-- Fail closed on wrong ownership: a SECURITY DEFINER function runs as its
+-- owner, so any public object not owned by the owner role (e.g. after a
+-- restore or migration run as the postgres superuser) would run with the
+-- wrong rights. Do not reassign automatically; the operator fixes ownership.
+-- Extension objects are excluded: they are installed by the superuser by
+-- design (e.g. pg_stat_statements in ops/monitoring/).
+DO $$
+DECLARE
+  owner_oid oid := (SELECT oid FROM pg_roles WHERE rolname = 'aihub_production_owner');
+  offending text;
+BEGIN
+  SELECT string_agg(format('%s public.%s', kind, name), ', ' ORDER BY kind, name)
+  INTO offending
+  FROM (
+    SELECT
+      CASE c.relkind
+        WHEN 'S' THEN 'sequence'
+        WHEN 'v' THEN 'view'
+        WHEN 'm' THEN 'materialized view'
+        WHEN 'f' THEN 'foreign table'
+        ELSE 'table'
+      END AS kind,
+      c.relname AS name
+    FROM pg_class AS c
+    JOIN pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+      AND c.relowner <> owner_oid
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend AS d
+        WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'e'
+      )
+    UNION ALL
+    SELECT
+      'function',
+      p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+    FROM pg_proc AS p
+    JOIN pg_namespace AS n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proowner <> owner_oid
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend AS d
+        WHERE d.objid = p.oid AND d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
+      )
+  ) AS objects;
+  IF offending IS NOT NULL THEN
+    RAISE EXCEPTION 'objects in schema public not owned by aihub_production_owner: %', offending;
+  END IF;
+END
+$$;
+
 -- Sandbox database ------------------------------------------------------------
 
 \connect aihub_sandbox
@@ -221,6 +272,52 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'aihub_sandbox_email_delivery') THEN
     EXECUTE 'ALTER PUBLICATION aihub_sandbox_email_delivery OWNER TO aihub_sandbox_owner';
+  END IF;
+END
+$$;
+
+-- Fail closed on wrong ownership, as in the production section above.
+DO $$
+DECLARE
+  owner_oid oid := (SELECT oid FROM pg_roles WHERE rolname = 'aihub_sandbox_owner');
+  offending text;
+BEGIN
+  SELECT string_agg(format('%s public.%s', kind, name), ', ' ORDER BY kind, name)
+  INTO offending
+  FROM (
+    SELECT
+      CASE c.relkind
+        WHEN 'S' THEN 'sequence'
+        WHEN 'v' THEN 'view'
+        WHEN 'm' THEN 'materialized view'
+        WHEN 'f' THEN 'foreign table'
+        ELSE 'table'
+      END AS kind,
+      c.relname AS name
+    FROM pg_class AS c
+    JOIN pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+      AND c.relowner <> owner_oid
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend AS d
+        WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'e'
+      )
+    UNION ALL
+    SELECT
+      'function',
+      p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+    FROM pg_proc AS p
+    JOIN pg_namespace AS n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proowner <> owner_oid
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_depend AS d
+        WHERE d.objid = p.oid AND d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
+      )
+  ) AS objects;
+  IF offending IS NOT NULL THEN
+    RAISE EXCEPTION 'objects in schema public not owned by aihub_sandbox_owner: %', offending;
   END IF;
 END
 $$;
