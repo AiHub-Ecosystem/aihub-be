@@ -906,88 +906,92 @@ describe('refund recovery with lease fencing and WAL admission (#2352)', () => {
 
   it('lifecycle shutdown during a pending read starts no new admission, acknowledgement, or retry, and late results leave durable state unchanged', async () => {
     await resetIdentityTables(pool);
-    const { beginShutdown } = await import(
-      '@/common/http/runtime/background-work-drain'
-    );
-    let store: PostgresEmailDispatchStore;
-    let reads = 0;
-    let releaseRead: ((ids: ReadonlyMap<string, string>) => void) | undefined;
-    const gated = new Promise<ReadonlyMap<string, string>>((resolve) => {
-      releaseRead = resolve;
-    });
-    const sent: string[] = [];
-    let scheduler: EmailOutboxPollerScheduler | undefined;
-    let setup: Awaited<ReturnType<typeof heldPublicationSlot>> | undefined;
-    let held: Awaited<ReturnType<typeof heldSlot>> | undefined;
-    let consumer: InstanceType<typeof EmailOutboxWalConsumer> | undefined;
-    try {
-      setup = await heldPublicationSlot(pool, 'refund_shutdown');
-      held = setup.held;
-      store = PostgresEmailDispatchStore.withKeyring(
-        client,
-        secrets,
-        held.slot,
+    // The isolated registry keeps the one-way shutdown flag from leaking into
+    // later suites in the shared database-lane process.
+    await jest.isolateModulesAsync(async () => {
+      const { beginShutdown } = await import(
+        '@/common/http/runtime/background-work-drain'
       );
-      // The spy is a synchronization gate, not a call-order assertion: it holds
-      // the consumer's real first read so shutdown can start mid-read.
-      const readKinds = store.readKinds.bind(store);
-      jest.spyOn(store, 'readKinds').mockImplementation(async (ids) => {
-        reads += 1;
-        if (reads === 1) return gated;
-        return readKinds(ids);
+      let store: PostgresEmailDispatchStore;
+      let reads = 0;
+      let releaseRead: ((ids: ReadonlyMap<string, string>) => void) | undefined;
+      const gated = new Promise<ReadonlyMap<string, string>>((resolve) => {
+        releaseRead = resolve;
       });
-      const poller = recordingPoller({
-        client,
-        store,
-        owner: 'shutdown-owner',
-        now: () => new Date(),
-        sent,
-      });
-      scheduler = new EmailOutboxPollerScheduler({
-        poller,
-        enabled: false,
-      });
-      consumer = new EmailOutboxWalConsumer({
-        applicationScope: 'production',
-        replicationUrl: testDatabaseUrl(),
-        store,
-        scheduler,
-        slotName: held.slot,
-        readConfirmedLsn: () => store.readWalConfirmedLsn(),
-      });
-      consumer.onModuleInit();
-      expect(
-        await waitFor(
-          async () => !(await (held?.inactive() ?? Promise.resolve(true))),
-          30_000,
-        ),
-      ).toBe(true);
-      const id = await seed(pool, 0);
-      await emitDelivery(pool, id);
-      expect(await waitFor(() => reads >= 1, 5_000)).toBe(true);
-      const before = await fullRow(pool, id);
-      const atShutdown = confirmedLsn(pool, held.slot);
-      beginShutdown();
-      scheduler.onApplicationShutdown();
-      const shutdown = consumer.onApplicationShutdown();
-      consumer = undefined;
-      // Resolve with the real kind map: if the late continuation were
-      // accepted it would create a checkpoint, admit the id, and dispatch.
-      releaseRead?.(new Map([[id, 'account_closure_confirmation_email']]));
-      await shutdown;
-      const dispatched = await scheduler.dispatchRequests([id]);
-      expect(dispatched).toEqual([]);
-      expect(await fullRow(pool, id)).toEqual(before);
-      expect(sent).toEqual([]);
-      expect(await confirmedLsn(pool, held.slot)).toBe(await atShutdown);
-    } finally {
-      await cleanupAll([
-        () => consumer?.onApplicationShutdown(),
-        () => scheduler?.onApplicationShutdown(),
-        () => setup?.release(),
-        () => resetIdentityTables(pool),
-      ]);
-    }
+      const sent: string[] = [];
+      let scheduler: EmailOutboxPollerScheduler | undefined;
+      let setup: Awaited<ReturnType<typeof heldPublicationSlot>> | undefined;
+      let held: Awaited<ReturnType<typeof heldSlot>> | undefined;
+      let consumer: InstanceType<typeof EmailOutboxWalConsumer> | undefined;
+      try {
+        setup = await heldPublicationSlot(pool, 'refund_shutdown');
+        held = setup.held;
+        store = PostgresEmailDispatchStore.withKeyring(
+          client,
+          secrets,
+          held.slot,
+        );
+        // The spy is a synchronization gate, not a call-order assertion: it holds
+        // the consumer's real first read so shutdown can start mid-read.
+        const readKinds = store.readKinds.bind(store);
+        jest.spyOn(store, 'readKinds').mockImplementation(async (ids) => {
+          reads += 1;
+          if (reads === 1) return gated;
+          return readKinds(ids);
+        });
+        const poller = recordingPoller({
+          client,
+          store,
+          owner: 'shutdown-owner',
+          now: () => new Date(),
+          sent,
+        });
+        scheduler = new EmailOutboxPollerScheduler({
+          poller,
+          enabled: false,
+        });
+        consumer = new EmailOutboxWalConsumer({
+          applicationScope: 'production',
+          replicationUrl: testDatabaseUrl(),
+          store,
+          scheduler,
+          slotName: held.slot,
+          readConfirmedLsn: () => store.readWalConfirmedLsn(),
+        });
+        consumer.onModuleInit();
+        expect(
+          await waitFor(
+            async () => !(await (held?.inactive() ?? Promise.resolve(true))),
+            30_000,
+          ),
+        ).toBe(true);
+        const id = await seed(pool, 0);
+        await emitDelivery(pool, id);
+        expect(await waitFor(() => reads >= 1, 5_000)).toBe(true);
+        const before = await fullRow(pool, id);
+        const atShutdown = confirmedLsn(pool, held.slot);
+        beginShutdown();
+        scheduler.onApplicationShutdown();
+        const shutdown = consumer.onApplicationShutdown();
+        consumer = undefined;
+        // Resolve with the real kind map: if the late continuation were
+        // accepted it would create a checkpoint, admit the id, and dispatch.
+        releaseRead?.(new Map([[id, 'account_closure_confirmation_email']]));
+        await shutdown;
+        const dispatched = await scheduler.dispatchRequests([id]);
+        expect(dispatched).toEqual([]);
+        expect(await fullRow(pool, id)).toEqual(before);
+        expect(sent).toEqual([]);
+        expect(await confirmedLsn(pool, held.slot)).toBe(await atShutdown);
+      } finally {
+        await cleanupAll([
+          () => consumer?.onApplicationShutdown(),
+          () => scheduler?.onApplicationShutdown(),
+          () => setup?.release(),
+          () => resetIdentityTables(pool),
+        ]);
+      }
+    });
   }, 60_000);
 
   afterAll(async () => {
