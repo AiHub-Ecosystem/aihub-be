@@ -14,4 +14,3 @@ tcp/995  Mail server: POP3 over TLS
 tcp/143  Mail server: IMAP
 tcp/993  Mail server: IMAP over TLS
 tcp/4190 Mail server: ManageSieve
-tcp/6379 from=76.13.218.96/32 AIHUB operator: Redis for AIHUB Production only (#348)
