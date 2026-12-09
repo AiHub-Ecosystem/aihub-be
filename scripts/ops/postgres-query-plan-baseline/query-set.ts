@@ -219,7 +219,7 @@ export function baselineQueries(now: Date): readonly BaselineQuery[] {
     {
       name: 'Usage-record retention batch',
       sql: USAGE_RETENTION_BATCH_SQL,
-      parameters: [cutoff, null, null, BASELINE.retentionBatchSize],
+      parameters: [BASELINE.retentionBatchSize, null, null],
       tables: ['usage_records'],
       expectedIndexes: ['usage_created_brin', 'usage_records_pkey'],
       mutates: true,

@@ -25,13 +25,18 @@ class FakeUsageRetentionPort implements UsageRetentionPort {
 }
 
 class InMemoryUsageRetentionPort implements UsageRetentionPort {
-  constructor(readonly rows: UsageRetentionCursor[]) {}
+  constructor(
+    readonly rows: UsageRetentionCursor[],
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   async pruneBatch(
     request: UsageRetentionBatchRequest,
   ): Promise<UsageRetentionBatch> {
+    // Mirrors the database function: the cutoff is computed inside the prune.
+    const cutoff = calculateUsageRetentionCutoff(this.now());
     const candidates = this.rows
-      .filter((row) => row.createdAt < request.cutoff)
+      .filter((row) => row.createdAt < cutoff)
       .filter(
         (row) =>
           request.after === undefined ||
@@ -102,11 +107,9 @@ describe('UsageRetentionService', () => {
     );
     expect(port.requests).toEqual([
       {
-        cutoff: new Date('2025-02-28T02:30:00.000Z'),
         batchSize: 1000,
       },
       {
-        cutoff: new Date('2025-02-28T02:30:00.000Z'),
         batchSize: 1000,
         after: {
           createdAt: new Date('2025-02-28T02:29:59.000Z'),
@@ -114,7 +117,6 @@ describe('UsageRetentionService', () => {
         },
       },
       {
-        cutoff: new Date('2025-02-28T02:30:00.000Z'),
         batchSize: 1000,
         after: {
           createdAt: new Date('2025-02-28T02:30:00.000Z'),
@@ -181,17 +183,20 @@ describe('UsageRetentionService', () => {
 
   it('retains cutoff and future rows and makes reruns idempotent', async () => {
     const cutoff = new Date('2025-08-19T02:30:00.000Z');
-    const port = new InMemoryUsageRetentionPort([
-      {
-        createdAt: new Date('2025-08-19T02:29:59.999Z'),
-        requestId: 'req_expired',
-      },
-      { createdAt: cutoff, requestId: 'req_exact' },
-      {
-        createdAt: new Date('2026-09-19T02:30:00.000Z'),
-        requestId: 'req_future',
-      },
-    ]);
+    const port = new InMemoryUsageRetentionPort(
+      [
+        {
+          createdAt: new Date('2025-08-19T02:29:59.999Z'),
+          requestId: 'req_expired',
+        },
+        { createdAt: cutoff, requestId: 'req_exact' },
+        {
+          createdAt: new Date('2026-09-19T02:30:00.000Z'),
+          requestId: 'req_future',
+        },
+      ],
+      () => new Date('2026-09-19T02:30:00.000Z'),
+    );
     const service = new UsageRetentionService(
       port,
       () => new Date('2026-09-19T02:30:00.000Z'),

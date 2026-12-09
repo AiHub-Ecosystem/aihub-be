@@ -11,7 +11,6 @@ export interface UsageRetentionCursor {
 }
 
 export interface UsageRetentionBatchRequest {
-  readonly cutoff: Date;
   readonly batchSize: number;
   readonly after?: UsageRetentionCursor;
 }
@@ -153,7 +152,6 @@ export class UsageRetentionService {
   }
 
   private async pruneUsageRecords(
-    cutoff: Date,
     progress: UsageRetentionProgress,
   ): Promise<void> {
     let after: UsageRetentionCursor | undefined;
@@ -161,7 +159,6 @@ export class UsageRetentionService {
       let batch: UsageRetentionBatch;
       try {
         batch = await this.port.pruneBatch({
-          cutoff,
           batchSize: this.batchSize,
           ...(after === undefined ? {} : { after }),
         });
@@ -241,7 +238,7 @@ export class UsageRetentionService {
         batchSize: this.batchSize,
       });
 
-      await this.pruneUsageRecords(cutoff, progress);
+      await this.pruneUsageRecords(progress);
       await this.pruneDispatchAttempts(cutoff, progress);
 
       const summary = {

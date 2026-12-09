@@ -37,7 +37,6 @@ describe('PostgresUsageRetentionRepository', () => {
       client,
     );
     const request: UsageRetentionBatchRequest = {
-      cutoff: new Date('2025-03-01T00:00:00.000Z'),
       batchSize: 1000,
     };
 
@@ -66,7 +65,6 @@ describe('PostgresUsageRetentionRepository', () => {
     };
 
     await repository.pruneBatch({
-      cutoff: new Date('2025-03-01T00:00:00.000Z'),
       batchSize: 1000,
       after,
     });
