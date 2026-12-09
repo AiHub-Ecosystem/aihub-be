@@ -1,8 +1,19 @@
 import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
-import { createTestPool, testDatabaseUrl } from '../../../shared/database';
+import { RedisEmailSendRateLimiter } from '@/modules/auth/email-delivery/infrastructure/redis-rate-limiter/redis-email-send-rate-limiter';
+import {
+  createSandboxTestRedis,
+  createTestPool,
+  testDatabaseUrl,
+} from '../../../shared/database';
 import { createPostgresAuthClient } from '../../postgres-auth.client';
 import { allowProviderOutagePermit } from '../email-dispatch-permits';
-import { AT, makePoller, secrets } from './refund-crash-fixture';
+import {
+  AT,
+  createCapacityLimiter,
+  makePoller,
+  secrets,
+  whenRedisReady,
+} from './refund-crash-fixture';
 
 async function barrier(boundary: string): Promise<never> {
   process.stdout.write(`REFUND_BARRIER:${boundary}\n`);
@@ -62,6 +73,12 @@ describe('refund crash worker', () => {
       await release(input);
       if (boundary === 'commit_unacknowledged') await barrier(boundary);
     };
+    let limiter: RedisEmailSendRateLimiter | undefined;
+    if (process.env['REFUND_CAPACITY_LIMITER'] === '1') {
+      const redis = createSandboxTestRedis();
+      await whenRedisReady(redis);
+      limiter = createCapacityLimiter(redis);
+    }
     const poller = makePoller({
       client,
       pool,
@@ -70,6 +87,7 @@ describe('refund crash worker', () => {
       owner: 'refund-crash-worker',
       now: () => AT,
       circuit,
+      ...(limiter === undefined ? {} : { sendRateLimiter: limiter }),
     });
     const result = await poller.runOnce({ requestIds: [id] });
     expect(releaseAttempted).toBe(true);
