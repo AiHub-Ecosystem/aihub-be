@@ -12,7 +12,7 @@ $guard$;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;
 GRANT CONNECT ON DATABASE aihub_sandbox TO aihub_monitoring;
 
-CREATE SCHEMA IF NOT EXISTS aihub_monitoring AUTHORIZATION aihub_admin;
+CREATE SCHEMA IF NOT EXISTS aihub_monitoring AUTHORIZATION CURRENT_USER;
 REVOKE ALL ON SCHEMA aihub_monitoring FROM PUBLIC;
 GRANT USAGE ON SCHEMA aihub_monitoring TO aihub_monitoring;
 
@@ -43,7 +43,7 @@ AS $function$
     AND stats.queryid IS NOT NULL
 $function$;
 
-ALTER FUNCTION aihub_monitoring.statement_stats() OWNER TO aihub_admin;
+ALTER FUNCTION aihub_monitoring.statement_stats() OWNER TO CURRENT_USER;
 REVOKE ALL ON FUNCTION aihub_monitoring.statement_stats() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION aihub_monitoring.statement_stats() TO aihub_monitoring;
 

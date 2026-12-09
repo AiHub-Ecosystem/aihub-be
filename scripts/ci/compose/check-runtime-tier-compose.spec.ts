@@ -8,6 +8,10 @@ const REALM_DIR = {
   production: '/srv/aihub/secrets/runtime',
   sandbox: '/srv/aihub/secrets/runtime-sandbox',
 } as const;
+const MIGRATION_DIR = {
+  production: '/srv/aihub/secrets/migration',
+  sandbox: '/srv/aihub/secrets/migration-sandbox',
+} as const;
 
 function realmMount(source: string): { source: string; target: string } {
   return { source, target: '/run/secrets/aihub' };
@@ -28,10 +32,36 @@ function service(
   };
 }
 
+function migrationService(
+  scope: string,
+  dir: string = MIGRATION_DIR[scope as 'production' | 'sandbox'] ??
+    MIGRATION_DIR.production,
+  extraVolumes: unknown[] = [],
+): Record<string, unknown> {
+  return {
+    environment: {
+      AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: CONNECTION_FILE,
+      AIHUB_MIGRATION_SECRETS_FILE:
+        '/run/secrets/aihub-migration/database-migration.json',
+      AIHUB_RUNTIME_DATABASE_SCOPE: scope,
+    },
+    volumes: [
+      { source: dir, target: '/run/secrets/aihub-migration' },
+      ...extraVolumes,
+    ],
+  };
+}
+
 function agent(environment: 'production' | 'sandbox'): Record<string, unknown> {
   return {
     environment: { AIHUB_VAULT_ENVIRONMENT: environment },
-    volumes: [realmMount(REALM_DIR[environment])],
+    volumes: [
+      realmMount(REALM_DIR[environment]),
+      {
+        source: MIGRATION_DIR[environment],
+        target: '/run/secrets/aihub-migration',
+      },
+    ],
   };
 }
 
@@ -45,8 +75,8 @@ function config(): Record<string, unknown> {
       'app-slot-b': service('production'),
       'app-sandbox': service('sandbox'),
       'app-sandbox-slot-b': service('sandbox'),
-      migrate: service('production'),
-      'migrate-sandbox': service('sandbox'),
+      migrate: migrationService('production'),
+      'migrate-sandbox': migrationService('sandbox'),
       'vault-agent': agent('production'),
       'vault-agent-sandbox': agent('sandbox'),
     },
@@ -131,6 +161,28 @@ describe('production Compose Runtime tier declarations', () => {
       );
     },
   );
+
+  it('rejects a migration service that also mounts the runtime realm (ADR-0246)', () => {
+    const compose = config();
+    (compose['services'] as Record<string, unknown>)['migrate'] =
+      migrationService('production', MIGRATION_DIR.production, [
+        realmMount(REALM_DIR.production),
+      ]);
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      'migrate mounts the runtime realm, but a migration service mounts only its migration secrets (ADR-0246)',
+    );
+  });
+
+  it('rejects a migration service mounting the other tier migration secrets', () => {
+    const compose = config();
+    (compose['services'] as Record<string, unknown>)['migrate-sandbox'] =
+      migrationService('sandbox', MIGRATION_DIR.production);
+
+    expect(() => validateRuntimeTierCompose(compose)).toThrow(
+      `migrate-sandbox mounts ${MIGRATION_DIR.production}, not the sandbox migration secrets rendered by its Vault agent`,
+    );
+  });
 
   it('rejects a runtime service whose tier has no Vault agent', () => {
     const compose = config();

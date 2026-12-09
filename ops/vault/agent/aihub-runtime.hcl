@@ -56,3 +56,11 @@ template {
   destination = "/run/secrets/aihub/email-wal-secrets.json"
   perms       = "0600"
 }
+
+# Owner (migration) URL only, into its own directory (ADR-0246): the runtime
+# realm never renders it and migrate mounts only this directory.
+template {
+  source      = "/etc/aihub/vault/database-migration.json.ctmpl"
+  destination = "/run/secrets/aihub-migration/database-migration.json"
+  perms       = "0600"
+}

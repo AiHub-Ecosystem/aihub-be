@@ -23,6 +23,10 @@ path "secret/data/aihub/production/database" {
   capabilities = ["read"]
 }
 
+path "secret/data/aihub/production/database-migration" {
+  capabilities = ["read"]
+}
+
 path "secret/data/aihub/production/redis" {
   capabilities = ["read"]
 }

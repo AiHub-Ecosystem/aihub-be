@@ -1,6 +1,6 @@
 # ADR-0244: Sandbox is its own Deployment secret realm
 
-- Status: Accepted; implemented and released (#351); amended by ADR-0245.
+- Status: Accepted; implemented and released (#351); amended by ADR-0245 and ADR-0246.
 - Date: 2026-12-08
 - Approval: User accepted the recommended answers to Q1–Q17 in the issue #351 design discussion and confirmed the shared understanding on 2026-12-08.
 - Related issue: [#351](https://github.com/AiHub-Ecosystem/aihub-be/issues/351)

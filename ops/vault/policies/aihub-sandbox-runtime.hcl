@@ -25,6 +25,10 @@ path "secret/data/aihub/sandbox/database" {
   capabilities = ["read"]
 }
 
+path "secret/data/aihub/sandbox/database-migration" {
+  capabilities = ["read"]
+}
+
 path "secret/data/aihub/sandbox/redis" {
   capabilities = ["read"]
 }

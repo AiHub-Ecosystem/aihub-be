@@ -243,6 +243,13 @@ const bundles = [
   ['resend.json', ['api_key'], 'resend', ['webhook_secret']],
   ['user-access-jwt.json', ['private_key_pem', 'key_id'], 'user-access-jwt'],
   ['seaweedfs.json', ['access_key_id', 'secret_access_key'], 'seaweedfs'],
+  // Owner (migration) URL only (ADR-0246); the runtime bundle holds the
+  // runtime-role URL, never this one.
+  [
+    'database-migration.json',
+    [sandbox ? 'sandbox_url' : 'url'],
+    'database-migration',
+  ],
   [
     'database.json',
     sandbox

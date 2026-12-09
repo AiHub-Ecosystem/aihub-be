@@ -15,6 +15,7 @@ secret/aihub/{environment}/seaweedfs
 secret/aihub/{environment}/resend
 secret/aihub/{environment}/user-access-jwt
 secret/aihub/{environment}/database
+secret/aihub/{environment}/database-migration
 secret/aihub/{environment}/database-pooler
 secret/aihub/{environment}/redis
 secret/aihub/sandbox/sandbox-assertion
@@ -31,9 +32,12 @@ production host, each read by its own AppRole and Vault Agent
 Only the Sandbox realm holds `sandbox-assertion`, and both realms read the
 Shared connections at `secret/aihub/shared/email-limits`.
 
-All bundles except database, Redis, and sandbox-assertion are part of the V1
-runtime-secret document. Those three bundles are rendered into a separate
-connection document because they are process bootstrap configuration. The
+All bundles except database, Redis, sandbox-assertion, and database-migration
+are part of the V1
+runtime-secret document. Those bundles are rendered into separate
+documents because they are process bootstrap configuration. The
+`database-migration` bundle renders into its own host directory (ADR-0246)
+and only `migrate`/`migrate-sandbox` mount it. The
 Speaking question catalog uses the SeaweedFS bundle to create short-lived read
 URLs for the public sample-audio endpoint, and the Resend bundle supplies the
 verification-email provider credential. The `web-session` bundle holds the one
@@ -175,6 +179,12 @@ field.
   `redis.json` has `sandbox_url` (the `redis-sandbox` instance) and,
   optionally, `sandbox_identity_cache_hmac_key`; `sandbox-assertion.json`
   holds the signer. Pooler URLs take the same `sandbox_` prefix.
+- **Migration bundle** (ADR-0246): `database-migration.json` has only `url`
+  (Production) or `sandbox_url` (Sandbox) — the owner-role URL
+  (`aihub_production_owner` / `aihub_sandbox_owner`). The runtime `database`
+  bundle's URL is the runtime role (`aihub_production_runtime` /
+  `aihub_sandbox_runtime`) and never carries the owner credential. Each
+  tier's policy reads only its own `secret/aihub/<tier>/database-migration`.
 
 `sandbox_control_plane_read_url` is a Shared connection: a least-privilege
 Postgres login for the Sandbox process that can select the Organization,
@@ -257,6 +267,12 @@ AIHUB runtime-secret provider. `templates/auth-mfa-secrets.json.ctmpl` renders
 the separate MFA keyring. `templates/connection-secrets.json.ctmpl` renders
 database, Redis, and sandbox bootstrap material. The email WAL login is rendered
 to its own `email-wal-secrets.json` file so N-1 images can ignore its new fields.
+`templates/database-migration.json.ctmpl` renders the owner URL to
+`database-migration.json` in the separate migration host directory
+(`AIHUB_MIGRATION_SECRETS_HOST_DIR` / `AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR`),
+mounted only by `migrate`/`migrate-sandbox`. Provision the
+`database-migration` bundle before deploying the Agent template that renders
+it: the Agent health check requires the rendered file.
 `agent/aihub-pgbouncer.hcl`
 and its three templates render PgBouncer config, per-app userlist credentials,
 and the dedicated exporter credential into a separate host directory. Set

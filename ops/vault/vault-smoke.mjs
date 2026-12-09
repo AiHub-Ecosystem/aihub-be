@@ -78,6 +78,7 @@ const bundleNames = [
   'resend',
   'seaweedfs',
   'database',
+  'database-migration',
   'redis',
   'auth-mfa',
 ];

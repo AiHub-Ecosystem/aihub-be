@@ -1039,8 +1039,12 @@ outage circuit, and the shared send-rate limiter.
 
 ### PostgreSQL and Vault setup
 
-Provision these settings on both the Production and Sandbox databases before
-deploying an image that emits WAL messages:
+On AIHUB's own PostgreSQL (`aihub-postgres`, ADR-0246) these settings are
+Compose `command` flags on the service — `wal_level=logical`,
+`max_replication_slots=10`, `max_wal_senders=10`,
+`max_slot_wal_keep_size=1GB` — so a fresh instance starts with them and no
+`ALTER SYSTEM` step is needed. On an older externally managed instance the
+equivalent is:
 
 ```sql
 ALTER SYSTEM SET wal_level = 'logical';
@@ -1061,8 +1065,10 @@ N-1 images ignore the new credentials. The app reads the selected URL as
 Do not use a shared Production WAL URL for Sandbox.
 
 Create an empty publication and a database-scope-specific slot after settings
-are active. Production and Sandbox share a PostgreSQL cluster, so slot names
-must differ even though the databases do not:
+are active. Production and Sandbox share the one `aihub-postgres` instance
+in separate databases, so slot names must differ even though the databases do:
+slots do not transfer with a dump, so at the ADR-0246 cutover each slot is
+created fresh on the new instance (as its owner role):
 
 ```sql
 CREATE PUBLICATION aihub_email_delivery;

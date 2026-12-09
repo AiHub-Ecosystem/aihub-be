@@ -2,6 +2,8 @@ const { readFileSync } = require('node:fs');
 
 const SCOPE = 'AIHUB_RUNTIME_DATABASE_SCOPE';
 const CONNECTION_FILE = 'AIHUB_RUNTIME_CONNECTION_SECRETS_FILE';
+const MIGRATION_FILE = 'AIHUB_MIGRATION_SECRETS_FILE';
+const MIGRATION_TARGET = '/run/secrets/aihub-migration';
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
@@ -23,13 +25,13 @@ function declaresScope(value) {
  * @param {unknown} service
  * @returns {string | undefined}
  */
-function realmMountSource(service) {
+function realmMountSource(service, target = '/run/secrets/aihub') {
   const volumes =
     isRecord(service) && Array.isArray(service.volumes) ? service.volumes : [];
   for (const volume of volumes) {
     if (
       isRecord(volume) &&
-      volume.target === '/run/secrets/aihub' &&
+      volume.target === target &&
       typeof volume.source === 'string'
     ) {
       return volume.source;
@@ -59,6 +61,8 @@ function validateRuntimeTierCompose(compose) {
   const services = isRecord(root.services) ? root.services : {};
   /** @type {Map<string, string>} */
   const realmDirs = new Map();
+  /** @type {Map<string, string>} */
+  const migrationDirs = new Map();
   for (const service of Object.values(services)) {
     const environment =
       isRecord(service) && isRecord(service.environment)
@@ -69,6 +73,10 @@ function validateRuntimeTierCompose(compose) {
     if (typeof realm === 'string' && dir !== undefined) {
       realmDirs.set(realm, dir);
     }
+    const migrationDir = realmMountSource(service, MIGRATION_TARGET);
+    if (typeof realm === 'string' && migrationDir !== undefined) {
+      migrationDirs.set(realm, migrationDir);
+    }
   }
   /** @type {string[]} */
   const checked = [];
@@ -77,6 +85,38 @@ function validateRuntimeTierCompose(compose) {
       isRecord(service) && isRecord(service.environment)
         ? service.environment
         : {};
+    // Migration services mount only the owner bundle (ADR-0246), never the
+    // runtime realm named by the shared connection-file variable.
+    if (environment[MIGRATION_FILE] !== undefined) {
+      const migrationDeclared = environment[SCOPE];
+      const migrationExpected = name.includes('sandbox')
+        ? 'sandbox'
+        : 'production';
+      if (migrationDeclared !== migrationExpected) {
+        throw new Error(
+          `${name} declares Runtime tier ${JSON.stringify(migrationDeclared)}, expected ${migrationExpected}`,
+        );
+      }
+      const migrationDir = migrationDirs.get(migrationExpected);
+      if (migrationDir === undefined) {
+        throw new Error(
+          `no Vault agent renders the ${migrationExpected} migration secrets`,
+        );
+      }
+      const mountedMigration = realmMountSource(service, MIGRATION_TARGET);
+      if (mountedMigration !== migrationDir) {
+        throw new Error(
+          `${name} mounts ${String(mountedMigration)}, not the ${migrationExpected} migration secrets rendered by its Vault agent`,
+        );
+      }
+      if (realmMountSource(service) !== undefined) {
+        throw new Error(
+          `${name} mounts the runtime realm, but a migration service mounts only its migration secrets (ADR-0246)`,
+        );
+      }
+      checked.push(name);
+      continue;
+    }
     if (environment[CONNECTION_FILE] === undefined) continue;
     const declared = environment[SCOPE];
     if (declared === undefined) {

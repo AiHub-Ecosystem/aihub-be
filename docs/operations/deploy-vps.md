@@ -1,7 +1,10 @@
 # VPS deployment
 
 This is the production baseline for the single-node Compose deployment. It uses
-the existing production `aihub-db`, runs one Redis per Runtime tier
+AIHUB's own PostgreSQL, `aihub-postgres`, holding both tier databases
+(ADR-0246, #298; until the operator cutover below runs, the existing
+`aihub-db` remains live and nothing depends on the new service), runs one
+Redis per Runtime tier
 (`redis-production`, `redis-sandbox`; ADR-0245), and renders downstream
 runtime credentials through Vault Agent. When sandbox isolation is enabled,
 `app-sandbox` is a second container from the same image. Its usage,
@@ -48,7 +51,18 @@ are implemented and verified. This decision is recorded in
   `secret/data/aihub/sandbox/` paths.
 - The external Docker network `aihub-production_backend` with subnet
   `172.16.7.0/24` and gateway `172.16.7.1`.
-- The existing Docker network `aihub_aihub-network` with a healthy `aihub-db` container.
+- The `aihub-postgres` service (ADR-0246): pinned `postgres:16.15-alpine`,
+  data checksums, `wal_level=logical` and the replication limits in
+  `docker-compose.production.yml`, its own `aihub-postgres-data` volume, and
+  only the loopback port `127.0.0.1:5434` published (postgres-exporter and
+  the operator tunnel). Its `postgres` superuser password is a host file, not
+  a Vault bundle: set `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE` to a mode-`0400`
+  file owned by the container's `postgres` user (uid 70). No application
+  bundle holds that password; the operator and backups reach the superuser
+  only through `docker exec`. Apply minor PostgreSQL releases within 30 days;
+  PostgreSQL 16 end of life is 2028-11-09.
+- Until the cutover, the existing Docker network `aihub_aihub-network` with a
+  healthy `aihub-db` container, which the app services still use.
 - A Production Vault AppRole that can read only Production bundles, and a
   separate Sandbox AppRole that can read only Sandbox bundles when Sandbox is
   enabled.
@@ -92,18 +106,22 @@ Before production rollout:
 2. Obtain written, dated budgets from the owners of all four AIHUB applications and every other client of the cluster, plus a newly agreed operational/monitoring reserve. Have the shared-cluster owner attest that the enumerated aliases and direct clients cover the complete client inventory; record approver, amount, evidence, and date. Unknown or unbounded direct clients block rollout.
 3. Derive each application's cap from configured pool maxima and the largest supported process overlap. Include up to three AIHUB application containers during cutover; include a migration connection and any backup still running if they can overlap; include a scheduled CLI connection when it can overlap. Keep migration and CLI pools at `max = 1`; only one CLI operator command may run at a time. CD suspension drains the managed `backup-postgres.sh` job before replacing host files; include any separately started backup that can overlap.
 4. Sum each PgBouncer alias `max_db_connections`, direct-client pool maxima across their own process overlaps, configured PostgreSQL reserved slots, and approved headroom against the fresh `max_connections` measurement. Separately verify the sum of app client caps against `max_client_conn` and set bounded `max_db_client_connections` queues.
-5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; PostgreSQL remains external to that Compose project. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation remains in #298.
+5. Route the four AIHUB runtime applications through one PgBouncer endpoint in the production Compose topology with `pool_mode = transaction`; after the ADR-0246 cutover PostgreSQL is the `aihub-postgres` service in the same Compose project, on the `backend` network. Keep migration and administrative clients on direct URLs with explicit `max = 1`. Use existing Vault secret delivery and do not add a shared static credential to Compose or source. PgBouncer aliases enforce quotas only; PostgreSQL role isolation is ADR-0246's owner/runtime roles.
 6. Keep the single PgBouncer endpoint's single-point-of-failure behavior, health check, restart/rollback procedure, and HA trigger documented. Fail closed with retryable `DATABASE_UNAVAILABLE`; do not fall back to direct PostgreSQL.
 7. Verify a CI integration probe with real PostgreSQL and PgBouncer, including app checkout and PgBouncer backend saturation, one-second end-to-end retry, prepared statements for Prisma 7.10.1 (`max_prepared_statements > 0`), no late query execution, and no orphan server session. Then prove approved caps, supported overlap, bounded queues, and recovery in staging before production rollout.
 8. Export PgBouncer client, backend, and waiting-queue metrics and alert on them. #412 settles the thresholds after staging evidence. Keep #474's PostgreSQL connection metric/alert, verify both monitoring layers, and update `docs/reliability-maturity.md` only from measured deployed topology.
 
-If #298 selects a dedicated PostgreSQL instance for AIHUB, repeat the measurements, owner approvals, and connection budget against that instance. A proposed cap is not approval to change PostgreSQL configuration or deploy the pooler.
+Per ADR-0246 AIHUB now has a dedicated PostgreSQL instance (`aihub-postgres`):
+repeat the measurements, owner approvals, and connection budget against that
+instance before the pooler rollout gate below is met. A proposed cap is not
+approval to deploy the pooler.
 
 ### PgBouncer runtime gate and recovery
 
 The Compose profile `database-pooler` contains one PgBouncer endpoint, its
-Vault Agent, and a metrics exporter. PostgreSQL remains on the existing
-external database network. The endpoint is a single point of failure: if it is
+Vault Agent, and a metrics exporter. PostgreSQL is `aihub-postgres` in the
+same Compose project (ADR-0246), reachable on the `backend` network and on
+loopback port 5434 for the exporter. The endpoint is a single point of failure: if it is
 unavailable, pooled requests fail with retryable `DATABASE_UNAVAILABLE`; the
 application does not fall back to PostgreSQL directly. Consider HA only if
 staging or production evidence shows this endpoint's outage or maintenance
@@ -158,7 +176,12 @@ both Vault Agent and the application run as that non-root identity.
 ```sh
 sudo install -d -o 10001 -g 10001 -m 0700 /srv/aihub/secrets/runtime
 sudo install -d -o 10001 -g 10001 -m 0700 /srv/aihub/secrets/runtime-sandbox
+sudo install -d -o 10001 -g 10001 -m 0700 /srv/aihub/secrets/migration
+sudo install -d -o 10001 -g 10001 -m 0700 /srv/aihub/secrets/migration-sandbox
 sudo install -d -o 10001 -g 10001 -m 0700 /srv/aihub/secrets/pgbouncer
+# The `postgres` superuser password file (ADR-0246), readable only by the
+# container's postgres user (uid 70); never a Vault bundle value.
+sudo install -o 70 -m 0400 postgres-superuser-password /srv/aihub/secrets/postgres-superuser-password
 sudo install -d -m 0700 /srv/aihub/secrets
 sudo install -m 0600 -o 10001 -g 10001 vault-ca.pem /srv/aihub/secrets/vault-ca.pem
 sudo install -m 0600 -o 10001 -g 10001 vault-role-id /srv/aihub/secrets/vault-role-id
@@ -219,15 +242,36 @@ raising one is an operator SQL or CLI act, not this variable. The full set of
 terms is an Organization's own row, so this setting never retrofits existing
 tenants.
 
-Point the gateway at the existing production database over the shared Docker
-network. Store the URL-encoded production and sandbox URLs, plus the Sandbox
+Point the gateway at AIHUB's own PostgreSQL (ADR-0246) over the `backend`
+network; until the cutover below, the URLs still name the shared `aihub-db`.
+Each tier has two logins (Q2): an owner role that owns the schema and runs
+migrations (`aihub_production_owner`, `aihub_sandbox_owner`) and a runtime
+role with DML only — no DDL, no TRUNCATE (`aihub_production_runtime`,
+`aihub_sandbox_runtime`). The runtime bundle's `url`/`sandbox_url` is the
+runtime role; the separate `database-migration` bundle (see below) holds the
+owner role and is mounted only by `migrate`/`migrate-sandbox`.
+
+Create the roles, databases and grants once with the provisioning script
+`ops/postgres/provision-roles.sql*`, run as the `postgres` superuser through
+`docker exec` with each password passed as a `psql` variable (the file holds
+no secret). It creates the four tier roles and the narrow logins below,
+creates `aihub`/`aihub_sandbox` owned by their owner roles, and sets runtime
+grants with `ALTER DEFAULT PRIVILEGES FOR ROLE <owner>`; Prisma migrations
+never name a role. Re-run it after a migration adds a table or a column the
+narrow logins need. On `organization_audit_events` and `usage_records` the
+runtime role keeps only `INSERT`/`SELECT` (Q9, #393): audit redaction and
+usage pruning call the owner-run `SECURITY DEFINER` functions
+`redact_account_audit_events` and `prune_expired_usage_records` instead.
+
+Store the URL-encoded production and sandbox URLs, plus the Sandbox
 read-only control-plane URL, in the operator-only Vault bundles. The Sandbox
 identity connection uses the production PostgreSQL primary under a restricted
 login, as required by [ADR-0056](../adr/0056-customer-sandbox-test-tier.md) and
 [ADR-0182](../adr/0182-security-reads-use-postgres-writer.md). Point its
-direct and PgBouncer URLs at that primary. Create the
-reader role on the production database with only the columns needed for Sandbox
-admission and authentication:
+direct and PgBouncer URLs at that primary. The provisioning script creates
+the reader role on the production database with only the columns needed for
+Sandbox admission and authentication (`aihub_sandbox_reader`, Q14) — the
+grant set it applies is:
 
 ```sql
 CREATE ROLE aihub_sandbox_reader LOGIN;
@@ -252,20 +296,33 @@ store the production and Sandbox URLs in their respective credential
 directories, then provision each directory to its own Vault path:
 
 ```json
-// production/database.json
-{"url":"postgresql://<production-login>:<password>@aihub-db:5432/aihub","email_send_budget_url":"postgresql://<email-budget-login>:<password>@aihub-db:5432/aihub","email_wal_url":"postgresql://<email-wal-production>:<password>@aihub-db:5432/aihub"}
-// sandbox/database.json
-{"url":"postgresql://<sandbox-only-login>:<password>@aihub-db:5432/aihub_sandbox","sandbox_control_plane_read_url":"postgresql://aihub_sandbox_reader:<password>@aihub-db:5432/aihub","email_send_budget_url":"postgresql://<email-budget-login>:<password>@aihub-db:5432/aihub","sandbox_email_wal_url":"postgresql://<email-wal-sandbox>:<password>@aihub-db:5432/aihub_sandbox"}
+// production/database.json (runtime role)
+{"url":"postgresql://aihub_production_runtime:<password>@aihub-postgres:5432/aihub","email_send_budget_url":"postgresql://aihub_email_budget:<password>@aihub-postgres:5432/aihub","email_wal_url":"postgresql://aihub_email_wal_production:<password>@aihub-postgres:5432/aihub"}
+// sandbox/database.json (runtime role; Production fields are absent)
+{"sandbox_url":"postgresql://aihub_sandbox_runtime:<password>@aihub-postgres:5432/aihub_sandbox","sandbox_control_plane_read_url":"postgresql://aihub_sandbox_reader:<password>@aihub-postgres:5432/aihub","email_send_budget_url":"postgresql://aihub_email_budget:<password>@aihub-postgres:5432/aihub","sandbox_email_wal_url":"postgresql://aihub_email_wal_sandbox:<password>@aihub-postgres:5432/aihub_sandbox"}
+// production/database-migration.json (owner role, migration bundle only)
+{"url":"postgresql://aihub_production_owner:<password>@aihub-postgres:5432/aihub"}
+// sandbox/database-migration.json (owner role, migration bundle only)
+{"sandbox_url":"postgresql://aihub_sandbox_owner:<password>@aihub-postgres:5432/aihub_sandbox"}
 // production/redis.json
 {"url":"redis://:<password>@redis-production:6379/0"}
 // sandbox/redis.json
 {"sandbox_url":"redis://:<password>@redis-sandbox:6379/1"}
 // production/email-limits.json, written to secret/aihub/shared/email-limits
-{"email_send_budget_url":"postgresql://<email-budget-login>:<password>@aihub-db:5432/aihub","email_send_rate_url":"redis://aihub_email_limiter:<password>@redis-production:6379/2"}
+{"email_send_budget_url":"postgresql://aihub_email_budget:<password>@aihub-postgres:5432/aihub","email_send_rate_url":"redis://aihub_email_limiter:<password>@redis-production:6379/2"}
 ```
 
 The application reads only its tier's URLs from Vault Agent at startup; neither
-URL is passed through Compose interpolation. Both tiers read the one
+URL is passed through Compose interpolation. The migration bundle is rendered
+by the same Agent into its own host directory
+(`AIHUB_MIGRATION_SECRETS_HOST_DIR` / `AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR`)
+and only `migrate`/`migrate-sandbox` mount it (Q15): the migration entrypoint
+fails closed when the owner URL file is missing instead of falling back to a
+runtime URL. Provision the `database-migration` bundle **before** deploying
+the release that renders it — the Agent health check requires the rendered
+file, and blue-green runs `migrate` on every deploy. Until the cutover its
+URL names the login that runs migrations on the current live instance; at
+cutover it is repointed to the owner role on `aihub-postgres`. Both tiers read the one
 `email_send_rate_url` from the shared path, so Production and Sandbox share
 the account limiter. The Sandbox database credentials must be valid only for
 their Sandbox data stores; each Redis password is valid only for its own
@@ -1199,7 +1256,7 @@ membership target labels left by an older writer after the target closed.
 : "${vps:?set vps to the approved database host SSH target}"
 : "${db:?set db to aihub or aihub_sandbox}"
 case "$db" in aihub|aihub_sandbox) ;; *) exit 1 ;; esac
-ssh "$vps" "sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d $db -v ON_ERROR_STOP=1" \
+ssh "$vps" "sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -X -w -U postgres -d $db -v ON_ERROR_STOP=1" \
   < scripts/ops/account-audit-redaction/backfill.sql
 ```
 
@@ -1209,7 +1266,7 @@ wait for those transactions to finish and rerun. Record the deployed SHA,
 database, and aggregate counts as rollout evidence.
 
 ```bash
-ssh "$vps" "sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d $db -v ON_ERROR_STOP=1" \
+ssh "$vps" "sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -X -w -U postgres -d $db -v ON_ERROR_STOP=1" \
   < scripts/ops/account-audit-redaction/verify.sql
 ```
 
@@ -1417,22 +1474,87 @@ services. Moving jobs into one-shot containers belongs to #433; time limits and
 overlap locks belong to #495. Before the first scheduled `prune`, the database
 was backed up with `pg_dump -Fc` and the command was run by hand in each
 container (`deleted: 0`, nothing was 13 months old).
-The Compose file does not create a second Postgres service or volume. Verify the
-existing service before starting the gateway:
+The Compose file creates AIHUB's own PostgreSQL service and volume
+(`aihub-postgres`, ADR-0246). Verify it before starting the gateway:
 
 ```sh
-docker network inspect "${AIHUB_DATABASE_NETWORK:-aihub_aihub-network}" >/dev/null
-docker inspect --format '{{.State.Health.Status}}' aihub-db
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --no-deps aihub-postgres
+docker inspect --format '{{.State.Health.Status}}' aihub-production-aihub-postgres-1
 ```
 
 Each Runtime tier has its own Redis in this Compose project; see
 [AIHUB Redis](#aihub-redis). Neither publishes a port.
 
+### AIHUB PostgreSQL cutover (ADR-0246)
+
+The move from the shared `aihub-db` to `aihub-postgres` is an operator
+procedure, not a deploy side effect: until it runs, the app services keep
+their existing networks and `depends_on`, and only the Vault URLs change.
+
+1. **Stand up the new instance.** Create the superuser password file, start
+   `aihub-postgres`, and run `ops/postgres/provision-roles.sql*` as the
+   `postgres` superuser with every role password passed as a `psql`
+   variable. This creates both databases, the owner/runtime roles, the
+   narrow logins (`aihub_sandbox_reader`, `aihub_email_budget`,
+   `aihub_email_wal_production`, `aihub_email_wal_sandbox`,
+   `aihub_monitoring`) and the default privileges. Install the monitoring
+   functions as the database owner — the installers use `CURRENT_USER`, so
+   run them as the owner role (or `postgres`), never a named shared admin.
+2. **Stop the writers.** Drain and stop every app slot of both tiers and
+   suspend the scheduled jobs that write, so no new rows land in the old
+   databases during the dump.
+3. **Dump and restore.** `pg_dump -Fc` both databases from `aihub-db` and
+   restore into `aihub-postgres` excluding the sample and backup tables
+   that do not move: `academic_samples`, `wispace_samples`,
+   `wispace_essay_references`, `quota_backup_20261003`
+   (`pg_restore --exclude-table`). Re-run the provisioning script after the
+   restore so ownership and grants cover the restored objects.
+4. **Recreate logical decoding.** On the new instance, recreate the empty
+   `aihub_email_delivery` publication and a fresh `pgoutput` slot per
+   database (see [email-outbox](email-outbox.md#postgresql-and-vault-setup));
+   slots do not transfer with a dump. The `wal_level=logical` settings come
+   from the Compose `command`, not `ALTER SYSTEM`.
+5. **Switch Vault and restart.** Provision the runtime bundles with the
+   runtime-role URLs and the `database-migration` bundles with the owner
+   URLs (each tier's policy reads only its own `database-migration` path),
+   restart both Vault Agents, then start `migrate`/`migrate-sandbox` and the
+   app slots. Point the backup job at the new container with
+   `AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1` in its host
+   config.
+6. **Verify, then wait.** Health, tier proof, email WAL slot active, queue
+   draining, row counts against the pre-stop snapshot. Keep `aihub-db`
+   untouched for 7 days as the rollback point; do not decommission it, drop
+   its roles, or rotate its shared credentials inside that window.
+
+### PostgreSQL password rotation
+
+PostgreSQL accepts one password per role, so there is no dual-password
+window like Redis. Overlap the _values_ instead — keep the previous Vault
+version until the restart is verified:
+
+1. Put the new password in the Vault bundle (runtime or migration) and note
+   the previous KV version. Running processes keep the old password in
+   memory until they restart.
+2. `ALTER ROLE <role> PASSWORD '<new>'` as the `postgres` superuser. From
+   this moment only the new password connects, so restart the tier's Vault
+   Agent and app slots immediately and run `migrate` if the owner password
+   rotated.
+3. Verify health and a fresh login, then destroy the old KV version.
+   Rollback inside the window is the reverse: restore the previous version,
+   `ALTER ROLE` back, restart.
+4. The `postgres` superuser password is not in Vault: change it with
+   `ALTER ROLE postgres PASSWORD ...` through `docker exec`, then rewrite
+   the host password file. Editing the file alone does nothing — the image
+   reads `POSTGRES_PASSWORD_FILE` only when it initializes an empty data
+   directory.
+
 ### Postgres backups
 
 `scripts/ops/backups/backup-postgres.sh` runs from the CD-managed crontab at minute 47
 of every hour (#281, spec 10 §N.4). For `aihub` and `aihub_sandbox` it runs
-`pg_dump -Fc` inside `aihub-db`, encrypts the dump on the host with `age` to a
+`pg_dump -Fc` inside the database container (`AIHUB_POSTGRES_CONTAINER`,
+default `aihub-db` until the cutover flips it to
+`aihub-production-aihub-postgres-1`), encrypts the dump on the host with `age` to a
 public key, and copies it to the Cloudflare R2 bucket with a pinned `rclone`
 image. It writes one line per database to `~/aihub-postgres-backup.log` and
 exits non-zero when any database fails. It takes its own lock, not the
@@ -2552,7 +2674,7 @@ tier, after the release checks:
 ```bash
 : "${db:?set db to aihub_sandbox or aihub}"
 case "$db" in aihub|aihub_sandbox) ;; *) exit 1 ;; esac
-sudo -n docker exec -i aihub-db psql -X -w -U aihub_admin -d "$db" \
+sudo -n docker exec -i aihub-production-aihub-postgres-1 psql -X -w -U postgres -d "$db" \
   -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SET LOCAL lock_timeout = '5s';
