@@ -1511,9 +1511,7 @@ restarting the apps; `aihub-db` is left untouched either way.
    This creates both databases, the owner/runtime roles, the
    narrow logins (`aihub_sandbox_reader`, `aihub_email_budget`,
    `aihub_email_wal_production`, `aihub_email_wal_sandbox`,
-   `aihub_monitoring`) and the default privileges. Install the monitoring
-   functions as the `postgres` superuser: they read cluster-wide
-   statistics, and the installers take their owner from `CURRENT_USER`.
+   `aihub_monitoring`) and the default privileges.
 2. **Stop the writers.** Drain and stop every app slot of both tiers and
    suspend the scheduled jobs that write, so no new rows land in the old
    databases during the dump.
@@ -1522,25 +1520,42 @@ restarting the apps; `aihub-db` is left untouched either way.
    `wispace_essay_references`, `quota_backup_20261003` — encrypted with
    `age` to the backup key, and keep it; those tables do not move (Q3).
    Then `pg_dump -Fc` both databases from `aihub-db` excluding them, and
-   restore each database as its tier owner, not as the superuser:
-   `pg_restore --no-owner --no-acl --role=aihub_production_owner` for
-   `aihub` and `--role=aihub_sandbox_owner` for `aihub_sandbox`, so every
-   restored object is owner-owned. Re-run the provisioning script after the
-   restore so ownership and grants cover the restored objects; it fails
-   closed if any object in `public` is not owned by the tier owner (Q10).
-4. **Recreate logical decoding.** On the new instance, recreate the empty
+   restore through a filtered table of contents. The old `aihub` holds the
+   `pg_stat_statements` extension (in `public`) and the `aihub_monitoring`
+   schema with its `SECURITY DEFINER` functions: restoring as the tier
+   owner fails on `CREATE EXTENSION` (superuser only), and a restored
+   `aihub_monitoring` would be owner-owned and collide with the step 4
+   install. So per database: `pg_restore -l dump > toc`, delete the
+   `EXTENSION pg_stat_statements` and `COMMENT ... EXTENSION
+pg_stat_statements` lines and every `aihub_monitoring`
+   schema/function/ACL entry from `toc`, then restore as the tier owner,
+   not as the superuser — `pg_restore --no-owner --no-acl
+--role=aihub_production_owner -L toc` for `aihub` and
+   `--role=aihub_sandbox_owner` for `aihub_sandbox` — so every restored
+   object is owner-owned.
+4. **Install monitoring, then re-run provisioning.** As the `postgres`
+   superuser, in each database, install
+   `ops/monitoring/postgres-snapshot.sql` and
+   `ops/monitoring/postgres-statements.sql`: they create the
+   `pg_stat_statements` extension and the `aihub_monitoring` schema,
+   owned by the superuser (the schema outside `public`), because the
+   functions read cluster-wide statistics. Then re-run the provisioning
+   script so ownership and grants cover the restored objects; it fails
+   closed if any object in `public` is not owned by the tier owner (Q10),
+   extension objects excluded.
+5. **Recreate logical decoding.** On the new instance, recreate the empty
    `aihub_email_delivery` publication and a fresh `pgoutput` slot per
    database (see [email-outbox](email-outbox.md#postgresql-and-vault-setup));
    slots do not transfer with a dump. The `wal_level=logical` settings come
    from the Compose `command`, not `ALTER SYSTEM`.
-5. **Switch Vault and restart.** Provision the runtime bundles with the
+6. **Switch Vault and restart.** Provision the runtime bundles with the
    runtime-role URLs and the `database-migration` bundles with the owner
    URLs (each tier's policy reads only its own `database-migration` path),
    restart both Vault Agents, then start `migrate`/`migrate-sandbox` and the
    app slots. Point the backup job at the new container with
    `AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1` in its host
    config.
-6. **Verify, then wait.** Health, tier proof, email WAL slot active, queue
+7. **Verify, then wait.** Health, tier proof, email WAL slot active, queue
    draining, row counts against the pre-stop snapshot. Rollback inside the
    window is restoring the previous Vault secret versions and restarting
    the apps. Keep `aihub-db` untouched for 7 days as the rollback point; do
