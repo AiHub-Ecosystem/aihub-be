@@ -1,4 +1,3 @@
-import { internalError } from '@/common/errors/app-error';
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import { eraseQueuedAccountEmail } from './email-delivery/infrastructure/outbox-store/postgres/postgres-account-email-erasure';
@@ -8,9 +7,10 @@ import type {
   AccountOrganizationErasure,
   EraseAccountAvatar,
   EraseUserAccountPort,
-  UserAccountErasureStore,
+  UserAccountErasureStatusReader,
 } from './shared/application/user-account-erasure.port';
 import type { AuthTransactionClient } from './shared/infrastructure/persistence/auth-prisma';
+import { readUserAccountErasureStatus } from './shared/infrastructure/persistence/postgres-user-account-erasure-status';
 import { PostgresUserAccountErasureRepository } from './shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 
 export function createUserAccountErasure(
@@ -35,20 +35,17 @@ export function createUserAccountErasure(
   );
 }
 
-/**
- * Read-only status access (#2310). The write collaborators are unreachable
- * from `readStatus`, so they throw instead of loading a keyring or storage.
- */
+/** Read-only status access (#2310): no keyring, storage, or writes. */
 export function createUserAccountErasureStatusReader(
-  prisma: PrismaClientHolder['prisma'],
-): Pick<UserAccountErasureStore, 'readStatus' | 'close'> {
-  const unavailable = async (): Promise<never> => {
-    throw internalError('Account erasure status is read-only');
+  prisma: PrismaClientHolder['prisma'] & {
+    close?: () => Promise<void>;
+  },
+): UserAccountErasureStatusReader {
+  return {
+    readStatus: (userAccountId) =>
+      readUserAccountErasureStatus(prisma, userAccountId),
+    close: async () => {
+      await prisma.close?.();
+    },
   };
-  return new PostgresUserAccountErasureRepository(prisma, unavailable, {
-    lockInvitationRecipient: unavailable,
-    findInvitationCredentials: unavailable,
-    redactAccountAudit: unavailable,
-    eraseAccountInvitations: unavailable,
-  });
 }

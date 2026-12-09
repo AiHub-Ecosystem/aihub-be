@@ -193,7 +193,6 @@ function harness(
   const patch = options.patch?.(real) ?? {};
   const store: UserAccountErasureStore = {
     accountStatus: patch.accountStatus ?? ((id) => real.accountStatus(id)),
-    readStatus: patch.readStatus ?? ((id) => real.readStatus(id)),
     beginWorkflow: patch.beginWorkflow ?? ((id) => real.beginWorkflow(id)),
     claimStep: patch.claimStep ?? ((id, step) => real.claimStep(id, step)),
     recordStep:

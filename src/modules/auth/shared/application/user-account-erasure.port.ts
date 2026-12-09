@@ -108,11 +108,15 @@ export interface UserAccountErasureStatus {
   readonly steps: readonly UserAccountErasureStatusStep[];
 }
 
-export interface UserAccountErasureStore {
-  accountStatus(userAccountId: string): Promise<string | undefined>;
+export interface UserAccountErasureStatusReader {
   readStatus(
     userAccountId: string,
   ): Promise<UserAccountErasureStatus | undefined>;
+  close(): Promise<void>;
+}
+
+export interface UserAccountErasureStore {
+  accountStatus(userAccountId: string): Promise<string | undefined>;
   beginWorkflow(userAccountId: string): Promise<void>;
   claimStep(
     userAccountId: string,

@@ -17,7 +17,7 @@ import type {
 import type {
   EraseUserAccountPort,
   UserAccountErasureResult,
-  UserAccountErasureStore,
+  UserAccountErasureStatusReader,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import {
@@ -147,15 +147,14 @@ export async function runEraseUserAccountCommand(
 export interface ErasureStatusCliInput {
   readonly databaseUrl: string;
   readonly userAccountId: string;
-  readonly statusReader?: Pick<UserAccountErasureStore, 'readStatus' | 'close'>;
+  readonly statusReader?: UserAccountErasureStatusReader;
   readonly emit?: (line: string) => void;
 }
 
 /**
  * Read-only inspection (`user:erasure-status`, #2310). Prints durable
  * workflow progress only: no email, username, claim or evidence payload.
- * The email eraser is unreachable from `readStatus`, so it is never wired
- * to a keyring here.
+ * No keyring or storage client is wired here.
  */
 export async function runErasureStatusCommand(
   input: ErasureStatusCliInput,
