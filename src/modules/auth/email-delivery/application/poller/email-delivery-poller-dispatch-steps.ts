@@ -1,50 +1,39 @@
-import {
-  EMAIL_KIND_POLICIES,
-  type ValidatedEmailDelivery,
-} from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
+import type { ValidatedEmailDelivery } from '@/modules/auth/email-delivery/application/email-kind-handler.registry';
 import { readEmailPayload } from '@/modules/auth/email-delivery/application/payload/email-delivery-payload.reader';
 import type { EmailCredentialActionabilityPort } from '@/modules/auth/email-delivery/application/ports/email-credential-actionability.port';
 import type { EmailDeliveryRequestRecord } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
-import type {
-  EmailAttemptReservation,
-  EmailDispatchAttemptOutcomePort,
-} from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
+import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import type { EmailPayloadCipherPort } from '@/modules/auth/email-delivery/application/ports/email-payload-cipher.port';
-import type {
-  EmailProviderOutageCircuitPort,
-  EmailProviderSendPermit,
-} from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
+import type { EmailProviderOutageCircuitPort } from '@/modules/auth/email-delivery/application/ports/email-provider-outage-circuit.port';
 import type { EmailSendRateLimiterPort } from '@/modules/auth/email-delivery/application/ports/email-send-rate-limiter.port';
 import {
   type EmailMessage,
   type EmailProviderResponse,
-  EmailProviderTransportError,
   type EmailSenderPort,
 } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
 import {
   cancelReasonOf,
-  errorCodeOf,
   isCredentialExpired,
 } from '@/modules/auth/email-delivery/application/send-policy/email-delivery-outcome.policy';
-import { emailDailySendBudgetCategory } from '@/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy';
 import { EmailDeliveryPollerMaintenance } from './email-delivery-poller-maintenance';
 import { deferForProviderOutageResponse } from './email-delivery-poller-provider-outage';
 import type {
-  AllowedEmailProviderSendPermit,
   EmailDeliveryPollerDispatchDependencies,
   EmailDeliveryPollerOptions,
   EmailDispatchOutcome,
   EmailProviderSendResult,
 } from './email-delivery-poller.types';
+import type { EmailProviderPause } from './email-provider-pause';
+
 import {
-  EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-  type EmailProviderPause,
-} from './email-provider-pause';
+  DEFER_RETRY_MS,
+  type EmailDeliveryPollerSendContext,
+  acquireEmailProviderSendPermit,
+  reserveEmailSendCapacity,
+  sendEmailProviderAttempt,
+} from './email-delivery-poller-dispatch-send';
 
-/** How long an unopened payload waits before another instance claims it. */
-export const DEFER_RETRY_MS = 5 * 60_000;
-
-export { EMAIL_SEND_RATE_LIMIT_RETRY_MS };
+export { DEFER_RETRY_MS };
 
 export class EmailDeliveryPollerDispatchSteps {
   private readonly renewalMs: number;
@@ -59,6 +48,7 @@ export class EmailDeliveryPollerDispatchSteps {
   private readonly options: EmailDeliveryPollerOptions;
   private readonly maintenance: EmailDeliveryPollerMaintenance;
   private readonly pause: EmailProviderPause;
+  private readonly sendContext: EmailDeliveryPollerSendContext;
   private providerConfigurationAlerted = false;
 
   /** No claim and no provider call before this instant. */
@@ -79,6 +69,17 @@ export class EmailDeliveryPollerDispatchSteps {
     this.options = dependencies.options;
     this.maintenance = dependencies.maintenance;
     this.pause = dependencies.pause;
+    this.sendContext = {
+      store: this.store,
+      maintenance: this.maintenance,
+      pause: this.pause,
+      providerOutageCircuit: this.providerOutageCircuit,
+      sendRateLimiter: this.sendRateLimiter,
+      sender: this.sender,
+      options: this.options,
+      now: this.now,
+      renewalMs: this.renewalMs,
+    };
   }
 
   async readPayload(input: {
@@ -175,241 +176,26 @@ export class EmailDeliveryPollerDispatchSteps {
       this.maintenance.reportUndeliverableKeyHeld();
       return this.maintenance.defer(input.request, this.now(), DEFER_RETRY_MS);
     }
-    const permit = await this.acquireProviderSendPermit({
+    const permit = await acquireEmailProviderSendPermit(this.sendContext, {
       request: input.request,
       message: input.message,
       now: input.now,
     });
     if (typeof permit === 'string') return permit;
 
-    const capacityOutcome = await this.reserveSendCapacity({
+    const capacityOutcome = await reserveEmailSendCapacity(this.sendContext, {
       request: input.request,
       credential: input.credential,
       permit,
     });
     if (capacityOutcome !== undefined) return capacityOutcome;
 
-    return this.sendProviderAttempt({
+    return sendEmailProviderAttempt(this.sendContext, {
       request: input.request,
       credential: input.credential,
       message: input.message,
       permit,
     });
-  }
-
-  private async acquireProviderSendPermit(input: {
-    readonly request: EmailDeliveryRequestRecord;
-    readonly message: EmailMessage;
-    readonly now: Date;
-  }): Promise<AllowedEmailProviderSendPermit | EmailDispatchOutcome> {
-    if (
-      await this.maintenance.deferInvitationAtRecipientLimit(
-        input.request,
-        input.message.recipient,
-        this.now(),
-        EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-      )
-    )
-      return 'deferred';
-
-    let permit: EmailProviderSendPermit;
-    try {
-      permit = await this.providerOutageCircuit.acquireSendPermit();
-    } catch {
-      return this.deferForProviderOutage(
-        input.request,
-        this.now(),
-        EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-      );
-    }
-    if (!permit.allowed) {
-      return this.deferForProviderOutage(
-        input.request,
-        this.now(),
-        permit.retryAfterMs,
-      );
-    }
-    return permit;
-  }
-
-  private async reserveSendCapacity(input: {
-    readonly request: EmailDeliveryRequestRecord;
-    readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
-    readonly permit: AllowedEmailProviderSendPermit;
-  }): Promise<EmailDispatchOutcome | undefined> {
-    let reservation;
-    try {
-      reservation = await this.sendRateLimiter.reserve();
-    } catch {
-      await this.pause.releaseProbe(input.permit.probeToken);
-      return this.maintenance.defer(
-        input.request,
-        this.now(),
-        EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-      );
-    }
-    if (!reservation.reserved) {
-      await this.pause.releaseProbe(input.permit.probeToken);
-      const retryAfterMs = reservation.retryAfterMs;
-      return this.maintenance.defer(
-        input.request,
-        this.now(),
-        Number.isSafeInteger(retryAfterMs) && retryAfterMs > 0
-          ? retryAfterMs
-          : EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-      );
-    }
-
-    if (this.options.dailySendBudget !== undefined) {
-      let budgetReservation;
-      try {
-        budgetReservation = await this.options.dailySendBudget.reserve(
-          emailDailySendBudgetCategory(input.request.kind),
-        );
-      } catch {
-        await this.pause.releaseProbe(input.permit.probeToken);
-        return this.maintenance.defer(
-          input.request,
-          this.now(),
-          EMAIL_SEND_RATE_LIMIT_RETRY_MS,
-        );
-      }
-      if (!budgetReservation.reserved) {
-        await this.pause.releaseProbe(input.permit.probeToken);
-        const deniedAt = this.now();
-        const expiresAt = input.credential?.expiresAt;
-        if (
-          expiresAt !== undefined &&
-          isCredentialExpired(expiresAt, deniedAt)
-        ) {
-          return this.maintenance.cancel(
-            input.request,
-            'credential_expired',
-            deniedAt,
-          );
-        }
-        return this.maintenance.defer(
-          input.request,
-          deniedAt,
-          expiresAt === undefined
-            ? budgetReservation.retryAfterMs
-            : Math.min(
-                budgetReservation.retryAfterMs,
-                Date.parse(expiresAt) - deniedAt.getTime(),
-              ),
-        );
-      }
-    }
-    return undefined;
-  }
-
-  private async sendProviderAttempt(input: {
-    readonly request: EmailDeliveryRequestRecord;
-    readonly credential: ReturnType<ValidatedEmailDelivery['credential']>;
-    readonly message: EmailMessage;
-    readonly permit: AllowedEmailProviderSendPermit;
-  }): Promise<EmailDispatchOutcome | EmailProviderSendResult> {
-    const { request, credential, message, permit } = input;
-    // The attempt is spent before the provider is called, not recorded after it
-    // answers: a transition that fails must not hand the same request another
-    // pass at the provider.
-    // Every time from here on is read fresh: the preflight above takes as long
-    // as its dependencies do, and a backoff measured from the start of the
-    // pass would let a row become claimable early (#441).
-    // The same statement refuses an Undeliverable Recipient, after every wait
-    // above, so a listing committed during them still stops this send (#2237).
-    let reservation: EmailAttemptReservation;
-    const attemptedAt = this.now();
-    try {
-      reservation = await this.store.reserveAttempt({
-        id: request.id,
-        attemptedAt,
-        leaseExpiresAt: new Date(attemptedAt.getTime() + this.renewalMs),
-        owner: this.options.owner,
-        recipient: message.recipient,
-      });
-    } catch (error) {
-      await this.pause.releaseProbe(permit.probeToken);
-      throw error;
-    }
-    if (typeof reservation === 'string') {
-      await this.pause.releaseProbe(permit.probeToken);
-      if (reservation === 'recipient_undeliverable') {
-        return this.maintenance.cancel(
-          request,
-          'recipient_undeliverable',
-          this.now(),
-        );
-      }
-      this.maintenance.reportUndeliverableKeyHeld();
-      return this.maintenance.defer(request, this.now(), DEFER_RETRY_MS);
-    }
-
-    // The waits above can outlast the credential; this is the last check
-    // before the provider call, not a promise about a concurrent revocation.
-    const handoffAt = this.now();
-    const policy = EMAIL_KIND_POLICIES[request.kind];
-    if (
-      policy.staleOutcome.status === 'failed' &&
-      handoffAt.getTime() - request.createdAt.getTime() >= policy.staleCutoffMs
-    ) {
-      await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.failRequest(
-        request,
-        handoffAt,
-        policy.staleOutcome.errorCode,
-      );
-    }
-    if (
-      credential !== undefined &&
-      isCredentialExpired(credential.expiresAt, handoffAt)
-    ) {
-      await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.cancel(request, 'credential_expired', handoffAt);
-    }
-
-    // ADR-0241: reservation latency spends the lease; reply receipt cannot restart it.
-    if (reservation.leaseExpiresAt.getTime() - handoffAt.getTime() < 15_000) {
-      await this.pause.releaseProbe(permit.probeToken);
-      await this.maintenance.releaseUnspentAttempt(
-        request,
-        new Date(handoffAt.getTime() + 60_000),
-        reservation.reservationGeneration ?? 0,
-        'lease_protection_elapsed',
-      );
-      return 'deferred';
-    }
-
-    let response: EmailProviderResponse;
-    try {
-      response = await this.deliver(request, message, handoffAt);
-    } catch (error) {
-      if (error instanceof EmailProviderTransportError) {
-        const failedAt = this.now();
-        const retryAt = await this.pause.open(0, failedAt, permit.probeToken);
-        await this.maintenance.releaseUnspentAttempt(
-          request,
-          retryAt,
-          reservation.reservationGeneration ?? 0,
-          'provider_transport',
-        );
-        return 'provider_outage';
-      }
-      await this.pause.releaseProbe(permit.probeToken);
-      return this.maintenance.recordFailure(
-        request,
-        errorCodeOf(error),
-        this.now(),
-      );
-    }
-
-    return {
-      response,
-      responseReceivedAt: this.now(),
-      probeToken: permit.probeToken,
-      generation: permit.generation,
-      reservationGeneration: reservation.reservationGeneration ?? 0,
-    };
   }
 
   async translateProviderOutcome(input: {
@@ -492,55 +278,6 @@ export class EmailDeliveryPollerDispatchSteps {
       responseReceivedAt,
     );
     return (this.providerConfigurationAlerted = false), 'provider_accepted';
-  }
-
-  private async deferForProviderOutage(
-    request: EmailDeliveryRequestRecord,
-    now: Date,
-    retryAfterMs: number,
-  ): Promise<'provider_outage'> {
-    const safeRetryAfterMs =
-      Number.isSafeInteger(retryAfterMs) && retryAfterMs >= 0
-        ? retryAfterMs
-        : EMAIL_SEND_RATE_LIMIT_RETRY_MS;
-    this.pause.extend(now.getTime() + safeRetryAfterMs);
-    await this.maintenance.defer(
-      request,
-      now,
-      Math.max(EMAIL_SEND_RATE_LIMIT_RETRY_MS, safeRetryAfterMs),
-    );
-    return 'provider_outage';
-  }
-
-  private async deliver(
-    request: EmailDeliveryRequestRecord,
-    message: EmailMessage,
-    handedOffAt: Date,
-  ): Promise<EmailProviderResponse> {
-    // The row's own id is the provider idempotency key: it is already unique,
-    // already durable, and already what every attempt of this request has
-    // used, so an uncertain handoff can be retried without a second email.
-    const response = await this.sender.send(message, {
-      idempotencyKey: request.id,
-    });
-    try {
-      if (
-        await this.store.recordFirstProviderHandoff({
-          id: request.id,
-          owner: this.options.owner,
-          handedOffAt,
-          providerMessageId: response.providerMessageId,
-        })
-      ) {
-        this.options.onFirstProviderHandoff?.({
-          kind: request.kind,
-          latencyMs: handedOffAt.getTime() - request.createdAt.getTime(),
-        });
-      }
-    } catch {
-      // Telemetry must not change a confirmed provider outcome.
-    }
-    return response;
   }
 
   private reportProviderConfigurationFailure(status: 401 | 403): void {
