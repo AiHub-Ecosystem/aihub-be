@@ -7,13 +7,7 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import {
-  IDENTITY_CONFIG_ALGORITHMS,
-  type IdentityConfigAlgorithm,
-  type IdentityConfigStatus,
-  isSafeJwksUrl,
-  parsePublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { IdentityConfigStatus } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 
 import { isRecord } from '@/common/is-record';
 import {
@@ -21,16 +15,12 @@ import {
   recordOrganizationAuditEvent,
 } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import {
-  dateValue,
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
   membershipRoleValue,
   membershipStatusValue,
-  nullableStringValue,
-  oneOf,
   organizationStatusValue,
-  stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 import {
   type IdentityRepositoryClient,
@@ -38,227 +28,24 @@ import {
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
+import {
+  bigintDigitsValue,
+  identityConfigFromRow,
+  storedIdentityConfigFromRow,
+} from './postgres-organization-identity-config-mapping';
+import {
+  ACTIVE_CONFIG_SELECT,
+  ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL,
+  INSERT_CONFIG_IF_ABSENT_SQL,
+  INSERT_OR_UPDATE_CONFIG_SQL,
+  SELECT_CONFIG_REVISION_FOR_UPDATE_SQL,
+  STORED_CONFIG_SELECT,
+} from './postgres-organization-identity-config-sql';
+
+export { STORED_CONFIG_COLUMNS_SQL } from './postgres-organization-identity-config-sql';
+export { identityConfigFromRow, storedIdentityConfigFromRow };
+
 type IdentityConfigRow = Record<string, unknown>;
-
-const ACTIVE_CONFIG_COLUMNS_SQL = `
-  organization_id AS "organizationId",
-  issuer,
-  jwks_url AS "jwksUrl",
-  public_keys_jwks AS "publicKeysJwks",
-  allowed_algorithms AS "allowedAlgorithms",
-  max_assertion_ttl_seconds AS "maxAssertionTtlSeconds",
-  status,
-  jwks_cache_version AS "jwksCacheVersion"
-`;
-
-export const STORED_CONFIG_COLUMNS_SQL = `${ACTIVE_CONFIG_COLUMNS_SQL},
-  updated_at AS "updatedAt",
-  revision
-`;
-
-// The same columns, selected through the generated client. The upsert below
-// cannot be expressed there, so its `RETURNING` list stays SQL under the same
-// field names and one mapper reads both.
-const ACTIVE_CONFIG_SELECT = {
-  organizationId: true,
-  issuer: true,
-  jwksUrl: true,
-  publicKeysJwks: true,
-  allowedAlgorithms: true,
-  maxAssertionTtlSeconds: true,
-  status: true,
-  jwksCacheVersion: true,
-} as const;
-
-const STORED_CONFIG_SELECT = {
-  ...ACTIVE_CONFIG_SELECT,
-  updatedAt: true,
-  revision: true,
-} as const;
-
-const INSERT_CONFIG_SQL = `
-  INSERT INTO organization_identity_configs (
-    organization_id, issuer, jwks_url, public_keys_jwks,
-    allowed_algorithms, max_assertion_ttl_seconds, status, issuer_claimed
-  ) VALUES ($1, $2, $3, $4::jsonb, $5::text[], $6, COALESCE($7::text, 'active'), $8::boolean)
-`;
-
-// A create-only write (`If-None-Match: *`) never updates: an existing row,
-// whoever wrote it, leaves nothing returned.
-const INSERT_CONFIG_IF_ABSENT_SQL = `${INSERT_CONFIG_SQL}
-  ON CONFLICT (organization_id) DO NOTHING
-  RETURNING ${STORED_CONFIG_COLUMNS_SQL}
-`;
-
-// Locks the row for the rest of the transaction, so the operator CLI cannot
-// change it between the comparison and the write.
-const SELECT_CONFIG_REVISION_FOR_UPDATE_SQL = `
-  SELECT revision FROM organization_identity_configs
-  WHERE organization_id = $1
-  FOR UPDATE
-`;
-
-// The columns compared below are the ones trigger
-// `organization_identity_configs_bump_revision` (migration 0056) raises the
-// revision for. An omitted status preserves the operator's choice on owner saves.
-const INSERT_OR_UPDATE_CONFIG_SQL = `${INSERT_CONFIG_SQL}
-  ON CONFLICT (organization_id) DO UPDATE SET
-    issuer = EXCLUDED.issuer,
-    jwks_url = EXCLUDED.jwks_url,
-    public_keys_jwks = EXCLUDED.public_keys_jwks,
-    allowed_algorithms = EXCLUDED.allowed_algorithms,
-    max_assertion_ttl_seconds = EXCLUDED.max_assertion_ttl_seconds,
-    status = COALESCE($7::text, organization_identity_configs.status),
-    issuer_claimed = CASE WHEN $8::boolean THEN true ELSE organization_identity_configs.issuer_claimed END,
-    jwks_cache_version = organization_identity_configs.jwks_cache_version + 1
-  WHERE (
-    organization_identity_configs.issuer,
-    organization_identity_configs.jwks_url,
-    organization_identity_configs.public_keys_jwks,
-    organization_identity_configs.allowed_algorithms,
-    organization_identity_configs.max_assertion_ttl_seconds,
-    organization_identity_configs.status,
-    organization_identity_configs.issuer_claimed
-  ) IS DISTINCT FROM (
-    EXCLUDED.issuer,
-    EXCLUDED.jwks_url,
-    EXCLUDED.public_keys_jwks,
-    EXCLUDED.allowed_algorithms,
-    EXCLUDED.max_assertion_ttl_seconds,
-    COALESCE($7::text, organization_identity_configs.status),
-    CASE WHEN $8::boolean THEN true ELSE organization_identity_configs.issuer_claimed END
-  )
-  RETURNING ${STORED_CONFIG_COLUMNS_SQL}
-`;
-
-// An identical save still invalidates remote JWKS, so fence Redis replays durably.
-const ADVANCE_UNCHANGED_JWKS_CACHE_VERSION_SQL = `
-  UPDATE organization_identity_configs
-  SET jwks_cache_version = jwks_cache_version + 1
-  WHERE organization_id = $1
-  RETURNING ${STORED_CONFIG_COLUMNS_SQL}
-`;
-
-/**
- * The database holds a `bigint` (`jwks_cache_version`, `revision`); the
- * application port holds its digits. The conversion happens here so no
- * application code has to know which one it is looking at, and no value is
- * rounded on the way.
- */
-function bigintDigitsValue(value: unknown): string | undefined {
-  if (typeof value === 'bigint' && value > 0n) {
-    return value.toString();
-  }
-  return typeof value === 'string' && /^[1-9]\d*$/.test(value)
-    ? value
-    : undefined;
-}
-
-function algorithmArrayValue(
-  record: Record<string, unknown>,
-  key: string,
-): readonly IdentityConfigAlgorithm[] | undefined {
-  const value = record[key];
-  if (!Array.isArray(value) || value.length === 0) {
-    return undefined;
-  }
-
-  const candidates: readonly unknown[] = value;
-  const algorithms: IdentityConfigAlgorithm[] = [];
-  for (const candidate of candidates) {
-    if (
-      candidate !== IDENTITY_CONFIG_ALGORITHMS[0] &&
-      candidate !== IDENTITY_CONFIG_ALGORITHMS[1]
-    ) {
-      return undefined;
-    }
-    if (algorithms.includes(candidate)) {
-      return undefined;
-    }
-    algorithms.push(candidate);
-  }
-
-  return algorithms;
-}
-
-function positiveTtlValue(
-  record: Record<string, unknown>,
-  key: string,
-): number | undefined {
-  const value = record[key];
-  return typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value > 0 &&
-    value <= 3_600
-    ? value
-    : undefined;
-}
-
-export function identityConfigFromRow(
-  value: unknown,
-): OrganizationIdentityConfig | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const organizationId = stringValue(value, 'organizationId');
-  const jwksCacheVersion = bigintDigitsValue(value['jwksCacheVersion']);
-  const issuer = stringValue(value, 'issuer');
-  const jwksUrl = nullableStringValue(value, 'jwksUrl');
-  const rawPublicKeys = value['publicKeysJwks'];
-  const publicKeysJwks =
-    rawPublicKeys === null ? null : parsePublicJsonWebKeySet(rawPublicKeys);
-  const allowedAlgorithms = algorithmArrayValue(value, 'allowedAlgorithms');
-  const maxAssertionTtlSeconds = positiveTtlValue(
-    value,
-    'maxAssertionTtlSeconds',
-  );
-  const status = oneOf<IdentityConfigStatus>(value, 'status', [
-    'active',
-    'disabled',
-  ]);
-
-  if (
-    organizationId === undefined ||
-    jwksCacheVersion === undefined ||
-    issuer === undefined ||
-    jwksUrl === undefined ||
-    (jwksUrl !== null && !isSafeJwksUrl(jwksUrl)) ||
-    publicKeysJwks === undefined ||
-    (jwksUrl === null && publicKeysJwks === null) ||
-    allowedAlgorithms === undefined ||
-    maxAssertionTtlSeconds === undefined ||
-    status === undefined
-  ) {
-    return undefined;
-  }
-
-  return {
-    organizationId,
-    jwksCacheVersion,
-    issuer,
-    jwksUrl,
-    publicKeysJwks,
-    allowedAlgorithms,
-    maxAssertionTtlSeconds,
-    status,
-  };
-}
-
-export function storedIdentityConfigFromRow(
-  value: unknown,
-): StoredOrganizationIdentityConfig | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const config = identityConfigFromRow(value);
-  const updatedAt = dateValue(value, 'updatedAt');
-  const revision = bigintDigitsValue(value['revision']);
-  return config === undefined || updatedAt == null || revision === undefined
-    ? undefined
-    : { ...config, updatedAt, revision };
-}
 
 export class PostgresOrganizationIdentityConfigRepository
   implements OrganizationIdentityConfigRepositoryPort
