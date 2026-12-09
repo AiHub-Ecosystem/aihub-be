@@ -117,6 +117,15 @@ describe('file-size ceiling check', () => {
     expect(result.status).toBe(0);
   });
 
+  it('watchlists an oversized spec without failing (#1573)', () => {
+    const result = runOnFixture({ 'src/big.spec.ts': codeLines(501) });
+
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /spec-file watchlist: src\/big\.spec\.ts has 501 code lines/u,
+    );
+  });
+
   it('passes on the real tree', () => {
     expect(runCheck(process.cwd()).status).toBe(0);
   });

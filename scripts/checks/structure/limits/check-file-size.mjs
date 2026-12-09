@@ -8,7 +8,9 @@
  * The historical grandfather list was removed when its tracked splits landed.
  * Files at 80% of the ceiling or more are listed as a warn-only watchlist
  * (#1731) so an approaching split surfaces before the ceiling fails; exempt
- * files are not watchlisted.
+ * files are not watchlisted. Spec files carry no ceiling either, but since
+ * #1573 they join the watchlist warn-only from 400 code lines so an
+ * oversized spec surfaces instead of growing unseen.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -20,12 +22,7 @@ const srcDir = join(root, 'src');
 /** @param {string} dir @returns {string[]} */
 function collectFiles(dir) {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        entry.name.endsWith('.ts') &&
-        !entry.name.endsWith('.spec.ts'),
-    )
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
     .filter((p) => !p.includes(`${sep}testing${sep}`));
 }
@@ -74,11 +71,17 @@ function violation(rel, lines) {
 let failed = false;
 /** @type {{rel: string, lines: number}[]} */
 const warnings = [];
+/** @type {{rel: string, lines: number}[]} */
+const specWarnings = [];
 for (const file of collectFiles(srcDir)) {
   const rel = relative(root, file).replace(/\\/g, '/');
   if (rel.includes('/generated/')) continue;
   if (exempt.has(rel)) continue;
   const lines = codeLines(file);
+  if (rel.endsWith('.spec.ts')) {
+    if (lines >= WARN_LINES) specWarnings.push({ rel, lines });
+    continue;
+  }
   const message = violation(rel, lines);
   if (message) {
     console.error(`${rel}: ${message}`);
@@ -91,6 +94,11 @@ warnings.sort((a, b) => b.lines - a.lines || a.rel.localeCompare(b.rel));
 for (const { rel, lines } of warnings)
   console.log(
     `file-size watchlist: ${rel} has ${lines} code lines (80% of the ${CEILING}-line ceiling)`,
+  );
+specWarnings.sort((a, b) => b.lines - a.lines || a.rel.localeCompare(b.rel));
+for (const { rel, lines } of specWarnings)
+  console.log(
+    `spec-file watchlist: ${rel} has ${lines} code lines (80% of the ${CEILING}-line ceiling, warn-only #1573)`,
   );
 
 if (failed) process.exitCode = 1;
