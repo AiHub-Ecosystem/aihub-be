@@ -1,5 +1,5 @@
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
-import { listUndeliverableRecipient } from '../email-receipts/undeliverable-recipient-listing';
+import { listUndeliverableRecipient } from '../../email-receipts/undeliverable-recipient-listing';
 import {
   ADDRESS,
   NOW,
@@ -9,11 +9,11 @@ import {
   leaseDatabase,
   secrets,
   seedLeaseRequest,
-} from './email-dispatch-lease.fixture';
+} from '../email-dispatch-lease.fixture';
 import {
   allowProviderOutagePermit,
   allowSendRateReservation,
-} from './email-dispatch-permits';
+} from '../email-dispatch-permits';
 
 const { pool, client, store, reset, close } = leaseDatabase();
 beforeEach(reset);

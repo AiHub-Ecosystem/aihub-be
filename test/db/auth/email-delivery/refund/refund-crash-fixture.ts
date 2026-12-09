@@ -21,12 +21,12 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../../shared/database';
+} from '../../../shared/database';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
-} from '../postgres-auth.client';
-import { allowProviderOutagePermit } from './email-dispatch-permits';
+} from '../../postgres-auth.client';
+import { allowProviderOutagePermit } from '../email-dispatch-permits';
 
 export const AT = new Date('2026-12-07T12:00:00.000Z');
 export const PREVIOUS_AT = new Date(AT.getTime() - 360_000);
@@ -199,7 +199,7 @@ export function startWorker(
       '--runTestsByPath',
       join(
         process.cwd(),
-        'test/db/auth/email-delivery/refund-process-kill.worker.spec.ts',
+        'test/db/auth/email-delivery/refund/refund-process-kill.worker.spec.ts',
       ),
     ],
     {

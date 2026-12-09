@@ -9,8 +9,8 @@ import {
   resetIdentityTables,
   sandboxTestRedisUrl,
   testDatabaseUrl,
-} from '../../shared/database';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+} from '../../../shared/database';
+import { createPostgresAuthClient } from '../../postgres-auth.client';
 import {
   AT,
   PREVIOUS_AT,

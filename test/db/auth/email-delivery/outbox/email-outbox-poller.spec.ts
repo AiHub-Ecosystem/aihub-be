@@ -33,22 +33,22 @@ import { PostgresEmailDailySendBudget } from '@/modules/auth/email-delivery/infr
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import { listUndeliverableRecipient } from '../email-receipts/undeliverable-recipient-listing';
+import { listUndeliverableRecipient } from '../../email-receipts/undeliverable-recipient-listing';
 import {
   type PostgresAuthClient,
   createPostgresAuthClient,
-} from '../postgres-auth.client';
+} from '../../postgres-auth.client';
 import {
   allowInvitationEmailRateLimit,
   allowProviderOutagePermit,
   allowSendRateReservation,
-} from './email-dispatch-permits';
+} from '../email-dispatch-permits';
 
 import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../../shared/database';
+} from '../../../shared/database';
 
 const NOW = new Date('2026-10-05T12:00:00.000Z');
 const HOUR = 60 * 60 * 1000;

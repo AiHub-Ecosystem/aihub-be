@@ -6,7 +6,7 @@ import {
   OWNER_B,
   leaseDatabase,
   seedLeaseRequest,
-} from './email-dispatch-lease.fixture';
+} from '../email-dispatch-lease.fixture';
 
 type ClaimOwnedMethod<Port extends object> = {
   [Key in keyof Port]: Port[Key] extends (input: infer Input) => unknown

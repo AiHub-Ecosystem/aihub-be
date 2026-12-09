@@ -7,8 +7,8 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../../shared/database';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+} from '../../../shared/database';
+import { createPostgresAuthClient } from '../../postgres-auth.client';
 
 let pool: Pool;
 let authClient: ReturnType<typeof createPostgresAuthClient>;

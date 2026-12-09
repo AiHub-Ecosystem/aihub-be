@@ -7,9 +7,9 @@ import {
   createTestPool,
   resetIdentityTables,
   testDatabaseUrl,
-} from '../../shared/database';
-import { waitFor } from '../../shared/wait-for';
-import { createPostgresAuthClient } from '../postgres-auth.client';
+} from '../../../shared/database';
+import { waitFor } from '../../../shared/wait-for';
+import { createPostgresAuthClient } from '../../postgres-auth.client';
 import {
   AT,
   PREVIOUS_AT,
