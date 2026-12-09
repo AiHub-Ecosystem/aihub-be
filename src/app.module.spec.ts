@@ -9,12 +9,13 @@ import { Value } from '@sinclair/typebox/value';
 import { publicApiMajorV1 } from '../test/support/catalog/public-api-major-v1';
 
 import { AppModule } from './app.module';
+import { publicApiMajorOf } from './catalog/majors/public-api-major';
 import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
 } from './catalog/majors/public-api-majors';
 import { OPERATION_CATALOG } from './catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES } from './catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from './catalog/public-routes';
 import { AppError } from './common/errors/app-error';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { isRecord } from './common/is-record';
@@ -82,6 +83,7 @@ function routeShape(path: string): string {
 function missingPublicRoutes(
   registeredRoutes: readonly RegisteredRoute[],
   openApiDocument: unknown,
+  major = 1,
 ): string[] {
   const paths = (openApiDocument as { paths: Record<string, unknown> }).paths;
   const documentedRoutes = new Set<string>();
@@ -99,7 +101,7 @@ function missingPublicRoutes(
   }
 
   return registeredRoutes
-    .filter(({ url }) => url === '/v1' || url.startsWith('/v1/'))
+    .filter(({ url }) => publicApiMajorOf(url) === major)
     .map(({ method, url }) => `${method.toUpperCase()} ${routeShape(url)}`)
     .filter((route) => !documentedRoutes.has(route))
     .sort();
@@ -285,22 +287,37 @@ describe('AppModule wiring', () => {
   it('does not double the version prefix onto any declared public path', () => {
     // Both registries: a doubled prefix would register a route nothing
     // documents, and the route-coverage check below would only see the shape.
-    for (const { path } of [
+    for (const path of [
       ...Object.values(OPERATION_CATALOG),
       ...Object.values(PUBLIC_ROUTES),
-    ]) {
+    ].flatMap(publicRoutePaths)) {
       expect(path).toMatch(/^\/v[1-9][0-9]*\//);
       expect(path).not.toMatch(/^\/v[1-9][0-9]*\/v[1-9][0-9]*\//);
     }
   });
 
-  it('documents every registered Public API Route by method and path shape', () => {
-    const missing = missingPublicRoutes(
-      registeredRoutes,
-      buildOpenApiDocument(publicApiMajorV1()),
-    );
+  it.each(supportedPublicApiMajors())(
+    'documents every registered v$major route by method and path shape',
+    (major) => {
+      const missing = missingPublicRoutes(
+        registeredRoutes,
+        buildOpenApiDocument(major),
+        major.major,
+      );
 
-    expect(missing).toEqual([]);
+      expect(missing).toEqual([]);
+    },
+  );
+
+  it('registers every declared compatible route in both supported majors', () => {
+    const registered = registeredRoutes.map(
+      ({ method, url }) => `${method} ${routeShape(url)}`,
+    );
+    for (const route of Object.values(PUBLIC_ROUTES)) {
+      for (const path of publicRoutePaths(route)) {
+        expect(registered).toContain(`${route.method} ${routeShape(path)}`);
+      }
+    }
   });
 
   it('fails when the method is missing even though the path remains', () => {

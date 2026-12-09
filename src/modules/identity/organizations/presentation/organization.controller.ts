@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type CreateOrganizationRequest,
@@ -73,7 +73,7 @@ export class OrganizationController {
     private readonly renameOrganization: RenameOrganizationPort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['organizations.create'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['organizations.create']))
   @HttpCode(PUBLIC_ROUTES['organizations.create'].successStatus)
   async create(
     @Req() request: FastifyRequest,
@@ -143,7 +143,7 @@ export class OrganizationController {
    * State-idempotent by construction, so no Idempotency-Key is read: a retry
    * after success finds the name already applied and changes nothing.
    */
-  @Patch(PUBLIC_ROUTES['organizations.rename'].path)
+  @Patch(publicRoutePaths(PUBLIC_ROUTES['organizations.rename']))
   @HttpCode(PUBLIC_ROUTES['organizations.rename'].successStatus)
   async rename(
     @Req() request: FastifyRequest,

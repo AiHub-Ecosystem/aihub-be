@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -86,7 +86,7 @@ export class LocalAuthController {
     private readonly clientSecret: WebSessionClientSecretPort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['auth.register'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.register']))
   @HttpCode(PUBLIC_ROUTES['auth.register'].successStatus)
   async register(
     @Req() request: FastifyRequest,
@@ -109,7 +109,7 @@ export class LocalAuthController {
     };
   }
 
-  @Post(PUBLIC_ROUTES['auth.login'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.login']))
   @HttpCode(PUBLIC_ROUTES['auth.login'].successStatus)
   @UseGuards(OptionalWebSessionClientGuard)
   async login(
@@ -143,7 +143,7 @@ export class LocalAuthController {
     );
   }
 
-  @Post(PUBLIC_ROUTES['auth.refresh'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.refresh']))
   @HttpCode(PUBLIC_ROUTES['auth.refresh'].successStatus)
   @UseGuards(OptionalWebSessionClientGuard)
   async refresh(
@@ -192,7 +192,7 @@ export class LocalAuthController {
     }
   }
 
-  @Post(PUBLIC_ROUTES['auth.logout'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.logout']))
   @HttpCode(PUBLIC_ROUTES['auth.logout'].successStatus)
   @UseGuards(OptionalWebSessionClientGuard)
   async logout(

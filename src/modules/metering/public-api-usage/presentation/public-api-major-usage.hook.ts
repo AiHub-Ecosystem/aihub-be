@@ -6,7 +6,11 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import type {
   PublicApiCallerKind,
@@ -20,8 +24,10 @@ import { requestOutcome } from '@/modules/metering/usage-recording/application/r
  * Every AI dispatch operation takes an Organization API key.
  */
 const CALLER_KINDS = new Map<string, PublicApiCallerKind>([
-  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]).map(
-    (route) => [`${route.method} ${route.path}`, route.callerAuth] as const,
+  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]).flatMap((route) =>
+    publicRoutePaths(route).map(
+      (path) => [`${route.method} ${path}`, route.callerAuth] as const,
+    ),
   ),
   ...(Object.values(OPERATION_CATALOG) as OperationDef[]).map(
     (operation) =>

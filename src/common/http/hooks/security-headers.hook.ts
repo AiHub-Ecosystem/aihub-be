@@ -11,8 +11,19 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
+import {
+  earlierSunset,
+  knownPublicRoute,
+  routeDocumentation,
+  routeSuccessor,
+  successorLink,
+} from '@/catalog/route-compatibility';
 
 const BASELINE_CONTENT_SECURITY_POLICY =
   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -30,7 +41,9 @@ const NO_STORE_ROUTES = new Set(
     ...(Object.values(OPERATION_CATALOG) as OperationDef[]),
   ]
     .filter((route) => route.cacheControl?.value === 'no-store')
-    .map((route) => `${route.method} ${route.path}`),
+    .flatMap((route) =>
+      publicRoutePaths(route).map((path) => `${route.method} ${path}`),
+    ),
 );
 
 function matchDeprecatedRoute(
@@ -61,19 +74,20 @@ function routeNotice(
 ): SunsetNotice | undefined {
   const sunset = route?.sunset;
   if (sunset === undefined) return undefined;
+  const target =
+    sunset.successorRouteId === undefined
+      ? undefined
+      : routeDocumentation(sunset.successorRouteId);
   return {
     deprecationAt: sunset.deprecationAt,
     sunsetAt: sunset.sunsetAt,
-    ...(sunset.successorRouteId === undefined
-      ? {}
-      : {
-          link: `</docs#${sunset.successorRouteId}>; rel="successor-version"; title="${sunset.successorRouteId}"`,
-        }),
+    ...(target === undefined ? {} : { link: successorLink(target) }),
   };
 }
 
 /** A major's sunset covers every route under it, dispatch routes included. */
 function majorNotice(
+  method: string,
   routeTemplate: string | undefined,
   majors: readonly PublicApiMajorDef[],
 ): SunsetNotice | undefined {
@@ -82,28 +96,18 @@ function majorNotice(
   const sunset =
     major === undefined ? undefined : findPublicApiMajor(major, majors)?.sunset;
   if (sunset === undefined) return undefined;
-  const successor = `v${sunset.successor}`;
+  const route =
+    routeTemplate === undefined
+      ? undefined
+      : knownPublicRoute(method, routeTemplate);
+  const target =
+    route === undefined || publicApiMajorOf(route.path) !== major
+      ? undefined
+      : routeSuccessor(route.id);
   return {
     deprecationAt: sunset.deprecationAt,
     sunsetAt: sunset.sunsetAt,
-    link: `</docs?version=${successor}>; rel="successor-version"; title="${successor}"`,
-  };
-}
-
-/** Both dates are the earlier of the two; the link follows the earlier sunset. */
-function earlierNotice(
-  route: SunsetNotice | undefined,
-  major: SunsetNotice | undefined,
-): SunsetNotice | undefined {
-  if (route === undefined || major === undefined) return route ?? major;
-  const first =
-    Date.parse(major.sunsetAt) < Date.parse(route.sunsetAt) ? major : route;
-  return {
-    ...first,
-    deprecationAt:
-      Date.parse(major.deprecationAt) < Date.parse(route.deprecationAt)
-        ? major.deprecationAt
-        : route.deprecationAt,
+    ...(target === undefined ? {} : { link: successorLink(target) }),
   };
 }
 
@@ -137,11 +141,11 @@ export function registerSecurityHeaders(
       reply.header('Cache-Control', 'no-store');
     }
 
-    const notice = earlierNotice(
+    const notice = earlierSunset(
       routeNotice(
-        matchDeprecatedRoute(request.method, request.url, deprecatedRoutes),
+        matchDeprecatedRoute(routeMethod, request.url, deprecatedRoutes),
       ),
-      majorNotice(request.routeOptions.url, majors),
+      majorNotice(routeMethod, request.routeOptions.url, majors),
     );
     if (notice !== undefined) {
       if (!reply.hasHeader('deprecation')) {

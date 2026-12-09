@@ -12,6 +12,7 @@ import {
   type PublicRouteDef,
   type PublicRouteId,
 } from '@/catalog/public-routes';
+import { earlierSunset, routeSuccessor } from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
@@ -30,6 +31,7 @@ import {
   errorsByStatus,
 } from '@/openapi/schemas/openapi-error-responses';
 import { extendPublicResponseSchemas } from '@/openapi/schemas/openapi-response-schemas';
+import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import {
   CORRELATION_ID_PARAMETER,
   OPTIONAL_USER_IDENTITY_PARAMETER,
@@ -125,20 +127,56 @@ export function buildOpenApiDocument(
   }
   Object.assign(paths, localAuthPathItems());
   Object.assign(paths, webSessionPathItems());
+  for (const route of Object.values(PUBLIC_ROUTES) as PublicRouteDef[]) {
+    if (route.successorPath === undefined) continue;
+    const source = paths[toOpenApiPath(route.path)];
+    if (!isRecord(source)) continue;
+    const method = route.method.toLowerCase();
+    const target = toOpenApiPath(route.successorPath);
+    paths[target] = {
+      ...(isRecord(paths[target]) ? paths[target] : {}),
+      [method]: structuredClone(source[method]),
+    };
+  }
   addHeadOperations(paths);
 
   const errorResponses = buildErrorResponses(groupedErrors, major.major === 2);
 
-  for (const route of Object.values(PUBLIC_ROUTES) as PublicRouteDef[]) {
+  for (const [routeId, route] of Object.entries(PUBLIC_ROUTES) as [
+    PublicRouteId,
+    PublicRouteDef,
+  ][]) {
     if (route.sunset === undefined) continue;
-    const item = paths[route.path] as Record<string, unknown> | undefined;
+    const item = paths[toOpenApiPath(route.path)] as
+      | Record<string, unknown>
+      | undefined;
     if (item !== undefined) {
-      item['x-deprecated-sunset'] = route.sunset;
+      item['x-deprecated-sunset'] = earlierSunset(
+        { ...route.sunset, successorRouteId: route.sunset.successorRouteId },
+        major.sunset === undefined
+          ? undefined
+          : {
+              deprecationAt: major.sunset.deprecationAt,
+              sunsetAt: major.sunset.sunsetAt,
+              successorRouteId: routeSuccessor(routeId)?.id,
+              rationale: route.sunset.rationale,
+            },
+      );
     }
   }
 
   const document = {
     openapi: OPENAPI_VERSION,
+    ...(major.sunset === undefined
+      ? {}
+      : {
+          'x-api-major-lifecycle': {
+            deprecationAt: major.sunset.deprecationAt,
+            sunsetAt: major.sunset.sunsetAt,
+            successorMajor: major.sunset.successor,
+            successorDocs: `/docs?version=v${major.sunset.successor}`,
+          },
+        }),
     info: {
       title: 'AIHUB API',
       version: major.contractVersion,
@@ -163,7 +201,7 @@ export function buildOpenApiDocument(
           bearerFormat: 'JWT',
           description: 'User Access JWT for protected user-facing routes.',
         },
-        ...(major.major === 1
+        ...(major.major === 1 || major.major === 2
           ? {
               DpopAuth: {
                 type: 'http',

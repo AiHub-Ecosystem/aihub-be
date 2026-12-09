@@ -2,7 +2,7 @@ import { Controller, Get, Inject, Req } from '@nestjs/common';
 import type { Static } from '@sinclair/typebox';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
@@ -44,7 +44,7 @@ export class SpeakingQuestionsController {
     private readonly storage: SpeakingAudioStoragePort,
   ) {}
 
-  @Get(PUBLIC_ROUTES['speaking.questions'].path)
+  @Get(publicRoutePaths(PUBLIC_ROUTES['speaking.questions']))
   async list(
     @Req() request: FastifyRequest,
   ): Promise<SpeakingQuestionsResponse> {

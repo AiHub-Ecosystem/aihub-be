@@ -22,6 +22,7 @@ async function server(authenticatedAs?: string): Promise<{
   );
   instance.get('/v2/things', async () => ({ ok: true }));
   instance.get('/v1/me', async () => ({ ok: true }));
+  instance.get('/v2/me', async () => ({ ok: true }));
   instance.post('/v1/ielts/writing/task1/grade', async () => ({ ok: true }));
   instance.get('/health', async () => ({ ok: true }));
   instance.get('/docs', async () => 'docs');
@@ -59,6 +60,8 @@ describe('registerPublicApiMajorUsage', () => {
 
     await instance.inject({ method: 'GET', url: '/v1/me' });
     await instance.inject({ method: 'HEAD', url: '/v1/me' });
+    await instance.inject({ method: 'GET', url: '/v2/me' });
+    await instance.inject({ method: 'HEAD', url: '/v2/me' });
     await instance.inject({
       method: 'POST',
       url: '/v1/ielts/writing/task1/grade',
@@ -66,6 +69,8 @@ describe('registerPublicApiMajorUsage', () => {
     await instance.inject({ method: 'GET', url: '/v1/things/abc' });
 
     expect(samples.map((sample) => sample.callerKind)).toEqual([
+      'bearer',
+      'bearer',
       'bearer',
       'bearer',
       'api-key',

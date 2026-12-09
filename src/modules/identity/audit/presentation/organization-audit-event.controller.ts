@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   type ListOrganizationAuditEventsResponse,
@@ -35,7 +35,7 @@ export class OrganizationAuditEventController {
     private readonly auditEvents: ReadOrganizationAuditEventsPort,
   ) {}
 
-  @Get(PUBLIC_ROUTES['organizations.auditEvents.list'].path)
+  @Get(publicRoutePaths(PUBLIC_ROUTES['organizations.auditEvents.list']))
   @HttpCode(PUBLIC_ROUTES['organizations.auditEvents.list'].successStatus)
   async list(
     @Req() request: FastifyRequest,

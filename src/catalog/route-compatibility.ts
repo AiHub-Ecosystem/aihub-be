@@ -1,0 +1,227 @@
+import { internalError } from '@/common/errors/app-error';
+import { publicApiMajorOf } from './majors/public-api-major';
+import {
+  OPERATION_CATALOG,
+  type OperationDef,
+} from './operations/operation-catalog';
+import type { OperationId } from './operations/operation-id';
+import { matchesPathTemplate } from './operations/path-template';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  publicRouteFamily,
+  publicRoutePaths,
+} from './public-routes';
+
+export interface RouteSuccessor {
+  readonly id: string;
+  readonly method: string;
+  readonly path: string;
+  readonly major: number;
+  readonly docs: string;
+}
+
+export interface RouteCompatibilityEntry {
+  readonly major: number | undefined;
+  readonly routeId: string;
+  readonly method: string;
+  readonly path: string;
+  readonly successor: RouteSuccessor | null;
+  readonly clientImpact: string | null;
+  readonly callerType: string;
+  readonly openApiLocation: string;
+  readonly integrationGuideSection: string;
+  readonly customerWebDependency: 'unknown-until-customer-web-manifest';
+  readonly rollbackTarget: string | null;
+  readonly flowDependencies: readonly (RouteSuccessor | null)[];
+}
+
+const PUBLIC_ROUTE_BY_ID: Readonly<Record<string, PublicRouteDef>> =
+  PUBLIC_ROUTES;
+const OPERATION_BY_ID: Readonly<Record<string, OperationDef>> =
+  OPERATION_CATALOG;
+
+function documentationTarget(
+  id: string,
+  method: string,
+  path: string,
+): RouteSuccessor {
+  const major = publicApiMajorOf(path);
+  if (major === undefined) throw internalError(`Unversioned successor ${id}`);
+  return { id, method, path, major, docs: `/docs?version=v${major}#${id}` };
+}
+
+/** Resolve only a successor explicitly declared in either public catalog. */
+export function routeSuccessor(id: string): RouteSuccessor | undefined {
+  const route = PUBLIC_ROUTE_BY_ID[id];
+  if (route !== undefined) {
+    return route.successorPath === undefined
+      ? undefined
+      : documentationTarget(id, route.method, route.successorPath);
+  }
+
+  const operation = OPERATION_BY_ID[id];
+  const targetId = operation?.successor?.operationId;
+  if (targetId === undefined || targetId === null) return undefined;
+  const target = OPERATION_BY_ID[targetId];
+  if (target === undefined)
+    throw internalError(`Missing route successor ${targetId}`);
+  return documentationTarget(targetId, target.method, target.path);
+}
+
+/** Resolve the direct catalog location named by route-level sunset metadata. */
+export function routeDocumentation(id: string): RouteSuccessor | undefined {
+  const route = PUBLIC_ROUTE_BY_ID[id];
+  if (route !== undefined) {
+    return documentationTarget(id, route.method, route.path);
+  }
+  const operation = OPERATION_BY_ID[id];
+  return operation === undefined
+    ? undefined
+    : documentationTarget(id, operation.method, operation.path);
+}
+
+export function successorLink(target: RouteSuccessor): string {
+  return `<${target.docs}>; rel="successor-version"; title="${target.id}"`;
+}
+
+/** The earlier sunset chooses the successor; deprecation is independently earliest. */
+export function earlierSunset<
+  T extends { readonly deprecationAt: string; readonly sunsetAt: string },
+>(route: T | undefined, major: T | undefined): T | undefined {
+  if (route === undefined || major === undefined) return route ?? major;
+  const first =
+    Date.parse(major.sunsetAt) < Date.parse(route.sunsetAt) ? major : route;
+  return {
+    ...first,
+    deprecationAt:
+      Date.parse(major.deprecationAt) < Date.parse(route.deprecationAt)
+        ? major.deprecationAt
+        : route.deprecationAt,
+  };
+}
+
+type CatalogRoute = (PublicRouteDef | OperationDef) & { readonly id: string };
+const CATALOG_ROUTES: readonly CatalogRoute[] = [
+  ...Object.entries(PUBLIC_ROUTE_BY_ID).map(([id, route]) => ({
+    id,
+    ...route,
+  })),
+  ...Object.entries(OPERATION_BY_ID).map(([id, operation]) => ({
+    id,
+    ...operation,
+  })),
+];
+
+export function knownPublicRoute(
+  method: string,
+  url: string,
+): CatalogRoute | undefined {
+  const routeMethod = method === 'HEAD' ? 'GET' : method;
+  const path = url.split('?')[0] ?? url;
+  return CATALOG_ROUTES.find(
+    (route) =>
+      route.method === routeMethod &&
+      publicRoutePaths(route).some((template) =>
+        matchesPathTemplate(template, path),
+      ),
+  );
+}
+
+const UPLOAD_FLOW_DEPENDENCIES: Readonly<
+  Partial<
+    Record<
+      OperationId | keyof typeof PUBLIC_ROUTES,
+      readonly (keyof typeof PUBLIC_ROUTES)[]
+    >
+  >
+> = {
+  'speaking.gradingJobs.create': [
+    'speaking.audioUploads.create',
+    'speaking.audioUploads.complete',
+  ],
+  'writing.v2.task1.grade': [
+    'writing.chartUploads.create',
+    'writing.chartUploads.complete',
+  ],
+  'writing.v2.micro-exercises.create': [
+    'writing.chartUploads.create',
+    'writing.chartUploads.complete',
+  ],
+  'writing.v2.practice-sessions.micro-exercises.create': [
+    'writing.chartUploads.create',
+    'writing.chartUploads.complete',
+  ],
+  'writing.v2.long-writing-exercises.create': [
+    'writing.chartUploads.create',
+    'writing.chartUploads.complete',
+  ],
+};
+
+function rollbackPath(method: string, path: string): string | null {
+  const predecessor = CATALOG_ROUTES.find(
+    (candidate) =>
+      candidate.method === method &&
+      routeSuccessor(candidate.id)?.path === path,
+  );
+  return predecessor?.path ?? (publicApiMajorOf(path) === 1 ? path : null);
+}
+
+function integrationGuideLocation(route: CatalogRoute): string {
+  const family =
+    publicRouteFamily(route.id) ??
+    ('family' in route ? route.family : undefined);
+  if (family?.startsWith('speaking')) {
+    return 'docs/integration-guide.md#moving-speaking-from-v1-to-v2';
+  }
+  if (family?.startsWith('writing')) {
+    return 'docs/integration-guide.md#3d-writing-task-1-chart-uploads';
+  }
+  if (family === 'auth' || family === 'auth.webSessions') {
+    return 'docs/integration-guide.md#aihub-account-login-through-the-customer-web-bff';
+  }
+  if (family === 'sandbox') {
+    return 'docs/integration-guide.md#3a-demo-sandbox-testing-without-a-signing-key';
+  }
+  return 'docs/integration-guide.md#4-endpoints';
+}
+
+/** Derived route inventory; Customer Web evidence remains owned by its repository. */
+export function routeCompatibilityMatrix(): readonly RouteCompatibilityEntry[] {
+  return CATALOG_ROUTES.flatMap((route) =>
+    publicRoutePaths(route).map((path) => {
+      const major = publicApiMajorOf(path);
+      const successor =
+        path === route.path ? routeSuccessor(route.id) : undefined;
+      const clientImpact =
+        'successor' in route ? (route.successor?.impact ?? null) : null;
+      if (major === 1 && successor === undefined && clientImpact === null) {
+        throw internalError(
+          `${route.id} has no v2 successor or retirement impact`,
+        );
+      }
+
+      const flowDependencies =
+        UPLOAD_FLOW_DEPENDENCIES[
+          route.id as keyof typeof UPLOAD_FLOW_DEPENDENCIES
+        ];
+
+      return {
+        major,
+        routeId: route.id,
+        method: route.method,
+        path,
+        successor: successor ?? null,
+        clientImpact,
+        callerType: 'callerAuth' in route ? route.callerAuth : 'api-key',
+        openApiLocation: major === undefined ? '' : `/openapi/v${major}.json`,
+        integrationGuideSection: integrationGuideLocation(route),
+        customerWebDependency: 'unknown-until-customer-web-manifest',
+        rollbackTarget: rollbackPath(route.method, path),
+        flowDependencies: (flowDependencies ?? []).map(
+          (id) => routeSuccessor(id) ?? null,
+        ),
+      };
+    }),
+  );
+}

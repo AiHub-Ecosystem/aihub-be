@@ -79,6 +79,19 @@ The SemVer identifier of a released Public API Contract, independent of the
 backend package version. Its major number matches the Public API Major Version.
 _Avoid_: package version
 
+**Major successor**:
+The later Public API Major Version that replaces an earlier major after its
+compatibility window. It identifies a version family, not a replacement for
+every route in that family.
+_Avoid_: route successor
+
+**Route successor**:
+The concrete Public API operation or route that a client can use to replace one
+route during a major migration. A major may have a successor while one of its
+routes still has no route successor and therefore needs an explicit retirement
+decision.
+_Avoid_: successor documentation, major successor
+
 **Validation Diagnostic**:
 The path-and-reason evidence AIHUB may include with an `INVALID_REQUEST` response
 for an authenticated caller. It is separate from the public error code and

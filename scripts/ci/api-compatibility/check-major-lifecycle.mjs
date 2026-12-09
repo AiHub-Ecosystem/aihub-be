@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 const VERSION = /^([1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const STATUSES = new Set(['supported', 'retired']);
@@ -76,6 +77,47 @@ function twelveMonthsAfter(time) {
   return date.getTime();
 }
 
+/** @param {string} root @param {number} major */
+function requireRetirementEvidence(root, major) {
+  const path = join(
+    root,
+    'docs',
+    'operations',
+    'public-api-retirements',
+    `v${major}.json`,
+  );
+  if (!existsSync(path))
+    throw new Error(`/v${major} needs retirement evidence at ${path}`);
+  const evidence = /** @type {unknown} */ (
+    JSON.parse(readFileSync(path, 'utf8'))
+  );
+  if (!isRecord(evidence))
+    throw new Error(`/v${major} retirement evidence must be an object`);
+  for (const field of [
+    'retirementIssue',
+    'ownerApproval',
+    'customerWebManifest',
+    'customerWebMigration',
+    'verification',
+    'rollbackTarget',
+  ]) {
+    const value = evidence[field];
+    if (typeof value !== 'string' || !/^https:\/\/\S+$/.test(value)) {
+      throw new Error(
+        `/v${major} retirement evidence needs an HTTPS ${field} link`,
+      );
+    }
+  }
+  if (
+    !Array.isArray(evidence.supportedDependencies) ||
+    evidence.supportedDependencies.length !== 0
+  ) {
+    throw new Error(
+      `/v${major} still has supported dependencies or has not checked them`,
+    );
+  }
+}
+
 /**
  * ADR-0127's major lifecycle, checked from `openapi/majors.json` (generated
  * from `src/catalog/majors/public-api-majors.ts`): which majors have a document, how
@@ -85,7 +127,7 @@ function twelveMonthsAfter(time) {
  *
  * @param {string} baseRoot
  * @param {string} candidateRoot
- * @param {ReadonlyMap<number, {info: Record<string, unknown>}>} candidateSpecs
+ * @param {ReadonlyMap<number, {info: Record<string, unknown>, 'x-api-major-lifecycle'?: unknown}>} candidateSpecs
  * @param {ReadonlySet<number>} baseSpecMajors
  * @param {Date} today
  * @returns {Set<number>}
@@ -144,6 +186,22 @@ export function checkMajorLifecycle(
         `/v${entry.major} sunset must be at least 12 months after /v${successor.major} is released`,
       );
     }
+    if (entry.status === 'supported') {
+      const lifecycle = candidateSpecs.get(entry.major)?.[
+        'x-api-major-lifecycle'
+      ];
+      const expected = {
+        deprecationAt: entry.sunset.deprecationAt,
+        sunsetAt: entry.sunset.sunsetAt,
+        successorMajor: entry.sunset.successor,
+        successorDocs: `/docs?version=v${entry.sunset.successor}`,
+      };
+      if (!isDeepStrictEqual(lifecycle, expected)) {
+        throw new Error(
+          `/v${entry.major} OpenAPI lifecycle must match openapi/majors.json`,
+        );
+      }
+    }
   }
 
   for (const entry of readMajors(baseRoot) ?? []) {
@@ -178,6 +236,7 @@ export function checkMajorLifecycle(
         `/v${major} cannot be retired before its sunset ${entry.sunset.sunsetAt}`,
       );
     }
+    requireRetirementEvidence(candidateRoot, major);
     retiring.add(major);
   }
   return retiring;

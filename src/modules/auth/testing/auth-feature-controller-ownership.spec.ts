@@ -5,7 +5,7 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { AccountClosureModule } from '@/modules/auth/account-closure.module';
 import { AccountClosureController } from '@/modules/auth/accounts/presentation/account-closure.controller';
 import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
@@ -81,17 +81,24 @@ function routeIdsOf(controller: Controller): string[] {
 
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
-    if (typeof path !== 'string' || typeof method !== 'number') return [];
-
-    const [routeId] =
-      Object.entries(PUBLIC_ROUTES).find(
-        ([, route]) =>
-          route.path === path && RequestMethod[route.method] === method,
-      ) ?? [];
-    if (routeId === undefined) {
-      throw new Error(`No catalogue route for ${path}`);
-    }
-    return [routeId];
+    if (typeof method !== 'number') return [];
+    const paths = Array.isArray(path)
+      ? path.filter((value): value is string => typeof value === 'string')
+      : typeof path === 'string'
+        ? [path]
+        : [];
+    return paths.map((routePath) => {
+      const [routeId] =
+        Object.entries(PUBLIC_ROUTES).find(
+          ([, route]) =>
+            publicRoutePaths(route).includes(routePath) &&
+            RequestMethod[route.method] === method,
+        ) ?? [];
+      if (routeId === undefined) {
+        throw new Error(`No catalogue route for ${routePath}`);
+      }
+      return routeId;
+    });
   });
 }
 

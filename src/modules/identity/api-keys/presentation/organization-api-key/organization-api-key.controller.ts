@@ -12,7 +12,7 @@ import {
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type CreateOrganizationApiKeyRequest,
@@ -46,7 +46,7 @@ export class OrganizationApiKeyController {
 
   // `DELETE`, following the route that disables a member: a withdrawal that
   // keeps the durable row rather than erasing it.
-  @Delete(PUBLIC_ROUTES['organizations.apiKeys.revoke'].path)
+  @Delete(publicRoutePaths(PUBLIC_ROUTES['organizations.apiKeys.revoke']))
   @HttpCode(PUBLIC_ROUTES['organizations.apiKeys.revoke'].successStatus)
   async revoke(
     @Req() request: FastifyRequest,
@@ -75,7 +75,7 @@ export class OrganizationApiKeyController {
 
   // A verb sub-resource, following the membership transfer route: rotation is
   // one act on one key, not a partial update of it.
-  @Post(PUBLIC_ROUTES['organizations.apiKeys.rotate'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['organizations.apiKeys.rotate']))
   @HttpCode(PUBLIC_ROUTES['organizations.apiKeys.rotate'].successStatus)
   async rotate(
     @Req() request: FastifyRequest,
@@ -102,7 +102,7 @@ export class OrganizationApiKeyController {
     };
   }
 
-  @Get(PUBLIC_ROUTES['organizations.apiKeys.list'].path)
+  @Get(publicRoutePaths(PUBLIC_ROUTES['organizations.apiKeys.list']))
   @HttpCode(PUBLIC_ROUTES['organizations.apiKeys.list'].successStatus)
   // No `Cache-Control` here, unlike creation: this response carries no
   // credential, and reserving `no-store` for the ones that do keeps it
@@ -128,7 +128,7 @@ export class OrganizationApiKeyController {
     };
   }
 
-  @Post(PUBLIC_ROUTES['organizations.apiKeys.create'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['organizations.apiKeys.create']))
   @HttpCode(PUBLIC_ROUTES['organizations.apiKeys.create'].successStatus)
   // The body carries a credential that is disclosed exactly once; no cache on
   // the way to the caller may keep a copy of it.

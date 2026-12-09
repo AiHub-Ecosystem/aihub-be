@@ -98,6 +98,8 @@ export interface PublicRouteDef {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Nest form, so a route declaration can bind it directly. */
   readonly path: string;
+  /** Compatible successor served by the same handler (ADR-0250). */
+  readonly successorPath?: string;
   /** Ingress-to-response deadline for non-grading work; shared by every outbound call. */
   readonly timeoutMs?: number;
   readonly callerAuth: CallerAuth;
@@ -214,6 +216,15 @@ const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
 
 export function publicRouteFamily(routeId: string): string | undefined {
   return PUBLIC_ROUTE_FAMILY_BY_ID.get(routeId);
+}
+
+/** All explicitly declared paths served by one compatible handler. */
+export function publicRoutePaths(
+  route: Pick<PublicRouteDef, 'path' | 'successorPath'>,
+): string[] {
+  return route.successorPath === undefined
+    ? [route.path]
+    : [route.path, route.successorPath];
 }
 
 /**

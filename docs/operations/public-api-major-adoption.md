@@ -144,8 +144,12 @@ carries only aggregate figures, because the repository is public.
    report from `coverage_start_day` and email the active `owner` members of
    every Organization it lists.
 2. **90 days before sunset.** Run the report over the last 90 days. Email the
-   active `owner` members of every Active Consumer.
-3. **30 days before sunset.** Repeat step 2.
+   active `owner` members of every Active Consumer. Compare the generated
+   `openapi/route-compatibility.json` with the Customer Web BFF route manifest,
+   the Integration Guide flows, and supported integrator dependencies. A
+   supported flow that still needs the retiring major blocks retirement and
+   requires the owner's extension process.
+3. **30 days before sunset.** Repeat step 2, including the supported-flow check.
 4. **7 days before sunset.** Run the final report over the last 90 days and
    read each Environment's `public_api_major_coverage` line:
    - `complete`: the listed `unclean_exits` are bounded losses the policy
@@ -183,12 +187,40 @@ sunset date, never the clock, so the owner's sign-off in step 4 comes first.
 1. **Successor release.** Add the successor major and give the old one a
    `sunset` naming the successor, the deprecation date, and a sunset date at
    least 12 months after the successor's `releasedAt`. Every response under the
-   old major then carries `Deprecation`, `Sunset`, and a successor `Link`.
+   old major then carries `Deprecation` and `Sunset`; a concrete route
+   successor also supplies an operation-specific `Link`.
 2. **Extension.** Move `sunsetAt` later. The release gate refuses a sunset that
    moves earlier.
 3. **Retiring release.** After sign-off, set the major's `status` to `retired`,
-   remove its routes, and run `bun run generate:openapi`, which deletes
+   remove its handler registrations while retaining its route catalog records
+   for method/path-specific retirement responses, and run `bun run generate:openapi`, which deletes
    `openapi/vN.json`. The gate refuses the removal before `sunsetAt`. From that
    deploy on, every request under the major gets `410 API_VERSION_RETIRED`.
    Those requests match no route, so adoption counting stops; the report keeps
    the history.
+
+## Route retirement evidence gate
+
+ADR-0250 adds a route dependency check to the existing outreach procedure.
+Follow expand, migrate, verify, contract. Keep `/v1` available while compatible
+`/v2` routes and Customer Web migrate so the previous client can be restored.
+The backend generates `openapi/route-compatibility.json` with the OpenAPI
+artifacts. Customer Web owns its BFF route manifest in its repository. The
+matrix records that external evidence as unknown until the manifest is linked.
+
+For a retiring release, create
+`docs/operations/public-api-retirements/v<major>.json`. The release gate requires HTTPS
+links for `retirementIssue`, `ownerApproval`, `customerWebManifest`,
+`customerWebMigration`, `verification`, and `rollbackTarget`, plus
+`"supportedDependencies": []`. The verification link must demonstrate the
+Customer Web deployment or contract tests and the supported-flow dependency
+review. List remaining supported dependencies in that array while preparing
+retirement; the gate rejects a nonempty or missing array. Reviewers verify the
+linked evidence and owner approval. Traffic totals guide outreach and retain
+the existing aggregate-only public reporting rule.
+
+Regenerate `openapi/v1.json`, `openapi/v2.json`, `openapi/majors.json`, and the
+compatibility matrix together. The release gate also requires every superseded
+supported document's `x-api-major-lifecycle` to match the major registry. This
+change leaves `/v1` supported. A later retirement release supplies the evidence
+and removes the routes after sign-off.

@@ -1,6 +1,6 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { requestPathname } from '@/common/http/request-path';
 import {
   type DisconnectableRequest,
@@ -18,13 +18,11 @@ const OPERATION_TIMEOUTS = Object.values(OPERATION_CATALOG);
 
 const TIMED_ROUTES = Object.values(PUBLIC_ROUTES).flatMap((route) =>
   'timeoutMs' in route
-    ? [
-        {
-          method: route.method,
-          path: new RegExp(`^${route.path.replace(/:[^/]+/g, '[^/]+')}$`),
-          timeoutMs: route.timeoutMs,
-        },
-      ]
+    ? publicRoutePaths(route).map((path) => ({
+        method: route.method,
+        path: new RegExp(`^${path.replace(/:[^/]+/g, '[^/]+')}$`),
+        timeoutMs: route.timeoutMs,
+      }))
     : [],
 );
 

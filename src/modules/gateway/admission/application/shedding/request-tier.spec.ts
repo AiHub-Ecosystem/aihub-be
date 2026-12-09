@@ -1,6 +1,10 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { PUBLIC_ROUTE_TIERS } from '@/catalog/operations/request-tiers';
-import { PUBLIC_ROUTES, type PublicRouteId } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteId,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import {
   clampSheddingLevel,
   requestTierOf,
@@ -62,9 +66,11 @@ describe('requestTierOf', () => {
       const route = PUBLIC_ROUTES[routeId];
       // Compares the lookup result with the table, so a template that fails to
       // compile or an exact route shadowed by another one shows up here.
-      expect(requestTierOf(route.method, route.path)).toBe(
-        PUBLIC_ROUTE_TIERS[routeId],
-      );
+      for (const path of publicRoutePaths(route)) {
+        expect(requestTierOf(route.method, path)).toBe(
+          PUBLIC_ROUTE_TIERS[routeId],
+        );
+      }
     }
   });
 });

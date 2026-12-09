@@ -2,6 +2,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
+import {
   getRequestLifecycle,
   registerRequestLifecycle,
 } from './request-lifecycle.hook';
@@ -13,6 +18,37 @@ describe('registerRequestLifecycle', () => {
 
   afterEach(async () => {
     await app?.close();
+  });
+
+  it('keeps the ingress deadline on every compatible timed route', async () => {
+    const routes = (Object.values(PUBLIC_ROUTES) as PublicRouteDef[])
+      .filter((route) => route.timeoutMs !== undefined)
+      .flatMap((route) =>
+        publicRoutePaths(route).map((path) => ({ ...route, path })),
+      );
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    app = Fastify();
+    registerRequestLifecycle(app);
+    for (const route of routes) {
+      app.route({
+        method: route.method,
+        url: route.path,
+        handler: async () => ({ ok: true }),
+      });
+    }
+    try {
+      for (const route of routes) {
+        timeout.mockClear();
+        const response = await app.inject({
+          method: route.method,
+          url: route.path.replace(/:[^/]+/g, 'asset-123'),
+        });
+        expect(response.statusCode).toBe(200);
+        expect(timeout).toHaveBeenCalledWith(route.timeoutMs);
+      }
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('leaves body parsing to Fastify on a timed route without a body-cancellation owner', async () => {

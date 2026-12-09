@@ -24,6 +24,7 @@ async function catchException(
   exception: unknown,
   url = '/v1/auth/login',
   retiredMajor: (
+    method: string,
     url: string,
   ) => ReturnType<typeof retiredPublicApiMajor> = retiredPublicApiMajor,
   requestId = 'invalid-request-id',
@@ -31,6 +32,7 @@ async function catchException(
 ): Promise<Caught> {
   const request = {
     id: requestId,
+    method: 'POST',
     url,
     raw: {},
     ...(withEvidence
@@ -229,27 +231,75 @@ describe('HttpExceptionFilter for a retired Public API major', () => {
       releasedAt: '2027-01-01',
     },
   ];
-  const retiredMajor = (url: string) => retiredPublicApiMajor(url, MAJORS);
+  const retiredMajor = (method: string, url: string) =>
+    retiredPublicApiMajor(method, url, MAJORS);
+
+  it('names the concrete successor for a known route and method', async () => {
+    const { body, status, headers } = await catchException(
+      new NotFoundException(),
+      OPERATION_CATALOG['writing.task1.grade'].path,
+      retiredMajor,
+    );
+    expect(status).toHaveBeenCalledWith(410);
+    expect(body).toMatchObject({
+      error: {
+        code: 'API_VERSION_RETIRED',
+        retryable: false,
+        details: {
+          retired_major: 'v1',
+          route_id: 'writing.task1.grade',
+          successor: {
+            id: 'writing.v2.task1.grade',
+            method: 'POST',
+            path: '/v2/ielts/writing/task1/grade',
+            docs: '/docs?version=v2#writing.v2.task1.grade',
+          },
+        },
+      },
+    });
+    expect(headers.get('Link')).toBe(
+      '</docs?version=v2#writing.v2.task1.grade>; rel="successor-version"; title="writing.v2.task1.grade"',
+    );
+  });
+
+  it('reports null successor and client impact for retired grading-json', async () => {
+    const { body, status, headers } = await catchException(
+      new NotFoundException(),
+      '/v1/ielts/speaking/grading-json',
+      retiredMajor,
+    );
+    expect(status).toHaveBeenCalledWith(410);
+    expect(body).toMatchObject({
+      error: {
+        code: 'API_VERSION_RETIRED',
+        details: {
+          route_id: 'speaking.grading-json',
+          successor: null,
+          client_impact:
+            OPERATION_CATALOG['speaking.grading-json'].successor.impact,
+        },
+      },
+    });
+    expect(headers.get('Link')).toBeUndefined();
+  });
 
   it.each([
-    ['a dispatch route', OPERATION_CATALOG['writing.task1.grade'].path],
-    ['a non-dispatch route', '/v1/organizations/org_1/members?limit=5'],
-    ['an unknown path under the major', '/v1/never-existed'],
+    ['an unknown path', '/v1/never-existed'],
+    [
+      'an unknown method for a known path',
+      '/v1/organizations/org_1/members?limit=5',
+    ],
     ['the bare major', '/v1'],
-  ])('answers %s with 410 and the successor', async (_kind, url) => {
+  ])('links major documentation for %s', async (_kind, url) => {
     const { body, status, headers } = await catchException(
       new NotFoundException(),
       url,
       retiredMajor,
     );
-
     expect(status).toHaveBeenCalledWith(410);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       error: {
         code: 'API_VERSION_RETIRED',
-        message: 'API version v1 is retired; use v2',
-        request_id: 'unknown',
-        retryable: false,
         details: {
           retired_major: 'v1',
           successor_major: 'v2',

@@ -1,8 +1,14 @@
 {
   "openapi": "3.1.0",
+  "x-api-major-lifecycle": {
+    "deprecationAt": "2026-11-01T00:00:00Z",
+    "sunsetAt": "2027-11-02T00:00:00Z",
+    "successorMajor": 2,
+    "successorDocs": "/docs?version=v2"
+  },
   "info": {
     "title": "AIHUB API",
-    "version": "1.26.0"
+    "version": "1.26.1"
   },
   "servers": [
     {

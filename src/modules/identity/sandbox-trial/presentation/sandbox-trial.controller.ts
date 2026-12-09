@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -42,7 +42,7 @@ export class SandboxTrialController {
     private readonly configuration: RequestEnvironmentConfig,
   ) {}
 
-  @Post(PUBLIC_ROUTES['sandbox.demo-key.trial'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['sandbox.demo-key.trial']))
   @HttpCode(PUBLIC_ROUTES['sandbox.demo-key.trial'].successStatus)
   async issue(
     @Req() request: FastifyRequest,

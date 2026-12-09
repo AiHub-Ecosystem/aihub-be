@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type ChangePasswordRequest,
@@ -35,7 +35,7 @@ export class PasswordChangeController {
     private readonly passwordChange: PasswordChangePort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['auth.change_password'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.change_password']))
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   @HttpCode(PUBLIC_ROUTES['auth.change_password'].successStatus)
   async changePassword(

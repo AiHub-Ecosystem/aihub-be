@@ -1,5 +1,9 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
-import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  publicRouteFamily,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 
 export type CriticalJourney =
   | 'graded_request'
@@ -7,11 +11,12 @@ export type CriticalJourney =
   | 'organization_management'
   | 'api_key_management';
 
-const PUBLIC_ROUTE_ID_BY_SIGNATURE = new Map(
-  Object.entries(PUBLIC_ROUTES).map(([id, route]) => [
-    `${route.method} ${route.path}`,
-    id,
-  ]),
+const PUBLIC_ROUTE_ID_BY_SIGNATURE = new Map<string, string>(
+  Object.entries(PUBLIC_ROUTES).flatMap(([id, route]) =>
+    publicRoutePaths(route).map(
+      (path) => [`${route.method} ${path}`, id] as const,
+    ),
+  ),
 );
 
 export function gradingJobRouteForRequest(

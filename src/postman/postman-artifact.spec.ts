@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { Collection, type CollectionDefinition } from 'postman-collection';
 
 import {
@@ -93,6 +95,14 @@ describe('committed aihub.postman_collection.json', () => {
       );
 
     for (const path of Object.keys(v2.paths)) {
+      const compatibleAlias = Object.values(PUBLIC_ROUTES).some(
+        (route) =>
+          route.path.startsWith('/v1/') &&
+          publicRoutePaths(route).some(
+            (routePath) => toOpenApiPath(routePath) === path,
+          ),
+      );
+      if (compatibleAlias) continue;
       expect(urls).toContain(`{{baseUrl}}${path.replace(/\{\w+\}/g, '{id}')}`);
     }
   });

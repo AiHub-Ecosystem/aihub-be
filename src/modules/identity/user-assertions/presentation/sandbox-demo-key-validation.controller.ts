@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { isRequestId } from '@/common/request-context/request-id';
 import {
@@ -39,7 +39,7 @@ export class SandboxDemoKeyValidationController {
     private readonly validator: ValidateSandboxDemoKey,
   ) {}
 
-  @Post(PUBLIC_ROUTES['sandbox.demo-key.validate'].path)
+  @Post(publicRoutePaths(PUBLIC_ROUTES['sandbox.demo-key.validate']))
   @HttpCode(PUBLIC_ROUTES['sandbox.demo-key.validate'].successStatus)
   async validate(
     @Req() request: AuthenticatedRequest,

@@ -8,7 +8,7 @@ import { Reflector } from '@nestjs/core';
 import type { FastifyReply } from 'fastify';
 
 import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -65,8 +65,9 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
     }
     const audioCreate = 'speaking.audioUploads.create';
     const starts =
-      request.routeOptions?.url === PUBLIC_ROUTES[audioCreate].path &&
-      allowsGeneratedUserIdentity(audioCreate);
+      publicRoutePaths(PUBLIC_ROUTES[audioCreate]).includes(
+        request.routeOptions?.url ?? '',
+      ) && allowsGeneratedUserIdentity(audioCreate);
     request.aihubIdentity = await resolveRequestUserIdentity(
       request,
       () => context.switchToHttp().getResponse<FastifyReply>(),

@@ -117,9 +117,9 @@ export const SPEAKING_V2_REQUESTS: readonly V2Request[] = [
   {
     name: '0. Pick a sample question (public, no API key)',
     description:
-      'Lists the published Part 1 sample questions and keeps the first as the question for step 1. Its `audio_url` is a signed link that lasts 15 minutes: open it from the response body, save the recording, and pick that file in step 1. Any recording of your own works too. This is the one request in the walkthrough that is not under /v2: the question list has no /v2 route.',
+      'Lists the published Speaking questions and keeps the first as the question for step 1. Its `audio_url` is a signed link that lasts 15 minutes: open it from the response body, save the recording, and pick that file in step 1. Any recording of your own works too.',
     method: 'GET',
-    path: '/v1/ielts/speaking/questions?part=1',
+    path: '/v2/ielts/speaking/questions',
     noAuth: true,
     testScript: [
       assertStatus(200),
