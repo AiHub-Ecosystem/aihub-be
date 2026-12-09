@@ -12,7 +12,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { authenticatedUserContextMissing } from '@/common/errors/auth-boundary-errors';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -59,7 +60,7 @@ function avatarView({ avatar, url }: PublishedAvatar): AvatarResponse['data'] {
 export class AvatarController {
   constructor(private readonly uploads: AvatarUploadService) {}
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['me.avatar.uploads.create']))
+  @Post(compatibleRoutePaths('me.avatar.uploads.create'))
   @HttpCode(PUBLIC_ROUTES['me.avatar.uploads.create'].successStatus)
   // The upload URL is a write credential for one object.
   async requestUpload(
@@ -95,7 +96,7 @@ export class AvatarController {
     };
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['me.avatar.uploads.complete']))
+  @Post(compatibleRoutePaths('me.avatar.uploads.complete'))
   async completeUpload(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -122,7 +123,7 @@ export class AvatarController {
     return { data: avatarView(completed), meta: { request_id: requestId } };
   }
 
-  @Get(publicRoutePaths(PUBLIC_ROUTES['me.avatar.read']))
+  @Get(compatibleRoutePaths('me.avatar.read'))
   @HttpCode(PUBLIC_ROUTES['me.avatar.read'].successStatus)
   async readAvatar(
     @Req() request: FastifyRequest,
@@ -135,7 +136,7 @@ export class AvatarController {
     };
   }
 
-  @Delete(publicRoutePaths(PUBLIC_ROUTES['me.avatar.remove']))
+  @Delete(compatibleRoutePaths('me.avatar.remove'))
   @HttpCode(PUBLIC_ROUTES['me.avatar.remove'].successStatus)
   async removeAvatar(@Req() request: FastifyRequest): Promise<void> {
     const { userId, requestId } = authenticatedUser(request);

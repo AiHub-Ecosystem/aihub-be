@@ -1,9 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
-import {
-  publicRouteEntries,
-  publicRouteFamily,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { publicRouteEntries, publicRouteFamily } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 
 export type CriticalJourney =
   | 'graded_request'
@@ -12,9 +9,9 @@ export type CriticalJourney =
   | 'api_key_management';
 
 const PUBLIC_ROUTE_ID_BY_SIGNATURE = new Map<string, string>(
-  publicRouteEntries().flatMap(([id, route]) =>
-    publicRoutePaths(route).map(
-      (path) => [`${route.method} ${path}`, id] as const,
+  publicRouteEntries().flatMap(([routeId, route]) =>
+    compatibleRoutePaths(routeId).map(
+      (path) => [`${route.method} ${path}`, routeId] as const,
     ),
   ),
 );

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { findPublicApiMajor } from '@/catalog/majors/public-api-majors';
 import {
   OPERATION_IDS,
@@ -9,9 +11,11 @@ import {
   isPublicRouteId,
   publicRouteEntries,
   publicRouteFamily,
-  publicRoutePaths,
 } from '@/catalog/public-routes';
-import { routeCompatibilityMatrix } from '@/catalog/route-compatibility';
+import {
+  compatibleRoutePaths,
+  routeCompatibilityMatrix,
+} from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
@@ -156,6 +160,31 @@ describe('public route registry groups', () => {
       matrix.find((entry) => entry.routeId === 'speaking.v2.question-grading')
         ?.rollbackTarget,
     ).toBe('/v1/ielts/speaking/grading');
+
+    const guide = readFileSync(
+      join(__dirname, '../../../docs/integration-guide.md'),
+      'utf8',
+    );
+    const v2Sections = guide
+      .split(/\n(?=##{2,3} )/u)
+      .filter(
+        (section) =>
+          /^#{2,3} .*\/v2\//u.test(section) ||
+          /^#{2,3} .*Async .*grading jobs/iu.test(section),
+      );
+    for (const section of v2Sections) {
+      const mentionedV1Paths = [
+        ...new Set(section.match(/`\/v1\/[^`]+`/gu) ?? []),
+      ];
+      if (mentionedV1Paths.length === 0) continue;
+      expect(
+        /sunset|retire[sd]?|end date|instead|do not use|no direct successor/iu.test(
+          section,
+        )
+          ? undefined
+          : `v2 guide sections with /v1 references must state the migration end: ${mentionedV1Paths.join(', ')}`,
+      ).toBe(true);
+    }
   });
 
   it('serves compatible control-plane and upload successors alongside v1', () => {
@@ -232,13 +261,16 @@ describe('public route registry groups', () => {
 
   it('covers every controller-served public route exactly once', () => {
     const declared = [
-      ...publicRouteEntries().map(([, route]) => route),
-      ...operationEntries().map(([, operation]) => operation),
-    ].flatMap((route) =>
-      publicRoutePaths(route).map(
-        (path) => `${route.method} ${path.replace(/\{([^}]+)\}/g, ':$1')}`,
+      ...publicRouteEntries().flatMap(([routeId, route]) =>
+        compatibleRoutePaths(routeId).map(
+          (path) => `${route.method} ${path.replace(/\{([^}]+)\}/g, ':$1')}`,
+        ),
       ),
-    );
+      ...operationEntries().map(
+        ([, operation]) =>
+          `${operation.method} ${operation.path.replace(/\{([^}]+)\}/g, ':$1')}`,
+      ),
+    ];
     const duplicates = declared.filter(
       (shape, index) => declared.indexOf(shape) !== index,
     );

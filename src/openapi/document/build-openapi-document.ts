@@ -12,7 +12,11 @@ import {
   type PublicRouteId,
   publicRouteEntries,
 } from '@/catalog/public-routes';
-import { earlierSunset, routeSuccessor } from '@/catalog/route-compatibility';
+import {
+  earlierSunset,
+  routeSuccessor,
+  successorPathForRoute,
+} from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
@@ -128,12 +132,13 @@ export function buildOpenApiDocument(
   }
   Object.assign(paths, localAuthPathItems());
   Object.assign(paths, webSessionPathItems());
-  for (const [, route] of publicRoutes) {
-    if (route.successorPath === undefined) continue;
+  for (const [routeId, route] of publicRoutes) {
+    const successorPath = successorPathForRoute(routeId);
+    if (successorPath === undefined) continue;
     const source = paths[toOpenApiPath(route.path)];
     if (!isRecord(source)) continue;
     const method = route.method.toLowerCase();
-    const target = toOpenApiPath(route.successorPath);
+    const target = toOpenApiPath(successorPath);
     paths[target] = {
       ...(isRecord(paths[target]) ? paths[target] : {}),
       [method]: structuredClone(source[method]),

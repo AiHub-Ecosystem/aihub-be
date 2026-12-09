@@ -3,7 +3,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import type {
   PublicApiCallerKind,
@@ -17,8 +18,8 @@ import { requestOutcome } from '@/modules/metering/usage-recording/application/r
  * Every AI dispatch operation takes an Organization API key.
  */
 const CALLER_KINDS = new Map<string, PublicApiCallerKind>([
-  ...publicRouteEntries().flatMap(([, route]) =>
-    publicRoutePaths(route).map(
+  ...publicRouteEntries().flatMap(([routeId, route]) =>
+    compatibleRoutePaths(routeId).map(
       (path) => [`${route.method} ${path}`, route.callerAuth] as const,
     ),
   ),

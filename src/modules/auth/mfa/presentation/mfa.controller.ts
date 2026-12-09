@@ -11,7 +11,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   BeginMfaEnrollmentRequestSchema,
@@ -42,7 +43,7 @@ export class MfaController {
     private readonly mfa: AuthMfaServicePort,
   ) {}
 
-  @Get(publicRoutePaths(PUBLIC_ROUTES['auth.mfa.status']))
+  @Get(compatibleRoutePaths('auth.mfa.status'))
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   async readMfaStatus(
     @Req() request: FastifyRequest,
@@ -64,7 +65,7 @@ export class MfaController {
     };
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.mfa.recovery_codes.regenerate']))
+  @Post(compatibleRoutePaths('auth.mfa.recovery_codes.regenerate'))
   @HttpCode(PUBLIC_ROUTES['auth.mfa.recovery_codes.regenerate'].successStatus)
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   async regenerateRecoveryCodes(
@@ -89,7 +90,7 @@ export class MfaController {
     };
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.mfa.enrollment']))
+  @Post(compatibleRoutePaths('auth.mfa.enrollment'))
   @HttpCode(PUBLIC_ROUTES['auth.mfa.enrollment'].successStatus)
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   async beginMfaEnrollment(
@@ -112,7 +113,7 @@ export class MfaController {
     };
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.mfa.enrollment.confirm']))
+  @Post(compatibleRoutePaths('auth.mfa.enrollment.confirm'))
   @HttpCode(PUBLIC_ROUTES['auth.mfa.enrollment.confirm'].successStatus)
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   async confirmMfaEnrollment(
@@ -135,7 +136,7 @@ export class MfaController {
     };
   }
 
-  @Delete(publicRoutePaths(PUBLIC_ROUTES['auth.mfa.remove']))
+  @Delete(compatibleRoutePaths('auth.mfa.remove'))
   @HttpCode(PUBLIC_ROUTES['auth.mfa.remove'].successStatus)
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   async removeMfaFactor(

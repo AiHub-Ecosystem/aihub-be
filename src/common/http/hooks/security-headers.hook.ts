@@ -11,10 +11,10 @@ import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import {
   type PublicRouteDef,
   publicRouteEntries,
-  publicRoutePaths,
 } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
 import {
+  compatibleRoutePaths,
   earlierSunset,
   knownPublicRoute,
   routeDocumentation,
@@ -34,13 +34,13 @@ type DeprecatedRoute = Pick<PublicRouteDef, 'method' | 'path' | 'sunset'>;
 const NO_STORE_ROUTES = new Set(
   [
     ...Object.values(OPENAPI_DOCUMENT_ROUTES),
-    ...publicRouteEntries().map(([, route]) => route),
+    ...publicRouteEntries().flatMap(([routeId, route]) =>
+      compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
+    ),
     ...operationEntries().map(([, operation]) => operation),
   ]
     .filter((route) => route.cacheControl?.value === 'no-store')
-    .flatMap((route) =>
-      publicRoutePaths(route).map((path) => `${route.method} ${path}`),
-    ),
+    .flatMap((route) => [`${route.method} ${route.path}`]),
 );
 
 function matchDeprecatedRoute(

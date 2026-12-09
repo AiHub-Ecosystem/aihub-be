@@ -4,7 +4,8 @@ import {
   PUBLIC_ROUTE_TIERS,
   type RequestTier,
 } from '@/catalog/operations/request-tiers';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { isHealthProbe, pathnameOf } from '@/common/http/request-path';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
 
@@ -29,7 +30,7 @@ const TIERED_ROUTES: readonly TieredRoute[] = Object.freeze([
     }),
   ),
   ...publicRouteEntries().flatMap(([routeId, route]) =>
-    publicRoutePaths(route).map((path) =>
+    compatibleRoutePaths(routeId).map((path) =>
       Object.freeze({
         method: route.method,
         path,

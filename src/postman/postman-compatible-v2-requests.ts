@@ -1,15 +1,21 @@
 import {
-  type CompatiblePublicRoute,
-  compatiblePublicRoutes,
+  PUBLIC_ROUTES,
+  type PublicRouteId,
+  publicRouteEntries,
 } from '@/catalog/public-routes';
+import { successorPathForRoute } from '@/catalog/route-compatibility';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { assertStatus } from './postman-scenarios';
 
 export const COMPATIBLE_V2_FOLDER_NAME =
   'Public API /v2 (compatible route successors)';
 
-function compatibleItem(entry: CompatiblePublicRoute): Record<string, unknown> {
-  const { id: routeId, route, successorPath } = entry;
+function compatibleItem(routeId: PublicRouteId): Record<string, unknown> {
+  const route = PUBLIC_ROUTES[routeId];
+  const successorPath = successorPathForRoute(routeId);
+  if (successorPath === undefined) {
+    throw new Error(`${routeId} has no compatible successor`);
+  }
   return {
     name: `${routeId} (${route.method} ${toOpenApiPath(successorPath)})`,
     request: {
@@ -31,7 +37,9 @@ function compatibleItem(entry: CompatiblePublicRoute): Record<string, unknown> {
 }
 
 export function compatibleV2Folder(): Record<string, unknown> {
-  const entries = compatiblePublicRoutes();
+  const entries = publicRouteEntries().flatMap(([routeId]) =>
+    successorPathForRoute(routeId) === undefined ? [] : [routeId],
+  );
   return {
     name: COMPATIBLE_V2_FOLDER_NAME,
     description:

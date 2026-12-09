@@ -68,7 +68,6 @@ export const REFERENCE_PUBLIC_ROUTES = {
     },
     method: 'GET',
     path: '/v1/ielts/speaking/questions',
-    successorPath: '/v2/ielts/speaking/questions',
     callerAuth: 'none',
     organizationResolution: 'none',
     successStatus: 200,

@@ -15,7 +15,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
@@ -130,7 +131,7 @@ export class OrganizationInvitationController {
 
   // The router ranks this static path above the parameterised invite route, so
   // an organization that happens to be called "invitations" still resolves.
-  @Post(publicRoutePaths(PUBLIC_ROUTES['organizations.invitations.accept']))
+  @Post(compatibleRoutePaths('organizations.invitations.accept'))
   @HttpCode(PUBLIC_ROUTES['organizations.invitations.accept'].successStatus)
   async accept(
     @Req() request: FastifyRequest,
@@ -160,7 +161,7 @@ export class OrganizationInvitationController {
     };
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['organizations.invitations.create']))
+  @Post(compatibleRoutePaths('organizations.invitations.create'))
   @HttpCode(PUBLIC_ROUTES['organizations.invitations.create'].successStatus)
   async invite(
     @Req() request: FastifyRequest,
@@ -247,7 +248,7 @@ export class OrganizationInvitationController {
     };
   }
 
-  @Get(publicRoutePaths(PUBLIC_ROUTES['organizations.invitations.list']))
+  @Get(compatibleRoutePaths('organizations.invitations.list'))
   @HttpCode(PUBLIC_ROUTES['organizations.invitations.list'].successStatus)
   async list(
     @Req() request: FastifyRequest,
@@ -294,7 +295,7 @@ export class OrganizationInvitationController {
     };
   }
 
-  @Delete(publicRoutePaths(PUBLIC_ROUTES['organizations.invitations.revoke']))
+  @Delete(compatibleRoutePaths('organizations.invitations.revoke'))
   @HttpCode(PUBLIC_ROUTES['organizations.invitations.revoke'].successStatus)
   async revoke(
     @Req() request: FastifyRequest,

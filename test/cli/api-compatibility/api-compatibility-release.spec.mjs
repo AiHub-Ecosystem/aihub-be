@@ -473,6 +473,11 @@ void test('retires after sunset only with supported-flow and Customer Web eviden
     {
       ...versionedFiles({ 2: specs[2] }, retired),
       'docs/operations/public-api-retirements/v1.json': RETIREMENT_EVIDENCE,
+      'openapi/route-compatibility.json': [
+        { routeId: 'auth.login', customerWebDependency: 'verified' },
+      ],
+      'docs/integration-guide.md':
+        '## /v2 flow\n\nUse `/v2/auth/login`. The `/v1/auth/login` path retires with `/v1` at sunset.\n',
     },
     V2_CHANGELOG,
   );

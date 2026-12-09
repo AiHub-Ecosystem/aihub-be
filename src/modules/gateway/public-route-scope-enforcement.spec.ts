@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common/constants';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { routePathsFromMetadata } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
@@ -150,7 +151,7 @@ describe('API-key route scope enforcement', () => {
       if (route.callerAuth !== 'api-key' || route.requiredScope === undefined) {
         continue;
       }
-      const entries = publicRoutePaths(route)
+      const entries = compatibleRoutePaths(routeId)
         .map((path) => served.get(`${route.method} ${path}`))
         .filter(
           (entry): entry is { controller: Controller_; handler: Handler } =>

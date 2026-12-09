@@ -5,11 +5,8 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 
-import {
-  PUBLIC_ROUTES,
-  publicRouteEntries,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { AccountClosureModule } from '@/modules/auth/account-closure.module';
 import { AccountClosureController } from '@/modules/auth/accounts/presentation/account-closure.controller';
 import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
@@ -90,8 +87,8 @@ function routeIdsOf(controller: Controller): string[] {
     return routePathsFromMetadata(path).map((routePath) => {
       const [routeId] =
         publicRouteEntries().find(
-          ([, route]) =>
-            publicRoutePaths(route).includes(routePath) &&
+          ([routeId, route]) =>
+            compatibleRoutePaths(routeId).includes(routePath) &&
             RequestMethod[route.method] === method,
         ) ?? [];
       if (routeId === undefined) {

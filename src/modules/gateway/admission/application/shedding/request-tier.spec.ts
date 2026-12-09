@@ -1,6 +1,7 @@
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTE_TIERS } from '@/catalog/operations/request-tiers';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import {
   clampSheddingLevel,
   requestTierOf,
@@ -61,7 +62,7 @@ describe('requestTierOf', () => {
     for (const [routeId, route] of publicRouteEntries()) {
       // Compares the lookup result with the table, so a template that fails to
       // compile or an exact route shadowed by another one shows up here.
-      for (const path of publicRoutePaths(route)) {
+      for (const path of compatibleRoutePaths(routeId)) {
         expect(requestTierOf(route.method, path)).toBe(
           PUBLIC_ROUTE_TIERS[routeId],
         );

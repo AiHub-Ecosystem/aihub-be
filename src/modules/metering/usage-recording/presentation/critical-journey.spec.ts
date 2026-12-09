@@ -1,9 +1,6 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import {
-  PUBLIC_ROUTES,
-  publicRouteFamily,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteFamily } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { criticalJourneyForRequest } from './critical-journey';
 
 describe('public route families', () => {
@@ -48,12 +45,12 @@ describe('criticalJourneyForRequest', () => {
     expect(
       criticalJourneyForRequest(apiKey.method, apiKey.path, undefined),
     ).toBe('api_key_management');
-    for (const [route, journey] of [
-      [login, 'authentication'],
-      [organization, 'organization_management'],
-      [apiKey, 'api_key_management'],
+    for (const [[routeId, route], journey] of [
+      [['auth.login', login], 'authentication'],
+      [['organizations.create', organization], 'organization_management'],
+      [['organizations.apiKeys.create', apiKey], 'api_key_management'],
     ] as const) {
-      for (const path of publicRoutePaths(route)) {
+      for (const path of compatibleRoutePaths(routeId)) {
         expect(criticalJourneyForRequest(route.method, path, undefined)).toBe(
           journey,
         );

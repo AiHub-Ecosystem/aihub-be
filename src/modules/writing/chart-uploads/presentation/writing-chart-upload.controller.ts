@@ -10,7 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
@@ -95,7 +96,7 @@ export class WritingChartUploadController {
     private readonly uploads: WritingChartUploadServicePort,
   ) {}
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['writing.chartUploads.create']))
+  @Post(compatibleRoutePaths('writing.chartUploads.create'))
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.create'].successStatus)
   @RequireOperation(
     OPERATION,
@@ -120,7 +121,7 @@ export class WritingChartUploadController {
     );
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['writing.chartUploads.refresh']))
+  @Post(compatibleRoutePaths('writing.chartUploads.refresh'))
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.refresh'].successStatus)
   @RequireOperation(
     OPERATION,
@@ -136,7 +137,7 @@ export class WritingChartUploadController {
     );
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['writing.chartUploads.complete']))
+  @Post(compatibleRoutePaths('writing.chartUploads.complete'))
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.complete'].successStatus)
   @RequireOperation(
     OPERATION,

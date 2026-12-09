@@ -14,7 +14,6 @@ import {
   isPublicRouteId,
   publicRouteEntries,
   publicRouteFamily,
-  publicRoutePaths,
 } from './public-routes';
 
 export type RouteId = OperationId | PublicRouteId;
@@ -50,9 +49,104 @@ interface OperationSuccessor {
   readonly impact: string;
 }
 
-// Operation successors live beside the compatibility matrix so both ids are
-// checked against their catalogs at compile time; OperationId is keyof the
-// operation catalog, so it cannot be referenced from inside that catalog.
+// Successor metadata lives beside the compatibility matrix so route and
+// operation ids are checked against their catalogs at compile time.
+const PUBLIC_ROUTE_SUCCESSORS: Readonly<
+  Partial<Record<PublicRouteId, string>>
+> = {
+  'auth.change_password': '/v2/auth/change-password',
+  'auth.close_account': '/v2/auth/close-account',
+  'auth.forgot_password': '/v2/auth/forgot-password',
+  'auth.login': '/v2/auth/login',
+  'auth.logout': '/v2/auth/logout',
+  'auth.mfa.enrollment': '/v2/auth/mfa/enrollment',
+  'auth.mfa.enrollment.confirm': '/v2/auth/mfa/enrollment/confirm',
+  'auth.mfa.recovery_codes.regenerate':
+    '/v2/auth/mfa/recovery-codes/regenerate',
+  'auth.mfa.remove': '/v2/auth/mfa',
+  'auth.mfa.status': '/v2/auth/mfa',
+  'auth.refresh': '/v2/auth/refresh',
+  'auth.register': '/v2/auth/register',
+  'auth.resend_verification': '/v2/auth/resend-verification',
+  'auth.reset_password': '/v2/auth/reset-password',
+  'auth.user_access_tokens.revoke': '/v2/auth/user-access-tokens/revoke',
+  'auth.verify_email': '/v2/auth/verify-email',
+  'auth.web_sessions.create': '/v2/auth/web-sessions',
+  'auth.web_sessions.exchange': '/v2/auth/web-sessions/exchange',
+  'auth.web_sessions.logout': '/v2/auth/web-sessions/logout',
+  'auth.web_sessions.verification': '/v2/auth/web-sessions/verification',
+  'me.avatar.read': '/v2/me/avatar',
+  'me.avatar.remove': '/v2/me/avatar',
+  'me.avatar.uploads.complete': '/v2/me/avatar/uploads/:assetId/complete',
+  'me.avatar.uploads.create': '/v2/me/avatar/uploads',
+  'me.profile.read': '/v2/me',
+  'organizations.apiKeys.create': '/v2/organizations/:organizationId/api-keys',
+  'organizations.apiKeys.list': '/v2/organizations/:organizationId/api-keys',
+  'organizations.apiKeys.revoke':
+    '/v2/organizations/:organizationId/api-keys/:apiKeyId',
+  'organizations.apiKeys.rotate':
+    '/v2/organizations/:organizationId/api-keys/:apiKeyId/rotate',
+  'organizations.auditEvents.list':
+    '/v2/organizations/:organizationId/audit-events',
+  'organizations.create': '/v2/organizations',
+  'organizations.identityConfig.read':
+    '/v2/organizations/:organizationId/identity-config',
+  'organizations.identityConfig.set':
+    '/v2/organizations/:organizationId/identity-config',
+  'organizations.invitations.accept': '/v2/organizations/invitations/accept',
+  'organizations.invitations.create':
+    '/v2/organizations/:organizationId/invitations',
+  'organizations.invitations.list':
+    '/v2/organizations/:organizationId/invitations',
+  'organizations.invitations.revoke':
+    '/v2/organizations/:organizationId/invitations/:invitationId',
+  'organizations.me.members.list': '/v2/organizations/me/members',
+  'organizations.members.change_role':
+    '/v2/organizations/:organizationId/members/:username',
+  'organizations.members.disable':
+    '/v2/organizations/:organizationId/members/:username',
+  'organizations.members.list': '/v2/organizations/:organizationId/members',
+  'organizations.members.transfer':
+    '/v2/organizations/:organizationId/members/:username/transfer',
+  'organizations.rename': '/v2/organizations/:organizationId',
+  'sandbox.assertions.mint': '/v2/sandbox/assertions',
+  'sandbox.demo-key.trial': '/v2/sandbox/demo/api-keys/trial',
+  'sandbox.demo-key.validate': '/v2/sandbox/demo/api-keys/validate',
+  'speaking.audioUploads.complete':
+    '/v2/speaking/audio/uploads/:assetId/complete',
+  'speaking.audioUploads.create': '/v2/speaking/audio/uploads',
+  'speaking.audioUploads.refresh':
+    '/v2/speaking/audio/uploads/:assetId/refresh',
+  'speaking.questions': '/v2/ielts/speaking/questions',
+  'writing.chartUploads.complete':
+    '/v2/ielts/writing/task1/chart-uploads/:assetId/complete',
+  'writing.chartUploads.create': '/v2/ielts/writing/task1/chart-uploads',
+  'writing.chartUploads.refresh':
+    '/v2/ielts/writing/task1/chart-uploads/:assetId/refresh',
+};
+
+const PUBLIC_ROUTE_SUCCESSOR_BY_ID: ReadonlyMap<PublicRouteId, string> =
+  new Map(
+    publicRouteEntries().flatMap(([id]) => {
+      const successorPath = PUBLIC_ROUTE_SUCCESSORS[id];
+      return successorPath === undefined ? [] : [[id, successorPath] as const];
+    }),
+  );
+
+/** Compatible successor path for a non-dispatch public route, when declared. */
+export function successorPathForRoute(id: PublicRouteId): string | undefined {
+  return PUBLIC_ROUTE_SUCCESSOR_BY_ID.get(id);
+}
+
+/** All paths served by one compatible public-route handler. */
+export function compatibleRoutePaths(id: PublicRouteId): string[] {
+  const route = PUBLIC_ROUTES[id];
+  const successorPath = successorPathForRoute(id);
+  return successorPath === undefined
+    ? [route.path]
+    : [route.path, successorPath];
+}
+
 const OPERATION_SUCCESSORS: Readonly<
   Partial<Record<OperationId, OperationSuccessor>>
 > = {
@@ -105,9 +199,10 @@ function documentationTarget(
 export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
   if (isPublicRouteId(id)) {
     const route: PublicRouteDef = PUBLIC_ROUTES[id];
-    return route.successorPath === undefined
+    const successorPath = successorPathForRoute(id);
+    return successorPath === undefined
       ? undefined
-      : documentationTarget(id, route.method, route.successorPath);
+      : documentationTarget(id, route.method, successorPath);
   }
 
   const targetId = OPERATION_SUCCESSOR_BY_ID.get(id)?.operationId;
@@ -168,9 +263,10 @@ export function knownPublicRoute(
   return CATALOG_ROUTES.find(
     (route) =>
       route.method === routeMethod &&
-      publicRoutePaths(route).some((template) =>
-        matchesPathTemplate(template, path),
-      ),
+      (isPublicRouteId(route.id)
+        ? compatibleRoutePaths(route.id)
+        : [route.path]
+      ).some((template) => matchesPathTemplate(template, path)),
   );
 }
 
@@ -229,7 +325,10 @@ function integrationGuideLocation(route: CatalogRoute): string {
 /** Derived route inventory; Customer Web evidence remains owned by its repository. */
 export function routeCompatibilityMatrix(): readonly RouteCompatibilityEntry[] {
   return CATALOG_ROUTES.flatMap((route) =>
-    publicRoutePaths(route).map((path) => {
+    (isPublicRouteId(route.id)
+      ? compatibleRoutePaths(route.id)
+      : [route.path]
+    ).map((path) => {
       const major = publicApiMajorOf(path);
       const successor =
         path === route.path ? routeSuccessor(route.id) : undefined;

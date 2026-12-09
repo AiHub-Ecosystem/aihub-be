@@ -1,7 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import {
   getRequestLifecycle,
   registerRequestLifecycle,
@@ -18,10 +19,9 @@ describe('registerRequestLifecycle', () => {
 
   it('keeps the ingress deadline on every compatible timed route', async () => {
     const routes = publicRouteEntries()
-      .map(([, route]) => route)
-      .filter((route) => route.timeoutMs !== undefined)
-      .flatMap((route) =>
-        publicRoutePaths(route).map((path) => ({ ...route, path })),
+      .filter(([, route]) => route.timeoutMs !== undefined)
+      .flatMap(([routeId, route]) =>
+        compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
       );
     const timeouts: number[] = [];
     app = Fastify();

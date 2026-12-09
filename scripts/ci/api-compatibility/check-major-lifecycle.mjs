@@ -93,6 +93,52 @@ function requireRetirementEvidence(root, major) {
   );
   if (!isRecord(evidence))
     throw new Error(`/v${major} retirement evidence must be an object`);
+  const matrixPath = join(root, 'openapi', 'route-compatibility.json');
+  if (!existsSync(matrixPath)) {
+    throw new Error(`/v${major} needs a generated route compatibility matrix`);
+  }
+  const matrix = /** @type {unknown} */ (
+    JSON.parse(readFileSync(matrixPath, 'utf8'))
+  );
+  if (!Array.isArray(matrix)) {
+    throw new Error(`/v${major} route compatibility matrix must be an array`);
+  }
+  const unknownCustomerWebDependencies = matrix.filter(
+    (entry) =>
+      isRecord(entry) &&
+      entry.customerWebDependency === 'unknown-until-customer-web-manifest',
+  );
+  if (unknownCustomerWebDependencies.length > 0) {
+    throw new Error(
+      `/v${major} cannot retire while the compatibility matrix still records Customer Web dependencies as unknown`,
+    );
+  }
+  const guidePath = join(root, 'docs', 'integration-guide.md');
+  if (!existsSync(guidePath)) {
+    throw new Error(
+      `/v${major} needs the integration guide for the supported-flow check`,
+    );
+  }
+  const guide = readFileSync(guidePath, 'utf8');
+  const unsupportedV2Dependencies = guide
+    .split(/\n(?=##{2,3} )/u)
+    .filter(
+      (section) =>
+        /^#{2,3} .*\/v2\//u.test(section) ||
+        /^#{2,3} .*Async .*grading jobs/iu.test(section),
+    )
+    .filter((section) => /`\/v1\//u.test(section))
+    .filter(
+      (section) =>
+        !/sunset|retire[sd]?|end date|instead|do not use|no direct successor/iu.test(
+          section,
+        ),
+    );
+  if (unsupportedV2Dependencies.length > 0) {
+    throw new Error(
+      `/v${major} guide still names /v1 dependencies from /v2 flows without a sunset or migration end`,
+    );
+  }
   for (const field of [
     'retirementIssue',
     'ownerApproval',

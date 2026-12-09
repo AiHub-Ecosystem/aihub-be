@@ -1,21 +1,21 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import { operationEntries } from '@/catalog/operations/operation-id';
-import {
-  PUBLIC_ROUTES,
-  publicRouteEntries,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteEntries } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { registerSecurityHeaders } from './security-headers.hook';
 
 const CATALOG_ROUTES = [
   ...Object.values(OPENAPI_DOCUMENT_ROUTES),
-  ...publicRouteEntries().map(([, route]) => route),
-  ...operationEntries().map(([, operation]) => operation),
-].flatMap((route) =>
-  publicRoutePaths(route).map((path) => ({ ...route, path })),
-);
+  ...publicRouteEntries().flatMap(([routeId, route]) =>
+    compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
+  ),
+  ...operationEntries().map(([, operation]) => ({
+    ...operation,
+    path: operation.path,
+  })),
+];
 const ERROR_ROUTE_PATH = PUBLIC_ROUTES['sandbox.demo-key.validate'].path;
 const DEPRECATED_ROUTE = {
   method: 'GET',

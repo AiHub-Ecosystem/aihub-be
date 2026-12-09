@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type RevokeUserAccessTokenRequest,
@@ -29,7 +30,7 @@ export class UserAccessTokenController {
     private readonly revokeToken: RevokeUserAccessTokenPort,
   ) {}
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['auth.user_access_tokens.revoke']))
+  @Post(compatibleRoutePaths('auth.user_access_tokens.revoke'))
   @UseGuards(UserAccessJwtGuard)
   @HttpCode(PUBLIC_ROUTES['auth.user_access_tokens.revoke'].successStatus)
   async revoke(

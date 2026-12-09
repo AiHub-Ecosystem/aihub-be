@@ -11,7 +11,8 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -101,7 +102,7 @@ export class SpeakingAudioUploadController {
     private readonly uploads: SpeakingAudioUploadServicePort,
   ) {}
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['speaking.audioUploads.create']))
+  @Post(compatibleRoutePaths('speaking.audioUploads.create'))
   @RequireApiKeyScope(
     PUBLIC_ROUTES['speaking.audioUploads.create'].requiredScope,
   )
@@ -124,7 +125,7 @@ export class SpeakingAudioUploadController {
     return uploadResponse(String(request.id), upload);
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['speaking.audioUploads.refresh']))
+  @Post(compatibleRoutePaths('speaking.audioUploads.refresh'))
   @RequireApiKeyScope(
     PUBLIC_ROUTES['speaking.audioUploads.refresh'].requiredScope,
   )
@@ -140,7 +141,7 @@ export class SpeakingAudioUploadController {
     return uploadResponse(String(request.id), upload);
   }
 
-  @Post(publicRoutePaths(PUBLIC_ROUTES['speaking.audioUploads.complete']))
+  @Post(compatibleRoutePaths('speaking.audioUploads.complete'))
   @RequireApiKeyScope(
     PUBLIC_ROUTES['speaking.audioUploads.complete'].requiredScope,
   )

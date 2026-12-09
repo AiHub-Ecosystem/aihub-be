@@ -10,10 +10,7 @@ import type {
   CacheControlPolicy,
   PublicRouteOpenApiMetadata,
 } from './operations/openapi-operation-metadata';
-import type {
-  IdempotencyMode,
-  OperationDef,
-} from './operations/operation-catalog';
+import type { IdempotencyMode } from './operations/operation-catalog';
 import type { OperationId } from './operations/operation-id';
 import {
   AUTH_PUBLIC_ROUTES,
@@ -101,8 +98,6 @@ export interface PublicRouteDef {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** Nest form, so a route declaration can bind it directly. */
   readonly path: string;
-  /** Compatible successor served by the same handler (ADR-0250). */
-  readonly successorPath?: string;
   /** Ingress-to-response deadline for non-grading work; shared by every outbound call. */
   readonly timeoutMs?: number;
   readonly callerAuth: CallerAuth;
@@ -233,30 +228,4 @@ const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
 
 export function publicRouteFamily(routeId: string): string | undefined {
   return PUBLIC_ROUTE_FAMILY_BY_ID.get(routeId);
-}
-
-/** All explicitly declared paths served by one compatible handler. */
-export function publicRoutePaths(
-  route:
-    | Pick<PublicRouteDef, 'path' | 'successorPath'>
-    | Pick<OperationDef, 'path'>,
-): string[] {
-  return 'successorPath' in route && route.successorPath !== undefined
-    ? [route.path, route.successorPath]
-    : [route.path];
-}
-
-export interface CompatiblePublicRoute {
-  readonly id: PublicRouteId;
-  readonly route: PublicRouteDef;
-  readonly successorPath: string;
-}
-
-/** Every non-dispatch route entry with its declared successor path. */
-export function compatiblePublicRoutes(): readonly CompatiblePublicRoute[] {
-  return publicRouteEntries().flatMap(([id, route]) =>
-    route.successorPath === undefined
-      ? []
-      : [{ id, route, successorPath: route.successorPath }],
-  );
 }

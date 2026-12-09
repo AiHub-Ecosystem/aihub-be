@@ -1,6 +1,7 @@
 import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { requestPathname } from '@/common/http/request-path';
 import {
   type DisconnectableRequest,
@@ -16,9 +17,9 @@ const OPERATION_TIMEOUT_BY_PATH: ReadonlyMap<string, number> = new Map(
 );
 const OPERATION_TIMEOUTS = operationEntries().map(([, operation]) => operation);
 
-const TIMED_ROUTES = publicRouteEntries().flatMap(([, route]) =>
+const TIMED_ROUTES = publicRouteEntries().flatMap(([routeId, route]) =>
   'timeoutMs' in route
-    ? publicRoutePaths(route).map((path) => ({
+    ? compatibleRoutePaths(routeId).map((path) => ({
         method: route.method,
         path: new RegExp(`^${path.replace(/:[^/]+/g, '[^/]+')}$`),
         timeoutMs: route.timeoutMs,
