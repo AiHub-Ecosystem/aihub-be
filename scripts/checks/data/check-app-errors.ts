@@ -21,6 +21,10 @@ const FILE_ALLOWLIST = new Map([
     'OpenAPI document builder validation',
   ],
   [
+    'src/openapi/path-items/openapi-local-auth-responses.ts',
+    'OpenAPI document builder validation',
+  ],
+  [
     'src/postman/build-postman-collection.ts',
     'Postman collection builder validation',
   ],
