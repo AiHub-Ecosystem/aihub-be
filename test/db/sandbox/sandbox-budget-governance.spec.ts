@@ -7,7 +7,10 @@ import {
   type SandboxDispatchBudgetConfiguration,
 } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import { selectSandboxOrganizationPolicyReader } from '@/modules/gateway/gateway-sandbox-budget.module';
-import { organizationPolicyReaderHolder } from '../../support/gateway/sandbox-budget.spec-support';
+import {
+  organizationPolicyReader,
+  organizationPolicyReaderHolder,
+} from '../../support/gateway/sandbox-budget.spec-support';
 import {
   createSandboxTestPool,
   createTestPool,
@@ -30,19 +33,6 @@ const reader = createFixturePrismaClient(testDatabaseUrl());
 const writer = createFixturePrismaClient(testDatabaseUrl());
 const budgets: PostgresSandboxDispatchBudget[] = [];
 let now = SEPTEMBER;
-
-function staleReader(entitlements: readonly string[]) {
-  return {
-    $queryRaw: async () => [
-      {
-        createdByUserAccountId: CREATOR,
-        entitlements: [...entitlements],
-        siblingOrganizationIds: [...ORGANIZATIONS],
-        readFromStandby: true,
-      },
-    ],
-  } as unknown as typeof reader;
-}
 
 function openBudget(configuration: SandboxDispatchBudgetConfiguration = {}) {
   const budget = new PostgresSandboxDispatchBudget(
@@ -68,7 +58,14 @@ function openSelectorBudget(
       organizationPolicyReader: selectSandboxOrganizationPolicyReader(
         'production',
         organizationPolicyReaderHolder(writer),
-        organizationPolicyReaderHolder(staleReader(staleEntitlements)),
+        organizationPolicyReaderHolder(
+          organizationPolicyReader(
+            CREATOR,
+            staleEntitlements,
+            ORGANIZATIONS,
+            true,
+          ),
+        ),
       ),
     },
   );

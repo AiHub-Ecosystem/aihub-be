@@ -7,8 +7,6 @@ type BudgetClient = ConstructorParameters<
   typeof PostgresSandboxDispatchBudget
 >[0];
 
-export type SandboxPool = SandboxDispatchPool;
-
 export const OCTOBER = new Date('2026-10-13T09:00:00.000Z');
 export const OCTOBER_START = new Date('2026-10-01T00:00:00.000Z');
 export const NOVEMBER_START = new Date('2026-11-01T00:00:00.000Z');
@@ -25,7 +23,7 @@ interface FakePolicy {
   reservedByKey?: Record<string, number>;
   trialReserved?: number;
   reserved?: number;
-  reservedByPool?: Partial<Record<SandboxPool, number>>;
+  reservedByPool?: Partial<Record<SandboxDispatchPool, number>>;
   failReads?: boolean;
   held?: readonly {
     requestId: string;
@@ -39,7 +37,7 @@ export class FakeClient {
   readonly created: {
     organizationId: string;
     requestId: string;
-    pool?: SandboxPool;
+    pool?: SandboxDispatchPool;
   }[] = [];
   readonly released: string[] = [];
   readonly locks: (string | number)[][] = [];
@@ -116,7 +114,7 @@ export class FakeClient {
         status: string;
         monthStart: Date;
         organizationId?: string | { in: string[] };
-        pool?: SandboxPool;
+        pool?: SandboxDispatchPool;
         apiKeyId?: string | { not: null };
       };
     }) => {
@@ -156,7 +154,7 @@ export class FakeClient {
           organizationId: string;
           requestId: string;
           monthStart: Date;
-          pool?: SandboxPool;
+          pool?: SandboxDispatchPool;
         };
       }) => {
         if (this.policy.failReads === true)
