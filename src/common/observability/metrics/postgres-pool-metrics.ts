@@ -39,19 +39,42 @@ export interface PostgresPoolStatsSample {
 type PostgresPoolStatsSource = () => readonly PostgresPoolStatsSample[];
 
 let postgresPoolStatsSource: PostgresPoolStatsSource | undefined;
+let pending: Promise<void> | undefined;
 
-function readPostgresPoolStats(
-  gauge: Gauge<'pool'>,
-  value: 'total' | 'idle' | 'waiting',
-): void {
-  gauge.reset();
-  try {
-    for (const sample of postgresPoolStatsSource?.() ?? []) {
-      gauge.set({ pool: sample.pool }, sample[value]);
+/**
+ * One sample per scrape pass: the four pool gauges share a single-flight
+ * read, so the source is sampled once instead of once per gauge (#1658),
+ * mirroring the email outbox backlog metric.
+ */
+function readPostgresPoolStats(): Promise<void> {
+  const currentSource = postgresPoolStatsSource;
+  if (currentSource === undefined) return Promise.resolve();
+  pending ??= (async () => {
+    try {
+      const samples = currentSource();
+      if (postgresPoolStatsSource !== currentSource) return;
+      postgresPoolTotal.reset();
+      postgresPoolIdle.reset();
+      postgresPoolWaiting.reset();
+      postgresPoolRole.reset();
+      for (const sample of samples) {
+        postgresPoolTotal.set({ pool: sample.pool }, sample.total);
+        postgresPoolIdle.set({ pool: sample.pool }, sample.idle);
+        postgresPoolWaiting.set({ pool: sample.pool }, sample.waiting);
+        for (const role of sample.roles) {
+          postgresPoolRole.set({ pool: sample.pool, role }, 1);
+        }
+      }
+    } catch {
+      postgresPoolTotal.reset();
+      postgresPoolIdle.reset();
+      postgresPoolWaiting.reset();
+      postgresPoolRole.reset();
     }
-  } catch {
-    gauge.reset();
-  }
+  })().finally(() => {
+    pending = undefined;
+  });
+  return pending;
 }
 
 const postgresPoolTotal = new Gauge({
@@ -59,9 +82,7 @@ const postgresPoolTotal = new Gauge({
   help: 'Total PostgreSQL clients in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect() {
-    readPostgresPoolStats(this, 'total');
-  },
+  collect: readPostgresPoolStats,
 });
 
 const postgresPoolIdle = new Gauge({
@@ -69,9 +90,7 @@ const postgresPoolIdle = new Gauge({
   help: 'Idle PostgreSQL clients in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect() {
-    readPostgresPoolStats(this, 'idle');
-  },
+  collect: readPostgresPoolStats,
 });
 
 const postgresPoolWaiting = new Gauge({
@@ -79,9 +98,7 @@ const postgresPoolWaiting = new Gauge({
   help: 'Requests waiting for a PostgreSQL client in each application pool.',
   labelNames: ['pool'],
   registers: [registry],
-  collect() {
-    readPostgresPoolStats(this, 'waiting');
-  },
+  collect: readPostgresPoolStats,
 });
 
 // One series per pool and role it serves, always 1. The counts above belong to
@@ -93,18 +110,7 @@ const postgresPoolRole = new Gauge({
   help: 'Connection roles served by each application pool.',
   labelNames: ['pool', 'role'],
   registers: [registry],
-  collect() {
-    this.reset();
-    try {
-      for (const sample of postgresPoolStatsSource?.() ?? []) {
-        for (const role of sample.roles) {
-          this.set({ pool: sample.pool, role }, 1);
-        }
-      }
-    } catch {
-      this.reset();
-    }
-  },
+  collect: readPostgresPoolStats,
 });
 
 export function setPostgresPoolStatsSource(

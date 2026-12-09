@@ -179,7 +179,7 @@ describe('request completion log over the HTTP boundary', () => {
         .some((span) => span.spanContext().traceId === traceId);
       attempt += 1
     ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 20)); // real-timer-ok: span export lands after the response in the split harness; poll for the finished span instead of asserting a stale one
     }
     expect(
       exporter
