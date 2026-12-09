@@ -85,7 +85,7 @@ const allowlist = new Map([
     'reads account usernames for membership roster and member list',
   ],
   [
-    'src/modules/identity/membership/infrastructure/postgres-organization-membership-mutation-support.ts::user_accounts',
+    'src/modules/identity/membership/infrastructure/postgres-organization-membership-mutation-sql.ts::user_accounts',
     'matches the exact target username while locking membership rows',
   ],
   [
