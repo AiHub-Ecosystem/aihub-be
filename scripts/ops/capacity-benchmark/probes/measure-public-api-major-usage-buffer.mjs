@@ -2,7 +2,7 @@
 /**
  * Run `bun run build`, then measure the compiled collector under the production
  * memory limit with:
- * docker run --rm --memory 768m --memory-swap 768m --cpus 1.5 --mount "type=bind,source=$(pwd),target=/repo" --workdir /repo node:22.23.2-bookworm-slim node --expose-gc scripts/ops/capacity-benchmark/probes/measure-public-api-major-usage-buffer.mjs
+ * docker run --rm --memory 768m --memory-swap 768m --cpus 1.5 --mount "type=bind,source=$(pwd),target=/repo" --workdir /repo node:22.23.2-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9 node --expose-gc scripts/ops/capacity-benchmark/probes/measure-public-api-major-usage-buffer.mjs
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';

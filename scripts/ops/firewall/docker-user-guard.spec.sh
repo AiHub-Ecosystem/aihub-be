@@ -68,4 +68,4 @@ lacks "$(ip6tables -S)" AIHUB-PUBLIC-INGRESS
 echo 'docker-user-guard: ok'
 INNER
 
-docker run --rm --cap-add NET_ADMIN -v "$test_root:/t:ro" alpine:3.22 sh /t/inner.sh
+docker run --rm --cap-add NET_ADMIN -v "$test_root:/t:ro" alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh /t/inner.sh

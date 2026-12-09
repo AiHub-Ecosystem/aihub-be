@@ -97,6 +97,7 @@ export const GATE_COMMANDS = {
   'check:migrations': 'check:migrations',
   'check:nginx-headers': 'check:nginx-headers',
   'check:folder-entries': 'check:folder-entries',
+  'check:image-digests': 'check:image-digests',
   'check:compose': 'check:compose',
   'check:tenant-global': 'check:tenant-global',
   'check:data-ownership': 'check:data-ownership',
@@ -433,6 +434,7 @@ function classifyPathGates(p) {
   if (path === '.github/workflows/ci.yml') {
     return [
       'check:bun-toolchain',
+      'check:image-digests',
       'format:check',
       'test:commit-message',
       'test:commit-messages',
@@ -448,7 +450,7 @@ function classifyPathGates(p) {
   }
   // #2122: the pin check reads every workflow and composite action.
   if (/^\.github\/(?:workflows|actions)\/.+\.ya?ml$/.test(path)) {
-    return ['check:bun-toolchain', 'format:check'];
+    return ['check:bun-toolchain', 'check:image-digests', 'format:check'];
   }
   // #1766: a compose change selects the validators CI runs over the rendered
   // production config, instead of falling through to the generic YAML rule or
@@ -459,7 +461,7 @@ function classifyPathGates(p) {
     path === 'docker-compose.production.yml' ||
     path === 'docker-compose.yml'
   ) {
-    return ['check:compose', 'format:check'];
+    return ['check:compose', 'check:image-digests', 'format:check'];
   }
   // #2122: the root Dockerfile acquires Bun. The unit lane stays selected
   // because specs read this file too.
@@ -487,7 +489,7 @@ function classifyPathGates(p) {
   }
 
   if (/(^|\/)scripts\/ops\/capacity-benchmark\//.test(path)) {
-    return ['lint', 'test:capacity-benchmark'];
+    return ['check:image-digests', 'lint', 'test:capacity-benchmark'];
   }
 
   if (/(^|\/)scripts\/ops\/monitoring\/check-monitoring-config\./.test(path)) {

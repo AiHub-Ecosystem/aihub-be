@@ -21,7 +21,7 @@ jobs:
         repetition: [1, 2, 3]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_DB: aihub_revocation_benchmark
           POSTGRES_USER: postgres

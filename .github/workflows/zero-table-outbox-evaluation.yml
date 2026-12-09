@@ -57,7 +57,7 @@ jobs:
             --env POSTGRES_DB=aihub_outbox_eval \
             --env POSTGRES_USER=postgres \
             --env POSTGRES_HOST_AUTH_METHOD=trust \
-            postgres:16.15 -c wal_level=logical
+            postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657 -c wal_level=logical
           for attempt in {1..30}; do
             if docker exec aihub-zero-table-outbox-eval \
               pg_isready -U postgres -d aihub_outbox_eval; then

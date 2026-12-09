@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
     environment:
       POSTGRES_DB: aihub_benchmark
       POSTGRES_USER: aihub_benchmark
@@ -15,7 +15,7 @@ services:
     networks: [benchmark]
 
   redis:
-    image: redis:7.4.2-alpine
+    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -27,7 +27,7 @@ services:
     networks: [benchmark]
 
   benchmark-support:
-    image: node:22.23.2-bookworm-slim
+    image: node:22.23.2-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
     command: ["node", "/work/capacity-benchmark-support.mjs"]
     environment:
       BENCHMARK_FIXTURE_ROOT: /fixtures
@@ -149,7 +149,7 @@ services:
     networks: [benchmark]
 
   k6:
-    image: grafana/k6:0.54.0
+    image: grafana/k6:0.54.0@sha256:1f40432b1cbe7234e977f96c362c9bc550a2d2b583d014dd8669fe40d3e9e755
     entrypoint: ["k6"]
     command: ["run", "/scripts/capacity-benchmark-k6.js"]
     user: "0:0"

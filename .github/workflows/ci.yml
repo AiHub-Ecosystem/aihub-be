@@ -883,7 +883,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
         env:
           POSTGRES_USER: aihub
           POSTGRES_PASSWORD: change-me
@@ -899,7 +899,7 @@ jobs:
           --health-timeout 2s
           --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -957,7 +957,7 @@ jobs:
             --health-retries 20 \
             --volume "$PWD/temp/ci/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro" \
             --volume "$PWD/temp/ci/pgbouncer/userlist.txt:/run/secrets/pgbouncer/userlist.txt:ro" \
-            edoburu/pgbouncer:v1.26.1-p0
+            edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
           for _ in $(seq 1 60); do
             status="$(docker inspect --format '{{.State.Health.Status}}' aihub-ci-pgbouncer)"
             if [ "$status" = healthy ]; then
@@ -1022,7 +1022,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
         env:
           POSTGRES_USER: aihub
           POSTGRES_PASSWORD: change-me
@@ -1035,7 +1035,7 @@ jobs:
           --health-timeout 2s
           --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -1294,7 +1294,7 @@ jobs:
       GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
     services:
       postgres:
-        image: postgres:16.10-alpine
+        image: postgres:16.10-alpine@sha256:029660641a0cfc575b14f336ba448fb8a75fd595d42e1fa316b9fb4378742297
         command: >-
           postgres -c wal_level=logical -c max_replication_slots=10
           -c max_wal_senders=10 -c max_slot_wal_keep_size=512MB
@@ -1309,7 +1309,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7.4.4-alpine
+        image: redis:7.4.4-alpine@sha256:ee9e8748ace004102a267f7b8265dab2c618317df22507b89d16a8add7154273
         ports:
           - 6379:6379
         options: >-
@@ -1414,6 +1414,9 @@ jobs:
 
       - name: Check Grype exception expiry (#2261)
         run: bun run check:grype-expiry
+
+      - name: Check image digest pinning (#2384)
+        run: bun run check:image-digests
 
       # #331: scan the booted image and operational support images with Grype
       # before allowing the image to be published or deployed.
@@ -1785,6 +1788,9 @@ jobs:
 
       - name: Check Grype exception expiry (#2261)
         run: bun run check:grype-expiry
+
+      - name: Check image digest pinning (#2384)
+        run: bun run check:image-digests
 
       # Native Grype scan of the attached SBOM. Fails the release if a vulnerability
       # at or above high is found (threshold recorded in docs/operations/image-sbom-provenance.md).

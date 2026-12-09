@@ -268,6 +268,7 @@ const pathCases = [
     gates: [
       'check:doc-drift',
       'check:folder-entries',
+      'check:image-digests',
       'lint',
       'test:capacity-benchmark',
     ],
@@ -311,6 +312,7 @@ const pathCases = [
     path: '.github/workflows/ci.yml',
     gates: [
       'check:bun-toolchain',
+      'check:image-digests',
       'format:check',
       'test:check-staged',
       'test:commit-message',
@@ -440,12 +442,12 @@ const pathCases = [
   // #2122: every Bun acquisition site selects the pin check.
   {
     path: '.github/workflows/sast.yml',
-    gates: ['check:bun-toolchain', 'format:check'],
+    gates: ['check:bun-toolchain', 'check:image-digests', 'format:check'],
   },
   { path: 'Dockerfile', gates: ['check:bun-toolchain', 'test'] },
   {
     path: '.github/actions/install-bun/action.yml',
-    gates: ['check:bun-toolchain', 'format:check'],
+    gates: ['check:bun-toolchain', 'check:image-digests', 'format:check'],
   },
   {
     path: 'scripts/checks/structure/check-bun-toolchain.mjs',
@@ -633,11 +635,11 @@ const pathCases = [
   },
   {
     path: 'docker-compose.production.yml',
-    gates: ['check:compose', 'format:check'],
+    gates: ['check:compose', 'check:image-digests', 'format:check'],
   },
   {
     path: 'docker-compose.yml',
-    gates: ['check:compose', 'format:check'],
+    gates: ['check:compose', 'check:image-digests', 'format:check'],
   },
   {
     path: 'ops/firewall/guard.Dockerfile',
