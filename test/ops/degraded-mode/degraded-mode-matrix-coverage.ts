@@ -586,9 +586,14 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       // specs inject the failing source instead.
       tests: [
         {
-          file: 'src/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider.spec.ts',
+          file: 'src/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider.cache.spec.ts',
           titles: [
             'serves stale keys when a refresh fails within the stale window',
+          ],
+        },
+        {
+          file: 'src/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider.failures.spec.ts',
+          titles: [
             'returns the contracted unavailable error when there is no usable cache',
             'classifies DNS and network failures as retryable source unavailability',
             'classifies unsupported JWKS content as invalid without echoing it',
