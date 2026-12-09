@@ -85,7 +85,6 @@ export class LegacyContentTransport {
     try {
       const response = await this.fetchFn(url, {
         method: 'GET',
-        redirect: 'manual',
         headers: {
           Accept: 'application/json',
           ...headers,
