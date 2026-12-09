@@ -1,6 +1,6 @@
 # ADR-0182: Keep security decisions on the PostgreSQL writer
 
-- Status: Accepted; implementation pending
+- Status: Accepted; implemented for #2020, #2355 and #2356
 - Date: 2026-11-23
 - Related: [#372](https://github.com/AiHub-Ecosystem/aihub-be/issues/372), [#2020](https://github.com/AiHub-Ecosystem/aihub-be/issues/2020), [#2355](https://github.com/AiHub-Ecosystem/aihub-be/issues/2355)
 
@@ -70,4 +70,7 @@ Production primary holding Organization rows. Both reads project
 reader failure refuses admission through the existing
 `sandboxPolicyUnavailable` path with no replica fallback. Reservation pool
 snapshots already created keep their pool, including through UTC month
-rollover, while new reservations follow the authoritative grant state.
+rollover, while new reservations follow the authoritative grant state. The
+route reuses the existing pools and connection settings, so it adds no pool
+budget impact for #560, no allowance write path for #780, no month-lock change
+for #886, and no separate tenant-isolation surface for #928.

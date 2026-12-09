@@ -6,6 +6,7 @@ import {
   PostgresSandboxDispatchBudget,
   type SandboxDispatchBudgetConfiguration,
 } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { selectSandboxOrganizationPolicyReader } from '@/modules/gateway/gateway-sandbox-budget.module';
 import {
   createSandboxTestPool,
   createTestPool,
@@ -25,8 +26,28 @@ const OTHER_CREATOR = `usr_${ulid()}`;
 const sandbox = createSandboxTestPool();
 const controlPlane = createTestPool();
 const reader = createFixturePrismaClient(testDatabaseUrl());
+const writer = createFixturePrismaClient(testDatabaseUrl());
 const budgets: PostgresSandboxDispatchBudget[] = [];
 let now = SEPTEMBER;
+
+function holder(prisma: typeof reader) {
+  return { prisma } as unknown as Parameters<
+    typeof selectSandboxOrganizationPolicyReader
+  >[1];
+}
+
+function staleReader(entitlements: readonly string[]) {
+  return {
+    $queryRaw: async () => [
+      {
+        createdByUserAccountId: CREATOR,
+        entitlements: [...entitlements],
+        siblingOrganizationIds: [...ORGANIZATIONS],
+        readFromStandby: true,
+      },
+    ],
+  } as unknown as typeof reader;
+}
 
 function openBudget(configuration: SandboxDispatchBudgetConfiguration = {}) {
   const budget = new PostgresSandboxDispatchBudget(
@@ -37,6 +58,25 @@ function openBudget(configuration: SandboxDispatchBudgetConfiguration = {}) {
   );
   budgets.push(budget);
   return budget;
+}
+
+function openSelectorBudget(
+  staleEntitlements: readonly string[],
+  configuration: SandboxDispatchBudgetConfiguration = {},
+) {
+  return new PostgresSandboxDispatchBudget(
+    createFixturePrismaClient(sandboxTestDatabaseUrl()),
+    () => now,
+    undefined,
+    {
+      ...configuration,
+      organizationPolicyReader: selectSandboxOrganizationPolicyReader(
+        'production',
+        holder(writer),
+        holder(staleReader(staleEntitlements)),
+      ),
+    },
+  );
 }
 
 beforeEach(async () => {
@@ -77,7 +117,53 @@ afterEach(async () => {
 
 afterAll(async () => {
   await reader.close();
+  await writer.close();
   await Promise.all([sandbox.end(), controlPlane.end()]);
+});
+
+it('uses the writer grant while the read client still holds the prior snapshot', async () => {
+  const budget = openSelectorBudget([]);
+  budgets.push(budget);
+  const organizationId = ORGANIZATIONS[0];
+  await sandbox.query(
+    `INSERT INTO sandbox_dispatch_reservations (request_id, organization_id, month_start, pool)
+     SELECT 'seed-' || n, 'org_unrelated', DATE '2026-09-01', 'customer' FROM generate_series(1, 400) AS n`,
+  );
+  await sandbox.query(
+    `INSERT INTO sandbox_dispatch_reservations (request_id, organization_id, month_start, pool)
+     SELECT 'sibling-' || n, $1, DATE '2026-09-01', 'customer' FROM generate_series(1, 5) AS n`,
+    [ORGANIZATIONS[1]],
+  );
+  await controlPlane.query(
+    "UPDATE organizations SET entitlements = ARRAY['sandbox_standing'] WHERE id = $1",
+    [organizationId],
+  );
+
+  await expect(
+    budget.reserve({ organizationId, requestId: 'writer-grant' }),
+  ).resolves.toBe(true);
+  const granted = await sandbox.query(
+    'SELECT pool FROM sandbox_dispatch_reservations WHERE request_id = $1',
+    ['writer-grant'],
+  );
+  expect(granted.rows).toEqual([{ pool: 'standing' }]);
+
+  await controlPlane.query(
+    'UPDATE organizations SET entitlements = ARRAY[]::text[] WHERE id = $1',
+    [organizationId],
+  );
+  const revoked = openSelectorBudget(['sandbox_standing'], {
+    accountMonthlyLimit: 5,
+  });
+  budgets.push(revoked);
+  await expect(
+    revoked.reserve({ organizationId, requestId: 'writer-revoke' }),
+  ).resolves.toBe(false);
+  const afterRevoke = await sandbox.query(
+    'SELECT pool FROM sandbox_dispatch_reservations WHERE request_id = $1',
+    ['writer-revoke'],
+  );
+  expect(afterRevoke.rows).toEqual([]);
 });
 
 it('caps one creator at ten across three Organizations and independent database clients', async () => {

@@ -225,32 +225,7 @@ export class PostgresSandboxDispatchBudget
       })
     | null
   > {
-    const admission = await (async (): Promise<{
-      readonly policy: ReturnType<typeof sandboxReservationPolicy>;
-      readonly siblingOrganizationIds: readonly string[];
-    } | null> => {
-      try {
-        const snapshot = sandboxRequiresOrganizationPolicy(
-          state.isTrial,
-          state.heldPool,
-        )
-          ? await organizationPolicySnapshot(
-              this.organizationPolicyReader,
-              input.organizationId,
-            )
-          : undefined;
-        return {
-          policy: sandboxReservationPolicy({
-            isTrial: state.isTrial,
-            heldPool: state.heldPool,
-            organization: snapshot?.policy,
-          }),
-          siblingOrganizationIds: snapshot?.siblingOrganizationIds ?? [],
-        };
-      } catch {
-        return null;
-      }
-    })();
+    const admission = await this.resolveAdmissionPolicy(input, state);
     if (admission === null) return null;
     const { pool, accountCreatorId } = admission.policy;
     const reserved = { status: 'reserved', monthStart } as const;
@@ -315,6 +290,39 @@ export class PostgresSandboxDispatchBudget
         : { accountCount, accountLimit: this.accountMonthlyLimit }),
       ...(trial === undefined ? {} : { trial }),
     };
+  }
+
+  private async resolveAdmissionPolicy(
+    input: SandboxDispatchReservation,
+    state: {
+      readonly isTrial: boolean;
+      readonly heldPool: string | undefined;
+    },
+  ): Promise<{
+    readonly policy: ReturnType<typeof sandboxReservationPolicy>;
+    readonly siblingOrganizationIds: readonly string[];
+  } | null> {
+    try {
+      const snapshot = sandboxRequiresOrganizationPolicy(
+        state.isTrial,
+        state.heldPool,
+      )
+        ? await organizationPolicySnapshot(
+            this.organizationPolicyReader,
+            input.organizationId,
+          )
+        : undefined;
+      return {
+        policy: sandboxReservationPolicy({
+          isTrial: state.isTrial,
+          heldPool: state.heldPool,
+          organization: snapshot?.policy,
+        }),
+        siblingOrganizationIds: snapshot?.siblingOrganizationIds ?? [],
+      };
+    } catch {
+      return null;
+    }
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {

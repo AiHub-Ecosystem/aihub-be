@@ -8,26 +8,41 @@ import {
 } from '../../../../../../test/support/gateway/sandbox-budget.spec-support';
 import { PostgresSandboxDispatchBudget } from './postgres-sandbox-dispatch-budget';
 
+function budgetWithPolicy(
+  policy: ConstructorParameters<typeof FakeClient>[0],
+  reader: ReturnType<typeof organizationPolicyReader>,
+  configuration: Omit<
+    ConstructorParameters<typeof PostgresSandboxDispatchBudget>[3],
+    'organizationPolicyReader'
+  > = {},
+): { client: FakeClient; budget: PostgresSandboxDispatchBudget } {
+  const client = new FakeClient({
+    defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    ...policy,
+  });
+  return {
+    client,
+    budget: createBudget(asBudgetClient(client), () => OCTOBER, undefined, {
+      ...configuration,
+      organizationPolicyReader: reader,
+    }),
+  };
+}
+
 describe('Sandbox admission authoritative Organization policy (#2355)', () => {
   it('admits a newly granted Organization from the standing reserve even when the customer pool is exhausted', async () => {
-    const client = new FakeClient({
-      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
-      reserved: 400,
-      reservedByPool: { customer: 400, standing: 0 },
-      reservedByOrganization: { org_other_a: 10 },
-    });
-    const budget = createBudget(
-      asBudgetClient(client),
-      () => OCTOBER,
-      undefined,
+    const { client, budget } = budgetWithPolicy(
       {
-        accountMonthlyLimit: 10,
-        organizationPolicyReader: organizationPolicyReader(
-          'usr_creator',
-          ['sandbox_standing'],
-          ['org_other_a'],
-        ),
+        reserved: 400,
+        reservedByPool: { customer: 400, standing: 0 },
+        reservedByOrganization: { org_other_a: 10 },
       },
+      organizationPolicyReader(
+        'usr_creator',
+        ['sandbox_standing'],
+        ['org_other_a'],
+      ),
+      { accountMonthlyLimit: 10 },
     );
 
     await expect(
@@ -46,23 +61,13 @@ describe('Sandbox admission authoritative Organization policy (#2355)', () => {
   });
 
   it('returns revoked Organizations to the customer pool and account cap', async () => {
-    const client = new FakeClient({
-      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
-      reservedByPool: { customer: 0, standing: 0 },
-      reservedByOrganization: { org_other_a: 10 },
-    });
-    const budget = createBudget(
-      asBudgetClient(client),
-      () => OCTOBER,
-      undefined,
+    const { client, budget } = budgetWithPolicy(
       {
-        accountMonthlyLimit: 10,
-        organizationPolicyReader: organizationPolicyReader(
-          'usr_creator',
-          [],
-          ['org_other_a'],
-        ),
+        reservedByPool: { customer: 0, standing: 0 },
+        reservedByOrganization: { org_other_a: 10 },
       },
+      organizationPolicyReader('usr_creator', [], ['org_other_a']),
+      { accountMonthlyLimit: 10 },
     );
 
     await expect(
@@ -75,21 +80,9 @@ describe('Sandbox admission authoritative Organization policy (#2355)', () => {
   });
 
   it('admits revoked Organizations through the customer pool when the account cap has room', async () => {
-    const client = new FakeClient({
-      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
-      reservedByPool: { customer: 0, standing: 100 },
-    });
-    const budget = createBudget(
-      asBudgetClient(client),
-      () => OCTOBER,
-      undefined,
-      {
-        organizationPolicyReader: organizationPolicyReader(
-          'usr_creator',
-          [],
-          ['org_other_a'],
-        ),
-      },
+    const { client, budget } = budgetWithPolicy(
+      { reservedByPool: { customer: 0, standing: 100 } },
+      organizationPolicyReader('usr_creator', [], ['org_other_a']),
     );
 
     await expect(
@@ -108,21 +101,14 @@ describe('Sandbox admission authoritative Organization policy (#2355)', () => {
   });
 
   it('fails closed without creating a reservation when the policy reader returns a standby projection', async () => {
-    const client = new FakeClient({
-      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
-    });
-    const budget = createBudget(
-      asBudgetClient(client),
-      () => OCTOBER,
-      undefined,
-      {
-        organizationPolicyReader: organizationPolicyReader(
-          'usr_creator',
-          ['sandbox_standing'],
-          ['org_other_a'],
-          true,
-        ),
-      },
+    const { client, budget } = budgetWithPolicy(
+      {},
+      organizationPolicyReader(
+        'usr_creator',
+        ['sandbox_standing'],
+        ['org_other_a'],
+        true,
+      ),
     );
 
     await expect(
@@ -135,22 +121,10 @@ describe('Sandbox admission authoritative Organization policy (#2355)', () => {
   });
 
   it('counts a sibling Organization created on the writer against the creator cap', async () => {
-    const client = new FakeClient({
-      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
-      reservedByOrganization: { org_new_sibling: 2 },
-    });
-    const budget = createBudget(
-      asBudgetClient(client),
-      () => OCTOBER,
-      undefined,
-      {
-        accountMonthlyLimit: 2,
-        organizationPolicyReader: organizationPolicyReader(
-          'usr_creator',
-          [],
-          ['org_new_sibling'],
-        ),
-      },
+    const { client, budget } = budgetWithPolicy(
+      { reservedByOrganization: { org_new_sibling: 2 } },
+      organizationPolicyReader('usr_creator', [], ['org_new_sibling']),
+      { accountMonthlyLimit: 2 },
     );
 
     await expect(
