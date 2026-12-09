@@ -5,7 +5,7 @@ runs:
   steps:
     - shell: bash
       run: |
-        container_id="$(docker ps --filter ancestor=postgres:16-alpine --format '{{.ID}}' | head -n 1)"
+        container_id="$(docker ps --filter publish=5432 --format '{{.ID}}' | head -n 1)"
         test -n "$container_id"
         docker exec "$container_id" psql -U aihub -d aihub -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET wal_level = 'logical'"
         docker exec "$container_id" psql -U aihub -d aihub -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET max_replication_slots = '10'"
