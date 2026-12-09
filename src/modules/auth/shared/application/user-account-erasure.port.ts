@@ -88,8 +88,31 @@ export interface EraseUserAccountPort {
 
 export const ERASE_USER_ACCOUNT = Symbol('ERASE_USER_ACCOUNT');
 
+export type ErasureLeaseState = 'live' | 'expired' | 'none';
+
+export interface UserAccountErasureStatusStep {
+  readonly stepName: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly lastErrorCode: string | null;
+  readonly updatedAt: Date;
+  readonly lease: ErasureLeaseState;
+}
+
+export interface UserAccountErasureStatus {
+  readonly operationId: string;
+  readonly status: string;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+  readonly completedAt: Date | null;
+  readonly steps: readonly UserAccountErasureStatusStep[];
+}
+
 export interface UserAccountErasureStore {
   accountStatus(userAccountId: string): Promise<string | undefined>;
+  readStatus(
+    userAccountId: string,
+  ): Promise<UserAccountErasureStatus | undefined>;
   beginWorkflow(userAccountId: string): Promise<void>;
   claimStep(
     userAccountId: string,

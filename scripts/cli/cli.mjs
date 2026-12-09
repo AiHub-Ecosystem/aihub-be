@@ -278,6 +278,12 @@ const eraseUserAccountDescriptor = cliRunnerDescriptor(
   'runEraseUserAccountCommand',
   'erase user account command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-closure').runErasureStatusCommand>} */
+const erasureStatusDescriptor = cliRunnerDescriptor(
+  'commands/users/user-account-closure',
+  'runErasureStatusCommand',
+  'account erasure status command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runRestoreUserAccountCommand>} */
 const restoreUserAccountDescriptor = cliRunnerDescriptor(
   'commands/users/user-account-status',
@@ -1380,6 +1386,22 @@ async function userAccountErasureCommand(options) {
 }
 
 /** @param {CliOptions} options */
+async function userAccountErasureStatusCommand(options) {
+  if (options.has('dry-run')) usageError();
+  const userAccountId = requiredOption(options, 'user');
+  if (!/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(userAccountId)) usageError();
+  const requestedTarget = requiredOption(options, 'target');
+  const databaseUrl = process.env.DATABASE_URL ?? '';
+  const target = await inspectOperatorDatabase(databaseUrl, 'runtime');
+  requireTargetConfirmation(target.deployment, requestedTarget);
+  console.error(formatOperatorTarget(target));
+  await runCliCommand(erasureStatusDescriptor, {
+    databaseUrl,
+    userAccountId,
+  });
+}
+
+/** @param {CliOptions} options */
 async function undeliverableRecipientListCommand(options) {
   const requestedTarget = requiredOption(options, 'target');
   const status = options.get('status') ?? 'active';
@@ -1824,6 +1846,7 @@ async function main() {
   if (
     !isMutatingCommand(command, options) &&
     command !== 'email:undeliverable:list' &&
+    command !== 'user:erasure-status' &&
     (options.has('target') || options.has('dry-run'))
   ) {
     usageError();
@@ -1904,6 +1927,10 @@ async function main() {
   }
   if (command === 'user:erase') {
     await userAccountErasureCommand(options);
+    return;
+  }
+  if (command === 'user:erasure-status') {
+    await userAccountErasureStatusCommand(options);
     return;
   }
   if (command === 'email:undeliverable:list') {

@@ -13,6 +13,7 @@ import type {
   CredentialErasureStores,
   ErasureStoreStatus,
   IdentityErasureStores,
+  UserAccountErasureStatus,
   UserAccountErasureStepClaim,
   UserAccountErasureStore,
   UserAccountErasureStores,
@@ -23,6 +24,7 @@ import {
   authQueryRows,
   authTransaction,
 } from './auth-prisma';
+import { readUserAccountErasureStatus } from './postgres-user-account-erasure-status';
 
 type EraseAccountEmail = (
   transaction: AuthTransactionClient,
@@ -68,6 +70,12 @@ export class PostgresUserAccountErasureRepository
       select: { status: true },
     });
     return account?.status;
+  }
+
+  readStatus(
+    userAccountId: string,
+  ): Promise<UserAccountErasureStatus | undefined> {
+    return readUserAccountErasureStatus(this.client, userAccountId);
   }
 
   async beginWorkflow(userAccountId: string): Promise<void> {
@@ -433,8 +441,7 @@ export class PostgresUserAccountErasureRepository
       }>(
         transaction,
         `SELECT status, completion_evidence FROM user_account_erasure_steps
-         WHERE operation_id = (SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1)
-           AND step_name = $2`,
+         WHERE operation_id = (SELECT operation_id FROM user_account_erasure_workflows WHERE user_account_id = $1) AND step_name = $2`,
         [userAccountId, stepName],
       );
       const status = step?.status;
@@ -490,18 +497,15 @@ export class PostgresUserAccountErasureRepository
       this.client,
       `UPDATE user_account_erasure_workflows AS workflow
        SET status = CASE WHEN EXISTS (
-         SELECT 1 FROM user_account_erasure_steps
-         WHERE operation_id = workflow.operation_id
+         SELECT 1 FROM user_account_erasure_steps WHERE operation_id = workflow.operation_id
            AND status IN ('failed', 'unresolved', 'action_required')
        ) THEN 'action_required'
        WHEN EXISTS (
-         SELECT 1 FROM user_account_erasure_steps
-         WHERE operation_id = workflow.operation_id AND status <> 'completed'
+         SELECT 1 FROM user_account_erasure_steps WHERE operation_id = workflow.operation_id AND status <> 'completed'
        ) THEN 'in_progress'
        ELSE 'completed' END,
        completed_at = CASE WHEN NOT EXISTS (
-         SELECT 1 FROM user_account_erasure_steps
-         WHERE operation_id = workflow.operation_id AND status <> 'completed'
+         SELECT 1 FROM user_account_erasure_steps WHERE operation_id = workflow.operation_id AND status <> 'completed'
        ) THEN COALESCE(completed_at, now()) ELSE NULL END,
        updated_at = now()
        WHERE user_account_id = $1`,

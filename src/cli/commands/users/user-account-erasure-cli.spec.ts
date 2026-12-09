@@ -154,6 +154,58 @@ it('previews without loading an outbox keyring', async () => {
   expect(result.status).toBe(0);
 });
 
+async function runStatus(args: readonly string[]) {
+  return new Promise<{ status: number; stdout: string; stderr: string }>(
+    (resolve) => {
+      execFile(
+        'node',
+        ['scripts/cli/cli.mjs', 'user:erasure-status', ...args],
+        {
+          timeout: 20_000,
+          env: {
+            ...process.env,
+            DATABASE_URL: '',
+            AIHUB_RUNTIME_CONNECTION_SECRETS_FILE: '',
+          },
+        },
+        (error, stdout, stderr) => {
+          resolve({
+            status:
+              typeof error?.code === 'number'
+                ? error.code
+                : error === null
+                  ? 0
+                  : 1,
+            stdout,
+            stderr,
+          });
+        },
+      );
+    },
+  );
+}
+
+it('dispatches erasure-status to the runtime database preflight', async () => {
+  const result = await runStatus(['--user', ACCOUNT_ID, '--target', 'sandbox']);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('operator database URL is required');
+});
+
+it.each([
+  [['--user', 'alice', '--target', 'sandbox'], 2],
+  [['--user', ACCOUNT_ID], 2],
+  [['--user', ACCOUNT_ID, '--target', 'sandbox', '--reviewed', 'true'], 2],
+  [['--user', ACCOUNT_ID, '--target', 'sandbox', '--dry-run', 'true'], 2],
+] as const)(
+  'refuses invalid erasure-status arguments %j',
+  async (args, status) => {
+    const result = await runStatus(args);
+    expect(result.status).toBe(status);
+    expect(result.stdout).toBe('');
+  },
+);
+
 it('loads the outbox keyring before starting real erasure', async () => {
   const result = await preview(
     { EMAIL_OUTBOX_KEYS: 'invalid-keyring' },
