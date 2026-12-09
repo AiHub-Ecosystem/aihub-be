@@ -320,7 +320,7 @@ services:
       - SETUID
     security_opt:
       - no-new-privileges:true
-    pids_limit: 100
+    pids_limit: 256
     mem_limit: 768m
     volumes:
       - ${AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE:?AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE is required}:/run/secrets/postgres-superuser-password:ro

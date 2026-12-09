@@ -252,7 +252,7 @@ runtime role; the separate `database-migration` bundle (see below) holds the
 owner role and is mounted only by `migrate`/`migrate-sandbox`.
 
 Create the roles, databases and grants once with the provisioning script
-`ops/postgres/provision-roles.sql*`, run as the `postgres` superuser through
+`ops/postgres/provision-roles.sql`, run as the `postgres` superuser through
 `docker exec` with each password passed as a `psql` variable (the file holds
 no secret). It creates the four tier roles and the narrow logins below,
 creates `aihub`/`aihub_sandbox` owned by their owner roles, and sets runtime
@@ -1490,25 +1490,44 @@ Each Runtime tier has its own Redis in this Compose project; see
 The move from the shared `aihub-db` to `aihub-postgres` is an operator
 procedure, not a deploy side effect: until it runs, the app services keep
 their existing networks and `depends_on`, and only the Vault URLs change.
+It runs in one maintenance window of about 15 minutes, at a low-traffic
+hour chosen from `usage_records` and announced beforehand (Q11). Rollback
+inside the window is restoring the previous Vault secret versions and
+restarting the apps; `aihub-db` is left untouched either way.
 
+0. **Before deploying the code that reads the migration bundle.** Write
+   `secret/aihub/production/database-migration` (field `url`) and
+   `secret/aihub/sandbox/database-migration` (field `sandbox_url`) holding
+   the **current** migration URL on `aihub-db`, and create both host
+   directories (`AIHUB_MIGRATION_SECRETS_HOST_DIR`,
+   `AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR`), because the Vault Agent
+   healthcheck and `migrate` require the bundle. Also create the superuser
+   password file, since Compose requires
+   `AIHUB_POSTGRES_SUPERUSER_PASSWORD_FILE`.
 1. **Stand up the new instance.** Create the superuser password file, start
-   `aihub-postgres`, and run `ops/postgres/provision-roles.sql*` as the
+   `aihub-postgres`, and run `ops/postgres/provision-roles.sql` as the
    `postgres` superuser with every role password passed as a `psql`
-   variable. This creates both databases, the owner/runtime roles, the
+   variable — every login on the new instance gets a new password (Q12).
+   This creates both databases, the owner/runtime roles, the
    narrow logins (`aihub_sandbox_reader`, `aihub_email_budget`,
    `aihub_email_wal_production`, `aihub_email_wal_sandbox`,
    `aihub_monitoring`) and the default privileges. Install the monitoring
-   functions as the database owner — the installers use `CURRENT_USER`, so
-   run them as the owner role (or `postgres`), never a named shared admin.
+   functions as the `postgres` superuser: they read cluster-wide
+   statistics, and the installers take their owner from `CURRENT_USER`.
 2. **Stop the writers.** Drain and stop every app slot of both tiers and
    suspend the scheduled jobs that write, so no new rows land in the old
    databases during the dump.
-3. **Dump and restore.** `pg_dump -Fc` both databases from `aihub-db` and
-   restore into `aihub-postgres` excluding the sample and backup tables
-   that do not move: `academic_samples`, `wispace_samples`,
-   `wispace_essay_references`, `quota_backup_20261003`
-   (`pg_restore --exclude-table`). Re-run the provisioning script after the
-   restore so ownership and grants cover the restored objects.
+3. **Dump and restore.** First take one separate dump of the four tables
+   this repository did not create — `academic_samples`, `wispace_samples`,
+   `wispace_essay_references`, `quota_backup_20261003` — encrypted with
+   `age` to the backup key, and keep it; those tables do not move (Q3).
+   Then `pg_dump -Fc` both databases from `aihub-db` excluding them, and
+   restore each database as its tier owner, not as the superuser:
+   `pg_restore --no-owner --no-acl --role=aihub_production_owner` for
+   `aihub` and `--role=aihub_sandbox_owner` for `aihub_sandbox`, so every
+   restored object is owner-owned. Re-run the provisioning script after the
+   restore so ownership and grants cover the restored objects; it fails
+   closed if any object in `public` is not owned by the tier owner (Q10).
 4. **Recreate logical decoding.** On the new instance, recreate the empty
    `aihub_email_delivery` publication and a fresh `pgoutput` slot per
    database (see [email-outbox](email-outbox.md#postgresql-and-vault-setup));
@@ -1522,9 +1541,14 @@ their existing networks and `depends_on`, and only the Vault URLs change.
    `AIHUB_POSTGRES_CONTAINER=aihub-production-aihub-postgres-1` in its host
    config.
 6. **Verify, then wait.** Health, tier proof, email WAL slot active, queue
-   draining, row counts against the pre-stop snapshot. Keep `aihub-db`
-   untouched for 7 days as the rollback point; do not decommission it, drop
-   its roles, or rotate its shared credentials inside that window.
+   draining, row counts against the pre-stop snapshot. Rollback inside the
+   window is restoring the previous Vault secret versions and restarting
+   the apps. Keep `aihub-db` untouched for 7 days as the rollback point; do
+   not decommission it, drop its roles, or rotate its shared credentials
+   inside that window. After 7 stable days, take one final encrypted
+   backup, then drop `aihub`, `aihub_sandbox` and the AIHUB-specific roles
+   on `aihub-db` (Q12). Rotating `aihub_admin` belongs to the cluster owner
+   as a follow-up issue, because other applications use it.
 
 ### PostgreSQL password rotation
 
