@@ -1,5 +1,9 @@
 import { AppModule } from '@/app.module';
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  publicRouteEntries,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 import { MfaController } from '@/modules/auth/mfa/presentation/mfa.controller';
 import { WebSessionController } from '@/modules/auth/web-sessions/presentation/web-session/web-session.controller';
@@ -67,7 +71,7 @@ function guardedRouteIds(controller: Controller): string[] {
 
     for (const routePath of routePathsFromMetadata(path)) {
       const [id] =
-        Object.entries(PUBLIC_ROUTES).find(
+        publicRouteEntries().find(
           ([, route]) =>
             publicRoutePaths(route).includes(routePath) &&
             RequestMethod[route.method] === method,

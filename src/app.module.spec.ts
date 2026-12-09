@@ -14,8 +14,8 @@ import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
 } from './catalog/majors/public-api-majors';
-import { OPERATION_CATALOG } from './catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES, publicRoutePaths } from './catalog/public-routes';
+import { operationEntries } from './catalog/operations/operation-id';
+import { publicRouteEntries, publicRoutePaths } from './catalog/public-routes';
 import { AppError } from './common/errors/app-error';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { isRecord } from './common/is-record';
@@ -288,8 +288,8 @@ describe('AppModule wiring', () => {
     // Both registries: a doubled prefix would register a route nothing
     // documents, and the route-coverage check below would only see the shape.
     for (const path of [
-      ...Object.values(OPERATION_CATALOG),
-      ...Object.values(PUBLIC_ROUTES),
+      ...operationEntries().map(([, operation]) => operation),
+      ...publicRouteEntries().map(([, route]) => route),
     ].flatMap(publicRoutePaths)) {
       expect(path).toMatch(/^\/v[1-9][0-9]*\//);
       expect(path).not.toMatch(/^\/v[1-9][0-9]*\/v[1-9][0-9]*\//);
@@ -313,7 +313,7 @@ describe('AppModule wiring', () => {
     const registered = registeredRoutes.map(
       ({ method, url }) => `${method} ${routeShape(url)}`,
     );
-    for (const route of Object.values(PUBLIC_ROUTES)) {
+    for (const [, route] of publicRouteEntries()) {
       for (const path of publicRoutePaths(route)) {
         expect(registered).toContain(`${route.method} ${routeShape(path)}`);
       }

@@ -5,7 +5,11 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants';
 
-import { PUBLIC_ROUTES, publicRoutePaths } from '@/catalog/public-routes';
+import {
+  PUBLIC_ROUTES,
+  publicRouteEntries,
+  publicRoutePaths,
+} from '@/catalog/public-routes';
 import { AccountClosureModule } from '@/modules/auth/account-closure.module';
 import { AccountClosureController } from '@/modules/auth/accounts/presentation/account-closure.controller';
 import { AccountsController } from '@/modules/auth/accounts/presentation/accounts.controller';
@@ -85,7 +89,7 @@ function routeIdsOf(controller: Controller): string[] {
     if (typeof method !== 'number') return [];
     return routePathsFromMetadata(path).map((routePath) => {
       const [routeId] =
-        Object.entries(PUBLIC_ROUTES).find(
+        publicRouteEntries().find(
           ([, route]) =>
             publicRoutePaths(route).includes(routePath) &&
             RequestMethod[route.method] === method,
