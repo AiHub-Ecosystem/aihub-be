@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
+import { storageUnavailable } from '@/common/errors/upload-errors';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { SPEAKING_AUDIO_COMPLETION_DEADLINE_MS } from '@/modules/speaking/audio/application/speaking-audio-completion-timeouts';
 import {
