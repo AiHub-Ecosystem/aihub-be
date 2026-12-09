@@ -22,8 +22,8 @@ import {
 } from '@/modules/identity/audit/application/read-organization-audit-events.port';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 
-import { bearerRequestContext } from '@/modules/identity/shared/presentation/bearer-request-context';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
+import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 import { encodeAuditCursor } from './audit-cursor';
 import { parseOrganizationAuditQuery } from './audit-event-query';
 

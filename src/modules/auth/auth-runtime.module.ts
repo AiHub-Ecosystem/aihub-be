@@ -84,19 +84,19 @@ import {
   type VerificationTokenPort,
 } from './verification/application/verification-token.port';
 import { PostgresVerificationTokenRepository } from './verification/infrastructure/postgres-verification-token.repository';
-import { REFRESH_SESSION_REPOSITORY } from './web-sessions/application/refresh-session-repository.port';
-import { REFRESH_TOKEN_ISSUER } from './web-sessions/application/refresh-token.port';
-import { userAccessTokenAudience } from './web-sessions/application/user-access-token-audience';
+import { userAccessTokenAudience } from './web-sessions/application/access-token/user-access-token-audience';
 import {
   DPOP_REPLAY_CACHE,
   type DpopGuardPolicy,
   type DpopReplayCachePort,
   USER_ACCESS_DPOP_POLICY,
-} from './web-sessions/application/user-access-token-dpop.port';
+} from './web-sessions/application/access-token/user-access-token-dpop.port';
 import {
   USER_ACCESS_TOKEN_ISSUER,
   USER_ACCESS_TOKEN_VERIFIER,
-} from './web-sessions/application/user-access-token.port';
+} from './web-sessions/application/access-token/user-access-token.port';
+import { REFRESH_SESSION_REPOSITORY } from './web-sessions/application/refresh/refresh-session-repository.port';
+import { REFRESH_TOKEN_ISSUER } from './web-sessions/application/refresh/refresh-token.port';
 import {
   WEB_SESSION_CLIENT_SECRET,
   type WebSessionClientSecretPort,
@@ -121,12 +121,12 @@ import {
   UNAVAILABLE_DPOP_REPLAY_CACHE,
 } from './web-sessions/infrastructure/redis-dpop-replay-cache';
 import { recordUserAccessTokenUse } from './web-sessions/infrastructure/user-access-token-use-metric';
-import { UserAccessJwtGuard } from './web-sessions/presentation/user-access-jwt.guard';
+import { UserAccessJwtGuard } from './web-sessions/presentation/guards/user-access-jwt.guard';
 import {
   OptionalWebSessionClientGuard,
   WebSessionClientGuard,
-} from './web-sessions/presentation/web-session-client.guard';
-import { WebSessionController } from './web-sessions/presentation/web-session.controller';
+} from './web-sessions/presentation/guards/web-session-client.guard';
+import { WebSessionController } from './web-sessions/presentation/web-session/web-session.controller';
 
 /** Shared by User Access JWT verification and DPoP proof `iat` checks. */
 const USER_ACCESS_CLOCK_SKEW_SECONDS = 60;

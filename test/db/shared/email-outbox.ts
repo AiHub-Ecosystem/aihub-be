@@ -3,7 +3,7 @@ import { EmailOutbox } from '@/modules/auth/email-delivery/application/outbox/em
 import type { EmailDeliveryRequestWriterPort } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
-import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
+import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 export function createDatabaseTestEmailOutbox(

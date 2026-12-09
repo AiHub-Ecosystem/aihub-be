@@ -5,7 +5,7 @@ import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-c
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';
-import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh-token.port';
+import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
 import {
   createTestPool,

@@ -35,7 +35,7 @@ import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-acces
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { redactAccountAudit } from '@/modules/identity/audit/infrastructure/postgres-account-audit-redaction';
 import {
   ORGANIZATION_INVITATION_CREATION_RECORD,

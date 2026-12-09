@@ -4,7 +4,7 @@ import {
   type GradedPipelineEnginePort,
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { WritingExerciseController } from './writing-exercise.controller';
 
 jest.mock('../../../gateway/public/graded-pipeline', () => ({

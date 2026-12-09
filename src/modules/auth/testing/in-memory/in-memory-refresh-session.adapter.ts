@@ -4,7 +4,7 @@ import type {
   RefreshTokenRecord,
   RefreshTokenRotationResult,
   RotateRefreshTokenInput,
-} from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
+} from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 import type { InMemoryAuthState } from './in-memory-auth.state';
 import { admitsInMemorySession } from './in-memory-session-admission';
 

@@ -35,8 +35,8 @@ import {
 import { invalidJwks } from '@/modules/identity/shared/application/jwks-errors';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 
-import { bearerRequestContext } from '@/modules/identity/shared/presentation/bearer-request-context';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
+import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 import {
   identityConfigEtag,
   parseIdentityConfigPrecondition,

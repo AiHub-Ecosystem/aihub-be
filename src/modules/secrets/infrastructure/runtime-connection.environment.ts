@@ -36,6 +36,13 @@ export function loadRuntimeConnectionEnvironment(
 ): void {
   const env = options.env;
   const scope = resolveScope(env);
+  // Migration processes (ADR-0246) mount only the owner bundle: fail closed
+  // here when it is unreadable, and never fall back to the runtime URLs.
+  const migrationPath = env['AIHUB_MIGRATION_SECRETS_FILE']?.trim();
+  if (migrationPath !== undefined && migrationPath.length > 0) {
+    loadMigrationEnvironment(env, scope, migrationPath, options.readFile);
+    return;
+  }
   if (scope === 'production') {
     delete env['AIHUB_SANDBOX_ASSERTION_PRIVATE_KEY'];
     delete env['AIHUB_SANDBOX_ASSERTION_KID'];
@@ -258,6 +265,43 @@ export function loadRuntimeConnectionEnvironment(
     'key_id',
     'sandbox assertion key id',
   );
+}
+
+function loadMigrationEnvironment(
+  env: NodeJS.ProcessEnv,
+  scope: RuntimeConnectionScope,
+  path: string,
+  readFile: ReadFile | undefined,
+): void {
+  let raw: string;
+  try {
+    raw = (readFile ?? readUtf8File)(path);
+  } catch {
+    throw configurationError('migration secret file cannot be read');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw configurationError('migration secret file is not valid JSON');
+  }
+  const root = asRecord(parsed, 'migration secret document');
+  assertAllowedKeys(root, ['url', 'sandbox_url'], 'migration secret document');
+  assertNoOtherTierField(scope, root, 'database', 'migration ');
+  env['DATABASE_URL'] = requiredRecordString(
+    root,
+    scope === 'sandbox' ? 'sandbox_url' : 'url',
+    scope === 'sandbox' ? 'sandbox migration URL' : 'migration URL',
+  );
+  // The tier proof in the entrypoint must see only this database: stale
+  // runtime connections from the host environment are not the migration's.
+  delete env['CONTROL_PLANE_DATABASE_URL'];
+  delete env['CONTROL_PLANE_READ_DATABASE_URL'];
+  delete env['AIHUB_EMAIL_DAILY_BUDGET_DATABASE_URL'];
+  delete env['AIHUB_EMAIL_WAL_DATABASE_URL'];
+  delete env['REDIS_URL'];
+  delete env['AIHUB_OPERATION_SUSPENSION_PRODUCTION_DATABASE_URL'];
+  delete env['AIHUB_OPERATION_SUSPENSION_SANDBOX_DATABASE_URL'];
 }
 
 // The fields only the other tier reads. Each realm renders them as null, so a

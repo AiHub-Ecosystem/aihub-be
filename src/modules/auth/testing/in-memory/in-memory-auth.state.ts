@@ -1,6 +1,6 @@
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
-import type { RefreshTokenRecord } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
+import type { RefreshTokenRecord } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 
 export interface InMemoryAccount {
   readonly userId: string;

@@ -86,6 +86,7 @@ function credentials() {
       secret_access_key: 'fixture',
     },
     'database.json': { url: 'fixture', email_wal_url: 'fixture' },
+    'database-migration.json': { url: 'fixture' },
     'redis.json': { url: 'fixture' },
     'email-limits.json': {
       email_send_budget_url: 'fixture',
@@ -262,6 +263,7 @@ function sandboxCredentials(): Record<string, unknown> {
       sandbox_email_wal_url: 'fixture',
     },
     'redis.json': { sandbox_url: 'fixture' },
+    'database-migration.json': { sandbox_url: 'fixture' },
     'sandbox-assertion.json': { private_key_pem: 'fixture', key_id: 'fixture' },
   };
 }
@@ -289,7 +291,19 @@ describe('Vault runtime realm provisioning (ADR-0244)', () => {
     expect(kvPutPaths(sandbox)).not.toContain(
       'secret/aihub/shared/email-limits',
     );
+    expect(kvPutPaths(sandbox)).toContain(
+      'secret/aihub/sandbox/database-migration',
+    );
+    expect(kvPutPaths(sandbox)).not.toContain(
+      'secret/aihub/production/database-migration',
+    );
     expect(production.status).toBe(0);
+    expect(kvPutPaths(production)).toContain(
+      'secret/aihub/production/database-migration',
+    );
+    expect(kvPutPaths(production)).not.toContain(
+      'secret/aihub/sandbox/database-migration',
+    );
     expect(kvPutPaths(production)).toContain(
       'secret/aihub/shared/email-limits',
     );
@@ -298,6 +312,22 @@ describe('Vault runtime realm provisioning (ADR-0244)', () => {
         path.endsWith('/sandbox-assertion'),
       ),
     ).toBe(false);
+  });
+
+  it('refuses a Sandbox migration bundle carrying a Production field (ADR-0246)', () => {
+    const bundles = sandboxCredentials();
+    bundles['database-migration.json'] = {
+      ...(bundles['database-migration.json'] as object),
+      url: 'fixture',
+    };
+
+    const result = runProvision('success', false, 'sandbox', bundles);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('invalid schema: database-migration.json');
+    expect(kvPutPaths(result)).not.toContain(
+      'secret/aihub/sandbox/database-migration',
+    );
   });
 
   it('refuses a Sandbox database bundle carrying a Production field', () => {

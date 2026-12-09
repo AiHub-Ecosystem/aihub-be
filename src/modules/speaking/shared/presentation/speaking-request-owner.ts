@@ -2,7 +2,7 @@ import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/authenticated-request';
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { speakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type { SpeakingGradingJobOwner } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 

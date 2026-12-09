@@ -1,8 +1,8 @@
+import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type {
   IssuedRefreshToken,
   RefreshTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/refresh-token.port';
-import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 
 export interface IssuedSession {
   readonly accessToken: string;

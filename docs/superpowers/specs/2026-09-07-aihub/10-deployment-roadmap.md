@@ -6,7 +6,8 @@
 
 ## N.1 Compose Stack
 
-> **Runtime topology:** Production uses the shared `aihub-db` and Wispace Redis,
+> **Runtime topology:** Production uses the shared `aihub-db` and one Redis per
+> Runtime tier on the app host (ADR-0245),
 > one steady-state app per enabled tier plus a temporary blue-green candidate,
 > and monitoring on the separate monitoring host. See the
 > [deployment runbook](../../../operations/deploy-vps.md),

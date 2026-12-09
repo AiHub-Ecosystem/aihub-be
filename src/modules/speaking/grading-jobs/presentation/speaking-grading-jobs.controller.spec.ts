@@ -40,8 +40,8 @@ import {
   type IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
-import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/api-key-user-identity.guard';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
+import { ApiKeyUserIdentityGuard } from '@/modules/identity/api-keys/presentation/guards/api-key-user-identity.guard';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';

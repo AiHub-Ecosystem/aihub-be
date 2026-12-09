@@ -16,7 +16,7 @@ import type {
 import type { UserAssertionCryptoPort } from '@/modules/identity/user-assertions/application/user-assertion-crypto.port';
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
-import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
 const ORGANIZATION_ID = 'org_acme';
 const ISSUER = 'https://acme.edu';

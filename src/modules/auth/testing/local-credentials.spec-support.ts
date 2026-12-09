@@ -36,13 +36,13 @@ import type {
   VerificationTokenPort,
 } from '@/modules/auth/verification/application/verification-token.port';
 import type {
-  IssuedRefreshToken,
-  RefreshTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/refresh-token.port';
-import type {
   IssuedUserAccessToken,
   UserAccessTokenIssuerPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import type {
+  IssuedRefreshToken,
+  RefreshTokenIssuerPort,
+} from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 
 export const USER_ID = 'usr_01J00000000000000000000000';
 export const EMAIL = 'person@example.com';

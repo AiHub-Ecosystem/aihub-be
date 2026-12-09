@@ -2,7 +2,7 @@ import type {
   RuntimeConfiguration,
   RuntimeConnectionConfiguration,
 } from '@/config/runtime-configuration';
-import type { SandboxAssertionPolicyPort } from '@/modules/identity/user-assertions/application/sandbox-assertion-policy.port';
+import type { SandboxAssertionPolicyPort } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-policy.port';
 import {
   readSandboxOrganizationIds,
   readSandboxSigningMaterial,

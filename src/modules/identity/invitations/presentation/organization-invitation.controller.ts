@@ -54,10 +54,10 @@ import {
   REVOKE_ORGANIZATION_INVITATION,
   type RevokeOrganizationInvitationPort,
 } from '@/modules/identity/invitations/application/management/revoke-organization-invitation.port';
-import { bearerRequestContext } from '@/modules/identity/shared/presentation/bearer-request-context';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
+import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 import { parseOrganizationInvitationQuery } from './organization-invitation-query';
 
 /**

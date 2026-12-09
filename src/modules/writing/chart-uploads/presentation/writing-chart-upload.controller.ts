@@ -21,10 +21,10 @@ import {
   type WritingChartUploadGrantResponse,
 } from '@/contracts/writing/chart-upload';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/api-key.guard';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
-import { RequireOperation } from '@/modules/identity/shared/presentation/require-operation.decorator';
-import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity.guard';
+import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
+import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
 import {
   WRITING_CHART_UPLOAD_SERVICE,
   type WritingChartUploadServicePort,

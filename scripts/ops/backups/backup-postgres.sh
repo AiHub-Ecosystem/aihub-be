@@ -21,7 +21,7 @@ umask 077
 readonly AGE_VERSION=v1.3.2
 readonly AGE_TARBALL_SHA256=cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
 readonly RCLONE_IMAGE=rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5
-readonly DB_CONTAINER=${AIHUB_BACKUP_DB_CONTAINER:-aihub-db}
+readonly DB_CONTAINER=${AIHUB_POSTGRES_CONTAINER:-aihub-db}
 readonly DATABASES=(aihub aihub_sandbox)
 readonly STEP_TIMEOUT_SECONDS=900
 readonly CONFIG_FILE=${AIHUB_BACKUP_CONFIG:-$HOME/.aihub-backup.env}

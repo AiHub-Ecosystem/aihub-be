@@ -1,7 +1,7 @@
 import { decodeJwt } from 'jose';
 import { ulid } from 'ulid';
 
-import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
 import {
   BINDING,

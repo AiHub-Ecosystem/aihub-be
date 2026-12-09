@@ -224,22 +224,21 @@ function validateExporterCompose(compose) {
       throw new Error(`${name} must run as a numeric non-root user`);
     }
   }
-  if (services['redis-exporter'].user !== services['ssh-tunnel'].user) {
-    throw new Error('redis-exporter must use the monitoring host account');
+  if (services['redis-exporter'].user !== services['postgres-exporter'].user) {
+    throw new Error('redis-exporter must use the Production host account');
   }
   for (const forward of [
     ':19103:127.0.0.1:19103',
     ':19104:127.0.0.1:19104',
     ':19105:127.0.0.1:19105',
+    ':19106:127.0.0.1:9121',
   ]) {
     if (
       !(services['ssh-tunnel'].command ?? []).some((arg) =>
         arg.endsWith(forward),
       )
     ) {
-      throw new Error(
-        `ssh-tunnel must include the app metrics forward ${forward}`,
-      );
+      throw new Error(`ssh-tunnel must include the metrics forward ${forward}`);
     }
   }
   if (
@@ -275,6 +274,20 @@ function validateExporterCompose(compose) {
         throw new Error(
           'prometheus-aihub must use its reserved monitoring-network address',
         );
+      }
+    } else if (name === 'redis-exporter') {
+      // The AIHUB Redis instances publish no port, so the exporter shares
+      // their network and reaches the tunnel through loopback only (ADR-0245).
+      const [port] = service.ports ?? [];
+      const loopbackPort =
+        typeof port === 'string'
+          ? port === '127.0.0.1:9121:9121'
+          : port?.host_ip === '127.0.0.1' &&
+            Number(port.target) === 9121 &&
+            Number(port.published) === 9121 &&
+            (port.protocol ?? 'tcp') === 'tcp';
+      if (!loopbackPort || service.ports?.length !== 1) {
+        throw new Error('redis-exporter must publish only on loopback');
       }
     } else if (Array.isArray(service.ports) && service.ports.length > 0) {
       throw new Error(`${name} must not publish ports`);
@@ -323,18 +336,17 @@ function validateExporterCompose(compose) {
     }
 
     if (name === 'redis-exporter') {
-      const networkNames = Object.keys(service.networks ?? {});
-      if (
-        !networkNames.includes('monitoring') ||
-        !networkNames.includes('redis')
-      ) {
+      if (Object.keys(service.networks ?? {}).join(',') !== 'backend') {
         throw new Error(
-          'redis-exporter must join the monitoring and Redis networks',
+          'redis-exporter must join only the AIHUB Redis network',
         );
       }
-      if (service.environment?.REDIS_ADDR !== 'redis://redis:6379') {
+      if (
+        service.environment?.REDIS_ADDR !==
+        'redis://aihub_exporter@redis-production:6379'
+      ) {
         throw new Error(
-          'redis-exporter must target the observed Redis service',
+          'redis-exporter must target redis-production as aihub_exporter',
         );
       }
       if (!(service.command ?? []).includes('--config-command=-')) {

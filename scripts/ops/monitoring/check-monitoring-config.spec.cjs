@@ -7,7 +7,7 @@ const test = require('node:test');
 
 /** @typedef {{host_ip?: string, target?: number, published?: string, protocol?: string} | string} MonitoringPort */
 /** @typedef {{target: string, read_only?: boolean}} MonitoringVolume */
-/** @typedef {{command?: string[], ports?: MonitoringPort[], volumes?: MonitoringVolume[], networks?: {monitoring?: {ipv4_address?: string}, redis?: object | null}, build?: {args?: Record<string, string>}, user?: string, privileged?: boolean, cap_add?: string[], profiles?: string[], mem_limit?: string | number, cpus?: number, read_only?: boolean, [key: string]: unknown}} MonitoringService */
+/** @typedef {{command?: string[], ports?: MonitoringPort[], volumes?: MonitoringVolume[], networks?: {monitoring?: {ipv4_address?: string}, backend?: object | null}, build?: {args?: Record<string, string>}, user?: string, privileged?: boolean, cap_add?: string[], profiles?: string[], mem_limit?: string | number, cpus?: number, read_only?: boolean, [key: string]: unknown}} MonitoringService */
 /** @typedef {{services: Record<string, MonitoringService>}} MonitoringCompose */
 
 const monitoringConfig = /** @type {{
@@ -75,9 +75,12 @@ function validExporterCompose() {
     },
     'redis-exporter': {
       command: ['--web.listen-address=:9121', '--config-command=-'],
-      networks: { monitoring: {}, redis: {} },
-      user: '1004:1004',
-      environment: { REDIS_ADDR: 'redis://redis:6379' },
+      networks: { backend: {} },
+      ports: ['127.0.0.1:9121:9121'],
+      user: '1000:1000',
+      environment: {
+        REDIS_ADDR: 'redis://aihub_exporter@redis-production:6379',
+      },
       mem_limit: '64m',
       cpus: 0.1,
     },
@@ -95,6 +98,7 @@ function validExporterCompose() {
         '172.27.0.1:19103:127.0.0.1:19103',
         '172.27.0.1:19104:127.0.0.1:19104',
         '172.27.0.1:19105:127.0.0.1:19105',
+        '172.27.0.1:19106:127.0.0.1:9121',
       ],
       mem_limit: '32m',
       cpus: 0.05,
@@ -228,10 +232,9 @@ void test('scrapes both application metrics endpoints through private forwards',
     prometheus,
     /job_name: aihub-sandbox-app\s+metrics_path: \/metrics\s+file_sd_configs:\s+- files: \[\/etc\/prometheus\/sandbox-targets\/targets\.yml\]/,
   );
-  assert.match(
-    prometheus,
-    /job_name: aihub-pgbouncer\s+metrics_path: \/metrics\s+static_configs:\s+- targets: \[172\.27\.0\.1:19105\]/,
-  );
+  // PgBouncer is not deployed until the database-pooler rollout, which
+  // restores this job; until then its target could only be down.
+  assert.doesNotMatch(prometheus, /job_name: aihub-pgbouncer/);
   const alertRules = readFileSync(
     path.resolve(__dirname, '../../../ops/monitoring/alert.rules.yml'),
     'utf8',
@@ -260,7 +263,7 @@ void test('scrapes both application metrics endpoints through private forwards',
           },
         },
       }),
-    /app metrics forward :19104/,
+    /metrics forward :19104/,
   );
 });
 
@@ -297,7 +300,7 @@ void test('accepts loopback or private exporter listeners without published port
 void test('accepts Compose network attachments without per-network options', () => {
   const compose = validExporterCompose();
   assert.ok(compose.services['redis-exporter'].networks);
-  compose.services['redis-exporter'].networks.redis = null;
+  compose.services['redis-exporter'].networks.backend = null;
   assert.doesNotThrow(() => validateExporterCompose(compose));
 });
 
@@ -349,10 +352,10 @@ void test('requires secret-reading services to use non-root host accounts', () =
   );
 
   const mismatchedRedis = validExporterCompose();
-  mismatchedRedis.services['redis-exporter'].user = '1005:1005';
+  mismatchedRedis.services['redis-exporter'].user = '1004:1004';
   assert.throws(
     () => validateExporterCompose(mismatchedRedis),
-    /redis-exporter must use the monitoring host account/,
+    /redis-exporter must use the Production host account/,
   );
 
   const mismatchedTunnelImage = validExporterCompose();
@@ -433,7 +436,16 @@ void test('rejects a public listener, published port, or weakened container boun
   publicRedisExporter.services['redis-exporter'].ports = ['9121:9121'];
   assert.throws(
     () => validateExporterCompose(publicRedisExporter),
-    /must not publish ports/,
+    /redis-exporter must publish only on loopback/,
+  );
+
+  const sharedRedisExporter = validExporterCompose();
+  sharedRedisExporter.services['redis-exporter'].environment = {
+    REDIS_ADDR: 'redis://redis:6379',
+  };
+  assert.throws(
+    () => validateExporterCompose(sharedRedisExporter),
+    /target redis-production as aihub_exporter/,
   );
 
   const publicPrometheus = validExporterCompose();
@@ -448,10 +460,10 @@ void test('rejects a public listener, published port, or weakened container boun
 
   const missingRedisNetwork = validExporterCompose();
   assert.ok(missingRedisNetwork.services['redis-exporter'].networks);
-  delete missingRedisNetwork.services['redis-exporter'].networks.redis;
+  missingRedisNetwork.services['redis-exporter'].networks = { monitoring: {} };
   assert.throws(
     () => validateExporterCompose(missingRedisNetwork),
-    /Redis network/,
+    /AIHUB Redis network/,
   );
 
   const missingBudget = validExporterCompose();

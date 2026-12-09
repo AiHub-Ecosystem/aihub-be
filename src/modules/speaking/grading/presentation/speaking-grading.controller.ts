@@ -27,12 +27,12 @@ import {
   type GradedPipelineEnginePort,
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
+import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
+import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/authenticated-request';
-import { GradedRequest } from '@/modules/identity/shared/presentation/graded-request.decorator';
-import { RequireOperation } from '@/modules/identity/shared/presentation/require-operation.decorator';
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   RUNTIME_PRESENTATION_CONFIGURATION,
   type RuntimePresentationConfiguration,

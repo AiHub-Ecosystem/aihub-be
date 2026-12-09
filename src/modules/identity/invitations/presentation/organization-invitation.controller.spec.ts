@@ -21,7 +21,7 @@ import { verifiedUserAccessToken } from '@/modules/auth/testing/stubs/user-acces
 import type {
   UserAccessTokenIssuerPort,
   UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import {
   IDEMPOTENCY_SERVICE,
   type IdempotencyExecutionInput,
@@ -47,7 +47,7 @@ import {
   type OrganizationMembershipRole,
   type OrganizationMembershipStatus,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   applyTestAuthModuleOverrides,
   createTestAuthMocks,

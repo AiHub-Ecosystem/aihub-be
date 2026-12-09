@@ -16,7 +16,7 @@ import { InboundTraceContextPropagator } from '@/common/observability/tracing/in
 import { downstreamUrlAttributes } from '@/common/observability/tracing/span-sanitizers';
 import { ResendEmailSender } from '@/modules/auth/email-delivery/infrastructure/resend/resend-email.sender';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
-import { fetchRemoteJwks } from '@/modules/identity/user-assertions/infrastructure/jwks-remote-fetch';
+import { fetchRemoteJwks } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-remote-fetch';
 
 interface Received {
   readonly path: string | undefined;

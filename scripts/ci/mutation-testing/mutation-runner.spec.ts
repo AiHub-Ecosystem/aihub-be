@@ -29,7 +29,7 @@ const MUTATION_TARGETS = [
   'src/modules/gateway/admission/application/rate-limit-window.ts',
   'src/modules/gateway/admission/application/sandbox-dispatch-budget-policy.ts',
   'src/modules/metering/quota/application/quota-period.ts',
-  'src/modules/auth/web-sessions/application/refresh-token-rotation-policy.ts',
+  'src/modules/auth/web-sessions/application/refresh/refresh-token-rotation-policy.ts',
   'src/modules/auth/mfa/application/mfa-policy.ts',
   'src/modules/identity/membership/application/organization-admission.ts',
   'src/modules/auth/rate-limit/application/auth-caller-group.ts',

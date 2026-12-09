@@ -1,7 +1,8 @@
 import { isRecord } from '@/common/is-record';
-import type {
-  UsageRetentionBatch,
-  UsageRetentionPort,
+import {
+  type UsageRetentionBatch,
+  type UsageRetentionPort,
+  calculateUsageRetentionCutoff,
 } from '@/modules/metering/usage-recording/application/retention/usage-retention';
 import type { WritingChartRevocationAuditRepositoryPort } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-revocation.port';
 import { effectiveMaintenanceTime } from '../../../scripts/cli/operator-safety.cjs';
@@ -60,8 +61,12 @@ class ClockAwareUsageRetentionPort implements UsageRetentionPort {
     },
   ];
 
-  async pruneBatch(request: { cutoff: Date; batchSize: number }) {
-    const eligible = this.rows.filter((row) => row.createdAt < request.cutoff);
+  constructor(private readonly databaseNow: Date) {}
+
+  async pruneBatch() {
+    // Mirrors the database function: cutoff computed inside from the DB clock.
+    const cutoff = calculateUsageRetentionCutoff(this.databaseNow);
+    const eligible = this.rows.filter((row) => row.createdAt < cutoff);
     for (const row of eligible) this.rows.splice(this.rows.indexOf(row), 1);
     const last = eligible.at(-1);
     return last === undefined
@@ -162,7 +167,7 @@ describe('runUsagePruneCommand', () => {
     const processNow = new Date('2026-12-01T00:00:00.000Z');
     const databaseNow = new Date('2026-11-01T00:00:00.000Z');
     const maintenanceClock = effectiveMaintenanceTime(processNow, databaseNow);
-    const repository = new ClockAwareUsageRetentionPort();
+    const repository = new ClockAwareUsageRetentionPort(databaseNow);
     const lines: string[] = [];
 
     await runUsagePruneCommand({

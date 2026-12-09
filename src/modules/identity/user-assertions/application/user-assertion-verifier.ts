@@ -6,8 +6,8 @@ import {
   type PublicJsonWebKeySet,
   parsePublicJsonWebKeySet,
 } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import { SANDBOX_ASSERTION_AUDIENCE } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-signer.port';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
-import { SANDBOX_ASSERTION_AUDIENCE } from './sandbox-assertion-signer.port';
 import type {
   UserAssertionCryptoPort,
   UserAssertionProtectedHeader,

@@ -23,9 +23,9 @@ import {
   type GradedPipelineEnginePort,
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
-import { GradedRequest } from '@/modules/identity/shared/presentation/graded-request.decorator';
-import { RequireOperation } from '@/modules/identity/shared/presentation/require-operation.decorator';
+import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
+import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { isAllowedTask1ImageUrl } from '@/modules/writing/grading/domain/task1-image-url.policy';
 
 const TASK1_OPERATION = 'writing.task1.grade' as const;

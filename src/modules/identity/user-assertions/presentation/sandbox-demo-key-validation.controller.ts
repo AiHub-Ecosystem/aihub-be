@@ -19,12 +19,12 @@ import {
 } from '@/contracts/sandbox/demo-key-validation';
 import { WebSessionClientGuard } from '@/modules/auth/public/web-sessions';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { SandboxDemoKeyValidationGuard } from '@/modules/identity/api-keys/presentation/sandbox-demo-key-validation.guard';
+import { SandboxDemoKeyValidationGuard } from '@/modules/identity/api-keys/presentation/guards/sandbox-demo-key-validation.guard';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/authenticated-request';
-import { ValidateSandboxDemoKey } from '@/modules/identity/user-assertions/application/validate-sandbox-demo-key';
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { ValidateSandboxDemoKey } from '@/modules/identity/user-assertions/application/sandbox/validate-sandbox-demo-key';
 
 interface ValidationEnvelope {
   readonly data: SandboxDemoKeyValidationResponse;

@@ -1501,3 +1501,33 @@ tests:
               summary: "An AIHUB or asset TLS certificate expires within 14 days"
               description: "Certificate expiry probe target api-ielts-speaking.aihubproduction.com:443 is within 14 days."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates
+
+  # ADR-0245: each AIHUB Redis warns at 75% of its own maxmemory (spec 04-redis F.6).
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{job="aihub-redis",instance="production",host="production",redis="production"}'
+        values: "201326592 201326593x6"
+      - series: 'redis_memory_max_bytes{job="aihub-redis",instance="production",host="production",redis="production"}'
+        values: "268435456x7"
+      - series: 'redis_memory_used_bytes{job="aihub-redis",instance="sandbox",host="production",redis="sandbox"}'
+        values: "201326593x7"
+      - series: 'redis_memory_max_bytes{job="aihub-redis",instance="sandbox",host="production",redis="sandbox"}'
+        values: "0x7"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AIHUBRedisMemoryAboveBound
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AIHUBRedisMemoryAboveBound
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-redis
+              instance: production
+              host: production
+              redis: production
+            exp_annotations:
+              summary: "AIHUB Redis used more than 75% of its maxmemory"
+              description: "production Redis memory is above 75% of its own maxmemory (spec 04-redis F.6). It runs noeviction, so writes fail when it is full."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#redis

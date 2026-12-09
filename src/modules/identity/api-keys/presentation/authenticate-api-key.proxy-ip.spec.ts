@@ -11,8 +11,8 @@ import type {
   ApiKeyRepositoryPort,
   AuthFailureCounterPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';
-import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/request-environment';
+import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import type { RequestEnvironmentConfig } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { authenticateApiKey } from './authenticate-api-key';
 
 const REQUEST_CONFIG: RequestEnvironmentConfig = {

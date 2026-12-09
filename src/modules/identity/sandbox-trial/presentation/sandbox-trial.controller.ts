@@ -27,7 +27,7 @@ import {
 import {
   type RequestEnvironmentConfig,
   resolveAihubEnvironment,
-} from '@/modules/identity/shared/presentation/request-environment';
+} from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { SandboxTrialClientGuard } from './sandbox-trial-client.guard';
 import { recordSandboxTrialIssuance } from './sandbox-trial-issuance-metric';

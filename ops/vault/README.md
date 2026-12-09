@@ -15,6 +15,7 @@ secret/aihub/{environment}/seaweedfs
 secret/aihub/{environment}/resend
 secret/aihub/{environment}/user-access-jwt
 secret/aihub/{environment}/database
+secret/aihub/{environment}/database-migration
 secret/aihub/{environment}/database-pooler
 secret/aihub/{environment}/redis
 secret/aihub/sandbox/sandbox-assertion
@@ -31,9 +32,12 @@ production host, each read by its own AppRole and Vault Agent
 Only the Sandbox realm holds `sandbox-assertion`, and both realms read the
 Shared connections at `secret/aihub/shared/email-limits`.
 
-All bundles except database, Redis, and sandbox-assertion are part of the V1
-runtime-secret document. Those three bundles are rendered into a separate
-connection document because they are process bootstrap configuration. The
+All bundles except database, Redis, sandbox-assertion, and database-migration
+are part of the V1
+runtime-secret document. Those bundles are rendered into separate
+documents because they are process bootstrap configuration. The
+`database-migration` bundle renders into its own host directory (ADR-0246)
+and only `migrate`/`migrate-sandbox` mount it. The
 Speaking question catalog uses the SeaweedFS bundle to create short-lived read
 URLs for the public sample-audio endpoint, and the Resend bundle supplies the
 verification-email provider credential. The `web-session` bundle holds the one
@@ -175,6 +179,12 @@ field.
   `redis.json` has `sandbox_url` (the `redis-sandbox` instance) and,
   optionally, `sandbox_identity_cache_hmac_key`; `sandbox-assertion.json`
   holds the signer. Pooler URLs take the same `sandbox_` prefix.
+- **Migration bundle** (ADR-0246): `database-migration.json` has only `url`
+  (Production) or `sandbox_url` (Sandbox) — the owner-role URL
+  (`aihub_production_owner` / `aihub_sandbox_owner`). The runtime `database`
+  bundle's URL is the runtime role (`aihub_production_runtime` /
+  `aihub_sandbox_runtime`) and never carries the owner credential. Each
+  tier's policy reads only its own `secret/aihub/<tier>/database-migration`.
 
 `sandbox_control_plane_read_url` is a Shared connection: a least-privilege
 Postgres login for the Sandbox process that can select the Organization,
@@ -184,8 +194,9 @@ and update only `api_keys.last_used_at`. It cannot change control-plane data.
 
 `email-limits.json` holds `email_send_budget_url`, a dedicated login on the
 Production database with access only to `email_daily_send_budgets`, and
-`email_send_rate_url`, the dedicated shared Redis connection for the Resend
-account-wide email pace. Every deployment using the Resend account shares both.
+`email_send_rate_url`, the `aihub_email_limiter` user on `redis-production`
+(`redis://aihub_email_limiter:<password>@redis-production:6379/2`, ADR-0245),
+for the Resend account-wide email pace. Every deployment using the Resend account shares both.
 The WAL URLs are direct PostgreSQL connections for dedicated `LOGIN
 REPLICATION` users with `pg_monitor` access, one per environment database.
 They bypass PgBouncer and are not pooler credentials.
@@ -222,11 +233,12 @@ the application runtime identity cannot read it.
 
 Use a dedicated Redis ACL user limited to the two keys the limiter touches: the
 pacing key `aihub:resend:email-send-rate:last-reservation-ms` and the
-provider-outage state `aihub:resend:email-provider-outage` (ADR-0122). Create it
-with exactly this grant, replacing `<password>` and `<limiter-db>`:
+provider-outage state `aihub:resend:email-provider-outage` (ADR-0122). Declare it
+in the `redis-production` config file with exactly this grant, replacing
+`<password>` and `<limiter-db>` (`2`):
 
 ```text
-ACL SETUSER aihub_email_limiter on ><password> resetkeys ~aihub:resend:email-send-rate:last-reservation-ms ~aihub:resend:email-provider-outage -@all +select|<limiter-db> +client|setinfo +info +eval +time +get +set +hget +hmget +hset +hdel +pexpire +del
+user aihub_email_limiter on ><password> resetkeys ~aihub:resend:email-send-rate:last-reservation-ms ~aihub:resend:email-provider-outage -@all +select|<limiter-db> +client|setinfo +info +eval +time +get +set +hget +hmget +hset +hdel +pexpire +del
 ```
 
 `SELECT` is limited to the limiter database; `CLIENT SETINFO` and `INFO` are
@@ -235,9 +247,8 @@ call. `redis-email-send-rate-limiter.acl.spec.ts` compares this line with the
 keys and commands in the source, so a script that reads a new key or runs a new
 command fails CI until this grant is updated. Redis refuses an ungranted key with
 `NOPERM` and the limiter then reports itself unavailable, so no email is sent;
-apply any change to this line to the running Redis too. Persist the user with
-`ACL SAVE` against a configured, durable ACL file before storing its URL in
-Vault. Verify authentication and a read-only script with that user, and use
+apply any change to this line to the config file and, with `ACL SETUSER`, to
+the running Redis. Verify authentication and a read-only script with that user, and use
 `ACL DRYRUN` to verify `SET` access without reserving a real send slot.
 
 Deliver both the Role ID and the Secret ID to Vault Agent through the
@@ -256,6 +267,12 @@ AIHUB runtime-secret provider. `templates/auth-mfa-secrets.json.ctmpl` renders
 the separate MFA keyring. `templates/connection-secrets.json.ctmpl` renders
 database, Redis, and sandbox bootstrap material. The email WAL login is rendered
 to its own `email-wal-secrets.json` file so N-1 images can ignore its new fields.
+`templates/database-migration.json.ctmpl` renders the owner URL to
+`database-migration.json` in the separate migration host directory
+(`AIHUB_MIGRATION_SECRETS_HOST_DIR` / `AIHUB_SANDBOX_MIGRATION_SECRETS_HOST_DIR`),
+mounted only by `migrate`/`migrate-sandbox`. Provision the
+`database-migration` bundle before deploying the Agent template that renders
+it: the Agent health check requires the rendered file.
 `agent/aihub-pgbouncer.hcl`
 and its three templates render PgBouncer config, per-app userlist credentials,
 and the dedicated exporter credential into a separate host directory. Set

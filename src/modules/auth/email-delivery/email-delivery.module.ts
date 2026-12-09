@@ -11,7 +11,7 @@ import {
   RESEND_WEBHOOK_EVENT_PURGER,
   type ResendWebhookEventPurger,
 } from '@/modules/auth/email-deliverability/public';
-import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository';
+import { PostgresEmailCredentialRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository';
 import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
@@ -76,15 +76,6 @@ import {
 } from './application/ports/email-sender.port';
 import { emailDailySendBudgetLimits } from './application/send-policy/email-send-daily-budget.policy';
 import {
-  EMAIL_OUTBOX_RECONCILE_INTERVAL_MS,
-  EmailOutboxPollerScheduler,
-  emailOutboxLeaseOwner,
-  reportEmailProviderConfigurationFailure,
-  reportTerminalEmailDeliveryFailure,
-  reportUndeliverableKeyHeldDispatch,
-  reportUnrecognisedEmailPayload,
-} from './infrastructure/email-outbox-poller.scheduler';
-import {
   recordEmailOutboxBackpressureRefusal,
   recordEmailOutboxFirstHandoff,
   recordEmailProviderMessageIdParseError,
@@ -93,12 +84,21 @@ import {
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
 import { missingQueuedEmailPayloadKeyVersions } from './infrastructure/outbox-store/email-outbox-key-retention';
-import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres-email-dispatch-store';
-import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres-email-outbox-queue-age';
+import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
+import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres/postgres-email-outbox-queue-age';
 import { EmailOutboxWalConsumer } from './infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import { createEmailPayloadCipher } from './infrastructure/payload-cipher/email-payload-cipher';
-import { PostgresEmailDailySendBudget } from './infrastructure/postgres-email-daily-send-budget';
-import { PostgresEmailDeliveryRequestRepository } from './infrastructure/postgres-email-delivery-request.repository';
+import {
+  EMAIL_OUTBOX_RECONCILE_INTERVAL_MS,
+  EmailOutboxPollerScheduler,
+  emailOutboxLeaseOwner,
+  reportEmailProviderConfigurationFailure,
+  reportTerminalEmailDeliveryFailure,
+  reportUndeliverableKeyHeldDispatch,
+  reportUnrecognisedEmailPayload,
+} from './infrastructure/poller-scheduler/email-outbox-poller.scheduler';
+import { PostgresEmailDailySendBudget } from './infrastructure/postgres/postgres-email-daily-send-budget';
+import { PostgresEmailDeliveryRequestRepository } from './infrastructure/postgres/postgres-email-delivery-request.repository';
 import { RedisEmailSendRateLimiter } from './infrastructure/redis-rate-limiter/redis-email-send-rate-limiter';
 import { ResendEmailSender } from './infrastructure/resend/resend-email.sender';
 

@@ -36,9 +36,9 @@ import {
   MfaFake,
   RefreshTokenIssuerFake,
 } from '@/modules/auth/testing/local-auth.controller.spec-support';
-import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
-import { REFRESH_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/refresh-token.port';
-import { USER_ACCESS_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import { USER_ACCESS_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import { REFRESH_TOKEN_ISSUER } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import {

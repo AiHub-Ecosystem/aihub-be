@@ -9,7 +9,7 @@ import { Argon2PasswordHasher } from '@/modules/auth/local-credentials/infrastru
 import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-reset/infrastructure/postgres-password-reset-token.repository';
 import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
-import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh-token.port';
+import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
 import {

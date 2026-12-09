@@ -16,10 +16,9 @@ function aclGrant(): { keys: string[]; commands: string[] } {
   );
   const line = readme
     .split('\n')
-    .find((candidate) =>
-      candidate.startsWith('ACL SETUSER aihub_email_limiter'),
-    );
-  if (line === undefined) throw new Error('README has no ACL SETUSER line');
+    .find((candidate) => candidate.startsWith('user aihub_email_limiter '));
+  if (line === undefined)
+    throw new Error('README has no aihub_email_limiter user line');
   const tokens = line.split(' ');
   return {
     keys: tokens.filter((t) => t.startsWith('~')).map((t) => t.slice(1)),

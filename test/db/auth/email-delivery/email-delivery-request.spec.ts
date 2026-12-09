@@ -7,7 +7,7 @@ import {
   EMAIL_DELIVERY_KINDS,
   type EmailDeliveryTransaction,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
-import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
+import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 

@@ -5,9 +5,9 @@ import { prefixedIdGenerator } from '@/common/ids/prefixed-id';
 import type { ResendWebhookEventInput } from '@/modules/auth/email-deliverability/application/resend-webhook-receiver.port';
 import { PostgresResendWebhookReceiver } from '@/modules/auth/email-deliverability/infrastructure/postgres-resend-webhook-receiver';
 import { PostgresUndeliverableRecipientRepository } from '@/modules/auth/email-deliverability/infrastructure/postgres-undeliverable-recipient-operations';
-import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
 import { createEmailPayloadCipher } from '@/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher';
-import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
+import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import {
   UNDELIVERABLE_RECIPIENT_PURPOSE,
   assertRetainedKeyVersionsCoverLiveWindows,

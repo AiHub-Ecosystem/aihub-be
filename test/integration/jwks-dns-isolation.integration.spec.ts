@@ -8,7 +8,7 @@ import type {
   JwksCacheSnapshot,
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
-import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
 const cache: JwksCachePort = {
   getJwks: async (): Promise<JwksCacheSnapshot> => ({ generation: '0' }),

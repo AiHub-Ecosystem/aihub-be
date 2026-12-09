@@ -3,7 +3,7 @@ BEGIN;
 CREATE ROLE aihub_monitoring LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT CONNECT ON DATABASE aihub TO aihub_monitoring;
 
-CREATE SCHEMA aihub_monitoring AUTHORIZATION aihub_admin;
+CREATE SCHEMA aihub_monitoring AUTHORIZATION CURRENT_USER;
 REVOKE ALL ON SCHEMA aihub_monitoring FROM PUBLIC;
 
 CREATE FUNCTION aihub_monitoring.snapshot()
@@ -67,7 +67,7 @@ AS $function$
   SELECT metric, database_name, value FROM database_metrics
 $function$;
 
-ALTER FUNCTION aihub_monitoring.snapshot() OWNER TO aihub_admin;
+ALTER FUNCTION aihub_monitoring.snapshot() OWNER TO CURRENT_USER;
 REVOKE ALL ON FUNCTION aihub_monitoring.snapshot() FROM PUBLIC;
 GRANT USAGE ON SCHEMA aihub_monitoring TO aihub_monitoring;
 GRANT EXECUTE ON FUNCTION aihub_monitoring.snapshot() TO aihub_monitoring;

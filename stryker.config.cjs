@@ -26,7 +26,7 @@ const targets = {
     'src/modules/gateway/dispatch/infrastructure/protection/gradient2-concurrency-limiter.ts',
   ],
   auth: [
-    'src/modules/auth/web-sessions/application/refresh-token-rotation-policy.ts',
+    'src/modules/auth/web-sessions/application/refresh/refresh-token-rotation-policy.ts',
     'src/modules/auth/mfa/application/mfa-policy.ts',
     'src/modules/auth/rate-limit/application/auth-caller-group.ts',
     'src/modules/auth/email-delivery/application/send-policy/email-send-daily-budget.policy.ts',

@@ -1,0 +1,7 @@
+{{- $environment := env "AIHUB_VAULT_ENVIRONMENT" -}}
+{
+  {{- with secret (printf "secret/data/aihub/%s/database-migration" $environment) -}}
+  "url": {{ toJSON .Data.data.url }},
+  "sandbox_url": {{ toJSON .Data.data.sandbox_url }}
+  {{- end }}
+}

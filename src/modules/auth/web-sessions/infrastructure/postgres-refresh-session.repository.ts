@@ -19,8 +19,8 @@ import type {
   RefreshTokenRecord,
   RefreshTokenRotationResult,
   RotateRefreshTokenInput,
-} from '@/modules/auth/web-sessions/application/refresh-session-repository.port';
-import { decideRefreshTokenRotation } from '@/modules/auth/web-sessions/application/refresh-token-rotation-policy';
+} from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
+import { decideRefreshTokenRotation } from '@/modules/auth/web-sessions/application/refresh/refresh-token-rotation-policy';
 
 /** The account a Refresh Token belongs to; the token's account never changes. */
 const REFRESH_TOKEN_ACCOUNT_SQL =

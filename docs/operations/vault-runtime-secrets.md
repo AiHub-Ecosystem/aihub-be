@@ -32,7 +32,9 @@ during a temporary Vault/Agent outage; it does not read Vault per request.
 1. Apply the matching policy from `ops/vault/policies/` with an operator
    session. Never use the AIHUB runtime identity for policy administration.
 2. Create the KV v2 bundles: `ai-speaking`, `ai-writing`, `seaweedfs`,
-   `resend`, `user-access-jwt`, `database`, `redis`, and `sandbox-assertion`.
+   `resend`, `user-access-jwt`, `database`, and `redis`; the Sandbox realm also
+   holds `sandbox-assertion`, which Production neither renders nor may read
+   (ADR-0244).
    Before deploying an MFA writer, also provision `email-outbox`, `web-session`,
    and `auth-mfa`; the latter contains `current_key_id` and a JSON string of
    key IDs mapped to 32-byte base64 keys.

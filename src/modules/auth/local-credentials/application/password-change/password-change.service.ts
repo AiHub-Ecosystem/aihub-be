@@ -12,7 +12,7 @@ import {
   invalidCredentials,
   invalidUserAccessToken,
 } from '@/modules/auth/shared/application/local-auth-errors';
-import type { UserAccessSession } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import type { UserAccessSession } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type { PasswordChangeRepositoryPort } from './password-change-repository.port';
 import type { PasswordChangePort } from './password-change.port';
 

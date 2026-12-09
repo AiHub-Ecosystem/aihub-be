@@ -4,8 +4,8 @@ import {
   DEFAULT_ROSTER_PAGE_SIZE,
   MAX_ROSTER_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { decodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
-import { parsePageLimit } from '@/modules/identity/shared/presentation/page-limit';
+import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
+import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
 export interface RosterCursorPosition {
   readonly organizationId: string;

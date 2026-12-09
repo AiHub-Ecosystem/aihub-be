@@ -9,7 +9,7 @@ import {
   type EmailProviderResponse,
   type EmailSenderPort,
 } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
-import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/user-access-token.port';
+import type { UserAccessTokenIssuerPort } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import {
   type AcceptOrganizationInvitationInput,
   ORGANIZATION_INVITATION_ACCEPTANCE_RECORD,

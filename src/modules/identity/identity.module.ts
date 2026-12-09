@@ -66,18 +66,18 @@ import {
 } from './api-keys/application/organization-api-key.port';
 import { PostgresApiKeyRepository } from './api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from './api-keys/infrastructure/postgres-organization-api-key.repository';
-import { ApiKeyUserIdentityGuard } from './api-keys/presentation/api-key-user-identity.guard';
-import { ApiKeyGuard } from './api-keys/presentation/api-key.guard';
-import { OrganizationApiKeyController } from './api-keys/presentation/organization-api-key.controller';
+import { ApiKeyUserIdentityGuard } from './api-keys/presentation/guards/api-key-user-identity.guard';
+import { ApiKeyGuard } from './api-keys/presentation/guards/api-key.guard';
+import { PracticeContentApiKeyGuard } from './api-keys/presentation/guards/practice-content-api-key.guard';
+import { SandboxApiKeyGuard } from './api-keys/presentation/guards/sandbox-api-key.guard';
+import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/guards/sandbox-demo-key-validation.guard';
+import { OrganizationApiKeyController } from './api-keys/presentation/organization-api-key/organization-api-key.controller';
 import {
   CreateOrganizationApiKeyHandler,
   ListOrganizationApiKeysHandler,
   RevokeOrganizationApiKeyHandler,
   RotateOrganizationApiKeyHandler,
-} from './api-keys/presentation/organization-api-key.cqrs';
-import { PracticeContentApiKeyGuard } from './api-keys/presentation/practice-content-api-key.guard';
-import { SandboxApiKeyGuard } from './api-keys/presentation/sandbox-api-key.guard';
-import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/sandbox-demo-key-validation.guard';
+} from './api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
   ORGANIZATION_AUDIT_EVENT_READ,
   type OrganizationAuditEventReadPort,
@@ -170,7 +170,7 @@ import { createIdentityTransactionRunner } from './shared/infrastructure/postgre
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';
 import { RedisIdentityStore } from './shared/infrastructure/redis/redis-identity.store';
 import { SandboxManagementGuard } from './shared/presentation/sandbox-management.guard';
-import { UserIdentityGuard } from './shared/presentation/user-identity.guard';
+import { UserIdentityGuard } from './shared/presentation/user-identity/user-identity.guard';
 import {
   JWKS_CACHE,
   type JwksCachePort,
@@ -179,13 +179,14 @@ import {
   JWKS_KEY_PROVIDER,
   type JwksKeyProviderPort,
 } from './user-assertions/application/jwks-key-provider.port';
-import { MintSandboxAssertion } from './user-assertions/application/mint-sandbox-assertion';
-import { SANDBOX_ASSERTION_MINTER } from './user-assertions/application/sandbox-assertion-minter.port';
-import { SANDBOX_ASSERTION_POLICY } from './user-assertions/application/sandbox-assertion-policy.port';
+import { MintSandboxAssertion } from './user-assertions/application/sandbox/mint-sandbox-assertion';
+import { SANDBOX_ASSERTION_MINTER } from './user-assertions/application/sandbox/sandbox-assertion-minter.port';
+import { SANDBOX_ASSERTION_POLICY } from './user-assertions/application/sandbox/sandbox-assertion-policy.port';
 import {
   SANDBOX_ASSERTION_SIGNER,
   type SandboxAssertionSignerPort,
-} from './user-assertions/application/sandbox-assertion-signer.port';
+} from './user-assertions/application/sandbox/sandbox-assertion-signer.port';
+import { ValidateSandboxDemoKey } from './user-assertions/application/sandbox/validate-sandbox-demo-key';
 import {
   USER_ASSERTION_CRYPTO,
   type UserAssertionCryptoPort,
@@ -197,11 +198,10 @@ import {
 import { UserAssertionVerifier } from './user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from './user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from './user-assertions/application/user-identity-resolver.port';
-import { ValidateSandboxDemoKey } from './user-assertions/application/validate-sandbox-demo-key';
 import { EnvSandboxAssertionPolicy } from './user-assertions/infrastructure/env-sandbox-assertion-policy';
 import { JoseSandboxAssertionSigner } from './user-assertions/infrastructure/jose-sandbox-assertion-signer';
 import { JoseUserAssertionCrypto } from './user-assertions/infrastructure/jose-user-assertion-crypto';
-import { JwksKeyProvider } from './user-assertions/infrastructure/jwks-key-provider';
+import { JwksKeyProvider } from './user-assertions/infrastructure/jwks/jwks-key-provider';
 import { readSandboxSigningMaterial } from './user-assertions/infrastructure/sandbox-assertion.config';
 import { SandboxAssertionController } from './user-assertions/presentation/sandbox-assertion.controller';
 import { SandboxDemoKeyValidationController } from './user-assertions/presentation/sandbox-demo-key-validation.controller';

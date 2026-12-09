@@ -8,12 +8,12 @@ import {
 } from 'jose';
 
 import { invalidUserAccessToken } from '@/modules/auth/shared/application/local-auth-errors';
-import { isDpopPublicJwk } from '@/modules/auth/web-sessions/application/dpop-proof-key';
 import type {
   DpopProofInput,
   DpopProofVerifierPort,
   DpopReplayCachePort,
-} from '@/modules/auth/web-sessions/application/user-access-token-dpop.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
+import { isDpopPublicJwk } from '@/modules/auth/web-sessions/application/dpop-proof-key';
 
 export interface DpopProofVerifierConfig {
   readonly clockSkewSeconds: number;

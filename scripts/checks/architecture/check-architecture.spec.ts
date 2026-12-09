@@ -334,7 +334,7 @@ describe('cross-module import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/authenticated-request.ts',
+        'src/modules/identity/shared/presentation/user-identity/authenticated-request.ts',
       ),
     ).toBe(true);
     // Another Identity presentation file remains private.
@@ -412,7 +412,7 @@ describe('restricted-edge import rules', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/web-sessions/presentation/user-access-jwt.guard.ts',
+        'src/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard.ts',
       ),
     ).toBe(false);
     // The module composition root, which composes AuthModule into Identity.
@@ -721,7 +721,7 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       module: 'gateway',
       files: {
         'presentation/probe.spec.ts':
-          "import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/authenticated-request';\nexport type Probe = AuthenticatedRequest;\n",
+          "import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';\nexport type Probe = AuthenticatedRequest;\n",
       },
     },
   ].map(({ name, folder, rule, module, files }) => ({
@@ -882,7 +882,7 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/api-keys/presentation/api-key.guard.ts',
+        'src/modules/identity/api-keys/presentation/guards/api-key.guard.ts',
       ),
     ).toBe(true);
     // A file in the same folder that its module does not export stays private,
@@ -890,7 +890,7 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/api-keys/presentation/sandbox-api-key.guard.ts',
+        'src/modules/identity/api-keys/presentation/guards/sandbox-api-key.guard.ts',
       ),
     ).toBe(false);
   });
@@ -903,13 +903,13 @@ describe('cross-module import rule over the real tree', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/require-operation.decorator.ts',
+        'src/modules/identity/shared/presentation/access-control/require-operation.decorator.ts',
       ),
     ).toBe(true);
     expect(
       matches(
         pathNot,
-        'src/modules/identity/shared/presentation/graded-request.decorator.ts',
+        'src/modules/identity/shared/presentation/access-control/graded-request.decorator.ts',
       ),
     ).toBe(true);
     // A file that is neither exported nor a decorator stays private, which is
@@ -1145,7 +1145,7 @@ describe('external Auth import boundary fixtures', () => {
     expect(
       matches(
         pathNot,
-        'src/modules/auth/web-sessions/presentation/user-access-jwt.guard.ts',
+        'src/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard.ts',
       ),
     ).toBe(true);
     expect(
@@ -1180,8 +1180,8 @@ describe('external Auth import boundary fixtures', () => {
         "import '@/modules/auth/auth.module';",
         "import '@/modules/auth/public/email-outbox';",
         "import '@/modules/auth/email-delivery/application/ports/email-outbox.port';",
-        "import '@/modules/auth/web-sessions/presentation/user-access-jwt.guard';",
-        "import '@/modules/auth/web-sessions/presentation/web-session-client.guard';",
+        "import '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';",
+        "import '@/modules/auth/web-sessions/presentation/guards/web-session-client.guard';",
         'export const probe = true;',
         '',
       ].join('\n'),

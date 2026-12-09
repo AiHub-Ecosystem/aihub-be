@@ -2,7 +2,7 @@ import { createRequestContext } from '@/common/request-context/request-context.f
 import type {
   CreateOrganizationApiKeyRecordInput,
   CreateOrganizationApiKeyRecordResult,
-  OrganizationApiKeyPort,
+  OrganizationApiKeyCreationRecordPort,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { CreateOrganizationApiKey } from './create-organization-api-key';
 
@@ -39,7 +39,7 @@ class FakeMembership {
   }
 }
 
-class FakeApiKeys implements OrganizationApiKeyPort {
+class FakeApiKeys implements OrganizationApiKeyCreationRecordPort {
   created: CreateOrganizationApiKeyRecordInput[] = [];
 
   createApiKey(
@@ -47,18 +47,6 @@ class FakeApiKeys implements OrganizationApiKeyPort {
   ): Promise<CreateOrganizationApiKeyRecordResult> {
     this.created.push(input);
     return Promise.resolve({ kind: 'created', createdAt: CREATED_AT });
-  }
-
-  listApiKeys() {
-    return Promise.resolve([]);
-  }
-
-  rotateApiKey() {
-    return Promise.resolve({ kind: 'key_not_found' as const });
-  }
-
-  revokeApiKey() {
-    return Promise.resolve({ kind: 'key_not_found' as const });
   }
 }
 

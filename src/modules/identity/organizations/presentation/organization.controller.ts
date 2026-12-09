@@ -42,8 +42,8 @@ import {
 } from '@/modules/identity/organizations/application/rename-organization.port';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 
-import { bearerRequestContext } from '@/modules/identity/shared/presentation/bearer-request-context';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
+import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 
 function decodeOrganizationReplay(value: unknown): CreatedOrganization {
   if (!isRecord(value)) {

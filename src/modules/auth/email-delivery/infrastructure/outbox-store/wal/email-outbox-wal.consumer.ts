@@ -25,12 +25,12 @@ import {
   freeEmailWalPositions,
 } from '@/modules/auth/email-delivery/application/poller/email-wal-admission.policy';
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
-import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler';
 import { recordEmailOutboxUnsupportedKind } from '@/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics';
 import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
   isWalLsn,
 } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
+import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler';
 import {
   type WalCheckpoint,
   WalConnection,

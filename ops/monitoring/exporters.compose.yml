@@ -106,23 +106,26 @@ services:
     cpus: 0.10
     restart: unless-stopped
 
+  # One exporter for every AIHUB Redis on the Production host (ADR-0245).
+  # Prometheus scrapes /scrape?target=<uri>; the password file maps each
+  # aihub_exporter URI to its password. The Redis instances publish no port, so
+  # the exporter joins their network and publishes only on loopback.
   redis-exporter:
     image: ghcr.io/oliver006/redis_exporter:v1.93.0-alpine
-    profiles: [monitoring]
-    user: ${AIHUB_MONITORING_UID_GID:?set the monitoring host UID:GID}
+    profiles: [production]
+    user: ${AIHUB_PRODUCTION_UID_GID:?set the Production host UID:GID}
     command:
       - --web.listen-address=:9121
       - --config-command=-
     environment:
-      REDIS_ADDR: ${AIHUB_REDIS_EXPORTER_ADDRESS:?set the observed AIHUB Redis endpoint}
-      REDIS_USER: ${AIHUB_REDIS_EXPORTER_USER:?set the dedicated Redis exporter user}
-      REDIS_PASSWORD_FILE: /run/secrets/redis-exporter-password
+      REDIS_ADDR: redis://aihub_exporter@redis-production:6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis-exporter-passwords.json
     volumes:
-      - ${AIHUB_REDIS_EXPORTER_PASSWORD_FILE:?set the secret file path}:/run/secrets/redis-exporter-password:ro
+      - ${AIHUB_REDIS_EXPORTER_PASSWORD_FILE:?set the secret file path}:/run/secrets/redis-exporter-passwords.json:ro
+    ports:
+      - 127.0.0.1:9121:9121
     networks:
-      monitoring:
-        aliases: [aihub-redis-exporter]
-      redis:
+      backend:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -190,6 +193,8 @@ services:
       - ${AIHUB_MONITORING_GATEWAY:?set the observed monitoring Docker gateway}:19104:127.0.0.1:19104
       - -L
       - ${AIHUB_MONITORING_GATEWAY:?set the observed monitoring Docker gateway}:19105:127.0.0.1:19105
+      - -L
+      - ${AIHUB_MONITORING_GATEWAY:?set the observed monitoring Docker gateway}:19106:127.0.0.1:9121
       - ${AIHUB_TUNNEL_USER:?set the restricted tunnel user}@${AIHUB_PRODUCTION_HOST:?set the Production host}
     volumes:
       - ${AIHUB_MONITORING_SSH_KEY_FILE:?set the restricted tunnel key}:/run/secrets/id_ed25519:ro
@@ -206,9 +211,9 @@ networks:
   monitoring:
     external: true
     name: monitoring
-  redis:
+  backend:
     external: true
-    name: redis_default
+    name: aihub-production_backend
 
 volumes:
   aihub_prometheus_data:

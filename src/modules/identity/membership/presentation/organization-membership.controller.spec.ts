@@ -24,7 +24,7 @@ import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-
 import {
   USER_ACCESS_TOKEN_VERIFIER,
   type UserAccessTokenVerifierPort,
-} from '@/modules/auth/web-sessions/application/user-access-token.port';
+} from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type { OrganizationMembershipListPort } from '@/modules/identity/membership/application/organization-membership-list.port';
 import {
   ORGANIZATION_MEMBERSHIP_MUTATION,
@@ -36,7 +36,7 @@ import {
   type OrganizationMembershipPort,
   type OrganizationRosterOrganization,
 } from '@/modules/identity/membership/application/organization-membership.port';
-import { encodeCursor } from '@/modules/identity/shared/presentation/cursor-codec';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { rosterCursorScope } from './organization-roster-query';
 
 const ORGANIZATION_ROSTER_PATH =

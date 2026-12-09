@@ -16,19 +16,25 @@ import {
   identityRows,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import {
+  membershipDisabledAuditDraft,
+  ownerTransferredAuditDraft,
+  roleChangedAuditDraft,
+} from './postgres-organization-membership-mutation-audit';
+import {
+  mapHandledApiKeys,
+  mapUpdatedMembership,
+  mutationResult,
+  ownerRequired,
+} from './postgres-organization-membership-mutation-mapping';
+import {
   CHANGE_ROLE_SQL,
   DEMOTE_TRANSFER_CALLER_SQL,
   DISABLE_MEMBERSHIP_SQL,
   MEMBER_HANDLED_API_KEYS_SQL,
   PROMOTE_TRANSFER_TARGET_SQL,
+} from './postgres-organization-membership-mutation-sql';
+import {
   isLastActiveOwner,
-  mapHandledApiKeys,
-  mapUpdatedMembership,
-  membershipDisabledAuditDraft,
-  mutationResult,
-  ownerRequired,
-  ownerTransferredAuditDraft,
-  roleChangedAuditDraft,
   runAuthorizedMutation,
 } from './postgres-organization-membership-mutation-support';
 
