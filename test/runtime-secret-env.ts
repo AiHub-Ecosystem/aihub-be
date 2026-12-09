@@ -1,6 +1,22 @@
 import { createTestSigningKey } from '../scripts/checks/jest/test-signing-key.cjs';
 import { captureTestRuntimeEnvBaseline } from './support/runtime/test-runtime-configuration';
 
+// Node 22 has no native Symbol.dispose; it polyfills it only in the main
+// realm. Inside Jest's vm context the lookup is then undefined, so undici 8's
+// addAbortListener returns no remover and fetch cleanup throws
+// "removeAbortListener is not a function". Define the same symbols here,
+// in the test realm, only when missing.
+if (Object.getOwnPropertyDescriptor(Symbol, 'dispose') === undefined) {
+  Object.defineProperty(Symbol, 'dispose', {
+    value: Symbol.for('nodejs.dispose'),
+  });
+}
+if (Object.getOwnPropertyDescriptor(Symbol, 'asyncDispose') === undefined) {
+  Object.defineProperty(Symbol, 'asyncDispose', {
+    value: Symbol.for('nodejs.asyncDispose'),
+  });
+}
+
 process.env['NODE_ENV'] = 'test';
 process.env['AIHUB_RUNTIME_SECRET_SOURCE'] = 'env';
 process.env['AIHUB_TRUSTED_PROXY_IP'] = '127.0.0.1';
