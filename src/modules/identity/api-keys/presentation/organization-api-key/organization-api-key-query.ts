@@ -1,6 +1,7 @@
 import { isRecord } from '@/common/is-record';
 import type { ListOrganizationApiKeysQuery } from '@/contracts/organization/api-key';
 import type { OrganizationApiKeyCursorPosition } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
+import type { ApiKeyListPosition } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
@@ -25,10 +26,7 @@ export function isApiKeyCursorPosition(
 }
 
 export interface OrganizationApiKeyQuery {
-  readonly after?: {
-    readonly createdAt: Date;
-    readonly id: string;
-  };
+  readonly after?: ApiKeyListPosition;
   readonly limit: number;
 }
 
