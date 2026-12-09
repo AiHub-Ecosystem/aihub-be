@@ -1,6 +1,6 @@
 # ADR-0245: Each Runtime tier has its own Redis on the app host
 
-- Status: Accepted; implementation pending (#348).
+- Status: Accepted; implemented and released (#348).
 - Date: 2026-12-09
 - Approval: User accepted the recommended answers to Q1–Q11 in the issue #348 design discussion and confirmed the shared understanding on 2026-12-09.
 - Related issue: [#348](https://github.com/AiHub-Ecosystem/aihub-be/issues/348)
