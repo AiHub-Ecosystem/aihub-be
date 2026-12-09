@@ -26,6 +26,7 @@ import {
   recordLiveLocalTombstoneEviction,
 } from './api-key-cache-fence-metric';
 import {
+  type ApiKeyCacheClocks,
   readVerifiedApiKeyMiss,
   readVerifiedApiKeyRecord,
 } from './api-key-cache-reader';
@@ -49,6 +50,11 @@ interface LocalApiKeyTombstone {
  * fencing stale writes and guarding positive L1 hits. Evicting a live local
  * tombstone raises a lost-fence watermark that refuses every fill which began
  * before that invalidation (ADR-0242).
+ *
+ * Every process-local deadline is measured on the elapsed clock, so a wall
+ * clock step can neither stretch nor shorten an L1 entry (ADR-0247). The wall
+ * clock only reaches Redis metadata that other processes and the previous
+ * release read.
  */
 export class ApiKeyRedisCache implements ApiKeyCachePort {
   private readonly localApiKeys = new Map<string, LocalApiKeyEntry>();
@@ -58,16 +64,23 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
   >();
   private invalidationSequence = 0;
   private lostFenceWatermark = 0;
+  private readonly clocks: ApiKeyCacheClocks;
 
   constructor(
     private readonly client: RedisIdentityClient | undefined,
     private readonly hmacKey: Buffer | undefined,
-  ) {}
+    clocks: Partial<ApiKeyCacheClocks> = {},
+  ) {
+    this.clocks = {
+      wallNow: clocks.wallNow ?? (() => Date.now()),
+      elapsedNow: clocks.elapsedNow ?? (() => performance.now()),
+    };
+  }
 
   async get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
     const local = this.localApiKeys.get(hashHex);
     if (local !== undefined) {
-      if (local.expiresAt <= performance.now()) {
+      if (local.expiresAt <= this.clocks.elapsedNow()) {
         this.localApiKeys.delete(hashHex);
       } else if (local.value === null) {
         return null;
@@ -102,9 +115,14 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
           this.hmacKey,
           cacheKey,
           serialized,
+          this.clocks,
         );
         if (entry === undefined) return undefined;
-        this.rememberApiKey(hashHex, entry.record, entry.expiresAt);
+        this.rememberApiKey(
+          hashHex,
+          entry.record,
+          this.cappedLease(entry.expiresAt, API_KEY_CACHE_POSITIVE_TTL_SECONDS),
+        );
         return entry.record;
       }
 
@@ -116,9 +134,17 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
         this.hmacKey,
         missKey,
         serializedMiss,
+        this.clocks,
       );
       if (missEntry === undefined) return undefined;
-      this.rememberApiKey(hashHex, null, missEntry.expiresAt);
+      this.rememberApiKey(
+        hashHex,
+        null,
+        this.cappedLease(
+          missEntry.expiresAt,
+          API_KEY_CACHE_NEGATIVE_TTL_SECONDS,
+        ),
+      );
       return null;
     } catch {
       recordRedisUnavailable('api_key_cache');
@@ -127,9 +153,10 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
   }
 
   beginPositiveFill(): ApiKeyCacheFillTicket {
+    const ttlMs = shortenedTtl(API_KEY_CACHE_POSITIVE_TTL_SECONDS) * 1_000;
     return {
-      freshUntil:
-        Date.now() + shortenedTtl(API_KEY_CACHE_POSITIVE_TTL_SECONDS) * 1_000,
+      freshUntil: this.clocks.wallNow() + ttlMs,
+      elapsedFreshUntil: this.clocks.elapsedNow() + ttlMs,
       invalidationSequence: this.invalidationSequence,
     };
   }
@@ -139,10 +166,16 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     record: ApiKeyRecord,
     ticket = this.beginPositiveFill(),
   ): Promise<void> {
-    const lifetimeStartedAt = performance.now();
+    const elapsedNow = this.clocks.elapsedNow();
     const { freshUntil } = ticket;
-    const remainingMs = freshUntil - Date.now();
-    if (remainingMs <= 0) return;
+    const remainingMs = freshUntil - this.clocks.wallNow();
+    // A legacy ticket carries no elapsed deadline, so it falls back to its
+    // wall remainder capped at the maximum TTL.
+    const localExpiresAt =
+      ticket.elapsedFreshUntil ??
+      elapsedNow +
+        Math.min(remainingMs, API_KEY_CACHE_POSITIVE_TTL_SECONDS * 1_000);
+    if (localExpiresAt <= elapsedNow) return;
     if (
       this.hasLocalTombstone(hashHex) ||
       ticket.invalidationSequence < this.lostFenceWatermark
@@ -151,10 +184,13 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
       return;
     }
 
-    const ttlSeconds = Math.ceil(remainingMs / 1_000);
-    this.rememberApiKey(hashHex, record, lifetimeStartedAt + remainingMs);
+    this.rememberApiKey(hashHex, record, localExpiresAt);
+    // Redis still derives its TTL from the wall clock so the previous release
+    // reads what this one writes; a spent wall remainder skips only that write.
+    if (remainingMs <= 0) return;
     if (this.client === undefined || this.hmacKey === undefined) return;
 
+    const ttlSeconds = Math.ceil(remainingMs / 1_000);
     const cacheKey = apiKeyCacheKey(hashHex);
     const data = {
       type: 'record',
@@ -193,7 +229,11 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
       return Promise.resolve();
     }
     const ttlSeconds = shortenedTtl(API_KEY_CACHE_NEGATIVE_TTL_SECONDS);
-    this.rememberApiKey(hashHex, null, performance.now() + ttlSeconds * 1_000);
+    this.rememberApiKey(
+      hashHex,
+      null,
+      this.clocks.elapsedNow() + ttlSeconds * 1_000,
+    );
     // Keep misses in bounded L1; Redis eviction could reset the shared admission bucket.
     return Promise.resolve();
   }
@@ -245,7 +285,7 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
   private hasLocalTombstone(hashHex: string): boolean {
     const tombstone = this.localApiKeyTombstones.get(hashHex);
     if (tombstone === undefined) return false;
-    if (tombstone.expiresAt > performance.now()) return true;
+    if (tombstone.expiresAt > this.clocks.elapsedNow()) return true;
     this.localApiKeyTombstones.delete(hashHex);
     return false;
   }
@@ -257,14 +297,15 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
       hashHex,
       {
         expiresAt:
-          performance.now() + API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
+          this.clocks.elapsedNow() +
+          API_KEY_CACHE_TOMBSTONE_TTL_SECONDS * 1_000,
         invalidationSequence: this.invalidationSequence,
       },
       MAX_LOCAL_API_KEY_ENTRIES,
     );
     if (evicted === undefined) return;
     const [, oldest] = evicted;
-    if (oldest.expiresAt <= performance.now()) return;
+    if (oldest.expiresAt <= this.clocks.elapsedNow()) return;
     // The evicted hash loses its fence: refuse every fill that predates it.
     this.lostFenceWatermark = Math.max(
       this.lostFenceWatermark,
@@ -273,12 +314,24 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     recordLiveLocalTombstoneEviction();
   }
 
+  /**
+   * A Redis-derived lease follows PTTL (ADR-0247) but never outlasts the
+   * tier's own maximum, so an inflated or extended Redis TTL cannot widen the
+   * window a process may keep serving an entry.
+   */
+  private cappedLease(expiresAt: number, maxTtlSeconds: number): number {
+    return Math.min(
+      expiresAt,
+      this.clocks.elapsedNow() + maxTtlSeconds * 1_000,
+    );
+  }
+
   private rememberApiKey(
     hashHex: string,
     value: ApiKeyRecord | null,
     expiresAt: number,
   ): void {
-    if (expiresAt <= performance.now()) return;
+    if (expiresAt <= this.clocks.elapsedNow()) return;
     putBounded(
       this.localApiKeys,
       hashHex,

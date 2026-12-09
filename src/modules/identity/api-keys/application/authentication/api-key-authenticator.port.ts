@@ -63,7 +63,13 @@ export const API_KEY_REPOSITORY = Symbol('API_KEY_REPOSITORY');
  * and the invalidation sequence it must not predate once a fence is lost.
  */
 export interface ApiKeyCacheFillTicket {
+  /** Epoch wall-clock freshness metadata shared with Redis and N-1 readers. */
   readonly freshUntil: number;
+  /**
+   * Process-relative elapsed deadline bounding the local tier. Absent on
+   * legacy/N-1 tickets, whose fill falls back to a capped wall remainder.
+   */
+  readonly elapsedFreshUntil?: number;
   readonly invalidationSequence: number;
 }
 

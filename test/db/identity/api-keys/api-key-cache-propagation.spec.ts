@@ -258,8 +258,13 @@ describe('API-key cache propagation across Redis-backed instances', () => {
     },
   );
 
+  const REPLACEMENT_TTL_SECONDS = 2;
+  // ADR-0247: the local lease of an entry read from Redis comes from the PTTL
+  // read for its key, never from a persisted wall-clock deadline. The key is
+  // replaced between the fetch and that PTTL read, so the replacement's short
+  // TTL is what ends the lease, and the replacement is then read afresh.
   it.each(['record', 'legacy miss'] as const)(
-    'caps %s hydration to the fetched envelope deadline when PTTL is replaced',
+    'ends %s hydration at the PTTL read for its key when the key is replaced mid-read',
     async (kind) => {
       const clock = controlledClock(Date.now());
       const hash = hashApiKey(VALID_KEY);
@@ -283,7 +288,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
               record: replacement,
             }),
             'EX',
-            60,
+            REPLACEMENT_TTL_SECONDS,
           );
         } else {
           const positiveKey = apiKeyCacheKey(hash);
@@ -294,7 +299,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
               freshUntil: clock.now() + 60_000,
             }),
             'EX',
-            60,
+            REPLACEMENT_TTL_SECONDS,
           );
           await redis.set(
             positiveKey,
@@ -335,7 +340,7 @@ describe('API-key cache propagation across Redis-backed instances', () => {
       }
       await expect(store.get(hash)).resolves.toEqual(initialValue);
 
-      clock.advance(1_001);
+      clock.advance(REPLACEMENT_TTL_SECONDS * 1_000 + 1);
       await expect(store.get(hash)).resolves.toEqual(
         kind === 'record'
           ? { ...ACTIVE_RECORD, status: 'revoked' }
