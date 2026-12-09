@@ -118,7 +118,7 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
         log: () => undefined,
       });
       const authenticator = new ApiKeyAuthenticator(
-        new PostgresApiKeyRepository(identityClient),
+        new PostgresApiKeyRepository(identityClient, identityClient),
         store,
         failures,
         () => TEST_NOW,
@@ -301,7 +301,7 @@ it('uses organization B only for B while Redis is refused', async () => {
     log: () => undefined,
   });
   const authenticator = new ApiKeyAuthenticator(
-    new PostgresApiKeyRepository(identityClient),
+    new PostgresApiKeyRepository(identityClient, identityClient),
     store,
     failures,
     () => TEST_NOW,
@@ -394,7 +394,7 @@ describe('API-key authentication budgets while Redis is refused', () => {
       () => nowMs,
     );
     authenticator = new ApiKeyAuthenticator(
-      new PostgresApiKeyRepository(identityClient),
+      new PostgresApiKeyRepository(identityClient, identityClient),
       store,
       failures,
       () => TEST_NOW,

@@ -120,7 +120,10 @@ export function apiKeyRecordFromRow(value: unknown): ApiKeyRecord | undefined {
 }
 
 export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
-  constructor(private readonly client: IdentityRepositoryClient) {}
+  constructor(
+    private readonly readClient: IdentityRepositoryClient,
+    private readonly writeClient: IdentityRepositoryClient,
+  ) {}
 
   async findByHash(hashHex: string): Promise<ApiKeyRecord | null> {
     if (!/^[0-9a-f]{64}$/.test(hashHex)) {
@@ -142,7 +145,7 @@ export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
 
   private async lookup(hashHex: string) {
     try {
-      return (await identityRows(this.client, API_KEY_LOOKUP_SQL, [
+      return (await identityRows(this.readClient, API_KEY_LOOKUP_SQL, [
         Buffer.from(hashHex, 'hex'),
       ])) as readonly ApiKeyLookupRow[];
     } catch (error) {
@@ -160,7 +163,7 @@ export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
         usedAt.getTime() - API_KEY_LAST_USED_THROTTLE_MS,
       );
       await identityTransaction(
-        this.client,
+        this.writeClient,
         organizationId,
         async (transaction) => {
           await transaction.apiKey.updateMany({

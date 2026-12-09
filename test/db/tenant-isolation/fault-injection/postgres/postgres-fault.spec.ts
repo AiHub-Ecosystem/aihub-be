@@ -152,7 +152,7 @@ describe.each<[FaultMode, number]>([
   it('fails API-key lookup and usage writes as a retryable outage inside the bound, then recovers without leaking connections', async () => {
     const holder = createPrismaClient('integration-test', proxiedUrl);
     const authenticator = new ApiKeyAuthenticator(
-      new PostgresApiKeyRepository(holder.prisma),
+      new PostgresApiKeyRepository(holder.prisma, holder.prisma),
       noCache,
       noFailures,
       () => TEST_NOW,
@@ -210,7 +210,7 @@ async function callsOverSlowLink(slowMs: number) {
   await slow.proxy.setMode('slow');
   const holder = createPrismaClient('integration-test', slow.url);
   const authenticator = new ApiKeyAuthenticator(
-    new PostgresApiKeyRepository(holder.prisma),
+    new PostgresApiKeyRepository(holder.prisma, holder.prisma),
     noCache,
     noFailures,
     () => TEST_NOW,

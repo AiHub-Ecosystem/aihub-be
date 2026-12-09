@@ -348,7 +348,7 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
     // The key a closed member created still authenticates its Organization.
     const keyHash = createHash('sha256').update('ak_bob', 'utf8').digest('hex');
     await expect(
-      new PostgresApiKeyRepository(client).findByHash(keyHash),
+      new PostgresApiKeyRepository(client, client).findByHash(keyHash),
     ).resolves.toMatchObject({ status: 'active' });
 
     // Closing again records nothing new.

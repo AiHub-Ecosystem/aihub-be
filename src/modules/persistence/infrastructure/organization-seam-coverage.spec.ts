@@ -449,7 +449,7 @@ const groups: readonly Group[] = [
     prototype: PostgresApiKeyRepository.prototype,
     scoped: {
       touchLastUsed: (client) =>
-        new PostgresApiKeyRepository(client).touchLastUsed(
+        new PostgresApiKeyRepository(client, client).touchLastUsed(
           ORG,
           'key_01J00000000000000000000001',
           NOW,

@@ -201,9 +201,10 @@ describe('organization API key creation against PostgreSQL', () => {
 
     // The two sides encode the same hash differently (hex in, bytea out), so
     // a created key that authentication cannot find is a real failure mode.
-    const found = await new PostgresApiKeyRepository(apiKeys).findByHash(
-      generated.hash,
-    );
+    const found = await new PostgresApiKeyRepository(
+      apiKeys,
+      apiKeys,
+    ).findByHash(generated.hash);
     expect(found?.apiKeyId).toBe(generated.id);
     expect(found?.organizationId).toBe(ORGANIZATION_ID);
     expect(found?.scopes).toEqual(['writing.grade']);
@@ -449,7 +450,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
     await seedOrganization();
 
     await expect(
-      new PostgresApiKeyRepository(apiKeys).findByHash(
+      new PostgresApiKeyRepository(apiKeys, apiKeys).findByHash(
         generateOrganizationApiKey().hash,
       ),
     ).resolves.toBeNull();
@@ -459,7 +460,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
     await seedOrganization();
 
     await expect(
-      new PostgresApiKeyRepository(apiKeys).findByHash('not-a-digest'),
+      new PostgresApiKeyRepository(apiKeys, apiKeys).findByHash('not-a-digest'),
     ).rejects.toThrow('Identity lookup hash is invalid');
   });
 
@@ -469,7 +470,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
       organizationId: ORGANIZATION_ID,
       name: 'Prod backend',
     });
-    const store = new PostgresApiKeyRepository(apiKeys);
+    const store = new PostgresApiKeyRepository(apiKeys, apiKeys);
 
     const first = new Date('2026-09-22T12:34:56.000Z');
     await store.touchLastUsed(ORGANIZATION_ID, apiKeyId, first);
@@ -495,7 +496,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
                ARRAY['writing.grade'], ARRAY['production'])`,
       [key.id, ORGANIZATION_ID, key.hash, key.prefix],
     );
-    const repository = new PostgresApiKeyRepository(apiKeys);
+    const repository = new PostgresApiKeyRepository(apiKeys, apiKeys);
     const touchLastUsed = jest.spyOn(repository, 'touchLastUsed');
     let now = new Date('2026-11-19T12:00:00.000Z');
     const authenticator = new ApiKeyAuthenticator(
@@ -549,7 +550,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
       name: 'Other backend',
     });
 
-    await new PostgresApiKeyRepository(apiKeys).touchLastUsed(
+    await new PostgresApiKeyRepository(apiKeys, apiKeys).touchLastUsed(
       ORGANIZATION_ID,
       apiKeyId,
       new Date('2026-09-22T12:34:56.000Z'),
@@ -562,7 +563,7 @@ describe('API-key lookup and last-used tracking against PostgreSQL', () => {
     const unreachable = createPostgresIdentityClient(
       `${testDatabaseUrl().replace(/\/[^/]*$/, '')}/aihub_absent_database`,
     );
-    const store = new PostgresApiKeyRepository(unreachable);
+    const store = new PostgresApiKeyRepository(unreachable, unreachable);
 
     try {
       const error = await store
@@ -695,7 +696,7 @@ describe('organization API key rotation against PostgreSQL', () => {
     // The acceptance criterion is about authentication, and the two coincide
     // only while the authenticator reads that column the way a test assumes.
     const authenticator = new ApiKeyAuthenticator(
-      new PostgresApiKeyRepository(apiKeys),
+      new PostgresApiKeyRepository(apiKeys, apiKeys),
       emptyCache(),
       NO_FAILURES,
     );
@@ -755,7 +756,7 @@ describe('organization API key rotation against PostgreSQL', () => {
       allowedEnvironments: ['sandbox'],
     });
     const authenticator = new ApiKeyAuthenticator(
-      new PostgresApiKeyRepository(apiKeys),
+      new PostgresApiKeyRepository(apiKeys, apiKeys),
       emptyCache(),
       NO_FAILURES,
     );
@@ -981,7 +982,7 @@ describe('organization API key revocation against PostgreSQL', () => {
     // The criterion is about authentication, not about a column: the two
     // coincide only while the authenticator reads that column as assumed.
     const authenticator = new ApiKeyAuthenticator(
-      new PostgresApiKeyRepository(apiKeys),
+      new PostgresApiKeyRepository(apiKeys, apiKeys),
       {
         get: async () => undefined,
         beginPositiveFill: () => ({

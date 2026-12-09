@@ -227,7 +227,7 @@ function buildActors(
     controlledRedisClient(redisB, controlsB),
     HMAC_KEY,
   );
-  const pgRepo = new PostgresApiKeyRepository(identityClient);
+  const pgRepo = new PostgresApiKeyRepository(identityClient, identityClient);
   const barrierRepoA = new BarrierRepository(pgRepo);
   const barrierRepoB = new BarrierRepository(pgRepo);
   const authenticatorA = new ApiKeyAuthenticator(

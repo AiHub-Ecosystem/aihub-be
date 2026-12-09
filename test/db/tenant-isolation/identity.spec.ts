@@ -58,7 +58,7 @@ beforeAll(() => {
   );
   failureCounter = new RedisAuthFailureCounter('', redisClients.identity);
   authenticator = new ApiKeyAuthenticator(
-    new PostgresApiKeyRepository(identityClient),
+    new PostgresApiKeyRepository(identityClient, identityClient),
     identityStore,
     failureCounter,
     () => TEST_NOW,

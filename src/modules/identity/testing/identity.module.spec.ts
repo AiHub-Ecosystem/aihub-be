@@ -84,6 +84,7 @@ function createClient(
   const transactionClient = {
     $queryRawUnsafe: query,
     organizationIdentityConfig: { findFirst: findConfig },
+    apiKey: { updateMany: jest.fn(async () => ({ count: 0 })) },
   };
   const transaction = jest.fn(
     async (callback: (client: typeof transactionClient) => Promise<unknown>) =>
@@ -161,6 +162,14 @@ describe('IdentityModule database read wiring', () => {
     expect(writer.query).toHaveBeenCalledTimes(1);
     expect(replica.query).not.toHaveBeenCalled();
 
+    await apiKeys.touchLastUsed(
+      'org_acme',
+      'ak_backend',
+      new Date('2026-09-22T00:00:00.000Z'),
+    );
+    expect(writer.transaction).toHaveBeenCalledTimes(1);
+    expect(replica.transaction).not.toHaveBeenCalled();
+
     const configs = module.get<OrganizationIdentityConfigRepositoryPort>(
       ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
     );
@@ -191,7 +200,7 @@ describe('IdentityModule database read wiring', () => {
         limit: 10,
       }),
     ).resolves.toEqual([]);
-    expect(writer.transaction).toHaveBeenCalledTimes(2);
+    expect(writer.transaction).toHaveBeenCalledTimes(3);
     expect(replica.transaction).not.toHaveBeenCalled();
 
     writer.query.mockRejectedValueOnce(

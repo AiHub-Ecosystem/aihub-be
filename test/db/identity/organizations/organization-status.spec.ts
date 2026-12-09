@@ -25,7 +25,7 @@ beforeAll(() => {
   client = createPostgresIdentityClient(url);
   apiKeyStore = createPostgresIdentityClient(url);
   repository = new PostgresOrganizationStatusRepository(client);
-  apiKeys = new PostgresApiKeyRepository(apiKeyStore);
+  apiKeys = new PostgresApiKeyRepository(apiKeyStore, apiKeyStore);
 });
 
 afterAll(async () => {

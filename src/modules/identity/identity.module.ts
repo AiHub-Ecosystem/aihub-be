@@ -303,9 +303,11 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: API_KEY_REPOSITORY,
-      inject: [IDENTITY_READ_CLIENT],
-      useFactory: (client: IdentityTransactionClient) =>
-        new PostgresApiKeyRepository(client),
+      inject: [IDENTITY_READ_CLIENT, IDENTITY_TRANSACTION_CLIENT],
+      useFactory: (
+        readClient: IdentityTransactionClient,
+        writeClient: IdentityTransactionClient,
+      ) => new PostgresApiKeyRepository(readClient, writeClient),
     },
     {
       provide: ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
