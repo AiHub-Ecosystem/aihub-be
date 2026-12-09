@@ -5,7 +5,10 @@ import {
   organizationApiKeyView,
 } from '@/modules/identity/api-keys/application/organization-api-key-view';
 
-import type { OrganizationApiKeyPort } from '@/modules/identity/api-keys/application/organization-api-key.port';
+import type {
+  ApiKeyListPosition,
+  OrganizationApiKeyPort,
+} from '@/modules/identity/api-keys/application/organization-api-key.port';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { admitOrganizationApiKey } from '@/modules/identity/membership/public/organization-admission';
 
@@ -14,10 +17,7 @@ export interface ListOrganizationApiKeysCommand {
   readonly userId: string;
   readonly organizationId: string;
   /** Keyset position from a previous page's `next`; absent reads the first page. */
-  readonly after?: {
-    readonly createdAt: Date;
-    readonly id: string;
-  };
+  readonly after?: ApiKeyListPosition;
   readonly limit: number;
 }
 

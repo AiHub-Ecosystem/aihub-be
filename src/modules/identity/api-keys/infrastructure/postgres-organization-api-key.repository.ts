@@ -9,6 +9,7 @@ import {
 import type {
   CreateOrganizationApiKeyRecordInput,
   CreateOrganizationApiKeyRecordResult,
+  FindApiKeyRecordInput,
   ListOrganizationApiKeysInput,
   OrganizationApiKeyPort,
   OrganizationApiKeyRecord,
@@ -38,7 +39,6 @@ import {
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
-import { isValidPageRequest } from '@/modules/identity/shared/infrastructure/page-request';
 import {
   type IdentityRepositoryClient,
   identityRows,
@@ -306,12 +306,19 @@ export class PostgresOrganizationApiKeyRepository
     input: ListOrganizationApiKeysInput,
   ): Promise<readonly OrganizationApiKeyRecord[]> {
     if (
+      typeof input.limit !== 'number' ||
+      !Number.isInteger(input.limit) ||
+      input.limit <= 0 ||
+      (input.after !== undefined &&
+        (!(input.after.createdAt instanceof Date) ||
+          Number.isNaN(input.after.createdAt.getTime()) ||
+          typeof input.after.id !== 'string' ||
+          input.after.id.trim().length === 0)) ||
       !isOrganizationContextAllowed(input.context, {
         kind: 'required',
         organizationId: input.organizationId,
       }) ||
-      input.organizationId.trim().length === 0 ||
-      !isValidPageRequest(input.limit, input.after)
+      input.organizationId.trim().length === 0
     ) {
       throw identityStoreError('Identity API key query is invalid');
     }
@@ -361,6 +368,50 @@ export class PostgresOrganizationApiKeyRepository
       }
       return record;
     });
+  }
+
+  async findApiKeyRecord(
+    input: FindApiKeyRecordInput,
+  ): Promise<OrganizationApiKeyRecord | undefined> {
+    if (
+      !isOrganizationContextAllowed(input.context, {
+        kind: 'required',
+        organizationId: input.organizationId,
+      }) ||
+      input.organizationId.trim().length === 0 ||
+      input.apiKeyId.trim().length === 0
+    ) {
+      throw identityStoreError('Identity API key query is invalid');
+    }
+
+    // Rotation's lookup, not the inventory read: every status-filtered row is
+    // found by id within its Organization, internal ones included, exactly as
+    // the pre-pagination scan found them (ADR-0248 leaves rotation mechanics
+    // to #937). Only active rows qualify, again as the scan saw them.
+    let row: unknown;
+    try {
+      row = await this.scoped(input.organizationId, async (transaction) =>
+        transaction.apiKey.findFirst({
+          where: {
+            id: input.apiKeyId,
+            organizationId: input.organizationId,
+            status: 'active',
+          },
+          select: INVENTORY_SELECT,
+        }),
+      );
+    } catch (error) {
+      throw identityStoreUnavailable(error);
+    }
+
+    if (row === null || row === undefined) {
+      return undefined;
+    }
+    const record = mapListRow(row);
+    if (record === undefined) {
+      throw invalidIdentityData();
+    }
+    return record;
   }
 
   async createApiKey(

@@ -4,11 +4,13 @@ import { ulid } from 'ulid';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { ListOrganizationApiKeys } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import type { CreateOrganizationApiKeyRecordResult } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
 import { PostgresOperatorApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-operator-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
@@ -171,6 +173,35 @@ function create(
   });
 }
 
+async function issueAsOperator(
+  name: string,
+  internal = false,
+): Promise<string> {
+  const actor = await pool.query<{ username: string }>(
+    'SELECT username FROM user_accounts WHERE id = $1',
+    [actorUserId],
+  );
+  const generated = generateOrganizationApiKey();
+  const operator = new PostgresOperatorApiKeyRepository(apiKeys);
+  const result = await operator.createApiKey({
+    organizationId: ORGANIZATION_ID,
+    actorUsername: actor.rows[0]?.username ?? '',
+    apiKeyId: generated.id,
+    keyHash: generated.hash,
+    keyPrefix: generated.prefix,
+    name,
+    scopes: ['writing.grade'],
+    allowedEnvironments: ['production'],
+    ...(internal ? { internal: true } : {}),
+    requestId: `req_${ulid()}`,
+    occurredAt: new Date(),
+  });
+  if (result.kind !== 'created') {
+    throw new Error(`operator issuance refused: ${result.kind}`);
+  }
+  return generated.id;
+}
+
 async function keyCount(): Promise<number> {
   const result = await pool.query<{ count: string }>(
     'SELECT COUNT(*) AS count FROM api_keys WHERE organization_id = $1',
@@ -306,35 +337,20 @@ describe('organization API key creation against PostgreSQL', () => {
     expect((await create({ activeKeyLimit: 1 })).kind).toBe('limit_reached');
   });
 
-  it('keeps an operator-issued 51st customer key listed and blocks Bearer creation', async () => {
+  it('counts customer keys at the fifty boundary across both issuance paths', async () => {
     await seedOrganization();
+    const canaryId = await issueAsOperator('canary', true);
+
+    // Fifty Bearer creations succeed with the internal key already present:
+    // it never consumes a slot, including at the boundary itself (ADR-0248).
     for (let i = 0; i < 50; i += 1) {
-      await seedKey({ organizationId: ORGANIZATION_ID, name: `customer-${i}` });
+      expect((await create({ activeKeyLimit: 50 })).kind).toBe('created');
     }
     expect((await create({ activeKeyLimit: 50 })).kind).toBe('limit_reached');
 
-    const actor = await pool.query<{ username: string }>(
-      'SELECT username FROM user_accounts WHERE id = $1',
-      [actorUserId],
-    );
-    const generated = generateOrganizationApiKey();
-    const operator = new PostgresOperatorApiKeyRepository(apiKeys);
-    const issued = await operator.createApiKey({
-      organizationId: ORGANIZATION_ID,
-      actorUsername: actor.rows[0]?.username ?? '',
-      apiKeyId: generated.id,
-      keyHash: generated.hash,
-      keyPrefix: generated.prefix,
-      name: 'operator issued',
-      scopes: ['writing.grade'],
-      allowedEnvironments: ['production'],
-      requestId: `req_${ulid()}`,
-      occurredAt: new Date(),
-    });
-
-    // The supported operator path has no cap (ADR-0248); the over-bound
-    // Organization is frozen for Bearer creation, never remediated.
-    expect(issued.kind).toBe('created');
+    // The supported operator path has no cap; its 51st customer key is
+    // listed, and the Organization stays frozen for Bearer creation.
+    const issuedId = await issueAsOperator('operator issued');
     expect((await create({ activeKeyLimit: 50 })).kind).toBe('limit_reached');
 
     const keys = await repository.listApiKeys({
@@ -343,7 +359,8 @@ describe('organization API key creation against PostgreSQL', () => {
       limit: 100,
     });
     expect(keys).toHaveLength(51);
-    expect(keys.map(({ apiKeyId }) => apiKeyId)).toContain(generated.id);
+    expect(keys.map(({ apiKeyId }) => apiKeyId)).toContain(issuedId);
+    expect(keys.map(({ apiKeyId }) => apiKeyId)).not.toContain(canaryId);
   });
 
   it('persists nothing when the insert fails part-way through', async () => {
@@ -559,6 +576,62 @@ describe('organization API key listing against PostgreSQL', () => {
     expect(thirdPage.map(({ apiKeyId }) => apiKeyId)).toEqual([ids[0]]);
 
     expect(await page(0)).toEqual([]);
+  });
+
+  it('traverses an over-bound inventory through the list use case', async () => {
+    await seedOrganization();
+    await seedOrganization({ id: OTHER_ORGANIZATION_ID });
+    const ids: string[] = [];
+    for (let i = 0; i < 51; i += 1) {
+      ids.push(
+        await seedKey({
+          organizationId: ORGANIZATION_ID,
+          name: `key-${i}`,
+          createdAt: new Date(Date.UTC(2026, 8, 1, 0, i)),
+        }),
+      );
+    }
+    const otherId = await seedKey({
+      organizationId: OTHER_ORGANIZATION_ID,
+      name: 'theirs',
+      createdAt: new Date(Date.UTC(2026, 8, 2)),
+    });
+    const membership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
+      resolveMembership: async () => ({
+        kind: 'active',
+        membership: {
+          organizationId: ORGANIZATION_ID,
+          userId: actorUserId,
+          role: 'owner',
+          status: 'active',
+          organizationStatus: 'active',
+        },
+      }),
+    };
+    const list = new ListOrganizationApiKeys(membership, repository);
+
+    const seen: string[] = [];
+    let after: { createdAt: Date; id: string } | undefined;
+    for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
+      const page = await list.list({
+        context: listContext(ORGANIZATION_ID),
+        userId: actorUserId,
+        organizationId: ORGANIZATION_ID,
+        limit: 20,
+        ...(after === undefined ? {} : { after }),
+      });
+      seen.push(...page.keys.map(({ id }) => id));
+      if (page.next === undefined) {
+        break;
+      }
+      after = { createdAt: new Date(page.next.createdAt), id: page.next.id };
+      if (pageNumber === 9) {
+        throw new Error('traversal did not terminate within 10 pages');
+      }
+    }
+
+    expect(seen).toEqual([...ids].reverse());
+    expect(seen).not.toContain(otherId);
   });
 
   it('returns an empty inventory for an organization with no keys', async () => {

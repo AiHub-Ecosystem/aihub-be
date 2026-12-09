@@ -1,12 +1,8 @@
 import { isRecord } from '@/common/is-record';
 import type { ListOrganizationApiKeysQuery } from '@/contracts/organization/api-key';
+import type { OrganizationApiKeyCursorPosition } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
-
-export interface ApiKeyCursorPosition {
-  readonly createdAt: string;
-  readonly id: string;
-}
 
 /** The server mints `createdAt` with `toISOString`, so only that exact form is a position. */
 function isMintedTimestamp(value: unknown): value is string {
@@ -19,7 +15,7 @@ function isMintedTimestamp(value: unknown): value is string {
 
 export function isApiKeyCursorPosition(
   value: unknown,
-): value is ApiKeyCursorPosition {
+): value is OrganizationApiKeyCursorPosition {
   return (
     isRecord(value) &&
     typeof value['id'] === 'string' &&
