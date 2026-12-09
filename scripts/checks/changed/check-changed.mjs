@@ -422,7 +422,7 @@ function classifyPathGates(p) {
   // The alert rules are asserted by the monitoring-config suite in CI, so a
   // rules file whose expression no longer parses fails here too (#1460).
   if (path.startsWith('ops/monitoring/') && path.endsWith('.yml')) {
-    return ['format:check', 'test:monitoring-config'];
+    return ['check:image-digests', 'format:check', 'test:monitoring-config'];
   }
 
   // A workflow edit can break the scan range selection, so the job that reads

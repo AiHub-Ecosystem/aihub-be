@@ -565,7 +565,12 @@ const pathCases = [
   { path: '.swcrc', gates: ['build'] },
   {
     path: 'ops/monitoring/alert.rules.yml',
-    gates: ['check:doc-drift', 'format:check', 'test:monitoring-config'],
+    gates: [
+      'check:doc-drift',
+      'check:image-digests',
+      'format:check',
+      'test:monitoring-config',
+    ],
   },
   {
     path: 'scripts/ops/host-jobs/container-watchdog.sh',

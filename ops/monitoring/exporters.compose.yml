@@ -2,7 +2,7 @@ name: aihub-monitoring-exporters
 
 services:
   prometheus-aihub:
-    image: prom/prometheus:v3.13.4
+    image: prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e
     profiles: [monitoring]
     user: "65534:65534"
     command:
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
 
   node-exporter:
-    image: quay.io/prometheus/node-exporter:v1.12.1
+    image: quay.io/prometheus/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
     profiles: [production, monitoring]
     network_mode: host
     pid: host
@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.60.6
+    image: ghcr.io/google/cadvisor:v0.60.6@sha256:b8e7d1093144fd088f425ff003d75a4aa405de075db78dae3bc563730b1bd07a
     profiles: [container-metrics]
     network_mode: host
     pid: host
@@ -83,7 +83,7 @@ services:
     restart: unless-stopped
 
   postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1@sha256:ac5ec343104fae0e2d84a27bb8d69b38430a11910c5382cad85d478d2bab713e
     profiles: [production]
     user: ${AIHUB_PRODUCTION_UID_GID:?set the Production host UID:GID}
     network_mode: host
@@ -111,7 +111,7 @@ services:
   # aihub_exporter URI to its password. The Redis instances publish no port, so
   # the exporter joins their network and publishes only on loopback.
   redis-exporter:
-    image: ghcr.io/oliver006/redis_exporter:v1.93.0-alpine
+    image: ghcr.io/oliver006/redis_exporter:v1.93.0-alpine@sha256:93831cd4d5d67687de67c9d5221b14312fea580af8d157583ed9d4459bf2dd70
     profiles: [production]
     user: ${AIHUB_PRODUCTION_UID_GID:?set the Production host UID:GID}
     command:
@@ -135,7 +135,7 @@ services:
     restart: unless-stopped
 
   blackbox-exporter:
-    image: quay.io/prometheus/blackbox-exporter:v0.28.0
+    image: quay.io/prometheus/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
     profiles: [monitoring]
     command:
       - --config.file=/etc/blackbox/blackbox.yml

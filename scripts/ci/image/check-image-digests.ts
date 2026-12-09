@@ -10,8 +10,8 @@ import { join } from 'node:path';
  * keeps its human-readable `repo:tag` and adds `@sha256:<digest>`; this
  * check fails when a known external image reference carries no digest.
  * Locally built images (`aihub`, `aihub-*:local`) and GitHub expressions
- * are not external references. Production compose and host-ops exporters
- * are tracked by follow-ups under #2384 and are not scanned here yet.
+ * are not external references. Production compose defaults are tracked by
+ * a follow-up under #2384 and are not scanned here yet.
  */
 
 export interface ImageSurfaceFile {
@@ -26,6 +26,7 @@ const RUN_IMAGE_TOKEN_RE =
 /** Surfaces scanned by `main`: workflow YAML plus the named override files. */
 export const IMAGE_SURFACE_FILES: readonly string[] = [
   'docker-compose.yml',
+  'ops/monitoring/exporters.compose.yml',
   'scripts/ops/capacity-benchmark/capacity-benchmark.compose.yml',
   'scripts/ops/firewall/docker-user-guard.spec.sh',
 ];
