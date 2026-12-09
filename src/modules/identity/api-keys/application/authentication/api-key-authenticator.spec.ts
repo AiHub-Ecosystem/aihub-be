@@ -668,6 +668,52 @@ describe('ApiKeyAuthenticator', () => {
     expect(await rejectedAuthCount()).toBe(before + 1);
   });
 
+  it('fails closed when the failure counter port throws or returns an unusable count', async () => {
+    const { authenticator, repository, failures } = createAuthenticator(null);
+    failures.get = () => Promise.reject(new Error('unexpected failure'));
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'production',
+        clientIp: '203.0.113.10',
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+    expect(repository.calls).toBe(0);
+
+    for (const invalid of [
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+      failures.get = () => Promise.resolve(invalid);
+      await expect(
+        authenticator.authenticate({
+          value: VALID_KEY,
+          environment: 'production',
+          clientIp: '203.0.113.10',
+        }),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+    }
+    expect(repository.calls).toBe(0);
+  });
+
+  it('fails closed on invalid credentials if recording the failure rejects unexpectedly', async () => {
+    const { authenticator, failures } = createAuthenticator(null);
+    failures.recordFailure = () =>
+      Promise.reject(new Error('unexpected write error'));
+
+    await expect(
+      authenticator.authenticate({
+        value: 'not-a-key',
+        environment: 'production',
+        clientIp: '203.0.113.10',
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+  });
+
   it('refuses an uncached lookup before Postgres when the deployment-wide budget is spent', async () => {
     const before = await rejectedRateLimitCount();
     const { authenticator, repository, failures } = createAuthenticator();

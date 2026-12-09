@@ -1,7 +1,11 @@
 import { Logger } from '@nestjs/common';
 
+import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
 import { internalError } from '@/common/errors/app-error';
-import { incrementRedisCounterWithExpiry } from '@/common/redis/increment-with-expiry';
+import {
+  INVALID_REDIS_COUNTER_ERROR,
+  incrementRedisCounterWithExpiry,
+} from '@/common/redis/increment-with-expiry';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
 import {
   API_KEY_LOOKUP_BUDGET_BURST,
@@ -50,6 +54,13 @@ redis.call('PEXPIRE', KEYS[1], 120000)
 return -retry_after_ms
 `;
 
+function isInvalidCounterError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.includes(INVALID_REDIS_COUNTER_ERROR)
+  );
+}
+
 interface LocalFailureCount {
   count: number;
   expiresAt: number;
@@ -93,11 +104,21 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
 
     try {
       const value = await this.client.get(`aihub:v1:authfail:${ip}`);
-      const count = Number(value ?? '0');
-      const usable = Number.isInteger(count) && count >= 0 ? count : 0;
+      if (value === null) {
+        this.reportRecovered('read');
+        return this.localFailureCount(ip);
+      }
+
+      const count = safeNonNegativeCount(value);
+      if (count === undefined) {
+        // Never coerce a corrupt, negative, non-finite, or unsafe counter to zero.
+        this.reportDegraded('read', 'Invalid auth-failure counter value');
+        return Number.MAX_SAFE_INTEGER;
+      }
+
       this.reportRecovered('read');
       // Keep this worker's failure count as a floor across a Redis outage.
-      return Math.max(usable, this.localFailureCount(ip));
+      return Math.max(count, this.localFailureCount(ip));
     } catch {
       this.reportDegraded('read');
       return this.localFailureCount(ip);
@@ -122,7 +143,11 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
       const localCount = this.recordLocalFailure(ip);
       this.reportRecovered('write');
       return Math.max(count, localCount);
-    } catch {
+    } catch (error) {
+      if (isInvalidCounterError(error)) {
+        this.reportDegraded('write', 'Invalid auth-failure counter value');
+        return Number.MAX_SAFE_INTEGER;
+      }
       this.reportDegraded('write');
       return this.recordLocalFailure(ip);
     }
@@ -238,9 +263,9 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
     return count;
   }
 
-  private reportDegraded(operation: 'read' | 'write'): void {
+  private reportDegraded(operation: 'read' | 'write', reason?: unknown): void {
     this.degradedOperations.add(operation);
-    this.health.reportDegraded();
+    this.health.reportDegraded(reason);
   }
 
   private reportRecovered(operation: 'read' | 'write'): void {

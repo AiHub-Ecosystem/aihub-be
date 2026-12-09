@@ -1,3 +1,4 @@
+import { isUsableCount } from '@/common/counts/is-usable-count';
 import { AppError } from '@/common/errors/app-error';
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
@@ -297,18 +298,20 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
 
   private async getFailureCount(ip: string): Promise<number> {
     try {
-      return await this.failureCounter.get(ip);
+      const count = await this.failureCounter.get(ip);
+      return isUsableCount(count) ? count : AUTH_FAILURE_LIMIT;
     } catch {
-      return 0;
+      return AUTH_FAILURE_LIMIT;
     }
   }
 
   private async invalidCredential(ip: string): Promise<AppError> {
-    let failures = 0;
+    let failures = AUTH_FAILURE_LIMIT;
     try {
-      failures = await this.failureCounter.recordFailure(ip);
+      const recorded = await this.failureCounter.recordFailure(ip);
+      failures = isUsableCount(recorded) ? recorded : AUTH_FAILURE_LIMIT;
     } catch {
-      // Redis only protects the hot path; authentication remains Postgres-backed.
+      // Fail closed if the failure counter rejects rather than resetting to zero.
     }
 
     recordRejected('auth');

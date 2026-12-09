@@ -1,5 +1,8 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import { INCREMENT_WITH_EXPIRY_SCRIPT } from '@/common/redis/increment-with-expiry';
+import {
+  INCREMENT_WITH_EXPIRY_SCRIPT,
+  INVALID_REDIS_COUNTER_ERROR,
+} from '@/common/redis/increment-with-expiry';
 import {
   AUTH_FAILURE_LIMIT,
   ApiKeyAuthenticator,
@@ -203,12 +206,44 @@ class FakeRedis extends FakeIdentityRedis implements RedisIdentityClient {
         this.values.set(key, this.values.get(key) ?? '0');
         this.expirations.set(key, ttlSeconds);
       }
-      const next = Number(this.values.get(key) ?? '0') + 1;
-      this.values.set(key, String(next));
+      const raw = this.values.get(key) ?? '0';
+      if (raw !== '0' && !/^[1-9]\d*$/.test(raw)) {
+        return Promise.reject(new Error(INVALID_REDIS_COUNTER_ERROR));
+      }
+      const parsed = BigInt(raw) + 1n;
+      if (parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
+        return Promise.reject(new Error(INVALID_REDIS_COUNTER_ERROR));
+      }
+      const next = Number(parsed);
+      this.values.set(key, parsed.toString());
       return Promise.resolve(next);
     }
     return super.eval(script, numberOfKeys, ...args);
   }
+}
+
+function createAuthHarness(
+  counter: RedisAuthFailureCounter,
+  cachedRecord?: ApiKeyRecord,
+) {
+  const repository = {
+    findByHash: jest.fn(async () => null),
+    touchLastUsed: async () => undefined,
+  };
+  const cache = {
+    get: async () => cachedRecord,
+    beginPositiveFill: () => ({
+      freshUntil: Date.now() + 60_000,
+      invalidationSequence: 0,
+    }),
+    set: async () => undefined,
+    setMiss: async () => undefined,
+    delete: async () => undefined,
+  };
+  return {
+    repository,
+    authenticator: new ApiKeyAuthenticator(repository, cache, counter),
+  };
 }
 
 describe('RedisIdentityStore', () => {
@@ -699,21 +734,7 @@ describe('RedisIdentityStore', () => {
 
   it('refuses an over-threshold local IP before Postgres during a Redis outage', async () => {
     const counter = new RedisAuthFailureCounter('', DEAD_REDIS);
-    const repository = {
-      findByHash: jest.fn(async () => null),
-      touchLastUsed: async () => undefined,
-    };
-    const cache = {
-      get: async () => undefined,
-      beginPositiveFill: () => ({
-        freshUntil: Date.now() + 60_000,
-        invalidationSequence: 0,
-      }),
-      set: async () => undefined,
-      setMiss: async () => undefined,
-      delete: async () => undefined,
-    };
-    const authenticator = new ApiKeyAuthenticator(repository, cache, counter);
+    const { repository, authenticator } = createAuthHarness(counter);
     const clientIp = '203.0.113.10';
     for (let attempt = 0; attempt < AUTH_FAILURE_LIMIT; attempt += 1) {
       await counter.recordFailure(clientIp);
@@ -726,6 +747,128 @@ describe('RedisIdentityStore', () => {
         clientIp,
       }),
     ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['oversized 401-digit decimal', '9'.repeat(401)],
+    ['above MAX_SAFE_INTEGER', String(Number.MAX_SAFE_INTEGER + 1)],
+    ['negative integer', '-1'],
+    ['fraction', '1.5'],
+    ['overflow exponent', '1e309'],
+    ['non-numeric string', 'not-a-number'],
+    ['leading zero', '01'],
+    ['explicit plus sign', '+1'],
+    ['Infinity literal', 'Infinity'],
+    ['NaN literal', 'NaN'],
+  ])(
+    'fails closed without resetting the window when Redis holds a %s auth-failure counter',
+    async (_label, rawValue) => {
+      const redis = new FakeRedis();
+      const logger = new FakeLogger();
+      const clientIp = '203.0.113.10';
+      const key = `aihub:v1:authfail:${clientIp}`;
+      redis.values.set(key, rawValue);
+      redis.expirations.set(key, 180);
+
+      const counter = new RedisAuthFailureCounter('', redis, logger);
+      const { repository, authenticator } = createAuthHarness(counter);
+      const beforeUnavailable = await redisUnavailableCount(
+        'auth_failure_counter',
+      );
+
+      await expect(counter.get(clientIp)).resolves.toBe(
+        Number.MAX_SAFE_INTEGER,
+      );
+      await expect(
+        authenticator.authenticate({
+          value: generateOrganizationApiKey(new Date()).raw,
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        httpStatus: 429,
+        retryAfterMs: 300_000,
+      });
+      expect(repository.findByHash).not.toHaveBeenCalled();
+
+      // A malformed key attempt must not overwrite or reset the 5-minute Redis window.
+      await expect(
+        authenticator.authenticate({
+          value: 'not-a-key',
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        httpStatus: 429,
+      });
+      expect(redis.values.get(key)).toBe(rawValue);
+      expect(redis.expirations.get(key)).toBe(180);
+      await expect(counter.get(clientIp)).resolves.toBe(
+        Number.MAX_SAFE_INTEGER,
+      );
+
+      expect(logger.warnings).toHaveLength(1);
+      expect(JSON.stringify(logger.warnings)).not.toContain(rawValue);
+      expect(JSON.stringify(logger.warnings)).not.toContain(clientIp);
+      expect(
+        await redisUnavailableCount('auth_failure_counter'),
+      ).toBeGreaterThan(beforeUnavailable);
+    },
+  );
+
+  it.each([
+    ['zero', '0', 'UNAUTHORIZED', 1],
+    ['below threshold', String(AUTH_FAILURE_LIMIT - 2), 'UNAUTHORIZED', 1],
+    [
+      'reaches threshold on this failure',
+      String(AUTH_FAILURE_LIMIT - 1),
+      'RATE_LIMITED',
+      1,
+    ],
+    ['at threshold', String(AUTH_FAILURE_LIMIT), 'RATE_LIMITED', 0],
+    ['above threshold', String(AUTH_FAILURE_LIMIT + 1), 'RATE_LIMITED', 0],
+  ] as const)(
+    'preserves threshold semantics for a valid %s Redis auth-failure counter',
+    async (_label, rawValue, expectedCode, expectedRepoCalls) => {
+      const redis = new FakeRedis();
+      const clientIp = '203.0.113.10';
+      redis.values.set(`aihub:v1:authfail:${clientIp}`, rawValue);
+      redis.expirations.set(`aihub:v1:authfail:${clientIp}`, 300);
+
+      const counter = new RedisAuthFailureCounter('', redis);
+      const { repository, authenticator } = createAuthHarness(counter);
+
+      await expect(counter.get(clientIp)).resolves.toBe(Number(rawValue));
+      await expect(
+        authenticator.authenticate({
+          value: generateOrganizationApiKey(new Date()).raw,
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({ code: expectedCode });
+      expect(repository.findByHash).toHaveBeenCalledTimes(expectedRepoCalls);
+    },
+  );
+
+  it('still authenticates a positive-cached key when the Redis auth-failure counter is malformed', async () => {
+    const redis = new FakeRedis();
+    const clientIp = '203.0.113.10';
+    redis.values.set(`aihub:v1:authfail:${clientIp}`, '9'.repeat(401));
+    redis.expirations.set(`aihub:v1:authfail:${clientIp}`, 300);
+
+    const counter = new RedisAuthFailureCounter('', redis);
+    const { repository, authenticator } = createAuthHarness(counter, record);
+
+    await expect(
+      authenticator.authenticate({
+        value: generateOrganizationApiKey(new Date()).raw,
+        environment: 'development',
+        clientIp,
+      }),
+    ).resolves.toMatchObject({ organizationId: 'org_acme' });
     expect(repository.findByHash).not.toHaveBeenCalled();
   });
 
