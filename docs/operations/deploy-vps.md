@@ -1730,6 +1730,20 @@ To rotate a Redis password without downtime, overlap the old and new one:
 4. Remove the old password with `ACL SETUSER <user> <<old>`, then confirm the
    config file and the running ACL agree with `ACL LIST`.
 
+Probe each instance's memory and persistence policy after starting or changing
+it, through its own `default` login inside the container, so the exporter's
+limited user gains nothing (#1124):
+
+```sh
+for s in redis-production redis-sandbox; do
+  docker exec aihub-production-$s-1 sh -c 'redis-cli -a "$(sed -n "s/^requirepass //p" /usr/local/etc/redis/redis.conf)" --no-auth-warning CONFIG GET maxmemory* appendonly save'
+done
+```
+
+Each must report `maxmemory 268435456`, `maxmemory-policy noeviction`,
+`appendonly no` and `save 900 1`; `AIHUBRedisMemoryAboveBound` alerts at 75%
+of the reported `maxmemory`.
+
 ### Start the agents and Redis
 
 CD never starts or recreates the Vault Agents or the Redis instances; app slots
