@@ -29,7 +29,7 @@ import type {
 import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
-} from '@/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository';
+} from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import type { Prisma } from '@prisma-client/client';

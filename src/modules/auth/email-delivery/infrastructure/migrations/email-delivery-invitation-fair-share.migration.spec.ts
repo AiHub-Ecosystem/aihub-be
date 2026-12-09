@@ -3,11 +3,11 @@ import { join } from 'node:path';
 
 const MIGRATION = join(
   __dirname,
-  '../../../../../prisma/migrations/0042_email_delivery_invitation_fair_share/migration.sql',
+  '../../../../../../prisma/migrations/0042_email_delivery_invitation_fair_share/migration.sql',
 );
 const VALIDATION_MIGRATION = join(
   __dirname,
-  '../../../../../prisma/migrations/0043_validate_email_delivery_invitation_fair_share/migration.sql',
+  '../../../../../../prisma/migrations/0043_validate_email_delivery_invitation_fair_share/migration.sql',
 );
 
 describe('email delivery invitation fair-share migration', () => {

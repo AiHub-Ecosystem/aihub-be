@@ -39,7 +39,7 @@
 - `src/modules/auth/email-delivery/application/poller/email-delivery-poller.spec-support.ts` — implement the poller's contract without WAL-read stubs.
 - `src/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store.ts` — implement the role interfaces in one class.
 - `src/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-wal.consumer.ts` — depend only on queued-ID and dispatch-state reads.
-- `src/modules/auth/email-delivery/infrastructure/postgres-email-credential.repository.ts` — import the focused actionability contract.
+- `src/modules/auth/email-delivery/infrastructure/postgres/postgres-email-credential.repository.ts` — import the focused actionability contract.
 - `src/modules/auth/email-delivery/infrastructure/payload-cipher/email-payload-cipher.ts` — import the focused cipher contract.
 - `src/modules/auth/email-delivery/application/send-policy/email-delivery-outcome.policy.ts` — import the focused credential-state and request types.
 - `src/modules/auth/email-delivery/email-delivery.module.ts` — import the cipher contract from its focused file.
@@ -68,7 +68,7 @@ Run:
 ```powershell
 bun run test -- ./src/modules/auth/email-delivery/application/poller/testing/email-delivery-poller.dispatch.spec.ts
 bun run test -- ./src/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store.spec.ts
-bun run test -- ./src/modules/auth/email-delivery/infrastructure/postgres-email-delivery-request.repository.spec.ts
+bun run test -- ./src/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository.spec.ts
 bun run test -- ./src/modules/auth/email-delivery/application/outbox/email-outbox.spec.ts
 ```
 

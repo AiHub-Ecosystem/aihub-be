@@ -1,9 +1,9 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { EmailDeliveryPoller } from '@/modules/auth/email-delivery/application/poller/email-delivery-poller';
+import { missingQueuedEmailPayloadKeyVersions } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-key-retention';
 import { RetiredKeyVersionLiveError } from '@/modules/auth/shared/infrastructure/address-window-counter';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { Logger } from '@nestjs/common';
-import { missingQueuedEmailPayloadKeyVersions } from './outbox-store/email-outbox-key-retention';
 
 import {
   EmailOutboxPollerScheduler,

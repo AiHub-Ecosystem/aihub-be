@@ -13,25 +13,28 @@ import {
   type SettleStaleEmailDeliveryRequestsInput,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailDispatchAttemptOutcomePort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
-import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import { reserveAuthenticationEmailRecipient } from './auth-email-recipient-limit';
+import { reserveAuthenticationEmailRecipient } from '@/modules/auth/email-delivery/infrastructure/auth-email-recipient-limit';
 import {
   emailDeliveryStoreError,
   reportUnknownKindRows,
   toKnownRecords,
   toRecord,
-} from './outbox-store/email-delivery-request-records';
+} from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-request-records';
 import {
   CLAIM_UNREPORTED_FAILURES_SQL,
   withFailureClaims,
-} from './outbox-store/email-failure-report-claim';
+} from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-failure-report-claim';
 import {
   hasUnavailableUndeliverableListing,
   reserveAttemptUnlessUndeliverable,
-} from './outbox-store/undeliverable-recipient-gate';
+} from '@/modules/auth/email-delivery/infrastructure/outbox-store/undeliverable-recipient-gate';
+import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 
 import { isRecord } from '@/common/is-record';
+import { claimEmailDeliveryRequests } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-claim';
+import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-stale-settlement';
+import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
 import {
   integerValue,
   oneOf,
@@ -40,9 +43,6 @@ import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
-import { claimEmailDeliveryRequests } from './outbox-store/email-delivery-claim';
-import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from './outbox-store/email-delivery-stale-settlement';
-import { EMAIL_DELIVERY_WAL_MESSAGE_PREFIX } from './outbox-store/email-delivery-wal.constants';
 
 /**
  * A request that spent its last attempt but whose outcome was never written:

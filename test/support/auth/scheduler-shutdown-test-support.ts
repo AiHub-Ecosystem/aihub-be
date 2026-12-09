@@ -113,7 +113,7 @@ export async function withApp(
     '@/common/http/runtime/background-work-drain'
   );
   const { EmailOutboxPollerScheduler } = await import(
-    '@/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler'
+    '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler'
   );
   const events: string[] = [];
   const poller = new HeldPoller(events, hold);

@@ -491,7 +491,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         titles: ['holds the queue and emits one configuration alert for %s'],
       },
       {
-        file: 'src/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler.spec.ts',
+        file: 'src/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler.spec.ts',
         titles: ['emits a bounded configuration signal for status %s'],
       },
     ],

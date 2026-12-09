@@ -9,7 +9,7 @@ import { recordEmailOutboxBackpressureRefusal } from './infrastructure/metrics/e
 import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres-email-dispatch-store';
 import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres-email-outbox-queue-age';
 import { createEmailPayloadCipher } from './infrastructure/payload-cipher/email-payload-cipher';
-import { PostgresEmailDeliveryRequestRepository } from './infrastructure/postgres-email-delivery-request.repository';
+import { PostgresEmailDeliveryRequestRepository } from './infrastructure/postgres/postgres-email-delivery-request.repository';
 
 /** Composes the Auth adapters used by the Operator notification command. */
 export function createOperatorEmailOutbox(

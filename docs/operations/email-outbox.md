@@ -40,7 +40,7 @@ indistinguishable from the delivery failure it was reporting.
 
 The seam is a single function,
 `reportTerminalEmailDeliveryFailure` in
-`src/modules/auth/email-delivery/infrastructure/email-outbox-poller.scheduler.ts`. It is the
+`src/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler.ts`. It is the
 one place a terminal failure becomes observable, so a change to alerting
 plumbing has one function to move rather than a policy scattered across the
 dispatch path.
