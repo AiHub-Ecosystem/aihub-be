@@ -1,7 +1,3 @@
-import {
-  recordIdentityCacheCoalescedWait,
-  recordJwksRefreshFailure,
-} from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { shortenedTtl } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import type {
@@ -15,18 +11,19 @@ import type {
 } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
+import { fetchRemoteJwksForOrganization } from './jwks-fetch-flight';
 import {
   type DnsResolverFactory,
   defaultJwksResolverFactory,
 } from './jwks-host-safety';
 import {
-  type JwksFetcher,
-  defaultJwksFetcher,
-  fetchRemoteJwks,
-} from './jwks-remote-fetch';
+  acquireJwksRefreshLock,
+  releaseJwksRefreshSlot,
+  reserveJwksRefreshSlot,
+} from './jwks-refresh-slots';
+import { type JwksFetcher, defaultJwksFetcher } from './jwks-remote-fetch';
 import {
   JWKS_COLD_FAILURE_TTL_MS,
-  JWKS_MAX_CONCURRENT_ORGANIZATIONS,
   JwksCapacityError,
   checkJwksCapacity,
   checkJwksCooldown,
@@ -97,7 +94,11 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     readonly url: string;
   }): Promise<PublicJsonWebKeySet> {
     const snapshot = await this.cache.getJwks(input.organizationId, '1');
-    return this.fetchRemoteForOrganization(
+    return fetchRemoteJwksForOrganization(
+      this.flights,
+      this.refreshReservations,
+      this.fetcher,
+      this.resolverFactory,
       input.organizationId,
       input.url,
       JSON.stringify(['1', snapshot.generation, input.url]),
@@ -213,13 +214,22 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     const { organizationId, flightKey } = ctx;
     if (
       this.flights.has(organizationId) ||
-      !this.reserveRefreshSlot(organizationId, flightKey)
+      !reserveJwksRefreshSlot(
+        this.flights,
+        this.refreshReservations,
+        organizationId,
+        flightKey,
+      )
     ) {
       return undefined;
     }
 
     try {
-      const lock = await this.acquireRefreshLock(organizationId);
+      const lock = await acquireJwksRefreshLock(
+        this.refreshLockFlights,
+        () => this.cache.tryAcquireRefresh(organizationId),
+        organizationId,
+      );
       if (!lock.available) {
         return this.handleUnavailableRefreshLock(ctx);
       }
@@ -228,7 +238,11 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
       }
       return undefined;
     } finally {
-      this.releaseRefreshSlot(organizationId, flightKey);
+      releaseJwksRefreshSlot(
+        this.refreshReservations,
+        organizationId,
+        flightKey,
+      );
     }
   }
 
@@ -282,7 +296,11 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     ctx: JwksResolutionContext,
   ): Promise<PublicJsonWebKeySet> {
     try {
-      const jwks = await this.fetchRemoteForOrganization(
+      const jwks = await fetchRemoteJwksForOrganization(
+        this.flights,
+        this.refreshReservations,
+        this.fetcher,
+        this.resolverFactory,
         ctx.organizationId,
         ctx.jwksUrl,
         ctx.flightKey,
@@ -351,16 +369,29 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     if (
       this.flights.has(organizationId) ||
       this.refreshReservations.has(organizationId) ||
-      !this.reserveRefreshSlot(organizationId, key)
+      !reserveJwksRefreshSlot(
+        this.flights,
+        this.refreshReservations,
+        organizationId,
+        key,
+      )
     ) {
       return;
     }
 
     let refresh: Promise<PublicJsonWebKeySet>;
     try {
-      refresh = this.fetchRemoteForOrganization(organizationId, url, key);
+      refresh = fetchRemoteJwksForOrganization(
+        this.flights,
+        this.refreshReservations,
+        this.fetcher,
+        this.resolverFactory,
+        organizationId,
+        url,
+        key,
+      );
     } finally {
-      this.releaseRefreshSlot(organizationId, key);
+      releaseJwksRefreshSlot(this.refreshReservations, organizationId, key);
     }
 
     void refresh
@@ -383,92 +414,5 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
         );
         return undefined;
       });
-  }
-
-  private acquireRefreshLock(organizationId: string): Promise<JwksRefreshLock> {
-    const existing = this.refreshLockFlights.get(organizationId);
-    if (existing !== undefined) {
-      return existing;
-    }
-
-    let flight: Promise<JwksRefreshLock>;
-    flight = this.cache.tryAcquireRefresh(organizationId).finally(() => {
-      if (this.refreshLockFlights.get(organizationId) === flight) {
-        this.refreshLockFlights.delete(organizationId);
-      }
-    });
-    this.refreshLockFlights.set(organizationId, flight);
-    return flight;
-  }
-
-  private reserveRefreshSlot(organizationId: string, key: string): boolean {
-    const existing = this.refreshReservations.get(organizationId);
-    if (existing !== undefined) {
-      return existing === key;
-    }
-    const occupied = new Set([
-      ...this.flights.keys(),
-      ...this.refreshReservations.keys(),
-    ]);
-    if (
-      !occupied.has(organizationId) &&
-      occupied.size >= JWKS_MAX_CONCURRENT_ORGANIZATIONS
-    ) {
-      return false;
-    }
-    this.refreshReservations.set(organizationId, key);
-    return true;
-  }
-
-  private releaseRefreshSlot(organizationId: string, key: string): void {
-    if (this.refreshReservations.get(organizationId) === key) {
-      this.refreshReservations.delete(organizationId);
-    }
-  }
-
-  private fetchRemoteForOrganization(
-    organizationId: string,
-    url: string,
-    key = url,
-  ): Promise<PublicJsonWebKeySet> {
-    const existing = this.flights.get(organizationId);
-    if (existing !== undefined) {
-      if (existing.key !== key) return Promise.reject(new JwksCapacityError());
-      recordIdentityCacheCoalescedWait('jwks');
-      return existing.promise;
-    }
-    const reservation = this.refreshReservations.get(organizationId);
-    if (reservation !== undefined && reservation !== key) {
-      return Promise.reject(new JwksCapacityError());
-    }
-    const occupied = new Set([
-      ...this.flights.keys(),
-      ...this.refreshReservations.keys(),
-    ]);
-    if (
-      !occupied.has(organizationId) &&
-      occupied.size >= JWKS_MAX_CONCURRENT_ORGANIZATIONS
-    ) {
-      return Promise.reject(new JwksCapacityError());
-    }
-
-    let flight: {
-      readonly key: string;
-      readonly promise: Promise<PublicJsonWebKeySet>;
-    };
-    const promise = Promise.resolve()
-      .then(() => fetchRemoteJwks(url, this.fetcher, this.resolverFactory))
-      .catch((error: unknown) => {
-        recordJwksRefreshFailure();
-        throw error;
-      })
-      .finally(() => {
-        if (this.flights.get(organizationId) === flight) {
-          this.flights.delete(organizationId);
-        }
-      });
-    flight = { key, promise };
-    this.flights.set(organizationId, flight);
-    return promise;
   }
 }
