@@ -295,7 +295,7 @@ export function startWorker(
       '--runTestsByPath',
       join(
         process.cwd(),
-        'test/db/auth/email-delivery/refund-process-kill.worker.spec.ts',
+        'test/db/auth/email-delivery/refund/refund-process-kill.worker.spec.ts',
       ),
     ],
     {
