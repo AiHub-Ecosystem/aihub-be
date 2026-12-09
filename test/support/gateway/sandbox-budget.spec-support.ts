@@ -32,7 +32,11 @@ interface FakePolicy {
 }
 
 export class FakeClient {
-  readonly created: { organizationId: string; requestId: string }[] = [];
+  readonly created: {
+    organizationId: string;
+    requestId: string;
+    pool?: string;
+  }[] = [];
   readonly released: string[] = [];
   readonly locks: (string | number)[][] = [];
   readonly storedMonthStarts: Date[] = [];
@@ -144,13 +148,19 @@ export class FakeClient {
       create: async ({
         data,
       }: {
-        data: { organizationId: string; requestId: string; monthStart: Date };
+        data: {
+          organizationId: string;
+          requestId: string;
+          monthStart: Date;
+          pool?: string;
+        };
       }) => {
         if (this.policy.failReads === true)
           throw new Error('connection terminated');
         this.created.push({
           organizationId: data.organizationId,
           requestId: data.requestId,
+          ...(data.pool === undefined ? {} : { pool: data.pool }),
         });
         this.storedMonthStarts.push(data.monthStart);
         return data;
@@ -170,19 +180,21 @@ export function asBudgetClient(client: FakeClient): BudgetClient {
   return client as unknown as BudgetClient;
 }
 
-export function controlPlanePolicy(
+export function organizationPolicyReader(
   creatorId: string | null,
   entitlements: readonly string[] = [],
   organizations: readonly string[] = [],
+  readFromStandby = false,
 ): PrismaClient {
   return {
-    organization: {
-      findUnique: async () => ({
+    $queryRaw: async () => [
+      {
         createdByUserAccountId: creatorId,
         entitlements: [...entitlements],
-      }),
-      findMany: async () => organizations.map((id) => ({ id })),
-    },
+        siblingOrganizationIds: [...organizations],
+        readFromStandby,
+      },
+    ],
   } as unknown as PrismaClient;
 }
 
@@ -195,7 +207,7 @@ export function createBudget(
   >[3],
 ): PostgresSandboxDispatchBudget {
   return new PostgresSandboxDispatchBudget(client, now, trial, {
-    controlPlaneRead: controlPlanePolicy('usr_creator'),
+    organizationPolicyReader: organizationPolicyReader('usr_creator'),
     ...configuration,
   });
 }

@@ -33,7 +33,7 @@ function openBudget(configuration: SandboxDispatchBudgetConfiguration = {}) {
     createFixturePrismaClient(sandboxTestDatabaseUrl()),
     () => now,
     undefined,
-    { controlPlaneRead: reader, ...configuration },
+    { organizationPolicyReader: reader, ...configuration },
   );
   budgets.push(budget);
   return budget;

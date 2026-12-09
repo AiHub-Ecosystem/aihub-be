@@ -137,6 +137,10 @@ const allowlist = new Map([
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],
   [
+    'src/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget-support.ts::organizations',
+    'read-only authoritative Sandbox pool and creator-cap policy on the PostgreSQL writer (#2355, ADR-0182)',
+  ],
+  [
     'src/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row.ts::usage_records',
     'excludes a job the meter already counted from the in-flight quota count (#1950)',
   ],

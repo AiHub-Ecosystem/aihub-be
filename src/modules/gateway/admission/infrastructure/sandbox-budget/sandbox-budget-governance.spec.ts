@@ -3,10 +3,165 @@ import {
   OCTOBER,
   OCTOBER_START,
   asBudgetClient,
-  controlPlanePolicy,
   createBudget,
+  organizationPolicyReader,
 } from '../../../../../../test/support/gateway/sandbox-budget.spec-support';
 import { PostgresSandboxDispatchBudget } from './postgres-sandbox-dispatch-budget';
+
+describe('Sandbox admission authoritative Organization policy (#2355)', () => {
+  it('admits a newly granted Organization from the standing reserve even when the customer pool is exhausted', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reserved: 400,
+      reservedByPool: { customer: 400, standing: 0 },
+      reservedByOrganization: { org_other_a: 10 },
+    });
+    const budget = createBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        accountMonthlyLimit: 10,
+        organizationPolicyReader: organizationPolicyReader(
+          'usr_creator',
+          ['sandbox_standing'],
+          ['org_other_a'],
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'after-standing-grant',
+      }),
+    ).resolves.toBe(true);
+    expect(client.created).toEqual([
+      {
+        organizationId: 'org_current',
+        requestId: 'after-standing-grant',
+        pool: 'standing',
+      },
+    ]);
+  });
+
+  it('returns revoked Organizations to the customer pool and account cap', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByPool: { customer: 0, standing: 0 },
+      reservedByOrganization: { org_other_a: 10 },
+    });
+    const budget = createBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        accountMonthlyLimit: 10,
+        organizationPolicyReader: organizationPolicyReader(
+          'usr_creator',
+          [],
+          ['org_other_a'],
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'after-standing-revoke',
+      }),
+    ).resolves.toBe(false);
+    expect(client.created).toEqual([]);
+  });
+
+  it('admits revoked Organizations through the customer pool when the account cap has room', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByPool: { customer: 0, standing: 100 },
+    });
+    const budget = createBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        organizationPolicyReader: organizationPolicyReader(
+          'usr_creator',
+          [],
+          ['org_other_a'],
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'after-revoke-customer-pool',
+      }),
+    ).resolves.toBe(true);
+    expect(client.created).toEqual([
+      {
+        organizationId: 'org_current',
+        requestId: 'after-revoke-customer-pool',
+        pool: 'customer',
+      },
+    ]);
+  });
+
+  it('fails closed without creating a reservation when the policy reader returns a standby projection', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+    });
+    const budget = createBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        organizationPolicyReader: organizationPolicyReader(
+          'usr_creator',
+          ['sandbox_standing'],
+          ['org_other_a'],
+          true,
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'standby-projection',
+      }),
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR', retryable: true });
+    expect(client.created).toEqual([]);
+  });
+
+  it('counts a sibling Organization created on the writer against the creator cap', async () => {
+    const client = new FakeClient({
+      defaults: [{ monthStart: OCTOBER_START, allowance: 5 }],
+      reservedByOrganization: { org_new_sibling: 2 },
+    });
+    const budget = createBudget(
+      asBudgetClient(client),
+      () => OCTOBER,
+      undefined,
+      {
+        accountMonthlyLimit: 2,
+        organizationPolicyReader: organizationPolicyReader(
+          'usr_creator',
+          [],
+          ['org_new_sibling'],
+        ),
+      },
+    );
+
+    await expect(
+      budget.reserve({
+        organizationId: 'org_current',
+        requestId: 'new-sibling-cap',
+      }),
+    ).resolves.toBe(false);
+    expect(client.created).toEqual([]);
+  });
+});
 
 describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => {
   it('refuses when Organizations created by one account reach the aggregate cap', async () => {
@@ -20,7 +175,7 @@ describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => 
       undefined,
       {
         accountMonthlyLimit: 2,
-        controlPlaneRead: controlPlanePolicy(
+        organizationPolicyReader: organizationPolicyReader(
           'usr_creator',
           [],
           ['org_other_a', 'org_other_b'],
@@ -47,7 +202,7 @@ describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => 
       () => OCTOBER,
       undefined,
       {
-        controlPlaneRead: controlPlanePolicy('usr_standing', [
+        organizationPolicyReader: organizationPolicyReader('usr_standing', [
           'sandbox_standing',
         ]),
       },
@@ -67,7 +222,7 @@ describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => 
       asBudgetClient(customerClient),
       () => OCTOBER,
       undefined,
-      { controlPlaneRead: controlPlanePolicy('usr_customer') },
+      { organizationPolicyReader: organizationPolicyReader('usr_customer') },
     );
     await expect(
       customerBudget.reserve({
@@ -85,7 +240,7 @@ describe('PostgresSandboxDispatchBudget creator-account and pool policy', () => 
       asBudgetClient(client),
       () => OCTOBER,
       undefined,
-      { controlPlaneRead: controlPlanePolicy(null) },
+      { organizationPolicyReader: organizationPolicyReader(null) },
     );
 
     await expect(
@@ -114,7 +269,7 @@ describe('Sandbox budget isolation regressions (#443)', () => {
         () => OCTOBER,
         undefined,
         {
-          controlPlaneRead: controlPlanePolicy(
+          organizationPolicyReader: organizationPolicyReader(
             'usr_customer',
             standing ? ['sandbox_standing'] : [],
             ['org_customer'],

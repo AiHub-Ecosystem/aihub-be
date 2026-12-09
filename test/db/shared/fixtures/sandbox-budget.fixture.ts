@@ -7,6 +7,6 @@ export function sandboxBudgetFixture(
   trial?: ConstructorParameters<typeof PostgresSandboxDispatchBudget>[2],
 ): PostgresSandboxDispatchBudget {
   return new PostgresSandboxDispatchBudget(client, now, trial, {
-    controlPlaneRead: client,
+    organizationPolicyReader: client,
   });
 }

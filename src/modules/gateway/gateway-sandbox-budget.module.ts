@@ -12,12 +12,23 @@ import {
   releaseSandboxDispatchReservations,
 } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import {
+  CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
 } from '@/modules/persistence/persistence.module';
 import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch-budget';
+
+export function selectSandboxOrganizationPolicyReader(
+  scope: ConfigType<typeof appConfig>['AIHUB_RUNTIME_DATABASE_SCOPE'],
+  controlPlaneWriter: PrismaClientHolder,
+  controlPlaneRead: PrismaClientHolder,
+): PrismaClientHolder['prisma'] {
+  return scope === 'sandbox'
+    ? controlPlaneRead.prisma
+    : controlPlaneWriter.prisma;
+}
 
 @Module({
   imports: [RuntimeConfigurationModule, PersistenceModule],
@@ -26,12 +37,14 @@ import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch
       provide: SANDBOX_DISPATCH_BUDGET,
       inject: [
         RUNTIME_PRISMA_CLIENT,
+        CONTROL_PLANE_PRISMA_CLIENT,
         CONTROL_PLANE_READ_PRISMA_CLIENT,
         appConfig.KEY,
       ],
       useFactory: (
         runtime: PrismaClientHolder,
-        controlPlane: PrismaClientHolder,
+        controlPlaneWriter: PrismaClientHolder,
+        controlPlaneRead: PrismaClientHolder,
         configuration: ConfigType<typeof appConfig>,
       ): SandboxDispatchBudgetPort =>
         new PostgresSandboxDispatchBudget(
@@ -48,7 +61,11 @@ import { RELEASE_SANDBOX_DISPATCH_RESERVATIONS } from './public/sandbox-dispatch
               configuration.AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
             standingMonthlyReserve:
               configuration.AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE,
-            controlPlaneRead: controlPlane.prisma,
+            organizationPolicyReader: selectSandboxOrganizationPolicyReader(
+              configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
+              controlPlaneWriter,
+              controlPlaneRead,
+            ),
           },
         ),
     },
