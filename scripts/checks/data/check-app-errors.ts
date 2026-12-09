@@ -13,7 +13,11 @@ const FILE_ALLOWLIST = new Map([
     'OpenAPI document builder validation',
   ],
   [
-    'src/openapi/shared/openapi-shared.ts',
+    'src/openapi/shared/openapi-path-item-builders.ts',
+    'OpenAPI document builder validation',
+  ],
+  [
+    'src/openapi/shared/openapi-route-responses.ts',
     'OpenAPI document builder validation',
   ],
   [

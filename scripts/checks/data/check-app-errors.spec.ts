@@ -33,7 +33,12 @@ describe('check-app-errors', () => {
         "export function fail() { throw new Error('raw'); const marker = '// app-error-check: allow a string is not a comment'; }\n",
       );
       await writeFile(
-        path.join(sourceRoot, 'openapi', 'shared', 'openapi-shared.ts'),
+        path.join(
+          sourceRoot,
+          'openapi',
+          'shared',
+          'openapi-path-item-builders.ts',
+        ),
         "export function build() { throw new Error('builder'); }\n",
       );
       await writeFile(
