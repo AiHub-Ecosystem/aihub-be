@@ -41,11 +41,26 @@ const PRIORITY_RE = /^P[0-3]$/;
 const READY_ROLES = new Set(['ready-for-agent', 'ready-for-human']);
 const TARGET_RE = /(?:^|\s)--target\s+([1-9]\d*)(?:\s|$)/;
 
+// #1425: enforce evaluate-issue evidence and title rules only for issues created
+// on or after this date so the existing backlog does not fail the daily audit.
+export const EVALUATE_EVIDENCE_CUTOFF_DATE = '2026-12-09';
+const EVALUATE_EVIDENCE_CUTOFF_MS = Date.parse(
+  `${EVALUATE_EVIDENCE_CUTOFF_DATE}T00:00:00Z`,
+);
+const EVALUATE_TITLE_RE = /\bevaluate\b/i;
+const TITLE_NUMERIC_RESULT_RE =
+  /\b\d+(?:\.\d+)?(?:\s*[-\u2013]\s*\d+(?:\.\d+)?)?\s*(?:%|×|[xX]\b)/g;
+const REPO_PATH_RE =
+  /(?:^|[\s`'"([,])(?:\.\/)?(?:src|scripts|test|docs|ops|prisma|\.github|\.claude)\/[A-Za-z0-9._*{}-][A-Za-z0-9._/{}*-]*|(?:^|[\s`'"([,])(?:AGENTS\.md|CONTEXT\.md|package\.json|stryker\.config\.cjs|tsconfig(?:\.[a-z]+)?\.json|jest\.config\.(?:c?js|ts)|biome\.json|knip\.json|\.dependency-cruiser\.cjs)(?=$|[\s`'")\],:;])/;
+const ISSUE_REF_RE =
+  /(?:(?:^|[\s([`"':,]|AiHub-Ecosystem\/aihub-be)#[1-9]\d*\b|https?:\/\/github\.com\/AiHub-Ecosystem\/aihub-be\/(?:issues|pull)\/[1-9]\d*\b)/;
+const ADR_REF_RE = /\bADR[-\s#]*\d+\b/i;
+
 export const trackerQuery =
-  'query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){nodes{number title labels(first:100){nodes{name}} milestone{number}} pageInfo{hasNextPage endCursor}}}}';
+  'query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){issues(states:OPEN,first:100,after:$endCursor){nodes{number title body createdAt labels(first:100){nodes{name}} milestone{number}} pageInfo{hasNextPage endCursor}}}}';
 
 /** @typedef {{name: string}} GitHubIssueLabel */
-/** @typedef {{number: number, title: string, pull_request?: unknown, milestone?: unknown, labels?: readonly GitHubIssueLabel[] | null}} GitHubIssue */
+/** @typedef {{number: number, title: string, body?: string | null, createdAt?: string, pull_request?: unknown, milestone?: unknown, labels?: readonly GitHubIssueLabel[] | null}} GitHubIssue */
 /** @typedef {{number: number, title: string, reasons: string[]}} IssueViolation */
 /** @typedef {{data?: {repository?: {issues?: {nodes?: readonly Record<string, unknown>[], pageInfo?: unknown}}}}} GraphQLPage */
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -77,6 +92,16 @@ function isGitHubIssue(value) {
     typeof value.number !== 'number' ||
     typeof value.title !== 'string'
   ) {
+    return false;
+  }
+  if (
+    value.body !== undefined &&
+    value.body !== null &&
+    typeof value.body !== 'string'
+  ) {
+    return false;
+  }
+  if (value.createdAt !== undefined && typeof value.createdAt !== 'string') {
     return false;
   }
   const labels = value.labels;
@@ -148,9 +173,45 @@ function normalizeNodes(nodes) {
   });
 }
 
+/** @param {string | undefined} createdAt @returns {boolean} */
+function isOnOrAfterEvaluateCutoff(createdAt) {
+  if (typeof createdAt !== 'string' || createdAt.length === 0) return false;
+  const createdMs = Date.parse(createdAt);
+  return !Number.isNaN(createdMs) && createdMs >= EVALUATE_EVIDENCE_CUTOFF_MS;
+}
+
+/**
+ * Enforce #1425 rules on open evaluate issues created on or after the cut-off date.
+ * @param {GitHubIssue} issue
+ * @param {string[]} reasons
+ */
+function appendEvaluateReasons(issue, reasons) {
+  if (
+    !EVALUATE_TITLE_RE.test(issue.title) ||
+    !isOnOrAfterEvaluateCutoff(issue.createdAt)
+  ) {
+    return;
+  }
+  const body = typeof issue.body === 'string' ? issue.body : '';
+  const hasRepoPath = REPO_PATH_RE.test(body);
+  const hasIssueRef = ISSUE_REF_RE.test(body);
+  const hasAdrRef = ADR_REF_RE.test(body);
+  if (!hasRepoPath && !hasIssueRef && !hasAdrRef) {
+    reasons.push(
+      'evaluate issue body must name at least one repository path, issue reference, or ADR number (missing: repository path, issue reference, ADR number)',
+    );
+  }
+  const numericResults = issue.title.match(TITLE_NUMERIC_RESULT_RE);
+  if (numericResults && numericResults.length > 0) {
+    reasons.push(
+      `evaluate issue title carries a numeric result (${numericResults.join(', ')}); move the number into the body together with its source`,
+    );
+  }
+}
+
 /**
  * Pure: given open issues (GitHub /issues shape), return one entry per issue
- * that violates the metadata rules. No I/O, so it is unit-testable offline.
+ * that violates the triage or evaluate-evidence rules. No I/O, so it is unit-testable offline.
  * @param {readonly GitHubIssue[]} issues
  * @returns {IssueViolation[]}
  */
@@ -170,6 +231,7 @@ export function findViolations(issues) {
     if (!issue.milestone) reasons.push('no milestone');
     if (roles.some((role) => READY_ROLES.has(role)) && priorities.length === 0)
       reasons.push('ready-for-* without a priority');
+    appendEvaluateReasons(issue, reasons);
     if (reasons.length > 0)
       violations.push({ number: issue.number, title: issue.title, reasons });
   }
@@ -213,7 +275,7 @@ export function targetIssueArgs(number) {
     'api',
     `repos/:owner/:repo/issues/${number}`,
     '--jq',
-    '{number,title,labels,milestone,state}',
+    '{number,title,body,createdAt:.created_at,labels,milestone,state}',
   ];
 }
 
@@ -257,7 +319,7 @@ async function main() {
     console.error(`#${v.number}  ${v.reasons.join('; ')}  —  ${v.title}`);
   }
   console.error(
-    `\nissue-triage: ${violations.length} open issue(s) missing required metadata.`,
+    `\nissue-triage: ${violations.length} open issue(s) failed triage checks.`,
   );
   process.exitCode = 1;
 }
