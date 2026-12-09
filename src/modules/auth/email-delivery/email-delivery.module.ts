@@ -84,8 +84,8 @@ import {
 } from './infrastructure/metrics/email-delivery-metrics';
 import { emailDeliveryWalSlot } from './infrastructure/outbox-store/email-delivery-wal.constants';
 import { missingQueuedEmailPayloadKeyVersions } from './infrastructure/outbox-store/email-outbox-key-retention';
-import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres-email-dispatch-store';
-import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres-email-outbox-queue-age';
+import { PostgresEmailDispatchStore } from './infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
+import { PostgresEmailOutboxQueueAge } from './infrastructure/outbox-store/postgres/postgres-email-outbox-queue-age';
 import { EmailOutboxWalConsumer } from './infrastructure/outbox-store/wal/email-outbox-wal.consumer';
 import { createEmailPayloadCipher } from './infrastructure/payload-cipher/email-payload-cipher';
 import {

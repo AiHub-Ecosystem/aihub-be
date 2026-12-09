@@ -1,6 +1,6 @@
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
-import { eraseQueuedAccountEmail } from './email-delivery/infrastructure/outbox-store/postgres-account-email-erasure';
+import { eraseQueuedAccountEmail } from './email-delivery/infrastructure/outbox-store/postgres/postgres-account-email-erasure';
 import { createEmailPayloadCipher } from './email-delivery/infrastructure/payload-cipher/email-payload-cipher';
 import { EraseUserAccount } from './shared/application/user-account-erasure';
 import type {

@@ -1,4 +1,4 @@
-import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
 import {
   EMAIL_SEND_RATE_RESERVATION_KEY,
   RedisEmailSendRateLimiter,

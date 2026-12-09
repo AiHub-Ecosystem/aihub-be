@@ -27,19 +27,19 @@ import type {
   PersistedEmailDeliveryKind,
 } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
+  EMAIL_KIND_PRIORITY_SQL,
+  type claimEmailDeliveryRequests,
+} from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-claim';
+import { readEmailRefundUnresolvedAge } from '@/modules/auth/email-delivery/infrastructure/outbox-store/refund-outcomes/postgres-email-refund-outcomes';
+import {
   type EmailDeliveryBacklogRow,
   PostgresEmailDeliveryRequestRepository,
 } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 import { authQueryRows } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
 import type { Prisma } from '@prisma-client/client';
-import {
-  EMAIL_KIND_PRIORITY_SQL,
-  type claimEmailDeliveryRequests,
-} from './email-delivery-claim';
 import { readEmailOutboxCancellationTimestamps } from './postgres-email-outbox-cancellation-metrics';
 import { readEmailOutboxWalSlotHealth } from './postgres-email-outbox-wal-slot-health';
-import { readEmailRefundUnresolvedAge } from './refund-outcomes/postgres-email-refund-outcomes';
 
 /**
  * WAL reconciliation candidates: kind priority, then invitation fair share,

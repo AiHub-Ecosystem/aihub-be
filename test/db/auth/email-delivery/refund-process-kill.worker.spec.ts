@@ -1,4 +1,4 @@
-import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres-email-dispatch-store';
+import { PostgresEmailDispatchStore } from '@/modules/auth/email-delivery/infrastructure/outbox-store/postgres/postgres-email-dispatch-store';
 import { createTestPool, testDatabaseUrl } from '../../shared/database';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 import { allowProviderOutagePermit } from './email-dispatch-permits';
