@@ -21,11 +21,16 @@ const {
   validateExporterCompose,
 } = monitoringConfig;
 
+const PROMETHEUS_IMAGE =
+  'prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e';
+const BLACKBOX_IMAGE =
+  'quay.io/prometheus/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc';
+
 /** @returns {MonitoringCompose} */
 function validExporterCompose() {
   const services = {
     'prometheus-aihub': {
-      image: 'prom/prometheus:v3.13.4',
+      image: PROMETHEUS_IMAGE,
       command: [
         '--config.file=/etc/prometheus/prometheus.yml',
         '--storage.tsdb.path=/prometheus',
@@ -153,7 +158,7 @@ void test('validates the exporter Compose file and Prometheus config and rules',
       mount,
       '--entrypoint',
       'promtool',
-      'prom/prometheus:v3.13.4',
+      PROMETHEUS_IMAGE,
       'check',
       'config',
       '/etc/prometheus/prometheus.yml',
@@ -169,7 +174,7 @@ void test('validates the exporter Compose file and Prometheus config and rules',
       mount,
       '--entrypoint',
       'promtool',
-      'prom/prometheus:v3.13.4',
+      PROMETHEUS_IMAGE,
       'check',
       'rules',
       '/etc/prometheus/alert.rules.yml',
@@ -185,7 +190,7 @@ void test('validates the exporter Compose file and Prometheus config and rules',
       mount,
       '--entrypoint',
       'promtool',
-      'prom/prometheus:v3.13.4',
+      PROMETHEUS_IMAGE,
       'test',
       'rules',
       '/etc/prometheus/alert.rules.test.yml',
@@ -201,7 +206,7 @@ void test('validates the exporter Compose file and Prometheus config and rules',
       mount,
       '--entrypoint',
       'blackbox_exporter',
-      'quay.io/prometheus/blackbox-exporter:v0.28.0',
+      BLACKBOX_IMAGE,
       '--config.check',
       '--config.file=/etc/prometheus/blackbox.yml',
     ],
@@ -479,6 +484,14 @@ void test('rejects a public listener, published port, or weakened container boun
   assert.throws(
     () => validateExporterCompose(unboundedPrometheusStorage),
     /cap TSDB retention/,
+  );
+
+  const unpinnedPrometheusImage = validExporterCompose();
+  unpinnedPrometheusImage.services['prometheus-aihub'].image =
+    'prom/prometheus:v3.13.4';
+  assert.throws(
+    () => validateExporterCompose(unpinnedPrometheusImage),
+    /private config and network/,
   );
 });
 

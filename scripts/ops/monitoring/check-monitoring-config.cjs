@@ -10,8 +10,10 @@ const path = require('node:path');
 /** @typedef {{services: Record<string, MonitoringService>}} MonitoringCompose */
 /** @typedef {(command: string, args: string[], options: {encoding?: 'utf8', stdio?: 'pipe' | 'inherit'}) => {error?: Error | null, status: number | null, stdout?: string | Buffer | null, stderr?: string | Buffer | null}} MonitoringCommandRunner */
 
-const PROMETHEUS_IMAGE = 'prom/prometheus:v3.13.4';
-const BLACKBOX_IMAGE = 'quay.io/prometheus/blackbox-exporter:v0.28.0';
+const PROMETHEUS_IMAGE =
+  'prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e';
+const BLACKBOX_IMAGE =
+  'quay.io/prometheus/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc';
 /** @type {Readonly<Record<string, number>>} */
 const EXPORTER_PORTS = {
   'prometheus-aihub': 9090,
