@@ -12,7 +12,9 @@ export function readTrialDispatchKey(
         NonNullable<Awaited<ReturnType<TrialKeyReader>>>[]
       >`
         SELECT api_key.status, api_key.expires_at AS "expiresAt",
-               organization.status AS "organizationStatus", organization.entitlements
+               organization.status AS "organizationStatus",
+               organization.entitlements,
+               pg_is_in_recovery() AS "readFromStandby"
         FROM api_keys AS api_key
         JOIN organizations AS organization ON organization.id = api_key.organization_id
         WHERE api_key.id = ${apiKeyId}

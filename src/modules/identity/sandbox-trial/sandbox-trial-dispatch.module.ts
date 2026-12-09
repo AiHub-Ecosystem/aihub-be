@@ -8,6 +8,7 @@ import {
   type TrialDispatchAuthorization,
 } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import {
+  CONTROL_PLANE_PRISMA_CLIENT,
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
@@ -23,13 +24,22 @@ import { readTrialDispatchKey } from './infrastructure/read-trial-dispatch-key';
   providers: [
     {
       provide: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION,
-      inject: [CONTROL_PLANE_READ_PRISMA_CLIENT, appConfig.KEY],
+      inject: [
+        CONTROL_PLANE_PRISMA_CLIENT,
+        CONTROL_PLANE_READ_PRISMA_CLIENT,
+        appConfig.KEY,
+      ],
       useFactory: (
+        controlPlaneWriter: PrismaClientHolder,
         controlPlaneRead: PrismaClientHolder,
         configuration: ConfigType<typeof appConfig>,
       ): TrialDispatchAuthorization =>
         authorizeTrialDispatch(
-          readTrialDispatchKey(controlPlaneRead.prisma),
+          readTrialDispatchKey(
+            configuration.AIHUB_RUNTIME_DATABASE_SCOPE === 'sandbox'
+              ? controlPlaneRead.prisma
+              : controlPlaneWriter.prisma,
+          ),
           configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID,
           configuration.AIHUB_SANDBOX_TRIAL_APPROVED_MONTH,
         ),
