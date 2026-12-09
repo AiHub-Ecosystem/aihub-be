@@ -10,8 +10,9 @@ import { join } from 'node:path';
  * keeps its human-readable `repo:tag` and adds `@sha256:<digest>`; this
  * check fails when a known external image reference carries no digest.
  * Locally built images (`aihub`, `aihub-*:local`) and GitHub expressions
- * are not external references. Production compose defaults are tracked by
- * a follow-up under #2384 and are not scanned here yet.
+ * are not external references. Compose `${VAR:-default}` indirection is
+ * checked on its default value, so a pinned default cannot drift back to
+ * a bare tag.
  */
 
 export interface ImageSurfaceFile {
@@ -25,6 +26,7 @@ const RUN_IMAGE_TOKEN_RE =
 
 /** Surfaces scanned by `main`: workflow YAML plus the named override files. */
 export const IMAGE_SURFACE_FILES: readonly string[] = [
+  'docker-compose.production.yml',
   'docker-compose.yml',
   'ops/monitoring/exporters.compose.yml',
   'scripts/ops/capacity-benchmark/capacity-benchmark.compose.yml',
@@ -35,11 +37,13 @@ export const WORKFLOW_SURFACE_DIRECTORY = '.github/workflows';
 export const ACTION_SURFACE_DIRECTORY = '.github/actions';
 
 function isExemptReference(reference: string): boolean {
-  return (
-    reference.startsWith('${') ||
-    reference.startsWith('aihub') ||
-    reference.startsWith('aihub-')
-  );
+  return reference.startsWith('aihub') || reference.startsWith('aihub-');
+}
+
+/** The reference a YAML `image:` value resolves to, honouring `${VAR:-default}`. */
+function effectiveReference(reference: string): string | undefined {
+  if (!reference.startsWith('${')) return reference;
+  return /:-(.+)\}$/.exec(reference)?.[1];
 }
 
 export function findImagePinViolations(
@@ -55,8 +59,12 @@ export function findImagePinViolations(
 
       const yamlImage = YAML_IMAGE_RE.exec(line);
       if (yamlImage !== null) {
-        const reference = yamlImage[1] as string;
-        if (!isExemptReference(reference) && !reference.includes('@sha256:')) {
+        const reference = effectiveReference(yamlImage[1] as string);
+        if (
+          reference !== undefined &&
+          !isExemptReference(reference) &&
+          !reference.includes('@sha256:')
+        ) {
           violations.push(
             `${file.path}:${index + 1}: image '${reference}' is tag-only; pin it as ${reference}@sha256:<digest>`,
           );

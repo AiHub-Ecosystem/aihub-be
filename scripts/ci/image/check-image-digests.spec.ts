@@ -58,6 +58,29 @@ describe('image digest pinning (#2384)', () => {
     expect(violations).toEqual([]);
   });
 
+  it('checks the default of a compose variable indirection', () => {
+    const pinned = findImagePinViolations([
+      {
+        path: 'docker-compose.production.yml',
+        text: [
+          `    image: \${VAULT_IMAGE:-hashicorp/vault:1.21.4@${DIGEST}}`,
+          '    image: ${AIHUB_IMAGE:-aihub-be:local}',
+        ].join('\n'),
+      },
+    ]);
+    const tagOnly = findImagePinViolations([
+      {
+        path: 'docker-compose.production.yml',
+        text: '    image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}\n',
+      },
+    ]);
+
+    expect(pinned).toEqual([]);
+    expect(tagOnly).toEqual([
+      "docker-compose.production.yml:1: image 'hashicorp/vault:1.21.4' is tag-only; pin it as hashicorp/vault:1.21.4@sha256:<digest>",
+    ]);
+  });
+
   it('rejects a tag-only image on a continuation line of a docker run', () => {
     const violations = findImagePinViolations([
       {

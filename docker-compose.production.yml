@@ -164,7 +164,7 @@ x-app-service: &app-service
 
 services:
   vault-agent: &vault-agent
-    image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
+    image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569}
     logging: *container-logging
     restart: unless-stopped
     command:
@@ -245,7 +245,7 @@ services:
   # is server-wide. It holds cache, counter and queue state only; durable state
   # stays in Postgres. No port is published, so it never leaves this host.
   redis-sandbox: &aihub-redis
-    image: redis:8.8.0-alpine
+    image: redis:8.8.0-alpine@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005
     logging: *container-logging
     profiles: [sandbox]
     restart: unless-stopped
@@ -289,7 +289,7 @@ services:
   # tunnel. App services keep their existing networks/depends_on until the
   # operator cutover switches Vault URLs to this instance.
   aihub-postgres:
-    image: postgres:16.15-alpine
+    image: postgres:16.15-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
     logging: *container-logging
     profiles: []
     restart: unless-stopped
@@ -346,7 +346,7 @@ services:
       retries: 3
 
   pgbouncer-agent:
-    image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4}
+    image: ${VAULT_IMAGE:-hashicorp/vault:1.21.4@sha256:4e33b126a59c0c333b76fb4e894722462659a6bec7c48c9ee8cea56fccfd2569}
     profiles: [database-pooler]
     logging: *container-logging
     restart: unless-stopped
@@ -392,7 +392,7 @@ services:
       retries: 3
 
   pgbouncer:
-    image: edoburu/pgbouncer:v1.26.1-p0
+    image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
     profiles: [database-pooler]
     logging: *container-logging
     restart: unless-stopped
