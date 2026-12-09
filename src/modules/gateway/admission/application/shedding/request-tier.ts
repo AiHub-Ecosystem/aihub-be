@@ -4,11 +4,7 @@ import {
   PUBLIC_ROUTE_TIERS,
   type RequestTier,
 } from '@/catalog/operations/request-tiers';
-import {
-  PUBLIC_ROUTES,
-  type PublicRouteId,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
 import { isHealthProbe, pathnameOf } from '@/common/http/request-path';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
 
@@ -32,15 +28,14 @@ const TIERED_ROUTES: readonly TieredRoute[] = Object.freeze([
       tier: 'best-effort' as const,
     }),
   ),
-  ...(Object.keys(PUBLIC_ROUTES) as readonly PublicRouteId[]).flatMap(
-    (routeId) =>
-      publicRoutePaths(PUBLIC_ROUTES[routeId]).map((path) =>
-        Object.freeze({
-          method: PUBLIC_ROUTES[routeId].method,
-          path,
-          tier: PUBLIC_ROUTE_TIERS[routeId],
-        }),
-      ),
+  ...publicRouteEntries().flatMap(([routeId, route]) =>
+    publicRoutePaths(route).map((path) =>
+      Object.freeze({
+        method: route.method,
+        path,
+        tier: PUBLIC_ROUTE_TIERS[routeId],
+      }),
+    ),
   ),
 ]);
 

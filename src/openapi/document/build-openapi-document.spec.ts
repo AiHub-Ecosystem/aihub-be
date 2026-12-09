@@ -14,6 +14,7 @@ import {
   PUBLIC_ROUTES,
   type PublicRouteDef,
   isPublicRouteId,
+  publicRouteEntries,
 } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
@@ -173,18 +174,22 @@ describe('route successor contracts', () => {
     'resolves route %s and major %s sunset consistently with headers',
     (routeDate, majorDate, successor) => {
       const route = PUBLIC_ROUTES['auth.login'];
-      const publicRoutes: Readonly<Record<string, PublicRouteDef>> = {
-        ...PUBLIC_ROUTES,
-        'auth.login': {
-          ...route,
-          sunset: {
-            deprecationAt: '2026-01-01T00:00:00Z',
-            sunsetAt: routeDate,
-            successorRouteId: 'writing.v2.task1.grade',
-            rationale: 'Published migration notice.',
-          },
-        },
-      };
+      const publicRoutes = publicRouteEntries().map(([id, entry]) =>
+        id === 'auth.login'
+          ? ([
+              id,
+              {
+                ...entry,
+                sunset: {
+                  deprecationAt: '2026-01-01T00:00:00Z',
+                  sunsetAt: routeDate,
+                  successorRouteId: 'writing.v2.task1.grade' as const,
+                  rationale: 'Published migration notice.',
+                },
+              },
+            ] as const)
+          : ([id, entry] as const),
+      );
       const document = buildOpenApiDocument(
         {
           ...publicApiMajorV1(),

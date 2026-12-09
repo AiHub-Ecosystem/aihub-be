@@ -8,9 +8,9 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import {
-  PUBLIC_ROUTES,
   type PublicRouteDef,
   type PublicRouteId,
+  publicRouteEntries,
 } from '@/catalog/public-routes';
 import { earlierSunset, routeSuccessor } from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
@@ -102,7 +102,10 @@ function addHeadOperations(paths: Record<string, unknown>): void {
 export function buildOpenApiDocument(
   major: PublicApiMajorDef = latestPublicApiMajor(),
   operationCatalog: Readonly<Record<string, OperationDef>> = OPERATION_CATALOG,
-  publicRoutes: Readonly<Record<string, PublicRouteDef>> = PUBLIC_ROUTES,
+  publicRoutes: readonly (readonly [
+    PublicRouteId,
+    PublicRouteDef,
+  ])[] = publicRouteEntries(),
 ): unknown {
   const paths: Record<string, unknown> = {};
   const groupedErrors = errorsByStatus();
@@ -120,15 +123,12 @@ export function buildOpenApiDocument(
     sandboxDemoKeyValidationPathItem(groupedErrors);
   paths[routePathOf('sandbox.demo-key.trial')] =
     sandboxTrialPathItem(groupedErrors);
-  for (const [routeId, route] of Object.entries(publicRoutes) as [
-    PublicRouteId,
-    PublicRouteDef,
-  ][]) {
+  for (const [routeId, route] of publicRoutes) {
     if (route.openApi !== undefined) addPublicRoute(paths, routeId);
   }
   Object.assign(paths, localAuthPathItems());
   Object.assign(paths, webSessionPathItems());
-  for (const route of Object.values(publicRoutes) as PublicRouteDef[]) {
+  for (const [, route] of publicRoutes) {
     if (route.successorPath === undefined) continue;
     const source = paths[toOpenApiPath(route.path)];
     if (!isRecord(source)) continue;
@@ -143,10 +143,7 @@ export function buildOpenApiDocument(
 
   const errorResponses = buildErrorResponses(groupedErrors, major.major === 2);
 
-  for (const [routeId, route] of Object.entries(publicRoutes) as [
-    PublicRouteId,
-    PublicRouteDef,
-  ][]) {
+  for (const [routeId, route] of publicRoutes) {
     if (route.sunset === undefined) continue;
     const item = paths[toOpenApiPath(route.path)] as
       | Record<string, unknown>
