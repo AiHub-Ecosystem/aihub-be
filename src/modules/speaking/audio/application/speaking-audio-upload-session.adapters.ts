@@ -37,6 +37,10 @@ type CoreLookup = LookupBase<
   SpeakingAudioEnvironment
 >;
 type CoreOwner = OwnerBase<SpeakingAudioEnvironment>;
+type LegacyGateOutcome =
+  | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
+  | { readonly kind: 'refused'; readonly refusal: AppError }
+  | { readonly kind: 'released' };
 import { decideSpeakingAudioCeiling } from './speaking-audio-org-ceiling.policy';
 import type {
   SpeakingAudioCleanupCandidate,
@@ -129,11 +133,7 @@ export class SpeakingAudioCoreRepositoryAdapter
     string,
     {
       readonly intent: SpeakingAudioUploadIntent;
-      readonly decide: (
-        result:
-          | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
-          | { readonly kind: 'refused'; readonly refusal: AppError },
-      ) => void;
+      readonly decide: (result: LegacyGateOutcome) => void;
       readonly result: Promise<
         Awaited<ReturnType<SpeakingAudioUploadRepositoryPort['completeIntent']>>
       >;
@@ -242,15 +242,8 @@ export class SpeakingAudioCoreRepositoryAdapter
     ) {
       return 'missing';
     }
-    let decide!: (
-      result:
-        | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
-        | { readonly kind: 'refused'; readonly refusal: AppError },
-    ) => void;
-    const gate = new Promise<
-      | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
-      | { readonly kind: 'refused'; readonly refusal: AppError }
-    >((resolve) => {
+    let decide!: (result: LegacyGateOutcome) => void;
+    const gate = new Promise<LegacyGateOutcome>((resolve) => {
       decide = resolve;
     });
     let announceStarted!: () => void;
@@ -285,6 +278,12 @@ export class SpeakingAudioCoreRepositoryAdapter
       outcome.value.kind === 'created'
     ) {
       return 'published';
+    }
+    if (outcome.value.kind === 'released') {
+      throw storageUnavailable(
+        'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        'Speaking audio storage is unavailable',
+      );
     }
     if (outcome.value.kind === 'refused') throw outcome.value.refusal;
     return 'missing';
@@ -355,7 +354,7 @@ export class SpeakingAudioCoreRepositoryAdapter
     }
     const pending = this.pending.get(owner.assetId);
     if (pending !== undefined) {
-      pending.decide({ kind: 'refused', refusal: invalidRequest() });
+      pending.decide({ kind: 'released' });
       await pending.result;
       this.pending.delete(owner.assetId);
     }

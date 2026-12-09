@@ -33,6 +33,7 @@ export interface CompleteSpeakingAudioUploadIntentInput {
   ) => Promise<
     | { readonly kind: 'accepted'; readonly asset: SpeakingAudioAsset }
     | { readonly kind: 'refused'; readonly refusal: AppError }
+    | { readonly kind: 'released' }
   >;
 }
 
@@ -41,7 +42,8 @@ export type CompleteSpeakingAudioUploadIntentResult =
   | { readonly kind: 'already_completed'; readonly asset: SpeakingAudioAsset }
   | { readonly kind: 'missing' }
   | { readonly kind: 'protocol_enabled' }
-  | { readonly kind: 'refused'; readonly refusal: AppError };
+  | { readonly kind: 'refused'; readonly refusal: AppError }
+  | { readonly kind: 'released' };
 
 export interface SpeakingAudioPublicationReservation {
   readonly reservationId: string;

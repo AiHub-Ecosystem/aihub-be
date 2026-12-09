@@ -230,6 +230,9 @@ export class PostgresSpeakingAudioUploadRepository
           return { kind: 'missing' };
         }
         const prepared = await input.prepare(intent);
+        if (prepared.kind === 'released') {
+          return { kind: 'released' };
+        }
         if (prepared.kind === 'refused') {
           const rejected = await client.speakingAudioUploadIntent.updateMany({
             where: {

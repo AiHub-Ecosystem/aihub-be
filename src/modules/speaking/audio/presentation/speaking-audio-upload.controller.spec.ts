@@ -152,6 +152,7 @@ class FakeAudioUploadRepository implements SpeakingAudioUploadRepositoryPort {
       }
     | { readonly kind: 'missing' }
     | { readonly kind: 'refused'; readonly refusal: AppError }
+    | { readonly kind: 'released' }
   > {
     const found = await this.findUpload(input.owner);
     if (found.kind === 'asset') {
@@ -165,6 +166,9 @@ class FakeAudioUploadRepository implements SpeakingAudioUploadRepositoryPort {
       return { kind: 'missing' };
     }
     const prepared = await input.prepare(found.intent);
+    if (prepared.kind === 'released') {
+      return { kind: 'released' };
+    }
     if (prepared.kind === 'refused') {
       this.intents.set(input.owner.assetId, {
         ...found.intent,

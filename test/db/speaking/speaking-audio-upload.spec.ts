@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
+import { storageUnavailable } from '@/common/errors/upload-errors';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
   SpeakingAudioCoreRepositoryAdapter,
@@ -745,5 +746,69 @@ describe('Speaking Audio upload completion against PostgreSQL', () => {
       [sandboxOrganizationId, upload.assetId],
     );
     expect(rows.rows[0]).toEqual({ organizations: 0, intents: 0, assets: 1 });
+  });
+
+  it('keeps a bridge intent open after a transient copy failure and completes once on retry', async () => {
+    const upload = publicationIntent();
+    await repository.createIntent(upload);
+    let copyAttempts = 0;
+    const complete = new UploadSessionService(
+      new SpeakingAudioCoreRepositoryAdapter(repository),
+      new SpeakingAudioCoreStorageAdapter({
+        ...storage,
+        describeObject: async () => ({
+          contentType: 'audio/wav',
+          byteSize: 1_024,
+        }),
+        copyObject: async () => {
+          copyAttempts += 1;
+          if (copyAttempts === 1) {
+            throw storageUnavailable(
+              'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+              'Speaking audio storage is unavailable',
+            );
+          }
+        },
+      }),
+      speakingAudioUploadSessionPolicy(),
+      () => 'unused',
+    );
+    const input = {
+      context: context(organizationId),
+      assetId: upload.assetId,
+    };
+
+    await expect(complete.complete(input)).rejects.toMatchObject({
+      code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+      retryable: true,
+    });
+    const afterFailure = await pool.query(
+      'SELECT status FROM speaking_audio_upload_intents WHERE id = $1',
+      [upload.assetId],
+    );
+    expect(afterFailure.rows[0]).toEqual({ status: 'open' });
+
+    const completed = await complete.complete(input);
+    expect(completed).toMatchObject({
+      assetId: upload.assetId,
+      publishedKey: upload.objectKey,
+      created: true,
+    });
+    const replay = await complete.complete(input);
+    expect(replay).toMatchObject({
+      assetId: upload.assetId,
+      publishedKey: upload.objectKey,
+      created: false,
+    });
+    expect(replay.publishedAt).toEqual(completed.publishedAt);
+    expect(replay.retentionExpiresAt).toEqual(completed.retentionExpiresAt);
+
+    const rows = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM speaking_audio_upload_intents WHERE id = $1) AS intents,
+         (SELECT count(*)::int FROM speaking_audio_assets WHERE id = $1) AS assets`,
+      [upload.assetId],
+    );
+    expect(rows.rows[0]).toEqual({ intents: 0, assets: 1 });
   });
 });
