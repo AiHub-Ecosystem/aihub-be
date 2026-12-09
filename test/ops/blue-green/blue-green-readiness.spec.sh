@@ -90,4 +90,80 @@ container_service=
 assert_fails probe_container_dependencies app-container
 assert_fails container_ready app-container healthy
 
-printf 'blue-green readiness spec: current and legacy probe paths pass\n'
+# --- configured ingress gate (#2308) ---------------------------------------
+# Loopback health/readiness stays successful throughout; only the host-side
+# ingress probe (socket or published port, via slot_target) decides.
+for function_name in port_for_slot service_for_slot slot_target \
+  tier_slot_for_service probe_service_ingress wait_service_ready; do
+  definition="$(extract "$function_name")"
+  [[ -n "$definition" ]] || fail "$function_name is missing from blue-green-host.sh"
+  eval "$definition"
+done
+
+production_slot_a_port=3021
+sandbox_slot_a_port=3022
+socket_dir=/srv/aihub/socket
+slot_is_socket=true
+slot_listens_on_socket() { [[ "$slot_is_socket" == true ]]; }
+ingress_up=false
+ingress_ok_after=0
+ingress_calls=0
+curl_calls="$test_root/curl-calls"
+: >"$curl_calls"
+curl() {
+  ingress_calls=$((ingress_calls + 1))
+  printf '%s\n' "$*" >>"$curl_calls"
+  [[ "$ingress_up" == true && "$ingress_calls" -gt "$ingress_ok_after" ]]
+}
+container_id() { printf 'candidate-container\n'; }
+container_ready() { return 0; }
+container_revision() { printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'; }
+candidate_state_safe() { return 0; }
+app_containers_safe() { return 0; }
+sleep() { :; }
+
+reset_ingress() {
+  ingress_calls=0
+  ingress_ok_after=0
+  : >"$curl_calls"
+}
+ready() { wait_service_ready "$1" "${2:-5}" "" "" false false; }
+
+# Socket absent or refusing: loopback is healthy, curl cannot connect, and
+# the candidate never becomes ready, so no route switch can follow.
+reset_ingress
+socket_dir=/srv/aihub/socket
+slot_is_socket=true
+ingress_up=false
+assert_fails ready app-slot-b 2
+assert_contains "$curl_calls" '--unix-socket /srv/aihub/socket/app-slot-b.sock' "socket candidate probed over its socket"
+assert_contains "$curl_calls" 'http://localhost/health' "socket probe asks the app itself"
+
+# A socket that opens late is polled within the same budget, not rejected.
+reset_ingress
+ingress_up=true
+ingress_ok_after=2
+ready app-slot-b 5 || fail "late socket must be polled until it accepts"
+[[ "$ingress_calls" -eq 3 ]] || fail "expected 3 ingress polls, got $ingress_calls"
+
+# Rollback target predating socket mode: reached by its published port.
+reset_ingress
+slot_is_socket=false
+ready app 5 || fail "port-backed rollback target must stay ready"
+assert_contains "$curl_calls" 'http://127.0.0.1:3021/health' "old container probed on its published port"
+assert_lacks "$curl_calls" '--unix-socket' "old container must not be probed over a socket"
+
+# Socket off entirely: published port, and a dead port still gates readiness.
+reset_ingress
+socket_dir=
+slot_is_socket=true
+ready app-slot-b 5 || fail "port-mode candidate must stay ready"
+assert_contains "$curl_calls" 'http://127.0.0.1:3023/health' "port-mode candidate probed on slot B port"
+assert_lacks "$curl_calls" '--unix-socket' "port-mode candidate must not use a socket"
+reset_ingress
+ingress_up=false
+assert_fails ready app-slot-b 2
+
+assert_fails probe_service_ingress app-unknown
+
+printf 'blue-green readiness spec: current and legacy probe paths and ingress gate pass\n'

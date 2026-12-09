@@ -633,6 +633,9 @@ jobs:
       - name: Exercise blue-green readiness probes across image revisions
         run: bash test/ops/blue-green/blue-green-readiness.spec.sh
 
+      - name: Exercise blue-green cutover dependency gating before the route switch
+        run: bash test/ops/blue-green/blue-green-cutover.spec.sh
+
       - name: Exercise runtime route withdrawal and safe restoration
         env:
           ROUTE_WITHDRAWAL_REQUIRE_RUNTIME: "1"

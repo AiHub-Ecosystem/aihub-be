@@ -722,6 +722,35 @@ slot_target() {
   fi
 }
 
+# The tier and slot a Compose service runs as; inverse of service_for_slot.
+tier_slot_for_service() {
+  case "$1" in
+    app) printf 'production a\n' ;;
+    app-slot-b) printf 'production b\n' ;;
+    app-sandbox) printf 'sandbox a\n' ;;
+    app-sandbox-slot-b) printf 'sandbox b\n' ;;
+    *) printf 'unknown application service: %s\n' "$1" >&2; return 1 ;;
+  esac
+}
+
+# True when the configured ingress nginx will use for this service accepts HTTP
+# from the host: its Unix socket when slot_target renders one, else its
+# published port. Loopback health inside the container proves neither, since
+# the app opens TCP before its socket (src/main.ts). curl is already a host
+# dependency of this script (probe_host), so --unix-socket adds none.
+probe_service_ingress() {
+  local service="$1" tier slot target pair
+  pair="$(tier_slot_for_service "$service")" || return 1
+  read -r tier slot <<<"$pair"
+  target="$(slot_target "$tier" "$slot")" || return 1
+  if [[ "$target" == unix:* ]]; then
+    curl --silent --fail --max-time 2 --output /dev/null \
+      --unix-socket "${target#unix:}" http://localhost/health
+  else
+    curl --silent --fail --max-time 2 --output /dev/null "http://${target}/health"
+  fi
+}
+
 # An already rendered config with every upstream pointed at another slot. Used to
 # keep a policy that is not the current template: the live one, or the one a
 # release was serving with.
@@ -1206,7 +1235,10 @@ wait_service_ready() {
         fi
       fi
       status="$(sudo -n docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || true)"
-      if container_ready "$id" "$status"; then
+      # Loopback health/readiness alone does not qualify: the configured
+      # ingress (socket or published port) must accept too, polled here so a
+      # socket that opens after TCP gets the same timeout budget.
+      if container_ready "$id" "$status" && probe_service_ingress "$service"; then
         printf '%s ready revision=%s\n' "$service" "$(container_revision "$id")"
         return 0
       fi
@@ -1416,9 +1448,20 @@ deploy_tier() {
     sandbox_slot="$new_slot"
     nginx_override_sandbox=template
   fi
+  # Downstream reachability gates the switch: /health does not depend on AI
+  # Services, so probing only after apply_slots would move traffic to a
+  # candidate that cannot grade. Sandbox bootstrap already probes before
+  # routing; the post-cutover probe below stays as a safety check.
+  new_id="$(container_id "$new_service")"
+  if ! probe_container_dependencies "$new_id"; then
+    printf '%s candidate dependency probe failed before cutover; route unchanged\n' "$tier" >&2
+    capture_resources "failed-dependencies-${tier}" || true
+    "${compose[@]}" stop "$new_service" >/dev/null 2>&1 || true
+    clear_pending
+    return 1
+  fi
   failed=0
   apply_slots "$api_slot" "$sandbox_slot" || failed=1
-  new_id="$(container_id "$new_service")"
   probe_window 15 "" "cutover-smoke-${tier}" || failed=1
   if [[ "$inject_failure" == true ]]; then
     printf 'rehearsal: injecting a failed post-cutover smoke for %s\n' "$tier" >&2
