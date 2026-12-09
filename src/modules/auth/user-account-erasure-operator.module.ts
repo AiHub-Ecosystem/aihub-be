@@ -7,8 +7,10 @@ import type {
   AccountOrganizationErasure,
   EraseAccountAvatar,
   EraseUserAccountPort,
+  UserAccountErasureStatusReader,
 } from './shared/application/user-account-erasure.port';
 import type { AuthTransactionClient } from './shared/infrastructure/persistence/auth-prisma';
+import { readUserAccountErasureStatus } from './shared/infrastructure/persistence/postgres-user-account-erasure-status';
 import { PostgresUserAccountErasureRepository } from './shared/infrastructure/persistence/postgres-user-account-erasure.repository';
 
 export function createUserAccountErasure(
@@ -31,4 +33,19 @@ export function createUserAccountErasure(
     ),
     eraseAvatar,
   );
+}
+
+/** Read-only status access (#2310): no keyring, storage, or writes. */
+export function createUserAccountErasureStatusReader(
+  prisma: PrismaClientHolder['prisma'] & {
+    close?: () => Promise<void>;
+  },
+): UserAccountErasureStatusReader {
+  return {
+    readStatus: (userAccountId) =>
+      readUserAccountErasureStatus(prisma, userAccountId),
+    close: async () => {
+      await prisma.close?.();
+    },
+  };
 }

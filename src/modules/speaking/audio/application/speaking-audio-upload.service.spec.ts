@@ -1,3 +1,4 @@
+import { storageUnavailable } from '@/common/errors/upload-errors';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
@@ -97,6 +98,9 @@ class Repository implements SpeakingAudioUploadRepositoryPort {
         return { kind: 'missing' };
       }
       const prepared = await input.prepare(intent);
+      if (prepared.kind === 'released') {
+        return { kind: 'released' };
+      }
       if (prepared.kind === 'refused') {
         this.rejectedCount += 1;
         this.intent = { ...intent, status: 'rejected' };
@@ -132,6 +136,8 @@ class Storage implements SpeakingAudioAssetStoragePort {
   readonly signed: string[] = [];
   readonly operationSignals: (AbortSignal | undefined)[] = [];
   corruptFinal = false;
+  failCopy = false;
+  failFinalDescribe = false;
   failStageDelete = false;
   copyStarted: (() => void) | undefined;
   beforeCopyComplete: (() => Promise<void>) | undefined;
@@ -155,6 +161,12 @@ class Storage implements SpeakingAudioAssetStoragePort {
     this.operationSignals.push(signal);
     this.events.push('describe');
     this.described.push(input.objectKey);
+    if (this.failFinalDescribe && !input.objectKey.endsWith('/upload')) {
+      throw storageUnavailable(
+        'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        'Speaking audio storage is unavailable',
+      );
+    }
     const object = this.objects.get(input.objectKey);
     return object === undefined
       ? undefined
@@ -170,6 +182,12 @@ class Storage implements SpeakingAudioAssetStoragePort {
     this.operationSignals.push(signal);
     this.events.push('copy');
     this.copyCount += 1;
+    if (this.failCopy) {
+      throw storageUnavailable(
+        'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        'Speaking audio storage is unavailable',
+      );
+    }
     this.copyStarted?.();
     await this.beforeCopyComplete?.();
     const source = this.objects.get(input.sourceObjectKey);
@@ -240,6 +258,43 @@ async function openUpload(h: ReturnType<typeof setup>) {
 
 function stored(bytes = 'accepted bytes'): Stored {
   return { contentType: 'audio/wav', byteSize: 1_024, bytes };
+}
+
+async function completeAfterTransientFailure(
+  h: ReturnType<typeof setup>,
+  fail: () => void,
+  recover: () => void,
+  afterFailure?: () => void,
+): Promise<void> {
+  const { stagingKey } = await openUpload(h);
+  h.storage.objects.set(stagingKey, stored());
+  fail();
+
+  await expect(
+    h.service.completeUpload({ context: h.context, assetId: ASSET_ID }),
+  ).rejects.toMatchObject({
+    code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+    retryable: true,
+  });
+  expect(h.repository.intent?.status).toBe('open');
+  expect(h.repository.asset).toBeUndefined();
+  expect(h.repository.rejectedCount).toBe(0);
+  afterFailure?.();
+
+  recover();
+  const completed = await h.service.completeUpload({
+    context: h.context,
+    assetId: ASSET_ID,
+  });
+  expect(completed.created).toBe(true);
+  const replay = await h.service.completeUpload({
+    context: h.context,
+    assetId: ASSET_ID,
+  });
+  expect(replay.created).toBe(false);
+  expect(replay.asset).toEqual(completed.asset);
+  expect(h.repository.asset).toEqual(completed.asset);
+  expect(h.storage.signed).toHaveLength(1);
 }
 
 function deferred() {
@@ -383,6 +438,36 @@ describe('SpeakingAudioUploadService staging completion', () => {
     expect(h.storage.events).toEqual(['describe']);
     expect(h.storage.deleted).toEqual([h.intent.objectKey, stagingKey]);
     expect(h.repository.intent).toBeUndefined();
+  });
+
+  it('keeps the intent open and retryable when the copy fails transiently', async () => {
+    const h = setup();
+    await completeAfterTransientFailure(
+      h,
+      () => {
+        h.storage.failCopy = true;
+      },
+      () => {
+        h.storage.failCopy = false;
+      },
+    );
+    expect(h.repository.asset?.assetId).toBe(ASSET_ID);
+  });
+
+  it('keeps the intent open and retryable when the final check fails transiently after a successful copy', async () => {
+    const h = setup();
+    await completeAfterTransientFailure(
+      h,
+      () => {
+        h.storage.failFinalDescribe = true;
+      },
+      () => {
+        h.storage.failFinalDescribe = false;
+      },
+      () => {
+        expect(h.storage.objects.has(h.intent.objectKey)).toBe(true);
+      },
+    );
   });
 
   it('retries a copy after a crash before the asset row and remains idempotent', async () => {

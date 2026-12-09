@@ -1,3 +1,4 @@
+import { isRecord } from '@/common/is-record';
 import {
   type LockedCallerAuthority,
   type OrganizationApiKeyCallerRefusal,
@@ -6,7 +7,13 @@ import {
 } from '@/modules/identity/api-keys/application/organization-api-key-policy';
 import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
+import {
+  invalidIdentityData,
+  organizationStatusValue,
+} from '@/modules/identity/shared/infrastructure/identity-row';
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
+
+import { LOCK_ORGANIZATION_SQL } from './organization-api-key-attribution';
 
 /**
  * The caller's Membership, read inside the mutation's transaction. The
@@ -52,5 +59,67 @@ export async function organizationApiKeyCallerRefusalFor(
     authority,
     organizationStatus,
     surface,
+  );
+}
+
+/**
+ * The one first statement every key mutation makes: lock the Organization,
+ * then evaluate the caller under that lock. Create, rotate and revoke share
+ * this order, so a second key mutation waits instead of deadlocking.
+ */
+export async function lockOrganizationAndAuthorize(
+  transaction: IdentitySqlClient,
+  input: { readonly organizationId: string; readonly actorUserId: string },
+  surface: OrganizationApiKeySurface,
+): Promise<
+  | {
+      readonly kind: 'refusal';
+      readonly refusal: OrganizationApiKeyCallerRefusal;
+    }
+  | {
+      readonly kind: 'organization';
+      readonly organization: Record<string, unknown>;
+    }
+> {
+  const organizationRows = await identityRows(
+    transaction,
+    LOCK_ORGANIZATION_SQL,
+    [input.organizationId],
+  );
+  const organization = organizationRows[0];
+  if (!isRecord(organization)) {
+    return { kind: 'refusal', refusal: 'organization_unavailable' };
+  }
+  const refusal = await callerRefusal(
+    transaction,
+    input,
+    surface,
+    organization,
+  );
+  if (refusal !== undefined) {
+    return { kind: 'refusal', refusal };
+  }
+  return { kind: 'organization', organization };
+}
+
+/**
+ * The one caller-authority evaluation every key mutation makes under its
+ * Organization lock: the policy decides, this only supplies the rows and
+ * the locked Organization status, and create, rotate, and revoke share it.
+ */
+function callerRefusal(
+  transaction: IdentitySqlClient,
+  input: { readonly organizationId: string; readonly actorUserId: string },
+  surface: OrganizationApiKeySurface,
+  organization: Record<string, unknown>,
+): Promise<OrganizationApiKeyCallerRefusal | undefined> {
+  const status = organizationStatusValue(organization, 'status');
+  if (status === undefined) throw invalidIdentityData();
+  return organizationApiKeyCallerRefusalFor(
+    transaction,
+    input.organizationId,
+    input.actorUserId,
+    surface,
+    status,
   );
 }

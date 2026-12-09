@@ -236,6 +236,8 @@ export class AvatarCoreRepositoryAdapter
         created: true,
       };
     });
+    // #2117: observe now; the transaction may reject while storage publication is still pending, before any later `await gate.result`.
+    result.catch(() => undefined);
     this.gates.set(key, { decide: gate.resolve, result });
     let outcome: 'started' | 'published' | 'missing' | undefined;
     try {

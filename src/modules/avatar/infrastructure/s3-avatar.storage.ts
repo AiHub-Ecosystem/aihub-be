@@ -2,8 +2,6 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
-  ListObjectsV2Command,
-  type ListObjectsV2CommandOutput,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -36,7 +34,8 @@ import {
   objectStorageSignal,
   objectStorageUnavailable,
 } from '@/modules/secrets/public/object-storage';
-import { isSafeObjectKey } from '@/modules/uploads/public';
+import { listBucketObjects, validObjectKey } from './s3-avatar.support';
+
 const DEFAULT_ORIGIN = new URL(DEFAULT_SEAWEEDFS_ENDPOINT).origin;
 
 export interface AvatarStorageOptions {
@@ -46,10 +45,6 @@ export interface AvatarStorageOptions {
   readonly now?: () => Date;
   /** Replaces the S3 client built from runtime secrets; for tests. */
   readonly client?: Pick<S3Client, 'send'>;
-}
-
-function validObjectKey(objectKey: string): boolean {
-  return objectKey.startsWith('users/') && isSafeObjectKey(objectKey);
 }
 
 interface Configured {
@@ -354,7 +349,7 @@ export class S3AvatarStorage implements AvatarStoragePort {
       );
     }
     const { client, bucket } = this.configured;
-    yield* this.listBucket(client, bucket, prefix, startAfter, signal);
+    yield* listBucketObjects(client, bucket, prefix, startAfter, signal);
   }
 
   async *listStagingObjects(
@@ -367,63 +362,7 @@ export class S3AvatarStorage implements AvatarStoragePort {
         'Avatar storage is unavailable',
       );
     const { client, stagingBucket } = this.configured;
-    yield* this.listBucket(client, stagingBucket, prefix, startAfter);
-  }
-
-  /** One pagination loop for both Avatar buckets, including recovery cursors. */
-  private async *listBucket(
-    client: Pick<S3Client, 'send'>,
-    bucket: string,
-    prefix: string,
-    startAfter?: string,
-    deadline?: AbortSignal,
-  ): AsyncIterable<ListedAvatarObject> {
-    let continuationToken: string | undefined;
-    const seen = new Set<string>();
-    do {
-      const signal = deadline ?? objectStorageSignal();
-      let page: ListObjectsV2CommandOutput;
-      try {
-        page = await client.send(
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: prefix,
-            ...(startAfter === undefined ? {} : { StartAfter: startAfter }),
-            ...(continuationToken === undefined
-              ? {}
-              : { ContinuationToken: continuationToken }),
-          }),
-          { abortSignal: signal },
-        );
-      } catch (error) {
-        throw objectStorageUnavailable(
-          'AVATAR_STORAGE_UNAVAILABLE',
-          'Avatar storage is unavailable',
-          error,
-          signal,
-        );
-      }
-      const next = page.NextContinuationToken;
-      if (
-        (page.IsTruncated === true
-          ? !next || seen.has(next)
-          : next !== undefined) ||
-        (deadline !== undefined && typeof page.IsTruncated !== 'boolean') ||
-        (page.Contents ?? []).some((object) => !object.Key)
-      ) {
-        throw objectStorageUnavailable(
-          'AVATAR_STORAGE_UNAVAILABLE',
-          'Avatar storage returned an incomplete listing',
-        );
-      }
-      for (const object of page.Contents ?? []) {
-        if (object.Key !== undefined)
-          yield { objectKey: object.Key, lastModified: object.LastModified };
-      }
-      if (next === undefined) return;
-      seen.add(next);
-      continuationToken = next;
-    } while (continuationToken !== undefined);
+    yield* listBucketObjects(client, stagingBucket, prefix, startAfter);
   }
 
   private requireStaging(objectKey: string): Configured {

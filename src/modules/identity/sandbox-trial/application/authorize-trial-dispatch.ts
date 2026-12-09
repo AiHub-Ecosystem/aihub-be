@@ -16,6 +16,7 @@ export type TrialKeyReader = (
       readonly expiresAt: Date | null;
       readonly organizationStatus: string;
       readonly entitlements: readonly string[];
+      readonly readFromStandby: boolean;
     }
   | undefined
 >;
@@ -48,7 +49,10 @@ async function recheck(
   const key = await readKey(organizationId, apiKeyId, userId);
   const now = new Date();
   if (
-    key?.status !== 'active' ||
+    key === undefined ||
+    // A standby can lag the credential write, so it never authorizes a dispatch.
+    key.readFromStandby ||
+    key.status !== 'active' ||
     !(key.expiresAt instanceof Date) ||
     !(key.expiresAt > now)
   ) {

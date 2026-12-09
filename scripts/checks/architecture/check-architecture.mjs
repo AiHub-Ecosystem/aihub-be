@@ -517,15 +517,17 @@ export function collectSourceTextFailures(options) {
     failures.push(message);
   }
 
-  const catalogPath = join(
-    root,
-    'src',
-    'catalog',
-    'operations',
+  const catalogPaths = [
     'operation-catalog.ts',
-  );
+    'operation-catalog-writing.ts',
+    'operation-catalog-speaking.ts',
+  ].map((file) => join(root, 'src', 'catalog', 'operations', file));
+  const catalogPath = catalogPaths[0];
   if (!virtual || sourceFiles.includes(catalogPath)) {
-    const catalog = sourceText(catalogPath);
+    const catalog = catalogPaths
+      .filter((path) => !virtual || sourceFiles.includes(path))
+      .map((path) => sourceText(path))
+      .join('\n');
     const expectedPaths = [
       '/v1/ielts/writing/task1/grade',
       '/v1/ielts/writing/task2/grade',

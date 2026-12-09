@@ -48,20 +48,21 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-# #2123: the base image still ships the bookworm zlib, PAM and glibc builds
-# that Debian LTS fixed (DLA-4951-1, DLA-4941-1, DLA-4975-1); exact versions
-# keep two builds of one commit identical. The runtime runs only `node`, so it
-# drops npm and npx, whose bundled dependencies carry the image's other
-# fixable advisories.
+# #2123: the base image still ships the bookworm zlib and PAM builds that
+# Debian LTS fixed (DLA-4951-1, DLA-4941-1); exact versions keep two builds of
+# one commit identical. The runtime runs only `node`, so it drops npm and npx,
+# whose bundled dependencies carry the image's other fixable advisories.
+# #2387: the glibc build fixed in 2.36-9+deb12u15 clears CVE-2026-136270
+# (High), CVE-2026-121758 and CVE-2026-115819 (Medium) in libc6/libc-bin.
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends --only-upgrade \
-    libc6=2.36-9+deb12u15 \
-    libc-bin=2.36-9+deb12u15 \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     libpam0g=1.5.2-6+deb12u3 \
     libpam-modules=1.5.2-6+deb12u3 \
     libpam-modules-bin=1.5.2-6+deb12u3 \
     libpam-runtime=1.5.2-6+deb12u3 \
+    libc6=2.36-9+deb12u15 \
+    libc-bin=2.36-9+deb12u15 \
   && rm -rf /var/lib/apt/lists/* \
     /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 

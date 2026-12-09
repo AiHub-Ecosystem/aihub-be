@@ -188,6 +188,7 @@ const COMMAND_OPTIONS = {
   'user:restore': ['user', 'actor'],
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user', 'reviewed'],
+  'user:erasure-status': ['user'],
   'session:revoke-all-refresh': ['actor'],
   'email:undeliverable:list': ['status', 'limit', 'cursor'],
   'email:undeliverable:remove': ['id', 'reason'],

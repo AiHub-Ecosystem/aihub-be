@@ -7,6 +7,7 @@ import { internalError } from '@/common/errors/app-error';
 import {
   createOperatorUserAccountClosureRepository,
   createUserAccountErasure,
+  createUserAccountErasureStatusReader,
 } from '@/modules/auth/public/user-account-status';
 import type {
   CloseUserAccountResult,
@@ -16,6 +17,7 @@ import type {
 import type {
   EraseUserAccountPort,
   UserAccountErasureResult,
+  UserAccountErasureStatusReader,
 } from '@/modules/auth/shared/application/user-account-erasure.port';
 import type { RevokedSessionsCount } from '@/modules/auth/shared/application/user-account-status.port';
 import {
@@ -140,6 +142,45 @@ export async function runEraseUserAccountCommand(
       break;
   }
   return result.kind;
+}
+
+export interface ErasureStatusCliInput {
+  readonly databaseUrl: string;
+  readonly userAccountId: string;
+  readonly statusReader?: UserAccountErasureStatusReader;
+  readonly emit?: (line: string) => void;
+}
+
+/**
+ * Read-only inspection (`user:erasure-status`, #2310). Prints durable
+ * workflow progress only: no email, username, claim or evidence payload.
+ * No keyring or storage client is wired here.
+ */
+export async function runErasureStatusCommand(
+  input: ErasureStatusCliInput,
+): Promise<'found' | 'not_found'> {
+  const emit = input.emit ?? console.log;
+  const reader =
+    input.statusReader ??
+    createUserAccountErasureStatusReader(
+      await createOperatorAuthClient(input.databaseUrl, 'runtime'),
+    );
+  const { result } = await runOperatorCommand(reader, undefined, () =>
+    reader.readStatus(input.userAccountId),
+  );
+  if (result === undefined) {
+    emit(`No erasure workflow for ${input.userAccountId}.`);
+    return 'not_found';
+  }
+  emit(
+    `operation_id=${result.operationId} status=${result.status} created_at=${result.createdAt.toISOString()} updated_at=${result.updatedAt.toISOString()} completed_at=${result.completedAt?.toISOString() ?? '-'}`,
+  );
+  for (const step of result.steps) {
+    emit(
+      `step_name=${step.stepName} status=${step.status} attempts=${step.attempts} last_error_code=${step.lastErrorCode ?? '-'} updated_at=${step.updatedAt.toISOString()} lease=${step.lease}`,
+    );
+  }
+  return 'found';
 }
 
 function sessions(counts: RevokedSessionsCount): string {

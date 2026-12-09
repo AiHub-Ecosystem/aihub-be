@@ -8,286 +8,37 @@
  * has no expression here.
  */
 
-export type OrganizationAuditAction =
-  | 'organization.created'
-  | 'organization.renamed'
-  | 'organization.suspended'
-  | 'organization.restored'
-  | 'organization.identity_config_set'
-  | 'organization.identity_issuer_released'
-  | 'organization.entitlement_granted'
-  | 'invitation.sent'
-  | 'invitation.resent'
-  | 'invitation.accepted'
-  | 'invitation.revoked'
-  | 'membership.role_changed'
-  | 'membership.disabled'
-  | 'membership.owner_transferred'
-  | 'membership.owner_attached'
-  | 'api_key.created'
-  | 'api_key.rotated'
-  | 'api_key.revoked';
+import {
+  type MembershipMutationAuditDraft,
+  type OrganizationAuditDraft,
+} from './organization-audit-drafts';
+import {
+  type OrganizationAuditAction,
+  type OrganizationAuditActorSource,
+  type OrganizationAuditDenial,
+  type OrganizationAuditEvent,
+  type OrganizationAuditOutcome,
+  type OrganizationAuditStamp,
+  type OrganizationAuditTargetType,
+  type OrganizationAuditWriteActorSource,
+  organizationIdOf,
+  userAccountIdOf,
+} from './organization-audit-types';
 
-export type OrganizationAuditOutcome = 'applied' | 'denied';
-export type OrganizationAuditActorSource =
-  | 'authenticated_user'
-  | 'self_declared_operator'
-  | 'legacy_unknown';
-export type OrganizationAuditWriteActorSource = Exclude<
-  OrganizationAuditActorSource,
-  'legacy_unknown'
->;
-
-declare const organizationIdBrand: unique symbol;
-declare const userAccountIdBrand: unique symbol;
-
-/**
- * The two ID kinds the stamp receives positionally, branded so the compiler
- * refuses to swap them: the account whose request performed the act, and the
- * tenant it was performed in. A stamp carrying one in the other's place
- * attributes an action to the wrong tenant, which is an audit record that
- * cannot be believed.
- *
- * Draft fields are named and discriminated by `action`, so the compiler already
- * rejects a mismatched pair there; they stay `string`.
- */
-export type OrganizationId = string & {
-  readonly [organizationIdBrand]: never;
+export {
+  organizationIdOf,
+  userAccountIdOf,
+  type MembershipMutationAuditDraft,
+  type OrganizationAuditAction,
+  type OrganizationAuditActorSource,
+  type OrganizationAuditDenial,
+  type OrganizationAuditDraft,
+  type OrganizationAuditEvent,
+  type OrganizationAuditOutcome,
+  type OrganizationAuditStamp,
+  type OrganizationAuditTargetType,
+  type OrganizationAuditWriteActorSource,
 };
-export type UserAccountId = string & {
-  readonly [userAccountIdBrand]: never;
-};
-
-/** Brands a resolved Organization ID. */
-export function organizationIdOf(value: string): OrganizationId {
-  return value as OrganizationId;
-}
-
-/** Brands a resolved User Account ID: the acting account, never the tenant. */
-export function userAccountIdOf(value: string): UserAccountId {
-  return value as UserAccountId;
-}
-
-export type OrganizationAuditTargetType =
-  | 'organization'
-  | 'membership'
-  | 'invitation'
-  | 'api_key';
-
-/**
- * Restated here rather than imported: domain code depends on itself, and the
- * application's membership role type belongs to a layer this one cannot see.
- */
-export type OrganizationAuditRole = 'owner' | 'admin' | 'member';
-
-/**
- * Why a recorded attempt was refused. Only refusals against a real target are
- * recorded, so both values name a decision about a target that exists.
- */
-export type OrganizationAuditDenial =
-  | 'insufficient_authority'
-  | 'owner_required';
-
-/** Everything an event carries that does not depend on which act it records. */
-export interface OrganizationAuditStamp {
-  readonly id: string;
-  readonly organizationId: OrganizationId;
-  readonly actorUserAccountId: UserAccountId;
-  readonly actorSource: OrganizationAuditWriteActorSource;
-  readonly requestId: string;
-  readonly occurredAt: Date;
-}
-
-export interface OrganizationAuditEvent {
-  readonly id: string;
-  readonly organizationId: OrganizationId;
-  readonly actorUserAccountId: UserAccountId;
-  readonly actorSource: OrganizationAuditWriteActorSource;
-  readonly action: OrganizationAuditAction;
-  readonly outcome: OrganizationAuditOutcome;
-  readonly targetType: OrganizationAuditTargetType;
-  readonly targetId: string;
-  readonly targetLabel: string | null;
-  readonly detail: Readonly<Record<string, unknown>>;
-  readonly requestId: string;
-  readonly occurredAt: Date;
-}
-
-interface OrganizationCreatedDraft {
-  readonly action: 'organization.created';
-  readonly organizationId: string;
-  /** The name as created, removable by Audit redaction. */
-  readonly name: string;
-}
-
-/**
- * A rename is labelled by the name it produced; the name it replaced travels
- * in `detail` and is removed with the label by Audit redaction (ADR-0043). A
- * refusal is labelled by the name the Organization kept, and the requested
- * name is left out: it is free text from a caller without authority.
- */
-type OrganizationRenamedDraft =
-  | {
-      readonly action: 'organization.renamed';
-      readonly organizationId: string;
-      readonly name: string;
-      readonly previousName: string;
-      readonly denial?: undefined;
-    }
-  | {
-      readonly action: 'organization.renamed';
-      readonly organizationId: string;
-      readonly name: string;
-      readonly denial: OrganizationAuditDenial;
-    };
-
-/**
- * An operator act (ADR-0044). No reason travels with it: tenant owners read
- * `detail`, and redaction cannot reach it.
- */
-interface OrganizationStatusDraft {
-  readonly action: 'organization.suspended' | 'organization.restored';
-  readonly organizationId: string;
-  /** The current name, removable by Audit redaction. */
-  readonly name: string;
-}
-
-interface OrganizationIdentityConfigSetDraft {
-  readonly action: 'organization.identity_config_set';
-  readonly organizationId: string;
-  readonly issuer: string;
-  readonly sourceKind: 'url' | 'inline';
-  /**
-   * RFC 7638 thumbprints of the public keys the configuration trusted after
-   * this change (ADR-0049, #447). Swapping keys under the same issuer must
-   * leave a record of which keys were trusted when.
-   */
-  readonly keyThumbprints: readonly string[];
-}
-
-interface OrganizationIdentityIssuerReleasedDraft {
-  readonly action: 'organization.identity_issuer_released';
-  readonly organizationId: string;
-  readonly issuer: string;
-}
-
-interface OrganizationEntitlementGrantedDraft {
-  readonly action: 'organization.entitlement_granted';
-  readonly organizationId: string;
-  readonly name: string;
-  readonly entitlement: string;
-}
-
-interface InvitationDraft {
-  readonly action:
-    | 'invitation.sent'
-    | 'invitation.resent'
-    | 'invitation.accepted';
-  readonly invitationId: string;
-  /** The normalized email, kept plaintext and removable by Audit redaction. */
-  readonly email: string;
-  readonly role: OrganizationAuditRole;
-  /** The Email Delivery Request a sent or resent invitation queued (#441). */
-  readonly emailDeliveryRequestId?: string;
-}
-
-interface InvitationRevokedDraft {
-  readonly action: 'invitation.revoked';
-  readonly invitationId: string;
-  /** The normalized email, kept plaintext and removable by Audit redaction. */
-  readonly email: string | null;
-  readonly role: OrganizationAuditRole;
-  readonly denial?: OrganizationAuditDenial;
-}
-
-interface RoleChangedDraft {
-  readonly action: 'membership.role_changed';
-  readonly targetUserAccountId: string;
-  readonly username: string | null;
-  readonly fromRole: OrganizationAuditRole;
-  readonly toRole: OrganizationAuditRole;
-  readonly denial?: OrganizationAuditDenial;
-}
-
-interface DisabledDraft {
-  readonly action: 'membership.disabled';
-  readonly targetUserAccountId: string;
-  readonly username: string | null;
-  readonly role: OrganizationAuditRole;
-  readonly denial?: OrganizationAuditDenial;
-  /** Set when Account closure ended the membership (ADR-0210). */
-  readonly cause?: 'account_closure';
-}
-
-interface OwnerTransferredDraft {
-  readonly action: 'membership.owner_transferred';
-  readonly targetUserAccountId: string;
-  readonly username: string | null;
-  readonly fromRole: OrganizationAuditRole;
-  readonly denial?: OrganizationAuditDenial;
-}
-
-/**
- * First Owner Attachment, an operator act (ADR-0045). The owner's membership is
- * the target and the operator the actor; `detail` carries the role, as an
- * accepted invitation's does.
- */
-interface OwnerAttachedDraft {
-  readonly action: 'membership.owner_attached';
-  readonly targetUserAccountId: string;
-  readonly username: string;
-}
-
-interface ApiKeyCreatedDraft {
-  readonly action: 'api_key.created';
-  readonly apiKeyId: string;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
-}
-
-interface ApiKeyRotatedDraft {
-  readonly action: 'api_key.rotated';
-  /** The key withdrawn by the rotation; the replacement is named in `detail`. */
-  readonly apiKeyId: string;
-  readonly name: string;
-  /** The withdrawn key's own prefix: it is this event's target, not the replacement. */
-  readonly keyPrefix: string;
-  readonly replacementId: string;
-  readonly replacementKeyPrefix: string;
-  readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
-}
-
-interface ApiKeyRevokedDraft {
-  readonly action: 'api_key.revoked';
-  readonly apiKeyId: string;
-  readonly name: string;
-  readonly keyPrefix: string;
-}
-
-export type OrganizationAuditDraft =
-  | OrganizationCreatedDraft
-  | OrganizationRenamedDraft
-  | OrganizationStatusDraft
-  | OrganizationIdentityConfigSetDraft
-  | OrganizationIdentityIssuerReleasedDraft
-  | OrganizationEntitlementGrantedDraft
-  | InvitationDraft
-  | InvitationRevokedDraft
-  | RoleChangedDraft
-  | DisabledDraft
-  | OwnerTransferredDraft
-  | OwnerAttachedDraft
-  | ApiKeyCreatedDraft
-  | ApiKeyRotatedDraft
-  | ApiKeyRevokedDraft;
-
-export type MembershipMutationAuditDraft =
-  | RoleChangedDraft
-  | DisabledDraft
-  | OwnerTransferredDraft;
 
 export function redactUnavailableMembershipAuditTarget(
   draft: MembershipMutationAuditDraft,

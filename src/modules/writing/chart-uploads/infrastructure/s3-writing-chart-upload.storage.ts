@@ -12,7 +12,6 @@ import {
   objectStorageSignal,
   objectStorageUnavailable,
 } from '@/modules/secrets/public/object-storage';
-import { isSafeObjectKey } from '@/modules/uploads/public';
 import type { WritingChartRevocationStoragePort } from '@/modules/writing/chart-uploads/application/lifecycle/writing-chart-revocation.port';
 import {
   WRITING_CHART_MAX_BYTES,
@@ -24,6 +23,7 @@ import {
   type WritingChartEnvironment,
   isWritingChartContentType,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
+import { isChartKey, validBaseUrl } from './s3-writing-chart-upload.support';
 import { WRITING_CHART_BUCKETS } from './writing-chart-storage.policy';
 
 type S3ClientPort = Pick<S3Client, 'send'>;
@@ -34,39 +34,6 @@ export interface S3WritingChartUploadStorageOptions {
   readonly publicBucket?: string;
   readonly publicBaseUrl?: string;
   readonly client?: S3ClientPort;
-}
-
-function validBaseUrl(value: string | undefined): URL | undefined {
-  if (!value?.trim()) return undefined;
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol !== 'https:' ||
-      url.username !== '' ||
-      url.password !== '' ||
-      url.port !== '' ||
-      url.hostname.toLowerCase() !== 's3.wispace.app' ||
-      url.pathname !== '/' ||
-      url.search !== '' ||
-      url.hash !== ''
-    )
-      return undefined;
-    return new URL(url.href.endsWith('/') ? url.href : `${url.href}/`);
-  } catch {
-    return undefined;
-  }
-}
-
-// The anchored regex is the allowlist; the shared denylist stays explicit so
-// all three storages refuse the same keys if this regex is ever loosened.
-function isChartKey(value: string, stage: 'staging' | 'published'): boolean {
-  return (
-    /^writing-charts\/chart_[0-9A-HJKMNP-TV-Z]{26}\/(staging|published)$/.test(
-      value,
-    ) &&
-    value.endsWith(`/${stage}`) &&
-    isSafeObjectKey(value)
-  );
 }
 
 export class S3WritingChartUploadStorage

@@ -1201,6 +1201,19 @@ docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.
 The CLI exits nonzero while any store reports `in progress` or `failed`. The
 canonical email stays reserved until the cleanup that depends on it is confirmed.
 
+To inspect durable erasure progress without changing anything, run
+`user:erasure-status` from the same tier service. It needs no `--reviewed`,
+loads no outbox keyring and contacts no object storage, and prints only the
+workflow status and per-step status, attempts, last error code and lease
+state — never an email, username, claim or evidence payload. `user:erase`
+remains the resume command.
+
+```sh
+docker compose exec -T <active-service> node scripts/runtime/runtime-entrypoint.mjs \
+  --timeout-seconds 60 scripts/cli/cli.mjs user:erasure-status \
+  --user <account-id> --target <production-or-sandbox>
+```
+
 `user:erase` selects `DATABASE_URL`, including when a control-plane URL is
 configured. It refuses a missing or mismatched runtime scope, a mismatched
 target, and an unset or foreign Avatar bucket before any mutation. Preview

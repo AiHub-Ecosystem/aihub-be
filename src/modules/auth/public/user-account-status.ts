@@ -1,4 +1,7 @@
-export { createUserAccountErasure } from '@/modules/auth/user-account-erasure-operator.module';
+export {
+  createUserAccountErasure,
+  createUserAccountErasureStatusReader,
+} from '@/modules/auth/user-account-erasure-operator.module';
 export {
   createOperatorUserAccountClosureRepository,
   createOperatorUserAccountStatusRepository,
