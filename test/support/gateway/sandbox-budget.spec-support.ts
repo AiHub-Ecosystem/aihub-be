@@ -1,4 +1,6 @@
+import type { SandboxDispatchPool } from '@/modules/gateway/admission/application/sandbox-dispatch-budget-policy';
 import { PostgresSandboxDispatchBudget } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 import type { PrismaClient } from '@prisma-client/client';
 
 type BudgetClient = ConstructorParameters<
@@ -21,7 +23,7 @@ interface FakePolicy {
   reservedByKey?: Record<string, number>;
   trialReserved?: number;
   reserved?: number;
-  reservedByPool?: Record<string, number>;
+  reservedByPool?: Partial<Record<SandboxDispatchPool, number>>;
   failReads?: boolean;
   held?: readonly {
     requestId: string;
@@ -32,7 +34,11 @@ interface FakePolicy {
 }
 
 export class FakeClient {
-  readonly created: { organizationId: string; requestId: string }[] = [];
+  readonly created: {
+    organizationId: string;
+    requestId: string;
+    pool?: SandboxDispatchPool;
+  }[] = [];
   readonly released: string[] = [];
   readonly locks: (string | number)[][] = [];
   readonly storedMonthStarts: Date[] = [];
@@ -108,7 +114,7 @@ export class FakeClient {
         status: string;
         monthStart: Date;
         organizationId?: string | { in: string[] };
-        pool?: string;
+        pool?: SandboxDispatchPool;
         apiKeyId?: string | { not: null };
       };
     }) => {
@@ -144,13 +150,19 @@ export class FakeClient {
       create: async ({
         data,
       }: {
-        data: { organizationId: string; requestId: string; monthStart: Date };
+        data: {
+          organizationId: string;
+          requestId: string;
+          monthStart: Date;
+          pool?: SandboxDispatchPool;
+        };
       }) => {
         if (this.policy.failReads === true)
           throw new Error('connection terminated');
         this.created.push({
           organizationId: data.organizationId,
           requestId: data.requestId,
+          ...(data.pool === undefined ? {} : { pool: data.pool }),
         });
         this.storedMonthStarts.push(data.monthStart);
         return data;
@@ -170,20 +182,28 @@ export function asBudgetClient(client: FakeClient): BudgetClient {
   return client as unknown as BudgetClient;
 }
 
-export function controlPlanePolicy(
+export function organizationPolicyReader(
   creatorId: string | null,
   entitlements: readonly string[] = [],
   organizations: readonly string[] = [],
+  readFromStandby = false,
 ): PrismaClient {
   return {
-    organization: {
-      findUnique: async () => ({
+    $queryRaw: async () => [
+      {
         createdByUserAccountId: creatorId,
         entitlements: [...entitlements],
-      }),
-      findMany: async () => organizations.map((id) => ({ id })),
-    },
+        siblingOrganizationIds: [...organizations],
+        readFromStandby,
+      },
+    ],
   } as unknown as PrismaClient;
+}
+
+export function organizationPolicyReaderHolder(
+  prisma: PrismaClientHolder['prisma'],
+): PrismaClientHolder {
+  return { prisma } as unknown as PrismaClientHolder;
 }
 
 export function createBudget(
@@ -195,7 +215,7 @@ export function createBudget(
   >[3],
 ): PostgresSandboxDispatchBudget {
   return new PostgresSandboxDispatchBudget(client, now, trial, {
-    controlPlaneRead: controlPlanePolicy('usr_creator'),
+    organizationPolicyReader: organizationPolicyReader('usr_creator'),
     ...configuration,
   });
 }

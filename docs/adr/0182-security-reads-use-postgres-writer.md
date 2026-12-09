@@ -1,8 +1,8 @@
 # ADR-0182: Keep security decisions on the PostgreSQL writer
 
-- Status: Accepted; implementation pending
+- Status: Accepted; implemented for #2020, #2355 and #2356
 - Date: 2026-11-23
-- Related: [#372](https://github.com/AiHub-Ecosystem/aihub-be/issues/372), [#2020](https://github.com/AiHub-Ecosystem/aihub-be/issues/2020)
+- Related: [#372](https://github.com/AiHub-Ecosystem/aihub-be/issues/372), [#2020](https://github.com/AiHub-Ecosystem/aihub-be/issues/2020), [#2355](https://github.com/AiHub-Ecosystem/aihub-be/issues/2355), [#2356](https://github.com/AiHub-Ecosystem/aihub-be/issues/2356)
 
 ## Context
 
@@ -60,3 +60,17 @@ holds the reader on the pre-transition valid snapshot and checks real gateway
 dispatch refusal for revocation, expiry, suspension and entitlement removal.
 The Sandbox cases mark that snapshot as a standby result. The database lane
 also checks the query against PostgreSQL and the four committed transitions.
+
+The Sandbox admission policy (#2355) follows the same tier selection. In
+Production the Organization policy and sibling lookup by Creating User
+Account use `CONTROL_PLANE_PRISMA_CLIENT` in one statement; in Sandbox they use
+`CONTROL_PLANE_READ_PRISMA_CLIENT`, whose restricted login reaches the
+Production primary holding Organization rows. The statement projects
+`pg_is_in_recovery()`, and a standby result, a missing Organization, or a
+reader failure refuses admission through the existing
+`sandboxPolicyUnavailable` path with no replica fallback. Reservation pool
+snapshots already created keep their pool, including through UTC month
+rollover, while new reservations follow the authoritative grant state. The
+route reuses the existing pools and connection settings, so it adds no pool
+budget impact for #560, no allowance write path for #780, no month-lock change
+for #886, and no separate tenant-isolation surface for #928.

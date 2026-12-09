@@ -166,7 +166,7 @@ describe('PostgresSandboxDispatchBudget allowance policy', () => {
       }),
     ).resolves.toBe(true);
     expect(client.created).toEqual([
-      { organizationId: 'org_acme', requestId: 'req_1' },
+      { organizationId: 'org_acme', requestId: 'req_1', pool: 'customer' },
     ]);
   });
 

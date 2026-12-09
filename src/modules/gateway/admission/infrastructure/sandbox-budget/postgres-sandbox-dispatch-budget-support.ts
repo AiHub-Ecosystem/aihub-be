@@ -29,7 +29,7 @@ export interface SandboxDispatchBudgetConfiguration {
   readonly accountMonthlyLimit?: number;
   readonly environmentMonthlyLimit?: number;
   readonly standingMonthlyReserve?: number;
-  readonly controlPlaneRead?: PrismaClient;
+  readonly organizationPolicyReader?: PrismaClient;
 }
 
 export type PersistenceClient = PrismaClient & { close?: () => Promise<void> };
@@ -73,21 +73,52 @@ export async function effectiveAllowance(
   return override?.allowance ?? persistedDefault?.allowance ?? null;
 }
 
-export async function organizationPolicy(
+export interface OrganizationPolicySnapshot {
+  readonly policy: SandboxOrganizationPolicy;
+  readonly siblingOrganizationIds: readonly string[];
+}
+
+/**
+ * Reads the Organization and every sibling Organization with the same creator
+ * in one statement with its standby projection, so the account cap cannot be
+ * widened by a sibling that only the writer has seen (#2355).
+ */
+export async function organizationPolicySnapshot(
   reader: PrismaClient | undefined,
   organizationId: string,
-): Promise<SandboxOrganizationPolicy> {
+): Promise<OrganizationPolicySnapshot> {
   if (reader === undefined) throw sandboxPolicyUnavailable();
   try {
-    const organization = await reader.organization.findUnique({
-      where: { id: organizationId },
-      select: { createdByUserAccountId: true, entitlements: true },
-    });
-    if (organization === null) throw sandboxPolicyUnavailable();
-    return sandboxOrganizationPolicy({
-      creatorId: organization.createdByUserAccountId,
-      entitlements: organization.entitlements,
-    });
+    const [organization] = await reader.$queryRaw<
+      {
+        readonly createdByUserAccountId: string | null;
+        readonly entitlements: readonly string[];
+        readonly siblingOrganizationIds: readonly string[];
+        readonly readFromStandby: boolean;
+      }[]
+    >`
+      SELECT organization.created_by_user_account_id AS "createdByUserAccountId",
+             organization.entitlements,
+             COALESCE(siblings.ids, ARRAY[]::text[]) AS "siblingOrganizationIds",
+             pg_is_in_recovery() AS "readFromStandby"
+      FROM organizations AS organization
+      LEFT JOIN LATERAL (
+        SELECT ARRAY_AGG(sibling.id) AS ids
+        FROM organizations AS sibling
+        WHERE sibling.created_by_user_account_id IS NOT NULL
+          AND sibling.created_by_user_account_id = organization.created_by_user_account_id
+      ) AS siblings ON TRUE
+      WHERE organization.id = ${organizationId}
+    `;
+    if (organization === undefined || organization.readFromStandby)
+      throw sandboxPolicyUnavailable();
+    return {
+      policy: sandboxOrganizationPolicy({
+        creatorId: organization.createdByUserAccountId,
+        entitlements: organization.entitlements,
+      }),
+      siblingOrganizationIds: organization.siblingOrganizationIds,
+    };
   } catch (error) {
     if (error instanceof Error && error.name === 'AppError') throw error;
     throw sandboxPolicyUnavailable();

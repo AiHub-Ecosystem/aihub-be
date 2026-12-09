@@ -209,6 +209,7 @@ const groups: readonly Group[] = [
     unscoped: {
       reserveAt: HELPER,
       admissionCounts: HELPER,
+      resolveAdmissionPolicy: HELPER,
       onModuleDestroy: LIFECYCLE,
       onModuleInit: LIFECYCLE,
     },

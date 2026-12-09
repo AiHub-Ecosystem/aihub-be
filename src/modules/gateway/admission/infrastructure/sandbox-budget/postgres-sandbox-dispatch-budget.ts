@@ -3,6 +3,7 @@ import {
   SANDBOX_ACCOUNT_MONTHLY_LIMIT,
   SANDBOX_ENVIRONMENT_MONTHLY_LIMIT,
   SANDBOX_STANDING_MONTHLY_RESERVE,
+  type SandboxDispatchPool,
   type SandboxReservationOutcome,
   type TrialDispatchConfiguration,
   sandboxDispatchRefusal,
@@ -23,7 +24,7 @@ import {
   type PersistenceClient,
   type SandboxDispatchBudgetConfiguration,
   effectiveAllowance,
-  organizationPolicy,
+  organizationPolicySnapshot,
   recordTrialReservation,
   releaseSandboxDispatchReservations,
 } from './postgres-sandbox-dispatch-budget-support';
@@ -42,7 +43,7 @@ export class PostgresSandboxDispatchBudget
   private readonly accountMonthlyLimit: number;
   private readonly environmentMonthlyLimit: number;
   private readonly standingMonthlyReserve: number;
-  private readonly controlPlaneRead: PrismaClient | undefined;
+  private readonly organizationPolicyReader: PrismaClient | undefined;
 
   constructor(
     client: PersistenceClient,
@@ -58,7 +59,7 @@ export class PostgresSandboxDispatchBudget
       SANDBOX_ENVIRONMENT_MONTHLY_LIMIT;
     this.standingMonthlyReserve =
       configuration?.standingMonthlyReserve ?? SANDBOX_STANDING_MONTHLY_RESERVE;
-    this.controlPlaneRead = configuration?.controlPlaneRead;
+    this.organizationPolicyReader = configuration?.organizationPolicyReader;
     if (this.standingMonthlyReserve >= this.environmentMonthlyLimit) {
       throw internalError('Sandbox standing reserve exceeds environment limit');
     }
@@ -221,27 +222,13 @@ export class PostgresSandboxDispatchBudget
         Parameters<typeof sandboxDispatchRefusal>[0],
         'organizationLimit'
       > & {
-        readonly pool: 'customer' | 'standing';
+        readonly pool: SandboxDispatchPool;
       })
     | null
   > {
-    let admissionPolicy: ReturnType<typeof sandboxReservationPolicy>;
-    try {
-      const policy = sandboxRequiresOrganizationPolicy(
-        state.isTrial,
-        state.heldPool,
-      )
-        ? await organizationPolicy(this.controlPlaneRead, input.organizationId)
-        : undefined;
-      admissionPolicy = sandboxReservationPolicy({
-        isTrial: state.isTrial,
-        heldPool: state.heldPool,
-        organization: policy,
-      });
-    } catch {
-      return null;
-    }
-    const { pool, accountCreatorId } = admissionPolicy;
+    const admission = await this.resolveAdmissionPolicy(input, state);
+    if (admission === null) return null;
+    const { pool, accountCreatorId } = admission.policy;
     const reserved = { status: 'reserved', monthStart } as const;
     const organizationCount =
       await transaction.sandboxDispatchReservation.count({
@@ -262,20 +249,11 @@ export class PostgresSandboxDispatchBudget
       });
     let accountCount: number | undefined;
     if (accountCreatorId !== undefined) {
-      const controlPlaneRead = this.controlPlaneRead;
-      if (controlPlaneRead === undefined) return null;
-      const organizations = await controlPlaneRead.organization
-        .findMany({
-          where: { createdByUserAccountId: accountCreatorId },
-          select: { id: true },
-        })
-        .catch(() => null);
-      if (organizations === null) return null;
       accountCount = await transaction.sandboxDispatchReservation.count({
         where: {
           ...reserved,
           pool: 'customer',
-          organizationId: { in: organizations.map(({ id }) => id) },
+          organizationId: { in: [...admission.siblingOrganizationIds] },
         },
       });
     }
@@ -313,6 +291,39 @@ export class PostgresSandboxDispatchBudget
         : { accountCount, accountLimit: this.accountMonthlyLimit }),
       ...(trial === undefined ? {} : { trial }),
     };
+  }
+
+  private async resolveAdmissionPolicy(
+    input: SandboxDispatchReservation,
+    state: {
+      readonly isTrial: boolean;
+      readonly heldPool: string | undefined;
+    },
+  ): Promise<{
+    readonly policy: ReturnType<typeof sandboxReservationPolicy>;
+    readonly siblingOrganizationIds: readonly string[];
+  } | null> {
+    try {
+      const snapshot = sandboxRequiresOrganizationPolicy(
+        state.isTrial,
+        state.heldPool,
+      )
+        ? await organizationPolicySnapshot(
+            this.organizationPolicyReader,
+            input.organizationId,
+          )
+        : undefined;
+      return {
+        policy: sandboxReservationPolicy({
+          isTrial: state.isTrial,
+          heldPool: state.heldPool,
+          organization: snapshot?.policy,
+        }),
+        siblingOrganizationIds: snapshot?.siblingOrganizationIds ?? [],
+      };
+    } catch {
+      return null;
+    }
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {

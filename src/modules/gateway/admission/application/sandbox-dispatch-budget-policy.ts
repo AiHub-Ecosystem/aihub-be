@@ -5,6 +5,8 @@ export const SANDBOX_ACCOUNT_MONTHLY_LIMIT = 10;
 export const SANDBOX_STANDING_MONTHLY_RESERVE = 100;
 export const SANDBOX_STANDING_ENTITLEMENT = 'sandbox_standing';
 
+export type SandboxDispatchPool = 'customer' | 'standing';
+
 export interface SandboxOrganizationPolicyInput {
   readonly creatorId: string | null | undefined;
   readonly entitlements: readonly string[];
@@ -54,7 +56,7 @@ export function sandboxReservationPolicy(input: {
   readonly heldPool: string | undefined;
   readonly organization: SandboxOrganizationPolicy | undefined;
 }): {
-  readonly pool: 'customer' | 'standing';
+  readonly pool: SandboxDispatchPool;
   readonly accountCreatorId: string | undefined;
 } {
   const pool =
@@ -77,7 +79,7 @@ export interface TrialDispatchConfiguration {
 }
 
 interface SandboxDispatchCounts {
-  readonly pool?: 'customer' | 'standing';
+  readonly pool?: SandboxDispatchPool;
   readonly organizationCount: number;
   readonly organizationLimit: number;
   readonly accountCount?: number;
