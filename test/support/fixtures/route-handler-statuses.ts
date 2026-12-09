@@ -11,8 +11,8 @@ import {
 import ts from 'typescript';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { operationEntries } from '@/catalog/operations/operation-id';
+import { publicRouteEntries } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 
 /**
@@ -162,13 +162,8 @@ export function servedRouteShapes(): string[] {
 
 /** Every `PublicRouteDef` and catalog operation, with the statuses it declares. */
 export function declaredRoutes(): readonly DeclaredRoute[] {
-  const publicRoutes = Object.entries(PUBLIC_ROUTES) as [
-    string,
-    PublicRouteDef,
-  ][];
-
   return [
-    ...publicRoutes.map(([routeId, route]) => ({
+    ...publicRouteEntries().map(([routeId, route]) => ({
       routeId,
       method: route.method,
       path: route.path,
@@ -177,7 +172,7 @@ export function declaredRoutes(): readonly DeclaredRoute[] {
         ...(route.alternateSuccesses ?? []).map(({ status }) => status),
       ],
     })),
-    ...Object.entries(OPERATION_CATALOG).map(([routeId, operation]) => ({
+    ...operationEntries().map(([routeId, operation]) => ({
       routeId,
       method: operation.method,
       path: operation.path,

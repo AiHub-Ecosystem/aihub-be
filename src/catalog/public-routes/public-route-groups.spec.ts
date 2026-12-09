@@ -1,12 +1,13 @@
 import { findPublicApiMajor } from '@/catalog/majors/public-api-majors';
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import {
   OPERATION_IDS,
   isOperationId,
+  operationEntries,
 } from '@/catalog/operations/operation-id';
 import {
   PUBLIC_ROUTES,
   isPublicRouteId,
+  publicRouteEntries,
   publicRouteFamily,
   publicRoutePaths,
 } from '@/catalog/public-routes';
@@ -177,13 +178,15 @@ describe('public route registry groups', () => {
   });
 
   it('keeps every declared public route in the exported registry, in order', () => {
-    expect(Object.keys(PUBLIC_ROUTES)).toEqual(EXPECTED_PUBLIC_ROUTE_IDS);
+    expect(publicRouteEntries().map(([id]) => id)).toEqual(
+      EXPECTED_PUBLIC_ROUTE_IDS,
+    );
   });
 
   it('requires an explicit family for every non-dispatch public route', () => {
     const unclassified = (ids: readonly string[]): string[] =>
       ids.filter((id) => publicRouteFamily(id) === undefined);
-    const declared = Object.keys(PUBLIC_ROUTES);
+    const declared = publicRouteEntries().map(([id]) => id);
 
     expect(unclassified(declared)).toEqual([]);
     expect(
@@ -220,13 +223,17 @@ describe('public route registry groups', () => {
 
   it('rejects an id declared in both the Operation Catalog and the public registry', () => {
     expect(OPERATION_IDS.filter(isPublicRouteId)).toEqual([]);
-    expect(Object.keys(PUBLIC_ROUTES).filter(isOperationId)).toEqual([]);
+    expect(
+      publicRouteEntries()
+        .map(([id]) => id)
+        .filter(isOperationId),
+    ).toEqual([]);
   });
 
   it('covers every controller-served public route exactly once', () => {
     const declared = [
-      ...Object.values(PUBLIC_ROUTES),
-      ...Object.values(OPERATION_CATALOG),
+      ...publicRouteEntries().map(([, route]) => route),
+      ...operationEntries().map(([, operation]) => operation),
     ].flatMap((route) =>
       publicRoutePaths(route).map(
         (path) => `${route.method} ${path.replace(/\{([^}]+)\}/g, ':$1')}`,

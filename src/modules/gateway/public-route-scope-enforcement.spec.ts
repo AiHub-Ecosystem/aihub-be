@@ -9,11 +9,7 @@ import {
 } from '@nestjs/common/constants';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import {
-  PUBLIC_ROUTES,
-  type PublicRouteDef,
-  publicRoutePaths,
-} from '@/catalog/public-routes';
+import { publicRouteEntries, publicRoutePaths } from '@/catalog/public-routes';
 import { routePathsFromMetadata } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
@@ -150,11 +146,7 @@ describe('API-key route scope enforcement', () => {
     }
 
     const unenforced: Record<string, string> = {};
-    const publicRoutes = Object.entries(PUBLIC_ROUTES) as [
-      string,
-      PublicRouteDef,
-    ][];
-    for (const [routeId, route] of publicRoutes) {
+    for (const [routeId, route] of publicRouteEntries()) {
       if (route.callerAuth !== 'api-key' || route.requiredScope === undefined) {
         continue;
       }

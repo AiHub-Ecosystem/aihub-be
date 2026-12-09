@@ -158,13 +158,11 @@ const V2_OPERATION_IDS = OPERATION_IDS.filter((operationId) =>
 );
 // The same split for the registry: a /v2 route is checked against the /v2 document.
 const V1_PUBLIC_ROUTES = Object.fromEntries(
-  Object.entries(PUBLIC_ROUTES).filter(([, route]) =>
-    route.path.startsWith('/v1/'),
-  ),
+  publicRouteEntries().filter(([, route]) => route.path.startsWith('/v1/')),
 ) as Record<string, PublicRouteDef>;
-const V2_PUBLIC_ROUTES = Object.entries(PUBLIC_ROUTES).filter(([, route]) =>
+const V2_PUBLIC_ROUTES = publicRouteEntries().filter(([, route]) =>
   route.path.startsWith('/v2/'),
-) as [string, PublicRouteDef][];
+);
 
 describe('route successor contracts', () => {
   it.each([
