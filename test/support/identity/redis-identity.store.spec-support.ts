@@ -9,12 +9,12 @@ import {
   API_KEY_CACHE_FENCED_SET_SCRIPT,
   API_KEY_CACHE_INVALIDATE_SCRIPT,
 } from '@/modules/identity/shared/infrastructure/api-key-cache/api-key-cache-fence';
+import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import {
   API_KEY_LOOKUP_BUDGET_SCRIPT,
   RedisAuthFailureCounter,
 } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
-import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 

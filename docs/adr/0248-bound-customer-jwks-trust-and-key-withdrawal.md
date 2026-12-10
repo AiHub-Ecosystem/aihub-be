@@ -1,6 +1,6 @@
 # ADR-0248: Bound the customer JWKS trust window and define signing-key withdrawal
 
-- Status: Accepted — approved during [#503](https://github.com/AiHub-Ecosystem/aihub-be/issues/503) (2026-12-10); release held pending the rollout prerequisites below.
+- Status: Accepted; amends ADR-0114 and ADR-0187; release held pending rollout prerequisites (#503).
 - Date: 2026-12-10
 - Related: [#503](https://github.com/AiHub-Ecosystem/aihub-be/issues/503), [#402](https://github.com/AiHub-Ecosystem/aihub-be/issues/402), [#75](https://github.com/AiHub-Ecosystem/aihub-be/issues/75), [#1900](https://github.com/AiHub-Ecosystem/aihub-be/issues/1900), [#1811](https://github.com/AiHub-Ecosystem/aihub-be/issues/1811), [#2304](https://github.com/AiHub-Ecosystem/aihub-be/issues/2304), [#1714](https://github.com/AiHub-Ecosystem/aihub-be/issues/1714), [#365](https://github.com/AiHub-Ecosystem/aihub-be/issues/365), [ADR-0091](0091-bounded-cancellable-jwks-resolution.md), [ADR-0114](0114-bounded-identity-cache-tiers.md), [ADR-0187](0187-authenticate-identity-cache-entries-before-use.md), [ADR-0127](0127-public-api-uri-major-versioning.md), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md)
 - Amends: [ADR-0114](0114-bounded-identity-cache-tiers.md), [ADR-0187](0187-authenticate-identity-cache-entries-before-use.md)
