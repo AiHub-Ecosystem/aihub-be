@@ -124,7 +124,7 @@ function requireRetirementEvidence(root, major) {
     .split(/\n(?=##{2,3} )/u)
     .filter(
       (section) =>
-        /^#{2,3} .*\/v2\//u.test(section) ||
+        /^#{2,3} .*`\/v2`/u.test(section) ||
         /^#{2,3} .*Async .*grading jobs/iu.test(section),
     )
     .filter((section) => /`\/v1\//u.test(section))

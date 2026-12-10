@@ -169,7 +169,7 @@ describe('public route registry groups', () => {
       .split(/\n(?=##{2,3} )/u)
       .filter(
         (section) =>
-          /^#{2,3} .*\/v2\//u.test(section) ||
+          /^#{2,3} .*`\/v2`/u.test(section) ||
           /^#{2,3} .*Async .*grading jobs/iu.test(section),
       );
     for (const section of v2Sections) {
@@ -177,12 +177,13 @@ describe('public route registry groups', () => {
         ...new Set(section.match(/`\/v1\/[^`]+`/gu) ?? []),
       ];
       if (mentionedV1Paths.length === 0) continue;
-      expect(
+      const statesMigrationEnd =
         /sunset|retire[sd]?|end date|instead|do not use|no direct successor/iu.test(
           section,
-        )
-          ? undefined
-          : `v2 guide sections with /v1 references must state the migration end: ${mentionedV1Paths.join(', ')}`,
+        );
+      expect(
+        statesMigrationEnd,
+        `v2 guide sections with /v1 references must state the migration end: ${mentionedV1Paths.join(', ')}`,
       ).toBe(true);
     }
   });
