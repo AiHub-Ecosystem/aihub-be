@@ -1,8 +1,8 @@
 # ADR-0067: Intra-repo imports resolve through an alias, and the alias is enforced
 
-Status: Accepted
-Related issue: #213
-Related: [ADR-0037](0037-oxlint-lints-biome-formats.md), [ADR-0042](0042-tsgo-local-tsc-gates-ci.md), [ADR-0066](0066-cross-module-imports-are-checked-not-yet-forbidden.md)
+- Status: Accepted
+  Related issue: #213
+  Related: [ADR-0037](0037-oxlint-lints-biome-formats.md), [ADR-0042](0042-tsgo-local-tsc-gates-ci.md), [ADR-0066](0066-cross-module-imports-are-checked-not-yet-forbidden.md)
 
 Every import of shared code from `src/modules/**` reaches up with a parent-relative
 specifier, so the thing being named is a path relative to wherever the reader's

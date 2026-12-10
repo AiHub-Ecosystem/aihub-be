@@ -1,6 +1,6 @@
 # Organization API-key self-service creation boundary
 
-Status: accepted; customer Environment set amended by ADR-0056
+- Status: accepted; customer Environment set amended by ADR-0056
 
 ## Amendment for #182 (ADR-0056)
 

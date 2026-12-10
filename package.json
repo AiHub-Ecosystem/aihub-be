@@ -102,6 +102,8 @@
     "check:folder-entries": "node scripts/checks/structure/limits/check-folder-entries.mjs",
     "check:bun-toolchain": "node scripts/checks/structure/check-bun-toolchain.mjs",
     "test:bun-toolchain": "node --test scripts/checks/structure/check-bun-toolchain.spec.mjs",
+    "check:tmp-scratch": "node scripts/checks/structure/check-tmp-scratch.mjs",
+    "test:tmp-scratch": "node --test scripts/checks/structure/check-tmp-scratch.spec.mjs",
     "check:nginx-headers": "node scripts/checks/check-nginx-headers.mjs",
     "check:compose": "AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-production-compose-logs.cjs && AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-trusted-proxy-compose.cjs && AIHUB_EMAIL_SEND_RATE_LIMIT=1 AIHUB_EMAIL_SEND_RATE_DURATION_MS=1000 AIHUB_EMAIL_DAILY_SEND_BUDGET=80 docker compose --profile \"*\" --env-file .env.production.example -f docker-compose.production.yml config --format json | node scripts/ci/compose/check-runtime-tier-compose.cjs",
     "check:deprecation": "bun scripts/checks/structure/deprecation/check-deprecation.ts",

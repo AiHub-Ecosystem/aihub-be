@@ -1,6 +1,6 @@
 # ADR-0038: Bearer management idempotency scope and failure boundary
 
-Status: accepted; invitation email delivery amended by [ADR-0074](0074-transactional-email-outbox.md)
+- Status: accepted; invitation email delivery amended by [ADR-0074](0074-transactional-email-outbox.md)
 
 Date: 2026-09-22; related issue: [#97](https://github.com/AiHub-Ecosystem/aihub-be/issues/97)
 

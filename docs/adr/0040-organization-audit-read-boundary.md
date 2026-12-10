@@ -1,6 +1,6 @@
 # Organization audit read boundary
 
-Status: accepted
+- Status: accepted
 
 The durable trail [ADR-0035](0035-organization-audit-trail-boundary.md) established is now readable. `GET /v1/organizations/:organizationId/audit-events` returns one Organization's recorded acts at the Bearer boundary, newest first, to active owners and admins. That ADR settled the read policy in advance so its absence stayed a scheduled gap; this one records what the implementation had to decide beyond it, and is separate rather than an amendment because ADR-0035 is accepted, describes the write path, and is already being edited by the ordering-contract work in [#126](https://github.com/AiHub-Ecosystem/aihub-be/issues/126).
 
