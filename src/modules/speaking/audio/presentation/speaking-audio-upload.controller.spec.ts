@@ -5,6 +5,7 @@ import {
 
 import {
   SpeakingAudioUploadHarness,
+  audioAssetBody,
   expectErrorCode,
   uploadUrlBody,
 } from '../../../../../test/support/speaking/speaking-audio-upload.controller.spec-support';
@@ -147,7 +148,7 @@ describe('Speaking Audio upload HTTP flow', () => {
         'x-api-key': 'aihub_sk_audio_upload_test',
         'x-user-identity': 'student-123',
       };
-      const created = await app.inject({
+      const created = await harness.app.inject({
         method: 'POST',
         url: `/${createdMajor}/speaking/audio/uploads`,
         headers,
@@ -162,7 +163,7 @@ describe('Speaking Audio upload HTTP flow', () => {
         { ...headers, 'x-api-key': 'aihub_sk_generated_identity' },
       ]) {
         for (const action of ['refresh', 'complete']) {
-          const foreign = await app.inject({
+          const foreign = await harness.app.inject({
             method: 'POST',
             url: `${base}/${action}`,
             headers: foreignHeaders,
@@ -170,24 +171,24 @@ describe('Speaking Audio upload HTTP flow', () => {
           expect(foreign.statusCode).toBe(404);
         }
       }
-      const refreshed = await app.inject({
+      const refreshed = await harness.app.inject({
         method: 'POST',
         url: `${base}/refresh`,
         headers,
       });
       expect(refreshed.statusCode).toBe(200);
       expect(uploadUrlBody(refreshed).data.asset_id).toBe(assetId);
-      storage.objects.set(
+      harness.storage.objects.set(
         speakingAudioStagingObjectKey('org_audio_upload', assetId),
         { contentType: 'audio/wav', byteSize: 1024 },
       );
-      const completed = await app.inject({
+      const completed = await harness.app.inject({
         method: 'POST',
         url: `${base}/complete`,
         headers,
       });
       expect(completed.statusCode).toBe(201);
-      const replay = await app.inject({
+      const replay = await harness.app.inject({
         method: 'POST',
         url: `/${createdMajor}/speaking/audio/uploads/${assetId}/complete`,
         headers,
@@ -196,7 +197,7 @@ describe('Speaking Audio upload HTTP flow', () => {
       expect(audioAssetBody(replay).data).toEqual(
         audioAssetBody(completed).data,
       );
-      expect(repository.assets.size).toBe(1);
+      expect(harness.repository.assets.size).toBe(1);
     },
   );
 
