@@ -2,7 +2,7 @@ import { invalidRequest } from '@/common/errors/invalid-request';
 import type { RequestContext } from '@/common/request-context/request-context';
 import { organizationName } from '@/modules/identity/organizations/domain/organization-name';
 
-import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
+import { forbidden } from '@/modules/identity/membership/public/organization-admission';
 import type { OrganizationRenameRecordPort } from './organization-rename-record.port';
 
 /**

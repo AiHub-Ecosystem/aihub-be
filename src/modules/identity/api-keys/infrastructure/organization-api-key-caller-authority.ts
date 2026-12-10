@@ -5,7 +5,7 @@ import {
   lockedCallerAuthority,
   organizationApiKeyCallerRefusal,
 } from '@/modules/identity/api-keys/application/organization-api-key-policy';
-import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
+import type { OrganizationApiKeySurface } from '@/modules/identity/membership/public/organization-admission';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 import {
   invalidIdentityData,

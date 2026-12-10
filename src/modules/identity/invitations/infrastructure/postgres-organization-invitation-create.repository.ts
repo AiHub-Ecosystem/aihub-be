@@ -11,7 +11,7 @@ import type {
   CreateOrganizationInvitationResult,
   OrganizationInvitationCreationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
-import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/application/organization-membership.authorization';
+import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/public/organization-admission';
 import {
   identityStoreUnavailable,
   invalidIdentityData,

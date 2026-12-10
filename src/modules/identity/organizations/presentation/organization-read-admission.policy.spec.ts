@@ -1,7 +1,7 @@
 import {
   ORGANIZATION_READ_ADMISSION,
   type OrganizationReadSurface,
-} from '@/modules/identity/membership/application/organization-admission';
+} from '@/modules/identity/membership/public/organization-admission';
 
 import {
   CALLER_KINDS,

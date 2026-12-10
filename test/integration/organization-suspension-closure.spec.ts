@@ -9,9 +9,9 @@ import type { OrganizationInvitationCreationRecordPort } from '@/modules/identit
 import { PostgresOrganizationInvitationAcceptRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-accept.repository';
 import { PostgresOrganizationInvitationRevokeRepository } from '@/modules/identity/invitations/infrastructure/postgres-organization-invitation-revoke.repository';
 import { ManageOrganizationMembership } from '@/modules/identity/membership/application/manage-organization-membership';
-import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import { PostgresOrganizationMembershipRepository } from '@/modules/identity/membership/infrastructure/postgres-organization-membership.repository';
+import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/public/organization-admission';
 import type { RenameOrganizationRecordInput } from '@/modules/identity/organizations/application/organization-rename-record.port';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 import { PostgresOrganizationRenameRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-rename.repository';

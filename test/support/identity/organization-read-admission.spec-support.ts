@@ -28,7 +28,6 @@ import {
   OPEN_ORGANIZATION_INVITATION_RECORD,
   type OpenOrganizationInvitationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
-import { type OrganizationReadSurface } from '@/modules/identity/membership/application/organization-admission';
 import {
   type ListRosterInput,
   ORGANIZATION_MEMBERSHIP,
@@ -36,6 +35,7 @@ import {
   type OrganizationMembershipRole,
   type OrganizationMembershipStatus,
 } from '@/modules/identity/membership/application/organization-membership.port';
+import { type OrganizationReadSurface } from '@/modules/identity/membership/public/organization-admission';
 import {
   ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
   type OrganizationIdentityConfigRepositoryPort,

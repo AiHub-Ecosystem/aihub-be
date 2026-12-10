@@ -8,14 +8,14 @@ import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/
 
 import { mayGrantInvitationRole } from '@/modules/identity/invitations/application/organization-invitation.grant-authority.policy';
 import type { OrganizationInvitationCreationRecordPort } from '@/modules/identity/invitations/application/organization-invitation.port';
-import {
-  forbidden,
-  requireOrganizationManager,
-} from '@/modules/identity/membership/application/organization-membership.authorization';
 import type {
   OrganizationMembershipPort,
   OrganizationMembershipRole,
 } from '@/modules/identity/membership/application/organization-membership.port';
+import {
+  forbidden,
+  requireOrganizationManager,
+} from '@/modules/identity/membership/public/organization-admission';
 import type { OrganizationInviteTokenPort } from './organization-invite-token.port';
 
 const INVITATION_SENDING_FORBIDDEN =
