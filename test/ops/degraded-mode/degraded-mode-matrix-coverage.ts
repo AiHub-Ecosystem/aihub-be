@@ -524,7 +524,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: 'src/modules/gateway/dispatch/infrastructure/http/downstream-http.client.spec.ts',
+          file: 'src/modules/gateway/dispatch/infrastructure/http/downstream-http.client.fair-share.spec.ts',
           titles: [
             'refuses a full Organization queue with 429 without affecting another Organization',
             'ends a wait at the dispatch deadline, as 429 at the ceiling and 503 below it',
