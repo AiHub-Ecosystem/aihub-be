@@ -11,6 +11,7 @@ A floor is named as a sibling rule: a module file holding a single symbol with o
 Cross-links: ADR-0082 (folder-entry ceiling), ADR-0090 (dependency rule).
 
 - Status: Accepted
+- Amended by: [ADR-0248](0248-complexity-ceiling-48-length-and-params-unbounded.md)
 - Related issues: #637, #706
 - Related: ADR-0082, ADR-0090
 
