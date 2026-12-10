@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
+import { roster } from '../../../../../test/support/identity/organization-membership.controller.spec-support';
 import {
   FakePostgres,
   context,
@@ -124,33 +125,7 @@ describe('PostgresOrganizationMembershipRepository', () => {
         userId: membershipRow.user_account_id,
         limit: 100,
       }),
-    ).resolves.toEqual({
-      organizations: [
-        {
-          organizationId: 'org_acme',
-          name: 'Acme',
-          status: 'active',
-          entitlements: ['writing'],
-          identityConfigured: true,
-          membershipRole: 'owner',
-          memberCount: 2,
-          members: [
-            { username: 'alice', role: 'owner' },
-            { username: 'bob', role: 'member' },
-          ],
-        },
-        {
-          organizationId: 'org_suspended',
-          name: 'Suspended',
-          status: 'suspended',
-          entitlements: ['writing', 'speaking'],
-          identityConfigured: false,
-          membershipRole: 'member',
-          memberCount: 1,
-          members: [{ username: 'alice', role: 'member' }],
-        },
-      ],
-    });
+    ).resolves.toEqual({ organizations: roster });
 
     expect(client.queries[0]?.values).toEqual([
       membershipRow.user_account_id,
