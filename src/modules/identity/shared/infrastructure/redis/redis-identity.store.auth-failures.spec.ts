@@ -1,0 +1,336 @@
+import { AUTH_FAILURE_LIMIT } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
+import {
+  API_KEY_LOOKUP_BUDGET_BURST,
+  API_KEY_LOOKUP_FALLBACK_BURST,
+  API_KEY_LOOKUP_FALLBACK_PER_SECOND,
+  apiKeyLookupBudgetKey,
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
+import {
+  DEAD_REDIS,
+  FakeLogger,
+  FakeRedis,
+  createAuthHarness,
+  record,
+  redisUnavailableCount,
+} from '../../../../../../test/support/identity/redis-identity.store.spec-support';
+import { RedisAuthFailureCounter } from './redis-auth-failure-counter';
+
+describe('RedisIdentityStore', () => {
+  it('counts failed authentication by IP for five minutes', async () => {
+    const redis = new FakeRedis();
+    const store = new RedisAuthFailureCounter('', redis);
+
+    await expect(store.recordFailure('203.0.113.10')).resolves.toBe(1);
+    await expect(store.recordFailure('203.0.113.10')).resolves.toBe(2);
+    await expect(store.get('203.0.113.10')).resolves.toBe(2);
+    expect(redis.expirations.get('aihub:v1:authfail:203.0.113.10')).toBe(300);
+  });
+
+  it('caps Sandbox authentication lookups per key for one minute', async () => {
+    const redis = new FakeRedis();
+    const counter = new RedisAuthFailureCounter('', redis);
+    const hash = 'a'.repeat(64);
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
+    }
+    await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(false);
+    expect(redis.expirations.get(`aihub:v1:sandbox-key-auth:${hash}`)).toBe(60);
+  });
+
+  it('keeps Sandbox authentication available when Redis cannot set the lookup limit', async () => {
+    const redis = new FakeRedis();
+    redis.failTtlSetup = true;
+    const logger = new FakeLogger();
+    const counter = new RedisAuthFailureCounter('', redis, logger);
+
+    await expect(counter.consumeSandboxKeyLookup('a'.repeat(64))).resolves.toBe(
+      true,
+    );
+    expect(logger.warnings).toHaveLength(1);
+  });
+
+  it.each(['new', 'legacy'])(
+    'keeps a %s auth-failure counter local when setting its TTL fails',
+    async (kind) => {
+      const redis = new FakeRedis();
+      const key = 'aihub:v1:authfail:203.0.113.10';
+      if (kind === 'legacy') {
+        redis.values.set(key, '4');
+      }
+      redis.failTtlSetup = true;
+      const logger = new FakeLogger();
+      const counter = new RedisAuthFailureCounter('', redis, logger);
+
+      // Redis must not hold an untimed counter, but the outage cannot lift the
+      // per-address bound, so the count lives in this process instead (#1511).
+      await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(1);
+
+      expect(redis.values.get(key)).toBe(kind === 'legacy' ? '4' : undefined);
+      expect(redis.expirations.has(key)).toBe(false);
+      expect(logger.warnings).toHaveLength(1);
+      expect(JSON.stringify(logger.warnings[0])).not.toContain('203.0.113.10');
+
+      await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(2);
+      expect(logger.warnings).toHaveLength(1);
+
+      redis.failTtlSetup = false;
+      // The local count is a floor, so the shared counter never reads lower.
+      await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(
+        kind === 'legacy' ? 5 : 3,
+      );
+      expect(redis.expirations.get(key)).toBe(300);
+      expect(logger.logs).toHaveLength(1);
+    },
+  );
+
+  it('keeps a failed counter write degraded across successful reads', async () => {
+    const redis = new FakeRedis();
+    redis.failTtlSetup = true;
+    const logger = new FakeLogger();
+    const counter = new RedisAuthFailureCounter('', redis, logger);
+
+    await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(1);
+    await expect(counter.get('203.0.113.10')).resolves.toBe(1);
+    await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(2);
+
+    expect(logger.warnings).toHaveLength(1);
+    expect(logger.logs).toHaveLength(0);
+
+    redis.failTtlSetup = false;
+    await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(3);
+    expect(logger.warnings).toHaveLength(1);
+    expect(logger.logs).toHaveLength(1);
+  });
+
+  it('shares a token bucket across counter instances and refills at the configured rate', async () => {
+    const redis = new FakeRedis();
+    redis.clock = 1_000_000;
+    const counter = new RedisAuthFailureCounter('', redis);
+    const otherCounter = new RedisAuthFailureCounter('', redis);
+
+    for (
+      let attempt = 1;
+      attempt <= API_KEY_LOOKUP_BUDGET_BURST;
+      attempt += 1
+    ) {
+      await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+        allowed: true,
+      });
+    }
+
+    await expect(otherCounter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: 10,
+    });
+    redis.clock += 10;
+    await expect(otherCounter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: true,
+    });
+    expect(redis.expirations.get(apiKeyLookupBudgetKey())).toBe(120);
+  });
+
+  it('uses a stricter burst and refill limit in the process-local fallback', async () => {
+    const redis = new FakeRedis();
+    redis.failLookupBudget = true;
+    let now = 1_000_000;
+    const counter = new RedisAuthFailureCounter(
+      '',
+      redis,
+      undefined,
+      () => now,
+    );
+
+    for (
+      let attempt = 1;
+      attempt <= API_KEY_LOOKUP_FALLBACK_BURST;
+      attempt += 1
+    ) {
+      await counter.consumeUncachedLookup();
+    }
+
+    const refillMs = Math.ceil(1_000 / API_KEY_LOOKUP_FALLBACK_PER_SECOND);
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: refillMs,
+    });
+
+    now += refillMs;
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: true,
+    });
+  });
+
+  it('reports missing Redis without exposing request identifiers', async () => {
+    const logger = new FakeLogger();
+    const counter = new RedisAuthFailureCounter('', undefined, logger);
+    const before = await redisUnavailableCount('auth_failure_counter');
+
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: true,
+    });
+    await counter.get('203.0.113.10');
+
+    expect(logger.warnings).toHaveLength(1);
+    expect(JSON.stringify(logger.warnings)).not.toContain('203.0.113.10');
+    expect(await redisUnavailableCount('auth_failure_counter')).toBeGreaterThan(
+      before,
+    );
+  });
+
+  it('keeps counting an over-threshold address when every Redis command fails', async () => {
+    const counter = new RedisAuthFailureCounter('', DEAD_REDIS);
+
+    for (let attempt = 1; attempt <= 20; attempt += 1) {
+      await expect(counter.recordFailure('203.0.113.10')).resolves.toBe(
+        attempt,
+      );
+    }
+
+    await expect(counter.get('203.0.113.10')).resolves.toBe(20);
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: true,
+    });
+  });
+
+  it('refuses an over-threshold local IP before Postgres during a Redis outage', async () => {
+    const counter = new RedisAuthFailureCounter('', DEAD_REDIS);
+    const { repository, authenticator } = createAuthHarness(counter);
+    const clientIp = '203.0.113.10';
+    for (let attempt = 0; attempt < AUTH_FAILURE_LIMIT; attempt += 1) {
+      await counter.recordFailure(clientIp);
+    }
+
+    await expect(
+      authenticator.authenticate({
+        value: generateOrganizationApiKey(new Date()).raw,
+        environment: 'production',
+        clientIp,
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['oversized 401-digit decimal', '9'.repeat(401)],
+    ['above MAX_SAFE_INTEGER', String(Number.MAX_SAFE_INTEGER + 1)],
+    ['negative integer', '-1'],
+    ['fraction', '1.5'],
+    ['overflow exponent', '1e309'],
+    ['non-numeric string', 'not-a-number'],
+    ['leading zero', '01'],
+    ['explicit plus sign', '+1'],
+    ['Infinity literal', 'Infinity'],
+    ['NaN literal', 'NaN'],
+  ])(
+    'fails closed without resetting the window when Redis holds a %s auth-failure counter',
+    async (_label, rawValue) => {
+      const redis = new FakeRedis();
+      const logger = new FakeLogger();
+      const clientIp = '203.0.113.10';
+      const key = `aihub:v1:authfail:${clientIp}`;
+      redis.values.set(key, rawValue);
+      redis.expirations.set(key, 180);
+
+      const counter = new RedisAuthFailureCounter('', redis, logger);
+      const { repository, authenticator } = createAuthHarness(counter);
+      const beforeUnavailable = await redisUnavailableCount(
+        'auth_failure_counter',
+      );
+
+      await expect(counter.get(clientIp)).resolves.toBe(
+        Number.MAX_SAFE_INTEGER,
+      );
+      await expect(
+        authenticator.authenticate({
+          value: generateOrganizationApiKey(new Date()).raw,
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        httpStatus: 429,
+        retryAfterMs: 300_000,
+      });
+      expect(repository.findByHash).not.toHaveBeenCalled();
+
+      // A malformed key attempt must not overwrite or reset the 5-minute Redis window.
+      await expect(
+        authenticator.authenticate({
+          value: 'not-a-key',
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        httpStatus: 429,
+      });
+      expect(redis.values.get(key)).toBe(rawValue);
+      expect(redis.expirations.get(key)).toBe(180);
+      await expect(counter.get(clientIp)).resolves.toBe(
+        Number.MAX_SAFE_INTEGER,
+      );
+
+      expect(logger.warnings).toHaveLength(1);
+      expect(JSON.stringify(logger.warnings)).not.toContain(rawValue);
+      expect(JSON.stringify(logger.warnings)).not.toContain(clientIp);
+      expect(
+        await redisUnavailableCount('auth_failure_counter'),
+      ).toBeGreaterThan(beforeUnavailable);
+    },
+  );
+
+  it.each([
+    ['zero', '0', 'UNAUTHORIZED', 1],
+    ['below threshold', String(AUTH_FAILURE_LIMIT - 2), 'UNAUTHORIZED', 1],
+    [
+      'reaches threshold on this failure',
+      String(AUTH_FAILURE_LIMIT - 1),
+      'RATE_LIMITED',
+      1,
+    ],
+    ['at threshold', String(AUTH_FAILURE_LIMIT), 'RATE_LIMITED', 0],
+    ['above threshold', String(AUTH_FAILURE_LIMIT + 1), 'RATE_LIMITED', 0],
+  ] as const)(
+    'preserves threshold semantics for a valid %s Redis auth-failure counter',
+    async (_label, rawValue, expectedCode, expectedRepoCalls) => {
+      const redis = new FakeRedis();
+      const clientIp = '203.0.113.10';
+      redis.values.set(`aihub:v1:authfail:${clientIp}`, rawValue);
+      redis.expirations.set(`aihub:v1:authfail:${clientIp}`, 300);
+
+      const counter = new RedisAuthFailureCounter('', redis);
+      const { repository, authenticator } = createAuthHarness(counter);
+
+      await expect(counter.get(clientIp)).resolves.toBe(Number(rawValue));
+      await expect(
+        authenticator.authenticate({
+          value: generateOrganizationApiKey(new Date()).raw,
+          environment: 'production',
+          clientIp,
+        }),
+      ).rejects.toMatchObject({ code: expectedCode });
+      expect(repository.findByHash).toHaveBeenCalledTimes(expectedRepoCalls);
+    },
+  );
+
+  it('still authenticates a positive-cached key when the Redis auth-failure counter is malformed', async () => {
+    const redis = new FakeRedis();
+    const clientIp = '203.0.113.10';
+    redis.values.set(`aihub:v1:authfail:${clientIp}`, '9'.repeat(401));
+    redis.expirations.set(`aihub:v1:authfail:${clientIp}`, 300);
+
+    const counter = new RedisAuthFailureCounter('', redis);
+    const { repository, authenticator } = createAuthHarness(counter, record);
+
+    await expect(
+      authenticator.authenticate({
+        value: generateOrganizationApiKey(new Date()).raw,
+        environment: 'development',
+        clientIp,
+      }),
+    ).resolves.toMatchObject({ organizationId: 'org_acme' });
+    expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+});
