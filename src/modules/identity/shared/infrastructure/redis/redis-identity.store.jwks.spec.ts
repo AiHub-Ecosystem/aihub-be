@@ -32,9 +32,10 @@ describe('RedisIdentityStore', () => {
       available: true,
       ownerToken: expect.any(String) as unknown,
     });
-    await expect(store.tryAcquireRefresh('org_acme')).resolves.toEqual({
+    await expect(store.tryAcquireRefresh('org_acme')).resolves.toMatchObject({
       acquired: false,
       available: true,
+      ownerToken: expect.any(String) as unknown,
     });
     expect(redis.expirations.get('aihub:v1:jwks-refresh:org_acme')).toBe(300);
   });

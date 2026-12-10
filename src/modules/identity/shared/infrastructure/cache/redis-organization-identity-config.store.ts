@@ -225,11 +225,16 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
       publication?.freshUntilElapsed ?? Infinity,
       startedAt + Math.max(0, entry.freshUntil - this.now()),
     );
+    const owner = this.refreshOwners.get(organizationId);
     const epoch = this.invalidationEpoch;
     const allowed = () =>
       epoch === this.invalidationEpoch &&
       expiresAt > performance.now() &&
       (this.generations.get(organizationId) ?? generation) === generation &&
+      // Ownership is the local registry for process-local leases and the
+      // atomic Lua token check for shared ones; a borrowed holder token is
+      // registered at acquire time, so this check still fences a result
+      // whose registration an observed invalidation cleared.
       (publication === undefined ||
         this.ownsRefresh(organizationId, publication.ownerToken));
     if (remainingMs <= 0 || !allowed()) return false;
@@ -244,7 +249,6 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         expiresAt,
         freshExpiresAt,
       );
-    const owner = this.refreshOwners.get(organizationId);
     const forgetLocal = () =>
       this.localJwks.delete(localJwksKey(organizationId, configVersion));
     const hmacKey = this.hmacKey;
@@ -355,8 +359,26 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
           'NX',
         );
         if (result !== 'OK') {
-          this.refreshOwners.delete(organizationId);
-          return { acquired: false, available: true };
+          // Surface the holder's token so a cold load with no cached entry
+          // can still publish under the live lease; the Lua check remains
+          // atomic at publish time, so a rotated lease still fences it out.
+          // Registering it locally keeps the invalidation fence meaningful:
+          // an observed invalidation clears the registry and fences the
+          // borrowed publication too.
+          const holder = await this.client
+            .get(jwksRefreshKey(organizationId))
+            .catch(() => null);
+          if (holder === null) {
+            this.refreshOwners.delete(organizationId);
+            return { acquired: false, available: true };
+          }
+          putBounded(
+            this.refreshOwners,
+            organizationId,
+            { token: holder, until, wallUntil, shared: true },
+            MAX_LOCAL_JWKS_ENTRIES,
+          );
+          return { acquired: false, available: true, ownerToken: holder };
         }
         available = true;
       } catch {

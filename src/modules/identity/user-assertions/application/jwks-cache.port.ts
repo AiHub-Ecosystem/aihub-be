@@ -15,7 +15,11 @@ export interface JwksCacheEntry {
 export interface JwksRefreshLock {
   readonly acquired: boolean;
   readonly available: boolean;
-  /** Present when acquired; a publication must carry it back. */
+  /**
+   * Present when acquired; a publication must carry it back. When another
+   * process holds the lease, this is the holder's token so a cold load may
+   * publish under the live lease (still checked atomically at write time).
+   */
   readonly ownerToken?: string;
 }
 
