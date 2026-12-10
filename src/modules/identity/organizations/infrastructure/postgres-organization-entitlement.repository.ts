@@ -1,9 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import type {
   GrantOrganizationEntitlementInput,
   GrantOrganizationEntitlementResult,
@@ -15,6 +11,10 @@ import {
   invalidIdentityData,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { organizationKeyHashes } from '@/modules/identity/shared/infrastructure/organization-key-hashes';
 import {
   type IdentityRepositoryClient,

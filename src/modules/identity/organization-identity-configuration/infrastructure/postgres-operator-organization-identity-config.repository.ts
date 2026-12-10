@@ -1,5 +1,4 @@
 import { isRecord } from '@/common/is-record';
-import { auditStamp } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import type {
   DisableOrganizationIdentityConfigForOperatorInput,
   DisableOrganizationIdentityConfigForOperatorResult,
@@ -10,6 +9,7 @@ import type {
 import type { StoredOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
 import { invalidIdentityData } from '@/modules/identity/shared/infrastructure/identity-row';
+import { auditStamp } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

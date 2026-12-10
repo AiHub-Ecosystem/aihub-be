@@ -1,14 +1,14 @@
 import { isRecord } from '@/common/is-record';
 import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import {
   type ClosingAccountMembership,
   type ReleaseClosingAccountMembershipsInput,
   type ReleaseClosingAccountMembershipsResult,
   soleOwnedOrganizations,
 } from '@/modules/identity/membership/application/account-closure-memberships';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 
 import { integerValue } from '@/common/postgres/row-readers';
 import {

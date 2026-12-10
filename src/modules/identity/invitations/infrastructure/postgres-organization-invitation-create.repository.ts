@@ -5,10 +5,6 @@ import {
   emailDeliveryTransactionBrand,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
-import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import { mayGrantInvitationRole } from '@/modules/identity/invitations/application/organization-invitation.grant-authority.policy';
 import type {
   CreateOrganizationInvitationInput,
@@ -22,6 +18,10 @@ import {
   organizationStatusValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,

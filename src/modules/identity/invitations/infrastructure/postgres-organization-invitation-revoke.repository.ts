@@ -1,11 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type { OrganizationAuditDraft } from '@/modules/identity/audit/domain/organization-audit-event';
-import {
-  auditStamp,
-  recordOrganizationAuditDenial,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
 import type {
   OrganizationInvitationRevocationRecordPort,
   RevokeOrganizationInvitationInput,
@@ -24,6 +19,11 @@ import {
   organizationStatusValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditDenial,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,

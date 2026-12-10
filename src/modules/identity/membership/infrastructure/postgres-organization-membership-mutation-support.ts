@@ -4,11 +4,7 @@ import { tryLockNonClosedUserAccount } from '@/modules/auth/public/user-account-
 import {
   type MembershipMutationAuditDraft,
   redactUnavailableMembershipAuditTarget,
-} from '@/modules/identity/audit/domain/organization-audit-event';
-import {
-  auditStamp,
-  recordOrganizationAuditDenial,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
+} from '@/modules/identity/audit/public/organization-audit-event';
 import {
   forbidden,
   organizationSuspensionClosesSurface,
@@ -31,6 +27,10 @@ import {
   organizationStatusValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditDenial,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type OrganizationContextPolicy,
   isOrganizationContextAllowed,

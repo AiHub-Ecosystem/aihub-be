@@ -1,8 +1,4 @@
 import { AppError } from '@/common/errors/app-error';
-import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import type {
   OrganizationIdentityIssuerReleasePort,
   ReleaseOrganizationIdentityIssuerInput,
@@ -13,6 +9,10 @@ import {
   identityStoreUnavailable,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

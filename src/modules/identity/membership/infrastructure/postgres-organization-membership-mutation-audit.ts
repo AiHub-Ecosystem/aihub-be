@@ -1,7 +1,7 @@
 import type {
   MembershipMutationAuditDraft,
   OrganizationAuditDenial,
-} from '@/modules/identity/audit/domain/organization-audit-event';
+} from '@/modules/identity/audit/public/organization-audit-event';
 import type { OrganizationMembershipRole } from '@/modules/identity/membership/application/organization-membership.port';
 
 import type { MutationMembershipRow } from './postgres-organization-membership-mutation-mapping';

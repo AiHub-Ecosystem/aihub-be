@@ -11,10 +11,6 @@ import type { IdentityConfigStatus } from '@/modules/identity/shared/domain/orga
 
 import { isRecord } from '@/common/is-record';
 import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import {
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
@@ -22,6 +18,10 @@ import {
   membershipStatusValue,
   organizationStatusValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

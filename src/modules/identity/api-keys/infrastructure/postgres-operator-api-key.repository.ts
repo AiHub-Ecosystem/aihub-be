@@ -8,10 +8,6 @@ import type {
 } from '@/modules/identity/api-keys/application/operator-api-key.port';
 
 import { isRecord } from '@/common/is-record';
-import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import { findActiveAccountId } from '@/modules/identity/shared/infrastructure/active-account';
 import {
   identityStoreError,
@@ -19,6 +15,10 @@ import {
   invalidIdentityData,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

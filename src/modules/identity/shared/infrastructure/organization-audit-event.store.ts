@@ -9,7 +9,7 @@ import {
   organizationAuditEvent,
   organizationIdOf,
   userAccountIdOf,
-} from '@/modules/identity/audit/domain/organization-audit-event';
+} from '@/modules/identity/audit/public/organization-audit-event';
 
 import {
   type IdentityRepositoryClient,

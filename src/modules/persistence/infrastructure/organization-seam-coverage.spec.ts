@@ -1,7 +1,7 @@
 import {
   auditStamp,
   recordOrganizationAuditDenial,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
 
