@@ -1,87 +1,16 @@
 import { runInNewContext } from 'node:vm';
+
 import { Collection, type CollectionDefinition } from 'postman-collection';
 
-import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
-import { publicApiMajorV1 } from '../../test/support/catalog/public-api-major-v1';
 import {
-  buildPostmanCollection,
-  preservePostmanIds,
-} from './build-postman-collection';
+  type PostmanItem,
+  type PostmanItemGroup,
+  build,
+  findConcurrencyFolder,
+  findD1Folder,
+  findIdempotencyFolder,
+} from '../../test/support/postman/build-postman-collection.spec-support';
 import { PRACTICE_V2_FOLDER_NAME } from './postman-practice-v2-requests';
-
-interface PostmanItemGroup {
-  readonly name: string;
-  readonly item?: readonly PostmanItem[];
-}
-
-interface PostmanItem {
-  readonly name: string;
-  readonly request?: {
-    readonly url: unknown;
-    readonly description?: string;
-    readonly header?: readonly {
-      readonly key: string;
-      readonly value: string;
-    }[];
-    readonly auth?: unknown;
-    readonly cookie?: readonly {
-      readonly key: string;
-      readonly value: string;
-      readonly path?: string;
-      readonly secure?: boolean;
-      readonly httpOnly?: boolean;
-    }[];
-  };
-  readonly event?: readonly {
-    readonly script: { readonly exec: readonly string[] };
-  }[];
-  readonly item?: readonly PostmanItem[];
-}
-
-async function build(): Promise<Record<string, unknown>> {
-  const openApiDocument = buildOpenApiDocument(publicApiMajorV1());
-  return (await buildPostmanCollection(
-    openApiDocument,
-    '0.0.0-test',
-  )) as Record<string, unknown>;
-}
-
-function findD1Folder(collection: Record<string, unknown>): PostmanItemGroup {
-  const item = collection['item'] as readonly PostmanItemGroup[];
-  const folder = item.find((entry) =>
-    entry.name.startsWith('D1 handover test cases'),
-  );
-  if (folder === undefined) {
-    throw new Error('D1 handover folder missing');
-  }
-  return folder;
-}
-
-function findIdempotencyFolder(
-  collection: Record<string, unknown>,
-): PostmanItemGroup {
-  const item = collection['item'] as readonly PostmanItemGroup[];
-  const folder = item.find(
-    (entry) => entry.name === 'Idempotency mode examples',
-  );
-  if (folder === undefined) {
-    throw new Error('idempotency examples folder missing');
-  }
-  return folder;
-}
-
-function findConcurrencyFolder(
-  collection: Record<string, unknown>,
-): PostmanItemGroup {
-  const item = collection['item'] as readonly PostmanItemGroup[];
-  const folder = item.find(
-    (entry) => entry.name === 'Concurrency limit examples',
-  );
-  if (folder === undefined) {
-    throw new Error('concurrency examples folder missing');
-  }
-  return folder;
-}
 
 describe('buildPostmanCollection', () => {
   it('opens Practice Content details using authenticated list ids', async () => {
@@ -388,69 +317,5 @@ describe('buildPostmanCollection', () => {
     expect(folder.item?.[0]?.event?.[0]?.script.exec.join('\n')).toContain(
       'CONCURRENCY_LIMIT',
     );
-  });
-});
-
-describe('preservePostmanIds', () => {
-  it('keeps IDs for existing collection items and leaves new item IDs intact', () => {
-    const previous = {
-      info: { _postman_id: 'existing-collection-id' },
-      item: [
-        {
-          id: 'existing-folder-id',
-          name: 'Organizations',
-          item: [
-            {
-              id: 'existing-request-id',
-              name: 'List members',
-              request: {
-                method: 'GET',
-                url: {
-                  path: ['v1', 'organizations', ':organizationId', 'members'],
-                },
-              },
-            },
-          ],
-        },
-      ],
-    };
-    const generated = {
-      info: { _postman_id: 'new-collection-id' },
-      item: [
-        {
-          id: 'new-folder-id',
-          name: 'Organizations',
-          item: [
-            {
-              id: 'new-request-id',
-              name: 'List members',
-              request: {
-                method: 'GET',
-                url: {
-                  path: ['v1', 'organizations', ':organizationId', 'members'],
-                },
-              },
-            },
-            {
-              id: 'generated-new-request-id',
-              name: 'Create member',
-              request: {
-                method: 'POST',
-                url: {
-                  path: ['v1', 'organizations', ':organizationId', 'members'],
-                },
-              },
-            },
-          ],
-        },
-      ],
-    };
-
-    const result = preservePostmanIds(generated, previous) as typeof generated;
-
-    expect(result.info._postman_id).toBe('existing-collection-id');
-    expect(result.item[0]?.id).toBe('existing-folder-id');
-    expect(result.item[0]?.item[0]?.id).toBe('existing-request-id');
-    expect(result.item[0]?.item[1]?.id).toBe('generated-new-request-id');
   });
 });
