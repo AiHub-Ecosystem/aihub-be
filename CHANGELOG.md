@@ -19,6 +19,16 @@ out.
   verification returns retryable `503 DATABASE_UNAVAILABLE`. A `202` confirms
   durable acceptance without guaranteeing success or a completion deadline.
 
+## [1.26.1] - 2026-12-10
+
+### Changed
+
+- Customer JWKS inputs are bounded: a JWKS URL must use HTTPS on port 443
+  (explicit or implicit) and a JWKS document holds at most 16 public keys.
+  Other ports return `IDENTITY_JWKS_URL_UNSAFE`; an oversized document is
+  rejected whole as `IDENTITY_JWKS_INVALID`. No new error codes; the existing
+  classifications are reused (ADR-0249, #503).
+
 ## [1.26.0] - 2026-12-05
 
 ### Added
