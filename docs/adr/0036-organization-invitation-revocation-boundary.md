@@ -1,6 +1,6 @@
 # Organization invitation revocation boundary
 
-Status: accepted
+- Status: accepted
 
 Revoking an Organization Invitation is an organization-scoped control action at `DELETE /v1/organizations/{organization_id}/invitations/{invitation_id}`. Owners may revoke invitations for any Membership Role; admins may revoke only invitations granting `member`; every other caller receives the existing safe policy denial, while unknown or foreign invitations resolve as `NOT_FOUND`. The operation uses the existing invitation close signal (`consumed_at`) in one transaction, returns bodyless `204` for both an applied close and a retry-safe already-closed or expired target, and never introduces a public revoked status or a second close mechanism.
 

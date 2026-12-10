@@ -60,6 +60,8 @@ const BATCHED_GATES = [
   'check:log-redaction',
   'test:log-redaction',
   'check:declaration-registry',
+  'check:tmp-scratch',
+  'test:tmp-scratch',
 ];
 
 const VERIFY_GATES = [

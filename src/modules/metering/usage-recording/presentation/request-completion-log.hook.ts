@@ -21,7 +21,7 @@ import {
   UNMATCHED_ROUTE,
   routeTemplate,
 } from '@/common/http/hooks/request-tracing.hook';
-import { isHealthProbe } from '@/common/http/request-path';
+import { isHealthProbeRequest } from '@/common/http/request-path';
 import {
   METRICS_ROUTE_PATH,
   recordCompletedRequest,
@@ -32,6 +32,7 @@ import {
   requestGradedDimensions,
 } from '@/modules/metering/public/graded-request-timing';
 import {
+  type GradedRequestTiming,
   type MeteringEvidence,
   getMeteringEvidence,
 } from '@/modules/metering/usage-recording/application/metering-evidence';
@@ -89,19 +90,21 @@ interface RequestCompletionEvent {
   readonly method: string;
   readonly route: string;
   readonly http_status: number;
-  readonly request_bytes?: number;
-  readonly response_bytes?: number;
+  request_bytes?: number;
+  response_bytes?: number;
   readonly idempotent_replay: boolean;
   readonly total_ms: number;
-  readonly admission_ms?: number;
-  readonly completion_ms?: number;
+  admission_ms?: number;
+  completion_ms?: number;
   readonly outcome: MeteringOutcome;
-  readonly error_code?: ErrorCode;
-  readonly org_id?: string;
-  readonly api_key_id?: string;
-  readonly operation?: OperationId;
-  readonly environment?: string;
-  readonly trace_id?: string;
+  error_code?: ErrorCode;
+  org_id?: string;
+  api_key_id?: string;
+  operation?: OperationId;
+  environment?: string;
+  identity_mode?: GradedRequestTiming['identityMode'];
+  retry_budget?: GradedRequestTiming['retryBudget'];
+  trace_id?: string;
 }
 
 /**
@@ -123,7 +126,7 @@ function completionEvent(
   const completionMs = requestGradedCompletionMs(request);
   const dimensions = requestGradedDimensions(request);
 
-  return {
+  const event: RequestCompletionEvent = {
     event: COMPLETION_EVENT,
     request_id: String(request.id),
     client_ip: request.ip,
@@ -131,36 +134,35 @@ function completionEvent(
     method: request.method,
     route: routeTemplate(request),
     http_status: statusCode,
-    ...(requestBytes === undefined ? {} : { request_bytes: requestBytes }),
-    ...(responseBytes === undefined ? {} : { response_bytes: responseBytes }),
     idempotent_replay: reply.getHeader('Idempotent-Replay') === 'true',
     // Authenticated requests reuse the Metering value; requests without a
     // record use the same ingress clock directly.
     total_ms:
       evidence?.totalMs ?? requestDurationMs(request.raw, reply.elapsedTime),
-    ...(admissionMs === undefined ? {} : { admission_ms: admissionMs }),
-    ...(completionMs === undefined ? {} : { completion_ms: completionMs }),
     outcome: requestOutcome(statusCode, errorCode, request.aihubLocalRefusal),
-    ...(errorCode === undefined ? {} : { error_code: errorCode }),
-    ...(request.aihubAuth === undefined ||
-    request.aihubAuth.apiKeyId === 'local-development'
-      ? {}
-      : { api_key_id: request.aihubAuth.apiKeyId }),
-    ...(evidence === undefined
-      ? {}
-      : {
-          org_id: evidence.organizationId,
-          operation: evidence.operation,
-          environment: evidence.environment,
-          ...(dimensions === undefined
-            ? {}
-            : {
-                identity_mode: dimensions.identityMode,
-                retry_budget: dimensions.retryBudget,
-              }),
-        }),
-    ...(traceId === undefined ? {} : { trace_id: traceId }),
   };
+  if (requestBytes !== undefined) event.request_bytes = requestBytes;
+  if (responseBytes !== undefined) event.response_bytes = responseBytes;
+  if (admissionMs !== undefined) event.admission_ms = admissionMs;
+  if (completionMs !== undefined) event.completion_ms = completionMs;
+  if (errorCode !== undefined) event.error_code = errorCode;
+  if (
+    request.aihubAuth !== undefined &&
+    request.aihubAuth.apiKeyId !== 'local-development'
+  ) {
+    event.api_key_id = request.aihubAuth.apiKeyId;
+  }
+  if (evidence !== undefined) {
+    event.org_id = evidence.organizationId;
+    event.operation = evidence.operation;
+    event.environment = evidence.environment;
+    if (dimensions !== undefined) {
+      event.identity_mode = dimensions.identityMode;
+      event.retry_budget = dimensions.retryBudget;
+    }
+  }
+  if (traceId !== undefined) event.trace_id = traceId;
+  return event;
 }
 
 /**
@@ -265,7 +267,7 @@ export function writeRequestCompletion(
   reply: FastifyReply,
 ): void {
   const event = completionEvent(request, reply);
-  const isProbe = isHealthProbe(request.url);
+  const isProbe = isHealthProbeRequest(request);
 
   if (request.url !== METRICS_ROUTE_PATH && !isProbe) {
     // 5xx are errors; throttling and authentication refusals are warnings; other responses are informational.

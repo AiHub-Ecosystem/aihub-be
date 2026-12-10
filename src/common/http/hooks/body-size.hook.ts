@@ -3,7 +3,7 @@ import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import type { ErrorCode } from '@/common/errors/error-code';
 import { createErrorEnvelope } from '@/common/errors/error-envelope';
 import { recordRequestFailure } from '@/common/http/request-failure.recorder';
-import { pathnameOf } from '@/common/http/request-path';
+import { pathnameOf, requestPathname } from '@/common/http/request-path';
 import { isRequestId } from '@/common/request-context/request-id';
 import { markRequestAdmission } from './request-timing.hook';
 
@@ -95,7 +95,7 @@ export function registerBodySizeGuard(instance: HookableFastifyInstance): void {
   });
 
   instance.addHook('onRequest', (request, reply, done) => {
-    const requestPath = pathnameOf(request.url);
+    const requestPath = requestPathname(request);
     const limit =
       request.method === 'POST'
         ? (MAX_BODY_BYTES_BY_PATH.get(requestPath) ??

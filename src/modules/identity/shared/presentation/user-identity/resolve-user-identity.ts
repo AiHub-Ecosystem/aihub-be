@@ -7,7 +7,7 @@ import { AppError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { normalizeIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
-import { invalidUserIdentity } from '@/modules/identity/user-assertions/application/user-identity-errors';
+import { invalidUserIdentity } from '@/modules/identity/shared/application/user-identity-errors';
 import type {
   ResolvedUserIdentity,
   UserIdentityResolverPort,

@@ -3,7 +3,7 @@ import {
   recordJwksRefreshFailure,
 } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import type { DnsResolverFactory } from './jwks-host-safety';
 import { type JwksFetcher, fetchRemoteJwks } from './jwks-remote-fetch';
 import {

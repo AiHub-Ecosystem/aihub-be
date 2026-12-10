@@ -8,7 +8,7 @@ import {
 } from '@opentelemetry/api';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
-import { isHealthProbe } from '@/common/http/request-path';
+import { isHealthProbeRequest } from '@/common/http/request-path';
 
 interface RequestTraceState {
   readonly span: Span;
@@ -29,8 +29,28 @@ declare module 'fastify' {
   }
 }
 
+interface CachedRouteTemplate {
+  readonly source: string | undefined;
+  readonly template: string;
+}
+
+const templatesByRequest = new WeakMap<object, CachedRouteTemplate>();
+
+/**
+ * The matched route template, resolved once per request and shared by every
+ * hook that needs it. The cached entry is keyed to the route URL it was
+ * derived from, so a request re-matched to another route recomputes instead
+ * of serving a stale template.
+ */
 export function routeTemplate(request: FastifyRequest): string {
-  return request.routeOptions.url ?? UNMATCHED_ROUTE;
+  const source = request.routeOptions.url;
+  const cached = templatesByRequest.get(request);
+  if (cached !== undefined && cached.source === source) {
+    return cached.template;
+  }
+  const template = source ?? UNMATCHED_ROUTE;
+  templatesByRequest.set(request, { source, template });
+  return template;
 }
 
 function finishRequest(request: FastifyRequest, statusCode?: number): void {
@@ -54,7 +74,7 @@ export function registerRequestTracing(
   tracer: Tracer,
 ): void {
   instance.addHook('onRequest', (request, _reply, done) => {
-    if (isHealthProbe(request.url)) {
+    if (isHealthProbeRequest(request)) {
       done();
       return;
     }

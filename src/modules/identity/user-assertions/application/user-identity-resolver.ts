@@ -5,11 +5,11 @@ import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import type { UserAssertionVerifier } from './user-assertion-verifier';
 import {
   identityProviderUnavailable,
   invalidDeclaredUserId,
-} from './user-identity-errors';
+} from '@/modules/identity/shared/application/user-identity-errors';
+import type { UserAssertionVerifier } from './user-assertion-verifier';
 import type {
   ResolvedUserIdentity,
   UserIdentityInput,

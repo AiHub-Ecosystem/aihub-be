@@ -83,6 +83,15 @@ paths = [
   '(^|/)test/integration/auth-pre-verification-rate-limit\.spec\.ts$',
 ]
 
+[[rules.allowlists]]
+description = "The public RFC 6238 SHA1 test vector (ASCII 12345678901234567890) moved from auth-mfa.service.spec.ts to this spec-support in the #1573 split; only that exact value in that file is allowlisted, so new commits stay detectable."
+condition = "AND"
+regexTarget = "match"
+regexes = ['GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ']
+paths = [
+  '(^|/)test/support/auth/auth-mfa\.service\.spec-support\.ts$',
+]
+
 
 [[rules.allowlists]]
 description = "Only the Postman variable-name false positives are allowlisted, scoped by path and by the exact names. A commit pin went stale here once: the list named c35215e3 while the names actually appear in 17 other commits, so every scan reported all 66 findings. Any other value in these files stays detectable."

@@ -4,6 +4,7 @@ import type {
   ApiKeyCachePort,
   ApiKeyRecord,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import { ApiKeyRedisCache } from '@/modules/identity/shared/infrastructure/api-key-cache/api-key-redis-cache';
 import { RedisOrganizationIdentityConfigStore } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import type {
@@ -14,7 +15,6 @@ import type {
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
-import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import {
   type RedisIdentityClient,
   connectRedisIdentityClient,

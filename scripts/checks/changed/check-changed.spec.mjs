@@ -33,6 +33,7 @@ const pathCases = [
       'check:imports:dist',
       'check:log-redaction',
       'check:tenant-global',
+      'check:tmp-scratch',
       'knip',
       'lint',
       'test:related',
@@ -56,6 +57,7 @@ const pathCases = [
       'check:imports:dist',
       'check:log-redaction',
       'check:tenant-global',
+      'check:tmp-scratch',
       'knip',
       'lint',
       'test:related',
@@ -237,6 +239,28 @@ const pathCases = [
     ],
   },
   {
+    // #1569: the scratch gate and its spec select each other, the way the
+    // doc-drift and log-redaction pairs do.
+    path: 'scripts/checks/structure/check-tmp-scratch.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'check:tmp-scratch',
+      'lint',
+      'test:tmp-scratch',
+    ],
+  },
+  {
+    path: 'scripts/checks/structure/check-tmp-scratch.spec.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'check:tmp-scratch',
+      'lint',
+      'test:tmp-scratch',
+    ],
+  },
+  {
     path: 'scripts/checks/hooks/lint-staged-config.spec.mjs',
     gates: [
       'check:doc-drift',
@@ -398,6 +422,7 @@ const pathCases = [
       'check:imports:dist',
       'check:log-redaction',
       'check:tenant-global',
+      'check:tmp-scratch',
       'knip',
       'lint',
       'test:related',
@@ -721,6 +746,7 @@ await test('a mixed diff keeps the full union of gates (#1634)', () => {
     'check:imports:dist',
     'check:log-redaction',
     'check:tenant-global',
+    'check:tmp-scratch',
     'knip',
     'lint',
     'test:jest-specs',
@@ -1183,6 +1209,7 @@ await test('plans independent gates as one concurrent batch and keeps dependents
         'check:imports',
         'check:log-redaction',
         'check:tenant-global',
+        'check:tmp-scratch',
       ]);
       return { failed: [] };
     },
@@ -1191,7 +1218,7 @@ await test('plans independent gates as one concurrent batch and keeps dependents
 
   assert.equal(result, 'passed');
   assert.deepEqual(order.slice(0, 2), [
-    'batch:check:data-ownership,check:deprecation,check:doc-drift,check:domain-globals,check:file-size,check:imports,check:log-redaction,check:tenant-global',
+    'batch:check:data-ownership,check:deprecation,check:doc-drift,check:domain-globals,check:file-size,check:imports,check:log-redaction,check:tenant-global,check:tmp-scratch',
     'gate:arch-check',
   ]);
   for (const gate of ['lint', 'type-check', 'build', 'test:related']) {

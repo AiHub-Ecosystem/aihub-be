@@ -1,6 +1,6 @@
 # Organization invitation send-rate boundary
 
-Status: accepted; amended by [ADR-0193](0193-organization-invitation-delivery-limits.md)
+- Status: accepted; amended by [ADR-0193](0193-organization-invitation-delivery-limits.md)
 
 Amended by: [ADR-0193](0193-organization-invitation-delivery-limits.md), which replaces the shared email-only request rejection with a delivery-time ceiling.
 

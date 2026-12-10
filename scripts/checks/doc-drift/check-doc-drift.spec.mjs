@@ -32,7 +32,7 @@ async function fixture(t, files) {
 await test('accepts reciprocal ADR status links and existing repository paths', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
     'docs/adr/0001-base.md':
-      '# ADR-0001\n\nStatus: Accepted; amended by ADR-0002.\n',
+      '# ADR-0001\n\n- Status: Accepted; amended by ADR-0002.\n',
     'docs/adr/0002-amendment.md':
       '# ADR-0002\n\n- Status: Accepted\n- Amends: ADR-0001\n\n[ADR-0001](0001-base.md)\n',
     'docs/operations/runbook.md':
@@ -60,8 +60,10 @@ await test('accepts a README index that matches every ADR file (#2130)', async (
 
 await test('fails when an ADR file has no README row (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
-    'docs/adr/0001-base.md': '# ADR-0001: Base decision\n\nStatus: Accepted\n',
-    'docs/adr/0002-amendment.md': '# ADR-0002: Amendment\n\nStatus: Accepted\n',
+    'docs/adr/0001-base.md':
+      '# ADR-0001: Base decision\n\n- Status: Accepted\n',
+    'docs/adr/0002-amendment.md':
+      '# ADR-0002: Amendment\n\n- Status: Accepted\n',
     'docs/adr/README.md':
       '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted |\n',
   });
@@ -75,7 +77,8 @@ await test('fails when an ADR file has no README row (#2130)', async (/** @type 
 
 await test('fails when a README row has no ADR file (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
-    'docs/adr/0001-base.md': '# ADR-0001: Base decision\n\nStatus: Accepted\n',
+    'docs/adr/0001-base.md':
+      '# ADR-0001: Base decision\n\n- Status: Accepted\n',
     'docs/adr/README.md':
       '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted |\n| [0009](0009-ghost.md) | Ghost | Accepted |\n',
   });
@@ -92,7 +95,7 @@ await test('fails when a README row has no ADR file (#2130)', async (/** @type {
 await test('fails when a README status disagrees with the file (#2130)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
     'docs/adr/0001-base.md':
-      '# ADR-0001: Base decision\n\nStatus: Accepted; implemented by #1\n',
+      '# ADR-0001: Base decision\n\n- Status: Accepted; implemented by #1\n',
     'docs/adr/README.md':
       '| ADR | Title | Status |\n| --- | --- | --- |\n| [0001](0001-base.md) | Base decision | Accepted; implementation pending |\n',
   });
@@ -106,10 +109,10 @@ await test('fails when a README status disagrees with the file (#2130)', async (
 
 await test('requires the target ADR status to name the amending ADR', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
-    'docs/adr/0001-base.md': '# ADR-0001\n\nStatus: Accepted.\n',
+    'docs/adr/0001-base.md': '# ADR-0001\n\n- Status: Accepted.\n',
     'docs/adr/0002-amendment.md':
       '# ADR-0002\n\n- Status: Accepted\n- Supersedes ADR-0001\n- Amends ADR-0003\n\nThe operation supersedes old tokens (ADR-0004).\n',
-    'docs/adr/0003-another-target.md': '# ADR-0003\n\nStatus: Accepted.\n',
+    'docs/adr/0003-another-target.md': '# ADR-0003\n\n- Status: Accepted.\n',
   });
 
   assert.ok(
@@ -133,11 +136,11 @@ await test('requires the target ADR status to name the amending ADR', async (/**
 await test('recognises passive supersession and amendment relations in either voice (#1462)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
     'docs/adr/0001-bare-passive.md':
-      '# ADR-0001\n\nStatus: Superseded by ADR-0002\n',
+      '# ADR-0001\n\n- Status: Superseded by ADR-0002\n',
     'docs/adr/0002-bare-active.md':
       '# ADR-0002\n\n- Status: Accepted\n- Supersedes ADR-0001\n',
     'docs/adr/0003-link-passive.md':
-      '# ADR-0003\n\nStatus: Superseded by [ADR-0004](0004-link-active.md)\n',
+      '# ADR-0003\n\n- Status: Superseded by [ADR-0004](0004-link-active.md)\n',
     'docs/adr/0004-link-active.md':
       '# ADR-0004\n\n- Status: Accepted\n- Supersedes: [ADR-0003](0003-link-passive.md)\n',
     'docs/adr/0005-amended-passive.md':
@@ -151,7 +154,7 @@ await test('recognises passive supersession and amendment relations in either vo
 
 await test('fails when a passive supersession has no acknowledgement in the successor (#1462)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
-    'docs/adr/0001-base.md': '# ADR-0001\n\nStatus: Superseded by ADR-0002\n',
+    'docs/adr/0001-base.md': '# ADR-0001\n\n- Status: Superseded by ADR-0002\n',
     'docs/adr/0002-successor.md': '# ADR-0002\n\n- Status: Accepted\n',
   });
 
@@ -163,7 +166,7 @@ await test('fails when a passive supersession has no acknowledgement in the succ
 await test('rejects missing ADR links and missing repository paths in operations docs', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
     'docs/adr/0001-base.md':
-      '# ADR-0001\n\nStatus: Accepted\n\nSee [ADR-0009](0009-missing.md) and [Organization Invitation Send Limit](0039-missing.md).\n',
+      '# ADR-0001\n\n- Status: Accepted\n\nSee [ADR-0009](0009-missing.md) and [Organization Invitation Send Limit](0039-missing.md).\n',
     'docs/adr/0002-amendment.md':
       '# ADR-0002\n\n- Status: Accepted\n- Amends: ADR-0009\n',
     'docs/operations/runbook.md':
@@ -220,10 +223,24 @@ await test('requires every ADR to have a status line', async (/** @type {import(
   );
 });
 
+await test('rejects the bare Status spelling; canonical is the list spelling (#1569)', async (/** @type {import('node:test').TestContext} */ t) => {
+  const root = await fixture(t, {
+    'docs/adr/0001-bare-status.md': '# ADR-0001: Bare\n\nStatus: Accepted\n',
+  });
+
+  assert.ok(
+    findDocDriftViolations(root).some((message) =>
+      message.includes(
+        "ADR-0001 Status line is not canonical ('- Status:' required)",
+      ),
+    ),
+  );
+});
+
 await test('fails when two ADR files share a 4-digit identifier (#1670)', async (/** @type {import('node:test').TestContext} */ t) => {
   const root = await fixture(t, {
-    'docs/adr/0001-first.md': '# ADR-0001: First\n\nStatus: Accepted\n',
-    'docs/adr/0001-second.md': '# ADR-0001: Second\n\nStatus: Accepted\n',
+    'docs/adr/0001-first.md': '# ADR-0001: First\n\n- Status: Accepted\n',
+    'docs/adr/0001-second.md': '# ADR-0001: Second\n\n- Status: Accepted\n',
   });
 
   const violations = findDocDriftViolations(root);

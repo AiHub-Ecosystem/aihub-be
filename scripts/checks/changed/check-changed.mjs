@@ -40,6 +40,7 @@ const TS_GATES = [
   'check:imports',
   'check:imports:dist',
   'check:log-redaction',
+  'check:tmp-scratch',
   'knip',
   'lint',
   'test:related',
@@ -120,6 +121,8 @@ export const GATE_COMMANDS = {
   'check:declaration-registry': 'check:declaration-registry',
   'check:log-redaction': 'check:log-redaction',
   'test:log-redaction': 'test:log-redaction',
+  'check:tmp-scratch': 'check:tmp-scratch',
+  'test:tmp-scratch': 'test:tmp-scratch',
   'test:issue-triage': 'test:issue-triage',
   'test:duplication-register': 'test:duplication-register',
   'test:duplication': 'test:duplication',
@@ -547,6 +550,11 @@ function classifyPathGates(p) {
   // pair does, so weakening the gate cannot produce a green run.
   if (path.includes('check-log-redaction')) {
     return ['check:log-redaction', 'lint', 'test:log-redaction'];
+  }
+  // #1569: the scratch check and its spec select each other, the way the
+  // doc-drift and log-redaction pairs do.
+  if (path.includes('check-tmp-scratch')) {
+    return ['check:tmp-scratch', 'lint', 'test:tmp-scratch'];
   }
   if (path.includes('lint-staged-config')) {
     return ['lint', 'test:lint-staged'];

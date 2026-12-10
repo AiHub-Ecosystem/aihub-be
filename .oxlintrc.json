@@ -33,7 +33,8 @@
           "expect",
           "expectRefused",
           "expectUnmatchedOkWithoutCompletion",
-          "inviteWithKeyAndExpectReplay"
+          "inviteWithKeyAndExpectReplay",
+          "deliverWithFailingAcknowledge"
         ]
       }
     ],

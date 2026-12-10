@@ -1,6 +1,6 @@
 # Organization rename boundary
 
-Status: accepted; the Organization name rule, and the operator `org:create` gap, amended by [ADR-0121](0121-organization-name-in-invitation-email.md)
+- Status: accepted; the Organization name rule, and the operator `org:create` gap, amended by [ADR-0121](0121-organization-name-in-invitation-email.md)
 
 Date: 2026-09-23; related issue: [#136](https://github.com/AiHub-Ecosystem/aihub-be/issues/136)
 

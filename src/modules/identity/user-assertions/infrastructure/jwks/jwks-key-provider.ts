@@ -1,5 +1,6 @@
 import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import { shortenedTtl } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import {
   JWKS_STALE_WINDOW_MS,
@@ -10,7 +11,6 @@ import type {
   JwksKeyProviderInput,
   JwksKeyProviderPort,
 } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
-import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import {
   type FetchedJwks,
   fetchRemoteJwksForOrganization,

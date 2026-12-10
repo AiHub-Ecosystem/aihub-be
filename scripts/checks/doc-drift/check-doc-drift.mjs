@@ -34,11 +34,17 @@ function adrIdOf(path) {
   return /^(\d{4})-.+\.md$/iu.exec(basename(path))?.[1];
 }
 
-/** @param {string} content @returns {string | undefined} */
+/**
+ * The canonical Status shape is the list spelling `- Status:` (#1569): 224
+ * of 246 records already used it, so normalising the 22 bare-spelling
+ * records costs less than teaching every reader two shapes. A bare
+ * `Status:` line is rejected by the caller below, not parsed here.
+ * @param {string} content @returns {string | undefined}
+ */
 function statusLine(content) {
   return content
     .split(/\r?\n/u)
-    .find((line) => /^\s*-?\s*Status\s*:/iu.test(line));
+    .find((line) => /^\s*-\s+Status\s*:/iu.test(line));
 }
 
 /** @param {string} content @returns {string} */
@@ -188,7 +194,7 @@ function adrTitle(content) {
 function adrStatusValue(content) {
   const line = statusLine(content);
   if (line === undefined) return undefined;
-  return line.replace(/^\s*-?\s*Status\s*:\s*/iu, '').trim();
+  return line.replace(/^\s*-\s+Status\s*:\s*/iu, '').trim();
 }
 
 /** @param {string} text @returns {string} */
@@ -311,7 +317,16 @@ export function findDocDriftViolations(rootDir = REPO_ROOT) {
 
     const content = readFileSync(path, 'utf8');
     const status = statusLine(content);
-    if (status === undefined) violations.push(`ADR-${id} has no Status line`);
+    if (status === undefined) {
+      const hasBareStatus = content
+        .split(/\r?\n/u)
+        .some((line) => /^\s*Status\s*:/iu.test(line));
+      violations.push(
+        hasBareStatus
+          ? `ADR-${id} Status line is not canonical ('- Status:' required)`
+          : `ADR-${id} has no Status line`,
+      );
+    }
 
     for (const relation of declaredAdrTargets(content)) {
       const targets = byId.get(relation.id);

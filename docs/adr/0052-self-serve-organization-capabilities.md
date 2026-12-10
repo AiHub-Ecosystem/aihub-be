@@ -1,6 +1,6 @@
 # Self-serve Organizations receive all current capabilities
 
-Status: accepted
+- Status: accepted
 
 Date: 2026-09-25
 

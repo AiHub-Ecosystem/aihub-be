@@ -1,6 +1,6 @@
 # First Owner Attachment boundary
 
-Status: accepted
+- Status: accepted
 
 Date: 2026-09-23; related issue: [#135](https://github.com/AiHub-Ecosystem/aihub-be/issues/135). Applies the operator-actor amendment of [ADR-0044](0044-organization-suspension-boundary.md) to a second operator act.
 

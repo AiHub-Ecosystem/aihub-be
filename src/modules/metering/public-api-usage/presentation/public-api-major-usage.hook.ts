@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { publicApiMajorOf } from '@/catalog/majors/public-api-major';
 import {
@@ -50,30 +50,38 @@ function callerKindOf(method: string, template: string): PublicApiCallerKind {
  * sample. Only the Organization an authenticated request already carries is
  * recorded.
  */
+export function recordPublicApiMajorUsage(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  record: (sample: PublicApiMajorUsageSample) => void,
+): void {
+  const template = routeTemplate(request);
+  const major = publicApiMajorOf(template);
+  if (major !== undefined) {
+    const organizationId =
+      getMeteringEvidence(request)?.organizationId ??
+      request.aihubAuth?.organizationId;
+    record({
+      major,
+      ...(organizationId === undefined ? {} : { organizationId }),
+      callerKind: callerKindOf(request.method, template),
+      failed:
+        requestOutcome(
+          reply.statusCode,
+          request.aihubFailureCode,
+          request.aihubLocalRefusal,
+        ) !== 'success',
+      at: new Date(),
+    });
+  }
+}
+
 export function registerPublicApiMajorUsage(
   instance: FastifyInstance,
   record: (sample: PublicApiMajorUsageSample) => void,
 ): void {
   instance.addHook('onResponse', (request, reply, done) => {
-    const template = routeTemplate(request);
-    const major = publicApiMajorOf(template);
-    if (major !== undefined) {
-      const organizationId =
-        getMeteringEvidence(request)?.organizationId ??
-        request.aihubAuth?.organizationId;
-      record({
-        major,
-        ...(organizationId === undefined ? {} : { organizationId }),
-        callerKind: callerKindOf(request.method, template),
-        failed:
-          requestOutcome(
-            reply.statusCode,
-            request.aihubFailureCode,
-            request.aihubLocalRefusal,
-          ) !== 'success',
-        at: new Date(),
-      });
-    }
+    recordPublicApiMajorUsage(request, reply, record);
     done();
   });
 }

@@ -1,7 +1,7 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
-import { pathnameOf } from '@/common/http/request-path';
+import { requestPathname } from '@/common/http/request-path';
 import {
   type DisconnectableRequest,
   createClientDisconnectSignal,
@@ -85,7 +85,7 @@ export function registerRequestLifecycle(
   Reflect.apply(instance.addHook.bind(instance), instance, [
     'onRequest',
     (request: LifecycleRequest, _reply: unknown, done: () => void): void => {
-      const path = pathnameOf(request.url);
+      const path = requestPathname(request);
       const timeoutMs =
         OPERATION_TIMEOUT_BY_PATH.get(path) ??
         OPERATION_TIMEOUTS.find(

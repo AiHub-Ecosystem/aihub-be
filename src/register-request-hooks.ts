@@ -12,10 +12,7 @@ import {
   type RequestTier,
   registerSheddingGuard,
 } from './modules/gateway/public/http-hooks';
-import {
-  registerPublicApiMajorUsage,
-  registerRequestCompletionLog,
-} from './modules/metering/public/http-hooks';
+import { registerRequestCompletionHooks } from './modules/metering/public/http-hooks';
 import type { PublicApiMajorUsageSample } from './modules/metering/public/public-api-major-usage';
 
 /** Prioritized load shedding, bound to wherever the gateway reports its tiers. */
@@ -60,10 +57,7 @@ export function registerRequestHooks(
 
   // Registered last: tracing owns the span this line names, and the lifecycle
   // hook must already have let the `onResponse` chain through to reach it.
-  registerRequestCompletionLog(instance);
-
-  // Absent in specs that run the hooks without the Metering module's buffer.
-  if (recordPublicApiMajorUsage !== undefined) {
-    registerPublicApiMajorUsage(instance, recordPublicApiMajorUsage);
-  }
+  // The major-usage recorder is absent in specs that run the hooks without
+  // the Metering module's buffer.
+  registerRequestCompletionHooks(instance, recordPublicApiMajorUsage);
 }

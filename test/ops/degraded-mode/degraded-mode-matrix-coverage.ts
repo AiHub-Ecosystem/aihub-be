@@ -301,7 +301,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/content-proxy/infrastructure/content-proxy-authentication.http.spec.ts',
+        file: 'src/modules/content-proxy/infrastructure/content-proxy-authentication.http.quota.spec.ts',
         titles: [
           'shares one Organization budget across routes and API keys without affecting another Organization',
         ],
@@ -482,7 +482,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics.spec.ts',
+        file: 'src/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics.provider.spec.ts',
         titles: ['exposes shared outage duration in seconds without labels'],
       },
     ],

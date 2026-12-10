@@ -2,22 +2,13 @@ import {
   API_KEY_LAST_USED_THROTTLE_MS,
   type ApiKeyRecord,
   type ApiKeyRepositoryPort,
-  type DurableApiKeyStatus,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
-import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
+import { apiKeyRecordFromRow } from '@/modules/identity/shared/infrastructure/api-key-cache/api-key-record-row';
 
-import { isRecord } from '@/common/is-record';
 import {
-  booleanValue,
-  dateValue,
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
-  nullableNonNegativeIntegerValue,
-  oneOf,
-  positiveIntegerValue,
-  stringArrayValue,
-  stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 import {
   type IdentityRepositoryClient,
@@ -48,76 +39,6 @@ export const API_KEY_LOOKUP_SQL = `
   WHERE api_key.key_hash = $1
   LIMIT 1
 `;
-
-/**
- * The row a lookup returns is whatever PostgreSQL and the driver produced, so
- * every durable value is still read through a check rather than trusted. The
- * projection names match these keys, which is the only thing the two share.
- */
-export function apiKeyRecordFromRow(value: unknown): ApiKeyRecord | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const organizationId = stringValue(value, 'organizationId');
-  const apiKeyId = stringValue(value, 'apiKeyId');
-  const trialUserId = stringValue(value, 'trialUserId');
-  const organizationStatus = oneOf<OrganizationStatus>(
-    value,
-    'organizationStatus',
-    ['active', 'suspended'],
-  );
-  const status = oneOf<DurableApiKeyStatus>(value, 'status', [
-    'active',
-    'revoked',
-  ]);
-  const scopes = stringArrayValue(value, 'scopes');
-  const entitlements = stringArrayValue(value, 'entitlements');
-  const allowedEnvironments = stringArrayValue(value, 'allowedEnvironments');
-  const expiresAt = dateValue(value, 'expiresAt');
-  const rateLimitRpm = positiveIntegerValue(value, 'rateLimitRpm');
-  const maxConcurrent = positiveIntegerValue(value, 'maxConcurrent');
-  const monthlyRequestQuota = nullableNonNegativeIntegerValue(
-    value,
-    'monthlyRequestQuota',
-  );
-  const hardStopOnQuota = booleanValue(value, 'hardStopOnQuota');
-
-  if (
-    organizationId === undefined ||
-    apiKeyId === undefined ||
-    (value['trialUserId'] != null &&
-      (trialUserId === undefined || expiresAt == null)) ||
-    organizationStatus === undefined ||
-    status === undefined ||
-    scopes === undefined ||
-    entitlements === undefined ||
-    allowedEnvironments === undefined ||
-    expiresAt === undefined ||
-    rateLimitRpm === undefined ||
-    maxConcurrent === undefined ||
-    monthlyRequestQuota === undefined ||
-    hardStopOnQuota === undefined
-  ) {
-    return undefined;
-  }
-
-  return {
-    organizationId,
-    apiKeyId,
-    ...(trialUserId === undefined ? {} : { trialUserId }),
-    organizationStatus,
-    status,
-    scopes,
-    entitlements,
-    allowedEnvironments,
-    expiresAt: expiresAt ?? null,
-    rateLimitRpm,
-    maxConcurrent,
-    monthlyRequestQuota,
-    hardStopOnQuota,
-  };
-}
 
 export class PostgresApiKeyRepository implements ApiKeyRepositoryPort {
   constructor(
