@@ -6,7 +6,7 @@ import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import { isSandboxUserId } from '@/modules/identity/user-assertions/domain/sandbox-user-id';
 import type {
   MintSandboxAssertionInput,

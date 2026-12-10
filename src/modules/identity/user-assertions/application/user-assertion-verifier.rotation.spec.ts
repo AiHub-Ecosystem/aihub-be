@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import {
   FakeKeyProvider,
   rsaFixture,
@@ -7,7 +8,6 @@ import {
   verifier,
 } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
-import { identityProviderUnavailable } from './user-identity-errors';
 
 describe('UserAssertionVerifier', () => {
   it('refreshes once for an unknown kid and then verifies the rotated key', async () => {

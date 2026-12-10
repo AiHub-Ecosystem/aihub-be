@@ -4,9 +4,9 @@ import type {
   OrganizationIdentityConfig,
   PublicJsonWebKeySet,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import { putBounded } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
 import type { JwksCacheEntry } from '@/modules/identity/user-assertions/application/jwks-cache.port';
-import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
 export const JWKS_MAX_CONCURRENT_ORGANIZATIONS = 8;
 export const JWKS_COLD_FAILURE_TTL_MS = 30 * 1_000;

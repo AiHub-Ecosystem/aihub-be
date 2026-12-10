@@ -1,4 +1,4 @@
-import { invalidSignedUserAssertion } from './user-identity-errors';
+import { invalidSignedUserAssertion } from '@/modules/identity/shared/application/user-identity-errors';
 import { UserIdentityResolver } from './user-identity-resolver';
 
 describe('AIHUB-generated User Identity', () => {

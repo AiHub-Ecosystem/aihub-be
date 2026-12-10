@@ -6,6 +6,10 @@ import {
   type PublicJsonWebKeySet,
   parsePublicJsonWebKeySet,
 } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import {
+  identityProviderUnavailable,
+  invalidSignedUserAssertion,
+} from '@/modules/identity/shared/application/user-identity-errors';
 import { SANDBOX_ASSERTION_AUDIENCE } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-signer.port';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
 import type {
@@ -13,10 +17,6 @@ import type {
   UserAssertionProtectedHeader,
 } from './user-assertion-crypto.port';
 import type { UserAssertionReplayMarkerPort } from './user-assertion-replay-marker.port';
-import {
-  identityProviderUnavailable,
-  invalidSignedUserAssertion,
-} from './user-identity-errors';
 import type { ResolvedUserIdentity } from './user-identity-resolver.port';
 
 export interface SignedUserAssertionInput {

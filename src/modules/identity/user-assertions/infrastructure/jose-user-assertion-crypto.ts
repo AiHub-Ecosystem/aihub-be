@@ -8,11 +8,11 @@ import {
 } from 'jose';
 
 import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import { malformedUserAssertionPayload } from '@/modules/identity/shared/application/user-identity-errors';
 import type {
   UserAssertionCryptoPort,
   UserAssertionProtectedHeader,
 } from '@/modules/identity/user-assertions/application/user-assertion-crypto.port';
-import { malformedUserAssertionPayload } from '@/modules/identity/user-assertions/application/user-identity-errors';
 
 function toJwk(key: PublicJsonWebKey): JWK {
   if (
