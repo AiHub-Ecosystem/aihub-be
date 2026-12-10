@@ -27,15 +27,13 @@ describe('RedisIdentityStore', () => {
     expect(redis.expirations.get('aihub:v1:jwks:org_acme:1:0')).toBeGreaterThan(
       86_390,
     );
+    const firstLease = await store.tryAcquireRefresh('org_acme');
+    expect(firstLease.acquired).toBe(true);
+    // Same process reacquiring its own live lease succeeds with the same token.
     await expect(store.tryAcquireRefresh('org_acme')).resolves.toMatchObject({
       acquired: true,
       available: true,
-      ownerToken: expect.any(String) as unknown,
-    });
-    await expect(store.tryAcquireRefresh('org_acme')).resolves.toMatchObject({
-      acquired: false,
-      available: true,
-      ownerToken: expect.any(String) as unknown,
+      ownerToken: firstLease.ownerToken,
     });
     expect(redis.expirations.get('aihub:v1:jwks-refresh:org_acme')).toBe(300);
   });
