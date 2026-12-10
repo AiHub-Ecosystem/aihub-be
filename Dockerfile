@@ -1,7 +1,7 @@
 # Pinned by digest so two builds of one commit cannot differ by a base image
 # repoint. Bump when Node publishes a security patch for this version, or
 # monthly, whichever comes first (ADR-0064).
-FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS base
 
 WORKDIR /app
 
@@ -31,7 +31,7 @@ RUN HUSKY=0 bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS runtime
 
 # `revision` is the commit the running image came from. The deployed checkout
 # has no `.git`, so without this label `docker inspect` cannot tell an operator
@@ -54,6 +54,9 @@ WORKDIR /app
 # whose bundled dependencies carry the image's other fixable advisories.
 # #2387: the glibc build fixed in 2.36-9+deb12u15 clears CVE-2026-136270
 # (High), CVE-2026-121758 and CVE-2026-115819 (Medium) in libc6/libc-bin.
+# #2403: the util-linux family fixed in 2.38.1-5+deb12u4 clears
+# CVE-2026-53615 and CVE-2026-53613 (High), and libzstd1 fixed in
+# 1.5.4+dfsg2-5+deb12u1 clears CVE-2026-124851.
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends --only-upgrade \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
@@ -63,6 +66,15 @@ RUN apt-get update \
     libpam-runtime=1.5.2-6+deb12u3 \
     libc6=2.36-9+deb12u15 \
     libc-bin=2.36-9+deb12u15 \
+    util-linux=2.38.1-5+deb12u4 \
+    util-linux-extra=2.38.1-5+deb12u4 \
+    bsdutils=1:2.38.1-5+deb12u4 \
+    mount=2.38.1-5+deb12u4 \
+    libblkid1=2.38.1-5+deb12u4 \
+    libmount1=2.38.1-5+deb12u4 \
+    libsmartcols1=2.38.1-5+deb12u4 \
+    libuuid1=2.38.1-5+deb12u4 \
+    libzstd1=1.5.4+dfsg2-5+deb12u1 \
   && rm -rf /var/lib/apt/lists/* \
     /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
