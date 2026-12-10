@@ -662,10 +662,11 @@ silently replacing a newer one:
 
 If a `PUT` answers retryable `503 IDENTITY_CONFIG_CACHE_UNAVAILABLE`, the
 configuration may already be saved. Read it again with `GET`: an unconditional
-write can simply be repeated to retry the cache purge, but resending the same
-conditional `PUT` answers `412`, because its revision or create-only condition
-was consumed by the save. Merge your change into the state you just read and
-retry with the `ETag` it returned.
+write can simply be repeated to retry the cache purge, and so can a conditional
+one that changed nothing, because an unchanged save keeps its revision. But a
+conditional `PUT` that changed the configuration consumed its revision or
+create-only condition, so resending it answers `412`. Merge your change into
+the state you just read and retry with the `ETag` it returned.
 
 A successful `PUT` returns the new `ETag`. The header is optional throughout
 `/v1`, and without it the last write wins, as before; requiring it would be a

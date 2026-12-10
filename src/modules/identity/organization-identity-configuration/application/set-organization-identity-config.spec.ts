@@ -29,6 +29,23 @@ const saved: StoredOrganizationIdentityConfig = {
   revision: '9',
 };
 
+const ownerMembership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
+  resolveMembership: async ({ organizationId, userId }) => ({
+    kind: 'active',
+    membership: {
+      organizationId,
+      userId,
+      organizationStatus: 'active',
+      role: 'owner',
+      status: 'active',
+    },
+  }),
+};
+
+const remoteKeys: Pick<JwksKeyProviderPort, 'validateRemote'> = {
+  validateRemote: async () => ({ keys: [] }),
+};
+
 function subject(result: SaveOrganizationIdentityConfigResult) {
   const saves: SaveOrganizationIdentityConfigInput[] = [];
   const deleted: string[] = [];
@@ -41,28 +58,18 @@ function subject(result: SaveOrganizationIdentityConfigResult) {
       return result;
     },
   };
-  const membership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
-    resolveMembership: async ({ organizationId, userId }) => ({
-      kind: 'active',
-      membership: {
-        organizationId,
-        userId,
-        organizationStatus: 'active',
-        role: 'owner',
-        status: 'active',
-      },
-    }),
-  };
-  const keys: Pick<JwksKeyProviderPort, 'validateRemote'> = {
-    validateRemote: async () => ({ keys: [] }),
-  };
   const cache: Pick<JwksCachePort, 'deleteJwks'> = {
     deleteJwks: async (_organizationId, version) => {
       deleted.push(version);
     },
   };
   return {
-    setter: new SetOrganizationIdentityConfig(membership, configs, keys, cache),
+    setter: new SetOrganizationIdentityConfig(
+      ownerMembership,
+      configs,
+      remoteKeys,
+      cache,
+    ),
     saves,
     deleted,
   };
@@ -180,34 +187,28 @@ function recoverySubject(initial: StoredOrganizationIdentityConfig | null) {
         JSON.stringify(current.allowedAlgorithms) ===
           JSON.stringify(input.allowedAlgorithms) &&
         current.maxAssertionTtlSeconds === input.maxAssertionTtlSeconds;
-      const next: StoredOrganizationIdentityConfig = {
-        ...saved,
-        issuer: input.issuer,
-        jwksUrl: input.jwksUrl,
-        publicKeysJwks: input.publicKeysJwks,
-        allowedAlgorithms: input.allowedAlgorithms,
-        maxAssertionTtlSeconds: input.maxAssertionTtlSeconds,
-        revision: String(Number(current?.revision ?? '0') + 1),
-        jwksCacheVersion: String(Number(current?.jwksCacheVersion ?? '0') + 1),
-      };
+      // ADR-0132: the trigger keeps the revision when an update changes nothing.
+      const next: StoredOrganizationIdentityConfig =
+        unchanged && current !== null
+          ? current
+          : {
+              ...saved,
+              issuer: input.issuer,
+              jwksUrl: input.jwksUrl,
+              publicKeysJwks: input.publicKeysJwks,
+              allowedAlgorithms: input.allowedAlgorithms,
+              maxAssertionTtlSeconds: input.maxAssertionTtlSeconds,
+              revision: String(Number(current?.revision ?? '0') + 1),
+              jwksCacheVersion: String(
+                Number(current?.jwksCacheVersion ?? '0') + 1,
+              ),
+            };
       if (!unchanged) {
         state.auditEvents += 1;
       }
       state.config = next;
       return { kind: unchanged ? 'unchanged' : 'saved', config: next };
     },
-  };
-  const membership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
-    resolveMembership: async ({ organizationId, userId }) => ({
-      kind: 'active',
-      membership: {
-        organizationId,
-        userId,
-        organizationStatus: 'active',
-        role: 'owner',
-        status: 'active',
-      },
-    }),
   };
   const cache: Pick<JwksCachePort, 'deleteJwks'> = {
     deleteJwks: async () => {
@@ -220,9 +221,9 @@ function recoverySubject(initial: StoredOrganizationIdentityConfig | null) {
   };
   return {
     setter: new SetOrganizationIdentityConfig(
-      membership,
+      ownerMembership,
       configs,
-      { validateRemote: async () => ({ keys: [] }) },
+      remoteKeys,
       cache,
     ),
     state,
