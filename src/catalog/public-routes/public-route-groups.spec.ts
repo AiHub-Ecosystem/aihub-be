@@ -181,10 +181,7 @@ describe('public route registry groups', () => {
         /sunset|retire[sd]?|end date|instead|do not use|no direct successor/iu.test(
           section,
         );
-      expect(
-        statesMigrationEnd,
-        `v2 guide sections with /v1 references must state the migration end: ${mentionedV1Paths.join(', ')}`,
-      ).toBe(true);
+      expect(statesMigrationEnd).toBe(true);
     }
   });
 
