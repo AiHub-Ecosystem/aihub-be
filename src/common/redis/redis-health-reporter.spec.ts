@@ -1,17 +1,5 @@
+import { FakeLogger } from '../../../test/support/redis/fake-logger.spec-support';
 import { RedisHealthReporter } from './redis-health-reporter';
-
-class FakeLogger {
-  readonly warnings: Record<string, unknown>[] = [];
-  readonly logs: Record<string, unknown>[] = [];
-
-  warn(fields: Record<string, unknown>): void {
-    this.warnings.push(fields);
-  }
-
-  log(fields: Record<string, unknown>): void {
-    this.logs.push(fields);
-  }
-}
 
 describe('RedisHealthReporter', () => {
   const metricsText = async (): Promise<string> => {

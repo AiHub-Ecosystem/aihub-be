@@ -17,18 +17,7 @@ import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructu
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 
-export class FakeLogger {
-  readonly warnings: Record<string, unknown>[] = [];
-  readonly logs: Record<string, unknown>[] = [];
-
-  warn(event: Record<string, unknown>): void {
-    this.warnings.push(event);
-  }
-
-  log(event: Record<string, unknown>): void {
-    this.logs.push(event);
-  }
-}
+export { FakeLogger } from '../redis/fake-logger.spec-support';
 
 export const record: ApiKeyRecord = {
   organizationId: 'org_acme',

@@ -1,3 +1,4 @@
+import { FakeLogger } from '../../../../../test/support/redis/fake-logger.spec-support';
 import {
   RedisQuotaCounter,
   type RedisQuotaCounterClient,
@@ -45,19 +46,6 @@ class FailingRedis implements RedisQuotaCounterClient {
 
   quit(): Promise<'OK'> {
     return Promise.resolve('OK');
-  }
-}
-
-class FakeLogger {
-  readonly warnings: Record<string, unknown>[] = [];
-  readonly logs: Record<string, unknown>[] = [];
-
-  warn(fields: Record<string, unknown>): void {
-    this.warnings.push(fields);
-  }
-
-  log(fields: Record<string, unknown>): void {
-    this.logs.push(fields);
   }
 }
 
