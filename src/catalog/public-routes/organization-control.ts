@@ -25,7 +25,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     openApi: {
       summary: 'List an organization API key inventory',
       description:
-        'Returns one page of the organization live customer API keys as metadata only, paginated by limit and an opaque cursor (ADR-0248). Revoked and internal keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate. A traversal is a live read, not a snapshot: rows added before the cursor appear after a restart, and rows revoked or expiring mid-traversal can disappear.',
+        'Returns one page of the organization live customer API keys as metadata only, paginated by limit and an opaque cursor (ADR-0251). Revoked and internal keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate. A traversal is a live read, not a snapshot: rows added before the cursor appear after a restart, and rows revoked or expiring mid-traversal can disappear.',
       parameters: [
         {
           name: 'organization_id',

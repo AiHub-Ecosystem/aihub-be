@@ -323,7 +323,7 @@ export class PostgresOrganizationApiKeyRepository
       throw identityStoreError('Identity API key query is invalid');
     }
 
-    // One page of the live-credential inventory (ADR-0248). Revoked rows stay
+    // One page of the live-credential inventory (ADR-0251). Revoked rows stay
     // durable and unlisted, internal rows are not customer credentials and
     // never appear, and the organization predicate is the only thing standing
     // between one tenant and another's key inventory. Ordering is newest-first
@@ -386,7 +386,7 @@ export class PostgresOrganizationApiKeyRepository
 
     // Rotation's lookup, not the inventory read: every status-filtered row is
     // found by id within its Organization, internal ones included, exactly as
-    // the pre-pagination scan found them (ADR-0248 leaves rotation mechanics
+    // the pre-pagination scan found them (ADR-0251 leaves rotation mechanics
     // to #937). Only active rows qualify, again as the scan saw them.
     let row: unknown;
     try {
@@ -460,7 +460,7 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'entitlements_missing' as const };
         }
 
-        // The limit counts customer API keys alone (ADR-0248): internal keys
+        // The limit counts customer API keys alone (ADR-0251): internal keys
         // are AIHUB's own credentials and never consume a slot, while
         // operator-minted customer keys do.
         const activeKeys = await transaction.apiKey.count({

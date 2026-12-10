@@ -118,7 +118,7 @@ export type OrganizationApiKeySecretResponse = Static<
   typeof OrganizationApiKeySecretResponseSchema
 >;
 
-/** Query parameters of the paginated inventory (ADR-0130, ADR-0248). */
+/** Query parameters of the paginated inventory (ADR-0130, ADR-0251). */
 export const ListOrganizationApiKeysQuerySchema = Type.Object(
   {
     limit: Type.Optional(Type.String()),
@@ -133,7 +133,7 @@ export type ListOrganizationApiKeysQuery = Static<
 
 /**
  * One page of the live-credential inventory: revoked and internal keys are
- * absent, and `next_cursor` is null at the end of the traversal (ADR-0248).
+ * absent, and `next_cursor` is null at the end of the traversal (ADR-0251).
  */
 export const ListOrganizationApiKeysResponseSchema = Type.Object(
   {

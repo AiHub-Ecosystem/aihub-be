@@ -32,7 +32,7 @@ export type CreateOrganizationApiKeyRecordResult =
   /** The caller's Membership no longer admits this surface (ADR-0027 as amended). */
   | { readonly kind: 'caller_not_authorized' };
 
-/** Keyset position in the newest-first inventory order (ADR-0248). */
+/** Keyset position in the newest-first inventory order (ADR-0251). */
 export interface ApiKeyListPosition {
   readonly createdAt: Date;
   readonly id: string;
@@ -190,7 +190,7 @@ export interface OrganizationApiKeyPort
    * The active record rotation reads to choose the replacement's environment.
    * Deliberately not the inventory read: internal keys stay findable here
    * exactly as they were when rotation scanned the unfiltered list, because
-   * their rotation rule belongs to #937, not to this port (ADR-0248).
+   * their rotation rule belongs to #937, not to this port (ADR-0251).
    */
   findApiKeyRecord(
     input: FindApiKeyRecordInput,

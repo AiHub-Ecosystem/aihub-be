@@ -34,7 +34,7 @@ export interface OrganizationApiKeyPage {
 
 /**
  * Reads one page of an Organization's live API-key inventory for an
- * authorized owner or admin (ADR-0248).
+ * authorized owner or admin (ADR-0251).
  *
  * A suspended Organization is denied, matching the open-invitation listing
  * rather than the self-roster: both are organization-scoped management lists

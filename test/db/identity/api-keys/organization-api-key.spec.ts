@@ -332,7 +332,7 @@ describe('organization API key creation against PostgreSQL', () => {
       internal: true,
     });
 
-    // AIHUB's own key never consumes a customer slot (ADR-0248).
+    // AIHUB's own key never consumes a customer slot (ADR-0251).
     expect((await create({ activeKeyLimit: 1 })).kind).toBe('created');
     expect((await create({ activeKeyLimit: 1 })).kind).toBe('limit_reached');
   });
@@ -342,7 +342,7 @@ describe('organization API key creation against PostgreSQL', () => {
     const canaryId = await issueAsOperator('canary', true);
 
     // Fifty Bearer creations succeed with the internal key already present:
-    // it never consumes a slot, including at the boundary itself (ADR-0248).
+    // it never consumes a slot, including at the boundary itself (ADR-0251).
     for (let i = 0; i < 50; i += 1) {
       expect((await create({ activeKeyLimit: 50 })).kind).toBe('created');
     }
