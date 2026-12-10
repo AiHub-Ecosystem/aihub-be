@@ -256,7 +256,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/auth/user-access-tokens/infrastructure/bloom-filter/bloom-filter-user-access-token-revocation.adapter.spec.ts',
+        file: 'src/modules/auth/user-access-tokens/infrastructure/bloom-filter/bloom-filter-user-access-token-revocation.adapter.subscription.spec.ts',
         titles: ['stops retrying after the attempt bound and says so once'],
       },
     ],
