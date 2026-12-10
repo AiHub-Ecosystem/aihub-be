@@ -552,6 +552,26 @@ module.exports = {
         ],
       },
     },
+    {
+      name: 'no-identity-cross-feature-internal-import',
+      severity: 'error',
+      comment:
+        'Identity features import another feature through its public/ facade or application port; cross-cutting implementations belong under identity/shared/ (#1528).',
+      from: {
+        path: '^src/modules/identity/([^/]+)/',
+        pathNot: ['[.]spec[.]ts$', '^src/modules/identity/(public|testing)/'],
+      },
+      to: {
+        path: '^src/modules/identity/(?!$1/)[^/]+/',
+        pathNot: [
+          '^src/modules/identity/public/',
+          '^src/modules/identity/shared/',
+          '^src/modules/identity/[^/]+/public/',
+          '^src/modules/identity/[^/]+/(application/|.*/application/).*[.]port[.]ts$',
+          ...nestExportPaths(),
+        ],
+      },
+    },
     restrictedEdgeRule({
       name: 'no-identity-auth-internal-import',
       fromPattern: '^src/modules/identity/',
