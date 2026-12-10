@@ -154,6 +154,11 @@ export function renderCodeRabbitConfig(rootDir) {
       `    - path: ${yamlString(path)}`,
       `      instructions: ${yamlString(instructions)}`,
     ]),
+    // #1843: docstring coverage is not a repo standard (and upstream has
+    // retired the check); mode: off records the decision in the config.
+    '  pre_merge_checks:',
+    '    docstrings:',
+    '      mode: off',
     'knowledge_base:',
     '  code_guidelines:',
     '    filePatterns:',

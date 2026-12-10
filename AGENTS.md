@@ -58,6 +58,7 @@ If an older architecture draft conflicts with an implementation spec, record the
 - Keep constants and configuration beside the application use case or layer that owns them; group related values by policy, and extract them only when independently reused. Avoid generic `constants` files and never move business policy into `src/common` or `domain`.
 - Organization identity is explicit in `RequestContext` and application inputs. Do not recover tenant identity from a repository-global variable.
 - Controllers validate and orchestrate; they do not call Postgres, Redis, or downstream HTTP clients directly.
+- Docstring coverage is not a repo standard (#1843): exported names, types, and ports carry no coverage obligation, and `.coderabbit.yaml` sets the retired CodeRabbit docstring check to `off`. Write comments where the code cannot show the why (invariants, surprises, external constraints); do not add coverage-driven restatements.
 
 ### Working files
 
