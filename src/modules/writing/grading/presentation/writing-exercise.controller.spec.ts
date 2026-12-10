@@ -5,6 +5,10 @@ import {
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import {
+  longWritingExerciseRequest,
+  microGradeRequest,
+} from '../../../../../test/support/gateway/graded-request-chain.spec-support';
 import { WritingExerciseController } from './writing-exercise.controller';
 
 jest.mock('../../../gateway/public/graded-pipeline', () => ({
@@ -93,43 +97,10 @@ describe('WritingExerciseController', () => {
 
     await controller.createLongWriting(
       request,
-      {
-        topic: 'education',
-        writing_task: 2,
-        errors: [
-          {
-            criterion: 'grammatical_range_accuracy',
-            error_code: 'GRA01',
-            prompt: 'Use the target form.',
-            question_type: 'grammar',
-            comments: [{ quote: 'She go.', explanation: 'Use agreement.' }],
-          },
-          {
-            criterion: 'coherence_cohesion',
-            error_code: 'CC01',
-            prompt: 'Connect the ideas.',
-            question_type: 'cohesion',
-            comments: [{ quote: 'Also,', explanation: 'Link the clauses.' }],
-          },
-        ],
-      },
+      longWritingExerciseRequest,
       reply,
     );
-    await controller.gradeMicro(
-      request,
-      {
-        exercise_type: 'short_writing',
-        instruction: 'Write one sentence.',
-        question_no: 1,
-        question_text: 'Use a conjunction.',
-        question_image: null,
-        hint: [],
-        sample_answer: 'I stayed home because it rained.',
-        ai_grading_rubric: 'Uses a correct conjunction.',
-        user_answer: 'I stayed home because it rained.',
-      },
-      reply,
-    );
+    await controller.gradeMicro(request, microGradeRequest, reply);
 
     expect(calls.map(({ operation }) => operation)).toEqual([
       'writing.v2.long-writing-exercises.create',
