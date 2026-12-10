@@ -68,7 +68,7 @@ describe('operation suspension dispatch evidence', () => {
     );
     await pool.query(
       'DELETE FROM dispatch_attempts WHERE organization_id = ANY($1::text[])',
-      [organizationId, ...dispatcherOrganizations],
+      [[organizationId, ...dispatcherOrganizations]],
     );
     await pool.query(
       'DELETE FROM operation_suspensions WHERE operation = $1 AND environment = $2',
