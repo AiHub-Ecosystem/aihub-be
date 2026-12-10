@@ -482,7 +482,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics.spec.ts',
+        file: 'src/modules/auth/email-delivery/infrastructure/metrics/email-delivery-metrics.provider.spec.ts',
         titles: ['exposes shared outage duration in seconds without labels'],
       },
     ],
