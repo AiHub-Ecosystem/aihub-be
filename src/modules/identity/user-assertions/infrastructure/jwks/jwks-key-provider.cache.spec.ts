@@ -1,6 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import {
   FakeCache,
+  deferred,
   gatedJwksFetch,
   jwks,
   publicLookup,
@@ -8,19 +9,45 @@ import {
   resolveDuringFetch,
 } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import { JWKS_REFRESH_COOLDOWN_MS, JwksKeyProvider } from './jwks-key-provider';
+
+function countingProvider(cache: FakeCache) {
+  let fetches = 0;
+  const provider = new JwksKeyProvider(
+    cache,
+    async () => {
+      fetches += 1;
+      return new Response(JSON.stringify(jwks));
+    },
+    publicLookup(),
+    () => 1_000,
+  );
+  return { provider, fetches: () => fetches };
+}
+
 describe('JwksKeyProvider', () => {
   it('uses a fresh cache entry without fetching again', async () => {
     const cache = new FakeCache();
-    cache.entry = {
-      jwks,
-      freshUntil: 2_000,
-      staleUntil: 3_000,
-    };
+    cache.entry = { jwks, freshUntil: 2_000, staleUntil: 3_000 };
+    const { provider, fetches } = countingProvider(cache);
+
+    await expect(
+      provider.resolve({ organizationId: 'org_acme', config: remoteConfig }),
+    ).resolves.toEqual(jwks);
+    expect(fetches()).toBe(0);
+  });
+
+  it('does not treat a wall-clock rollback as a fresh entry', async () => {
+    const cache = new FakeCache();
+    cache.entry = { jwks, freshUntil: 2_000, staleUntil: 3_000 };
+    // The elapsed deadline already passed; the wall deadline is still ahead.
+    cache.freshUntilElapsed = 0;
+    const started = deferred<void>();
     let fetches = 0;
     const provider = new JwksKeyProvider(
       cache,
       async () => {
         fetches += 1;
+        started.resolve();
         return new Response(JSON.stringify(jwks));
       },
       publicLookup(),
@@ -30,7 +57,82 @@ describe('JwksKeyProvider', () => {
     await expect(
       provider.resolve({ organizationId: 'org_acme', config: remoteConfig }),
     ).resolves.toEqual(jwks);
-    expect(fetches).toBe(0);
+    // Not fresh, so the stale path still starts a background refresh.
+    await started.promise;
+    expect(fetches).toBe(1);
+  });
+
+  it('does not use a refresh result that lost its publication lease', async () => {
+    const cache = new FakeCache();
+    const fetchStarted = deferred<void>();
+    const releaseFetch = deferred<void>();
+    const newer = {
+      keys: [{ ...jwks.keys[0], n: 'newer-modulus' }],
+    };
+    const provider = new JwksKeyProvider(
+      cache,
+      async () => {
+        fetchStarted.resolve();
+        await releaseFetch.promise;
+        return new Response(JSON.stringify(jwks));
+      },
+      publicLookup(),
+    );
+
+    const resolution = provider.resolve({
+      organizationId: 'org_losing',
+      config: remoteConfig,
+    });
+    await fetchStarted.promise;
+    const waiting = provider.resolve({
+      organizationId: 'org_losing',
+      config: remoteConfig,
+    });
+    await Promise.resolve();
+    cache.lock = { acquired: true, available: true, ownerToken: 'owner-2' };
+    cache.entry = {
+      jwks: newer,
+      freshUntil: Date.now() + 60_000,
+      staleUntil: Date.now() + 120_000,
+    };
+    releaseFetch.resolve();
+
+    await expect(resolution).resolves.toEqual(newer);
+    await expect(waiting).resolves.toEqual(newer);
+    expect(cache.entry?.jwks).toEqual(newer);
+  });
+
+  it('does not let a strict waiter inherit background stale fallback', async () => {
+    const cache = new FakeCache();
+    cache.entry = { jwks, freshUntil: 1_000, staleUntil: 3_000 };
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const provider = new JwksKeyProvider(
+      cache,
+      async () => {
+        started.resolve();
+        await release.promise;
+        throw new Error('provider down');
+      },
+      publicLookup(),
+      () => 2_000,
+    );
+    await expect(
+      provider.resolve({ organizationId: 'org_acme', config: remoteConfig }),
+    ).resolves.toEqual(jwks);
+    await started.promise;
+    const strict = provider.resolve({
+      organizationId: 'org_acme',
+      config: remoteConfig,
+      forceRefresh: true,
+      rejectOnRefreshFailure: true,
+    });
+    const settled = strict.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    release.resolve();
+    await expect(settled).resolves.toMatchObject({ httpStatus: 503 });
   });
 
   it('validates a URL with one protected fetch while bypassing fresh cache data', async () => {

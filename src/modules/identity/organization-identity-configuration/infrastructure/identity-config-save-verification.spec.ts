@@ -57,9 +57,10 @@ class Cache implements JwksCachePort {
     configVersion: string,
     generation: string,
     entry: JwksCacheEntry,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.versions.set(`${configVersion}:${generation}`, entry);
     this.entry = entry;
+    return true;
   }
 
   async deleteJwks(
@@ -72,7 +73,7 @@ class Cache implements JwksCachePort {
   }
 
   async tryAcquireRefresh(): Promise<JwksRefreshLock> {
-    return { acquired: true, available: true };
+    return { acquired: true, available: true, ownerToken: 'owner-1' };
   }
 }
 

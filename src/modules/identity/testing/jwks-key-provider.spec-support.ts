@@ -2,6 +2,7 @@ import type { OrganizationIdentityConfig } from '@/modules/identity/organization
 import type {
   JwksCacheEntry,
   JwksCachePort,
+  JwksCachePublication,
   JwksCacheSnapshot,
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
@@ -30,9 +31,14 @@ export const remoteConfig: OrganizationIdentityConfig = {
 
 export class FakeCache implements JwksCachePort {
   entry: JwksCacheEntry | undefined;
+  freshUntilElapsed: number | undefined;
   generation = '0';
   readonly versions = new Map<string, JwksCacheEntry>();
-  lock: JwksRefreshLock = { acquired: true, available: true };
+  lock: JwksRefreshLock = {
+    acquired: true,
+    available: true,
+    ownerToken: 'owner-1',
+  };
   setCount = 0;
 
   getJwks(
@@ -47,7 +53,13 @@ export class FakeCache implements JwksCachePort {
     return Promise.resolve(
       entry === undefined
         ? { generation: this.generation }
-        : { generation: this.generation, entry },
+        : {
+            generation: this.generation,
+            entry,
+            ...(this.freshUntilElapsed === undefined
+              ? {}
+              : { freshUntilElapsed: this.freshUntilElapsed }),
+          },
     );
   }
 
@@ -56,11 +68,18 @@ export class FakeCache implements JwksCachePort {
     configVersion: string,
     generation: string,
     entry: JwksCacheEntry,
-  ): Promise<void> {
+    publication?: JwksCachePublication,
+  ): Promise<boolean> {
+    if (
+      publication !== undefined &&
+      publication.ownerToken !== this.lock.ownerToken
+    ) {
+      return Promise.resolve(false);
+    }
     this.versions.set(`${configVersion}:${generation}`, entry);
     this.entry = entry;
     this.setCount += 1;
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
 
   tryAcquireRefresh(): Promise<JwksRefreshLock> {

@@ -63,11 +63,46 @@ describe('identityConfigFromRow', () => {
     });
   });
 
+  it('keeps an inline key set at the 16-key ceiling', () => {
+    const keys = Array.from({ length: 16 }, (_unused, index) => ({
+      kty: 'RSA',
+      n: 'AQAB',
+      e: 'AQAB',
+      kid: `key-${index}`,
+    }));
+
+    expect(
+      identityConfigFromRow({
+        ...row,
+        jwksUrl: null,
+        publicKeysJwks: { keys },
+      })?.publicKeysJwks,
+    ).toEqual({ keys });
+  });
+
   it.each([
     ['an algorithm outside the allowlist', { allowedAlgorithms: ['HS256'] }],
     ['a duplicated algorithm', { allowedAlgorithms: ['RS256', 'RS256'] }],
     ['an empty algorithm list', { allowedAlgorithms: [] }],
     ['a non-HTTPS key URL', { jwksUrl: 'http://acme.edu/jwks.json' }],
+    [
+      'a key URL on a non-443 port',
+      { jwksUrl: 'https://acme.edu:8443/jwks.json' },
+    ],
+    [
+      'an inline JWKS above the key ceiling',
+      {
+        jwksUrl: null,
+        publicKeysJwks: {
+          keys: Array.from({ length: 17 }, (_, index) => ({
+            kty: 'RSA',
+            n: 'AQAB',
+            e: 'AQAB',
+            kid: `key-${index}`,
+          })),
+        },
+      },
+    ],
     [
       'neither a key URL nor an inline key set',
       { jwksUrl: null, publicKeysJwks: null },

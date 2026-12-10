@@ -135,9 +135,13 @@ export class OrganizationIdentityConfigHarness {
       .overrideProvider(JWKS_CACHE)
       .useValue({
         getJwks: async () => undefined,
-        setJwks: async () => undefined,
+        setJwks: async () => true,
         deleteJwks: this.purgeJwks,
-        tryAcquireRefresh: async () => ({ acquired: true, available: true }),
+        tryAcquireRefresh: async () => ({
+          acquired: true,
+          available: true,
+          ownerToken: 'owner-1',
+        }),
       });
 
     applyOrganizationAdmissionModuleOverrides(moduleBuilder, this.admission);

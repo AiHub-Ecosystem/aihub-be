@@ -76,6 +76,92 @@ describe('fetchRemoteJwks IP pinning (#1867)', () => {
   });
 });
 
+function rsaJwks(count: number) {
+  return {
+    keys: Array.from({ length: count }, (_unused, index) => ({
+      kty: 'RSA',
+      n: 'AQAB',
+      e: 'AQAB',
+      alg: 'RS256',
+      kid: `key-${index}`,
+    })),
+  };
+}
+
+function responseFor(body: unknown): Response {
+  return new Response(JSON.stringify(body));
+}
+
+describe('fetchRemoteJwks input boundary (#503)', () => {
+  it('accepts a remote JWKS at the 16-key ceiling', async () => {
+    jest
+      .mocked(Agent)
+      .mockImplementation(
+        () => ({ close: async () => undefined }) as unknown as Agent,
+      );
+    const onFetched = jest.fn();
+    const fetcher: Parameters<typeof fetchRemoteJwks>[1] = async () =>
+      responseFor(rsaJwks(16));
+
+    const result = await fetchRemoteJwks(
+      'https://id.acme.edu/.well-known/jwks.json',
+      fetcher,
+      resolverFactory,
+      onFetched,
+    );
+
+    expect(result.keys).toHaveLength(16);
+    expect(onFetched).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a remote JWKS above the 16-key ceiling before publishing it', async () => {
+    jest
+      .mocked(Agent)
+      .mockImplementation(
+        () => ({ close: async () => undefined }) as unknown as Agent,
+      );
+    const onFetched = jest.fn();
+    const fetcher: Parameters<typeof fetchRemoteJwks>[1] = async () =>
+      responseFor(rsaJwks(17));
+
+    await expect(
+      fetchRemoteJwks(
+        'https://id.acme.edu/.well-known/jwks.json',
+        fetcher,
+        resolverFactory,
+        onFetched,
+      ),
+    ).rejects.toMatchObject({
+      code: 'IDENTITY_JWKS_INVALID',
+      httpStatus: 400,
+    });
+    expect(onFetched).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-443 port before any DNS lookup or fetch', async () => {
+    const resolve = jest.fn();
+    const fetcher = jest.fn();
+    const resolver = () => ({
+      resolve4: resolve,
+      resolve6: resolve,
+      cancel: () => undefined,
+    });
+
+    await expect(
+      fetchRemoteJwks(
+        'https://id.acme.edu:8443/.well-known/jwks.json',
+        fetcher,
+        resolver,
+      ),
+    ).rejects.toMatchObject({
+      code: 'IDENTITY_JWKS_URL_UNSAFE',
+      httpStatus: 400,
+    });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
 describe('fetchRemoteJwks against a hung source', () => {
   it('gives up at the 3 s fetch deadline with a retryable IDENTITY_JWKS_SOURCE_UNAVAILABLE', async () => {
     jest

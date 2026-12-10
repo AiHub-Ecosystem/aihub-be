@@ -600,14 +600,14 @@ Assertions.
 Registering an Organization and creating a key are self-serve, so nothing here
 is sent to AIHUB by email. These are the values you supply to those endpoints.
 
-| Item                        | Required for         | Rule                                                                                                   |
-| --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| Organization name           | Every integration    | Your display or legal name                                                                             |
-| Capabilities                | Every integration    | Granted automatically to a new Organization; ask an operator to change them on an existing one         |
-| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key and base URL                               |
-| Issuer (`iss`)              | Signed mode only     | Exact string; it must match the assertion character for character                                      |
-| JWKS source                 | Signed mode only     | Configure exactly one: a publicly reachable HTTPS URL or a public JWKS document                        |
-| Signing algorithm and `kid` | First signed request | Use a supported algorithm (`RS256` or `ES256`) and a `kid` identifying exactly one matching public key |
+| Item                        | Required for         | Rule                                                                                                            |
+| --------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Organization name           | Every integration    | Your display or legal name                                                                                      |
+| Capabilities                | Every integration    | Granted automatically to a new Organization; ask an operator to change them on an existing one                  |
+| Environment                 | Every integration    | Staging, production, or Sandbox; each uses its matching key and base URL                                        |
+| Issuer (`iss`)              | Signed mode only     | Exact string; it must match the assertion character for character                                               |
+| JWKS source                 | Signed mode only     | Configure exactly one: a publicly reachable HTTPS URL on port 443, or a public JWKS document of at most 16 keys |
+| Signing algorithm and `kid` | First signed request | Use a supported algorithm (`RS256` or `ES256`) and a `kid` identifying exactly one matching public key          |
 
 For a new Organization, the name is the only field that is really yours to
 choose. Signed User Assertion values:
@@ -637,11 +637,15 @@ Content-Type: application/json
 ```
 
 The request must include an `issuer` and `jwks_url`; the JWKS URL origin
-(scheme, hostname, and port) must match the issuer origin. Inline `public_keys_jwks` can only be provisioned by
-an AIHUB operator through the approved operator command. A remote URL must use
-publicly reachable HTTPS. The
-supported algorithms are `RS256` and `ES256`; the default maximum assertion
-lifetime is 300 seconds and can be configured from 1 to 3,600 seconds. See
+(scheme, hostname, and port) must match the issuer origin. A remote URL must use
+publicly reachable HTTPS on port 443: an explicit `:443` and an omitted port are
+both accepted, and any other port is rejected as an unsafe URL before AIHUB
+resolves DNS or makes a network connection. Inline `public_keys_jwks` can only
+be provisioned by an AIHUB operator through the approved operator command. A
+JWKS document may contain at most 16 public keys and at most 64 KiB when
+fetched; a larger document is rejected whole, never truncated. The supported
+algorithms are `RS256` and `ES256`; the default maximum assertion lifetime is
+300 seconds and can be configured from 1 to 3,600 seconds. See
 `/docs/reference` for the complete request schema and validation rules. Never send a
 private key. This setting is saved once for the Organization; do not send
 issuer or JWKS values as grading headers.
@@ -857,8 +861,12 @@ AIHUB the learner identity. In declared mode, see
 ### Rotating keys
 
 1. Publish the new public key in your JWKS, alongside the old one. Keep
-   signing with the old key.
-2. Wait at least 20 minutes so AIHUB's cache refreshes.
+   signing with the old key. The document must stay within the 16-key maximum.
+2. Keep both keys published until AIHUB has adopted the new key and every
+   assertion signed with the old key has expired. A fixed wait is not proof
+   that every AIHUB cache has refreshed; confirm adoption (for example, a
+   successful request signed with the new `kid`) rather than relying on elapsed
+   time alone.
 3. Start signing with the new key.
 4. Wait until every assertion signed with the old key has expired.
 5. Remove the old public key from your JWKS.
@@ -872,6 +880,29 @@ If AIHUB sees a `kid` it does not know, it refetches a configured JWKS URL once
 — rate-limited to once every five minutes per organization. Keep both keys
 published during the overlap window, and notify your integration contact if the
 issuer, JWKS URL, algorithm, or rotation process itself changes.
+
+#### How long AIHUB trusts a key
+
+A successful fetch gives AIHUB one trust window for the keys it parsed. AIHUB
+uses the keys as fresh for at most 15 minutes, and accepts them as
+stale-but-usable for at most 24 hours total from the completion of that
+successful fetch or parse. The 24 hours is one absolute deadline, not 15
+minutes plus 24 hours. Jitter can shorten either boundary but never lengthen
+it, and a failed refresh, cache read, retry, slow write, or clock rollback does
+not start a new window.
+
+Availability is not immediate revocation. If your source becomes unreachable,
+a key you removed can still verify assertions until that absolute deadline. To
+withdraw a key sooner, ask an AIHUB operator to replace the source with an
+independently verified inline JWKS while the configuration stays active in
+signed mode, or ask AIHUB to suspend the Organization when no trusted
+replacement key set exists. Disabling or releasing the configuration is not
+withdrawal: it switches the Organization to Declared User IDs.
+
+The 16-key maximum counts the public keys in the document before key selection;
+it is independent of the 64 KiB fetched-size ceiling. Keep rotation overlaps
+within that maximum. AIHUB rejects the whole document above either bound rather
+than truncating it or choosing the first keys.
 
 ---
 
@@ -2042,17 +2073,17 @@ These errors apply when an Organization owner calls
 `PUT /v1/organizations/{organization_id}/identity-config`. Common malformed
 request errors use `INVALID_REQUEST` from the table above.
 
-| HTTP | Code                                    | What happened                                                              | What to do                                                                                                                                           |
-| ---: | --------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-|  400 | `IDENTITY_JWKS_URL_UNSAFE`              | The configured JWKS URL is not an allowed public HTTPS URL                 | Use a publicly reachable HTTPS URL; private or local addresses are rejected                                                                          |
-|  400 | `IDENTITY_JWKS_INVALID`                 | The supplied JWKS is malformed or has no usable supported key              | Validate the JWKS and ensure a supported public signing key with a unique `kid` is present                                                           |
-|  401 | `AUTH_USER_ACCESS_TOKEN_REQUIRED`       | The Bearer User Access token is missing                                    | Sign in and send `Authorization: Bearer <AIHUB_USER_ACCESS_TOKEN>`                                                                                   |
-|  401 | `AUTH_USER_ACCESS_TOKEN_INVALID`        | The User Access token is invalid, expired, or the account is not active    | Sign in again to obtain a valid token                                                                                                                |
-|  403 | `FORBIDDEN`                             | The caller is not an active Organization owner                             | Ask an active owner to configure identity                                                                                                            |
-|  409 | `ORGANIZATION_IDENTITY_ISSUER_CONFLICT` | Identity configuration conflicts with existing state                       | Review the identity configuration and retry with a valid issuer                                                                                      |
-|  412 | `PRECONDITION_FAILED`                   | `If-Match` or `If-None-Match` no longer describes the stored configuration | Read the configuration again, merge your change, and resend with the new `ETag`                                                                      |
-|  503 | `IDENTITY_JWKS_SOURCE_UNAVAILABLE`      | AIHUB could not fetch the configured remote JWKS source                    | Check public reachability and TLS, then retry according to `retryable`                                                                               |
-|  503 | `IDENTITY_CONFIG_CACHE_UNAVAILABLE`     | AIHUB could not clear cached identity configuration after saving           | Read the current configuration with `GET /v1/organizations/{organization_id}/identity-config` before retrying; the write may already have been saved |
+| HTTP | Code                                    | What happened                                                                                                             | What to do                                                                                                                                           |
+| ---: | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  400 | `IDENTITY_JWKS_URL_UNSAFE`              | The configured JWKS URL is not an allowed public HTTPS URL on port 443                                                    | Use a publicly reachable HTTPS URL on port 443; other ports and private or local addresses are rejected                                              |
+|  400 | `IDENTITY_JWKS_INVALID`                 | The supplied JWKS is malformed, has no usable supported key, exceeds 16 public keys, or a fetched document exceeds 64 KiB | Validate the JWKS; keep it at or below 16 public keys and 64 KiB, and ensure the key you select has a unique `kid`                                   |
+|  401 | `AUTH_USER_ACCESS_TOKEN_REQUIRED`       | The Bearer User Access token is missing                                                                                   | Sign in and send `Authorization: Bearer <AIHUB_USER_ACCESS_TOKEN>`                                                                                   |
+|  401 | `AUTH_USER_ACCESS_TOKEN_INVALID`        | The User Access token is invalid, expired, or the account is not active                                                   | Sign in again to obtain a valid token                                                                                                                |
+|  403 | `FORBIDDEN`                             | The caller is not an active Organization owner                                                                            | Ask an active owner to configure identity                                                                                                            |
+|  409 | `ORGANIZATION_IDENTITY_ISSUER_CONFLICT` | Identity configuration conflicts with existing state                                                                      | Review the identity configuration and retry with a valid issuer                                                                                      |
+|  412 | `PRECONDITION_FAILED`                   | `If-Match` or `If-None-Match` no longer describes the stored configuration                                                | Read the configuration again, merge your change, and resend with the new `ETag`                                                                      |
+|  503 | `IDENTITY_JWKS_SOURCE_UNAVAILABLE`      | AIHUB could not fetch the configured remote JWKS source                                                                   | Check public reachability and TLS, then retry according to `retryable`                                                                               |
+|  503 | `IDENTITY_CONFIG_CACHE_UNAVAILABLE`     | AIHUB could not clear cached identity configuration after saving                                                          | Read the current configuration with `GET /v1/organizations/{organization_id}/identity-config` before retrying; the write may already have been saved |
 
 `IDENTITY_PROVIDER_UNAVAILABLE` on a grading request means AIHUB could not
 read the Organization's identity configuration, use its JWKS source in signed
@@ -2170,7 +2201,7 @@ next one to flood.
 - [ ] Decided between Declared User IDs and Signed User Assertions
 - [ ] `X-User-Identity` matches the Organization's saved mode on requests that send it
 - [ ] Signed only: signing private key never leaves your infrastructure
-- [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source
+- [ ] Signed only: active Organization owner configured the exact issuer and one public JWKS source on HTTPS port 443
 - [ ] Signed only: current `kid` and signing algorithm match exactly one usable JWKS key
 - [ ] At least one successful staging request verified before production access
 
@@ -2193,7 +2224,8 @@ next one to flood.
 ### Key rotation and changes
 
 - [ ] New public key published before any assertion uses its `kid`
-- [ ] Old and new keys overlap until all old assertions have expired
+- [ ] Old and new keys overlap until AIHUB has adopted the new key and all old assertions have expired
+- [ ] JWKS stays within the 16-key maximum throughout the rotation
 - [ ] Issuer, JWKS source, and allowed-algorithm changes saved in the Organization config before the signer changes
 - [ ] Updated inline JWKS saved before signing with a new `kid`
 

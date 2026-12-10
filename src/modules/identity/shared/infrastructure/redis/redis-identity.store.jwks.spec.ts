@@ -19,31 +19,141 @@ describe('RedisIdentityStore', () => {
 
     await store.setJwks('org_acme', '1', '0', entry);
 
-    await expect(store.getJwks('org_acme', '1')).resolves.toEqual({
+    await expect(store.getJwks('org_acme', '1')).resolves.toMatchObject({
       generation: '0',
       entry,
+      freshUntilElapsed: expect.any(Number) as unknown,
     });
     expect(redis.expirations.get('aihub:v1:jwks:org_acme:1:0')).toBeGreaterThan(
       86_390,
     );
-    await expect(store.tryAcquireRefresh('org_acme')).resolves.toEqual({
+    const firstLease = await store.tryAcquireRefresh('org_acme');
+    expect(firstLease.acquired).toBe(true);
+    // Same process reacquiring its own live lease succeeds with the same token.
+    await expect(store.tryAcquireRefresh('org_acme')).resolves.toMatchObject({
       acquired: true,
       available: true,
-    });
-    await expect(store.tryAcquireRefresh('org_acme')).resolves.toEqual({
-      acquired: false,
-      available: true,
+      ownerToken: firstLease.ownerToken,
     });
     expect(redis.expirations.get('aihub:v1:jwks-refresh:org_acme')).toBe(300);
+  });
+
+  it('accepts a publication only from the current refresh owner', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const entry = {
+      jwks: { keys: [{ kty: 'RSA', n: 'newer', e: 'AQAB', alg: 'RS256' }] },
+      freshUntil: Date.now() + 60_000,
+      staleUntil: Date.now() + 120_000,
+    };
+    const lease = await store.tryAcquireRefresh('org_fence');
+    if (lease.ownerToken === undefined) throw new Error('missing owner');
+
+    await expect(
+      store.setJwks('org_fence', '1', '0', entry, {
+        ownerToken: 'stale-owner',
+      }),
+    ).resolves.toBe(false);
+    expect(redis.values.has('aihub:v1:jwks:org_fence:1:0')).toBe(false);
+    await expect(store.getJwks('org_fence', '1')).resolves.toEqual({
+      generation: '0',
+    });
+
+    await expect(
+      store.setJwks('org_fence', '1', '0', entry, {
+        ownerToken: lease.ownerToken,
+      }),
+    ).resolves.toBe(true);
+    await expect(store.getJwks('org_fence', '1')).resolves.toMatchObject({
+      generation: '0',
+      entry,
+    });
+  });
+
+  it('does not keep a fenced-out publication in the local tier', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    redis.values.set('aihub:v1:jwks-refresh:org_fence', 'newer-owner');
+
+    await expect(
+      store.setJwks(
+        'org_fence',
+        '1',
+        '0',
+        {
+          jwks: { keys: [{ kty: 'RSA', n: 'stale', e: 'AQAB', alg: 'RS256' }] },
+          freshUntil: Date.now() + 60_000,
+          staleUntil: Date.now() + 120_000,
+        },
+        { ownerToken: 'stale-owner' },
+      ),
+    ).resolves.toBe(false);
+
+    redis.failReads = true;
+    await expect(store.getJwks('org_fence', '1')).resolves.toEqual({
+      generation: '0',
+    });
+  });
+
+  it('keeps a freshly fetched set locally when the write and ownership read-back both fail', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const lease = await store.tryAcquireRefresh('org_fence');
+    if (lease.ownerToken === undefined) throw new Error('missing owner');
+    redis.failWrites = true;
+    redis.failReads = true;
+
+    await expect(
+      store.setJwks(
+        'org_fence',
+        '1',
+        '0',
+        {
+          jwks: { keys: [{ kty: 'RSA', n: 'fresh', e: 'AQAB' }] },
+          freshUntil: Date.now() + 60_000,
+          staleUntil: Date.now() + 120_000,
+        },
+        { ownerToken: lease.ownerToken },
+      ),
+    ).resolves.toBe(true);
+    await expect(store.getJwks('org_fence', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'fresh' }] } },
+    });
+  });
+
+  it('does not publish an old generation even while its lease remains current', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const lease = await store.tryAcquireRefresh('org_fence');
+    if (lease.ownerToken === undefined) throw new Error('missing owner');
+    await store.deleteJwks('org_fence', '1');
+    await expect(
+      store.setJwks(
+        'org_fence',
+        '1',
+        '0',
+        {
+          jwks: { keys: [{ kty: 'RSA', n: 'old', e: 'AQAB' }] },
+          freshUntil: Date.now() + 1_000,
+          staleUntil: Date.now() + 2_000,
+        },
+        { ownerToken: lease.ownerToken },
+      ),
+    ).resolves.toBe(false);
+    redis.failReads = true;
+    await expect(store.getJwks('org_fence', '1')).resolves.toEqual({
+      generation: '0',
+    });
   });
 
   it('uses process-local JWKS refresh admission without the integrity key', async () => {
     const redis = new FakeRedis();
     const store = createKeylessStore(redis);
 
-    await expect(store.tryAcquireRefresh('org_acme')).resolves.toEqual({
-      acquired: false,
+    await expect(store.tryAcquireRefresh('org_acme')).resolves.toMatchObject({
+      acquired: true,
       available: false,
+      ownerToken: expect.any(String) as unknown,
     });
     expect(redis.values.has('aihub:v1:jwks-refresh:org_acme')).toBe(false);
   });
@@ -59,9 +169,10 @@ describe('RedisIdentityStore', () => {
     await store.setJwks('org_local', '7', '0', entry);
     redis.failReads = true;
 
-    await expect(store.getJwks('org_local', '7')).resolves.toEqual({
+    await expect(store.getJwks('org_local', '7')).resolves.toMatchObject({
       generation: '0',
       entry,
+      freshUntilElapsed: expect.any(Number) as unknown,
     });
     await expect(store.getJwks('org_local', '8')).resolves.toEqual({
       generation: '0',
@@ -104,9 +215,9 @@ describe('RedisIdentityStore', () => {
     const refreshed = entryWith('refreshed');
     await expect(
       store.setJwks('org_rotate', '1', '0', refreshed),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
 
-    await expect(store.getJwks('org_rotate', '1')).resolves.toEqual({
+    await expect(store.getJwks('org_rotate', '1')).resolves.toMatchObject({
       generation: '0',
       entry: refreshed,
     });

@@ -1,23 +1,25 @@
+import { recordIdentityCacheCoalescedWait } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import { shortenedTtl } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
-import type {
-  JwksCacheEntry,
-  JwksCachePort,
-  JwksRefreshLock,
+import {
+  JWKS_STALE_WINDOW_MS,
+  type JwksCacheEntry,
+  type JwksCachePort,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type {
   JwksKeyProviderInput,
   JwksKeyProviderPort,
 } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
-
-import { fetchRemoteJwksForOrganization } from './jwks-fetch-flight';
+import {
+  type FetchedJwks,
+  fetchRemoteJwksForOrganization,
+} from './jwks-fetch-flight';
 import {
   type DnsResolverFactory,
   defaultJwksResolverFactory,
 } from './jwks-host-safety';
 import {
-  acquireJwksRefreshLock,
   releaseJwksRefreshSlot,
   reserveJwksRefreshSlot,
 } from './jwks-refresh-slots';
@@ -47,9 +49,7 @@ export {
 } from './jwks-resolution-steps';
 
 export const JWKS_FRESH_TTL_MS = 15 * 60 * 1_000;
-
-export const JWKS_STALE_TTL_MS = 24 * 60 * 60 * 1_000;
-
+export const JWKS_STALE_TTL_MS = JWKS_STALE_WINDOW_MS;
 export const JWKS_REFRESH_COOLDOWN_MS = 5 * 60 * 1_000;
 
 interface JwksResolutionContext {
@@ -69,12 +69,16 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
   private readonly localRefreshCooldown = new Map<string, number>();
   private readonly refreshFailureCooldown = new Map<string, number>();
   private readonly coldFailureCooldown = new Map<string, number>();
-  private readonly refreshLockFlights = new Map<
-    string,
-    Promise<JwksRefreshLock>
-  >();
   private readonly refreshReservations = new Map<string, string>();
   private readonly flights = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly promise: Promise<FetchedJwks>;
+    }
+  >();
+  // Waiters share publication, not just the network response: none can bypass its fence.
+  private readonly resolutions = new Map<
     string,
     {
       readonly key: string;
@@ -94,92 +98,54 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     readonly url: string;
   }): Promise<PublicJsonWebKeySet> {
     const snapshot = await this.cache.getJwks(input.organizationId, '1');
-    return fetchRemoteJwksForOrganization(
-      this.flights,
-      this.refreshReservations,
-      this.fetcher,
-      this.resolverFactory,
-      input.organizationId,
-      input.url,
-      JSON.stringify(['1', snapshot.generation, input.url]),
-    );
+    const key = JSON.stringify(['1', snapshot.generation, input.url]);
+    const serving = this.resolutions.get(input.organizationId);
+    if (serving?.key === key) return serving.promise;
+    return (
+      await fetchRemoteJwksForOrganization(
+        this.flights,
+        this.refreshReservations,
+        this.fetcher,
+        this.resolverFactory,
+        input.organizationId,
+        input.url,
+        key,
+        this.now,
+      )
+    ).jwks;
   }
 
   async resolve(input: JwksKeyProviderInput): Promise<PublicJsonWebKeySet> {
-    // 1. Static key-set case
     const staticKeys = resolveStaticKeySet(input.config);
     if (staticKeys !== undefined) return staticKeys;
-
     const configVersion = input.config.jwksCacheVersion ?? '1';
     const snapshot = await this.cache.getJwks(
       input.organizationId,
       configVersion,
     );
-    const now = this.now();
-    const jwksUrl = input.config.jwksUrl ?? '';
-    const flightKey = JSON.stringify([
-      configVersion,
-      snapshot.generation,
-      jwksUrl,
-    ]);
     const ctx: JwksResolutionContext = {
       organizationId: input.organizationId,
       configVersion,
       cacheGeneration: snapshot.generation,
-      jwksUrl,
-      flightKey,
+      jwksUrl: input.config.jwksUrl ?? '',
+      flightKey: JSON.stringify([
+        configVersion,
+        snapshot.generation,
+        input.config.jwksUrl ?? '',
+      ]),
       cooldownKey: JSON.stringify([input.organizationId, configVersion]),
       cached: snapshot.entry,
       forceRefresh: input.forceRefresh,
       rejectOnRefreshFailure: input.rejectOnRefreshFailure,
-      now,
+      now: this.now(),
     };
-
-    // 2. Fresh cache hit
-    const fresh = resolveFreshCache(ctx.cached, ctx.forceRefresh, ctx.now);
+    const fresh = resolveFreshCache(
+      ctx.cached,
+      ctx.forceRefresh,
+      ctx.now,
+      snapshot.freshUntilElapsed,
+    );
     if (fresh !== undefined) return fresh;
-
-    // 3. Stale-while-revalidate case
-    const stale = this.resolveStaleWhileRevalidate(ctx);
-    if (stale !== undefined) return stale;
-
-    // CRITICAL CHECK ORDER (#1339):
-    // 1) Cooldown check must precede capacity check: on cooldown, an org receives
-    //    an outage/retry hint rather than being rejected by concurrency exhaustion.
-    // 2) Capacity check must precede the forced-refresh lock: full capacity must
-    //    not acquire or block on cross-instance refresh locks.
-
-    // 4. Cooldown check
-    const cooldown = checkJwksCooldown({
-      refreshFailureCooldown: this.refreshFailureCooldown,
-      coldFailureCooldown: this.coldFailureCooldown,
-      cooldownKey: ctx.cooldownKey,
-      now: ctx.now,
-      cached: ctx.rejectOnRefreshFailure === true ? undefined : ctx.cached,
-    });
-    if (cooldown !== undefined) return cooldown;
-
-    // 5. Capacity check
-    const capacity = checkJwksCapacity({
-      organizationId: ctx.organizationId,
-      activeFlights: this.flights,
-      reservations: this.refreshReservations,
-      cached: ctx.rejectOnRefreshFailure === true ? undefined : ctx.cached,
-      now: ctx.now,
-    });
-    if (capacity !== undefined) return capacity;
-
-    // 6. Forced refresh under the refresh lock
-    const forced = await this.resolveForcedRefresh(ctx);
-    if (forced !== undefined) return forced;
-
-    // 7. Fetch-and-cache path with failure translation
-    return this.fetchAndCache(ctx);
-  }
-
-  private resolveStaleWhileRevalidate(
-    ctx: JwksResolutionContext,
-  ): PublicJsonWebKeySet | undefined {
     if (
       !ctx.forceRefresh &&
       ctx.cached !== undefined &&
@@ -192,111 +158,108 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
           ctx.now,
         ) === 0
       ) {
-        this.startBackgroundRefresh(
-          ctx.organizationId,
-          ctx.configVersion,
-          ctx.jwksUrl,
-          ctx.cacheGeneration,
-          ctx.cooldownKey,
-        );
+        void this.fetchAndCache(ctx).catch(() => undefined);
       }
       return ctx.cached.jwks;
     }
-    return undefined;
+    // Cooldown precedes capacity; capacity precedes shared refresh admission (#1339).
+    const cooldown = checkJwksCooldown({
+      refreshFailureCooldown: this.refreshFailureCooldown,
+      coldFailureCooldown: this.coldFailureCooldown,
+      cooldownKey: ctx.cooldownKey,
+      now: ctx.now,
+      cached: ctx.rejectOnRefreshFailure === true ? undefined : ctx.cached,
+    });
+    if (cooldown !== undefined) return cooldown;
+    const capacity = checkJwksCapacity({
+      organizationId: ctx.organizationId,
+      activeFlights: this.flights,
+      reservations: this.refreshReservations,
+      cached: ctx.rejectOnRefreshFailure === true ? undefined : ctx.cached,
+      now: ctx.now,
+    });
+    if (capacity !== undefined) return capacity;
+    try {
+      return await this.fetchAndCache(ctx);
+    } catch (error) {
+      const current = await this.cache.getJwks(
+        ctx.organizationId,
+        ctx.configVersion,
+      );
+      return translateJwksFetchError(
+        error,
+        ctx.rejectOnRefreshFailure ? undefined : current.entry,
+        this.now(),
+      );
+    }
   }
 
-  private async resolveForcedRefresh(
+  private fetchAndCache(
     ctx: JwksResolutionContext,
-  ): Promise<PublicJsonWebKeySet | undefined> {
-    if (!ctx.forceRefresh) {
-      return undefined;
+  ): Promise<PublicJsonWebKeySet> {
+    const existing = this.resolutions.get(ctx.organizationId);
+    if (existing !== undefined) {
+      if (existing.key !== ctx.flightKey)
+        return Promise.reject(new JwksCapacityError());
+      recordIdentityCacheCoalescedWait('jwks');
+      return existing.promise;
     }
-    const { organizationId, flightKey } = ctx;
     if (
-      this.flights.has(organizationId) ||
       !reserveJwksRefreshSlot(
         this.flights,
         this.refreshReservations,
-        organizationId,
-        flightKey,
+        ctx.organizationId,
+        ctx.flightKey,
       )
     ) {
-      return undefined;
+      return Promise.reject(new JwksCapacityError());
     }
-
-    try {
-      const lock = await acquireJwksRefreshLock(
-        this.refreshLockFlights,
-        () => this.cache.tryAcquireRefresh(organizationId),
-        organizationId,
-      );
-      if (!lock.available) {
-        return this.handleUnavailableRefreshLock(ctx);
-      }
-      if (!lock.acquired) {
-        return await this.handleUnacquiredRefreshLock(ctx);
-      }
-      return undefined;
-    } finally {
+    const promise = this.loadAndPublish(ctx).finally(() => {
+      this.resolutions.delete(ctx.organizationId);
       releaseJwksRefreshSlot(
         this.refreshReservations,
-        organizationId,
-        flightKey,
-      );
-    }
-  }
-
-  private handleUnavailableRefreshLock(
-    ctx: JwksResolutionContext,
-  ): PublicJsonWebKeySet | undefined {
-    if (this.flights.has(ctx.organizationId)) {
-      return undefined;
-    }
-    if (
-      remainingCooldown(
-        this.localRefreshCooldown,
         ctx.organizationId,
-        ctx.now,
-      ) > 0
-    ) {
-      if (ctx.rejectOnRefreshFailure === true) {
-        throw identityProviderUnavailable();
-      }
-      return ctx.cached?.jwks ?? { keys: [] };
-    }
-    setCooldown(
-      this.localRefreshCooldown,
-      ctx.organizationId,
-      ctx.now + JWKS_REFRESH_COOLDOWN_MS,
-    );
-    return undefined;
+        ctx.flightKey,
+      );
+    });
+    this.resolutions.set(ctx.organizationId, { key: ctx.flightKey, promise });
+    return promise;
   }
 
-  private async handleUnacquiredRefreshLock(
-    ctx: JwksResolutionContext,
-  ): Promise<PublicJsonWebKeySet> {
-    const localFlight = this.flights.get(ctx.organizationId);
-    if (localFlight?.key === ctx.flightKey) {
-      return localFlight.promise;
-    }
-    if (ctx.rejectOnRefreshFailure === true) {
-      // A peer holds the lock; the cached keys are the ones that just failed.
-      throw identityProviderUnavailable();
-    }
-    const reread = await this.cache.getJwks(
-      ctx.organizationId,
-      ctx.configVersion,
-    );
-    return reread.generation === ctx.cacheGeneration
-      ? (reread.entry?.jwks ?? ctx.cached?.jwks ?? { keys: [] })
-      : { keys: [] };
-  }
-
-  private async fetchAndCache(
+  private async loadAndPublish(
     ctx: JwksResolutionContext,
   ): Promise<PublicJsonWebKeySet> {
     try {
-      const jwks = await fetchRemoteJwksForOrganization(
+      const lock = await this.cache.tryAcquireRefresh(ctx.organizationId);
+      if (lock.available && !lock.acquired && ctx.forceRefresh) {
+        if (ctx.rejectOnRefreshFailure) throw identityProviderUnavailable();
+        // Another process owns the refresh: serve the current cached set, or
+        // an empty set the verifier rejects as an invalid assertion (a forged
+        // entry reads back as no entry).
+        const snapshot = await this.cache.getJwks(
+          ctx.organizationId,
+          ctx.configVersion,
+        );
+        return snapshot.entry?.jwks ?? { keys: [] };
+      }
+      if (!lock.available && ctx.forceRefresh) {
+        if (
+          remainingCooldown(
+            this.localRefreshCooldown,
+            ctx.organizationId,
+            this.now(),
+          ) > 0
+        ) {
+          if (ctx.rejectOnRefreshFailure) throw identityProviderUnavailable();
+          return await this.currentKeys(ctx);
+        }
+        setCooldown(
+          this.localRefreshCooldown,
+          ctx.organizationId,
+          this.now() + JWKS_REFRESH_COOLDOWN_MS,
+        );
+      }
+      const fetched = await fetchRemoteJwksForOrganization(
         this.flights,
         this.refreshReservations,
         this.fetcher,
@@ -304,115 +267,67 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
         ctx.organizationId,
         ctx.jwksUrl,
         ctx.flightKey,
+        this.now,
       );
-      await this.cacheFetchedJwks(
-        ctx.organizationId,
-        ctx.configVersion,
-        ctx.cacheGeneration,
-        ctx.cooldownKey,
-        jwks,
-      );
+      const { jwks } = fetched;
+      const freshMs = shortenedTtl(JWKS_FRESH_TTL_MS);
+      const staleMs = shortenedTtl(JWKS_STALE_TTL_MS);
+      // A non-owner cold fetch still attempts the source (outage semantics).
+      // When the holder's token is known it may publish under the live lease
+      // (the Lua check re-validates atomically); without a token it must not
+      // write at all, and the current cache state decides the outcome.
+      const published =
+        lock.available && !lock.acquired && lock.ownerToken === undefined
+          ? false
+          : await this.cache.setJwks(
+              ctx.organizationId,
+              ctx.configVersion,
+              ctx.cacheGeneration,
+              {
+                jwks,
+                freshUntil: fetched.fetchedAt + freshMs,
+                staleUntil: fetched.fetchedAt + staleMs,
+              },
+              lock.ownerToken === undefined
+                ? undefined
+                : {
+                    ownerToken: lock.ownerToken,
+                    freshUntilElapsed: fetched.fetchedAtElapsed + freshMs,
+                    staleUntilElapsed: fetched.fetchedAtElapsed + staleMs,
+                  },
+            );
+      if (!published || performance.now() >= fetched.fetchedAtElapsed + staleMs)
+        return await this.currentKeys(ctx);
+      this.refreshFailureCooldown.delete(ctx.cooldownKey);
+      this.coldFailureCooldown.delete(ctx.cooldownKey);
       return jwks;
     } catch (error) {
-      this.recordFetchFailure(error, ctx.cooldownKey, ctx.cached, ctx.now);
-      return translateJwksFetchError(
-        error,
-        ctx.rejectOnRefreshFailure === true ? undefined : ctx.cached,
-        ctx.now,
-      );
-    }
-  }
-
-  private async cacheFetchedJwks(
-    organizationId: string,
-    configVersion: string,
-    cacheGeneration: string,
-    cooldownKey: string,
-    jwks: PublicJsonWebKeySet,
-  ): Promise<void> {
-    const refreshedAt = this.now();
-    await this.cache.setJwks(organizationId, configVersion, cacheGeneration, {
-      jwks,
-      freshUntil: refreshedAt + shortenedTtl(JWKS_FRESH_TTL_MS),
-      staleUntil: refreshedAt + shortenedTtl(JWKS_STALE_TTL_MS),
-    });
-    this.refreshFailureCooldown.delete(cooldownKey);
-    this.coldFailureCooldown.delete(cooldownKey);
-  }
-
-  private recordFetchFailure(
-    error: unknown,
-    cooldownKey: string,
-    cached: JwksCacheEntry | undefined,
-    now: number,
-  ): void {
-    if (error instanceof JwksCapacityError) {
-      return;
-    }
-    const hasUsableStale = cached !== undefined && cached.staleUntil > now;
-    setCooldown(
-      hasUsableStale ? this.refreshFailureCooldown : this.coldFailureCooldown,
-      cooldownKey,
-      now +
-        (hasUsableStale ? JWKS_REFRESH_COOLDOWN_MS : JWKS_COLD_FAILURE_TTL_MS),
-    );
-  }
-
-  private startBackgroundRefresh(
-    organizationId: string,
-    configVersion: string,
-    url: string,
-    generation: string,
-    cooldownKey: string,
-  ): void {
-    const key = JSON.stringify([configVersion, generation, url]);
-    if (
-      this.flights.has(organizationId) ||
-      this.refreshReservations.has(organizationId) ||
-      !reserveJwksRefreshSlot(
-        this.flights,
-        this.refreshReservations,
-        organizationId,
-        key,
-      )
-    ) {
-      return;
-    }
-
-    let refresh: Promise<PublicJsonWebKeySet>;
-    try {
-      refresh = fetchRemoteJwksForOrganization(
-        this.flights,
-        this.refreshReservations,
-        this.fetcher,
-        this.resolverFactory,
-        organizationId,
-        url,
-        key,
-      );
-    } finally {
-      releaseJwksRefreshSlot(this.refreshReservations, organizationId, key);
-    }
-
-    void refresh
-      .then(async (jwks) => {
-        const refreshedAt = this.now();
-        await this.cache.setJwks(organizationId, configVersion, generation, {
-          jwks,
-          freshUntil: refreshedAt + shortenedTtl(JWKS_FRESH_TTL_MS),
-          staleUntil: refreshedAt + shortenedTtl(JWKS_STALE_TTL_MS),
-        });
-        this.refreshFailureCooldown.delete(cooldownKey);
-        this.coldFailureCooldown.delete(cooldownKey);
-        return undefined;
-      })
-      .catch(() => {
+      if (!(error instanceof JwksCapacityError)) {
         setCooldown(
-          this.refreshFailureCooldown,
-          cooldownKey,
-          this.now() + JWKS_REFRESH_COOLDOWN_MS,
+          ctx.cached === undefined
+            ? this.coldFailureCooldown
+            : this.refreshFailureCooldown,
+          ctx.cooldownKey,
+          this.now() +
+            (ctx.cached === undefined
+              ? JWKS_COLD_FAILURE_TTL_MS
+              : JWKS_REFRESH_COOLDOWN_MS),
         );
-        return undefined;
-      });
+      }
+      // Share the refresh outcome, not a caller's stale-fallback preference.
+      return translateJwksFetchError(error, undefined, this.now());
+    }
+  }
+
+  private async currentKeys(
+    ctx: JwksResolutionContext,
+  ): Promise<PublicJsonWebKeySet> {
+    const snapshot = await this.cache.getJwks(
+      ctx.organizationId,
+      ctx.configVersion,
+    );
+    if (snapshot.entry !== undefined && snapshot.entry.staleUntil > this.now())
+      return snapshot.entry.jwks;
+    throw identityProviderUnavailable();
   }
 }

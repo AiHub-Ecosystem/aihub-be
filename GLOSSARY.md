@@ -492,7 +492,9 @@ _Avoid_: session revocation
 An Organization-owned policy for verifying end-user identity. When active, it
 requires Signed User Assertions; when absent or disabled, it permits Declared
 User IDs. It records the issuer, a JWKS URL or inline public JWKS, allowed
-algorithms, maximum assertion TTL, and active/disabled status. Self-service URL
+algorithms, maximum assertion TTL, and active/disabled status. A self-service
+JWKS URL is HTTPS on port 443, and a JWKS document holds at most 16 public keys
+and 64 KiB. Self-service URL
 claims require the issuer and JWKS host to match; inline keys are
 operator-provisioned, and an operator releases a claim by disabling the
 configuration and recording an audit event
@@ -531,6 +533,17 @@ active Identity Configuration. AIHUB neither cryptographically verifies who it
 identifies nor interprets the value; an email address is accepted but stored
 and forwarded as-is.
 _Avoid_: signed assertion
+
+**Signing-key withdrawal**:
+The operator action that removes trust in a compromised Organization signing
+key while keeping the Identity Configuration active in signed mode. It replaces
+the source with an independently verified inline public JWKS, or suspends the
+Organization when no trusted replacement key set exists. It does not fetch the
+identity provider, and requests already admitted may finish. Disabling or
+releasing the configuration is not withdrawal because it permits Declared User
+IDs.
+_Avoid_: key revocation (implies immediate fleet-wide invalidation),
+configuration disable
 
 **Customer Sandbox API key**:
 An Organization-owned API key whose stored authorization permits the Sandbox
