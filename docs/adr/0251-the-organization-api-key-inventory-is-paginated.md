@@ -1,6 +1,6 @@
 # ADR-0251: The Organization API-key inventory is paginated; the fifty-key limit is a Bearer-path security control
 
-- Status: Proposed — decisions confirmed by the AIHUB owner on 2026-12-09 in [#2246](https://github.com/AiHub-Ecosystem/aihub-be/issues/2246); implementation proceeds on a worktree branch at the owner's direction; production evidence pending and gates acceptance (see Confirmation).
+- Status: Proposed — owner-confirmed in [#2246](https://github.com/AiHub-Ecosystem/aihub-be/issues/2246); production evidence pending and gates acceptance (see Confirmation).
 - Date: 2026-12-09
 - Amends: [ADR-0032](0032-organization-api-key-list-boundary.md)
 - Related: [ADR-0097](0097-billing-statements-adjustments-and-closed-months.md), [ADR-0130](0130-collection-routes-are-paginated-by-limit-and-cursor.md), [ADR-0134](0134-bounding-an-existing-collection-is-a-breaking-change-accepted-once-under-v1.md), [ADR-0188](0188-pending-invitation-authority-and-management-serialization.md), [#937](https://github.com/AiHub-Ecosystem/aihub-be/issues/937), [#2183](https://github.com/AiHub-Ecosystem/aihub-be/issues/2183), [#2246](https://github.com/AiHub-Ecosystem/aihub-be/issues/2246)
