@@ -44,7 +44,12 @@ const methods = [
     invoke: (
       repository: PostgresOrganizationApiKeyRepository,
       ctx: RequestContext,
-    ) => repository.listApiKeys({ context: ctx, organizationId: 'org_acme' }),
+    ) =>
+      repository.listApiKeys({
+        context: ctx,
+        organizationId: 'org_acme',
+        limit: 100,
+      }),
   },
   {
     name: 'rotateApiKey',
@@ -145,6 +150,7 @@ describe('PostgresOrganizationApiKeyRepository organization context', () => {
     const keys = await repository.listApiKeys({
       context: context('org_acme'),
       organizationId: 'org_acme',
+      limit: 100,
     });
 
     expect(keys).toEqual([

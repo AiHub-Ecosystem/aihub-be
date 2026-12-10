@@ -9,6 +9,7 @@ import {
 import type {
   CreateOrganizationApiKeyRecordInput,
   CreateOrganizationApiKeyRecordResult,
+  FindApiKeyRecordInput,
   ListOrganizationApiKeysInput,
   OrganizationApiKeyPort,
   OrganizationApiKeyRecord,
@@ -305,6 +306,14 @@ export class PostgresOrganizationApiKeyRepository
     input: ListOrganizationApiKeysInput,
   ): Promise<readonly OrganizationApiKeyRecord[]> {
     if (
+      typeof input.limit !== 'number' ||
+      !Number.isInteger(input.limit) ||
+      input.limit <= 0 ||
+      (input.after !== undefined &&
+        (!(input.after.createdAt instanceof Date) ||
+          Number.isNaN(input.after.createdAt.getTime()) ||
+          typeof input.after.id !== 'string' ||
+          input.after.id.trim().length === 0)) ||
       !isOrganizationContextAllowed(input.context, {
         kind: 'required',
         organizationId: input.organizationId,
@@ -314,18 +323,36 @@ export class PostgresOrganizationApiKeyRepository
       throw identityStoreError('Identity API key query is invalid');
     }
 
-    // The live-credential inventory. Revoked rows stay durable and unlisted,
-    // and the organization predicate is the only thing standing between one
-    // tenant and another's key inventory. Ordering is newest-first with the
-    // identifier as a deterministic tie-break. Same-millisecond mint order is
-    // process-local and does not imply commit order.
+    // One page of the live-credential inventory (ADR-0251). Revoked rows stay
+    // durable and unlisted, internal rows are not customer credentials and
+    // never appear, and the organization predicate is the only thing standing
+    // between one tenant and another's key inventory. Ordering is newest-first
+    // with the identifier as a deterministic tie-break, so the keyset steps
+    // strictly below the previous page's last (createdAt, id). Same-millisecond
+    // mint order is process-local and does not imply commit order.
     let rows: readonly unknown[];
     try {
       rows = await this.scoped(input.organizationId, async (transaction) =>
         transaction.apiKey.findMany({
-          where: { organizationId: input.organizationId, status: 'active' },
+          where: {
+            organizationId: input.organizationId,
+            status: 'active',
+            internal: false,
+            ...(input.after === undefined
+              ? {}
+              : {
+                  OR: [
+                    { createdAt: { lt: input.after.createdAt } },
+                    {
+                      createdAt: input.after.createdAt,
+                      id: { lt: input.after.id },
+                    },
+                  ],
+                }),
+          },
           select: INVENTORY_SELECT,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: input.limit,
         }),
       );
     } catch (error) {
@@ -341,6 +368,50 @@ export class PostgresOrganizationApiKeyRepository
       }
       return record;
     });
+  }
+
+  async findApiKeyRecord(
+    input: FindApiKeyRecordInput,
+  ): Promise<OrganizationApiKeyRecord | undefined> {
+    if (
+      !isOrganizationContextAllowed(input.context, {
+        kind: 'required',
+        organizationId: input.organizationId,
+      }) ||
+      input.organizationId.trim().length === 0 ||
+      input.apiKeyId.trim().length === 0
+    ) {
+      throw identityStoreError('Identity API key query is invalid');
+    }
+
+    // Rotation's lookup, not the inventory read: every status-filtered row is
+    // found by id within its Organization, internal ones included, exactly as
+    // the pre-pagination scan found them (ADR-0251 leaves rotation mechanics
+    // to #937). Only active rows qualify, again as the scan saw them.
+    let row: unknown;
+    try {
+      row = await this.scoped(input.organizationId, async (transaction) =>
+        transaction.apiKey.findFirst({
+          where: {
+            id: input.apiKeyId,
+            organizationId: input.organizationId,
+            status: 'active',
+          },
+          select: INVENTORY_SELECT,
+        }),
+      );
+    } catch (error) {
+      throw identityStoreUnavailable(error);
+    }
+
+    if (row === null || row === undefined) {
+      return undefined;
+    }
+    const record = mapListRow(row);
+    if (record === undefined) {
+      throw invalidIdentityData();
+    }
+    return record;
   }
 
   async createApiKey(
@@ -389,8 +460,15 @@ export class PostgresOrganizationApiKeyRepository
           return { kind: 'entitlements_missing' as const };
         }
 
+        // The limit counts customer API keys alone (ADR-0251): internal keys
+        // are AIHUB's own credentials and never consume a slot, while
+        // operator-minted customer keys do.
         const activeKeys = await transaction.apiKey.count({
-          where: { organizationId: input.organizationId, status: 'active' },
+          where: {
+            organizationId: input.organizationId,
+            status: 'active',
+            internal: false,
+          },
         });
         if (reachedOrganizationApiKeyLimit(activeKeys, input.activeKeyLimit)) {
           return { kind: 'limit_reached' as const };

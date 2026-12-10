@@ -50,25 +50,27 @@ function createUseCase(allowedEnvironments: readonly string[]) {
     createdAt: NOW,
   };
   const recorded: RotateOrganizationApiKeyRecordInput[] = [];
-  const apiKeys: Pick<OrganizationApiKeyPort, 'rotateApiKey' | 'listApiKeys'> =
-    {
-      listApiKeys: async () => [retired],
-      rotateApiKey: async (input) => {
-        recorded.push(input);
-        const result: RotateOrganizationApiKeyRecordResult = {
-          kind: 'rotated',
-          retiredKeyHash: 'a'.repeat(64),
-          name: retired.name,
-          scopes: retired.scopes,
-          allowedEnvironments: input.replacementAllowedEnvironments,
-          expiresAt: retired.expiresAt,
-          createdAt: NOW,
-          createdByUsername: null,
-          lastRotatedByUsername: 'rotator',
-        };
-        return result;
-      },
-    };
+  const apiKeys: Pick<
+    OrganizationApiKeyPort,
+    'rotateApiKey' | 'findApiKeyRecord'
+  > = {
+    findApiKeyRecord: async () => retired,
+    rotateApiKey: async (input) => {
+      recorded.push(input);
+      const result: RotateOrganizationApiKeyRecordResult = {
+        kind: 'rotated',
+        retiredKeyHash: 'a'.repeat(64),
+        name: retired.name,
+        scopes: retired.scopes,
+        allowedEnvironments: input.replacementAllowedEnvironments,
+        expiresAt: retired.expiresAt,
+        createdAt: NOW,
+        createdByUsername: null,
+        lastRotatedByUsername: 'rotator',
+      };
+      return result;
+    },
+  };
   const cache: Pick<ApiKeyCachePort, 'delete'> = {
     delete: async () => undefined,
   };

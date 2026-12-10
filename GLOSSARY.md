@@ -582,6 +582,33 @@ IDs.
 _Avoid_: key revocation (implies immediate fleet-wide invalidation),
 configuration disable
 
+**Customer API key**:
+An active Organization API key that is not an **Internal API key**, whoever
+minted it: an owner or admin through the Bearer self-serve route, or an
+operator through the CLI. The fifty-key Bearer creation limit and the
+**API key inventory** range over customer API keys alone, so an
+operator-minted customer key consumes a self-serve slot. The Sandbox and
+Production variants below specialize this term by Environment.
+_Avoid_: stored-active key (that count includes internal keys)
+
+**Internal API key**:
+An API key AIHUB itself uses — canary, smoke — marked `internal`. It never
+appears in a customer API key inventory, does not count toward the fifty-key
+limit, and its usage stays off customer statements
+([ADR-0097](docs/adr/0097-billing-statements-adjustments-and-closed-months.md)).
+Whether customer routes may rotate or revoke one is
+[#937](https://github.com/AiHub-Ecosystem/aihub-be/issues/937)'s decision.
+_Avoid_: system key, AIHUB key
+
+**API key inventory**:
+An Organization's live credentials: its customer API keys with durable status
+active, newest first, read owner/admin-only through `limit`/`cursor`
+pagination ([ADR-0251](docs/adr/0251-the-organization-api-key-inventory-is-paginated.md)).
+It answers which credentials are live; revoked rows stay durable and unlisted
+([ADR-0032](docs/adr/0032-organization-api-key-list-boundary.md), as amended
+by ADR-0251).
+_Avoid_: key list, key registry
+
 **Customer Sandbox API key**:
 An Organization-owned API key whose stored authorization permits the Sandbox
 Environment. Its prefix does not grant access; the backend checks the key's

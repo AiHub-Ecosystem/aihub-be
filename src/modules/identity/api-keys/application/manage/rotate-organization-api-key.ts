@@ -46,7 +46,7 @@ export class RotateOrganizationApiKey {
     >,
     private readonly apiKeys: Pick<
       OrganizationApiKeyPort,
-      'rotateApiKey' | 'listApiKeys'
+      'rotateApiKey' | 'findApiKeyRecord'
     >,
     private readonly cache: Pick<ApiKeyCachePort, 'delete'>,
     private readonly now: () => Date = () => new Date(),
@@ -67,14 +67,14 @@ export class RotateOrganizationApiKey {
 
     const now = this.now();
     const rotatedByUsername = admission.caller.username ?? null;
-    // Reuse the management read to pick the one environment the replacement
-    // keeps; the transaction refuses if the stored allowlist changed since.
-    const retired = (
-      await this.apiKeys.listApiKeys({
-        context: input.context,
-        organizationId: input.organizationId,
-      })
-    ).find((key) => key.apiKeyId === input.apiKeyId);
+    // Look the retired key up by id to pick the one environment the
+    // replacement keeps; the transaction refuses if the stored allowlist
+    // changed since.
+    const retired = await this.apiKeys.findApiKeyRecord({
+      context: input.context,
+      organizationId: input.organizationId,
+      apiKeyId: input.apiKeyId,
+    });
     const retiredAllowedEnvironments = retired?.allowedEnvironments ?? [];
     const replacementAllowedEnvironments = rotatedKeyEnvironments(
       retiredAllowedEnvironments,

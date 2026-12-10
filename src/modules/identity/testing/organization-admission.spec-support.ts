@@ -139,6 +139,7 @@ export function createMockOrganizationApiKeyPort(
   return {
     createApiKey: jest.fn(),
     listApiKeys: jest.fn().mockResolvedValue([]),
+    findApiKeyRecord: jest.fn().mockResolvedValue(undefined),
     rotateApiKey: jest.fn(),
     revokeApiKey: jest.fn(),
     ...overrides,

@@ -32,9 +32,25 @@ export type CreateOrganizationApiKeyRecordResult =
   /** The caller's Membership no longer admits this surface (ADR-0027 as amended). */
   | { readonly kind: 'caller_not_authorized' };
 
+/** Keyset position in the newest-first inventory order (ADR-0251). */
+export interface ApiKeyListPosition {
+  readonly createdAt: Date;
+  readonly id: string;
+}
+
 export interface ListOrganizationApiKeysInput {
   readonly context: RequestContext;
   readonly organizationId: string;
+  /** Rows to return; callers inflated by one ask for `limit + 1` to detect a following page. */
+  readonly limit: number;
+  /** Keyset position: rows strictly after this pair in newest-first order. */
+  readonly after?: ApiKeyListPosition;
+}
+
+export interface FindApiKeyRecordInput {
+  readonly context: RequestContext;
+  readonly organizationId: string;
+  readonly apiKeyId: string;
 }
 
 /**
@@ -170,6 +186,15 @@ export interface OrganizationApiKeyPort
   listApiKeys(
     input: ListOrganizationApiKeysInput,
   ): Promise<readonly OrganizationApiKeyRecord[]>;
+  /**
+   * The active record rotation reads to choose the replacement's environment.
+   * Deliberately not the inventory read: internal keys stay findable here
+   * exactly as they were when rotation scanned the unfiltered list, because
+   * their rotation rule belongs to #937, not to this port (ADR-0251).
+   */
+  findApiKeyRecord(
+    input: FindApiKeyRecordInput,
+  ): Promise<OrganizationApiKeyRecord | undefined>;
   rotateApiKey(
     input: RotateOrganizationApiKeyRecordInput,
   ): Promise<RotateOrganizationApiKeyRecordResult>;

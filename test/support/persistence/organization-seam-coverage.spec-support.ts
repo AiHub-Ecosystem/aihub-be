@@ -466,6 +466,13 @@ export const groups: readonly Group[] = [
         new PostgresOrganizationApiKeyRepository(client).listApiKeys({
           context,
           organizationId: ORG,
+          limit: 1,
+        }),
+      findApiKeyRecord: (client) =>
+        new PostgresOrganizationApiKeyRepository(client).findApiKeyRecord({
+          context,
+          organizationId: ORG,
+          apiKeyId: 'key_01J00000000000000000000001',
         }),
       createApiKey: (client) =>
         new PostgresOrganizationApiKeyRepository(client).createApiKey({

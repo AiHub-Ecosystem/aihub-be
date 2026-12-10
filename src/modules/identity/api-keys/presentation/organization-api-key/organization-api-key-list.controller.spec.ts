@@ -11,7 +11,12 @@ import {
   type OrganizationApiKeyPort,
   type OrganizationApiKeyRecord,
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
+import { isApiKeyCursorPosition } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key-query';
 import { ListOrganizationApiKeysQuery } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
+import {
+  decodeCursor,
+  encodeCursor,
+} from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,
@@ -126,6 +131,7 @@ describe('Organization API key listing HTTP flow', () => {
             last_rotated_by: null,
           },
         ],
+        next_cursor: null,
       },
       meta: { request_id: REQUEST_ID },
     });
@@ -251,5 +257,96 @@ describe('Organization API key listing HTTP flow', () => {
     const response = await list();
 
     expect(response.headers['cache-control']).toBeUndefined();
+  });
+
+  it('forwards the limit inflated by one to the store', async () => {
+    const response = await list(undefined, `${KEYS_URL}?limit=2`);
+
+    expect(response.statusCode).toBe(200);
+    expect(listCall().limit).toBe(3);
+  });
+
+  it('returns a next_cursor bound to the last key of a full page', async () => {
+    apiKeys.listApiKeys.mockResolvedValue([
+      keyRecord({
+        apiKeyId: 'ak_01J00000000000000000000003',
+        name: 'third',
+      }),
+      keyRecord({
+        apiKeyId: 'ak_01J00000000000000000000002',
+        name: 'second',
+      }),
+      keyRecord({
+        apiKeyId: 'ak_01J00000000000000000000001',
+        name: 'first',
+      }),
+    ]);
+
+    const response = await list(undefined, `${KEYS_URL}?limit=2`);
+    const body = listBody(response);
+
+    expect(response.statusCode).toBe(200);
+    expect(body.data.api_keys.map(({ name }) => name)).toEqual([
+      'third',
+      'second',
+    ]);
+    const cursor = body.data.next_cursor;
+    if (cursor === null) {
+      throw new Error('expected a next_cursor for a full page');
+    }
+    expect(
+      decodeCursor(
+        cursor,
+        { organizationId: ORGANIZATION_ID },
+        isApiKeyCursorPosition,
+      ),
+    ).toEqual({
+      createdAt: '2026-09-20T10:00:00.000Z',
+      id: 'ak_01J00000000000000000000002',
+    });
+  });
+
+  it('forwards a cursor position to the store', async () => {
+    const cursor = encodeCursor(
+      { createdAt: '2026-09-20T10:00:00.000Z', id: 'ak_02' },
+      { organizationId: ORGANIZATION_ID },
+    );
+
+    const response = await list(undefined, `${KEYS_URL}?cursor=${cursor}`);
+
+    expect(response.statusCode).toBe(200);
+    expect(listCall().after).toEqual({
+      createdAt: new Date('2026-09-20T10:00:00.000Z'),
+      id: 'ak_02',
+    });
+  });
+
+  it.each(['limit=0', 'limit=501', 'limit=abc'])(
+    'rejects %s without reading keys',
+    async (query) => {
+      const response = await list(undefined, `${KEYS_URL}?${query}`);
+
+      expect(response.statusCode).toBe(400);
+      expect(apiKeys.listApiKeys.mock.calls).toHaveLength(0);
+    },
+  );
+
+  it('rejects a cursor minted for another organization', async () => {
+    const cursor = encodeCursor(
+      { createdAt: '2026-09-20T10:00:00.000Z', id: 'ak_02' },
+      { organizationId: 'org_other' },
+    );
+
+    const response = await list(undefined, `${KEYS_URL}?cursor=${cursor}`);
+
+    expect(response.statusCode).toBe(400);
+    expect(apiKeys.listApiKeys.mock.calls).toHaveLength(0);
+  });
+
+  it('rejects a query parameter the contract does not document', async () => {
+    const response = await list(undefined, `${KEYS_URL}?status=active`);
+
+    expect(response.statusCode).toBe(400);
+    expect(apiKeys.listApiKeys.mock.calls).toHaveLength(0);
   });
 });

@@ -15,17 +15,21 @@ import type { FastifyRequest } from 'fastify';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
+import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   type CreateOrganizationApiKeyRequest,
   CreateOrganizationApiKeyRequestSchema,
+  ListOrganizationApiKeysQuerySchema,
   type ListOrganizationApiKeysResponse,
   type OrganizationApiKeySecretResponse,
   type RevokeOrganizationApiKeyResponse,
 } from '@/contracts/organization/api-key';
 import { UserAccessJwtGuard } from '@/modules/auth/public/web-sessions';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
+import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
+import { parseOrganizationApiKeyQuery } from './organization-api-key-query';
 import {
   CreateOrganizationApiKeyCommand,
   ListOrganizationApiKeysQuery,
@@ -116,14 +120,32 @@ export class OrganizationApiKeyController {
       request,
       organizationId,
     );
+    const query = parseRequestQuery(
+      ListOrganizationApiKeysQuerySchema,
+      request.query,
+    );
+    const { after, limit } = parseOrganizationApiKeyQuery(
+      query,
+      organizationId,
+    );
 
-    const keys = await this.queryBus.execute(
-      new ListOrganizationApiKeysQuery({ context, userId, organizationId }),
+    const page = await this.queryBus.execute(
+      new ListOrganizationApiKeysQuery({
+        context,
+        userId,
+        organizationId,
+        ...(after === undefined ? {} : { after }),
+        limit,
+      }),
     );
 
     return {
       data: {
-        api_keys: keys.map(apiKeyResponse),
+        api_keys: page.keys.map(apiKeyResponse),
+        next_cursor:
+          page.next === undefined
+            ? null
+            : encodeCursor(page.next, { organizationId }),
       },
       meta: { request_id: requestId },
     };

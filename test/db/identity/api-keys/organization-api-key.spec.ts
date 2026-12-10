@@ -4,10 +4,13 @@ import { ulid } from 'ulid';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { ApiKeyAuthenticator } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import type { ApiKeyCachePort } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { ListOrganizationApiKeys } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import type { CreateOrganizationApiKeyRecordResult } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { PostgresApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-api-key.repository';
+import { PostgresOperatorApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-operator-api-key.repository';
 import { PostgresOrganizationApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-organization-api-key.repository';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   type IdentityFixtureClient,
   createPostgresIdentityClient,
@@ -113,15 +116,22 @@ async function seedKey(options: {
   readonly name: string;
   readonly status?: 'active' | 'revoked';
   readonly createdAt?: Date;
+  readonly internal?: boolean;
 }): Promise<string> {
   const generated = generateOrganizationApiKey();
-  const { organizationId, name, status = 'active', createdAt } = options;
+  const {
+    organizationId,
+    name,
+    status = 'active',
+    createdAt,
+    internal = false,
+  } = options;
   await pool.query(
     `INSERT INTO api_keys
        (id, organization_id, key_hash, key_prefix, name, scopes,
-        allowed_environments, status, created_at)
+        allowed_environments, status, created_at, internal)
      VALUES ($1, $2, decode($3, 'hex'), $4, $5, $6, $7, $8,
-             COALESCE($9::timestamptz, now()))`,
+             COALESCE($9::timestamptz, now()), $10)`,
     [
       generated.id,
       organizationId,
@@ -132,6 +142,7 @@ async function seedKey(options: {
       ['production'],
       status,
       createdAt ?? null,
+      internal,
     ],
   );
   return generated.id;
@@ -160,6 +171,35 @@ function create(
     requiredEntitlements: options.requiredEntitlements ?? ['writing'],
     activeKeyLimit: options.activeKeyLimit ?? 50,
   });
+}
+
+async function issueAsOperator(
+  name: string,
+  internal = false,
+): Promise<string> {
+  const actor = await pool.query<{ username: string }>(
+    'SELECT username FROM user_accounts WHERE id = $1',
+    [actorUserId],
+  );
+  const generated = generateOrganizationApiKey();
+  const operator = new PostgresOperatorApiKeyRepository(apiKeys);
+  const result = await operator.createApiKey({
+    organizationId: ORGANIZATION_ID,
+    actorUsername: actor.rows[0]?.username ?? '',
+    apiKeyId: generated.id,
+    keyHash: generated.hash,
+    keyPrefix: generated.prefix,
+    name,
+    scopes: ['writing.grade'],
+    allowedEnvironments: ['production'],
+    ...(internal ? { internal: true } : {}),
+    requestId: `req_${ulid()}`,
+    occurredAt: new Date(),
+  });
+  if (result.kind !== 'created') {
+    throw new Error(`operator issuance refused: ${result.kind}`);
+  }
+  return generated.id;
 }
 
 async function keyCount(): Promise<number> {
@@ -284,6 +324,45 @@ describe('organization API key creation against PostgreSQL', () => {
     expect(result.kind).toBe('created');
   });
 
+  it('does not count internal keys against the active key limit', async () => {
+    await seedOrganization();
+    await seedKey({
+      organizationId: ORGANIZATION_ID,
+      name: 'canary',
+      internal: true,
+    });
+
+    // AIHUB's own key never consumes a customer slot (ADR-0251).
+    expect((await create({ activeKeyLimit: 1 })).kind).toBe('created');
+    expect((await create({ activeKeyLimit: 1 })).kind).toBe('limit_reached');
+  });
+
+  it('counts customer keys at the fifty boundary across both issuance paths', async () => {
+    await seedOrganization();
+    const canaryId = await issueAsOperator('canary', true);
+
+    // Fifty Bearer creations succeed with the internal key already present:
+    // it never consumes a slot, including at the boundary itself (ADR-0251).
+    for (let i = 0; i < 50; i += 1) {
+      expect((await create({ activeKeyLimit: 50 })).kind).toBe('created');
+    }
+    expect((await create({ activeKeyLimit: 50 })).kind).toBe('limit_reached');
+
+    // The supported operator path has no cap; its 51st customer key is
+    // listed, and the Organization stays frozen for Bearer creation.
+    const issuedId = await issueAsOperator('operator issued');
+    expect((await create({ activeKeyLimit: 50 })).kind).toBe('limit_reached');
+
+    const keys = await repository.listApiKeys({
+      context: listContext(ORGANIZATION_ID),
+      organizationId: ORGANIZATION_ID,
+      limit: 100,
+    });
+    expect(keys).toHaveLength(51);
+    expect(keys.map(({ apiKeyId }) => apiKeyId)).toContain(issuedId);
+    expect(keys.map(({ apiKeyId }) => apiKeyId)).not.toContain(canaryId);
+  });
+
   it('persists nothing when the insert fails part-way through', async () => {
     await seedOrganization();
     const first = await create();
@@ -347,6 +426,7 @@ describe('organization API key listing against PostgreSQL', () => {
     const keys = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
 
     // The organization predicate is the whole of tenant scoping here, and a
@@ -366,9 +446,28 @@ describe('organization API key listing against PostgreSQL', () => {
     const keys = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
 
     expect(keys.map(({ name }) => name)).toEqual(['live']);
+  });
+
+  it('leaves internal keys out of the live inventory', async () => {
+    await seedOrganization();
+    await seedKey({ organizationId: ORGANIZATION_ID, name: 'customer' });
+    await seedKey({
+      organizationId: ORGANIZATION_ID,
+      name: 'canary',
+      internal: true,
+    });
+
+    const keys = await repository.listApiKeys({
+      context: listContext(ORGANIZATION_ID),
+      organizationId: ORGANIZATION_ID,
+      limit: 100,
+    });
+
+    expect(keys.map(({ name }) => name)).toEqual(['customer']);
   });
 
   it('orders the inventory newest first', async () => {
@@ -392,6 +491,7 @@ describe('organization API key listing against PostgreSQL', () => {
     const keys = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
 
     expect(keys.map(({ name }) => name)).toEqual([
@@ -411,6 +511,7 @@ describe('organization API key listing against PostgreSQL', () => {
     const [key] = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
 
     expect(key?.apiKeyId).toBe(id);
@@ -425,12 +526,121 @@ describe('organization API key listing against PostgreSQL', () => {
     expect(JSON.stringify(key)).not.toContain('key_hash');
   });
 
+  it('pages newest-first without skipping or repeating rows', async () => {
+    await seedOrganization();
+    const ids: string[] = [];
+    for (let day = 1; day <= 5; day += 1) {
+      ids.push(
+        await seedKey({
+          organizationId: ORGANIZATION_ID,
+          name: `key-${day}`,
+          createdAt: new Date(`2026-09-0${day}T00:00:00.000Z`),
+        }),
+      );
+    }
+    const page = async (afterIdIndex: number) => {
+      const afterId = ids[afterIdIndex];
+      if (afterId === undefined) {
+        throw new Error('test setup: missing seeded key');
+      }
+      const afterRow = await pool.query<{ created_at: Date }>(
+        'SELECT created_at FROM api_keys WHERE id = $1',
+        [afterId],
+      );
+      const createdAt = afterRow.rows[0]?.created_at;
+      if (createdAt === undefined) {
+        throw new Error('test setup: seeded key has no created_at');
+      }
+      return repository.listApiKeys({
+        context: listContext(ORGANIZATION_ID),
+        organizationId: ORGANIZATION_ID,
+        limit: 2,
+        after: { createdAt, id: afterId },
+      });
+    };
+
+    const firstPage = await repository.listApiKeys({
+      context: listContext(ORGANIZATION_ID),
+      organizationId: ORGANIZATION_ID,
+      limit: 2,
+    });
+    expect(firstPage.map(({ apiKeyId }) => apiKeyId)).toEqual([ids[4], ids[3]]);
+
+    const secondPage = await page(3);
+    expect(secondPage.map(({ apiKeyId }) => apiKeyId)).toEqual([
+      ids[2],
+      ids[1],
+    ]);
+
+    const thirdPage = await page(1);
+    expect(thirdPage.map(({ apiKeyId }) => apiKeyId)).toEqual([ids[0]]);
+
+    expect(await page(0)).toEqual([]);
+  });
+
+  it('traverses an over-bound inventory through the list use case', async () => {
+    await seedOrganization();
+    await seedOrganization({ id: OTHER_ORGANIZATION_ID });
+    const ids: string[] = [];
+    for (let i = 0; i < 51; i += 1) {
+      ids.push(
+        await seedKey({
+          organizationId: ORGANIZATION_ID,
+          name: `key-${i}`,
+          createdAt: new Date(Date.UTC(2026, 8, 1, 0, i)),
+        }),
+      );
+    }
+    const otherId = await seedKey({
+      organizationId: OTHER_ORGANIZATION_ID,
+      name: 'theirs',
+      createdAt: new Date(Date.UTC(2026, 8, 2)),
+    });
+    const membership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
+      resolveMembership: async () => ({
+        kind: 'active',
+        membership: {
+          organizationId: ORGANIZATION_ID,
+          userId: actorUserId,
+          role: 'owner',
+          status: 'active',
+          organizationStatus: 'active',
+        },
+      }),
+    };
+    const list = new ListOrganizationApiKeys(membership, repository);
+
+    const seen: string[] = [];
+    let after: { createdAt: Date; id: string } | undefined;
+    for (let pageNumber = 0; pageNumber < 10; pageNumber += 1) {
+      const page = await list.list({
+        context: listContext(ORGANIZATION_ID),
+        userId: actorUserId,
+        organizationId: ORGANIZATION_ID,
+        limit: 20,
+        ...(after === undefined ? {} : { after }),
+      });
+      seen.push(...page.keys.map(({ id }) => id));
+      if (page.next === undefined) {
+        break;
+      }
+      after = { createdAt: new Date(page.next.createdAt), id: page.next.id };
+      if (pageNumber === 9) {
+        throw new Error('traversal did not terminate within 10 pages');
+      }
+    }
+
+    expect(seen).toEqual([...ids].reverse());
+    expect(seen).not.toContain(otherId);
+  });
+
   it('returns an empty inventory for an organization with no keys', async () => {
     await seedOrganization();
 
     const keys = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
 
     expect(keys).toEqual([]);
@@ -731,6 +941,7 @@ describe('organization API key rotation against PostgreSQL', () => {
     const keys = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
     expect(keys).toHaveLength(1);
     expect(keys[0]?.expiresAt).toEqual(expiresAt);
@@ -1136,6 +1347,7 @@ describe('organization API key revocation against PostgreSQL', () => {
     const remaining = await repository.listApiKeys({
       context: listContext(ORGANIZATION_ID),
       organizationId: ORGANIZATION_ID,
+      limit: 100,
     });
     expect(remaining).toEqual([]);
     // Holding no keys is escapable, which is what separates it from the
