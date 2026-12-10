@@ -72,7 +72,11 @@ its coordination right cannot overwrite a newer key set or restore an older one
 after an observed generation advance, including after a later Redis outage.
 The guarantee holds once pre-fence writers have drained; a mixed-version
 release in which older writers can still publish must complete that drain
-before the guarantee is claimed.
+before the guarantee is claimed. The process-local fence is process-wide: an
+observed invalidation for any one Organization also fences that process's
+outstanding refreshes for other Organizations, whose callers then re-read the
+current cache state. That conservative blast radius trades unrelated cache
+misses for bounded fence state; the shared Redis check remains per-Organization.
 
 ### Availability is not immediate revocation
 

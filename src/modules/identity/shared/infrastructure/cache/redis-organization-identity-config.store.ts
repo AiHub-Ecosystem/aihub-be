@@ -245,6 +245,8 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         freshExpiresAt,
       );
     const owner = this.refreshOwners.get(organizationId);
+    const forgetLocal = () =>
+      this.localJwks.delete(localJwksKey(organizationId, configVersion));
     const hmacKey = this.hmacKey;
     if (
       this.client === undefined ||
@@ -280,15 +282,24 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         );
         if (result !== 1) return false;
       }
-      if (!allowed()) return false;
+      if (!allowed()) {
+        // The pre-write local copy must not survive a fence rejection.
+        forgetLocal();
+        return false;
+      }
       remember(false);
       return true;
     } catch {
       recordRedisUnavailable('jwks_cache');
-      if (!allowed()) return false;
+      if (!allowed()) {
+        forgetLocal();
+        return false;
+      }
       if (publication !== undefined) {
-        // A write failure is not a lost lease (#2111). Reads can still prove
-        // ownership; if they also fail, do not assume another process lost.
+        // A write failure is not a lost lease (#2111). When reads can prove
+        // ownership is lost or the generation moved, drop the result; when
+        // reads also fail, no invalidation was observed locally, so keep the
+        // freshly fetched set process-local until its original deadline.
         try {
           const [token, current] = await this.client.mget(
             jwksRefreshKey(organizationId),
@@ -299,10 +310,15 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
             token !== publication.ownerToken ||
             (current ?? '0') !== generation ||
             !allowed()
-          )
+          ) {
+            forgetLocal();
             return false;
+          }
         } catch {
-          return false;
+          if (!allowed()) {
+            forgetLocal();
+            return false;
+          }
         }
       }
       remember(true);
@@ -328,7 +344,6 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     const ownerToken = randomUUID();
     const until = performance.now() + JWKS_REFRESH_LEASE_SECONDS * 1_000;
     const wallUntil = this.now() + JWKS_REFRESH_LEASE_SECONDS * 1_000;
-    const epoch = this.invalidationEpoch;
     let available = false;
     if (this.client !== undefined && this.hmacKey !== undefined) {
       try {
@@ -348,8 +363,10 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         recordRedisUnavailable('jwks_cache');
       }
     }
-    if (epoch !== this.invalidationEpoch || until <= performance.now())
-      return { acquired: false, available: true };
+    // An invalidation observed during the await does not orphan the Redis
+    // lease: publication re-checks the observed generation and owner, so a
+    // stale-generation result is still fenced at publish time.
+    if (until <= performance.now()) return { acquired: false, available: true };
     putBounded(
       this.refreshOwners,
       organizationId,
