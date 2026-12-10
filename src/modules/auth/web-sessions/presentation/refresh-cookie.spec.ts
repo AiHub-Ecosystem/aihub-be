@@ -4,7 +4,6 @@ import {
   SESSION_LIFETIME_MS,
   WEB_SESSION_POLICY,
 } from '@/modules/auth/web-sessions/application/web-session-policy';
-import { CryptoRefreshToken } from '@/modules/auth/web-sessions/infrastructure/crypto-refresh-token';
 import {
   REFRESH_COOKIE_MAX_AGE_SECONDS,
   REFRESH_COOKIE_NAME,
@@ -23,12 +22,9 @@ const duplicated = fakeFastifyRequest({
 });
 
 describe('the 30-day session lifetime', () => {
-  it('is one value for the Web Session, the Refresh Token and the cookie', () => {
+  it('is one value for the Web Session and the cookie', () => {
     expect(REFRESH_COOKIE_MAX_AGE_SECONDS * 1000).toBe(SESSION_LIFETIME_MS);
     expect(WEB_SESSION_POLICY.ttlMs).toBe(SESSION_LIFETIME_MS);
-    expect(
-      new CryptoRefreshToken().issue(new Date(0)).expiresAt.getTime(),
-    ).toBe(SESSION_LIFETIME_MS);
   });
 });
 

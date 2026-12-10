@@ -22,8 +22,14 @@ import type {
 } from '@/modules/identity/user-assertions/application/user-assertion-crypto.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
+import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
 
 export const NOW = 1_700_000_000;
+
+/** The real Jose crypto, for specs that verify genuine signed assertions. */
+export function joseUserAssertionCrypto(): UserAssertionCryptoPort {
+  return new JoseUserAssertionCrypto();
+}
 
 export async function rejectedAuthCount(): Promise<number> {
   const line = (await getMetrics())

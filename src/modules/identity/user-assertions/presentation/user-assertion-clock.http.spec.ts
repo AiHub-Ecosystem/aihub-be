@@ -17,12 +17,12 @@ import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-asse
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
-import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
+import { joseUserAssertionCrypto } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
 
 const START = 1_700_000_000;
 
@@ -84,7 +84,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
       { findActiveByOrganizationId: async () => config },
       new UserAssertionVerifier(
         { resolve: async () => jwks, validateRemote: async () => jwks },
-        new JoseUserAssertionCrypto(),
+        joseUserAssertionCrypto(),
         replayMarkers,
         () => applicationNow,
       ),

@@ -468,22 +468,24 @@ module.exports = {
       to: { path: 'node_modules/@nestjs' },
     },
     {
+      // Specs included (#1819): a presentation spec that needs concrete
+      // infrastructure registers it through a test/support harness instead.
       name: 'presentation-no-infrastructure',
       severity: 'error',
       comment:
         'Controllers and presentation code call application ports, not adapters.',
       from: {
         path: '^src/.*[.]controller[.]ts$|^src/.*/presentation/',
-        pathNot: '[.]spec[.]ts$',
       },
       to: { path: '^src/.*/infrastructure/|^src/downstream/' },
     },
     {
+      // Specs included (#1819), mirroring the rule above.
       name: 'infrastructure-no-presentation',
       severity: 'error',
       comment:
         'Infrastructure implements application ports and points inward, not at presentation code.',
-      from: { path: '^src/.*/infrastructure/', pathNot: '[.]spec[.]ts$' },
+      from: { path: '^src/.*/infrastructure/' },
       to: { path: '^src/.*/presentation/' },
     },
     {

@@ -12,7 +12,6 @@ import type { ErrorEnvelope } from '@/common/errors/error-envelope';
 import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { WritingV2GradeResponseSchema } from '@/contracts/writing/v2/grading';
-import { providerOrganizationId } from '@/downstream/writing/v3/writing-v3-organization-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
@@ -21,6 +20,7 @@ import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/a
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
+import { providerOrganizationId } from '../../../../../test/support/downstream/writing-v3-organization-id.testing';
 import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
 import { withWritingErrorPriorityCapture } from '../../../../../test/support/fixtures/writing-error-priority-fixture';
 import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';

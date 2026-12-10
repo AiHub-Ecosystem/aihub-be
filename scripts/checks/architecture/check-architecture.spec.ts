@@ -735,6 +735,30 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       },
     },
     {
+      // #1819: the layer rules reach spec files; only the cross-module and
+      // cross-feature rules keep their spec exclusion.
+      name: 'a presentation spec importing an infrastructure file',
+      folder: '.tmp-layer-spec-presentation',
+      rule: 'presentation-no-infrastructure',
+      module: 'identity',
+      files: {
+        'presentation/probe.spec.ts':
+          "import { dependency } from '../infrastructure/dependency';\nvoid dependency;\n",
+        'infrastructure/dependency.ts': 'export const dependency = true;\n',
+      },
+    },
+    {
+      name: 'an infrastructure spec importing a presentation file',
+      folder: '.tmp-layer-spec-infrastructure',
+      rule: 'infrastructure-no-presentation',
+      module: 'identity',
+      files: {
+        'infrastructure/probe.spec.ts':
+          "import { dependency } from '../presentation/dependency';\nvoid dependency;\n",
+        'presentation/dependency.ts': 'export const dependency = true;\n',
+      },
+    },
+    {
       name: 'an auth feature importing another feature private file',
       folder: '.tmp-auth-feature-a',
       rule: 'no-auth-cross-feature-internal-import',
@@ -898,6 +922,25 @@ describe('dependency-cruiser layer and domain purity rules', () => {
     expect(
       lines.filter((line) => line.includes('application/local.ts')),
     ).toHaveLength(1);
+  });
+
+  /**
+   * #1819: the two layer rules carry no spec exclusion, so a presentation
+   * or infrastructure spec importing across the boundary fails the cruise
+   * (the fixture cases above prove it end to end). Cross-module and
+   * cross-feature rules keep theirs deliberately.
+   */
+  it('keeps spec files inside the presentation/infrastructure layer rules', () => {
+    for (const ruleName of [
+      'presentation-no-infrastructure',
+      'infrastructure-no-presentation',
+    ]) {
+      const rule = rules.find((candidate) => candidate.name === ruleName);
+      const pathNot = rule?.from.pathNot ?? [];
+      const patterns = Array.isArray(pathNot) ? pathNot : [pathNot];
+
+      expect(patterns.some((pattern) => pattern.includes('spec'))).toBe(false);
+    }
   });
 });
 
