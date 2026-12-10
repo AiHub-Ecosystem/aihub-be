@@ -44,98 +44,242 @@ export interface RouteCompatibilityEntry {
 const PUBLIC_ROUTE_ENTRIES = publicRouteEntries();
 const OPERATION_ENTRIES = operationEntries();
 
-interface OperationSuccessor {
-  readonly operationId: OperationId | null;
-  readonly impact: string;
-}
+type RouteSuccessorMetadata =
+  | { readonly kind: 'path'; readonly successorPath: string }
+  | {
+      readonly kind: 'operation';
+      readonly operationId: OperationId | null;
+      readonly impact: string;
+    };
 
 // Successor metadata lives beside the compatibility matrix so route and
 // operation ids are checked against their catalogs at compile time.
-const PUBLIC_ROUTE_SUCCESSORS: Readonly<
-  Partial<Record<PublicRouteId, string>>
+const ROUTE_SUCCESSORS: Readonly<
+  Partial<Record<RouteId, RouteSuccessorMetadata>>
 > = {
-  'auth.change_password': '/v2/auth/change-password',
-  'auth.close_account': '/v2/auth/close-account',
-  'auth.forgot_password': '/v2/auth/forgot-password',
-  'auth.login': '/v2/auth/login',
-  'auth.logout': '/v2/auth/logout',
-  'auth.mfa.enrollment': '/v2/auth/mfa/enrollment',
-  'auth.mfa.enrollment.confirm': '/v2/auth/mfa/enrollment/confirm',
-  'auth.mfa.recovery_codes.regenerate':
-    '/v2/auth/mfa/recovery-codes/regenerate',
-  'auth.mfa.remove': '/v2/auth/mfa',
-  'auth.mfa.status': '/v2/auth/mfa',
-  'auth.refresh': '/v2/auth/refresh',
-  'auth.register': '/v2/auth/register',
-  'auth.resend_verification': '/v2/auth/resend-verification',
-  'auth.reset_password': '/v2/auth/reset-password',
-  'auth.user_access_tokens.revoke': '/v2/auth/user-access-tokens/revoke',
-  'auth.verify_email': '/v2/auth/verify-email',
-  'auth.web_sessions.create': '/v2/auth/web-sessions',
-  'auth.web_sessions.exchange': '/v2/auth/web-sessions/exchange',
-  'auth.web_sessions.logout': '/v2/auth/web-sessions/logout',
-  'auth.web_sessions.verification': '/v2/auth/web-sessions/verification',
-  'me.avatar.read': '/v2/me/avatar',
-  'me.avatar.remove': '/v2/me/avatar',
-  'me.avatar.uploads.complete': '/v2/me/avatar/uploads/:assetId/complete',
-  'me.avatar.uploads.create': '/v2/me/avatar/uploads',
-  'me.profile.read': '/v2/me',
-  'organizations.apiKeys.create': '/v2/organizations/:organizationId/api-keys',
-  'organizations.apiKeys.list': '/v2/organizations/:organizationId/api-keys',
-  'organizations.apiKeys.revoke':
-    '/v2/organizations/:organizationId/api-keys/:apiKeyId',
-  'organizations.apiKeys.rotate':
-    '/v2/organizations/:organizationId/api-keys/:apiKeyId/rotate',
-  'organizations.auditEvents.list':
-    '/v2/organizations/:organizationId/audit-events',
-  'organizations.create': '/v2/organizations',
-  'organizations.identityConfig.read':
-    '/v2/organizations/:organizationId/identity-config',
-  'organizations.identityConfig.set':
-    '/v2/organizations/:organizationId/identity-config',
-  'organizations.invitations.accept': '/v2/organizations/invitations/accept',
-  'organizations.invitations.create':
-    '/v2/organizations/:organizationId/invitations',
-  'organizations.invitations.list':
-    '/v2/organizations/:organizationId/invitations',
-  'organizations.invitations.revoke':
-    '/v2/organizations/:organizationId/invitations/:invitationId',
-  'organizations.me.members.list': '/v2/organizations/me/members',
-  'organizations.members.change_role':
-    '/v2/organizations/:organizationId/members/:username',
-  'organizations.members.disable':
-    '/v2/organizations/:organizationId/members/:username',
-  'organizations.members.list': '/v2/organizations/:organizationId/members',
-  'organizations.members.transfer':
-    '/v2/organizations/:organizationId/members/:username/transfer',
-  'organizations.rename': '/v2/organizations/:organizationId',
-  'sandbox.assertions.mint': '/v2/sandbox/assertions',
-  'sandbox.demo-key.trial': '/v2/sandbox/demo/api-keys/trial',
-  'sandbox.demo-key.validate': '/v2/sandbox/demo/api-keys/validate',
-  'speaking.audioUploads.complete':
-    '/v2/speaking/audio/uploads/:assetId/complete',
-  'speaking.audioUploads.create': '/v2/speaking/audio/uploads',
-  'speaking.audioUploads.refresh':
-    '/v2/speaking/audio/uploads/:assetId/refresh',
-  'speaking.questions': '/v2/ielts/speaking/questions',
-  'writing.chartUploads.complete':
-    '/v2/ielts/writing/task1/chart-uploads/:assetId/complete',
-  'writing.chartUploads.create': '/v2/ielts/writing/task1/chart-uploads',
-  'writing.chartUploads.refresh':
-    '/v2/ielts/writing/task1/chart-uploads/:assetId/refresh',
+  'auth.change_password': {
+    kind: 'path',
+    successorPath: '/v2/auth/change-password',
+  },
+  'auth.close_account': {
+    kind: 'path',
+    successorPath: '/v2/auth/close-account',
+  },
+  'auth.forgot_password': {
+    kind: 'path',
+    successorPath: '/v2/auth/forgot-password',
+  },
+  'auth.login': { kind: 'path', successorPath: '/v2/auth/login' },
+  'auth.logout': { kind: 'path', successorPath: '/v2/auth/logout' },
+  'auth.mfa.enrollment': {
+    kind: 'path',
+    successorPath: '/v2/auth/mfa/enrollment',
+  },
+  'auth.mfa.enrollment.confirm': {
+    kind: 'path',
+    successorPath: '/v2/auth/mfa/enrollment/confirm',
+  },
+  'auth.mfa.recovery_codes.regenerate': {
+    kind: 'path',
+    successorPath: '/v2/auth/mfa/recovery-codes/regenerate',
+  },
+  'auth.mfa.remove': { kind: 'path', successorPath: '/v2/auth/mfa' },
+  'auth.mfa.status': { kind: 'path', successorPath: '/v2/auth/mfa' },
+  'auth.refresh': { kind: 'path', successorPath: '/v2/auth/refresh' },
+  'auth.register': { kind: 'path', successorPath: '/v2/auth/register' },
+  'auth.resend_verification': {
+    kind: 'path',
+    successorPath: '/v2/auth/resend-verification',
+  },
+  'auth.reset_password': {
+    kind: 'path',
+    successorPath: '/v2/auth/reset-password',
+  },
+  'auth.user_access_tokens.revoke': {
+    kind: 'path',
+    successorPath: '/v2/auth/user-access-tokens/revoke',
+  },
+  'auth.verify_email': { kind: 'path', successorPath: '/v2/auth/verify-email' },
+  'auth.web_sessions.create': {
+    kind: 'path',
+    successorPath: '/v2/auth/web-sessions',
+  },
+  'auth.web_sessions.exchange': {
+    kind: 'path',
+    successorPath: '/v2/auth/web-sessions/exchange',
+  },
+  'auth.web_sessions.logout': {
+    kind: 'path',
+    successorPath: '/v2/auth/web-sessions/logout',
+  },
+  'auth.web_sessions.verification': {
+    kind: 'path',
+    successorPath: '/v2/auth/web-sessions/verification',
+  },
+  'me.avatar.read': { kind: 'path', successorPath: '/v2/me/avatar' },
+  'me.avatar.remove': { kind: 'path', successorPath: '/v2/me/avatar' },
+  'me.avatar.uploads.complete': {
+    kind: 'path',
+    successorPath: '/v2/me/avatar/uploads/:assetId/complete',
+  },
+  'me.avatar.uploads.create': {
+    kind: 'path',
+    successorPath: '/v2/me/avatar/uploads',
+  },
+  'me.profile.read': { kind: 'path', successorPath: '/v2/me' },
+  'organizations.apiKeys.create': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/api-keys',
+  },
+  'organizations.apiKeys.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/api-keys',
+  },
+  'organizations.apiKeys.revoke': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/api-keys/:apiKeyId',
+  },
+  'organizations.apiKeys.rotate': {
+    kind: 'path',
+    successorPath:
+      '/v2/organizations/:organizationId/api-keys/:apiKeyId/rotate',
+  },
+  'organizations.auditEvents.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/audit-events',
+  },
+  'organizations.create': { kind: 'path', successorPath: '/v2/organizations' },
+  'organizations.identityConfig.read': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/identity-config',
+  },
+  'organizations.identityConfig.set': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/identity-config',
+  },
+  'organizations.invitations.accept': {
+    kind: 'path',
+    successorPath: '/v2/organizations/invitations/accept',
+  },
+  'organizations.invitations.create': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/invitations',
+  },
+  'organizations.invitations.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/invitations',
+  },
+  'organizations.invitations.revoke': {
+    kind: 'path',
+    successorPath:
+      '/v2/organizations/:organizationId/invitations/:invitationId',
+  },
+  'organizations.me.members.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/me/members',
+  },
+  'organizations.members.change_role': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/members/:username',
+  },
+  'organizations.members.disable': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/members/:username',
+  },
+  'organizations.members.list': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId/members',
+  },
+  'organizations.members.transfer': {
+    kind: 'path',
+    successorPath:
+      '/v2/organizations/:organizationId/members/:username/transfer',
+  },
+  'organizations.rename': {
+    kind: 'path',
+    successorPath: '/v2/organizations/:organizationId',
+  },
+  'sandbox.assertions.mint': {
+    kind: 'path',
+    successorPath: '/v2/sandbox/assertions',
+  },
+  'sandbox.demo-key.trial': {
+    kind: 'path',
+    successorPath: '/v2/sandbox/demo/api-keys/trial',
+  },
+  'sandbox.demo-key.validate': {
+    kind: 'path',
+    successorPath: '/v2/sandbox/demo/api-keys/validate',
+  },
+  'speaking.audioUploads.complete': {
+    kind: 'path',
+    successorPath: '/v2/speaking/audio/uploads/:assetId/complete',
+  },
+  'speaking.audioUploads.create': {
+    kind: 'path',
+    successorPath: '/v2/speaking/audio/uploads',
+  },
+  'speaking.audioUploads.refresh': {
+    kind: 'path',
+    successorPath: '/v2/speaking/audio/uploads/:assetId/refresh',
+  },
+  'speaking.questions': {
+    kind: 'path',
+    successorPath: '/v2/ielts/speaking/questions',
+  },
+  'writing.chartUploads.complete': {
+    kind: 'path',
+    successorPath: '/v2/ielts/writing/task1/chart-uploads/:assetId/complete',
+  },
+  'writing.chartUploads.create': {
+    kind: 'path',
+    successorPath: '/v2/ielts/writing/task1/chart-uploads',
+  },
+  'writing.chartUploads.refresh': {
+    kind: 'path',
+    successorPath: '/v2/ielts/writing/task1/chart-uploads/:assetId/refresh',
+  },
+  'writing.task1.grade': {
+    kind: 'operation',
+    operationId: 'writing.v2.task1.grade',
+    impact:
+      'Migrate to the Writing v3 response contract described in ADR-0143.',
+  },
+  'writing.task2.grade': {
+    kind: 'operation',
+    operationId: 'writing.v2.task2.grade',
+    impact:
+      'Migrate to the Writing v3 response contract described in ADR-0143.',
+  },
+  'speaking.grading': {
+    kind: 'operation',
+    operationId: 'speaking.v2.question-grading',
+    impact:
+      'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
+  },
+  'speaking.grading-json': {
+    kind: 'operation',
+    operationId: null,
+    impact:
+      'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
+  },
 };
 
-const PUBLIC_ROUTE_SUCCESSOR_BY_ID: ReadonlyMap<PublicRouteId, string> =
+const ROUTE_SUCCESSOR_BY_ID: ReadonlyMap<RouteId, RouteSuccessorMetadata> =
   new Map(
-    publicRouteEntries().flatMap(([id]) => {
-      const successorPath = PUBLIC_ROUTE_SUCCESSORS[id];
-      return successorPath === undefined ? [] : [[id, successorPath] as const];
+    [
+      ...publicRouteEntries().map(([id]) => id),
+      ...operationEntries().map(([id]) => id),
+    ].flatMap((id) => {
+      const successor = ROUTE_SUCCESSORS[id];
+      return successor === undefined ? [] : [[id, successor] as const];
     }),
   );
 
 /** Compatible successor path for a non-dispatch public route, when declared. */
 export function successorPathForRoute(id: PublicRouteId): string | undefined {
-  return PUBLIC_ROUTE_SUCCESSOR_BY_ID.get(id);
+  const successor = ROUTE_SUCCESSOR_BY_ID.get(id);
+  return successor?.kind === 'path' ? successor.successorPath : undefined;
 }
 
 /** All paths served by one compatible public-route handler. */
@@ -147,42 +291,10 @@ export function compatibleRoutePaths(id: PublicRouteId): string[] {
     : [route.path, successorPath];
 }
 
-const OPERATION_SUCCESSORS: Readonly<
-  Partial<Record<OperationId, OperationSuccessor>>
-> = {
-  'writing.task1.grade': {
-    operationId: 'writing.v2.task1.grade',
-    impact:
-      'Migrate to the Writing v3 response contract described in ADR-0143.',
-  },
-  'writing.task2.grade': {
-    operationId: 'writing.v2.task2.grade',
-    impact:
-      'Migrate to the Writing v3 response contract described in ADR-0143.',
-  },
-  'speaking.grading': {
-    operationId: 'speaking.v2.question-grading',
-    impact:
-      'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
-  },
-  'speaking.grading-json': {
-    operationId: null,
-    impact:
-      'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
-  },
-};
-
-const OPERATION_SUCCESSOR_BY_ID: ReadonlyMap<RouteId, OperationSuccessor> =
-  new Map(
-    operationEntries().flatMap(([id]) => {
-      const successor = OPERATION_SUCCESSORS[id];
-      return successor === undefined ? [] : [[id, successor] as const];
-    }),
-  );
-
 /** Client impact for a retired route with an explicit retirement decision. */
 export function clientImpactForRoute(id: RouteId): string | undefined {
-  return OPERATION_SUCCESSOR_BY_ID.get(id)?.impact;
+  const successor = ROUTE_SUCCESSOR_BY_ID.get(id);
+  return successor?.kind === 'operation' ? successor.impact : undefined;
 }
 
 function documentationTarget(
@@ -205,7 +317,9 @@ export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
       : documentationTarget(id, route.method, successorPath);
   }
 
-  const targetId = OPERATION_SUCCESSOR_BY_ID.get(id)?.operationId;
+  const successor = ROUTE_SUCCESSOR_BY_ID.get(id);
+  const targetId =
+    successor?.kind === 'operation' ? successor.operationId : undefined;
   if (targetId === undefined || targetId === null) return undefined;
   const target = OPERATION_CATALOG[targetId];
   if (target === undefined)

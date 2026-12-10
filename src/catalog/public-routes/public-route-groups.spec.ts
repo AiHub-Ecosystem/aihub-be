@@ -19,6 +19,10 @@ import {
 import { isRecord } from '@/common/is-record';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
+import {
+  statesMigrationEnd,
+  v2GuideSections,
+} from '../../../scripts/ci/api-compatibility/check-major-lifecycle.mjs';
 import { servedRouteShapes } from '../../../test/support/fixtures/route-handler-statuses';
 import { AUTH_PUBLIC_ROUTES, WEB_SESSION_PUBLIC_ROUTES } from './auth';
 import {
@@ -165,23 +169,12 @@ describe('public route registry groups', () => {
       join(__dirname, '../../../docs/integration-guide.md'),
       'utf8',
     );
-    const v2Sections = guide
-      .split(/\n(?=##{2,3} )/u)
-      .filter(
-        (section) =>
-          /^#{2,3} .*`\/v2`/u.test(section) ||
-          /^#{2,3} .*Async .*grading jobs/iu.test(section),
-      );
-    for (const section of v2Sections) {
+    for (const section of v2GuideSections(guide)) {
       const mentionedV1Paths = [
         ...new Set(section.match(/`\/v1\/[^`]+`/gu) ?? []),
       ];
       if (mentionedV1Paths.length === 0) continue;
-      const statesMigrationEnd =
-        /sunset|retire[sd]?|end date|instead|do not use|no direct successor/iu.test(
-          section,
-        );
-      expect(statesMigrationEnd).toBe(true);
+      expect(statesMigrationEnd(section)).toBe(true);
     }
   });
 
