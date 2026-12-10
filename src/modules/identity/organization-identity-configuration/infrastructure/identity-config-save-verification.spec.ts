@@ -6,7 +6,7 @@ import type {
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { SetOrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/set-organization-identity-config';
-import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
 import type {
   JwksCacheEntry,
   JwksCachePort,

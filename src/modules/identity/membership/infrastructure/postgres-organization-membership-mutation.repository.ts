@@ -1,5 +1,4 @@
 import { isRecord } from '@/common/is-record';
-import { recordOrganizationAuditEvent } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import { demotesOrganizationMembershipRole } from '@/modules/identity/membership/application/organization-membership.mutation-policy';
 import type {
   ChangeOrganizationMemberRoleInput,
@@ -11,6 +10,7 @@ import {
   invalidIdentityData,
   membershipRoleValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import { recordOrganizationAuditEvent } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

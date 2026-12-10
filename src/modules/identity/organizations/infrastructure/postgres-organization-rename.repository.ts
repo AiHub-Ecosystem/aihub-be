@@ -1,5 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
-import type { OrganizationAuditDraft } from '@/modules/identity/audit/domain/organization-audit-event';
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
 import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/application/organization-membership.authorization';
 import type {
   OrganizationRenameRecordPort,
@@ -9,11 +9,6 @@ import type {
 
 import { isRecord } from '@/common/is-record';
 import {
-  auditStamp,
-  recordOrganizationAuditDenial,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
-import {
   identityStoreUnavailable,
   invalidIdentityData,
   membershipRoleValue,
@@ -21,6 +16,11 @@ import {
   organizationStatusValue,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditDenial,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

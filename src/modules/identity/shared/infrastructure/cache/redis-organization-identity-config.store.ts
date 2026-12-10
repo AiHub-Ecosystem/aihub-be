@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { isRecord } from '@/common/is-record';
 import { recordRedisUnavailable } from '@/common/observability/metrics/redis-unavailable-metric';
-import { parsePublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import { parsePublicJsonWebKeySet } from '@/modules/identity/shared/domain/organization-identity-config';
 import {
   signIdentityCacheEntry,
   verifyIdentityCacheEntry,

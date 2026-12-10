@@ -7,13 +7,9 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import type { IdentityConfigStatus } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { IdentityConfigStatus } from '@/modules/identity/shared/domain/organization-identity-config';
 
 import { isRecord } from '@/common/is-record';
-import {
-  auditStamp,
-  recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import {
   identityStoreError,
   identityStoreUnavailable,
@@ -22,6 +18,10 @@ import {
   membershipStatusValue,
   organizationStatusValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import {
   type IdentityRepositoryClient,
   identityRows,

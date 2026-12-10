@@ -1,6 +1,6 @@
 import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 
-import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
 import { JoseUserAssertionCrypto } from './jose-user-assertion-crypto';
 
 describe('JoseUserAssertionCrypto', () => {

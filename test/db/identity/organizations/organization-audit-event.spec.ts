@@ -9,8 +9,8 @@ import type {
   OrganizationAuditEventFilter,
   OrganizationAuditEventPosition,
 } from '@/modules/identity/audit/application/organization-audit-event-read.port';
-import { organizationAuditEventId } from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
 import { PostgresOrganizationAuditReadRepository } from '@/modules/identity/audit/infrastructure/postgres-organization-audit-read.repository';
+import { organizationAuditEventId } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 
 import { createTestPool, resetIdentityTables } from '../../shared/database';
 

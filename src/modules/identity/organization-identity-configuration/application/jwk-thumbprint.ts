@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
 
 /**
  * RFC 7638 thumbprint of a public JWK: SHA-256 over the key's required

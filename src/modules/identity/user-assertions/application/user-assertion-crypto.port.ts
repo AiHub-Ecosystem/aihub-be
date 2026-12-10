@@ -1,4 +1,4 @@
-import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
 
 export interface UserAssertionProtectedHeader {
   readonly alg: unknown;

@@ -30,7 +30,7 @@ import {
 import {
   auditStamp,
   recordOrganizationAuditEvent,
-} from '@/modules/identity/audit/infrastructure/organization-audit-event.store';
+} from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
 import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
