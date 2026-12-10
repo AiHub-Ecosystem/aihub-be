@@ -9,7 +9,7 @@ import {
   type IdentityConfigStatus,
   isSafeJwksUrl,
   parsePublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+} from '@/modules/identity/shared/domain/organization-identity-config';
 import {
   dateValue,
   nullableStringValue,

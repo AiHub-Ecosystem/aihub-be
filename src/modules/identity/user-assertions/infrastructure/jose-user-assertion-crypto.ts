@@ -7,8 +7,8 @@ import {
   importJWK,
 } from 'jose';
 
-import type { PublicJsonWebKey } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import { malformedUserAssertionPayload } from '@/modules/identity/shared/application/user-identity-errors';
+import type { PublicJsonWebKey } from '@/modules/identity/shared/domain/organization-identity-config';
 import type {
   UserAssertionCryptoPort,
   UserAssertionProtectedHeader,

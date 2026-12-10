@@ -2,14 +2,14 @@ import { AppError } from '@/common/errors/app-error';
 import { isEndUserId } from '@/common/security/end-user-id';
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
-  type PublicJsonWebKey,
-  type PublicJsonWebKeySet,
-  parsePublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
-import {
   identityProviderUnavailable,
   invalidSignedUserAssertion,
 } from '@/modules/identity/shared/application/user-identity-errors';
+import {
+  type PublicJsonWebKey,
+  type PublicJsonWebKeySet,
+  parsePublicJsonWebKeySet,
+} from '@/modules/identity/shared/domain/organization-identity-config';
 import { SANDBOX_ASSERTION_AUDIENCE } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-signer.port';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
 import type {

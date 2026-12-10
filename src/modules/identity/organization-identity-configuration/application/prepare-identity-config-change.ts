@@ -1,13 +1,13 @@
 import { invalidRequest } from '@/common/errors/invalid-request';
 import {
-  IDENTITY_CONFIG_ALGORITHMS,
-  isSafeJwksUrl,
-  parsePublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
-import {
   invalidJwks,
   unsafeJwksUrl,
 } from '@/modules/identity/shared/application/jwks-errors';
+import {
+  IDENTITY_CONFIG_ALGORITHMS,
+  isSafeJwksUrl,
+  parsePublicJsonWebKeySet,
+} from '@/modules/identity/shared/domain/organization-identity-config';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { jsonWebKeyThumbprint } from './jwk-thumbprint';
 import type {

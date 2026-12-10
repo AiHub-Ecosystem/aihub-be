@@ -7,7 +7,7 @@ import type {
   SaveOrganizationIdentityConfigResult,
   StoredOrganizationIdentityConfig,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-import type { IdentityConfigStatus } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { IdentityConfigStatus } from '@/modules/identity/shared/domain/organization-identity-config';
 
 import { isRecord } from '@/common/is-record';
 import {

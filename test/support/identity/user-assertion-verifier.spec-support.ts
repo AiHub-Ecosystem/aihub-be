@@ -14,7 +14,7 @@ import type { OrganizationIdentityConfig } from '@/modules/identity/organization
 import type {
   PublicJsonWebKey,
   PublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+} from '@/modules/identity/shared/domain/organization-identity-config';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import type {
   UserAssertionCryptoPort,

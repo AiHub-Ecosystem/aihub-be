@@ -3,7 +3,7 @@ import type {
   IdentityConfigAlgorithm,
   IdentityConfigStatus,
   PublicJsonWebKeySet,
-} from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+} from '@/modules/identity/shared/domain/organization-identity-config';
 
 export type {
   IdentityConfigAlgorithm,

@@ -5,7 +5,7 @@ import type {
   RuntimeConfiguration,
   RuntimeConnectionConfiguration,
 } from '@/config/runtime-configuration';
-import type { IdentityConfigAlgorithm } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
+import type { IdentityConfigAlgorithm } from '@/modules/identity/shared/domain/organization-identity-config';
 
 /**
  * The key this deployment signs sandbox assertions with.
