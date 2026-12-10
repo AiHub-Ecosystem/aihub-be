@@ -237,7 +237,9 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
       // whose registration an observed invalidation cleared.
       (publication === undefined ||
         this.ownsRefresh(organizationId, publication.ownerToken));
-    if (remainingMs <= 0 || !allowed()) return false;
+    if (remainingMs <= 0 || !allowed()) {
+      return false;
+    }
 
     const remember = (unpersisted: boolean) =>
       this.rememberJwks(
@@ -284,7 +286,9 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
           Math.floor(entry.staleUntil),
           generation,
         );
-        if (result !== 1) return false;
+        if (result !== 1) {
+          return false;
+        }
       }
       if (!allowed()) {
         // The pre-write local copy must not survive a fence rejection.
@@ -364,13 +368,29 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
           // atomic at publish time, so a rotated lease still fences it out.
           // Registering it locally keeps the invalidation fence meaningful:
           // an observed invalidation clears the registry and fences the
-          // borrowed publication too.
+          // borrowed publication too. A holder token this process acquired
+          // itself (and still holds) is reacquisition, not peer contention:
+          // sequential loads in one process must not lock themselves out.
           const holder = await this.client
             .get(jwksRefreshKey(organizationId))
             .catch(() => null);
           if (holder === null) {
             this.refreshOwners.delete(organizationId);
             return { acquired: false, available: true };
+          }
+          const previous = this.refreshOwners.get(organizationId);
+          if (
+            previous?.token === holder &&
+            previous.until > performance.now() &&
+            previous.wallUntil > this.now()
+          ) {
+            putBounded(
+              this.refreshOwners,
+              organizationId,
+              previous,
+              MAX_LOCAL_JWKS_ENTRIES,
+            );
+            return { acquired: true, available: true, ownerToken: holder };
           }
           putBounded(
             this.refreshOwners,

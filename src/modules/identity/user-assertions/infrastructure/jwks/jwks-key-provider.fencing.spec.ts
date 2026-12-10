@@ -96,6 +96,34 @@ describe('JWKS publication across real cache adapters', () => {
     });
   });
 
+  it('rejects a forged cached JWKS and still loads the real set under a held lease', async () => {
+    const h = harness();
+    await h.peer.tryAcquireRefresh('org_acme');
+    h.redis.values.set(
+      'aihub:v1:jwks:org_acme:1:0',
+      JSON.stringify({
+        jwks: keys('forged'),
+        freshUntil: h.wall() + 60_000,
+        staleUntil: h.wall() + 120_000,
+      }),
+    );
+    h.redis.expiresAt.set('aihub:v1:jwks:org_acme:1:0', h.wall() + 120_000);
+    const provider = new JwksKeyProvider(
+      h.store,
+      async () => new Response(JSON.stringify(keys('real'))),
+      publicLookup(),
+    );
+
+    await expect(h.resolve(provider)).resolves.toEqual(keys('real'));
+    await expect(
+      provider.resolve({
+        organizationId: 'org_acme',
+        config: remoteConfig,
+        forceRefresh: true,
+      }),
+    ).resolves.toEqual(keys('real'));
+  });
+
   it('fences a lease-expired fetch from shared, local, and waiting request results', async () => {
     const h = harness();
     const started = deferred<void>();
