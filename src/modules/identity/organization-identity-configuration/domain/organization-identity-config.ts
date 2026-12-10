@@ -1,5 +1,11 @@
 export const IDENTITY_CONFIG_ALGORITHMS = ['RS256', 'ES256'] as const;
 
+/**
+ * The largest customer JWKS a supported key-rotation overlap needs. The byte
+ * ceiling is separate; exceeding either one rejects the whole document.
+ */
+export const JWKS_MAX_PUBLIC_KEYS = 16;
+
 export type IdentityConfigAlgorithm =
   (typeof IDENTITY_CONFIG_ALGORITHMS)[number];
 
@@ -76,48 +82,47 @@ function hasUsableKeyMetadata(key: Record<string, unknown>): boolean {
   return true;
 }
 
+export function isPublicJsonWebKey(value: unknown): value is PublicJsonWebKey {
+  if (
+    !isRecord(value) ||
+    !hasPublicKeyMaterial(value) ||
+    !hasUsableKeyMetadata(value) ||
+    Object.keys(value).some((member) => PRIVATE_JWK_MEMBERS.has(member))
+  ) {
+    return false;
+  }
+
+  if (
+    value['alg'] !== undefined &&
+    value['alg'] !== 'RS256' &&
+    value['alg'] !== 'ES256'
+  ) {
+    return false;
+  }
+
+  return !(
+    (value['alg'] === 'RS256' && value['kty'] !== 'RSA') ||
+    (value['alg'] === 'ES256' && value['kty'] !== 'EC')
+  );
+}
+
 export function parsePublicJsonWebKeySet(
   value: unknown,
 ): PublicJsonWebKeySet | undefined {
   if (
     !isRecord(value) ||
     !Array.isArray(value['keys']) ||
-    value['keys'].length === 0
+    value['keys'].length === 0 ||
+    value['keys'].length > JWKS_MAX_PUBLIC_KEYS
   ) {
     return undefined;
   }
 
   const keys: PublicJsonWebKey[] = [];
   for (const candidate of value['keys']) {
-    if (
-      !isRecord(candidate) ||
-      !hasPublicKeyMaterial(candidate) ||
-      !hasUsableKeyMetadata(candidate)
-    ) {
+    if (!isPublicJsonWebKey(candidate)) {
       return undefined;
     }
-
-    if (
-      Object.keys(candidate).some((member) => PRIVATE_JWK_MEMBERS.has(member))
-    ) {
-      return undefined;
-    }
-
-    if (
-      candidate['alg'] !== undefined &&
-      candidate['alg'] !== 'RS256' &&
-      candidate['alg'] !== 'ES256'
-    ) {
-      return undefined;
-    }
-
-    if (
-      (candidate['alg'] === 'RS256' && candidate['kty'] !== 'RSA') ||
-      (candidate['alg'] === 'ES256' && candidate['kty'] !== 'EC')
-    ) {
-      return undefined;
-    }
-
     keys.push({ ...candidate });
   }
 
@@ -125,10 +130,11 @@ export function parsePublicJsonWebKeySet(
 }
 
 /**
- * The one rule for a customer JWKS URL: HTTPS with no embedded credentials.
- * Saving a configuration, reading one back, and fetching the keys all ask this
- * function, so they cannot disagree on what a safe URL is. Whether the host
- * resolves to a public address is a network question the fetcher answers.
+ * The one rule for a customer JWKS URL: HTTPS on port 443 with no embedded
+ * credentials. Saving a configuration, reading one back, and fetching the keys
+ * all ask this function, so they cannot disagree on what a safe URL is. Whether
+ * the host resolves to a public address is a network question the fetcher
+ * answers. A non-default port is refused before that question is asked.
  */
 export function isSafeJwksUrl(value: string | URL): boolean {
   let url: URL;
@@ -140,6 +146,7 @@ export function isSafeJwksUrl(value: string | URL): boolean {
   return (
     url.protocol === 'https:' &&
     url.username.length === 0 &&
-    url.password.length === 0
+    url.password.length === 0 &&
+    (url.port.length === 0 || url.port === '443')
   );
 }

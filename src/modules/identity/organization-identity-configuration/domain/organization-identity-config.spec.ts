@@ -40,12 +40,36 @@ describe('organization identity configuration invariants', () => {
   ])('rejects a non-public or incomplete JWKS: %p', (value) => {
     expect(parsePublicJsonWebKeySet(value)).toBeUndefined();
   });
+
+  it('rejects the whole document when one candidate is unusable', () => {
+    expect(
+      parsePublicJsonWebKeySet({ keys: [rsaKey, { ...rsaKey, use: 'enc' }] }),
+    ).toBeUndefined();
+  });
+
+  it('accepts a JWKS at the 16-key ceiling', () => {
+    const keys = Array.from({ length: 16 }, (_, index) => ({
+      ...rsaKey,
+      kid: `rsa-${index}`,
+    }));
+
+    expect(parsePublicJsonWebKeySet({ keys })).toEqual({ keys });
+  });
+
+  it('rejects a JWKS above the 16-key ceiling without truncating it', () => {
+    const keys = Array.from({ length: 17 }, (_, index) => ({
+      ...rsaKey,
+      kid: `rsa-${index}`,
+    }));
+
+    expect(parsePublicJsonWebKeySet({ keys })).toBeUndefined();
+  });
 });
 
 describe('isSafeJwksUrl', () => {
   it.each([
     'https://idp.example.com/.well-known/jwks.json',
-    'https://idp.example.com:8443/jwks',
+    'https://idp.example.com:443/jwks',
   ])('accepts %s', (value) => {
     expect(isSafeJwksUrl(value)).toBe(true);
     expect(isSafeJwksUrl(new URL(value))).toBe(true);
@@ -57,6 +81,8 @@ describe('isSafeJwksUrl', () => {
     'https://user@idp.example.com/jwks',
     'https://user:secret@idp.example.com/jwks',
     'https://:secret@idp.example.com/jwks',
+    'https://idp.example.com:8443/jwks',
+    'https://idp.example.com:80/jwks',
     'not a url',
     '',
   ])('refuses %p', (value) => {

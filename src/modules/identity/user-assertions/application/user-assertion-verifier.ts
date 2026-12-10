@@ -2,9 +2,10 @@ import { AppError } from '@/common/errors/app-error';
 import { isEndUserId } from '@/common/security/end-user-id';
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
+  JWKS_MAX_PUBLIC_KEYS,
   type PublicJsonWebKey,
   type PublicJsonWebKeySet,
-  parsePublicJsonWebKeySet,
+  isPublicJsonWebKey,
 } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
 import { SANDBOX_ASSERTION_AUDIENCE } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-signer.port';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
@@ -80,19 +81,26 @@ function selectKey(
   algorithm: 'RS256' | 'ES256',
   kid: string | undefined,
 ): PublicJsonWebKey | undefined {
-  const matches = keys.filter((key) => {
-    if (parsePublicJsonWebKeySet({ keys: [key] }) === undefined) {
-      return false;
+  // Count raw candidates before filtering so unusable keys cannot evade the cap.
+  if (keys.length > JWKS_MAX_PUBLIC_KEYS) {
+    return undefined;
+  }
+
+  let match: PublicJsonWebKey | undefined;
+  for (const key of keys) {
+    if (
+      !isPublicJsonWebKey(key) ||
+      !matchesAlgorithm(key, algorithm) ||
+      (kid !== undefined && key['kid'] !== kid)
+    ) {
+      continue;
     }
-
-    if (!matchesAlgorithm(key, algorithm)) {
-      return false;
+    if (match !== undefined) {
+      return undefined;
     }
-
-    return kid === undefined || key['kid'] === kid;
-  });
-
-  return matches.length === 1 ? matches[0] : undefined;
+    match = key;
+  }
+  return match;
 }
 
 function protectedHeader(

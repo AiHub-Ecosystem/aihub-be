@@ -3,7 +3,7 @@ import {
   recordJwksRefreshFailure,
 } from '@/common/observability/metrics/metrics';
 import type { PublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
-
+import { identityProviderUnavailable } from '@/modules/identity/user-assertions/application/user-identity-errors';
 import type { DnsResolverFactory } from './jwks-host-safety';
 import { type JwksFetcher, fetchRemoteJwks } from './jwks-remote-fetch';
 import {
@@ -11,10 +11,16 @@ import {
   JwksCapacityError,
 } from './jwks-resolution-steps';
 
+export interface FetchedJwks {
+  readonly jwks: PublicJsonWebKeySet;
+  readonly fetchedAt: number;
+  readonly fetchedAtElapsed: number;
+}
+
 export function fetchRemoteJwksForOrganization(
   flights: Map<
     string,
-    { readonly key: string; readonly promise: Promise<PublicJsonWebKeySet> }
+    { readonly key: string; readonly promise: Promise<FetchedJwks> }
   >,
   reservations: Map<string, string>,
   fetcher: JwksFetcher,
@@ -22,7 +28,8 @@ export function fetchRemoteJwksForOrganization(
   organizationId: string,
   url: string,
   key = url,
-): Promise<PublicJsonWebKeySet> {
+  now: () => number = Date.now,
+): Promise<FetchedJwks> {
   const existing = flights.get(organizationId);
   if (existing !== undefined) {
     if (existing.key !== key) return Promise.reject(new JwksCapacityError());
@@ -41,22 +48,30 @@ export function fetchRemoteJwksForOrganization(
     return Promise.reject(new JwksCapacityError());
   }
 
-  let flight: {
-    readonly key: string;
-    readonly promise: Promise<PublicJsonWebKeySet>;
-  };
+  let fetched: FetchedJwks | undefined;
   const promise = Promise.resolve()
-    .then(() => fetchRemoteJwks(url, fetcher, resolverFactory))
+    .then(() =>
+      fetchRemoteJwks(url, fetcher, resolverFactory, (jwks) => {
+        // Capture before dispatcher cleanup or a waiter can delay publication.
+        fetched = {
+          jwks,
+          fetchedAt: now(),
+          fetchedAtElapsed: performance.now(),
+        };
+      }),
+    )
+    .then(() => {
+      if (fetched === undefined) throw identityProviderUnavailable();
+      return fetched;
+    })
     .catch((error: unknown) => {
       recordJwksRefreshFailure();
       throw error;
     })
     .finally(() => {
-      if (flights.get(organizationId) === flight) {
+      if (flights.get(organizationId)?.promise === promise)
         flights.delete(organizationId);
-      }
     });
-  flight = { key, promise };
-  flights.set(organizationId, flight);
+  flights.set(organizationId, { key, promise });
   return promise;
 }

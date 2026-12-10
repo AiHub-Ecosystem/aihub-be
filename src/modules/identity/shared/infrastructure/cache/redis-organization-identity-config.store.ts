@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { isRecord } from '@/common/is-record';
 import { recordRedisUnavailable } from '@/common/observability/metrics/redis-unavailable-metric';
 import { parsePublicJsonWebKeySet } from '@/modules/identity/organization-identity-configuration/domain/organization-identity-config';
@@ -7,13 +9,31 @@ import {
 } from '@/modules/identity/shared/infrastructure/identity-cache-envelope';
 import { recordIdentityCacheIntegrityRejection } from '@/modules/identity/shared/infrastructure/identity-cache-integrity-metric';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
-import type {
-  JwksCacheEntry,
-  JwksCachePort,
-  JwksCacheSnapshot,
-  JwksRefreshLock,
+import {
+  JWKS_STALE_WINDOW_MS,
+  type JwksCacheEntry,
+  type JwksCachePort,
+  type JwksCachePublication,
+  type JwksCacheSnapshot,
+  type JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import { putBounded } from './local-cache-policy';
+
+/**
+ * Publishes a refresh result only while the caller still owns the
+ * Organization's refresh lease. A late writer cannot overwrite a newer set.
+ */
+export const JWKS_CACHE_FENCED_SET_SCRIPT = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+if (redis.call('GET', KEYS[3]) or '0') ~= ARGV[4] then return 0 end
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+if tonumber(ARGV[3]) <= now then return 0 end
+redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[3])
+return 1
+`;
+
+const JWKS_REFRESH_LEASE_SECONDS = 300;
 
 function jwksKey(
   organizationId: string,
@@ -37,6 +57,7 @@ interface LocalJwksEntry {
   readonly generation: string;
   readonly entry: JwksCacheEntry;
   readonly expiresAt: number;
+  readonly freshExpiresAt: number;
   // A keyset this process fetched but could not write; it outranks Redis (#2111).
   readonly unpersisted: boolean;
 }
@@ -71,6 +92,30 @@ function parseJwksCacheEntry(value: unknown): JwksCacheEntry | undefined {
  */
 export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
   private readonly localJwks = new Map<string, LocalJwksEntry>();
+  private readonly refreshOwners = new Map<
+    string,
+    {
+      token: string;
+      until: number;
+      wallUntil: number;
+      shared: boolean;
+    }
+  >();
+  private readonly generations = new Map<string, string>();
+  private invalidationEpoch = 0;
+  private wallTime = Date.now();
+  private elapsedTime = performance.now();
+
+  // A process clock floor: elapsed time keeps advancing when the wall clock retreats.
+  private now(): number {
+    const elapsed = performance.now();
+    this.wallTime = Math.max(
+      Date.now(),
+      this.wallTime + elapsed - this.elapsedTime,
+    );
+    this.elapsedTime = elapsed;
+    return this.wallTime;
+  }
 
   constructor(
     private readonly client: RedisIdentityClient | undefined,
@@ -86,10 +131,15 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     }
 
     try {
+      const startedEpoch = this.invalidationEpoch;
       const currentGeneration = await this.client.get(
         jwksGenerationKey(organizationId),
       );
+      if (startedEpoch !== this.invalidationEpoch)
+        return this.localJwksOrEmpty(organizationId, configVersion);
       const generation = currentGeneration ?? '0';
+      this.observeGeneration(organizationId, generation);
+      const readEpoch = this.invalidationEpoch;
       const unpersisted = this.readLocalJwks(
         organizationId,
         configVersion,
@@ -127,13 +177,19 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
       }
       const lookupStartedAt = performance.now();
       const remainingMs = Math.min(
+        JWKS_STALE_WINDOW_MS,
         await this.client.pttl(cacheKey),
-        entry.staleUntil - Date.now(),
+        entry.staleUntil - this.now(),
       );
       if (remainingMs <= 0) {
         await this.client.del(cacheKey);
         return this.localJwksOrEmpty(organizationId, configVersion, generation);
       }
+      const freshExpiresAt =
+        lookupStartedAt +
+        Math.min(remainingMs, Math.max(0, entry.freshUntil - this.now()));
+      if (readEpoch !== this.invalidationEpoch)
+        return this.localJwksOrEmpty(organizationId, configVersion);
       this.rememberJwks(
         organizationId,
         configVersion,
@@ -141,8 +197,9 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
         entry,
         false,
         lookupStartedAt + remainingMs,
+        freshExpiresAt,
       );
-      return { generation, entry };
+      return this.localJwksOrEmpty(organizationId, configVersion, generation);
     } catch {
       recordRedisUnavailable('jwks_cache');
       return this.localJwksOrEmpty(organizationId, configVersion);
@@ -154,41 +211,102 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     configVersion: string,
     generation: string,
     entry: JwksCacheEntry,
-  ): Promise<void> {
-    // ponytail: until it expires or a write lands, a newer keyset a peer wrote
-    // to Redis stays hidden here, and eviction from the bounded map loses this
-    // one; carry a fetch time in the entry if that bites (#2111).
-    this.rememberJwks(organizationId, configVersion, generation, entry, true);
-    const hmacKey = this.hmacKey;
-    if (
-      this.client === undefined ||
-      hmacKey === undefined ||
-      entry.staleUntil <= Date.now()
-    ) {
-      return;
-    }
-
-    const ttlSeconds = Math.max(
-      1,
-      Math.ceil((entry.staleUntil - Date.now()) / 1_000),
+    publication?: JwksCachePublication,
+  ): Promise<boolean> {
+    const startedAt = performance.now();
+    const remainingMs = Math.min(
+      JWKS_STALE_WINDOW_MS,
+      entry.staleUntil - this.now(),
+      (publication?.staleUntilElapsed ?? Infinity) - startedAt,
     );
-    const cacheKey = jwksKey(organizationId, configVersion, generation);
-    try {
-      await this.client.set(
-        cacheKey,
-        signIdentityCacheEntry(hmacKey, 'jwks', cacheKey, entry),
-        'EX',
-        ttlSeconds,
-      );
+    const expiresAt = startedAt + remainingMs;
+    const freshExpiresAt = Math.min(
+      expiresAt,
+      publication?.freshUntilElapsed ?? Infinity,
+      startedAt + Math.max(0, entry.freshUntil - this.now()),
+    );
+    const epoch = this.invalidationEpoch;
+    const allowed = () =>
+      epoch === this.invalidationEpoch &&
+      expiresAt > performance.now() &&
+      (this.generations.get(organizationId) ?? generation) === generation &&
+      (publication === undefined ||
+        this.ownsRefresh(organizationId, publication.ownerToken));
+    if (remainingMs <= 0 || !allowed()) return false;
+
+    const remember = (unpersisted: boolean) =>
       this.rememberJwks(
         organizationId,
         configVersion,
         generation,
         entry,
-        false,
+        unpersisted,
+        expiresAt,
+        freshExpiresAt,
       );
+    const owner = this.refreshOwners.get(organizationId);
+    const hmacKey = this.hmacKey;
+    if (
+      this.client === undefined ||
+      hmacKey === undefined ||
+      (publication !== undefined && owner?.shared === false)
+    ) {
+      remember(true);
+      return true;
+    }
+
+    const cacheKey = jwksKey(organizationId, configVersion, generation);
+    const serialized = signIdentityCacheEntry(hmacKey, 'jwks', cacheKey, entry);
+    if (publication === undefined) remember(true);
+    try {
+      if (publication === undefined) {
+        await this.client.set(
+          cacheKey,
+          serialized,
+          'EX',
+          Math.max(1, Math.floor(remainingMs / 1_000)),
+        );
+      } else {
+        const result = await this.client.eval(
+          JWKS_CACHE_FENCED_SET_SCRIPT,
+          3,
+          jwksRefreshKey(organizationId),
+          cacheKey,
+          jwksGenerationKey(organizationId),
+          publication.ownerToken,
+          serialized,
+          Math.floor(entry.staleUntil),
+          generation,
+        );
+        if (result !== 1) return false;
+      }
+      if (!allowed()) return false;
+      remember(false);
+      return true;
     } catch {
       recordRedisUnavailable('jwks_cache');
+      if (!allowed()) return false;
+      if (publication !== undefined) {
+        // A write failure is not a lost lease (#2111). Reads can still prove
+        // ownership; if they also fail, do not assume another process lost.
+        try {
+          const [token, current] = await this.client.mget(
+            jwksRefreshKey(organizationId),
+            jwksGenerationKey(organizationId),
+          );
+          this.observeGeneration(organizationId, current ?? '0');
+          if (
+            token !== publication.ownerToken ||
+            (current ?? '0') !== generation ||
+            !allowed()
+          )
+            return false;
+        } catch {
+          return false;
+        }
+      }
+      remember(true);
+      return true;
     }
   }
 
@@ -196,35 +314,81 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     organizationId: string,
     configVersion: string,
   ): Promise<void> {
-    this.localJwks.delete(localJwksKey(organizationId, configVersion));
-    if (this.client === undefined) {
-      return;
-    }
+    this.invalidateLocal();
+    if (this.client === undefined) return;
 
     const generationKey = jwksGenerationKey(organizationId);
     const generation = (await this.client.get(generationKey)) ?? '0';
-    await this.client.incr(generationKey);
+    const next = await this.client.incr(generationKey);
+    this.observeGeneration(organizationId, String(next));
     await this.client.del(jwksKey(organizationId, configVersion, generation));
   }
 
   async tryAcquireRefresh(organizationId: string): Promise<JwksRefreshLock> {
-    if (this.client === undefined || this.hmacKey === undefined) {
-      return { acquired: false, available: false };
+    const ownerToken = randomUUID();
+    const until = performance.now() + JWKS_REFRESH_LEASE_SECONDS * 1_000;
+    const wallUntil = this.now() + JWKS_REFRESH_LEASE_SECONDS * 1_000;
+    const epoch = this.invalidationEpoch;
+    let available = false;
+    if (this.client !== undefined && this.hmacKey !== undefined) {
+      try {
+        const result = await this.client.set(
+          jwksRefreshKey(organizationId),
+          ownerToken,
+          'EX',
+          JWKS_REFRESH_LEASE_SECONDS,
+          'NX',
+        );
+        if (result !== 'OK') {
+          this.refreshOwners.delete(organizationId);
+          return { acquired: false, available: true };
+        }
+        available = true;
+      } catch {
+        recordRedisUnavailable('jwks_cache');
+      }
     }
+    if (epoch !== this.invalidationEpoch || until <= performance.now())
+      return { acquired: false, available: true };
+    putBounded(
+      this.refreshOwners,
+      organizationId,
+      { token: ownerToken, until, wallUntil, shared: available },
+      MAX_LOCAL_JWKS_ENTRIES,
+    );
+    return { acquired: true, available, ownerToken };
+  }
 
-    try {
-      const result = await this.client.set(
-        jwksRefreshKey(organizationId),
-        '1',
-        'EX',
-        300,
-        'NX',
-      );
-      return { acquired: result === 'OK', available: true };
-    } catch {
-      recordRedisUnavailable('jwks_cache');
-      return { acquired: false, available: false };
-    }
+  private ownsRefresh(organizationId: string, token: string): boolean {
+    const owner = this.refreshOwners.get(organizationId);
+    return (
+      owner?.token === token &&
+      owner.until > performance.now() &&
+      owner.wallUntil > this.now()
+    );
+  }
+
+  private invalidateLocal(): void {
+    // ponytail: a process-wide fence trades unrelated cache misses for bounded
+    // invalidation memory; use per-Organization epochs if retries become material.
+    this.invalidationEpoch += 1;
+    this.localJwks.clear();
+    this.refreshOwners.clear();
+  }
+
+  private observeGeneration(organizationId: string, generation: string): void {
+    const previous = this.generations.get(organizationId);
+    if (previous !== undefined && previous !== generation)
+      this.invalidateLocal();
+    if (
+      putBounded(
+        this.generations,
+        organizationId,
+        generation,
+        MAX_LOCAL_JWKS_ENTRIES,
+      ) !== undefined
+    )
+      this.invalidateLocal();
   }
 
   private rememberJwks(
@@ -233,14 +397,46 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
     generation: string,
     entry: JwksCacheEntry,
     unpersisted: boolean,
-    expiresAt = performance.now() + Math.max(0, entry.staleUntil - Date.now()),
+    expiresAt = performance.now() +
+      Math.min(
+        JWKS_STALE_WINDOW_MS,
+        Math.max(0, entry.staleUntil - Date.now()),
+      ),
+    freshExpiresAt = performance.now() +
+      Math.min(
+        JWKS_STALE_WINDOW_MS,
+        Math.max(0, entry.freshUntil - Date.now()),
+      ),
   ): void {
     if (entry.staleUntil <= Date.now() || expiresAt <= performance.now())
       return;
+    const key = localJwksKey(organizationId, configVersion);
+    const existing = this.localJwks.get(key);
+    // A retry of the same fetched set keeps the earlier deadline; a genuinely
+    // newer fetch (a later staleUntil) gets its own window.
+    const earlier = (candidate: number, current: number | undefined) =>
+      current === undefined ? candidate : Math.min(candidate, current);
+    const sameWindow =
+      existing !== undefined &&
+      entry.staleUntil === existing.entry.staleUntil &&
+      entry.freshUntil === existing.entry.freshUntil &&
+      JSON.stringify(entry.jwks) === JSON.stringify(existing.entry.jwks);
     putBounded(
       this.localJwks,
-      localJwksKey(organizationId, configVersion),
-      { generation, entry, expiresAt, unpersisted },
+      key,
+      {
+        generation,
+        entry,
+        expiresAt: earlier(
+          expiresAt,
+          sameWindow ? existing.expiresAt : undefined,
+        ),
+        freshExpiresAt: earlier(
+          freshExpiresAt,
+          sameWindow ? existing.freshExpiresAt : undefined,
+        ),
+        unpersisted,
+      },
       MAX_LOCAL_JWKS_ENTRIES,
     );
   }
@@ -278,6 +474,10 @@ export class RedisOrganizationIdentityConfigStore implements JwksCachePort {
       return undefined;
     }
     if (unpersistedOnly && !cached.unpersisted) return undefined;
-    return { generation: cached.generation, entry: cached.entry };
+    return {
+      generation: cached.generation,
+      entry: cached.entry,
+      freshUntilElapsed: cached.freshExpiresAt,
+    };
   }
 }

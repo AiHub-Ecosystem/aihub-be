@@ -1,6 +1,7 @@
 # ADR-0187: Authenticate identity cache entries before use
 
 - Status: Accepted — approved during #349 grooming on 2026-11-09
+- Amended by: [ADR-0248](0248-bound-customer-jwks-trust-and-key-withdrawal.md); customer JWKS publication is fenced by owner and generation, and the customer JWKS URL and document inputs are bounded ([#503](https://github.com/AiHub-Ecosystem/aihub-be/issues/503)).
 - Date: 2026-11-09
 - Related: [#349](https://github.com/AiHub-Ecosystem/aihub-be/issues/349), [#348](https://github.com/AiHub-Ecosystem/aihub-be/issues/348), [#583](https://github.com/AiHub-Ecosystem/aihub-be/issues/583), [#75](https://github.com/AiHub-Ecosystem/aihub-be/issues/75), [ADR-0013](0013-vault-runtime-secret-management.md), [ADR-0085](0085-per-tier-blue-green-cutover.md), [ADR-0114](0114-bounded-identity-cache-tiers.md), [ADR-0125](0125-bounded-protection-metrics.md), [ADR-0128](0128-persisted-values-and-vault-document-keys-are-read-before-they-are-written.md)
 

@@ -14,6 +14,7 @@ import {
   RedisAuthFailureCounter,
 } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
+import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 
@@ -201,6 +202,29 @@ export class FakeRedis
       const next = Number(parsed);
       this.values.set(key, parsed.toString());
       return Promise.resolve(next);
+    }
+    if (script === JWKS_CACHE_FENCED_SET_SCRIPT && numberOfKeys === 3) {
+      if (this.failWrites) {
+        return Promise.reject(new Error('redis down'));
+      }
+      const lockKey = String(args[0]);
+      const cacheKey = String(args[1]);
+      const generationKey = String(args[2]);
+      const ownerToken = String(args[3]);
+      const serialized = String(args[4]);
+      const deadline = Number(args[5]);
+      const generation = String(args[6]);
+      if (
+        this.values.get(lockKey) !== ownerToken ||
+        (this.values.get(generationKey) ?? '0') !== generation ||
+        deadline <= Date.now()
+      ) {
+        return Promise.resolve(0);
+      }
+      this.values.set(cacheKey, serialized);
+      this.expirations.set(cacheKey, (deadline - Date.now()) / 1_000);
+      this.expiresAt.set(cacheKey, deadline);
+      return Promise.resolve(1);
     }
     return super.eval(script, numberOfKeys, ...args);
   }

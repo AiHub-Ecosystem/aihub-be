@@ -87,7 +87,7 @@ export class FakeKeyProvider implements JwksKeyProviderPort {
 
   constructor(
     private readonly initial: { keys: readonly Record<string, unknown>[] },
-    private readonly refreshed = this.initial,
+    private readonly refreshed = initial,
   ) {}
 
   resolve(input: { forceRefresh?: boolean }) {

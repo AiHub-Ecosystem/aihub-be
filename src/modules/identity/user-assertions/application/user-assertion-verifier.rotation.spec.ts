@@ -1,12 +1,16 @@
 import { AppError } from '@/common/errors/app-error';
 import {
   FakeKeyProvider,
+  NOW,
+  TestUserAssertionCrypto,
+  config,
   rsaFixture,
   tamperedSignature,
   token,
   verifier,
 } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
 import type { JwksKeyProviderPort } from './jwks-key-provider.port';
+import { UserAssertionVerifier } from './user-assertion-verifier';
 import { identityProviderUnavailable } from './user-identity-errors';
 
 describe('UserAssertionVerifier', () => {
@@ -250,5 +254,124 @@ describe('UserAssertionVerifier', () => {
       }),
     ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
     expect(provider.calls).toEqual([false, false]);
+  });
+  function keySetAt(
+    fixture: Awaited<ReturnType<typeof rsaFixture>>,
+    total: number,
+    matchingKid = 'rsa-1',
+  ): { keys: Record<string, unknown>[] } {
+    const [template] = fixture.jwks.keys;
+    return {
+      keys: Array.from({ length: total }, (_unused, index) => ({
+        ...template,
+        kid: index === 0 ? matchingKid : `filler-${index}`,
+      })),
+    };
+  }
+
+  it('selects from a JWKS at the 16-key ceiling', async () => {
+    const fixture = await rsaFixture();
+    const assertion = await token(fixture.privateKey, {
+      kid: 'rsa-1',
+      jti: 'jti-1',
+    });
+
+    await expect(
+      verifier(new FakeKeyProvider(keySetAt(fixture, 16))).verify({
+        signedAssertion: assertion,
+        organizationId: 'org_acme',
+      }),
+    ).resolves.toMatchObject({ userId: 'user_123' });
+  });
+
+  it.each(['initial', 'unknown-kid refresh', 'same-kid refresh'] as const)(
+    'never verifies a key from a 17-key %s result',
+    async (stage) => {
+      const fixture = await rsaFixture();
+      const oversized = keySetAt(fixture, 17);
+      const initial =
+        stage === 'initial'
+          ? oversized
+          : keySetAt(
+              fixture,
+              1,
+              stage === 'unknown-kid refresh' ? 'old' : 'rsa-1',
+            );
+      const provider = new FakeKeyProvider(initial, oversized);
+      const crypto = new TestUserAssertionCrypto();
+      const verify = jest.spyOn(crypto, 'verify');
+      if (stage === 'same-kid refresh') {
+        verify.mockRejectedValueOnce(new Error('stale key'));
+      }
+      const subject = new UserAssertionVerifier(provider, crypto, {
+        currentTimeSeconds: async () => NOW,
+        reserve: async () => true,
+      });
+
+      await expect(
+        subject.verify({
+          signedAssertion: await token(fixture.privateKey, {
+            kid: 'rsa-1',
+            jti: 'oversized-jwks',
+          }),
+          organizationId: 'org_acme',
+          config,
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+      expect(verify).toHaveBeenCalledTimes(
+        stage === 'same-kid refresh' ? 1 : 0,
+      );
+      expect(provider.calls).toEqual([false, true]);
+    },
+  );
+
+  it('counts unusable candidates toward the raw 16-key ceiling', async () => {
+    const fixture = await rsaFixture();
+    const oversized = keySetAt(fixture, 17);
+    const keys = oversized.keys.map((key, index) =>
+      index === 0 ? key : { ...key, use: 'enc' },
+    );
+
+    await expect(
+      verifier(new FakeKeyProvider({ keys })).verify({
+        signedAssertion: await token(fixture.privateKey, { jti: 'raw-count' }),
+        organizationId: 'org_acme',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+  });
+
+  it('rejects duplicate matching kids instead of choosing the first key', async () => {
+    const fixture = await rsaFixture();
+    const [key] = fixture.jwks.keys;
+    const provider = new FakeKeyProvider({ keys: [{ ...key }, { ...key }] });
+
+    await expect(
+      verifier(provider).verify({
+        signedAssertion: await token(fixture.privateKey, {
+          kid: 'rsa-1',
+          jti: 'duplicate-kid',
+        }),
+        organizationId: 'org_acme',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+    expect(provider.calls).toEqual([false, true]);
+  });
+
+  it('keeps filtering unusable keys inside the ceiling', async () => {
+    const fixture = await rsaFixture();
+    const [template] = fixture.jwks.keys;
+    const assertion = await token(fixture.privateKey, { jti: 'jti-1' });
+    const keys = Array.from({ length: 16 }, (_unused, index) => ({
+      ...template,
+      kid: index === 0 ? 'rsa-1' : `filler-${index}`,
+      ...(index === 0 ? {} : { use: 'enc' }),
+    }));
+
+    await expect(
+      verifier(new FakeKeyProvider({ keys })).verify({
+        signedAssertion: assertion,
+        organizationId: 'org_acme',
+      }),
+    ).resolves.toMatchObject({ userId: 'user_123' });
   });
 });

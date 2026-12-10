@@ -35,10 +35,6 @@ function identityConfigBody(response: { json(): unknown }) {
   );
 }
 
-function expectErrorCode(response: { json(): unknown }, code: string): void {
-  expect(response.json()).toMatchObject({ error: { code } });
-}
-
 function expectError(response: { json(): unknown }, error: object): void {
   expect(response.json()).toMatchObject({ error });
 }
@@ -138,9 +134,13 @@ describe('Organization identity configuration HTTP flow', () => {
       .overrideProvider(JWKS_CACHE)
       .useValue({
         getJwks: async () => undefined,
-        setJwks: async () => undefined,
+        setJwks: async () => true,
         deleteJwks: purgeJwks,
-        tryAcquireRefresh: async () => ({ acquired: true, available: true }),
+        tryAcquireRefresh: async () => ({
+          acquired: true,
+          available: true,
+          ownerToken: 'owner-1',
+        }),
       });
 
     applyOrganizationAdmissionModuleOverrides(moduleBuilder, admission);
@@ -345,12 +345,12 @@ describe('Organization identity configuration HTTP flow', () => {
       const response = await set(payload);
 
       expect(response.statusCode).toBe(400);
-      expectErrorCode(
-        response,
-        _label === 'private key material' || _label === 'invalid inline JWKS'
-          ? 'IDENTITY_JWKS_INVALID'
-          : 'INVALID_REQUEST',
-      );
+      expectError(response, {
+        code:
+          _label === 'private key material' || _label === 'invalid inline JWKS'
+            ? 'IDENTITY_JWKS_INVALID'
+            : 'INVALID_REQUEST',
+      });
       expect(configs.saveForOwner.mock.calls).toHaveLength(0);
       expect(purgeJwks).not.toHaveBeenCalled();
       expect(JSON.stringify(response.json<unknown>())).not.toContain(
@@ -531,7 +531,7 @@ describe('Organization identity configuration HTTP flow', () => {
     });
 
     expect(response.statusCode).toBe(409);
-    expectErrorCode(response, 'ORGANIZATION_IDENTITY_ISSUER_CONFLICT');
+    expectError(response, { code: 'ORGANIZATION_IDENTITY_ISSUER_CONFLICT' });
     expect(JSON.stringify(response.json<unknown>())).not.toContain(
       'another Organization',
     );
@@ -842,7 +842,7 @@ describe('Organization identity configuration HTTP flow', () => {
         const response = await set(BODY, { ...OWNER_HEADERS, [name]: value });
 
         expect(response.statusCode).toBe(400);
-        expectErrorCode(response, 'INVALID_REQUEST');
+        expectError(response, { code: 'INVALID_REQUEST' });
         expect(configs.saveForOwner.mock.calls).toHaveLength(0);
       },
     );

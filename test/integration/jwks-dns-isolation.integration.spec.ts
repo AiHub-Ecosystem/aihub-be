@@ -12,10 +12,11 @@ import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructu
 
 const cache: JwksCachePort = {
   getJwks: async (): Promise<JwksCacheSnapshot> => ({ generation: '0' }),
-  setJwks: async () => undefined,
+  setJwks: async () => true,
   tryAcquireRefresh: async (): Promise<JwksRefreshLock> => ({
     acquired: true,
     available: true,
+    ownerToken: 'owner-1',
   }),
   deleteJwks: async () => undefined,
 };
