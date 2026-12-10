@@ -501,6 +501,30 @@ configuration and recording an audit event
 ([ADR-0191](docs/adr/0191-organization-identity-issuer-control-and-release.md)).
 _Avoid_: JWKS health
 
+**Identity Configuration Revision**:
+The public version of an **Organization Identity Configuration**, raised when a save changes its issuer, source, algorithms, lifetime, or status and kept when a save changes none of them. It is distinct from the internal JWKS cache version that keys the **Identity Cache Entry**.
+_Avoid_: cache version, ETag as the version itself
+
+**Identity Configuration Precondition**:
+An optional condition on an identity-configuration write that it replaces a named **Identity Configuration Revision**, or creates the configuration only when none exists. A stale precondition refuses the write without changing the configuration, its cache, or its audit trail.
+_Avoid_: required precondition
+
+**Changed save**:
+An identity-configuration save whose content differs from the stored configuration. It raises the **Identity Configuration Revision** and consumes the **Identity Configuration Precondition** it carried, so an **Identical repeat** after it is stale.
+_Avoid_: updated configuration for the save itself
+
+**Unchanged save**:
+An identity-configuration save whose content is identical to the stored configuration. It keeps the **Identity Configuration Revision**, so an **Identical repeat** carrying that revision can still take effect.
+_Avoid_: no-op write
+
+**Identical repeat**:
+A request or command re-sent unchanged after an earlier attempt, carrying the same precondition it carried before. Its outcome depends on whether the earlier save was a **Changed save** or an **Unchanged save**.
+_Avoid_: bare retry
+
+**Recovery write**:
+A new identity-configuration write made after re-reading the stored configuration and reconciling the intended change with its current state, naming the current **Identity Configuration Revision**. It is not an **Identical repeat** of the earlier request.
+_Avoid_: retry, repeat
+
 **Identity Cache Entry**:
 A temporary copy of API-key authorization data or an Organization's public
 verification keys that AIHUB uses while making an identity decision. It is

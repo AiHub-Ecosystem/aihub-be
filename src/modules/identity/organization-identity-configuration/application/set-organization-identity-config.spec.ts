@@ -283,6 +283,34 @@ describe('SetOrganizationIdentityConfig recovery after a committed save whose pu
 
     expect(state).toMatchObject({ purges: 2, auditEvents: 1 });
   });
+
+  it('retries the purge by repeating an unchanged conditional write', async () => {
+    const { setter, state } = recoverySubject({
+      ...saved,
+      revision: '3',
+      jwksCacheVersion: '4',
+      jwksUrl: 'https://acme.edu/jwks.json',
+      publicKeysJwks: null,
+      allowedAlgorithms: ['RS256'],
+      maxAssertionTtlSeconds: 300,
+    });
+    const input = {
+      ...setInput({ kind: 'revision', revision: '3' }),
+      allowedAlgorithms: ['RS256'] as const,
+      maxAssertionTtlSeconds: 300,
+    };
+
+    await expect(setter.set(input)).rejects.toMatchObject({
+      code: 'IDENTITY_CONFIG_CACHE_UNAVAILABLE',
+      retryable: true,
+    });
+    expect(state).toMatchObject({ purges: 1, auditEvents: 0 });
+
+    await setter.set(input);
+
+    expect(state).toMatchObject({ purges: 2, auditEvents: 0 });
+    expect(state.config?.revision).toBe('3');
+  });
 });
 
 describe('SetOrganizationIdentityConfig issuer control', () => {

@@ -203,8 +203,13 @@ Production control plane, and the Production identity Redis.
    names the new key thumbprints. The command reports success only after the
    durable cache-version bump and invalidation.
 5. If the write committed and the cache purge failed, the configuration is
-   already saved. Re-read it before retrying, then retry the same command to
-   clear the cache. Never roll back to the compromised key set automatically.
+   already saved. Re-read the stored configuration and its current revision
+   before retrying. Repeat an unconditional command as-is to clear the
+   cache; a command that used `--expect-revision` must carry the current
+   revision instead, because an identical repeat after a changed save is
+   refused as stale without purging, while an unchanged save kept its
+   revision so the identical repeat still passes. Never roll back to the
+   compromised key set automatically.
    Restore the remote JWKS source only as a separate change, after
    independently validating the replacement key set.
 
