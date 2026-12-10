@@ -231,7 +231,17 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
   ): Promise<PublicJsonWebKeySet> {
     try {
       const lock = await this.cache.tryAcquireRefresh(ctx.organizationId);
-      if (lock.available && !lock.acquired) throw identityProviderUnavailable();
+      if (lock.available && !lock.acquired && ctx.forceRefresh) {
+        if (ctx.rejectOnRefreshFailure) throw identityProviderUnavailable();
+        // Another process owns the refresh: serve the current cached set, or
+        // an empty set the verifier rejects as an invalid assertion (a forged
+        // entry reads back as no entry).
+        const snapshot = await this.cache.getJwks(
+          ctx.organizationId,
+          ctx.configVersion,
+        );
+        return snapshot.entry?.jwks ?? { keys: [] };
+      }
       if (!lock.available && ctx.forceRefresh) {
         if (
           remainingCooldown(
@@ -262,23 +272,28 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
       const { jwks } = fetched;
       const freshMs = shortenedTtl(JWKS_FRESH_TTL_MS);
       const staleMs = shortenedTtl(JWKS_STALE_TTL_MS);
-      const published = await this.cache.setJwks(
-        ctx.organizationId,
-        ctx.configVersion,
-        ctx.cacheGeneration,
-        {
-          jwks,
-          freshUntil: fetched.fetchedAt + freshMs,
-          staleUntil: fetched.fetchedAt + staleMs,
-        },
-        lock.ownerToken === undefined
-          ? undefined
-          : {
-              ownerToken: lock.ownerToken,
-              freshUntilElapsed: fetched.fetchedAtElapsed + freshMs,
-              staleUntilElapsed: fetched.fetchedAtElapsed + staleMs,
-            },
-      );
+      // A non-owner cold fetch still attempts the source (outage semantics),
+      // but its result must not publish: only the lease owner may write.
+      const published =
+        lock.available && !lock.acquired
+          ? false
+          : await this.cache.setJwks(
+              ctx.organizationId,
+              ctx.configVersion,
+              ctx.cacheGeneration,
+              {
+                jwks,
+                freshUntil: fetched.fetchedAt + freshMs,
+                staleUntil: fetched.fetchedAt + staleMs,
+              },
+              lock.ownerToken === undefined
+                ? undefined
+                : {
+                    ownerToken: lock.ownerToken,
+                    freshUntilElapsed: fetched.fetchedAtElapsed + freshMs,
+                    staleUntilElapsed: fetched.fetchedAtElapsed + staleMs,
+                  },
+            );
       if (!published || performance.now() >= fetched.fetchedAtElapsed + staleMs)
         return await this.currentKeys(ctx);
       this.refreshFailureCooldown.delete(ctx.cooldownKey);
