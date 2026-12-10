@@ -605,7 +605,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
           ],
         },
         {
-          file: 'src/modules/identity/user-assertions/application/user-assertion-verifier.spec.ts',
+          file: 'src/modules/identity/user-assertions/application/user-assertion-verifier.rotation.spec.ts',
           titles: [
             'answers an unreachable JWKS source with no usable cache as a retryable IDENTITY_PROVIDER_UNAVAILABLE',
           ],
