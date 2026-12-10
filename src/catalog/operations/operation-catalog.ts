@@ -35,11 +35,6 @@ interface OperationDefBase {
   readonly cacheControl?: CacheControlPolicy;
   readonly method: 'GET' | 'POST';
   readonly path: string;
-  readonly successor?: {
-    // Stored as a string because OperationId is keyof this catalog; route-compatibility validates it via isOperationId.
-    readonly operationId: string | null;
-    readonly impact: string;
-  };
   readonly requiredScope: string;
   readonly identityScope: IdentityScope;
   readonly execution: 'sync';

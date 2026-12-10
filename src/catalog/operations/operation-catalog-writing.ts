@@ -32,11 +32,6 @@ export const WRITING_OPERATIONS = {
     openApi: { summary: 'Grade a Writing Task 1 essay' },
     method: 'POST',
     path: '/v1/ielts/writing/task1/grade',
-    successor: {
-      operationId: 'writing.v2.task1.grade',
-      impact:
-        'Migrate to the Writing v3 response contract described in ADR-0143.',
-    },
     requiredScope: 'writing.grade',
     identityScope: 'user',
     execution: 'sync',
@@ -56,11 +51,6 @@ export const WRITING_OPERATIONS = {
     openApi: { summary: 'Grade a Writing Task 2 essay' },
     method: 'POST',
     path: '/v1/ielts/writing/task2/grade',
-    successor: {
-      operationId: 'writing.v2.task2.grade',
-      impact:
-        'Migrate to the Writing v3 response contract described in ADR-0143.',
-    },
     requiredScope: 'writing.grade',
     identityScope: 'user',
     execution: 'sync',

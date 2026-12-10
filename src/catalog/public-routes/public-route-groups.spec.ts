@@ -141,6 +141,14 @@ describe('public route registry groups', () => {
         isRecord(item) ? item[target.method.toLowerCase()] : undefined,
       ).toMatchObject({ operationId: target.id });
     }
+    for (const entry of v1.filter(
+      (candidate) => candidate.successor !== null,
+    )) {
+      const successor = entry.successor;
+      if (successor === null) continue;
+      expect(successor.major).toBe(2);
+      expect(successor.path.startsWith('/v2/')).toBe(true);
+    }
     for (const entry of matrix.filter((candidate) => candidate.major === 2)) {
       for (const dependency of entry.flowDependencies) {
         expect(dependency?.major).toBe(2);

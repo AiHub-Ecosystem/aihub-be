@@ -28,11 +28,6 @@ export const SPEAKING_OPERATIONS = {
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading',
-    successor: {
-      operationId: 'speaking.v2.question-grading',
-      impact:
-        'Migrate multipart grading to the Speaking v2.4 question contract in ADR-0138.',
-    },
     requiredScope: 'speaking.grade',
     identityScope: 'user',
     execution: 'sync',
@@ -63,11 +58,6 @@ export const SPEAKING_OPERATIONS = {
     cacheControl: { value: 'no-store' },
     method: 'POST',
     path: '/v1/ielts/speaking/grading-json',
-    successor: {
-      operationId: null,
-      impact:
-        'Retires with v1 under ADR-0138. Upload audio and use the v2 grading-job flow, which has a different request and response contract.',
-    },
     requiredScope: 'speaking.grade',
     identityScope: 'user',
     execution: 'sync',

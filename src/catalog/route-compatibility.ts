@@ -374,13 +374,18 @@ export function knownPublicRoute(
 ): CatalogRoute | undefined {
   const routeMethod = method === 'HEAD' ? 'GET' : method;
   const path = url.split('?')[0] ?? url;
+  const major = publicApiMajorOf(path);
   return CATALOG_ROUTES.find(
     (route) =>
       route.method === routeMethod &&
       (isPublicRouteId(route.id)
         ? compatibleRoutePaths(route.id)
         : [route.path]
-      ).some((template) => matchesPathTemplate(template, path)),
+      ).some(
+        (template) =>
+          publicApiMajorOf(template) === major &&
+          matchesPathTemplate(template, path),
+      ),
   );
 }
 
