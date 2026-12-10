@@ -1,6 +1,6 @@
 import type { RequestContext } from '@/common/request-context/request-context';
-import { admitOrganizationRead } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+import { admitOrganizationRead } from '@/modules/identity/membership/public/organization-admission';
 import {
   type OrganizationIdentityConfigRepositoryPort,
   type StoredOrganizationIdentityConfig,

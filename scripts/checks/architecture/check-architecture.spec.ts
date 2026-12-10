@@ -88,6 +88,9 @@ const authBoundaryRule = rules.find(
 const authCrossFeatureRule = rules.find(
   (rule) => rule.name === 'no-auth-cross-feature-internal-import',
 );
+const identityCrossFeatureRule = rules.find(
+  (rule) => rule.name === 'no-identity-cross-feature-internal-import',
+);
 const nonModuleRule = rules.find(
   (rule) => rule.name === 'no-non-module-private-import',
 );
@@ -590,7 +593,7 @@ describe('dependency-cruiser cache policy', () => {
       severity: 'error',
       comment: 'temporary policy cache regression fixture',
       from: { path: '^src/modules/identity/[.]tmp-policy-cache-[^/]+/application/probe[.]ts$' },
-      to: { path: '^src/modules/identity/organizations/domain/organization-name[.]ts$' },
+      to: { path: '^src/modules/identity/[.]tmp-policy-cache-[^/]+/application/local[.]ts$' },
     },`,
     );
 
@@ -599,8 +602,12 @@ describe('dependency-cruiser cache policy', () => {
     try {
       mkdirSync(join(fixtureRoot, 'application'), { recursive: true });
       writeFileSync(
+        join(fixtureRoot, 'application', 'local.ts'),
+        'export const local = true;\n',
+      );
+      writeFileSync(
         join(fixtureRoot, 'application', 'probe.ts'),
-        "import { organizationName } from '@/modules/identity/organizations/domain/organization-name';\nexport const probe = organizationName('probe');\n",
+        "import { local } from './local';\nexport const probe = local;\n",
       );
 
       expect(spawnArchCheck(projectRoot).status).toBe(0);
@@ -728,6 +735,30 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
       },
     },
     {
+      // #1819: the layer rules reach spec files; only the cross-module and
+      // cross-feature rules keep their spec exclusion.
+      name: 'a presentation spec importing an infrastructure file',
+      folder: '.tmp-layer-spec-presentation',
+      rule: 'presentation-no-infrastructure',
+      module: 'identity',
+      files: {
+        'presentation/probe.spec.ts':
+          "import { dependency } from '../infrastructure/dependency';\nvoid dependency;\n",
+        'infrastructure/dependency.ts': 'export const dependency = true;\n',
+      },
+    },
+    {
+      name: 'an infrastructure spec importing a presentation file',
+      folder: '.tmp-layer-spec-infrastructure',
+      rule: 'infrastructure-no-presentation',
+      module: 'identity',
+      files: {
+        'infrastructure/probe.spec.ts':
+          "import { dependency } from '../presentation/dependency';\nvoid dependency;\n",
+        'presentation/dependency.ts': 'export const dependency = true;\n',
+      },
+    },
+    {
       name: 'an auth feature importing another feature private file',
       folder: '.tmp-auth-feature-a',
       rule: 'no-auth-cross-feature-internal-import',
@@ -758,6 +789,39 @@ const dependencyRuleCases: ReadonlyArray<DependencyRuleCase> = [
         'public/facade.ts': 'export const facade = true;\n',
         'application/probe.ts':
           "import { local } from '@/modules/auth/.tmp-auth-feature-a/application/local';\nvoid local;\n",
+      },
+    },
+    {
+      name: 'an identity feature importing another feature private file',
+      folder: '.tmp-identity-feature-a',
+      rule: 'no-identity-cross-feature-internal-import',
+      module: 'identity',
+      files: {
+        'application/probe.ts': [
+          "import { secret } from '@/modules/identity/.tmp-identity-feature-b/application/secret';",
+          "import { facade } from '@/modules/identity/.tmp-identity-feature-b/public/facade';",
+          "import { portValue } from '@/modules/identity/.tmp-identity-feature-b/application/secret.port';",
+          "import { local } from './local';",
+          'void secret;',
+          'void facade;',
+          'void portValue;',
+          'void local;',
+          '',
+        ].join('\n'),
+        'application/local.ts': 'export const local = true;\n',
+      },
+    },
+    {
+      name: 'an identity feature importing another feature private file (reverse)',
+      folder: '.tmp-identity-feature-b',
+      rule: 'no-identity-cross-feature-internal-import',
+      module: 'identity',
+      files: {
+        'application/secret.ts': 'export const secret = true;\n',
+        'application/secret.port.ts': 'export const portValue = true;\n',
+        'public/facade.ts': 'export const facade = true;\n',
+        'application/probe.ts':
+          "import { local } from '@/modules/identity/.tmp-identity-feature-a/application/local';\nvoid local;\n",
       },
     },
   ].map(({ name, folder, rule, module, files }) => ({
@@ -840,6 +904,44 @@ describe('dependency-cruiser layer and domain purity rules', () => {
       lines.filter((line) => line.includes('application/local.ts')),
     ).toHaveLength(1);
   });
+
+  /**
+   * #1528: the same probe shape against Identity features. Only the
+   * private import is reported; seams and same-feature imports are not.
+   */
+  it('flags only the private identity cross-feature import, not seams or same-feature imports', () => {
+    const run = runDependencyRuleCases();
+    const lines = run.lines.filter((line) =>
+      line.includes('no-identity-cross-feature-internal-import'),
+    );
+    const joined = lines.join('\n');
+
+    expect(joined).toContain('.tmp-identity-feature-b/application/secret.ts');
+    expect(joined).not.toContain('secret.port');
+    expect(joined).not.toContain('public/facade');
+    expect(
+      lines.filter((line) => line.includes('application/local.ts')),
+    ).toHaveLength(1);
+  });
+
+  /**
+   * #1819: the two layer rules carry no spec exclusion, so a presentation
+   * or infrastructure spec importing across the boundary fails the cruise
+   * (the fixture cases above prove it end to end). Cross-module and
+   * cross-feature rules keep theirs deliberately.
+   */
+  it('keeps spec files inside the presentation/infrastructure layer rules', () => {
+    for (const ruleName of [
+      'presentation-no-infrastructure',
+      'infrastructure-no-presentation',
+    ]) {
+      const rule = rules.find((candidate) => candidate.name === ruleName);
+      const pathNot = rule?.from.pathNot ?? [];
+      const patterns = Array.isArray(pathNot) ? pathNot : [pathNot];
+
+      expect(patterns.some((pattern) => pattern.includes('spec'))).toBe(false);
+    }
+  });
 });
 
 /**
@@ -857,6 +959,7 @@ describe('cross-module import rule over the real tree', () => {
   let avatarGatewayViolations: Array<{ from: string; to: string }>;
   let authBoundaryViolations: Array<{ from: string; to: string }>;
   let authCrossFeatureViolations: Array<{ from: string; to: string }>;
+  let identityCrossFeatureViolations: Array<{ from: string; to: string }>;
   let nonModuleViolations: Array<{ from: string; to: string }>;
   let cliSpeakingAvatarViolations: Array<{ from: string; to: string }>;
   let gatewayIdentityViolations: Array<{ from: string; to: string }>;
@@ -909,6 +1012,9 @@ describe('cross-module import rule over the real tree', () => {
     );
     authCrossFeatureViolations = violationsFor(
       'no-auth-cross-feature-internal-import',
+    );
+    identityCrossFeatureViolations = violationsFor(
+      'no-identity-cross-feature-internal-import',
     );
     nonModuleViolations = violationsFor('no-non-module-private-import');
     cliSpeakingAvatarViolations = violationsFor(
@@ -1097,6 +1203,10 @@ describe('cross-module import rule over the real tree', () => {
     expect(authCrossFeatureViolations).toEqual([]);
   });
 
+  it('reports no Identity feature import of another feature private file (#1528)', () => {
+    expect(identityCrossFeatureViolations).toEqual([]);
+  });
+
   it('reports no private module imports from non-module trees (#1827)', () => {
     expect(nonModuleViolations).toEqual([]);
   });
@@ -1209,6 +1319,131 @@ describe('Auth feature import boundary (#1703)', () => {
     expect(
       matches(toPath, 'src/modules/identity/accounts/application/x.ts'),
     ).toBe(false);
+    expect(matches(toPath, 'src/common/http/request-path.ts')).toBe(false);
+  });
+});
+
+/**
+ * #1528: Identity features may reach each other only through the target
+ * feature's public/ facade, an application *.port.ts contract, or
+ * identity/shared/; the single Identity composition root, the
+ * identity/public/ facade, specs, and testing/ sit outside the feature
+ * rule. The same-feature exclusion is dependency-cruiser's $1 placeholder,
+ * exercised end to end by the fixture cases above.
+ */
+describe('Identity feature import boundary (#1528)', () => {
+  it('applies to production feature files except specs, facades, and testing', () => {
+    const fromPath = identityCrossFeatureRule?.from.path ?? '';
+    const fromPathNot = identityCrossFeatureRule?.from.pathNot ?? [];
+
+    expect(identityCrossFeatureRule?.severity).toBe('error');
+    expect(
+      matches(
+        fromPath,
+        'src/modules/identity/api-keys/application/organization-api-key-policy.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        fromPath,
+        'src/modules/identity/shared/application/auth-clock.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        fromPathNot,
+        'src/modules/identity/api-keys/application/organization-api-key-policy.spec.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(fromPathNot, 'src/modules/identity/public/api-key-guard.ts'),
+    ).toBe(true);
+    expect(
+      matches(
+        fromPathNot,
+        'src/modules/identity/testing/organization-admission.spec-support.ts',
+      ),
+    ).toBe(true);
+    expect(matches(fromPath, 'src/modules/identity/identity.module.ts')).toBe(
+      false,
+    );
+    expect(matches(fromPath, 'src/modules/auth/mfa/application/x.ts')).toBe(
+      false,
+    );
+  });
+
+  it('allows only the documented seams as cross-feature targets', () => {
+    const toPathNot = identityCrossFeatureRule?.to.pathNot ?? [];
+
+    expect(
+      matches(toPathNot, 'src/modules/identity/api-keys/public/index.ts'),
+    ).toBe(true);
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/api-keys/public/api-key-guards.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/api-keys/application/authentication/api-key-authenticator.port.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/shared/infrastructure/identity-row.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/public/organization-audit-event.ts',
+      ),
+    ).toBe(true);
+  });
+
+  it('does not exempt another feature private files', () => {
+    const toPathNot = identityCrossFeatureRule?.to.pathNot ?? [];
+
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/membership/application/organization-admission.ts',
+      ),
+    ).toBe(false);
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/audit/infrastructure/postgres-repository.ts',
+      ),
+    ).toBe(false);
+    // ApiKeyGuard is Nest-exported by its module, so it is a seam like the
+    // auth rule's exported guards, not a private file.
+    expect(
+      matches(
+        toPathNot,
+        'src/modules/identity/api-keys/presentation/guards/api-key.guard.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(toPathNot, 'src/modules/identity/api-keys/api-keys.module.ts'),
+    ).toBe(false);
+  });
+
+  it('targets Identity feature files other than the importing feature', () => {
+    const toPath = identityCrossFeatureRule?.to.path ?? '';
+
+    expect(
+      matches(
+        toPath,
+        'src/modules/identity/membership/application/organization-admission.ts',
+      ),
+    ).toBe(true);
+    expect(matches(toPath, 'src/modules/auth/mfa/application/x.ts')).toBe(
+      false,
+    );
     expect(matches(toPath, 'src/common/http/request-path.ts')).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import type {
   SandboxAllowanceSnapshot,
   SandboxDispatchBudgetPort,
 } from '@/modules/gateway/public/sandbox-dispatch-budget';
-import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
+import { forbidden } from '@/modules/identity/membership/public/organization-admission';
 import type {
   OrganizationIdentityConfig,
   OrganizationIdentityConfigRepositoryPort,

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/common/errors/app-error';
-import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
-import { hasRequiredOrganizationApiKeyEntitlements } from '@/modules/identity/api-keys/application/organization-api-key-policy';
-import type { GeneratedApiKey } from '@/modules/identity/api-keys/domain/api-key';
+import {
+  type GeneratedApiKey,
+  generateOrganizationApiKey,
+  hasRequiredOrganizationApiKeyEntitlements,
+} from '@/modules/identity/api-keys/public/organization-api-key';
 import { quotaPeriod } from '@/modules/metering/public/quota-counter';
 
 const callerWindowMs = 24 * 60 * 60 * 1000;

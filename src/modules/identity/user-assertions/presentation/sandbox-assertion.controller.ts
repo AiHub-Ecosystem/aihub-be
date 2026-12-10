@@ -19,7 +19,7 @@ import {
   type MintSandboxAssertionResponse,
 } from '@/contracts/sandbox/assertion';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { SandboxApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/sandbox-api-key.guard';
+import { SandboxApiKeyGuard } from '@/modules/identity/api-keys/public/api-key-guards';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,

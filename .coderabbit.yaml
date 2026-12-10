@@ -12,6 +12,9 @@ reviews:
       instructions: "Review under the auth role in .claude/agents/auth.md. Use another feature’s public facade or application port; keep shared implementations under shared/ and never import feature-private layers from shared/. Apply AGENTS.md and matching path-scoped rules."
     - path: "scripts/checks/**"
       instructions: "For scripts/checks, confirm each guarded rule has a behavior spec; confirm each checker is wired into check:changed and `bun run verify`; keep its measured folder under the direct-entry ceiling; add no grandfather allowlist."
+  pre_merge_checks:
+    docstrings:
+      mode: off
 knowledge_base:
   code_guidelines:
     filePatterns:

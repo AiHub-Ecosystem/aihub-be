@@ -1,4 +1,4 @@
-# ADR-0248: Bound the customer JWKS trust window and define signing-key withdrawal
+# ADR-0249: Bound the customer JWKS trust window and define signing-key withdrawal
 
 - Status: Accepted; amends ADR-0114 and ADR-0187; release held pending rollout prerequisites (#503).
 - Date: 2026-12-10

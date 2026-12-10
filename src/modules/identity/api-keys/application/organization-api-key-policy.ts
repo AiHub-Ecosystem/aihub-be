@@ -1,12 +1,12 @@
 import { isRecord } from '@/common/is-record';
-import {
-  ORGANIZATION_API_KEY_ADMISSION,
-  type OrganizationApiKeySurface,
-} from '@/modules/identity/membership/application/organization-admission';
 import type {
   OrganizationMembershipRole,
   OrganizationMembershipStatus,
 } from '@/modules/identity/membership/application/organization-membership.port';
+import {
+  ORGANIZATION_API_KEY_ADMISSION,
+  type OrganizationApiKeySurface,
+} from '@/modules/identity/membership/public/organization-admission';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 
 export function hasRequiredOrganizationApiKeyEntitlements(

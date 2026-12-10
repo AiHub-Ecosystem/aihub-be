@@ -176,6 +176,11 @@ export class SpeakingGradingHarness {
   readonly audioRepository = new FakeAudioRepository();
   admissionConsume!: jest.SpyInstance;
 
+  /** The concrete downstream client this app registered, for spying in specs. */
+  downstreamHttpClient(): DownstreamHttpClient {
+    return this.app.get(DownstreamHttpClient);
+  }
+
   async init(): Promise<void> {
     useTestRuntimeConfiguration({
       AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',

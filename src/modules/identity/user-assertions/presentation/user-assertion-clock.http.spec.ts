@@ -22,7 +22,7 @@ import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/applicatio
 import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
-import { JoseUserAssertionCrypto } from './jose-user-assertion-crypto';
+import { joseUserAssertionCrypto } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
 
 const START = 1_700_000_000;
 
@@ -84,7 +84,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
       { findActiveByOrganizationId: async () => config },
       new UserAssertionVerifier(
         { resolve: async () => jwks, validateRemote: async () => jwks },
-        new JoseUserAssertionCrypto(),
+        joseUserAssertionCrypto(),
         replayMarkers,
         () => applicationNow,
       ),

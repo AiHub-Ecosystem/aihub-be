@@ -11,12 +11,12 @@ import {
   isKeyEnvironment,
   rotatedKeyEnvironments,
 } from '@/modules/identity/api-keys/domain/api-key';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   ORGANIZATION_API_KEY_ADMISSION,
   admitOrganizationApiKey,
-} from '@/modules/identity/membership/application/organization-admission';
-import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+  forbidden,
+} from '@/modules/identity/membership/public/organization-admission';
 
 export interface RotateOrganizationApiKeyInput {
   readonly context: RequestContext;

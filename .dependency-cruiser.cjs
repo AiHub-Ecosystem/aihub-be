@@ -468,22 +468,24 @@ module.exports = {
       to: { path: 'node_modules/@nestjs' },
     },
     {
+      // Specs included (#1819): a presentation spec that needs concrete
+      // infrastructure registers it through a test/support harness instead.
       name: 'presentation-no-infrastructure',
       severity: 'error',
       comment:
         'Controllers and presentation code call application ports, not adapters.',
       from: {
         path: '^src/.*[.]controller[.]ts$|^src/.*/presentation/',
-        pathNot: '[.]spec[.]ts$',
       },
       to: { path: '^src/.*/infrastructure/|^src/downstream/' },
     },
     {
+      // Specs included (#1819), mirroring the rule above.
       name: 'infrastructure-no-presentation',
       severity: 'error',
       comment:
         'Infrastructure implements application ports and points inward, not at presentation code.',
-      from: { path: '^src/.*/infrastructure/', pathNot: '[.]spec[.]ts$' },
+      from: { path: '^src/.*/infrastructure/' },
       to: { path: '^src/.*/presentation/' },
     },
     {
@@ -548,6 +550,26 @@ module.exports = {
           '^src/modules/auth/shared/',
           '^src/modules/auth/[^/]+/public/',
           '^src/modules/auth/[^/]+/(application/|.*/application/).*[.]port[.]ts$',
+          ...nestExportPaths(),
+        ],
+      },
+    },
+    {
+      name: 'no-identity-cross-feature-internal-import',
+      severity: 'error',
+      comment:
+        'Identity features import another feature through its public/ facade or application port; cross-cutting implementations belong under identity/shared/ (#1528).',
+      from: {
+        path: '^src/modules/identity/([^/]+)/',
+        pathNot: ['[.]spec[.]ts$', '^src/modules/identity/(public|testing)/'],
+      },
+      to: {
+        path: '^src/modules/identity/(?!$1/)[^/]+/',
+        pathNot: [
+          '^src/modules/identity/public/',
+          '^src/modules/identity/shared/',
+          '^src/modules/identity/[^/]+/public/',
+          '^src/modules/identity/[^/]+/(application/|.*/application/).*[.]port[.]ts$',
           ...nestExportPaths(),
         ],
       },

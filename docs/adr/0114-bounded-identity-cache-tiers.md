@@ -7,7 +7,7 @@
 - Amended 2026-12-03: a JWKS this process fetched but could not write to Redis stays ahead of the Redis entry ([#2111](https://github.com/AiHub-Ecosystem/aihub-be/issues/2111)).
 - Amended by: [ADR-0226](0226-fence-api-key-cache-invalidation.md); positive L1 hits confirm no invalidation tombstone in Redis and stale API-key cache writes are fenced ([#2284](https://github.com/AiHub-Ecosystem/aihub-be/issues/2284)).
 - Amended by: [ADR-0247](0247-bound-api-key-cache-freshness-with-elapsed-time.md); process-local API-key freshness is bounded by elapsed time, and Redis-derived L1 lifetime comes from PTTL ([#2316](https://github.com/AiHub-Ecosystem/aihub-be/issues/2316)).
-- Amended by: [ADR-0248](0248-bound-customer-jwks-trust-and-key-withdrawal.md); a customer JWKS URL is HTTPS port 443 only, a document is capped at 16 public keys, and the fresh/stale window is one absolute deadline with fenced publication ([#503](https://github.com/AiHub-Ecosystem/aihub-be/issues/503)).
+- Amended by: [ADR-0249](0249-bound-customer-jwks-trust-and-key-withdrawal.md); a customer JWKS URL is HTTPS port 443 only, a document is capped at 16 public keys, and the fresh/stale window is one absolute deadline with fenced publication ([#503](https://github.com/AiHub-Ecosystem/aihub-be/issues/503)).
 
 ## Context
 

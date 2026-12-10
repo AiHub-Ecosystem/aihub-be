@@ -1,3 +1,4 @@
+import { SESSION_LIFETIME_MS } from '@/modules/auth/web-sessions/application/web-session-policy';
 import { CryptoRefreshToken } from './crypto-refresh-token';
 
 describe('CryptoRefreshToken', () => {
@@ -12,6 +13,9 @@ describe('CryptoRefreshToken', () => {
     expect(issued.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(issued.hash).toBe(issuer.hash(issued.raw));
     expect(issued.expiresAt).toEqual(new Date('2026-10-20T00:00:00.000Z'));
+    expect(issuer.issue(new Date(0)).expiresAt.getTime()).toBe(
+      SESSION_LIFETIME_MS,
+    );
   });
 
   it('keeps a rotated token in the existing family', () => {

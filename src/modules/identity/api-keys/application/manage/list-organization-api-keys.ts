@@ -6,8 +6,8 @@ import {
 } from '@/modules/identity/api-keys/application/organization-api-key-view';
 
 import type { OrganizationApiKeyPort } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { admitOrganizationApiKey } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+import { admitOrganizationApiKey } from '@/modules/identity/membership/public/organization-admission';
 
 export interface ListOrganizationApiKeysCommand {
   readonly context: RequestContext;

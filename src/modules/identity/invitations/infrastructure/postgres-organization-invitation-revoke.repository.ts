@@ -10,7 +10,7 @@ import { mayRevokeOrganizationInvitation } from '@/modules/identity/invitations/
 import {
   forbidden,
   organizationSuspensionClosesSurface,
-} from '@/modules/identity/membership/application/organization-membership.authorization';
+} from '@/modules/identity/membership/public/organization-admission';
 import {
   dateValue,
   identityStoreUnavailable,

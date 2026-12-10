@@ -18,7 +18,7 @@ import {
   type SandboxTrialResponse,
 } from '@/contracts/sandbox/demo-trial-key';
 import { authCallerGroup } from '@/modules/auth/public/caller-group';
-import { forwardedVisitorIp } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
+import { forwardedVisitorIp } from '@/modules/identity/api-keys/public/api-key-guards';
 import {
   IssueSandboxTrial,
   SANDBOX_TRIAL_ISSUER,

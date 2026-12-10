@@ -1,10 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   forbidden,
   requireMembershipOfOpenOrganization,
-} from '@/modules/identity/membership/application/organization-membership.authorization';
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+} from '@/modules/identity/membership/public/organization-admission';
 import type { JwksCachePort } from '@/modules/identity/user-assertions/application/jwks-cache.port';
 import type { JwksKeyProviderPort } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
 import { applyIdentityConfigChange } from './apply-identity-config-change';

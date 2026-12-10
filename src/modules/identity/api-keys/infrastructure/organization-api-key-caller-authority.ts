@@ -5,7 +5,7 @@ import {
   lockedCallerAuthority,
   organizationApiKeyCallerRefusal,
 } from '@/modules/identity/api-keys/application/organization-api-key-policy';
-import type { OrganizationApiKeySurface } from '@/modules/identity/membership/application/organization-admission';
+import type { OrganizationApiKeySurface } from '@/modules/identity/membership/public/organization-admission';
 import type { OrganizationStatus } from '@/modules/identity/organizations/application/organization-status.port';
 import {
   invalidIdentityData,
@@ -13,7 +13,7 @@ import {
 } from '@/modules/identity/shared/infrastructure/identity-row';
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 
-import { LOCK_ORGANIZATION_SQL } from './organization-api-key-attribution';
+import { LOCK_ORGANIZATION_SQL } from '@/modules/identity/shared/infrastructure/organization-api-key-attribution';
 
 /**
  * The caller's Membership, read inside the mutation's transaction. The

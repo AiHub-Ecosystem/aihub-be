@@ -4,8 +4,8 @@ import type {
   OpenOrganizationInvitationRecord,
   OpenOrganizationInvitationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
-import { admitOrganizationRead } from '@/modules/identity/membership/application/organization-admission';
 import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+import { admitOrganizationRead } from '@/modules/identity/membership/public/organization-admission';
 
 export interface ListOpenOrganizationInvitationsCommand {
   readonly context: RequestContext;

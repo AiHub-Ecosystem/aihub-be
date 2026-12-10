@@ -19,7 +19,7 @@ import {
 } from '@/contracts/sandbox/demo-key-validation';
 import { WebSessionClientGuard } from '@/modules/auth/public/web-sessions';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
-import { SandboxDemoKeyValidationGuard } from '@/modules/identity/api-keys/presentation/guards/sandbox-demo-key-validation.guard';
+import { SandboxDemoKeyValidationGuard } from '@/modules/identity/api-keys/public/api-key-guards';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,

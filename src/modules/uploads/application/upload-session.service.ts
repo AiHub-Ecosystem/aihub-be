@@ -7,13 +7,20 @@ import type {
   UploadSessionServicePort,
   UploadSessionStoragePort,
 } from '@/modules/uploads/application/upload-session.port';
-import type { UploadSessionVerificationPort } from '@/modules/uploads/application/upload-session.verification';
+import type {
+  UploadSessionVerificationLease,
+  UploadSessionVerificationPort,
+} from '@/modules/uploads/application/upload-session.verification';
 import type {
   PublishedUploadSession,
   UploadSessionEnvironment,
   UploadSessionIntent,
   UploadSessionOwner,
 } from '@/modules/uploads/domain/upload-session';
+
+type StoredUploadObject<C extends string, E extends string> = NonNullable<
+  Awaited<ReturnType<UploadSessionStoragePort<C, E>['inspectObject']>>
+>;
 
 export class UploadSessionService<
   C extends string = string,
@@ -143,190 +150,226 @@ export class UploadSessionService<
       const verificationPort = this.verification;
       const lease = verificationPort?.reserveVerification();
       try {
-        let stored;
-        try {
-          stored = await this.storage.inspectObject(
-            {
-              environment: found.intent.environment,
-              stagingKey: found.intent.stagingKey,
-              contentType: found.intent.contentType,
-              byteSize: found.intent.byteSize,
-            },
-            signal,
-          );
-        } catch (error) {
-          if (error instanceof UploadSessionVerificationRefusal) {
-            await this.rejectRefused(found.intent, signal);
-            throw error.refusal;
-          }
-          throw error;
-        }
-        if (stored === undefined) {
-          const current = await this.repository.findUpload(owner);
-          if (current.kind === 'asset') return current.asset;
-          throw policy.notFound();
-        }
-        let bytes = stored.bytes;
-        if (verificationPort !== undefined && lease !== undefined) {
-          const refusal = verificationPort.invalidStoredObject?.(
-            stored,
-            found.intent,
-          );
-          const verification =
-            refusal === undefined
-              ? await verificationPort.verify({
-                  contentType: stored.contentType ?? found.intent.contentType,
-                  bytes: stored.bytes,
-                  signal,
-                  lease,
-                })
-              : undefined;
-          bytes =
-            verification?.kind === 'sanitized'
-              ? verification.bytes
-              : stored.bytes;
-          if (refusal !== undefined || verification?.kind !== 'sanitized') {
-            await this.rejectRefused(found.intent, signal);
-            throw (
-              refusal ??
-              (verification?.kind === 'too_large'
-                ? policy.payloadTooLarge()
-                : policy.invalidRequest())
-            );
-          }
-        }
-
-        if (signal.aborted) throw policy.storageUnavailable();
-
-        const publicationStartedAt = this.now();
-        const reservation = await this.repository.beginPublication({
+        const verified = await this.inspectAndVerifyStored(
+          found.intent,
           owner,
-          now: publicationStartedAt,
-          rateWindowMs: policy.rateWindowMs,
-        });
-        if (reservation === 'published') {
-          const current = await this.repository.findUpload(owner);
-          if (current.kind === 'asset') return current.asset;
-          throw policy.notFound();
-        }
-        if (reservation === 'limited') throw policy.rateLimited();
-        if (reservation === 'in_progress') {
-          while (policy.waitForPublication === true && !signal.aborted) {
-            const current = await this.repository.findUpload(owner);
-            if (current.kind === 'asset') return current.asset;
-            if (current.kind === 'missing') throw policy.notFound();
-            await new Promise<void>((resolve) => {
-              let timer: ReturnType<typeof setTimeout>;
-              const finish = () => {
-                clearTimeout(timer);
-                signal.removeEventListener('abort', finish);
-                resolve();
-              };
-              timer = setTimeout(finish, 25);
-              signal.addEventListener('abort', finish, { once: true });
-            });
-          }
-          const current = await this.repository.findUpload(owner);
-          if (current.kind === 'asset') return current.asset;
-          if (current.kind === 'missing') throw policy.notFound();
-          throw policy.storageUnavailable(
-            'Upload publication is already in progress',
-          );
-        }
-        if (reservation === 'missing') throw policy.notFound();
-        if (reservation !== 'started' && typeof reservation !== 'object')
-          throw policy.notFound();
-        const reservationId =
-          typeof reservation === 'object'
-            ? reservation.reservationId
-            : undefined;
-        const publishedKey =
-          typeof reservation === 'object'
-            ? reservation.publishedKey
-            : found.intent.publishedKey;
-        let imageUrl: string | undefined;
-        try {
-          if (signal.aborted) throw policy.storageUnavailable();
-          imageUrl = this.storage.publicUrl({
-            environment: found.intent.environment,
-            publishedKey,
-          });
-          await this.storage.publishObject(
-            {
-              environment: found.intent.environment,
-              stagingKey: found.intent.stagingKey,
-              publishedKey,
-              contentType: stored.contentType ?? found.intent.contentType,
-              bytes,
-              byteSize: stored.byteSize ?? found.intent.byteSize,
-            },
-            signal,
-          );
-        } catch (error) {
-          if (
-            error instanceof UploadSessionVerificationRefusal &&
-            reservationId !== undefined
-          ) {
-            await this.rejectRefused(found.intent, signal, reservationId);
-            throw error.refusal;
-          }
-          await this.repository.releasePublication(
-            owner,
-            publicationStartedAt,
-            reservationId,
-            imageUrl === undefined,
-          );
-          if (error instanceof UploadSessionVerificationRefusal) {
-            await this.rejectRefused(found.intent, signal);
-            throw error.refusal;
-          }
-          throw error;
-        }
-
-        let asset: P | 'revoked' | undefined;
-        try {
-          asset = await this.repository.markPublished({
-            owner,
-            now: this.now(),
-            publicationStartedAt,
-            imageUrl,
-            requestId: input.context.requestId,
-            contentType: stored.contentType ?? found.intent.contentType,
-            byteSize: stored.byteSize ?? found.intent.byteSize,
-            ...(reservationId === undefined ? {} : { reservationId }),
-          });
-        } catch (error) {
-          await this.releaseAfterFailedMark(
-            owner,
-            publicationStartedAt,
-            reservationId,
-          );
-          throw error;
-        }
-        if (asset === undefined)
-          await this.releaseAfterFailedMark(
-            owner,
-            publicationStartedAt,
-            reservationId,
-          );
-        if (asset === 'revoked') {
-          try {
-            await this.storage.deletePublishedObject({
-              environment: found.intent.environment,
-              publishedKey,
-            });
-          } catch {
-            // The operator's revoke re-run reports the edge still serving.
-          }
-          throw policy.notFound();
-        }
-        if (asset === undefined) throw policy.storageUnavailable();
-        await this.deleteStaging(found.intent, signal);
-        return asset;
+          signal,
+          lease,
+        );
+        if (verified.kind === 'asset') return verified.asset;
+        return await this.publishVerifiedObject(
+          found.intent,
+          owner,
+          signal,
+          input.context.requestId,
+          verified.stored,
+          verified.bytes,
+        );
       } finally {
         lease?.release();
       }
     }
+  }
+  private async inspectAndVerifyStored(
+    intent: UploadSessionIntent<C, E>,
+    owner: UploadSessionOwner<E>,
+    signal: AbortSignal,
+    lease: UploadSessionVerificationLease | undefined,
+  ): Promise<
+    | { readonly kind: 'asset'; readonly asset: P }
+    | {
+        readonly kind: 'ready';
+        readonly stored: StoredUploadObject<C, E>;
+        readonly bytes: Uint8Array;
+      }
+  > {
+    const { policy } = this;
+    const verificationPort = this.verification;
+    let stored: StoredUploadObject<C, E> | undefined;
+    try {
+      stored = await this.storage.inspectObject(
+        {
+          environment: intent.environment,
+          stagingKey: intent.stagingKey,
+          contentType: intent.contentType,
+          byteSize: intent.byteSize,
+        },
+        signal,
+      );
+    } catch (error) {
+      if (error instanceof UploadSessionVerificationRefusal) {
+        await this.rejectRefused(intent, signal);
+        throw error.refusal;
+      }
+      throw error;
+    }
+    if (stored === undefined) {
+      const current = await this.repository.findUpload(owner);
+      if (current.kind === 'asset')
+        return { kind: 'asset', asset: current.asset };
+      throw policy.notFound();
+    }
+    let bytes = stored.bytes;
+    if (verificationPort !== undefined && lease !== undefined) {
+      const refusal = verificationPort.invalidStoredObject?.(stored, intent);
+      const verification =
+        refusal === undefined
+          ? await verificationPort.verify({
+              contentType: stored.contentType ?? intent.contentType,
+              bytes: stored.bytes,
+              signal,
+              lease,
+            })
+          : undefined;
+      bytes =
+        verification?.kind === 'sanitized' ? verification.bytes : stored.bytes;
+      if (refusal !== undefined || verification?.kind !== 'sanitized') {
+        await this.rejectRefused(intent, signal);
+        throw (
+          refusal ??
+          (verification?.kind === 'too_large'
+            ? policy.payloadTooLarge()
+            : policy.invalidRequest())
+        );
+      }
+    }
+    return { kind: 'ready', stored, bytes };
+  }
+
+  private async publishVerifiedObject(
+    intent: UploadSessionIntent<C, E>,
+    owner: UploadSessionOwner<E>,
+    signal: AbortSignal,
+    requestId: string,
+    stored: StoredUploadObject<C, E>,
+    bytes: Uint8Array,
+  ): Promise<P> {
+    const { policy } = this;
+    if (signal.aborted) throw policy.storageUnavailable();
+
+    const publicationStartedAt = this.now();
+    const reservation = await this.repository.beginPublication({
+      owner,
+      now: publicationStartedAt,
+      rateWindowMs: policy.rateWindowMs,
+    });
+    if (reservation === 'published') {
+      const current = await this.repository.findUpload(owner);
+      if (current.kind === 'asset') return current.asset;
+      throw policy.notFound();
+    }
+    if (reservation === 'limited') throw policy.rateLimited();
+    if (reservation === 'in_progress') {
+      while (policy.waitForPublication === true && !signal.aborted) {
+        const current = await this.repository.findUpload(owner);
+        if (current.kind === 'asset') return current.asset;
+        if (current.kind === 'missing') throw policy.notFound();
+        await new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout>;
+          const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', finish);
+            resolve();
+          };
+          timer = setTimeout(finish, 25);
+          signal.addEventListener('abort', finish, { once: true });
+        });
+      }
+      const current = await this.repository.findUpload(owner);
+      if (current.kind === 'asset') return current.asset;
+      if (current.kind === 'missing') throw policy.notFound();
+      throw policy.storageUnavailable(
+        'Upload publication is already in progress',
+      );
+    }
+    if (reservation === 'missing') throw policy.notFound();
+    if (reservation !== 'started' && typeof reservation !== 'object')
+      throw policy.notFound();
+    const reservationId =
+      typeof reservation === 'object' ? reservation.reservationId : undefined;
+    const publishedKey =
+      typeof reservation === 'object'
+        ? reservation.publishedKey
+        : intent.publishedKey;
+    let imageUrl: string | undefined;
+    try {
+      if (signal.aborted) throw policy.storageUnavailable();
+      imageUrl = this.storage.publicUrl({
+        environment: intent.environment,
+        publishedKey,
+      });
+      await this.storage.publishObject(
+        {
+          environment: intent.environment,
+          stagingKey: intent.stagingKey,
+          publishedKey,
+          contentType: stored.contentType ?? intent.contentType,
+          bytes,
+          byteSize: stored.byteSize ?? intent.byteSize,
+        },
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof UploadSessionVerificationRefusal &&
+        reservationId !== undefined
+      ) {
+        await this.rejectRefused(intent, signal, reservationId);
+        throw error.refusal;
+      }
+      await this.repository.releasePublication(
+        owner,
+        publicationStartedAt,
+        reservationId,
+        imageUrl === undefined,
+      );
+      if (error instanceof UploadSessionVerificationRefusal) {
+        await this.rejectRefused(intent, signal);
+        throw error.refusal;
+      }
+      throw error;
+    }
+
+    let asset: P | 'revoked' | undefined;
+    try {
+      asset = await this.repository.markPublished({
+        owner,
+        now: this.now(),
+        publicationStartedAt,
+        imageUrl,
+        requestId,
+        contentType: stored.contentType ?? intent.contentType,
+        byteSize: stored.byteSize ?? intent.byteSize,
+        ...(reservationId === undefined ? {} : { reservationId }),
+      });
+    } catch (error) {
+      await this.releaseAfterFailedMark(
+        owner,
+        publicationStartedAt,
+        reservationId,
+      );
+      throw error;
+    }
+    if (asset === undefined)
+      await this.releaseAfterFailedMark(
+        owner,
+        publicationStartedAt,
+        reservationId,
+      );
+    if (asset === 'revoked') {
+      try {
+        await this.storage.deletePublishedObject({
+          environment: intent.environment,
+          publishedKey,
+        });
+      } catch {
+        // The operator's revoke re-run reports the edge still serving.
+      }
+      throw policy.notFound();
+    }
+    if (asset === undefined) throw policy.storageUnavailable();
+    await this.deleteStaging(intent, signal);
+    return asset;
   }
 
   private async rejectRefused(

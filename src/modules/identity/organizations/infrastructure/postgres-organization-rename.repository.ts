@@ -1,6 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
-import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/application/organization-membership.authorization';
+import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/public/organization-admission';
 import type {
   OrganizationRenameRecordPort,
   RenameOrganizationRecordInput,

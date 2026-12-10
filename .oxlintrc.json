@@ -89,7 +89,7 @@
     {
       "files": ["src/**/*.ts"],
       "rules": {
-        "complexity": ["error", 64],
+        "complexity": ["error", 48],
         "max-depth": ["error", 4],
         // #1346: both rules are already written in .claude/rules/typescript.md.
         "typescript/no-non-null-assertion": "error",
@@ -144,15 +144,6 @@
       "files": ["src/main.ts", "src/config/load-local-environment.ts"],
       "rules": {
         "eslint/no-console": "off"
-      }
-    },
-    {
-      "files": [
-        "src/modules/identity/user-assertions/infrastructure/jwks-key-provider.ts"
-      ],
-      "rules": {
-        "complexity": "off",
-        "max-depth": "off"
       }
     }
   ],

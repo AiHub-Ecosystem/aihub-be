@@ -7,12 +7,12 @@ import {
   organizationApiKeyView,
 } from '@/modules/identity/api-keys/application/organization-api-key-view';
 import type { OrganizationApiKeyPort } from '@/modules/identity/api-keys/application/organization-api-key.port';
+import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
 import {
   ORGANIZATION_API_KEY_ADMISSION,
   admitOrganizationApiKey,
-} from '@/modules/identity/membership/application/organization-admission';
-import { forbidden } from '@/modules/identity/membership/application/organization-membership.authorization';
-import type { OrganizationMembershipPort } from '@/modules/identity/membership/application/organization-membership.port';
+  forbidden,
+} from '@/modules/identity/membership/public/organization-admission';
 
 export interface RevokeOrganizationApiKeyCommand {
   readonly context: RequestContext;
