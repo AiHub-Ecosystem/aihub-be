@@ -355,7 +355,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/speaking/grading-jobs/application/process-speaking-grading-job.spec.ts',
+        file: 'src/modules/speaking/grading-jobs/application/process-speaking-grading-job.settlement.spec.ts',
         titles: [
           'suppresses metering and fails the job when atomic settlement fails',
         ],
