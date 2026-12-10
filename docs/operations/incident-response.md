@@ -150,20 +150,77 @@ through the operator CLI, as the scheduled jobs in
 `sudo -n docker compose --env-file .env.production -f docker-compose.production.yml exec -T app node scripts/runtime/runtime-entrypoint.mjs scripts/cli/cli.mjs <command> ...`
 (use `--profile sandbox` and `app-sandbox` for Sandbox).
 
-| What leaked or is abused             | Lever                                                                            | Effect and time                                                                                                                                   | Run against Sandbox |
-| ------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| One customer API key                 | `key:revoke --key <id> --actor <you>`                                            | Key refused at once; cache entry purged. Audited (ADR-0044)                                                                                       | Not recorded        |
-| One Organization                     | `org:suspend --org <id> --actor <you>`; undo with `org:restore`                  | Every key of the Organization refused within 60 s; in-flight requests finish. Audited                                                             | Not recorded        |
-| A reported Writing Task 1 chart      | `writing:chart-revoke --url <public-url> --actor <you>`                          | Origin object deleted; edge result reported separately ([runbook](deploy-vps.md#responding-to-reported-writing-task-1-charts))                    | Yes, 2026-10-19     |
-| A bad release                        | [Rollback](deploy-vps.md#rollback)                                               | Previous image serving in minutes                                                                                                                 | Yes (#289)          |
-| The whole deployment                 | `sudo -n docker compose ... stop` the active serving slot (and its Sandbox slot) | Every request fails at the edge. Last resort                                                                                                      | No                  |
-| One AIHUB User Account, its sessions | `user:disable --user <id-or-username> --actor <you>`; undo with `user:restore`   | Account disabled; all Refresh Sessions, Web Sessions, open Verification and Password Reset Tokens revoked at once. Audited (ADR-0158)             | Not recorded        |
-| All Refresh Sessions (key rotation)  | `session:revoke-all-refresh --actor <you>`                                       | Every Refresh Session for all accounts revoked. Used alongside User Access JWT key rotation (#365) to force re-authentication. Audited (ADR-0158) | Not recorded        |
-| One grading operation                | **Missing** (#399)                                                               | Needs a deploy today                                                                                                                              | No                  |
-| Cached authorisation records         | **Missing** (#349, #348)                                                         | Expire on their TTL                                                                                                                               | No                  |
-| User Access JWT signing key, JWKS    | **Missing as an emergency path** (#365)                                          | Startup-only rotation                                                                                                                             | No                  |
-| Runtime secrets (DB, Redis, storage) | **Missing** (#365, #298, #348, #350)                                             | Shared with other applications; rotation needs their owners                                                                                       | No                  |
-| The production host                  | VPS provider control panel (#381, #58)                                           | Stop or snapshot the VM                                                                                                                           | No                  |
+| What leaked or is abused             | Lever                                                                                                                       | Effect and time                                                                                                                                   | Run against Sandbox |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| One customer API key                 | `key:revoke --key <id> --actor <you>`                                                                                       | Key refused at once; cache entry purged. Audited (ADR-0044)                                                                                       | Not recorded        |
+| One Organization                     | `org:suspend --org <id> --actor <you>`; undo with `org:restore`                                                             | Every key of the Organization refused within 60 s; in-flight requests finish. Audited                                                             | Not recorded        |
+| One customer signing key (JWKS)      | `identity:set --org <id> --actor <you> --public-keys-file <verified-jwks.json> --expect-revision <rev> --target production` | Keeps signed mode with an independently verified inline key set and no IdP request. See below. Audited                                            | No                  |
+| A reported Writing Task 1 chart      | `writing:chart-revoke --url <public-url> --actor <you>`                                                                     | Origin object deleted; edge result reported separately ([runbook](deploy-vps.md#responding-to-reported-writing-task-1-charts))                    | Yes, 2026-10-19     |
+| A bad release                        | [Rollback](deploy-vps.md#rollback)                                                                                          | Previous image serving in minutes                                                                                                                 | Yes (#289)          |
+| The whole deployment                 | `sudo -n docker compose ... stop` the active serving slot (and its Sandbox slot)                                            | Every request fails at the edge. Last resort                                                                                                      | No                  |
+| One AIHUB User Account, its sessions | `user:disable --user <id-or-username> --actor <you>`; undo with `user:restore`                                              | Account disabled; all Refresh Sessions, Web Sessions, open Verification and Password Reset Tokens revoked at once. Audited (ADR-0158)             | Not recorded        |
+| All Refresh Sessions (key rotation)  | `session:revoke-all-refresh --actor <you>`                                                                                  | Every Refresh Session for all accounts revoked. Used alongside User Access JWT key rotation (#365) to force re-authentication. Audited (ADR-0158) | Not recorded        |
+| One grading operation                | **Missing** (#399)                                                                                                          | Needs a deploy today                                                                                                                              | No                  |
+| Cached authorisation records         | **No immediate fleet-wide revocation lever** (#349, #348)                                                                   | A purge advances cache state; copies already used keep their bounded window. Never present a purge as fleet-wide revocation                       | No                  |
+| User Access JWT signing key, JWKS    | **Missing as an emergency path** (#365)                                                                                     | Startup-only rotation                                                                                                                             | No                  |
+| Runtime secrets (DB, Redis, storage) | **Missing** (#365, #298, #348, #350)                                                                                        | Shared with other applications; rotation needs their owners                                                                                       | No                  |
+| The production host                  | VPS provider control panel (#381, #58)                                                                                      | Stop or snapshot the VM                                                                                                                           | No                  |
+
+### Withdraw a customer signing key when the identity provider is unavailable
+
+This is the narrow containment for one Organization's compromised or retired
+JWKS key. It keeps the Organization active in signed mode and makes no request
+to the customer's identity provider. It requires trusted replacement public keys
+obtained through a channel independent of the suspected identity provider, the
+Production control plane, and the Production identity Redis.
+
+1. Read the current `revision` from the durable configuration: the `ETag` from
+   the Organization owner's `GET .../identity-config`, or a read-only query
+   against the control-plane `organization_identity_configs` row. Read the
+   current issuer, allowed algorithms, maximum assertion lifetime, and status
+   at the same time; the replacement preserves them unless you intend a change.
+2. Preview the replacement with the current policy and a revision
+   precondition. Use the same wrapper as the other operator commands in this
+   section:
+
+   ```sh
+   identity:set --org <org_id> --actor <you> \
+     --issuer <current-issuer> \
+     --public-keys-file <verified-jwks.json> \
+     --allowed-algorithms <current-algorithms> \
+     --max-assertion-ttl-seconds <current-ttl> \
+     --status active \
+     --expect-revision <current-revision> \
+     --target production --dry-run true
+   ```
+
+3. Apply the same command without `--dry-run`. The inline key path keeps signed
+   mode and does not fetch the remote source. `--expect-revision` refuses the
+   write if the configuration changed since you read it; run no write if the
+   preview fails.
+4. Verify the durable result, not a cache delete: read the stored configuration
+   and revision, and confirm the `organization.identity_config_set` audit event
+   names the new key thumbprints. The command reports success only after the
+   durable cache-version bump and invalidation.
+5. If the write committed and the cache purge failed, the configuration is
+   already saved. Re-read it before retrying, then retry the same command to
+   clear the cache. Never roll back to the compromised key set automatically.
+   Restore the remote JWKS source only as a separate change, after
+   independently validating the replacement key set.
+
+When no trusted replacement key set exists, `org:suspend --org <org_id>
+--actor <you>` is the broad containment. Do not use disable or
+`identity:release` as containment: disabling the identity configuration
+switches the Organization to Declared User IDs, which permits unsigned
+identities and is a downgrade, not a withdrawal.
+
+Limits: an inline replacement does not retroactively cancel requests already
+past the final configuration or admission check; they may finish. An
+Organization suspension refuses new requests, but cached surfaces are bounded,
+not instantly cleared. Until a replacement is durably visible, a key removed
+from an unreachable remote source can still verify for at most its absolute
+trust deadline (24 hours from the last successful fetch completion). A
+cache-only purge is not immediate fleet-wide revocation.
 
 Order for a leaked credential: preserve evidence, revoke or suspend, check the
 usage records for what the credential did since the leak, then rotate anything

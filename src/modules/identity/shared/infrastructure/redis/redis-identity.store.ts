@@ -9,6 +9,7 @@ import { RedisOrganizationIdentityConfigStore } from '@/modules/identity/shared/
 import type {
   JwksCacheEntry,
   JwksCachePort,
+  JwksCachePublication,
   JwksCacheSnapshot,
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
@@ -126,12 +127,14 @@ export class RedisIdentityStore
     configVersion: string,
     generation: string,
     entry: JwksCacheEntry,
-  ): Promise<void> {
+    publication?: JwksCachePublication,
+  ): Promise<boolean> {
     return this.jwksCache.setJwks(
       organizationId,
       configVersion,
       generation,
       entry,
+      publication,
     );
   }
 

@@ -60,11 +60,15 @@ export function resolveFreshCache(
   cached: JwksCacheEntry | undefined,
   forceRefresh: boolean | undefined,
   now: number,
+  freshUntilElapsed?: number,
 ): PublicJsonWebKeySet | undefined {
-  if (!forceRefresh && cached !== undefined && cached.freshUntil > now) {
-    return cached.jwks;
+  if (forceRefresh || cached === undefined) {
+    return undefined;
   }
-  return undefined;
+  const fresh =
+    cached.freshUntil > now &&
+    (freshUntilElapsed === undefined || freshUntilElapsed > performance.now());
+  return fresh ? cached.jwks : undefined;
 }
 
 export function checkJwksCooldown(input: {

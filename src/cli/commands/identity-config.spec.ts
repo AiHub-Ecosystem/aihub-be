@@ -76,8 +76,8 @@ class JwksCacheFake implements JwksCachePort {
     return { generation: '0' };
   }
 
-  setJwks(): Promise<void> {
-    return Promise.resolve();
+  setJwks(): Promise<boolean> {
+    return Promise.resolve(true);
   }
 
   async deleteJwks(
@@ -88,7 +88,7 @@ class JwksCacheFake implements JwksCachePort {
   }
 
   async tryAcquireRefresh() {
-    return { acquired: true, available: true };
+    return { acquired: true, available: true, ownerToken: 'owner-1' };
   }
 }
 

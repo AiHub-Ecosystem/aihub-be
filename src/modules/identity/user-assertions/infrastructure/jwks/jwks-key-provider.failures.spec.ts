@@ -111,9 +111,33 @@ describe('JwksKeyProvider', () => {
     });
   });
 
+  it('rejects a non-443 port before DNS resolution or fetch', async () => {
+    const fetcher = jest.fn(async () => new Response(JSON.stringify(jwks)));
+    const resolverFactory = jest.fn(publicLookup());
+    const provider = new JwksKeyProvider(
+      new FakeCache(),
+      fetcher,
+      resolverFactory,
+    );
+
+    await expect(
+      provider.validateRemote({
+        organizationId: 'org_acme',
+        url: 'https://id.acme.edu:8443/.well-known/jwks.json',
+      }),
+    ).rejects.toMatchObject({
+      code: 'IDENTITY_JWKS_URL_UNSAFE',
+      httpStatus: 400,
+      retryable: false,
+    });
+    expect(resolverFactory).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['http://id.acme.edu/keys', '8.8.8.8'],
     ['https://user:password@id.acme.edu/keys', '8.8.8.8'],
+    ['https://id.acme.edu:8443/keys', '8.8.8.8'],
     ['https://id.acme.edu/keys', '169.254.169.254'],
   ])('rejects unsafe JWKS URL %s', async (url, address) => {
     const fetcher = jest.fn(async () => new Response(JSON.stringify(jwks)));

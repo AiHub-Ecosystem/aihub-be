@@ -81,12 +81,17 @@ function fixture() {
     },
     setJwks: async (_id, version, stamp, entry) => {
       entries.set(`${version}:${stamp}`, entry);
+      return true;
     },
     deleteJwks: async () => {
       generation += 1;
       invalidations += 1;
     },
-    tryAcquireRefresh: async () => ({ acquired: true, available: true }),
+    tryAcquireRefresh: async () => ({
+      acquired: true,
+      available: true,
+      ownerToken: 'owner-1',
+    }),
   };
   const keys = new JwksKeyProvider(
     cache,
@@ -277,8 +282,12 @@ describe('operator identity configuration shared write path', () => {
     const { run } = fixture();
     const failedCache: JwksCachePort = {
       getJwks: async () => ({ generation: '0' }),
-      setJwks: async () => undefined,
-      tryAcquireRefresh: async () => ({ acquired: true, available: true }),
+      setJwks: async () => true,
+      tryAcquireRefresh: async () => ({
+        acquired: true,
+        available: true,
+        ownerToken: 'owner-1',
+      }),
       deleteJwks: async () => {
         throw new Error('cache offline');
       },

@@ -1,26 +1,4 @@
-import type { JwksRefreshLock } from '@/modules/identity/user-assertions/application/jwks-cache.port';
-
 import { JWKS_MAX_CONCURRENT_ORGANIZATIONS } from './jwks-resolution-steps';
-
-export function acquireJwksRefreshLock(
-  flights: Map<string, Promise<JwksRefreshLock>>,
-  acquire: () => Promise<JwksRefreshLock>,
-  organizationId: string,
-): Promise<JwksRefreshLock> {
-  const existing = flights.get(organizationId);
-  if (existing !== undefined) {
-    return existing;
-  }
-
-  let flight: Promise<JwksRefreshLock>;
-  flight = acquire().finally(() => {
-    if (flights.get(organizationId) === flight) {
-      flights.delete(organizationId);
-    }
-  });
-  flights.set(organizationId, flight);
-  return flight;
-}
 
 export function reserveJwksRefreshSlot(
   flights: ReadonlyMap<string, unknown>,

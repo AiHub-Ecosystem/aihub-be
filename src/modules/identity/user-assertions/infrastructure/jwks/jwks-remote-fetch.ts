@@ -104,6 +104,7 @@ export async function fetchRemoteJwks(
   urlValue: string,
   fetcher: JwksFetcher,
   resolverFactory: DnsResolverFactory,
+  onFetched?: (jwks: PublicJsonWebKeySet) => void,
 ): Promise<PublicJsonWebKeySet> {
   let url: URL;
   try {
@@ -176,6 +177,7 @@ export async function fetchRemoteJwks(
       throw invalidJwks();
     }
 
+    onFetched?.(jwks);
     return jwks;
   } finally {
     await dispatcher.close().catch(() => undefined);

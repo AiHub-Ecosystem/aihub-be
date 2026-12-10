@@ -1,4 +1,5 @@
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { JWKS_CACHE_FENCED_SET_SCRIPT } from '@/modules/identity/shared/infrastructure/cache/redis-organization-identity-config.store';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
 import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { JwksKeyProvider } from './jwks-key-provider';
@@ -52,7 +53,12 @@ class JwksWriteFailingRedis implements RedisIdentityClient {
       this.wroteJwks();
       if (this.failJwksWrites) return Promise.reject(new Error('redis down'));
     }
-    if (condition === 'NX' && this.values.has(key))
+    const existing = this.values.get(key);
+    if (
+      condition === 'NX' &&
+      existing !== undefined &&
+      existing.until > Date.now()
+    )
       return Promise.resolve(null);
     this.values.set(key, { value, until: Date.now() + seconds * 1_000 });
     return Promise.resolve('OK');
@@ -70,8 +76,33 @@ class JwksWriteFailingRedis implements RedisIdentityClient {
     return Promise.resolve(next);
   }
 
-  eval(): Promise<number> {
-    return Promise.reject(new Error('not used by the JWKS cache'));
+  eval(
+    script: string,
+    numberOfKeys: number,
+    ...args: readonly (string | number)[]
+  ): Promise<number> {
+    if (script !== JWKS_CACHE_FENCED_SET_SCRIPT || numberOfKeys !== 3)
+      throw new Error('unexpected script');
+    this.wroteJwks();
+    if (this.failJwksWrites) return Promise.reject(new Error('redis down'));
+    const [lockKey, cacheKey, generationKey, token, serialized] =
+      args.map(String);
+    const deadline = Number(args[5]);
+    const lock = this.values.get(lockKey ?? '');
+    if (
+      lock === undefined ||
+      lock.value !== token ||
+      lock.until <= Date.now() ||
+      (this.values.get(generationKey ?? '')?.value ?? '0') !==
+        String(args[6]) ||
+      deadline <= Date.now()
+    )
+      return Promise.resolve(0);
+    this.values.set(cacheKey ?? '', {
+      value: serialized ?? '',
+      until: deadline,
+    });
+    return Promise.resolve(1);
   }
 
   expire(): Promise<number> {
