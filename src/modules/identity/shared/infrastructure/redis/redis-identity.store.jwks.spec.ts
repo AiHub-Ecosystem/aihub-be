@@ -96,6 +96,32 @@ describe('RedisIdentityStore', () => {
     });
   });
 
+  it('keeps a freshly fetched set locally when the write and ownership read-back both fail', async () => {
+    const redis = new FakeRedis();
+    const store = createStore(redis);
+    const lease = await store.tryAcquireRefresh('org_fence');
+    if (lease.ownerToken === undefined) throw new Error('missing owner');
+    redis.failWrites = true;
+    redis.failReads = true;
+
+    await expect(
+      store.setJwks(
+        'org_fence',
+        '1',
+        '0',
+        {
+          jwks: { keys: [{ kty: 'RSA', n: 'fresh', e: 'AQAB' }] },
+          freshUntil: Date.now() + 60_000,
+          staleUntil: Date.now() + 120_000,
+        },
+        { ownerToken: lease.ownerToken },
+      ),
+    ).resolves.toBe(true);
+    await expect(store.getJwks('org_fence', '1')).resolves.toMatchObject({
+      entry: { jwks: { keys: [{ n: 'fresh' }] } },
+    });
+  });
+
   it('does not publish an old generation even while its lease remains current', async () => {
     const redis = new FakeRedis();
     const store = createStore(redis);
