@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findPublicApiMajor } from '@/catalog/majors/public-api-majors';
+import { statesMigrationEnd, v2GuideSections } from '@/catalog/migration-guide';
 import {
   OPERATION_IDS,
   isOperationId,
@@ -19,10 +20,6 @@ import {
 import { isRecord } from '@/common/is-record';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
-import {
-  statesMigrationEnd,
-  v2GuideSections,
-} from '../../../scripts/ci/api-compatibility/check-major-lifecycle.mjs';
 import { servedRouteShapes } from '../../../test/support/fixtures/route-handler-statuses';
 import { AUTH_PUBLIC_ROUTES, WEB_SESSION_PUBLIC_ROUTES } from './auth';
 import {
