@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import pgDefault from 'pg';
 
 import type { EmailDeliveryDispatchState } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
@@ -517,5 +518,114 @@ export function installFakeReplicationTransport(): () => void {
   pgLike.Client = FakeReplicationClient;
   return () => {
     pgLike.Client = original;
+  };
+}
+
+export const ROUTINE = 'organization_invite_email';
+export const NOTICE = 'password_changed_notification';
+export const RESET = 'password_reset_email';
+
+export function requestIds(count: number, offset = 0): string[] {
+  return Array.from(
+    { length: count },
+    (_, index) => `edr_${(index + offset).toString().padStart(26, '0')}`,
+  );
+}
+
+export type LoggerSpy = { mock: { calls: unknown[][] } } & {
+  mockRestore: () => void;
+};
+
+export class WalAdmissionTestContext {
+  errors!: LoggerSpy;
+  logs!: LoggerSpy;
+  private activeHarness!: WalHarness;
+  private restoreTransportFn: (() => void) | undefined;
+
+  installTransport(): void {
+    this.restoreTransportFn = installFakeReplicationTransport();
+  }
+
+  restoreTransport(): void {
+    this.restoreTransportFn?.();
+  }
+
+  setup(): { harness: WalHarness; errors: LoggerSpy; logs: LoggerSpy } {
+    jest.useFakeTimers();
+    this.errors = jest.spyOn(Logger.prototype, 'error');
+    this.logs = jest.spyOn(Logger.prototype, 'log');
+    this.activeHarness = new WalHarness();
+    return {
+      harness: this.activeHarness,
+      errors: this.errors,
+      logs: this.logs,
+    };
+  }
+
+  async teardown(): Promise<void> {
+    await this.activeHarness.stop().catch(() => undefined);
+    jest.useRealTimers();
+    this.errors.mockRestore();
+    this.logs.mockRestore();
+  }
+
+  async drainStartupBacklog(
+    failures = 1,
+    failureKind?: string,
+  ): Promise<readonly string[]> {
+    const ids = requestIds(451);
+    for (const id of ids) this.activeHarness.insert(id, ROUTINE, 0);
+    await this.activeHarness.start();
+    await pumpUntil(() => this.activeHarness.queuedIdsCalls.length === 7);
+    this.activeHarness.failQueuedIds(failures, failureKind);
+    await jest.advanceTimersByTimeAsync(100);
+    await pump();
+    return ids;
+  }
+
+  async holdCompletionRecoveryRead(): Promise<ReturnType<typeof deferred>> {
+    await this.drainStartupBacklog();
+    const gate = deferred();
+    this.activeHarness.holdQueuedIds(gate.promise);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await pump();
+    return gate;
+  }
+}
+
+export interface WalAdmissionRefs {
+  readonly ctx: WalAdmissionTestContext;
+  readonly harness: WalHarness;
+  readonly errors: LoggerSpy;
+  readonly logs: LoggerSpy;
+}
+
+export function registerWalAdmissionLifecycle(): WalAdmissionRefs {
+  const ctx = new WalAdmissionTestContext();
+  let harness: WalHarness;
+  let errors: LoggerSpy;
+  let logs: LoggerSpy;
+
+  beforeAll(() => ctx.installTransport());
+
+  afterAll(() => ctx.restoreTransport());
+
+  beforeEach(() => {
+    ({ harness, errors, logs } = ctx.setup());
+  });
+
+  afterEach(() => ctx.teardown());
+
+  return {
+    ctx,
+    get harness() {
+      return harness;
+    },
+    get errors() {
+      return errors;
+    },
+    get logs() {
+      return logs;
+    },
   };
 }
