@@ -141,6 +141,149 @@ describe('SetOrganizationIdentityConfig precondition (ADR-0132)', () => {
   });
 });
 
+interface RecoveryState {
+  config: StoredOrganizationIdentityConfig | null;
+  purges: number;
+  purgeFailuresLeft: number;
+  auditEvents: number;
+}
+
+function recoverySubject(initial: StoredOrganizationIdentityConfig | null) {
+  const state: RecoveryState = {
+    config: initial,
+    purges: 0,
+    purgeFailuresLeft: 1,
+    auditEvents: 0,
+  };
+  const configs: Pick<
+    OrganizationIdentityConfigRepositoryPort,
+    'saveForOwner'
+  > = {
+    saveForOwner: async (input) => {
+      const current = state.config;
+      if (input.precondition !== undefined) {
+        const satisfied =
+          input.precondition.kind === 'absent'
+            ? current === null
+            : current !== null &&
+              current.revision === input.precondition.revision;
+        if (!satisfied) {
+          return { kind: 'precondition_failed' };
+        }
+      }
+      const unchanged =
+        current !== null &&
+        current.issuer === input.issuer &&
+        current.jwksUrl === input.jwksUrl &&
+        JSON.stringify(current.publicKeysJwks) ===
+          JSON.stringify(input.publicKeysJwks) &&
+        JSON.stringify(current.allowedAlgorithms) ===
+          JSON.stringify(input.allowedAlgorithms) &&
+        current.maxAssertionTtlSeconds === input.maxAssertionTtlSeconds;
+      const next: StoredOrganizationIdentityConfig = {
+        ...saved,
+        issuer: input.issuer,
+        jwksUrl: input.jwksUrl,
+        publicKeysJwks: input.publicKeysJwks,
+        allowedAlgorithms: input.allowedAlgorithms,
+        maxAssertionTtlSeconds: input.maxAssertionTtlSeconds,
+        revision: String(Number(current?.revision ?? '0') + 1),
+        jwksCacheVersion: String(Number(current?.jwksCacheVersion ?? '0') + 1),
+      };
+      if (!unchanged) {
+        state.auditEvents += 1;
+      }
+      state.config = next;
+      return { kind: unchanged ? 'unchanged' : 'saved', config: next };
+    },
+  };
+  const membership: Pick<OrganizationMembershipPort, 'resolveMembership'> = {
+    resolveMembership: async ({ organizationId, userId }) => ({
+      kind: 'active',
+      membership: {
+        organizationId,
+        userId,
+        organizationStatus: 'active',
+        role: 'owner',
+        status: 'active',
+      },
+    }),
+  };
+  const cache: Pick<JwksCachePort, 'deleteJwks'> = {
+    deleteJwks: async () => {
+      state.purges += 1;
+      if (state.purgeFailuresLeft > 0) {
+        state.purgeFailuresLeft -= 1;
+        throw new Error('identity cache unavailable');
+      }
+    },
+  };
+  return {
+    setter: new SetOrganizationIdentityConfig(
+      membership,
+      configs,
+      { validateRemote: async () => ({ keys: [] }) },
+      cache,
+    ),
+    state,
+  };
+}
+
+describe('SetOrganizationIdentityConfig recovery after a committed save whose purge failed (#2342)', () => {
+  it.each<
+    [
+      string,
+      StoredOrganizationIdentityConfig | null,
+      IdentityConfigPrecondition,
+    ]
+  >([
+    [
+      'If-Match',
+      { ...saved, revision: '3', jwksCacheVersion: '4' },
+      { kind: 'revision', revision: '3' },
+    ],
+    ['If-None-Match: *', null, { kind: 'absent' }],
+  ])(
+    'refuses an identical %s retry without a second purge, then recovers with the committed revision',
+    async (_label, initial, precondition) => {
+      const { setter, state } = recoverySubject(initial);
+
+      await expect(setter.set(setInput(precondition))).rejects.toMatchObject({
+        code: 'IDENTITY_CONFIG_CACHE_UNAVAILABLE',
+        retryable: true,
+      });
+      expect(state).toMatchObject({ purges: 1, auditEvents: 1 });
+
+      await expect(setter.set(setInput(precondition))).rejects.toMatchObject({
+        code: 'PRECONDITION_FAILED',
+        httpStatus: 412,
+      });
+      expect(state).toMatchObject({ purges: 1, auditEvents: 1 });
+
+      const committed = state.config;
+      if (committed === null) {
+        throw new Error('expected a committed configuration');
+      }
+      await setter.set(
+        setInput({ kind: 'revision', revision: committed.revision }),
+      );
+
+      expect(state).toMatchObject({ purges: 2, auditEvents: 1 });
+    },
+  );
+
+  it('retries the purge by repeating an unconditional write', async () => {
+    const { setter, state } = recoverySubject({ ...saved, revision: '3' });
+
+    await expect(setter.set(setInput())).rejects.toMatchObject({
+      code: 'IDENTITY_CONFIG_CACHE_UNAVAILABLE',
+    });
+    await setter.set(setInput());
+
+    expect(state).toMatchObject({ purges: 2, auditEvents: 1 });
+  });
+});
+
 describe('SetOrganizationIdentityConfig issuer control', () => {
   it('refuses inline keys unless the operator provisions them', async () => {
     const { setter, saves } = subject({ kind: 'saved', config: saved });

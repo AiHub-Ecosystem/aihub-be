@@ -660,6 +660,13 @@ silently replacing a newer one:
 3. To create the first configuration only when none exists, send
    `If-None-Match: *`. A `412` means someone created it first.
 
+If a `PUT` answers retryable `503 IDENTITY_CONFIG_CACHE_UNAVAILABLE`, the
+configuration may already be saved. Read it again with `GET`: an unconditional
+write can simply be repeated to retry the cache purge, but resending the same
+conditional `PUT` answers `412`, because its revision or create-only condition
+was consumed by the save. Merge your change into the state you just read and
+retry with the `ETag` it returned.
+
 A successful `PUT` returns the new `ETag`. The header is optional throughout
 `/v1`, and without it the last write wins, as before; requiring it would be a
 breaking change. Send one `If-Match` with one quoted value, or

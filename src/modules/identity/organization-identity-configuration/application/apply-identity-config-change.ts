@@ -23,7 +23,7 @@ export async function applyIdentityConfigChange<
       throw new AppError({
         code: 'IDENTITY_CONFIG_CACHE_UNAVAILABLE',
         message:
-          'Identity configuration was saved but its cache could not be cleared; retry the same change',
+          'Identity configuration was saved but its cache could not be cleared; re-read the configuration and retry with its current revision',
         retryable: true,
       });
     }
