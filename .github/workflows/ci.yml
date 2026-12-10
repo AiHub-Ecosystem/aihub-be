@@ -844,7 +844,8 @@ jobs:
       # runner, so flakes were undiagnosable); keep the retained
       # traces/screenshots from whichever FE checkout ran.
       - name: Upload Customer Web test results
-        if: failure()
+        # always(): a job-timeout cancellation must still keep its traces.
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: customer-web-test-results
