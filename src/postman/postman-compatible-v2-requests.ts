@@ -4,6 +4,7 @@ import {
   publicRouteEntries,
 } from '@/catalog/public-routes';
 import { successorPathForRoute } from '@/catalog/route-compatibility';
+import { internalError } from '@/common/errors/app-error';
 import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import { assertStatus } from './postman-scenarios';
 
@@ -14,7 +15,7 @@ function compatibleItem(routeId: PublicRouteId): Record<string, unknown> {
   const route = PUBLIC_ROUTES[routeId];
   const successorPath = successorPathForRoute(routeId);
   if (successorPath === undefined) {
-    throw new Error(`${routeId} has no compatible successor`);
+    throw internalError(`${routeId} has no compatible successor`);
   }
   return {
     name: `${routeId} (${route.method} ${toOpenApiPath(successorPath)})`,
