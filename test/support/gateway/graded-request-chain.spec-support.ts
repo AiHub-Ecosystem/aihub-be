@@ -103,6 +103,27 @@ export const task1Request = fixture('grade-task1.request.json') as {
   essay: string;
 };
 
+export function interceptWritingTask1(
+  mockAgent: MockAgent,
+  reply: () => unknown,
+): void {
+  mockAgent
+    .get('https://ai-writing.test')
+    .intercept({
+      method: 'POST',
+      path: '/v1/grading-feedback-task1',
+      body: JSON.stringify({
+        question: task1Request.question,
+        topic: task1Request.topic,
+        essay: task1Request.essay,
+        url: task1Request.url,
+      }),
+      headers: { authorization: 'Bearer writing-token' },
+    })
+    .reply(200, reply)
+    .persist();
+}
+
 export const microExerciseRequest = {
   topic: 'education',
   writing_task: 2,
@@ -218,21 +239,9 @@ export class GradedRequestChainHarness {
 
     this.mockAgent = new MockAgent();
     this.mockAgent.disableNetConnect();
-    const pool = this.mockAgent.get('https://ai-writing.test');
-    pool
-      .intercept({
-        method: 'POST',
-        path: '/v1/grading-feedback-task1',
-        body: JSON.stringify({
-          question: task1Request.question,
-          topic: task1Request.topic,
-          essay: task1Request.essay,
-          url: task1Request.url,
-        }),
-        headers: { authorization: 'Bearer writing-token' },
-      })
-      .reply(200, fixture('grade-task1.response.json'))
-      .persist();
+    interceptWritingTask1(this.mockAgent, () =>
+      fixture('grade-task1.response.json'),
+    );
     this.mockAgent
       .get('https://ai-speaking.test')
       .intercept({ method: 'POST', path: '/simulate-provider-hang' })
