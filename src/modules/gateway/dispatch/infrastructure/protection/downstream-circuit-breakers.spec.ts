@@ -1,67 +1,18 @@
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { MockAgent } from 'undici/index.js';
 
 import { AppError } from '@/common/errors/app-error';
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { setDownstreamBreakerState } from './downstream-breaker-metrics';
 import { DownstreamCircuitBreakers } from './downstream-circuit-breakers';
 import { GRADIENT2_DEFAULT_CONFIG } from './gradient2-concurrency-limiter';
 
-const OK: InternalAIServiceResponse<unknown> = {
-  status: 200,
-  headers: {},
-  body: {},
-};
-
-async function breakerState(operation: string): Promise<string | undefined> {
-  const prefix = `aihub_breaker_state{operation="${operation}"} `;
-  const line = (await getMetrics())
-    .split('\n')
-    .find((candidate) => candidate.startsWith(prefix));
-  return line?.slice(prefix.length);
-}
-
-async function listenOnLoopback(
-  server: ReturnType<typeof createServer>,
-): Promise<string> {
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
-
-async function executeTwentyTransportFailures(
-  client: DownstreamHttpClient,
-  circuitBreakers: DownstreamCircuitBreakers,
-): Promise<void> {
-  for (let index = 0; index < 20; index += 1) {
-    await circuitBreakers
-      .execute('writing.task1.grade', () =>
-        client.request(
-          { method: 'POST', path: '/grade', body: {} },
-          {
-            requestId: `req_transport_${index}`,
-            deadlineMs: 5_000,
-            signal: AbortSignal.timeout(5_000),
-          },
-        ),
-      )
-      .catch(() => undefined);
-  }
-}
-
-async function ignoreFailure(
-  breakers: DownstreamCircuitBreakers,
-  operation: 'writing.task1.grade' | 'writing.task2.grade' | 'speaking.grading',
-  error: AppError,
-): Promise<void> {
-  await breakers
-    .execute(operation, async () => {
-      throw error;
-    })
-    .catch(() => undefined);
-}
+import {
+  OK,
+  breakerState,
+  ignoreFailure,
+  listenOnLoopback,
+} from '../../../../../../test/support/gateway/downstream-circuit-breakers.spec-support';
 
 describe('DownstreamCircuitBreakers', () => {
   let breakers: DownstreamCircuitBreakers | undefined;
@@ -352,124 +303,4 @@ describe('DownstreamCircuitBreakers', () => {
       }
     },
   );
-
-  it('counts a pre-send connection refusal as a breaker failure', async () => {
-    const server = createServer();
-    const origin = await listenOnLoopback(server);
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-    const client = new DownstreamHttpClient(origin);
-    const circuitBreakers = (breakers = new DownstreamCircuitBreakers());
-
-    try {
-      await executeTwentyTransportFailures(client, circuitBreakers);
-      expect(await breakerState('writing.task1.grade')).toBe('1');
-    } finally {
-      await client.close();
-    }
-  });
-
-  it.each([
-    ['DNS failure', 'ENOTFOUND'],
-    ['connect timeout', 'UND_ERR_CONNECT_TIMEOUT'],
-  ] as const)(
-    'counts a pre-send %s as a breaker failure',
-    async (_failureType, code) => {
-      const origin = 'https://ai-writing.test';
-      const mockAgent = new MockAgent();
-      mockAgent.disableNetConnect();
-      const pool = mockAgent.get(origin);
-      for (let index = 0; index < 20; index += 1) {
-        pool
-          .intercept({ method: 'POST', path: '/grade' })
-          .replyWithError(
-            Object.assign(new Error('connection failed'), { code }),
-          );
-      }
-      const client = new DownstreamHttpClient(origin, mockAgent);
-      const circuitBreakers = (breakers = new DownstreamCircuitBreakers());
-
-      try {
-        await executeTwentyTransportFailures(client, circuitBreakers);
-        expect(await breakerState('writing.task1.grade')).toBe('1');
-        mockAgent.assertNoPendingInterceptors();
-      } finally {
-        await client.close();
-      }
-    },
-  );
-
-  it('does not count downstream 4xx responses as service failures', async () => {
-    breakers = new DownstreamCircuitBreakers();
-    const invalidRequest = new AppError({
-      code: 'AI_SERVICE_ERROR',
-      message: 'invalid downstream request',
-      retryable: false,
-      downstreamStatus: 400,
-    });
-
-    for (let index = 0; index < 25; index += 1) {
-      await ignoreFailure(breakers, 'writing.task1.grade', invalidRequest);
-    }
-
-    expect(await breakerState('writing.task1.grade')).toBe('0');
-  });
-
-  it('does not count the captured unreadable-audio client error from a provider 500', async () => {
-    const instance = (breakers = new DownstreamCircuitBreakers());
-    const unreadableAudio = new AppError({
-      code: 'AUDIO_UNREADABLE',
-      message: 'The audio could not be read',
-      retryable: false,
-      downstreamStatus: 500,
-    });
-
-    for (let index = 0; index < 20; index += 1) {
-      await ignoreFailure(instance, 'speaking.grading', unreadableAudio);
-    }
-
-    expect(await breakerState('speaking.grading')).toBe('0');
-  });
-
-  it('admits one half-open probe and returns the retry hint for blocked calls', async () => {
-    jest.useFakeTimers();
-    breakers = new DownstreamCircuitBreakers(() => 0.5);
-    const failure = new AppError({
-      code: 'AI_SERVICE_UNAVAILABLE',
-      message: 'unavailable',
-      retryable: true,
-    });
-    for (let index = 0; index < 20; index += 1) {
-      await ignoreFailure(breakers, 'writing.task1.grade', failure);
-    }
-    expect(await breakerState('writing.task1.grade')).toBe('1');
-
-    await jest.advanceTimersByTimeAsync(30_000);
-    expect(await breakerState('writing.task1.grade')).toBe('2');
-
-    let completeProbe:
-      | ((response: InternalAIServiceResponse<unknown>) => void)
-      | undefined;
-    const probe = breakers.execute(
-      'writing.task1.grade',
-      () =>
-        new Promise((resolve) => {
-          completeProbe = resolve;
-        }),
-    );
-    const blocked = await breakers
-      .execute('writing.task1.grade', async () => OK)
-      .catch((error: unknown) => error);
-
-    expect(blocked).toMatchObject({
-      code: 'AI_SERVICE_UNAVAILABLE',
-      retryable: true,
-      retryAfterMs: 1_500,
-    });
-    expect(await breakerState('writing.task1.grade')).toBe('2');
-    completeProbe?.(OK);
-    await expect(probe).resolves.toBe(OK);
-    expect(await breakerState('writing.task1.grade')).toBe('0');
-  });
 });
