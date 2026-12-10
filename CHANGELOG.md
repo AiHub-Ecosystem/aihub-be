@@ -9,6 +9,20 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.20.0] - 2026-12-10
+
+### Changed
+
+- `GET /v2/organizations/{organization_id}/api-keys` is now paginated by
+  `limit` and `cursor` and returns `data.next_cursor` (ADR-0251, accepted
+  under the ADR-0134 compatibility rule). The array beside `next_cursor` is
+  one page, not the whole inventory: follow `next_cursor` until it is
+  `null`. An Organization at or below the default page sees the same keys
+  with `next_cursor: null`. Internal keys no longer appear in the inventory
+  and no longer count toward the 50-key Bearer creation limit; operator
+  issuance still bypasses that limit. The matching `/v1` change ships as
+  1.27.0.
+
 ## [2.19.0] - 2026-12-09
 
 ### Added
