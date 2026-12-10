@@ -36,7 +36,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | PublicApiMajorUsageCoverage         | metering    | 7       |
 | PublicApiMajorUsageDroppedInterval  | metering    | 6       |
 | PublicApiMajorUnattributedUsage     | metering    | 6       |
-| DispatchAttempt                     | metering    | 8       |
+| DispatchAttempt                     | metering    | 9       |
 | OperationSuspension                 | gateway     | 5       |
 | OperationSuspensionAudit            | gateway     | 11      |
 | SpeakingAudioAsset                  | speaking    | 9       |
@@ -553,16 +553,17 @@ Owner: `metering`
 
 Owner: `metering`
 
-| Column         | Type     | Attributes                               |
-| -------------- | -------- | ---------------------------------------- |
-| attemptId      | String   | @id @map("attempt_id") @db.Uuid          |
-| requestId      | String   | @map("request_id")                       |
-| organizationId | String   | @map("organization_id")                  |
-| operation      | String   |                                          |
-| environment    | String   | @default("production")                   |
-| createdAt      | DateTime | @map("created_at") @db.Timestamptz(6)    |
-| unknownAfter   | DateTime | @map("unknown_after") @db.Timestamptz(6) |
-| outcome        | String?  |                                          |
+| Column         | Type      | Attributes                               |
+| -------------- | --------- | ---------------------------------------- |
+| attemptId      | String    | @id @map("attempt_id") @db.Uuid          |
+| requestId      | String    | @map("request_id")                       |
+| organizationId | String    | @map("organization_id")                  |
+| operation      | String    |                                          |
+| environment    | String    | @default("production")                   |
+| createdAt      | DateTime  | @map("created_at") @db.Timestamptz(6)    |
+| unknownAfter   | DateTime  | @map("unknown_after") @db.Timestamptz(6) |
+| outcome        | String?   |                                          |
+| settledAt      | DateTime? | @map("settled_at") @db.Timestamptz(6)    |
 
 ## OperationSuspension
 

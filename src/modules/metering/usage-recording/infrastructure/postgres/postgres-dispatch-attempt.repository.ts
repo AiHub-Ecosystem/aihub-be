@@ -60,6 +60,7 @@ const POTENTIALLY_SENDING_DISPATCH_ATTEMPTS_SQL = `
   WHERE operation = $1
     AND environment = $2
     AND (outcome IS NULL OR outcome = 'outcome_unknown')
+    AND settled_at IS NULL
 `;
 
 function countFromRow(value: unknown): DispatchAttemptUnresolvedSample {
@@ -121,10 +122,15 @@ export class PostgresDispatchAttemptRepository
       this.client,
       organizationId,
       async (transaction) => {
-        // Once: an outcome already recorded is never overwritten.
+        // Once: an outcome already recorded is never overwritten. The same
+        // update stamps settlement: the owning invocation recorded the
+        // outcome only after this attempt's send settled, so it can never
+        // initiate another send from this attempt (#2346). Settlement is a
+        // lifecycle fact, separate from the provider outcome it accompanies;
+        // an `outcome_unknown` row keeps its ambiguous provider evidence.
         await transaction.dispatchAttempt.updateMany({
           where: { attemptId, organizationId, outcome: null },
-          data: { outcome },
+          data: { outcome, settledAt: new Date() },
         });
       },
     );

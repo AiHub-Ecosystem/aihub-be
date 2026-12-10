@@ -68,7 +68,7 @@ describe('PostgresDispatchAttemptRepository', () => {
           organizationId: 'org-1',
           outcome: null,
         },
-        data: { outcome },
+        data: { outcome, settledAt: expect.any(Date) as Date },
       });
     },
   );
@@ -85,6 +85,13 @@ describe('PostgresDispatchAttemptRepository', () => {
     ).resolves.toBe(2);
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining("outcome = 'outcome_unknown'"),
+      'speaking.v2.question-grading',
+      'sandbox',
+    );
+    // A settled ambiguous attempt no longer counts (#2346): its lifecycle is
+    // finished even though the provider outcome stays unknown.
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('settled_at IS NULL'),
       'speaking.v2.question-grading',
       'sandbox',
     );

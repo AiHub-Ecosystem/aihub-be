@@ -697,6 +697,7 @@ model DispatchAttempt {
   createdAt      DateTime  @map("created_at") @db.Timestamptz(6)
   unknownAfter   DateTime  @map("unknown_after") @db.Timestamptz(6)
   outcome        String?
+  settledAt      DateTime? @map("settled_at") @db.Timestamptz(6)
 
   @@index([unknownAfter, operation], map: "dispatch_attempts_unresolved_idx", where: raw("(outcome IS NULL OR outcome = 'outcome_unknown'::text)"))
   @@index([createdAt, attemptId], map: "dispatch_attempts_retention_idx")

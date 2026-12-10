@@ -60,6 +60,16 @@ suspension and return a distinct unconfirmed outcome. Repeating the command
 can confirm the existing suspension. A newer resumption invalidates an older
 suspension confirmation.
 
+Send-lifecycle settlement (#2346): recording an attempt's provider outcome
+also stamps when that attempt settled. The owning invocation records the
+outcome only after the attempt's send has settled, so the stamp proves this
+attempt can never initiate another send — a lifecycle fact separate from the
+provider outcome it accompanies. A completed ambiguous failure therefore
+keeps `outcome_unknown` evidence under ADR-0092 while no longer blocking
+confirmation. An attempt with no settlement stamp (still live, owner lost
+before the write was acknowledged, or written before the stamp existed)
+remains unconfirmed; elapsed time never settles it.
+
 **Queued Speaking.** Keep an accepted job queued if suspension prevents its
 send. Check before its durable dispatch mark, delay retries, and preserve its
 original expiry. Resume the same job if re-enabled in time. Otherwise the

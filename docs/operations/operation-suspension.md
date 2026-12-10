@@ -46,6 +46,26 @@ with `sandbox` or `both` it still suspends the operation in Sandbox, logs
 `3` because the Sandbox drain cannot be confirmed from there. Treat that exit
 as "suspended, Sandbox drain unverified", not as a failure to suspend.
 
+## Confirming after an ambiguous dispatch failure
+
+A dispatch attempt whose transport failed ambiguously keeps its
+`outcome_unknown` provider evidence forever; nobody edits that outcome by
+hand. That evidence is separate from whether the attempt can still send.
+When the owning invocation finishes with the attempt, it stamps the
+attempt's `settled_at` lifecycle time in the same write that records the
+outcome. A settled `outcome_unknown` attempt therefore no longer blocks
+confirmation: rerunning `operation:suspend` for the same still-current
+suspension confirms once every attempt has settled, without deleting
+evidence or waiting for retention (#2346).
+
+An attempt with no settlement stamp stays unconfirmed: a live attempt parked
+before its send, an owner that crashed before recording settlement, a lost
+acknowledgement, and rows written before the settlement stamp existed all
+keep blocking confirmation. Elapsed time alone never settles an attempt.
+Do not clear such a row by changing its outcome or deleting it; either prove
+the owning process stopped through the deployment's process evidence, or
+leave the suspension unconfirmed until retention prunes the row.
+
 ## Resume
 
 ```text
