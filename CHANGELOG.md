@@ -19,6 +19,15 @@ out.
   verification returns retryable `503 DATABASE_UNAVAILABLE`. A `202` confirms
   durable acceptance without guaranteeing success or a completion deadline.
 
+## [1.26.1] - 2026-12-10
+
+### Changed
+
+- Organization identity configuration `PUT` recovery guidance now distinguishes
+  repeating an unconditional write from retrying a conditional one. After a
+  changed conditional save whose cache purge failed, re-read the configuration
+  and retry with its current `ETag`; the identical request answers `412`.
+
 ## [1.26.0] - 2026-12-05
 
 ### Added
