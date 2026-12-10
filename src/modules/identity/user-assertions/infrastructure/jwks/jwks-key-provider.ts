@@ -272,10 +272,12 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
       const { jwks } = fetched;
       const freshMs = shortenedTtl(JWKS_FRESH_TTL_MS);
       const staleMs = shortenedTtl(JWKS_STALE_TTL_MS);
-      // A non-owner cold fetch still attempts the source (outage semantics),
-      // but its result must not publish: only the lease owner may write.
+      // A non-owner cold fetch still attempts the source (outage semantics).
+      // When the holder's token is known it may publish under the live lease
+      // (the Lua check re-validates atomically); without a token it must not
+      // write at all, and the current cache state decides the outcome.
       const published =
-        lock.available && !lock.acquired
+        lock.available && !lock.acquired && lock.ownerToken === undefined
           ? false
           : await this.cache.setJwks(
               ctx.organizationId,

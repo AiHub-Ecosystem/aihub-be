@@ -80,6 +80,22 @@ function harness() {
 describe('JWKS publication across real cache adapters', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('publishes a cold load under a lease another process still holds', async () => {
+    const h = harness();
+    const peerLease = await h.peer.tryAcquireRefresh('org_acme');
+    expect(peerLease.acquired).toBe(true);
+    const provider = new JwksKeyProvider(
+      h.store,
+      async () => new Response(JSON.stringify(keys('cold'))),
+      publicLookup(),
+    );
+
+    await expect(h.resolve(provider)).resolves.toEqual(keys('cold'));
+    await expect(h.peer.getJwks('org_acme', '1')).resolves.toMatchObject({
+      entry: { jwks: keys('cold') },
+    });
+  });
+
   it('fences a lease-expired fetch from shared, local, and waiting request results', async () => {
     const h = harness();
     const started = deferred<void>();
