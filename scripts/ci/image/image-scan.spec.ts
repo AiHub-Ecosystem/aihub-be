@@ -231,6 +231,15 @@ describe('container image vulnerability scanning (#331)', () => {
       expect(install).toContain('--only-upgrade');
       expect(packages).toContain('libc6=2.36-9+deb12u15');
       expect(packages).toContain('libc-bin=2.36-9+deb12u15');
+      expect(packages).toContain('bsdutils=1:2.38.1-5+deb12u4');
+      expect(packages).toContain('util-linux=2.38.1-5+deb12u4');
+      expect(packages).toContain('util-linux-extra=2.38.1-5+deb12u4');
+      expect(packages).toContain('libblkid1=2.38.1-5+deb12u4');
+      expect(packages).toContain('libmount1=2.38.1-5+deb12u4');
+      expect(packages).toContain('libsmartcols1=2.38.1-5+deb12u4');
+      expect(packages).toContain('libuuid1=2.38.1-5+deb12u4');
+      expect(packages).toContain('mount=2.38.1-5+deb12u4');
+      expect(packages).toContain('libzstd1=1.5.4+dfsg2-5+deb12u1');
       expect(packages.length).toBeGreaterThan(0);
       for (const pinned of packages) {
         expect(pinned).toMatch(/^[a-z0-9][a-z0-9.+-]*=[\w.:+~-]+$/);

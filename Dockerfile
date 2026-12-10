@@ -54,6 +54,10 @@ WORKDIR /app
 # whose bundled dependencies carry the image's other fixable advisories.
 # #2387: the glibc build fixed in 2.36-9+deb12u15 clears CVE-2026-136270
 # (High), CVE-2026-121758 and CVE-2026-115819 (Medium) in libc6/libc-bin.
+# The util-linux family build fixed in 2.38.1-5+deb12u4 clears
+# CVE-2026-53613 and CVE-2026-53615 (High) and CVE-2026-13595 and
+# CVE-2026-27456 (Medium); libzstd1 1.5.4+dfsg2-5+deb12u1 clears
+# CVE-2026-124851 (Low).
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends --only-upgrade \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
@@ -63,6 +67,15 @@ RUN apt-get update \
     libpam-runtime=1.5.2-6+deb12u3 \
     libc6=2.36-9+deb12u15 \
     libc-bin=2.36-9+deb12u15 \
+    bsdutils=1:2.38.1-5+deb12u4 \
+    util-linux=2.38.1-5+deb12u4 \
+    util-linux-extra=2.38.1-5+deb12u4 \
+    libblkid1=2.38.1-5+deb12u4 \
+    libmount1=2.38.1-5+deb12u4 \
+    libsmartcols1=2.38.1-5+deb12u4 \
+    libuuid1=2.38.1-5+deb12u4 \
+    mount=2.38.1-5+deb12u4 \
+    libzstd1=1.5.4+dfsg2-5+deb12u1 \
   && rm -rf /var/lib/apt/lists/* \
     /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
