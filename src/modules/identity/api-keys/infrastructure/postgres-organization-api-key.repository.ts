@@ -28,6 +28,12 @@ import {
 } from '@/modules/identity/shared/infrastructure/identity-row';
 
 import {
+  INVENTORY_SELECT,
+  LOCK_API_KEY_FOR_REVOKE_SQL,
+  LOCK_API_KEY_SQL,
+  handlingAttributionValue,
+} from '@/modules/identity/shared/infrastructure/organization-api-key-attribution';
+import {
   auditStamp,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
@@ -37,12 +43,6 @@ import {
   identityRows,
   identityTransaction,
 } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
-import {
-  INVENTORY_SELECT,
-  LOCK_API_KEY_FOR_REVOKE_SQL,
-  LOCK_API_KEY_SQL,
-  handlingAttributionValue,
-} from './organization-api-key-attribution';
 import { lockOrganizationAndAuthorize } from './organization-api-key-caller-authority';
 
 import { mapListRow } from './postgres-organization-api-key-mapping';

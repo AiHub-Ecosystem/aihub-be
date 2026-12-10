@@ -11,7 +11,7 @@ import type {
 import {
   sandboxTrialApprovedForMonth,
   sandboxTrialDenied,
-} from '@/modules/identity/sandbox-trial/application/sandbox-trial-policy';
+} from '@/modules/identity/sandbox-trial/public/sandbox-trial-policy';
 import { invalidUserIdentity } from '@/modules/identity/shared/application/user-identity-errors';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {

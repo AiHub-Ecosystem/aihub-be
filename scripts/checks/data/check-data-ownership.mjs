@@ -113,7 +113,7 @@ const allowlist = new Map([
     'near-expiry notice recipients must hold an active account (ADR-0120)',
   ],
   [
-    'src/modules/identity/api-keys/infrastructure/organization-api-key-attribution.ts::user_accounts',
+    'src/modules/identity/shared/infrastructure/organization-api-key-attribution.ts::user_accounts',
     'joins creator/rotator usernames for key handling attribution (ADR-0027 as amended, #447)',
   ],
   [

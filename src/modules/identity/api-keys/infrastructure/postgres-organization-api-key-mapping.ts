@@ -6,7 +6,7 @@ import {
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 
-import { handlingAttributionValue } from './organization-api-key-attribution';
+import { handlingAttributionValue } from '@/modules/identity/shared/infrastructure/organization-api-key-attribution';
 
 function extractHandlingUsername(
   value: Record<string, unknown>,
