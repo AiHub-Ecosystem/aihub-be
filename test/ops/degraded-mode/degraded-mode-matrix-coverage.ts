@@ -390,7 +390,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     {
       tests: [
         {
-          file: 'src/modules/secrets/infrastructure/configured-runtime-secret.provider.spec.ts',
+          file: 'src/modules/secrets/infrastructure/configured-runtime-secret.provider.agent-file.spec.ts',
           titles: [
             'rejects a missing required credential without exposing its value',
             'rejects malformed Agent-rendered data without exposing raw JSON',
