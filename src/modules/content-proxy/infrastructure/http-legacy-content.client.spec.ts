@@ -1,47 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
-import { inspect } from 'node:util';
-import { Headers, Response, type fetch as undiciFetch } from 'undici/index.js';
+import { Response, type fetch as undiciFetch } from 'undici/index.js';
 
 import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
+import {
+  BASE_URL,
+  REQ_ID,
+  fixture,
+  stubFetch,
+} from '../../../../test/support/content-proxy/http-legacy-content.client.spec-support';
 import { HttpLegacyContentClient } from './http-legacy-content.client';
-
-const BASE_URL = 'https://backend.example.invalid';
-const REQ_ID = 'req_01J00000000000000000000000';
-
-function fixture(filename: string): string {
-  return readFileSync(
-    join(process.cwd(), 'test', 'fixtures', 'legacy-backend', filename),
-    'utf8',
-  );
-}
-
-interface Recorded {
-  readonly url: string;
-  readonly taskType: string | null;
-}
-
-function stubFetch(
-  body: string,
-  status = 200,
-): { fetchFn: typeof undiciFetch; calls: Recorded[] } {
-  const calls: Recorded[] = [];
-  const fetchFn: typeof undiciFetch = async (input, init) => {
-    calls.push({
-      url:
-        typeof input === 'string'
-          ? input
-          : input instanceof URL
-            ? input.href
-            : input.url,
-      taskType: new Headers(init?.headers).get('x-task-type'),
-    });
-    return new Response(body, { status });
-  };
-  return { fetchFn, calls };
-}
 
 describe('HttpLegacyContentClient /v2', () => {
   it('fetches Task 1 templates, applies cursor pagination and snake_case mapping', async () => {
@@ -372,144 +338,5 @@ describe('HttpLegacyContentClient /v2', () => {
       },
     );
     expect(cancelled).toBe(true);
-  });
-
-  it('refuses a redirect without contacting its target (#2070)', async () => {
-    let targetHits = 0;
-    const target = createServer((_request, response) => {
-      targetHits += 1;
-      response.writeHead(200, {
-        connection: 'close',
-        'content-type': 'application/json',
-      });
-      response.end('{}');
-    });
-    const listen = (server: ReturnType<typeof createServer>) =>
-      new Promise<void>((resolve) =>
-        server.listen(0, '127.0.0.1', () => resolve()),
-      );
-    await listen(target);
-    const targetUrl = `http://127.0.0.1:${(target.address() as AddressInfo).port}/redirected`;
-    const redirecting = createServer((_request, response) => {
-      response.writeHead(302, {
-        connection: 'close',
-        location: targetUrl,
-      });
-      response.end('redirect-body');
-    });
-    try {
-      await listen(redirecting);
-      const baseUrl = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
-      const client = new HttpLegacyContentClient(baseUrl);
-      const error: unknown = await client
-        .fetchReadingTests(5, 1, REQ_ID)
-        .catch((caught: unknown) => caught);
-
-      expect(error).toMatchObject({
-        code: 'AI_SERVICE_ERROR',
-        retryable: false,
-        downstreamStatus: 302,
-      });
-      expect(targetHits).toBe(0);
-      expect(inspect(error, { depth: null })).not.toContain(targetUrl);
-      expect(inspect(error, { depth: null })).not.toContain('redirect-body');
-    } finally {
-      redirecting.closeAllConnections();
-      target.closeAllConnections();
-      await Promise.all(
-        [redirecting, target].map(
-          (server) =>
-            new Promise<void>((resolve, reject) =>
-              server.close((error) => (error ? reject(error) : resolve())),
-            ),
-        ),
-      );
-    }
-  });
-});
-
-describe('HttpLegacyContentClient internal key', () => {
-  const INTERNAL_KEY = 'legacy-content-internal-key';
-
-  const routes: readonly (readonly [
-    string,
-    string,
-    (client: HttpLegacyContentClient) => Promise<unknown>,
-  ])[] = [
-    [
-      'Writing Task 1 templates',
-      'writing-template-task1.200.json',
-      (client) => client.fetchWritingTask1Templates(5, 1, REQ_ID),
-    ],
-    [
-      'Writing Task 2 templates',
-      'writing-template-task2.200.json',
-      (client) => client.fetchWritingTask2Templates(5, 1, REQ_ID),
-    ],
-    [
-      'the Speaking library',
-      'speaking-library.200.json',
-      (client) => client.fetchSpeakingLibrary(5, 1, REQ_ID),
-    ],
-    [
-      'Listening tests',
-      'listening-tests.200.json',
-      (client) => client.fetchListeningTests(5, 1, REQ_ID),
-    ],
-    [
-      'Reading tests',
-      'reading-tests.200.json',
-      (client) => client.fetchReadingTests(5, 1, REQ_ID),
-    ],
-  ];
-
-  function keyRecordingFetch(body: string): {
-    fetchFn: typeof undiciFetch;
-    sentKeys: (string | null)[];
-  } {
-    const sentKeys: (string | null)[] = [];
-    const fetchFn: typeof undiciFetch = async (_input, init) => {
-      sentKeys.push(new Headers(init?.headers).get('x-internal-key'));
-      return new Response(body, { status: 200 });
-    };
-    return { fetchFn, sentKeys };
-  }
-
-  it.each(routes)(
-    'sends the internal key upstream for %s',
-    async (_name, file, call) => {
-      const { fetchFn, sentKeys } = keyRecordingFetch(fixture(file));
-
-      await call(new HttpLegacyContentClient(BASE_URL, fetchFn, INTERNAL_KEY));
-
-      expect(sentKeys).toEqual([INTERNAL_KEY]);
-    },
-  );
-
-  it.each(routes)(
-    'sends no internal key for %s when none is provisioned',
-    async (_name, file, call) => {
-      const { fetchFn, sentKeys } = keyRecordingFetch(fixture(file));
-
-      await call(new HttpLegacyContentClient(BASE_URL, fetchFn));
-
-      expect(sentKeys).toEqual([null]);
-    },
-  );
-
-  it('keeps the internal key out of the error an upstream rejection raises', async () => {
-    const fetchFn: typeof undiciFetch = async () =>
-      new Response('{"title":"Unauthorized"}', { status: 401 });
-    const client = new HttpLegacyContentClient(BASE_URL, fetchFn, INTERNAL_KEY);
-
-    const error: unknown = await client
-      .fetchReadingTests(5, 1, REQ_ID)
-      .catch((caught: unknown) => caught);
-
-    expect(error).toMatchObject({
-      code: 'AI_SERVICE_ERROR',
-      downstreamStatus: 401,
-    });
-    expect(inspect(error, { depth: null })).not.toContain(INTERNAL_KEY);
   });
 });
