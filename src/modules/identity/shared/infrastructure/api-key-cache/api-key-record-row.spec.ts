@@ -1,4 +1,4 @@
-import { apiKeyRecordFromRow } from './postgres-api-key.repository';
+import { apiKeyRecordFromRow } from './api-key-record-row';
 
 const row = {
   organizationId: 'org_acme',
