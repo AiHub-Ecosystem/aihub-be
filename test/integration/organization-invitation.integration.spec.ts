@@ -11,10 +11,7 @@ import {
   type EmailProviderResponse,
   type EmailSenderPort,
 } from '@/modules/auth/email-delivery/application/ports/email-sender.port';
-import {
-  AUTH_RATE_LIMITER,
-  type AuthRateLimiterPort,
-} from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
+import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -34,27 +31,12 @@ import {
   ORGANIZATION_MEMBERSHIP,
   type OrganizationMembershipPort,
 } from '@/modules/identity/membership/application/organization-membership.port';
+import { RateLimiterFake } from '../support/identity/organization-invitation.controller.spec-support';
 
 const USER_ID = 'usr_01J00000000000000000000000';
 const ORGANIZATION_ID = 'org_acme';
 const REQUEST_ID = 'req_01J00000000000000000000000';
 const INVITE_URL = `/v1/organizations/${ORGANIZATION_ID}/invitations`;
-
-class RateLimiterFake implements AuthRateLimiterPort {
-  allowed = true;
-
-  async check(): Promise<{ readonly allowed: boolean }> {
-    return { allowed: this.allowed };
-  }
-
-  async consume(
-    _input: Parameters<AuthRateLimiterPort['consume']>[0],
-  ): Promise<{ readonly allowed: boolean; readonly retryAfterMs?: number }> {
-    return this.allowed
-      ? { allowed: true }
-      : { allowed: false, retryAfterMs: 12_345 };
-  }
-}
 
 describe('organization invitation HTTP/application integration', () => {
   let app: NestFastifyApplication;

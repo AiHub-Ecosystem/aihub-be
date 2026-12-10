@@ -32,7 +32,8 @@
         "assertFunctionNames": [
           "expect",
           "expectRefused",
-          "expectUnmatchedOkWithoutCompletion"
+          "expectUnmatchedOkWithoutCompletion",
+          "inviteWithKeyAndExpectReplay"
         ]
       }
     ],
