@@ -1,53 +1,38 @@
-import type { FastifyRequest } from 'fastify';
+import { fakeFastifyRequest } from '@/modules/auth/testing/request-stub.spec-support';
 
 import {
   hasDuplicateCookie,
   offersCredentialOutsideTransport,
 } from './credential-transport';
 
-function request(input: {
-  readonly cookieHeader?: string;
-  readonly cookies?: Record<string, string>;
-  readonly authorization?: string;
-  readonly query?: Record<string, string>;
-}): FastifyRequest {
-  return {
-    headers: {
-      ...(input.cookieHeader === undefined
-        ? {}
-        : { cookie: input.cookieHeader }),
-      ...(input.authorization === undefined
-        ? {}
-        : { authorization: input.authorization }),
-    },
-    cookies: input.cookies ?? {},
-    query: input.query ?? {},
-  } as unknown as FastifyRequest;
-}
-
 describe('offersCredentialOutsideTransport', () => {
   it('accepts a request with nothing but the body transport', () => {
-    expect(offersCredentialOutsideTransport(request({}))).toBe(false);
+    expect(offersCredentialOutsideTransport(fakeFastifyRequest({}))).toBe(
+      false,
+    );
   });
 
   it.each([
-    ['an Authorization header', request({ authorization: 'Bearer x' })],
-    ['a query value', request({ query: { token: 'x' } })],
-    ['any cookie', request({ cookies: { analytics: '1' } })],
+    [
+      'an Authorization header',
+      fakeFastifyRequest({ authorization: 'Bearer x' }),
+    ],
+    ['a query value', fakeFastifyRequest({ query: { token: 'x' } })],
+    ['any cookie', fakeFastifyRequest({ cookies: { analytics: '1' } })],
   ])('refuses %s on a route that reads no cookie', (_label, candidate) => {
     expect(offersCredentialOutsideTransport(candidate)).toBe(true);
   });
 
   it('lets a cookie route see its own cookie and nothing else', () => {
-    const own = request({
+    const own = fakeFastifyRequest({
       cookieHeader: 'sid=a',
       cookies: { sid: 'a' },
     });
-    const other = request({
+    const other = fakeFastifyRequest({
       cookieHeader: 'sid=a; other=1',
       cookies: { sid: 'a', other: '1' },
     });
-    const twice = request({
+    const twice = fakeFastifyRequest({
       cookieHeader: 'sid=a; sid=planted',
       cookies: { sid: 'a' },
     });
@@ -61,12 +46,12 @@ describe('offersCredentialOutsideTransport', () => {
 
 describe('hasDuplicateCookie', () => {
   it('counts the named cookie in the raw header', () => {
-    expect(hasDuplicateCookie(request({ cookieHeader: 'a=1; a=2' }), 'a')).toBe(
-      true,
-    );
-    expect(hasDuplicateCookie(request({ cookieHeader: 'a=1; b=2' }), 'a')).toBe(
-      false,
-    );
-    expect(hasDuplicateCookie(request({}), 'a')).toBe(false);
+    expect(
+      hasDuplicateCookie(fakeFastifyRequest({ cookieHeader: 'a=1; a=2' }), 'a'),
+    ).toBe(true);
+    expect(
+      hasDuplicateCookie(fakeFastifyRequest({ cookieHeader: 'a=1; b=2' }), 'a'),
+    ).toBe(false);
+    expect(hasDuplicateCookie(fakeFastifyRequest({}), 'a')).toBe(false);
   });
 });

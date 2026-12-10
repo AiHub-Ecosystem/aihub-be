@@ -15,7 +15,6 @@ import { isRecord } from '@/common/is-record';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -25,6 +24,7 @@ import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/orga
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
+import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const FIXTURE_URL = 'https://ai-speaking.test';
@@ -175,24 +175,22 @@ describe('Speaking user identity HTTP flow', () => {
       })
       .persist();
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const builder = Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue(authenticator)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
-      .useValue({ findActiveByOrganizationId: async () => null })
-      .overrideProvider(DownstreamHttpClient)
-      .useValue(
-        new DownstreamHttpClient(
-          { 'ai-speaking': FIXTURE_URL, 'ai-writing': FIXTURE_URL },
-          mockAgent,
-          {
-            'ai-speaking': {
-              'x-client-id': 'speaking-client',
-              'x-secret-key': 'speaking-secret',
-            },
-          },
-        ),
-      )
+      .useValue({ findActiveByOrganizationId: async () => null });
+    const moduleRef = await overrideMockDownstreamHttpClient(
+      builder,
+      { 'ai-speaking': FIXTURE_URL, 'ai-writing': FIXTURE_URL },
+      mockAgent,
+      {
+        'ai-speaking': {
+          'x-client-id': 'speaking-client',
+          'x-secret-key': 'speaking-secret',
+        },
+      },
+    )
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue(noOpDispatchAttemptRecord)
       .overrideProvider(GRADED_ADMISSION)

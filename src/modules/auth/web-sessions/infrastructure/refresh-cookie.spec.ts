@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify';
+import { fakeFastifyRequest } from '@/modules/auth/testing/request-stub.spec-support';
 
 import {
   SESSION_LIFETIME_MS,
@@ -10,38 +10,14 @@ import {
   REFRESH_COOKIE_NAME,
   hasAlternateRefreshSource,
   refreshCookieFrom,
-} from './refresh-cookie';
+} from '@/modules/auth/web-sessions/presentation/refresh-cookie';
 
-/**
- * Fastify's parsed `cookies` keeps one value per name; the raw header is what
- * shows a second cookie of the same name planted by a sibling subdomain.
- */
-function request(input: {
-  readonly cookieHeader?: string;
-  readonly cookies?: Record<string, string>;
-  readonly authorization?: string;
-  readonly query?: Record<string, string>;
-}): FastifyRequest {
-  return {
-    headers: {
-      ...(input.cookieHeader === undefined
-        ? {}
-        : { cookie: input.cookieHeader }),
-      ...(input.authorization === undefined
-        ? {}
-        : { authorization: input.authorization }),
-    },
-    cookies: input.cookies ?? {},
-    query: input.query ?? {},
-  } as unknown as FastifyRequest;
-}
-
-const single = request({
+const single = fakeFastifyRequest({
   cookieHeader: `${REFRESH_COOKIE_NAME}=token-a`,
   cookies: { [REFRESH_COOKIE_NAME]: 'token-a' },
 });
 
-const duplicated = request({
+const duplicated = fakeFastifyRequest({
   cookieHeader: `${REFRESH_COOKIE_NAME}=token-a; ${REFRESH_COOKIE_NAME}=planted`,
   cookies: { [REFRESH_COOKIE_NAME]: 'token-a' },
 });
@@ -68,7 +44,7 @@ describe('refreshCookieFrom', () => {
   it('reads nothing from an empty refresh cookie', () => {
     expect(
       refreshCookieFrom(
-        request({
+        fakeFastifyRequest({
           cookieHeader: `${REFRESH_COOKIE_NAME}=`,
           cookies: { [REFRESH_COOKIE_NAME]: '' },
         }),
@@ -86,13 +62,19 @@ describe('hasAlternateRefreshSource', () => {
     ['a duplicated refresh cookie', duplicated],
     [
       'another cookie',
-      request({
+      fakeFastifyRequest({
         cookieHeader: `${REFRESH_COOKIE_NAME}=token-a; other=1`,
         cookies: { [REFRESH_COOKIE_NAME]: 'token-a', other: '1' },
       }),
     ],
-    ['an Authorization header', request({ authorization: 'Bearer token-a' })],
-    ['a query value', request({ query: { refresh_token: 'token-a' } })],
+    [
+      'an Authorization header',
+      fakeFastifyRequest({ authorization: 'Bearer token-a' }),
+    ],
+    [
+      'a query value',
+      fakeFastifyRequest({ query: { refresh_token: 'token-a' } }),
+    ],
   ])('is true for %s', (_label, candidate) => {
     expect(hasAlternateRefreshSource(candidate)).toBe(true);
   });

@@ -1,6 +1,5 @@
 import { Readable } from 'node:stream';
 
-import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { aiSpeakingFixture } from '../../../../../test/support/fixtures/json-fixtures';
 import {
   SpeakingGradingHarness,
@@ -205,7 +204,7 @@ describe('Speaking grading HTTP flow', () => {
   );
 
   it('maps a JSON downstream timeout to the public timeout contract', async () => {
-    const client = harness.app.get(DownstreamHttpClient);
+    const client = harness.downstreamHttpClient();
     const request = {
       audio_url:
         'https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm',
