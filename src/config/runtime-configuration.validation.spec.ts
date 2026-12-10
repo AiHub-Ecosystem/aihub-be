@@ -1,0 +1,239 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  RuntimeConfigurationError,
+  loadRuntimeConfiguration,
+} from './runtime-configuration';
+
+describe('runtime configuration', () => {
+  it.each([
+    'https://user:password@customer.test.invalid',
+    'https://customer.test.invalid/?campaign=welcome',
+    'ftp://customer.test.invalid',
+  ])(
+    'refuses a Customer Web URL the email composer would refuse: %s',
+    (customerWebBaseUrl) => {
+      const env = {
+        NODE_ENV: 'test',
+        AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+        AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+        AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
+        AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+        AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
+      };
+
+      expect(() =>
+        loadRuntimeConfiguration({
+          ...env,
+          CUSTOMER_WEB_BASE_URL: customerWebBaseUrl,
+        }),
+      ).toThrow(RuntimeConfigurationError);
+      expect(
+        loadRuntimeConfiguration({
+          ...env,
+          CUSTOMER_WEB_BASE_URL: 'https://customer.test.invalid/app',
+        }).CUSTOMER_WEB_BASE_URL,
+      ).toBe('https://customer.test.invalid/app');
+    },
+  );
+
+  it('requires the Argon2 cap to leave one libuv worker available', () => {
+    let caught: unknown;
+    try {
+      loadRuntimeConfiguration({
+        NODE_ENV: 'test',
+        AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+        AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+        AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
+        AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+        AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
+        UV_THREADPOOL_SIZE: '2',
+        AIHUB_AUTH_ARGON2_MAX_CONCURRENCY: '2',
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+    expect((caught as RuntimeConfigurationError).variableNames).toContain(
+      'AIHUB_AUTH_ARGON2_MAX_CONCURRENCY',
+    );
+  });
+
+  it('refuses a self-serve monthly request quota its Int4 column cannot store', () => {
+    const base = {
+      NODE_ENV: 'test',
+      AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+      AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+      AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
+      AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+      AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
+    } as const;
+
+    let caught: unknown;
+    try {
+      loadRuntimeConfiguration({
+        ...base,
+        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '3000000000',
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+    expect((caught as RuntimeConfigurationError).variableNames).toContain(
+      'AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA',
+    );
+
+    let overByOne: unknown;
+    try {
+      loadRuntimeConfiguration({
+        ...base,
+        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '2147483648',
+      });
+    } catch (error) {
+      overByOne = error;
+    }
+    expect(overByOne).toBeInstanceOf(RuntimeConfigurationError);
+
+    expect(
+      loadRuntimeConfiguration({
+        ...base,
+        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '2147483647',
+      }).AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA,
+    ).toBe(2147483647);
+  });
+
+  it('requires an explicit trusted-proxy IP literal in every runtime mode', () => {
+    const base = {
+      NODE_ENV: 'test',
+      AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+      AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+      AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
+      AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+    } as const;
+
+    for (const mode of ['development', 'test', 'staging', 'production']) {
+      for (const value of [undefined, '172.16.7.1/24', 'proxy.internal']) {
+        let caught: unknown;
+        try {
+          loadRuntimeConfiguration({
+            ...base,
+            NODE_ENV: mode,
+            AIHUB_TRUSTED_PROXY_IP: value,
+          });
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+        expect((caught as RuntimeConfigurationError).variableNames).toContain(
+          'AIHUB_TRUSTED_PROXY_IP',
+        );
+      }
+    }
+
+    for (const value of ['172.16.7.1', '::1']) {
+      expect(
+        loadRuntimeConfiguration({
+          ...base,
+          AIHUB_TRUSTED_PROXY_IP: value,
+        }).AIHUB_TRUSTED_PROXY_IP,
+      ).toBe(value);
+    }
+  });
+
+  it('accepts an absolute listen socket path and leaves it unset by default', () => {
+    const base = {
+      NODE_ENV: 'test',
+      AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+      AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+      AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
+      AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+      AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
+    } as const;
+    const absolute = join(tmpdir(), 'aihub.sock');
+
+    expect(loadRuntimeConfiguration(base).AIHUB_LISTEN_SOCKET).toBeUndefined();
+    expect(
+      loadRuntimeConfiguration({ ...base, AIHUB_LISTEN_SOCKET: '' })
+        .AIHUB_LISTEN_SOCKET,
+    ).toBeUndefined();
+    expect(
+      loadRuntimeConfiguration({ ...base, AIHUB_LISTEN_SOCKET: absolute })
+        .AIHUB_LISTEN_SOCKET,
+    ).toBe(absolute);
+    expect(() =>
+      loadRuntimeConfiguration({
+        ...base,
+        AIHUB_LISTEN_SOCKET: 'run/aihub.sock',
+      }),
+    ).toThrow('AIHUB_LISTEN_SOCKET');
+  });
+
+  it('aggregates missing and invalid variable names without their values', () => {
+    let caught: unknown;
+    try {
+      loadRuntimeConfiguration({
+        NODE_ENV: 'production',
+        AIHUB_RUNTIME_SECRET_SOURCE: 'env',
+        AIHUB_USER_ACCESS_ISSUER: 'not a URL',
+        PORT: 'not-a-port',
+        LOG_LEVEL: 'super-verbose',
+        RESEND_API_KEY: 'secret-that-must-not-appear',
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+    const error = caught as RuntimeConfigurationError;
+    expect(error.variableNames).toEqual(
+      expect.arrayContaining([
+        'PORT',
+        'LOG_LEVEL',
+        'AIHUB_USER_ACCESS_ISSUER',
+        'AIHUB_PRODUCTION_HOST',
+        'AIHUB_TRUSTED_PROXY_IP',
+        'DOWNSTREAM_AI_WRITING_URL',
+        'DOWNSTREAM_AI_SPEAKING_URL',
+        'RESEND_FROM',
+        'CUSTOMER_WEB_BASE_URL',
+        'DOWNSTREAM_AI_WRITING_TOKEN',
+      ]),
+    );
+    expect(error.message).not.toContain('secret-that-must-not-appear');
+  });
+
+  it('aggregates unsafe host bindings by variable name', () => {
+    let caught: unknown;
+    try {
+      loadRuntimeConfiguration({
+        NODE_ENV: 'production',
+        AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
+        AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+        AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
+        DATABASE_URL: 'postgres://user:password@db.test.invalid/aihub',
+        REDIS_URL: 'redis://user:password@redis.test.invalid/0',
+        DOWNSTREAM_AI_WRITING_URL: 'https://writing.test.invalid',
+        DOWNSTREAM_AI_SPEAKING_URL: 'https://speaking.test.invalid',
+        RESEND_FROM: 'no-reply@test.invalid',
+        CUSTOMER_WEB_BASE_URL: 'https://customer.test.invalid',
+        AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+        AIHUB_PRODUCTION_HOST: 'api.aihub.example.com',
+        AIHUB_STAGING_HOST: 'API.AIHUB.EXAMPLE.COM.',
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+    expect((caught as RuntimeConfigurationError).variableNames).toEqual(
+      expect.arrayContaining([
+        'AIHUB_PRODUCTION_HOST',
+        'AIHUB_STAGING_HOST',
+        'AIHUB_ALLOW_UNAUTHENTICATED_DEV',
+      ]),
+    );
+    expect((caught as Error).message).not.toContain('test.invalid');
+  });
+});
