@@ -1,0 +1,162 @@
+import {
+  SpeakingV2Harness,
+  headerOf,
+  multipartPayload,
+  payloadJson,
+} from '../../../../../test/support/speaking/speaking-v2.controller.spec-support';
+
+describe('Speaking v2 HTTP flow', () => {
+  const harness = new SpeakingV2Harness();
+
+  beforeAll(() => harness.init());
+
+  afterAll(() => harness.close());
+
+  beforeEach(() => harness.reset());
+  it('grades again on a retry after a failed record: AIHUB keeps no replay for Speaking /v2', async () => {
+    const send = () =>
+      harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/speaking/parts/grade',
+        headers: { 'content-type': 'application/json' },
+        payload: { part_result_id: 'part-retry', response_ids: ['resp-1'] },
+      });
+
+    harness.ownership.failWrites = true;
+    expect((await send()).statusCode).toBe(503);
+    expect(harness.providerCalls).toBe(1);
+    expect(harness.meteringFinalized).toEqual([]);
+    expect(harness.ownership.holds('part', 'part-retry')).toBe(false);
+
+    harness.ownership.failWrites = false;
+    expect((await send()).statusCode).toBe(200);
+    expect(harness.providerCalls).toBe(2);
+    expect(harness.ownership.holds('part', 'part-retry')).toBe(true);
+    expect(harness.meteringFinalized).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      '/v2/ielts/speaking/parts/grade',
+      { part_result_id: 'part-9', response_ids: ['resp-1'] },
+    ],
+    [
+      '/v2/ielts/speaking/tests/grade',
+      { test_id: 'test-9', part_result_ids: ['part-1'] },
+    ],
+  ])(
+    'fails closed without metering when an aggregation at %s cannot be recorded',
+    async (url, payload) => {
+      harness.ownership.failWrites = true;
+      const response = await harness.app.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/json' },
+        payload,
+      });
+      expect(response.statusCode).toBe(503);
+      expect(payloadJson(response)).toMatchObject({
+        error: { code: 'DATABASE_UNAVAILABLE', retryable: true },
+      });
+      expect(harness.meteringFinalized).toEqual([]);
+    },
+  );
+
+  it('fails closed with retryable DATABASE_UNAVAILABLE when a successful grade cannot be recorded', async () => {
+    harness.ownership.failWrites = true;
+    const request = multipartPayload(
+      { part: '1', question_id: 'p1_hometown' },
+      Buffer.alloc(200, 1),
+    );
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/speaking/questions/grade',
+      headers: { 'content-type': request.contentType },
+      payload: request.payload,
+    });
+    expect(response.statusCode).toBe(503);
+    expect(payloadJson(response)).toMatchObject({
+      error: { code: 'DATABASE_UNAVAILABLE', retryable: true },
+    });
+    expect(harness.meteringFinalized).toEqual([]);
+  });
+
+  it.each([
+    ['responses/unowned', 'response'],
+    ['parts/unowned-part', 'part'],
+    ['tests/unowned-test', 'test'],
+  ])('does not forward an unowned GET identifier: %s', async (path) => {
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/speaking/${path}`,
+    });
+    expect(response.statusCode).toBe(404);
+    expect(payloadJson(response)).toMatchObject({
+      error: { code: 'NOT_FOUND' },
+    });
+    expect(harness.outboundHeaders).toBeUndefined();
+  });
+
+  it('checks every Test aggregation ID before forwarding', async () => {
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/speaking/tests/grade',
+      headers: { 'content-type': 'application/json' },
+      payload: {
+        test_id: 'test-2',
+        part_result_ids: ['part-1', 'unowned-part'],
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(harness.outboundJson).toBeUndefined();
+  });
+
+  it('aggregates a Test, and refuses one that names nothing to aggregate', async () => {
+    const empty = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/speaking/tests/grade',
+      headers: { 'content-type': 'application/json' },
+      payload: { test_id: 'test-1' },
+    });
+    expect(empty.statusCode).toBe(400);
+    expect(harness.outboundJson).toBeUndefined();
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v2/ielts/speaking/tests/grade',
+      headers: { 'content-type': 'application/json' },
+      payload: { test_id: 'test-1', part_result_ids: ['part-1'] },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(payloadJson(response)).toMatchObject({
+      data: { meta: { result_type: 'test_result' } },
+    });
+    expect(harness.outboundJson).toEqual({
+      test_id: 'test-1',
+      part_result_ids: ['part-1'],
+    });
+    expect(harness.ownership.holds('test', 'test-1')).toBe(true);
+  });
+
+  it.each([
+    ['responses/resp-1', 'speaking.v2.response-get', 'question_result'],
+    ['parts/part-1', 'speaking.v2.part-get', 'part_result'],
+    ['tests/test-1', 'speaking.v2.test-get', 'test_result'],
+  ])('reads %s back with a GET', async (path, operation, resultType) => {
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/speaking/${path}`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(payloadJson(response)).toMatchObject({
+      data: { meta: { result_type: resultType } },
+      meta: { operation },
+    });
+    expect(headerOf(harness.outboundHeaders, 'x-aihub-user-id')).toBe(
+      'local-development',
+    );
+    expect(response.payload).not.toContain('user_id');
+  });
+});

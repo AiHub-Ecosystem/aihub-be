@@ -2,7 +2,11 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import { Test } from '@nestjs/testing';
+import {
+  Test,
+  type TestingModule,
+  type TestingModuleBuilder,
+} from '@nestjs/testing';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
@@ -32,6 +36,39 @@ import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/pres
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import { FakeAudioRepository } from './speaking-grading-jobs.fixtures';
+
+export function allowAllConcurrencyAndAdmission(
+  builder: TestingModuleBuilder,
+): TestingModuleBuilder {
+  return builder
+    .overrideProvider(CONCURRENCY_LIMITER)
+    .useValue({
+      acquire: async () => ({
+        allowed: true,
+        lease: { release: async () => undefined },
+      }),
+    })
+    .overrideProvider(GRADED_ADMISSION)
+    .useValue({ consume: async () => ({ stage: 'admitted' }) });
+}
+
+export function createSpeakingTestApp(
+  moduleRef: TestingModule,
+): NestFastifyApplication {
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(
+    new FastifyAdapter({
+      bodyLimit: 1024 * 1024,
+      genReqId: () => generateRequestId(),
+    }),
+  );
+  const instance = app.getHttpAdapter().getInstance();
+  registerSpeakingMultipartParser(instance);
+  registerBodySizeGuard(instance);
+  registerRequestLifecycle(instance);
+  registerSecurityHeaders(instance);
+  return app;
+}
+
 export const speakingResponseSchema = Type.Object({
   meta: Type.Object({ operation: Type.String() }),
   data: SpeakingGradeResponseSchema,
@@ -193,7 +230,7 @@ export class SpeakingGradingHarness {
       })
       .persist();
 
-    const moduleRef = await Test.createTestingModule({
+    const builder = Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(SPEAKING_AUDIO_UPLOAD_REPOSITORY)
@@ -217,28 +254,10 @@ export class SpeakingGradingHarness {
         ),
       )
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
-      .useValue(noOpDispatchAttemptRecord)
-      .overrideProvider(CONCURRENCY_LIMITER)
-      .useValue({
-        acquire: async () => ({
-          allowed: true,
-          lease: { release: async () => undefined },
-        }),
-      })
-      .overrideProvider(GRADED_ADMISSION)
-      .useValue({ consume: async () => ({ stage: 'admitted' }) })
-      .compile();
+      .useValue(noOpDispatchAttemptRecord);
+    const moduleRef = await allowAllConcurrencyAndAdmission(builder).compile();
 
-    this.app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({
-        bodyLimit: 1024 * 1024,
-        genReqId: () => generateRequestId(),
-      }),
-    );
-    registerSpeakingMultipartParser(this.app.getHttpAdapter().getInstance());
-    registerBodySizeGuard(this.app.getHttpAdapter().getInstance());
-    registerRequestLifecycle(this.app.getHttpAdapter().getInstance());
-    registerSecurityHeaders(this.app.getHttpAdapter().getInstance());
+    this.app = createSpeakingTestApp(moduleRef);
     registerSpeakingJsonBodyCancellation(
       this.app.getHttpAdapter().getInstance(),
     );

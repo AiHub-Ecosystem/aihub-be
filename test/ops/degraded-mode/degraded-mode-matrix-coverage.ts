@@ -348,7 +348,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
         ],
       },
       {
-        file: 'src/modules/speaking/grading/presentation/speaking-v2.controller.spec.ts',
+        file: 'src/modules/speaking/grading/presentation/speaking-v2.controller.aggregation.spec.ts',
         titles: [
           'fails closed with retryable DATABASE_UNAVAILABLE when a successful grade cannot be recorded',
           'fails closed without metering when an aggregation at %s cannot be recorded',

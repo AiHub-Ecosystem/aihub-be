@@ -1,0 +1,291 @@
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
+import {
+  allowAllConcurrencyAndAdmission,
+  createSpeakingTestApp,
+} from './speaking-grading.controller.spec-support';
+
+import { AppModule } from '@/app.module';
+import { isRecord } from '@/common/is-record';
+import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import {
+  API_KEY_AUTHENTICATOR,
+  type ApiKeyAuthenticatorPort,
+} from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/user-identity/request-environment';
+import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
+import { METERING_FINALIZER } from '@/modules/metering/public/metering-finalizer';
+import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import {
+  SPEAKING_V2_RESULT_OWNERSHIP,
+  type SpeakingV2ResultKind,
+  type SpeakingV2ResultOwner,
+  type SpeakingV2ResultOwnershipPort,
+} from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
+import { aiSpeakingFixture } from '../fixtures/json-fixtures';
+import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
+
+export const PROVIDER = 'https://ai-speaking.test';
+export const PROVIDER_AUTH = {
+  'x-client-id': 'speaking-client',
+  'x-secret-key': 'speaking-secret',
+};
+
+export function currentSpeakingV2Fixture(
+  name: string,
+): Record<string, unknown> {
+  const body = aiSpeakingFixture(name);
+  const data = body['data'];
+  if (!isRecord(data)) throw new Error(`Fixture ${name} has no data object`);
+  data['error_priority'] = [];
+  return body;
+}
+
+export const LOCAL_OWNER: SpeakingV2ResultOwner = {
+  organizationId: LOCAL_DEVELOPMENT_ORGANIZATION_ID,
+  environment: 'development',
+  endUserId: 'local-development',
+};
+
+export class FakeResultOwnership implements SpeakingV2ResultOwnershipPort {
+  readonly rows = new Set<string>();
+  failWrites = false;
+  eraseByEndUser = jest.fn(async () => 0);
+
+  /** Seeds a row for the local-development caller unless another owner is named. */
+  seed(
+    kind: SpeakingV2ResultKind,
+    id: string,
+    owner: SpeakingV2ResultOwner = LOCAL_OWNER,
+  ): void {
+    this.rows.add(this.key(owner, kind, id));
+  }
+
+  holds(
+    kind: SpeakingV2ResultKind,
+    id: string,
+    owner: SpeakingV2ResultOwner = LOCAL_OWNER,
+  ): boolean {
+    return this.rows.has(this.key(owner, kind, id));
+  }
+
+  private key(
+    owner: SpeakingV2ResultOwner,
+    kind: SpeakingV2ResultKind,
+    id: string,
+  ): string {
+    return JSON.stringify([
+      owner.organizationId,
+      owner.environment,
+      owner.endUserId,
+      kind,
+      id,
+    ]);
+  }
+
+  async record(
+    owner: SpeakingV2ResultOwner,
+    kind: SpeakingV2ResultKind,
+    id: string,
+  ): Promise<void> {
+    if (this.failWrites) throw databaseUnavailableError();
+    this.rows.add(this.key(owner, kind, id));
+  }
+
+  async findOwnedIds(
+    owner: SpeakingV2ResultOwner,
+    kind: SpeakingV2ResultKind,
+    ids: readonly string[],
+  ): Promise<readonly string[]> {
+    return ids.filter((id) => this.rows.has(this.key(owner, kind, id)));
+  }
+}
+
+export function jsonBody(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parsed: unknown = JSON.parse(value);
+  return isRecord(parsed) ? parsed : undefined;
+}
+
+export function headerOf(headers: unknown, name: string): string | undefined {
+  if (!isRecord(headers)) return undefined;
+  const value = headers[name];
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function multipartPayload(
+  fields: Readonly<Record<string, string>>,
+  audio: Buffer,
+): { payload: Buffer; contentType: string } {
+  const boundary = '----aihub-speaking-v2-boundary';
+  const parts: Buffer[] = Object.entries(fields).map(([name, value]) =>
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+      'utf8',
+    ),
+  );
+  parts.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="answer.wav"\r\nContent-Type: audio/wav\r\n\r\n`,
+      'utf8',
+    ),
+    audio,
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  );
+  return {
+    payload: Buffer.concat(parts),
+    contentType: `multipart/form-data; boundary=${boundary}`,
+  };
+}
+
+export function payloadJson(response: { readonly payload: string }): unknown {
+  const body: unknown = JSON.parse(response.payload);
+  return body;
+}
+
+export class SpeakingV2Harness {
+  app!: NestFastifyApplication;
+  mockAgent!: MockAgent;
+  outboundForm: UndiciFormData | undefined;
+  outboundJson: Record<string, unknown> | undefined;
+  outboundHeaders: unknown;
+  providerCalls = 0;
+  ownership!: FakeResultOwnership;
+  readonly meteringFinalized: unknown[] = [];
+  provider(
+    method: 'GET' | 'POST',
+    path: string,
+    statusCode: number,
+    body: Record<string, unknown>,
+  ): void {
+    this.mockAgent
+      .get(PROVIDER)
+      .intercept({ method, path, headers: PROVIDER_AUTH })
+      .reply((options) => {
+        this.providerCalls += 1;
+        this.outboundHeaders = options.headers;
+        if (options.body instanceof UndiciFormData) {
+          this.outboundForm = options.body;
+        } else {
+          this.outboundJson = jsonBody(options.body);
+        }
+        return { statusCode, data: body };
+      })
+      .persist();
+  }
+  async init(): Promise<void> {
+    useTestRuntimeConfiguration({
+      AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+      DOWNSTREAM_AI_SPEAKING_URL: PROVIDER,
+      DOWNSTREAM_AI_SPEAKING_CLIENT_ID: 'speaking-client',
+      DOWNSTREAM_AI_SPEAKING_SECRET_KEY: 'speaking-secret',
+    });
+
+    this.mockAgent = new MockAgent();
+    this.ownership = new FakeResultOwnership();
+    this.mockAgent.disableNetConnect();
+    this.provider(
+      'POST',
+      '/api/v2/speaking/questions/grading',
+      200,
+      currentSpeakingV2Fixture('grading-v2-question-post.200.json'),
+    );
+    this.provider(
+      'POST',
+      '/api/v2/speaking/parts/grading',
+      200,
+      currentSpeakingV2Fixture('grading-v2-part-post.200.json'),
+    );
+    this.provider(
+      'POST',
+      '/api/v2/speaking/tests/grading',
+      200,
+      currentSpeakingV2Fixture('grading-v2-test-post.200.json'),
+    );
+    this.provider(
+      'GET',
+      '/api/v2/speaking/responses/resp-1',
+      200,
+      currentSpeakingV2Fixture('grading-v2-question-get.200.json'),
+    );
+    this.provider(
+      'GET',
+      '/api/v2/speaking/parts/part-1',
+      200,
+      currentSpeakingV2Fixture('grading-v2-part-get.200.json'),
+    );
+    this.provider(
+      'GET',
+      '/api/v2/speaking/tests/test-1',
+      200,
+      currentSpeakingV2Fixture('grading-v2-test-get.200.json'),
+    );
+    this.provider(
+      'GET',
+      '/api/v2/speaking/responses/missing',
+      404,
+      aiSpeakingFixture('grading-v2-not-found.404.json'),
+    );
+
+    const builder = Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(API_KEY_AUTHENTICATOR)
+      .useValue({
+        authenticate: async ({ environment }) => ({
+          organizationId: 'org_production',
+          apiKeyId: 'ak_production',
+          environment,
+          scopes: ['speaking.grade'],
+          rateLimitRpm: 60,
+          maxConcurrent: 2,
+          monthlyRequestQuota: null,
+          hardStopOnQuota: true,
+          allowedEnvironments: ['production'],
+        }),
+      } satisfies ApiKeyAuthenticatorPort)
+      .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
+      .useValue({ findActiveByOrganizationId: async () => null })
+      .overrideProvider(SPEAKING_V2_RESULT_OWNERSHIP)
+      .useValue(this.ownership)
+      .overrideProvider(DownstreamHttpClient)
+      .useValue(
+        new DownstreamHttpClient(
+          { 'ai-speaking': PROVIDER, 'ai-writing': 'https://ai-writing.test' },
+          this.mockAgent,
+          { 'ai-speaking': PROVIDER_AUTH },
+        ),
+      )
+      .overrideProvider(DISPATCH_ATTEMPT_RECORD)
+      .useValue(noOpDispatchAttemptRecord)
+      .overrideProvider(METERING_FINALIZER)
+      .useValue({
+        finalize: async (record: unknown) => {
+          this.meteringFinalized.push(record);
+        },
+      });
+    const moduleRef = await allowAllConcurrencyAndAdmission(builder).compile();
+
+    this.app = createSpeakingTestApp(moduleRef);
+    await this.app.init();
+    await this.app.getHttpAdapter().getInstance().ready();
+  }
+
+  async close(): Promise<void> {
+    await this.app.close();
+  }
+
+  reset(): void {
+    this.outboundForm = undefined;
+    this.outboundJson = undefined;
+    this.outboundHeaders = undefined;
+    this.providerCalls = 0;
+    this.ownership.rows.clear();
+    this.ownership.failWrites = false;
+    this.meteringFinalized.length = 0;
+    this.ownership.seed('response', 'resp-1');
+    this.ownership.seed('part', 'part-1');
+    this.ownership.seed('test', 'test-1');
+  }
+}
