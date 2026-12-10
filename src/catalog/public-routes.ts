@@ -206,6 +206,20 @@ export const PUBLIC_ROUTES = {
 
 export type PublicRouteId = keyof typeof PUBLIC_ROUTES;
 
+/** Every public-route entry with its typed id, in catalog order. */
+export function publicRouteEntries(): readonly (readonly [
+  PublicRouteId,
+  PublicRouteDef,
+])[] {
+  return Object.keys(PUBLIC_ROUTES)
+    .filter((id): id is PublicRouteId => isPublicRouteId(id))
+    .map((id) => [id, PUBLIC_ROUTES[id]] as const);
+}
+
+export function isPublicRouteId(value: string): value is PublicRouteId {
+  return Object.hasOwn(PUBLIC_ROUTES, value);
+}
+
 const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
   Object.entries(NON_DISPATCH_ROUTE_FAMILIES).flatMap(([family, routes]) =>
     Object.keys(routes).map((id) => [id, family] as const),
@@ -214,13 +228,4 @@ const PUBLIC_ROUTE_FAMILY_BY_ID = new Map(
 
 export function publicRouteFamily(routeId: string): string | undefined {
   return PUBLIC_ROUTE_FAMILY_BY_ID.get(routeId);
-}
-
-/**
- * Tells a declared non-dispatch route id apart from an `OperationId`. The two
- * registries partition the Public API Routes, so a document operation id is
- * either one or the other and never both.
- */
-export function isPublicRouteId(value: string): value is PublicRouteId {
-  return Object.hasOwn(PUBLIC_ROUTES, value);
 }

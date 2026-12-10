@@ -351,9 +351,10 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
     mockAgent.disableNetConnect();
     const authenticator: ApiKeyAuthenticatorPort = {
       authenticate: async ({ environment, value }) => ({
-        organizationId: 'org_chart_upload',
+        organizationId:
+          value === 'other-org' ? 'org_other' : 'org_chart_upload',
         apiKeyId: 'ak_chart_upload',
-        environment,
+        environment: value === 'other-environment' ? 'production' : environment,
         scopes: value === 'scope-less' ? [] : ['writing.grade'],
         rateLimitRpm: 600,
         maxConcurrent: 20,
@@ -518,6 +519,64 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
       inspect.mockRestore();
     }
   });
+
+  it.each([
+    ['v1', 'v2'],
+    ['v2', 'v1'],
+  ])(
+    'shares one chart publication from %s with %s and preserves ownership',
+    async (createdMajor, completedMajor) => {
+      const created = await app.inject({
+        method: 'POST',
+        url: `/${createdMajor}/ielts/writing/task1/chart-uploads`,
+        headers: headers(),
+        payload: {
+          content_type: 'image/png',
+          byte_size: chartBytes().byteSize,
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const assetId = uploadGrant(created).data.asset_id;
+      const intent = repository.rows.get(assetId);
+      if (intent === undefined) throw new Error('Chart intent is missing');
+      storage.upload(intent.stagingKey);
+      const base = `/${completedMajor}/ielts/writing/task1/chart-uploads/${assetId}`;
+      for (const foreign of [
+        headers('another-user'),
+        headers('learner-42', 'other-org'),
+        headers('learner-42', 'other-environment'),
+      ]) {
+        const refused = await app.inject({
+          method: 'POST',
+          url: `${base}/complete`,
+          headers: foreign,
+        });
+        expect(refused.statusCode).toBe(404);
+      }
+      const refreshed = await app.inject({
+        method: 'POST',
+        url: `${base}/refresh`,
+        headers: headers(),
+      });
+      expect(refreshed.statusCode).toBe(200);
+      expect(uploadGrant(refreshed).data.asset_id).toBe(assetId);
+      const completed = await app.inject({
+        method: 'POST',
+        url: `${base}/complete`,
+        headers: headers(),
+      });
+      expect(completed.statusCode).toBe(200);
+      expect(completed.headers['cache-control']).toBe('no-store');
+      const replay = await app.inject({
+        method: 'POST',
+        url: `/${createdMajor}/ielts/writing/task1/chart-uploads/${assetId}/complete`,
+        headers: headers(),
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(chartAsset(replay).data).toEqual(chartAsset(completed).data);
+      expect(storage.published).toHaveLength(1);
+    },
+  );
 
   it('creates, privately uploads, verifies, publishes, and grades using the returned URL', async () => {
     const create = await app.inject({

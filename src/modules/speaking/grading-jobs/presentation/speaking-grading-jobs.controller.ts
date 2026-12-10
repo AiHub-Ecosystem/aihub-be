@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -42,7 +43,7 @@ export class SpeakingGradingJobsController {
     private readonly getJob: GetSpeakingGradingJob,
   ) {}
 
-  @Post(PUBLIC_ROUTES['speaking.gradingJobs.create'].path)
+  @Post(compatibleRoutePaths('speaking.gradingJobs.create'))
   @RequireApiKeyScope(
     PUBLIC_ROUTES['speaking.gradingJobs.create'].requiredScope,
   )
@@ -86,7 +87,7 @@ export class SpeakingGradingJobsController {
     };
   }
 
-  @Get(PUBLIC_ROUTES['speaking.gradingJobs.get'].path)
+  @Get(compatibleRoutePaths('speaking.gradingJobs.get'))
   @RequireApiKeyScope(PUBLIC_ROUTES['speaking.gradingJobs.get'].requiredScope)
   @UseGuards(RateLimitGuard)
   @HttpCode(PUBLIC_ROUTES['speaking.gradingJobs.get'].successStatus)

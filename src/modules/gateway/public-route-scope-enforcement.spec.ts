@@ -9,7 +9,9 @@ import {
 } from '@nestjs/common/constants';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
+import { routePathsFromMetadata } from '../../../test/support/fixtures/route-handler-statuses';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   ApiKeyGuard,
@@ -54,11 +56,13 @@ function routesServedBy(controller: Controller_): Map<string, Handler> {
     if (typeof handler !== 'function') continue;
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
-    if (typeof method !== 'number' || typeof path !== 'string') continue;
-    routes.set(
-      `${RequestMethod[method]} ${joinPath(prefix, path)}`,
-      handler as Handler,
-    );
+    if (typeof method !== 'number') continue;
+    for (const routePath of routePathsFromMetadata(path)) {
+      routes.set(
+        `${RequestMethod[method]} ${joinPath(prefix, routePath)}`,
+        handler as Handler,
+      );
+    }
   }
   return routes;
 }
@@ -143,19 +147,19 @@ describe('API-key route scope enforcement', () => {
     }
 
     const unenforced: Record<string, string> = {};
-    const publicRoutes = Object.entries(PUBLIC_ROUTES) as [
-      string,
-      PublicRouteDef,
-    ][];
-    for (const [routeId, route] of publicRoutes) {
+    for (const [routeId, route] of publicRouteEntries()) {
       if (route.callerAuth !== 'api-key' || route.requiredScope === undefined) {
         continue;
       }
-      const entry = served.get(`${route.method} ${route.path}`);
-      const enforced =
-        entry === undefined
-          ? undefined
-          : enforcedScopes(entry.controller, entry.handler);
+      const entries = compatibleRoutePaths(routeId)
+        .map((path) => served.get(`${route.method} ${path}`))
+        .filter(
+          (entry): entry is { controller: Controller_; handler: Handler } =>
+            entry !== undefined,
+        );
+      const enforced = entries
+        .map((entry) => enforcedScopes(entry.controller, entry.handler))
+        .find((scopes): scopes is readonly string[] => scopes !== undefined);
       const expected = [route.requiredScope, ...(route.acceptedScopes ?? [])];
       if (
         enforced === undefined ||

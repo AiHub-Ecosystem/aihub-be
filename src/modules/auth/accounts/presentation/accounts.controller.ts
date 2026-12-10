@@ -9,6 +9,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import type { ReadCurrentUserResponse } from '@/contracts/auth/local-auth';
 import {
   LOCAL_SESSION,
@@ -24,7 +25,7 @@ export class AccountsController {
     private readonly sessions: LocalSessionPort,
   ) {}
 
-  @Get(PUBLIC_ROUTES['me.profile.read'].path)
+  @Get(compatibleRoutePaths('me.profile.read'))
   @UseGuards(UserAccessJwtGuard)
   @HttpCode(PUBLIC_ROUTES['me.profile.read'].successStatus)
   async currentUser(

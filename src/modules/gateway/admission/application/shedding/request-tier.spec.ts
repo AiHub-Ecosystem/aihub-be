@@ -1,6 +1,7 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTE_TIERS } from '@/catalog/operations/request-tiers';
-import { PUBLIC_ROUTES, type PublicRouteId } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import {
   clampSheddingLevel,
   requestTierOf,
@@ -9,7 +10,7 @@ import {
 
 describe('requestTierOf', () => {
   it('ranks every dispatch operation best-effort', () => {
-    for (const operation of Object.values(OPERATION_CATALOG)) {
+    for (const [, operation] of operationEntries()) {
       expect(requestTierOf(operation.method, operation.path)).toBe(
         'best-effort',
       );
@@ -58,13 +59,14 @@ describe('requestTierOf', () => {
   });
 
   it('covers every public route exactly once', () => {
-    for (const routeId of Object.keys(PUBLIC_ROUTES) as PublicRouteId[]) {
-      const route = PUBLIC_ROUTES[routeId];
+    for (const [routeId, route] of publicRouteEntries()) {
       // Compares the lookup result with the table, so a template that fails to
       // compile or an exact route shadowed by another one shows up here.
-      expect(requestTierOf(route.method, route.path)).toBe(
-        PUBLIC_ROUTE_TIERS[routeId],
-      );
+      for (const path of compatibleRoutePaths(routeId)) {
+        expect(requestTierOf(route.method, path)).toBe(
+          PUBLIC_ROUTE_TIERS[routeId],
+        );
+      }
     }
   });
 });

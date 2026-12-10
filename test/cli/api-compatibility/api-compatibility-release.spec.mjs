@@ -20,7 +20,7 @@ import { checkRelease } from '../../../scripts/ci/api-compatibility/check-releas
 /** @typedef {{description?: string, content?: Record<string, MediaType>, $ref?: string}} ApiResponse */
 /** @typedef {{responses: Record<string, ApiResponse>, requestBody?: {content: Record<string, MediaType>}}} Operation */
 /** @typedef {{get?: Operation, post?: Operation}} PathItem */
-/** @typedef {{openapi: string, info: {title: string, version: string}, paths: Record<string, PathItem>, components: {responses: Record<string, unknown>, schemas?: Record<string, Schema>}}} OpenApiDocument */
+/** @typedef {{openapi: string, info: {title: string, version: string}, paths: Record<string, PathItem>, 'x-api-major-lifecycle'?: unknown, components: {responses: Record<string, unknown>, schemas?: Record<string, Schema>}}} OpenApiDocument */
 /** @typedef {Record<string, unknown>} SpecFiles */
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -95,11 +95,13 @@ function setup(t, baseDocs, candidateDocs, changelog) {
   for (const [name, value] of Object.entries(baseDocs)) {
     const content = JSON.stringify(value);
     if (content === undefined) throw new Error(`Cannot serialize ${name}`);
+    mkdirSync(dirname(join(baseRoot, name)), { recursive: true });
     writeFileSync(join(baseRoot, name), content);
   }
   for (const [name, value] of Object.entries(candidateDocs)) {
     const content = JSON.stringify(value);
     if (content === undefined) throw new Error(`Cannot serialize ${name}`);
+    mkdirSync(dirname(join(candidateRoot, name)), { recursive: true });
     writeFileSync(join(candidateRoot, name), content);
   }
   const changelogPath = join(candidateRoot, 'CHANGELOG.md');
@@ -168,9 +170,23 @@ function versionedFiles(specs, majors = supportedMajors(specs)) {
     .at(-1);
   if (!latest) throw new Error('At least one major contract is required');
   for (const [major, spec] of Object.entries(specs)) {
-    files[`openapi/v${major}.json`] = spec;
+    const entry = majors.find((candidate) => candidate.major === Number(major));
+    const sunset = entry?.sunset;
+    files[`openapi/v${major}.json`] = {
+      ...spec,
+      ...(isRecord(sunset)
+        ? {
+            'x-api-major-lifecycle': {
+              deprecationAt: sunset.deprecationAt,
+              sunsetAt: sunset.sunsetAt,
+              successorMajor: sunset.successor,
+              successorDocs: `/docs?version=v${String(sunset.successor)}`,
+            },
+          }
+        : {}),
+    };
   }
-  files['openapi.json'] = latest[1];
+  files['openapi.json'] = files[`openapi/v${latest[0]}.json`];
   files['openapi/majors.json'] = majors;
   return files;
 }
@@ -434,16 +450,37 @@ function withMajor(majors, major, change) {
 const V2_CHANGELOG = '# AIHUB Public API Changelog\n\n## [2.0.0]\n';
 const V1_SUNSET = releasedAt(3);
 
-void test('retires a major after its sunset and removes its document', (t) => {
+const RETIREMENT_EVIDENCE = {
+  retirementIssue: 'https://github.com/AiHub-Ecosystem/aihub-be/issues/1376',
+  ownerApproval:
+    'https://github.com/AiHub-Ecosystem/aihub-be/issues/1376#issuecomment-1',
+  customerWebManifest:
+    'https://github.com/AiHub-Ecosystem/AiHub-Frontend/blob/abc/manifest.json',
+  customerWebMigration:
+    'https://github.com/AiHub-Ecosystem/AiHub-Frontend/pull/1',
+  verification: 'https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/1',
+  rollbackTarget:
+    'https://github.com/AiHub-Ecosystem/AiHub-Frontend/commit/abc',
+  supportedDependencies: [],
+};
+
+void test('retires after sunset only with supported-flow and Customer Web evidence', (t) => {
   const specs = { 1: document('1.0.0'), 2: document('2.0.0', 2) };
   const retired = withMajor(supportedMajors(specs), 1, { status: 'retired' });
   const roots = setup(
     t,
     versionedFiles(specs),
-    versionedFiles({ 2: specs[2] }, retired),
+    {
+      ...versionedFiles({ 2: specs[2] }, retired),
+      'docs/operations/public-api-retirements/v1.json': RETIREMENT_EVIDENCE,
+      'openapi/route-compatibility.json': [
+        { routeId: 'auth.login', customerWebDependency: 'verified' },
+      ],
+      'docs/integration-guide.md':
+        '## /v2 flow\n\nUse `/v2/auth/login`. The `/v1/auth/login` path retires with `/v1` at sunset.\n',
+    },
     V2_CHANGELOG,
   );
-
   assert.doesNotThrow(() =>
     checkRelease(
       roots.baseRoot,
@@ -461,6 +498,61 @@ void test('retires a major after its sunset and removes its document', (t) => {
         new Date(Date.parse(V1_SUNSET) - 1),
       ),
     /cannot be retired before its sunset/,
+  );
+  const evidencePath = join(
+    roots.candidateRoot,
+    'docs/operations/public-api-retirements/v1.json',
+  );
+  for (const invalid of [
+    {
+      ...RETIREMENT_EVIDENCE,
+      supportedDependencies: ['Customer Web still calls /v1/auth/login'],
+    },
+    { ...RETIREMENT_EVIDENCE, customerWebManifest: undefined },
+    { ...RETIREMENT_EVIDENCE, ownerApproval: '' },
+  ]) {
+    writeFileSync(evidencePath, JSON.stringify(invalid));
+    assert.throws(
+      () =>
+        checkRelease(
+          roots.baseRoot,
+          roots.candidateRoot,
+          roots.changelogPath,
+          new Date(V1_SUNSET),
+        ),
+      /supported dependencies|evidence needs/,
+    );
+  }
+  rmSync(evidencePath);
+  assert.throws(
+    () =>
+      checkRelease(
+        roots.baseRoot,
+        roots.candidateRoot,
+        roots.changelogPath,
+        new Date(V1_SUNSET),
+      ),
+    /needs retirement evidence/,
+  );
+});
+
+void test('rejects missing or stale lifecycle metadata in a superseded document', (t) => {
+  const specs = { 1: document('1.0.0'), 2: document('2.0.0', 2) };
+  const roots = setup(
+    t,
+    versionedFiles(specs),
+    versionedFiles(specs),
+    V2_CHANGELOG,
+  );
+  const invalid = document('1.0.0');
+  writeFileSync(
+    join(roots.candidateRoot, 'openapi/v1.json'),
+    JSON.stringify(invalid),
+  );
+  assert.throws(
+    () =>
+      checkRelease(roots.baseRoot, roots.candidateRoot, roots.changelogPath),
+    /OpenAPI lifecycle must match/,
   );
 });
 

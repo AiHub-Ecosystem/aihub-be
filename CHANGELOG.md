@@ -9,6 +9,47 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.19.0] - 2026-12-09
+
+### Added
+
+- Compatible `/v2` successors for authentication, MFA, account and `/me`,
+  Organization and API-key management, Sandbox, Speaking question lists,
+  Speaking audio uploads, and Writing chart uploads. Methods, credentials,
+  operation IDs, and request and response contracts are shared across majors.
+- Uploads created through either major can be refreshed and completed through
+  the other with the same asset, ownership, Environment, and retention checks.
+- A generated route compatibility matrix and retirement evidence gate require
+  supported-flow migration and Customer Web proof before a major can retire.
+- The compatible v2 control-plane routes publish `PRECONDITION_FAILED`,
+  `AUTH_MFA_UNAVAILABLE`, and `AUTH_RECOVERY_CODES_STALE` in their error contracts.
+- Organization audit events in v2 publish the actions `organization.created`,
+  `organization.renamed`, `organization.suspended`, `organization.restored`,
+  `organization.identity_config_set`, `organization.identity_issuer_released`,
+  `organization.entitlement_granted`, `invitation.sent`, `invitation.resent`,
+  `invitation.accepted`, `invitation.revoked`, `membership.role_changed`,
+  `membership.disabled`, `membership.owner_transferred`,
+  `membership.owner_attached`, `api_key.created`, `api_key.rotated`, and
+  `api_key.revoked`, with actor sources `authenticated_user`,
+  `self_declared_operator`, and `legacy_unknown`.
+
+### Migration
+
+Use `/v2/speaking/audio/uploads` for v2 Speaking jobs and
+`/v2/ielts/writing/task1/chart-uploads` for v2 Writing Task 1 flows. Compatible
+control-plane routes migrate by changing `/v1/` to `/v2/`. `/v1` remains
+supported during migration, with its published sunset on 2027-11-02.
+
+## [1.26.1] - 2026-12-09
+
+### Changed
+
+- Publish `x-api-major-lifecycle` in the v1 OpenAPI document. Runtime successor
+  links now name the concrete replacement operation. `grading-json` has no
+  direct successor and retires with v1 under ADR-0138.
+- Retired known routes report their specific successor or a null successor
+  and client impact. Unknown paths and methods link major documentation.
+
 ## [2.18.1] - 2026-12-04
 
 ### Changed

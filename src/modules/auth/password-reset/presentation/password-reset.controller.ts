@@ -10,6 +10,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   ForgotPasswordRequestSchema,
@@ -34,7 +35,7 @@ export class PasswordResetController {
     private readonly recovery: PasswordRecoveryPort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['auth.forgot_password'].path)
+  @Post(compatibleRoutePaths('auth.forgot_password'))
   @HttpCode(PUBLIC_ROUTES['auth.forgot_password'].successStatus)
   async forgotPassword(
     @Req() request: FastifyRequest,
@@ -51,7 +52,7 @@ export class PasswordResetController {
     };
   }
 
-  @Post(PUBLIC_ROUTES['auth.reset_password'].path)
+  @Post(compatibleRoutePaths('auth.reset_password'))
   @HttpCode(PUBLIC_ROUTES['auth.reset_password'].successStatus)
   async resetPassword(
     @Req() request: FastifyRequest,

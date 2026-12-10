@@ -10,6 +10,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type LoginResponse,
@@ -35,7 +36,7 @@ export class VerificationController {
   // No `@HttpCode`: the status is the request's answer, not a fixed success
   // status. Verification Sign-in returns 200, a verify without a binding
   // returns 204, so the registry's primary success status would be a lie here.
-  @Post(PUBLIC_ROUTES['auth.verify_email'].path)
+  @Post(compatibleRoutePaths('auth.verify_email'))
   async verify(
     @Req() request: FastifyRequest,
     @Body() body: unknown,
@@ -62,7 +63,7 @@ export class VerificationController {
     return sessionEnvelope(request, reply, session);
   }
 
-  @Post(PUBLIC_ROUTES['auth.resend_verification'].path)
+  @Post(compatibleRoutePaths('auth.resend_verification'))
   @HttpCode(PUBLIC_ROUTES['auth.resend_verification'].successStatus)
   async resend(
     @Req() request: FastifyRequest,

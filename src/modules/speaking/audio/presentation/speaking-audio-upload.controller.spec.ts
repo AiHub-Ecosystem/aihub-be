@@ -5,6 +5,7 @@ import {
 
 import {
   SpeakingAudioUploadHarness,
+  audioAssetBody,
   expectErrorCode,
   uploadUrlBody,
 } from '../../../../../test/support/speaking/speaking-audio-upload.controller.spec-support';
@@ -135,6 +136,70 @@ describe('Speaking Audio upload HTTP flow', () => {
     expect(oversized.statusCode).toBe(413);
     expect(harness.repository.intents.size).toBe(1);
   });
+
+  it.each([
+    ['v1', 'v2'],
+    ['v2', 'v1'],
+  ])(
+    'shares an audio asset from %s with %s while retaining owner checks',
+    async (createdMajor, completedMajor) => {
+      const headers = {
+        host: 'sandbox.test',
+        'x-api-key': 'aihub_sk_audio_upload_test',
+        'x-user-identity': 'student-123',
+      };
+      const created = await harness.app.inject({
+        method: 'POST',
+        url: `/${createdMajor}/speaking/audio/uploads`,
+        headers,
+        payload: { content_type: 'audio/wav', byte_size: 1024 },
+      });
+      expect(created.statusCode).toBe(201);
+      const assetId = uploadUrlBody(created).data.asset_id;
+      const base = `/${completedMajor}/speaking/audio/uploads/${assetId}`;
+      for (const foreignHeaders of [
+        { ...headers, 'x-user-identity': 'other-user' },
+        { ...headers, 'x-api-key': 'aihub_sk_other' },
+        { ...headers, 'x-api-key': 'aihub_sk_generated_identity' },
+      ]) {
+        for (const action of ['refresh', 'complete']) {
+          const foreign = await harness.app.inject({
+            method: 'POST',
+            url: `${base}/${action}`,
+            headers: foreignHeaders,
+          });
+          expect(foreign.statusCode).toBe(404);
+        }
+      }
+      const refreshed = await harness.app.inject({
+        method: 'POST',
+        url: `${base}/refresh`,
+        headers,
+      });
+      expect(refreshed.statusCode).toBe(200);
+      expect(uploadUrlBody(refreshed).data.asset_id).toBe(assetId);
+      harness.storage.objects.set(
+        speakingAudioStagingObjectKey('org_audio_upload', assetId),
+        { contentType: 'audio/wav', byteSize: 1024 },
+      );
+      const completed = await harness.app.inject({
+        method: 'POST',
+        url: `${base}/complete`,
+        headers,
+      });
+      expect(completed.statusCode).toBe(201);
+      const replay = await harness.app.inject({
+        method: 'POST',
+        url: `/${createdMajor}/speaking/audio/uploads/${assetId}/complete`,
+        headers,
+      });
+      expect(replay.statusCode).toBe(200);
+      expect(audioAssetBody(replay).data).toEqual(
+        audioAssetBody(completed).data,
+      );
+      expect(harness.repository.assets.size).toBe(1);
+    },
+  );
 
   it('creates an owner-bound intent and a signed URL for the server key', async () => {
     const response = await harness.app.inject({

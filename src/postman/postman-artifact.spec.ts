@@ -7,6 +7,7 @@ import {
   buildPostmanCollection,
   preservePostmanIds,
 } from './build-postman-collection';
+import { COMPATIBLE_V2_FOLDER_NAME } from './postman-compatible-v2-requests';
 import { PRACTICE_V2_FOLDER_NAME } from './postman-practice-v2-requests';
 import { SPEAKING_V2_FOLDER_NAME } from './postman-speaking-v2-requests';
 import { WRITING_V2_FOLDER_NAME } from './postman-writing-v2-requests';
@@ -80,6 +81,7 @@ describe('committed aihub.postman_collection.json', () => {
     };
     const folders = collection.item.filter((entry) =>
       [
+        COMPATIBLE_V2_FOLDER_NAME,
         SPEAKING_V2_FOLDER_NAME,
         WRITING_V2_FOLDER_NAME,
         PRACTICE_V2_FOLDER_NAME,
@@ -88,9 +90,15 @@ describe('committed aihub.postman_collection.json', () => {
     // A path parameter stands for the collection variable that holds its value.
     const urls = folders
       .flatMap((folder) => folder.item ?? [])
-      .map((entry) =>
-        (entry.request?.url ?? '').replace(/\{\{(?:v2\w+|\$guid)\}\}/g, '{id}'),
-      );
+      .map((entry) => {
+        const withoutBase = (entry.request?.url ?? '').replace(
+          '{{baseUrl}}',
+          '',
+        );
+        return `{{baseUrl}}${withoutBase
+          .replace(/\{\{[^}]+\}\}/g, '{id}')
+          .replace(/\{[^{}]*\}/g, '{id}')}`;
+      });
 
     for (const path of Object.keys(v2.paths)) {
       expect(urls).toContain(`{{baseUrl}}${path.replace(/\{\w+\}/g, '{id}')}`);

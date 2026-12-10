@@ -14,6 +14,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
@@ -58,7 +59,7 @@ export class OrganizationMembershipController {
     private readonly membershipList: ListOrganizationMemberships,
   ) {}
 
-  @Get(PUBLIC_ROUTES['organizations.members.list'].path)
+  @Get(compatibleRoutePaths('organizations.members.list'))
   @HttpCode(PUBLIC_ROUTES['organizations.members.list'].successStatus)
   async listOrganizationMembers(
     @Req() request: FastifyRequest,
@@ -101,7 +102,7 @@ export class OrganizationMembershipController {
     };
   }
 
-  @Get(PUBLIC_ROUTES['organizations.me.members.list'].path)
+  @Get(compatibleRoutePaths('organizations.me.members.list'))
   @HttpCode(PUBLIC_ROUTES['organizations.me.members.list'].successStatus)
   async roster(
     @Req() request: FastifyRequest,
@@ -146,7 +147,7 @@ export class OrganizationMembershipController {
     };
   }
 
-  @Patch(PUBLIC_ROUTES['organizations.members.change_role'].path)
+  @Patch(compatibleRoutePaths('organizations.members.change_role'))
   @HttpCode(PUBLIC_ROUTES['organizations.members.change_role'].successStatus)
   async changeRole(
     @Req() request: FastifyRequest,
@@ -175,7 +176,7 @@ export class OrganizationMembershipController {
     return mutationResponse(result, requestId);
   }
 
-  @Delete(PUBLIC_ROUTES['organizations.members.disable'].path)
+  @Delete(compatibleRoutePaths('organizations.members.disable'))
   @HttpCode(PUBLIC_ROUTES['organizations.members.disable'].successStatus)
   async disable(
     @Req() request: FastifyRequest,
@@ -192,7 +193,7 @@ export class OrganizationMembershipController {
     );
   }
 
-  @Post(PUBLIC_ROUTES['organizations.members.transfer'].path)
+  @Post(compatibleRoutePaths('organizations.members.transfer'))
   @HttpCode(PUBLIC_ROUTES['organizations.members.transfer'].successStatus)
   async transfer(
     @Req() request: FastifyRequest,

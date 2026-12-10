@@ -10,7 +10,7 @@ import type { FastifyReply } from 'fastify';
 import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
 import { REQUIRED_OPERATION_METADATA } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import {
@@ -77,7 +77,7 @@ export class UserIdentityGuard implements CanActivate {
       routePath === OPERATION_CATALOG[operationId].path &&
       allowsGeneratedUserIdentity(operationId);
     const chartStarts =
-      routePath === PUBLIC_ROUTES[chartCreate].path &&
+      compatibleRoutePaths(chartCreate).includes(routePath ?? '') &&
       allowsGeneratedUserIdentity(chartCreate);
     request.aihubIdentity = await resolveRequestUserIdentity(
       request,

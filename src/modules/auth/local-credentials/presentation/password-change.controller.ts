@@ -10,6 +10,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   type ChangePasswordRequest,
@@ -35,7 +36,7 @@ export class PasswordChangeController {
     private readonly passwordChange: PasswordChangePort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['auth.change_password'].path)
+  @Post(compatibleRoutePaths('auth.change_password'))
   @UseGuards(UserAccessJwtGuard, OptionalWebSessionClientGuard)
   @HttpCode(PUBLIC_ROUTES['auth.change_password'].successStatus)
   async changePassword(

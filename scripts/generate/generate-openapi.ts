@@ -6,6 +6,7 @@ import {
   latestPublicApiMajor,
   supportedPublicApiMajors,
 } from '@/catalog/majors/public-api-majors';
+import { routeCompatibilityMatrix } from '@/catalog/route-compatibility';
 import { buildOpenApiDocument } from '@/openapi/document/build-openapi-document';
 
 const VERSIONED_SPEC = /^v[1-9][0-9]*\.json$/u;
@@ -41,6 +42,10 @@ writeFileSync(
 writeFileSync(
   join(versionedDirectory, 'majors.json'),
   serialize(PUBLIC_API_MAJORS),
+);
+writeFileSync(
+  join(versionedDirectory, 'route-compatibility.json'),
+  serialize(routeCompatibilityMatrix()),
 );
 
 console.log(`Wrote openapi.json and ${versionedDirectory}`);

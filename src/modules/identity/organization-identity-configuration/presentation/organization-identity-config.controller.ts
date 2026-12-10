@@ -15,6 +15,7 @@ import { Value } from '@sinclair/typebox/value';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
   PublicJsonWebKeySetSchema,
@@ -76,7 +77,7 @@ export class OrganizationIdentityConfigController {
     private readonly setIdentityConfig: SetOrganizationIdentityConfigPort,
   ) {}
 
-  @Get(PUBLIC_ROUTES['organizations.identityConfig.read'].path)
+  @Get(compatibleRoutePaths('organizations.identityConfig.read'))
   @HttpCode(PUBLIC_ROUTES['organizations.identityConfig.read'].successStatus)
   async read(
     @Req() request: FastifyRequest,
@@ -108,7 +109,7 @@ export class OrganizationIdentityConfigController {
     };
   }
 
-  @Put(PUBLIC_ROUTES['organizations.identityConfig.set'].path)
+  @Put(compatibleRoutePaths('organizations.identityConfig.set'))
   @UseGuards(IdentityConfigSaveGuard)
   @HttpCode(PUBLIC_ROUTES['organizations.identityConfig.set'].successStatus)
   async set(

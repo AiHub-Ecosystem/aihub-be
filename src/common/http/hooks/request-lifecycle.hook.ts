@@ -1,6 +1,7 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { matchesPathTemplate } from '@/catalog/operations/path-template';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { requestPathname } from '@/common/http/request-path';
 import {
   type DisconnectableRequest,
@@ -9,22 +10,20 @@ import {
 import { isRecord } from '@/common/is-record';
 
 const OPERATION_TIMEOUT_BY_PATH: ReadonlyMap<string, number> = new Map(
-  Object.values(OPERATION_CATALOG).map((operation) => [
+  operationEntries().map(([, operation]) => [
     operation.path,
     operation.timeoutMs,
   ]),
 );
-const OPERATION_TIMEOUTS = Object.values(OPERATION_CATALOG);
+const OPERATION_TIMEOUTS = operationEntries().map(([, operation]) => operation);
 
-const TIMED_ROUTES = Object.values(PUBLIC_ROUTES).flatMap((route) =>
+const TIMED_ROUTES = publicRouteEntries().flatMap(([routeId, route]) =>
   'timeoutMs' in route
-    ? [
-        {
-          method: route.method,
-          path: new RegExp(`^${route.path.replace(/:[^/]+/g, '[^/]+')}$`),
-          timeoutMs: route.timeoutMs,
-        },
-      ]
+    ? compatibleRoutePaths(routeId).map((path) => ({
+        method: route.method,
+        path: new RegExp(`^${path.replace(/:[^/]+/g, '[^/]+')}$`),
+        timeoutMs: route.timeoutMs,
+      }))
     : [],
 );
 
@@ -36,6 +35,7 @@ interface LifecycleRequest {
 
 export interface RequestLifecycleState {
   readonly receivedAt: Date;
+  readonly timeoutMs: number;
   readonly signal: AbortSignal;
   readonly dispose: () => void;
 }
@@ -61,6 +61,7 @@ export function createRequestLifecycleState(
 
   return {
     receivedAt,
+    timeoutMs,
     signal,
     dispose: () => {
       if (disposed) {

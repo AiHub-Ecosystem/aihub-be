@@ -1,17 +1,20 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { operationEntries } from '@/catalog/operations/operation-id';
+import { PUBLIC_ROUTES, publicRouteEntries } from '@/catalog/public-routes';
 import { OPENAPI_DOCUMENT_ROUTES } from '@/catalog/public-routes/openapi-document-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { registerSecurityHeaders } from './security-headers.hook';
 
 const CATALOG_ROUTES = [
   ...Object.values(OPENAPI_DOCUMENT_ROUTES),
-  ...(Object.values(PUBLIC_ROUTES) as PublicRouteDef[]),
-  ...(Object.values(OPERATION_CATALOG) as OperationDef[]),
+  ...publicRouteEntries().flatMap(([routeId, route]) =>
+    compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
+  ),
+  ...operationEntries().map(([, operation]) => ({
+    ...operation,
+    path: operation.path,
+  })),
 ];
 const ERROR_ROUTE_PATH = PUBLIC_ROUTES['sandbox.demo-key.validate'].path;
 const DEPRECATED_ROUTE = {
@@ -20,7 +23,7 @@ const DEPRECATED_ROUTE = {
   sunset: {
     deprecationAt: '2023-01-01T00:00:00Z',
     sunsetAt: '2027-06-30T00:00:00Z',
-    successorRouteId: 'organizations.create',
+    successorRouteId: 'writing.v2.task1.grade',
     rationale: 'Use the current organization route.',
   },
 } as const;
@@ -82,7 +85,7 @@ describe('registerSecurityHeaders', () => {
     expect(response.headers['deprecation']).toBe('@1672531200');
     expect(response.headers['sunset']).toBe('Wed, 30 Jun 2027 00:00:00 GMT');
     expect(response.headers.link).toBe(
-      '</docs#organizations.create>; rel="successor-version"; title="organizations.create"',
+      '</docs?version=v2#writing.v2.task1.grade>; rel="successor-version"; title="writing.v2.task1.grade"',
     );
   });
 
@@ -148,7 +151,9 @@ describe('registerSecurityHeaders', () => {
 });
 
 describe('registerSecurityHeaders with a sunset Public API major', () => {
-  const DISPATCH_PATH = OPERATION_CATALOG['writing.task1.grade'].path;
+  const DISPATCH_PATH =
+    operationEntries().find(([id]) => id === 'writing.task1.grade')?.[1].path ??
+    '/v1/ielts/writing/task1/grade';
   let app: FastifyInstance;
 
   async function start(sunsetAt: string): Promise<void> {
@@ -194,8 +199,22 @@ describe('registerSecurityHeaders with a sunset Public API major', () => {
     expect(response.headers['deprecation']).toBe('@1798761600');
     expect(response.headers['sunset']).toBe('Sat, 01 Jan 2028 00:00:00 GMT');
     expect(response.headers.link).toBe(
-      '</docs?version=v2>; rel="successor-version"; title="v2"',
+      '</docs?version=v2#writing.v2.task1.grade>; rel="successor-version"; title="writing.v2.task1.grade"',
     );
+  });
+
+  it('keeps dates without a false successor link for grading-json', async () => {
+    await start('2028-01-01T00:00:00Z');
+    app = await app.close().then(() => Fastify());
+    registerSecurityHeaders(app);
+    app.post('/v1/ielts/speaking/grading-json', async () => ({ ok: true }));
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/ielts/speaking/grading-json',
+    });
+    expect(response.headers['deprecation']).toBeDefined();
+    expect(response.headers['sunset']).toBe('Tue, 02 Nov 2027 00:00:00 GMT');
+    expect(response.headers.link).toBeUndefined();
   });
 
   it('keeps an earlier route sunset and its successor, with the earlier deprecation', async () => {
@@ -208,7 +227,7 @@ describe('registerSecurityHeaders with a sunset Public API major', () => {
     expect(response.headers['deprecation']).toBe('@1672531200');
     expect(response.headers['sunset']).toBe('Wed, 30 Jun 2027 00:00:00 GMT');
     expect(response.headers.link).toBe(
-      '</docs#organizations.create>; rel="successor-version"; title="organizations.create"',
+      '</docs?version=v2#writing.v2.task1.grade>; rel="successor-version"; title="writing.v2.task1.grade"',
     );
   });
 
@@ -221,9 +240,7 @@ describe('registerSecurityHeaders with a sunset Public API major', () => {
 
     expect(response.headers['deprecation']).toBe('@1672531200');
     expect(response.headers['sunset']).toBe('Mon, 01 Mar 2027 00:00:00 GMT');
-    expect(response.headers.link).toBe(
-      '</docs?version=v2>; rel="successor-version"; title="v2"',
-    );
+    expect(response.headers.link).toBeUndefined();
   });
 
   it.each([

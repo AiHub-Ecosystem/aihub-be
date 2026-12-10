@@ -10,6 +10,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { AppError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
@@ -42,7 +43,7 @@ export class SandboxTrialController {
     private readonly configuration: RequestEnvironmentConfig,
   ) {}
 
-  @Post(PUBLIC_ROUTES['sandbox.demo-key.trial'].path)
+  @Post(compatibleRoutePaths('sandbox.demo-key.trial'))
   @HttpCode(PUBLIC_ROUTES['sandbox.demo-key.trial'].successStatus)
   async issue(
     @Req() request: FastifyRequest,

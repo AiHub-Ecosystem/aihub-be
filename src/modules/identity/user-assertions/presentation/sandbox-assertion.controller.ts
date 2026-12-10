@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import { isRequestId } from '@/common/request-context/request-id';
@@ -61,7 +62,7 @@ export class SandboxAssertionController {
     private readonly minter: SandboxAssertionMinterPort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['sandbox.assertions.mint'].path)
+  @Post(compatibleRoutePaths('sandbox.assertions.mint'))
   @HttpCode(PUBLIC_ROUTES['sandbox.assertions.mint'].successStatus)
   async mint(
     @Req() request: AuthenticatedRequest,

@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import {
   getRequestLifecycle,
   registerRequestLifecycle,
@@ -13,6 +15,36 @@ describe('registerRequestLifecycle', () => {
 
   afterEach(async () => {
     await app?.close();
+  });
+
+  it('keeps the ingress deadline on every compatible timed route', async () => {
+    const routes = publicRouteEntries()
+      .filter(([, route]) => route.timeoutMs !== undefined)
+      .flatMap(([routeId, route]) =>
+        compatibleRoutePaths(routeId).map((path) => ({ ...route, path })),
+      );
+    const timeouts: number[] = [];
+    app = Fastify();
+    registerRequestLifecycle(app);
+    for (const route of routes) {
+      app.route({
+        method: route.method,
+        url: route.path,
+        handler: async (request) => {
+          const lifecycle = getRequestLifecycle(request.raw);
+          if (lifecycle !== undefined) timeouts.push(lifecycle.timeoutMs);
+          return { ok: true };
+        },
+      });
+    }
+    for (const route of routes) {
+      const response = await app.inject({
+        method: route.method,
+        url: route.path.replace(/:[^/]+/g, 'asset-123'),
+      });
+      expect(response.statusCode).toBe(200);
+    }
+    expect(timeouts).toEqual(routes.map((route) => route.timeoutMs));
   });
 
   it('leaves body parsing to Fastify on a timed route without a body-cancellation owner', async () => {

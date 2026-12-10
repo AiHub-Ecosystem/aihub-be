@@ -11,8 +11,8 @@ import {
 import ts from 'typescript';
 
 import { AppModule } from '@/app.module';
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES, type PublicRouteDef } from '@/catalog/public-routes';
+import { operationEntries } from '@/catalog/operations/operation-id';
+import { publicRouteEntries } from '@/catalog/public-routes';
 import { isRecord } from '@/common/is-record';
 
 /**
@@ -42,6 +42,14 @@ export interface AnsweredStatuses {
 function metadataList(key: string, target: object): readonly unknown[] {
   const list: unknown = Reflect.getMetadata(key, target);
   return Array.isArray(list) ? list : [];
+}
+
+/** Nest route decorators accept one path or several for the same handler. */
+export function routePathsFromMetadata(path: unknown): readonly string[] {
+  if (typeof path === 'string') return [path];
+  return Array.isArray(path)
+    ? path.filter((value): value is string => typeof value === 'string')
+    : [];
 }
 
 /** Every controller reachable from `AppModule` through module imports. */
@@ -133,12 +141,14 @@ function servedHandlers(
       if (typeof handler !== 'function') continue;
       const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
       const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
-      if (typeof method !== 'number' || typeof path !== 'string') continue;
-      served.set(`${RequestMethod[method]} ${joinPath(prefix, path)}`, {
-        controller,
-        name,
-        handler: handler as Handler,
-      });
+      if (typeof method !== 'number') continue;
+      for (const routePath of routePathsFromMetadata(path)) {
+        served.set(`${RequestMethod[method]} ${joinPath(prefix, routePath)}`, {
+          controller,
+          name,
+          handler: handler as Handler,
+        });
+      }
     }
   }
 
@@ -152,13 +162,8 @@ export function servedRouteShapes(): string[] {
 
 /** Every `PublicRouteDef` and catalog operation, with the statuses it declares. */
 export function declaredRoutes(): readonly DeclaredRoute[] {
-  const publicRoutes = Object.entries(PUBLIC_ROUTES) as [
-    string,
-    PublicRouteDef,
-  ][];
-
   return [
-    ...publicRoutes.map(([routeId, route]) => ({
+    ...publicRouteEntries().map(([routeId, route]) => ({
       routeId,
       method: route.method,
       path: route.path,
@@ -167,7 +172,7 @@ export function declaredRoutes(): readonly DeclaredRoute[] {
         ...(route.alternateSuccesses ?? []).map(({ status }) => status),
       ],
     })),
-    ...Object.entries(OPERATION_CATALOG).map(([routeId, operation]) => ({
+    ...operationEntries().map(([routeId, operation]) => ({
       routeId,
       method: operation.method,
       path: operation.path,

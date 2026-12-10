@@ -8,10 +8,15 @@ import {
   type OperationDef,
 } from '@/catalog/operations/operation-catalog';
 import {
-  PUBLIC_ROUTES,
   type PublicRouteDef,
   type PublicRouteId,
+  publicRouteEntries,
 } from '@/catalog/public-routes';
+import {
+  earlierSunset,
+  routeSuccessor,
+  successorPathForRoute,
+} from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
 import { PUBLIC_API_SERVERS } from '@/config/runtime-configuration';
 import { OrganizationIdSchema } from '@/contracts/organization/organization-id';
@@ -30,6 +35,7 @@ import {
   errorsByStatus,
 } from '@/openapi/schemas/openapi-error-responses';
 import { extendPublicResponseSchemas } from '@/openapi/schemas/openapi-response-schemas';
+import { toOpenApiPath } from '@/openapi/shared/openapi-path';
 import {
   CORRELATION_ID_PARAMETER,
   OPTIONAL_USER_IDENTITY_PARAMETER,
@@ -100,6 +106,10 @@ function addHeadOperations(paths: Record<string, unknown>): void {
 export function buildOpenApiDocument(
   major: PublicApiMajorDef = latestPublicApiMajor(),
   operationCatalog: Readonly<Record<string, OperationDef>> = OPERATION_CATALOG,
+  publicRoutes: readonly (readonly [
+    PublicRouteId,
+    PublicRouteDef,
+  ])[] = publicRouteEntries(),
 ): unknown {
   const paths: Record<string, unknown> = {};
   const groupedErrors = errorsByStatus();
@@ -117,28 +127,59 @@ export function buildOpenApiDocument(
     sandboxDemoKeyValidationPathItem(groupedErrors);
   paths[routePathOf('sandbox.demo-key.trial')] =
     sandboxTrialPathItem(groupedErrors);
-  for (const [routeId, route] of Object.entries(PUBLIC_ROUTES) as [
-    PublicRouteId,
-    PublicRouteDef,
-  ][]) {
+  for (const [routeId, route] of publicRoutes) {
     if (route.openApi !== undefined) addPublicRoute(paths, routeId);
   }
   Object.assign(paths, localAuthPathItems());
   Object.assign(paths, webSessionPathItems());
+  for (const [routeId, route] of publicRoutes) {
+    const successorPath = successorPathForRoute(routeId);
+    if (successorPath === undefined) continue;
+    const source = paths[toOpenApiPath(route.path)];
+    if (!isRecord(source)) continue;
+    const method = route.method.toLowerCase();
+    const target = toOpenApiPath(successorPath);
+    paths[target] = {
+      ...(isRecord(paths[target]) ? paths[target] : {}),
+      [method]: structuredClone(source[method]),
+    };
+  }
   addHeadOperations(paths);
 
   const errorResponses = buildErrorResponses(groupedErrors, major.major === 2);
 
-  for (const route of Object.values(PUBLIC_ROUTES) as PublicRouteDef[]) {
+  for (const [routeId, route] of publicRoutes) {
     if (route.sunset === undefined) continue;
-    const item = paths[route.path] as Record<string, unknown> | undefined;
+    const item = paths[toOpenApiPath(route.path)] as
+      | Record<string, unknown>
+      | undefined;
     if (item !== undefined) {
-      item['x-deprecated-sunset'] = route.sunset;
+      item['x-deprecated-sunset'] = earlierSunset(
+        { ...route.sunset, successorRouteId: route.sunset.successorRouteId },
+        major.sunset === undefined
+          ? undefined
+          : {
+              deprecationAt: major.sunset.deprecationAt,
+              sunsetAt: major.sunset.sunsetAt,
+              successorRouteId: routeSuccessor(routeId)?.id,
+              rationale: route.sunset.rationale,
+            },
+      );
     }
   }
 
   const document = {
     openapi: OPENAPI_VERSION,
+    ...(major.sunset === undefined
+      ? {}
+      : {
+          'x-api-major-lifecycle': {
+            deprecationAt: major.sunset.deprecationAt,
+            sunsetAt: major.sunset.sunsetAt,
+            successorMajor: major.sunset.successor,
+            successorDocs: `/docs?version=v${major.sunset.successor}`,
+          },
+        }),
     info: {
       title: 'AIHUB API',
       version: major.contractVersion,
@@ -163,7 +204,7 @@ export function buildOpenApiDocument(
           bearerFormat: 'JWT',
           description: 'User Access JWT for protected user-facing routes.',
         },
-        ...(major.major === 1
+        ...(major.major === 1 || major.major === 2
           ? {
               DpopAuth: {
                 type: 'http',

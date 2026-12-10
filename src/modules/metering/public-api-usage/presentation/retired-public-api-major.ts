@@ -3,14 +3,20 @@ import {
   type PublicApiMajorDef,
   findPublicApiMajor,
 } from '@/catalog/majors/public-api-majors';
+import {
+  clientImpactForRoute,
+  knownPublicRoute,
+  routeSuccessor,
+  successorLink,
+} from '@/catalog/route-compatibility';
 import { AppError } from '@/common/errors/app-error';
 
 const MAJOR_PREFIX = /^\/v([1-9][0-9]*)(?:\/|$)/u;
 
 export interface RetiredPublicApiMajor {
   readonly error: AppError;
-  /** `Link` header value naming the successor major's documentation. */
-  readonly link: string;
+  /** Present only when the retired route or major has a successor. */
+  readonly link?: string;
 }
 
 /** Injection token for the lookup, so specs can stand in a retired major. */
@@ -24,6 +30,7 @@ export const RETIRED_PUBLIC_API_MAJOR_LOOKUP = Symbol(
  * the not-found path before any guard runs; the URL decides, not a route.
  */
 export function retiredPublicApiMajor(
+  method: string,
   url: string,
   majors: readonly PublicApiMajorDef[] = PUBLIC_API_MAJORS,
 ): RetiredPublicApiMajor | undefined {
@@ -35,19 +42,54 @@ export function retiredPublicApiMajor(
   if (major?.status !== 'retired') return undefined;
 
   const retired = `v${major.major}`;
-  const successor = `v${major.sunset.successor}`;
-  const successorDocs = `/docs?version=${successor}`;
+  const known = knownPublicRoute(method, url);
+  const successor = known === undefined ? undefined : routeSuccessor(known.id);
+  const clientImpact =
+    known === undefined ? undefined : clientImpactForRoute(known.id);
+  const successorMajor = `v${major.sunset.successor}`;
+  const successorDocs = `/docs?version=${successorMajor}`;
+  const link =
+    known === undefined
+      ? `<${successorDocs}>; rel="successor-version"; title="${successorMajor}"`
+      : successor === undefined
+        ? undefined
+        : successorLink(successor);
+  const message =
+    known === undefined
+      ? `API version ${retired} is retired; use ${successorMajor}`
+      : successor === undefined
+        ? `API route ${known.id} is retired without a successor: ${clientImpact ?? 'See the published client impact.'}`
+        : `API route ${known.id} is retired; use ${successor.id}`;
+  const details =
+    known === undefined
+      ? {
+          retired_major: retired,
+          successor_major: successorMajor,
+          successor_docs: successorDocs,
+        }
+      : {
+          retired_major: retired,
+          route_id: known.id,
+          successor:
+            successor === undefined
+              ? null
+              : {
+                  id: successor.id,
+                  method: successor.method,
+                  path: successor.path,
+                  docs: successor.docs,
+                },
+          ...(successor === undefined && clientImpact !== undefined
+            ? { client_impact: clientImpact }
+            : {}),
+        };
   return {
     error: new AppError({
       code: 'API_VERSION_RETIRED',
-      message: `API version ${retired} is retired; use ${successor}`,
+      message,
       retryable: false,
-      details: {
-        retired_major: retired,
-        successor_major: successor,
-        successor_docs: successorDocs,
-      },
+      details,
     }),
-    link: `<${successorDocs}>; rel="successor-version"; title="${successor}"`,
+    ...(link === undefined ? {} : { link }),
   };
 }

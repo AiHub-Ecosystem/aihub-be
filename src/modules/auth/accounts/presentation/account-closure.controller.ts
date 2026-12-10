@@ -11,6 +11,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { CloseOwnAccountRequestSchema } from '@/contracts/auth/account-closure';
 import {
@@ -32,7 +33,7 @@ export class AccountClosureController {
     @Inject(CLOSE_OWN_ACCOUNT) private readonly closure: CloseOwnAccountPort,
   ) {}
 
-  @Post(route.path)
+  @Post(compatibleRoutePaths('auth.close_account'))
   @UseGuards(WebSessionClientGuard, UserAccessJwtGuard)
   @HttpCode(route.successStatus)
   async close(

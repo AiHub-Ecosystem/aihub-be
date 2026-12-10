@@ -13,6 +13,7 @@ import {
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import type { LoginResponse } from '@/contracts/auth/local-auth';
 import {
@@ -76,7 +77,7 @@ export class WebSessionController {
     private readonly service: WebSessionServicePort,
   ) {}
 
-  @Post(PUBLIC_ROUTES['auth.web_sessions.create'].path)
+  @Post(compatibleRoutePaths('auth.web_sessions.create'))
   @HttpCode(PUBLIC_ROUTES['auth.web_sessions.create'].successStatus)
   async createWebSession(
     @Req() request: FastifyRequest,
@@ -113,7 +114,7 @@ export class WebSessionController {
   // status. A granted sign-in answers 201 with the session in the body, and one
   // that only verified answers the bodyless 204 the browser-facing verify route
   // answers, so the registry's primary success status alone would be a lie.
-  @Post(PUBLIC_ROUTES['auth.web_sessions.verification'].path)
+  @Post(compatibleRoutePaths('auth.web_sessions.verification'))
   async createWebSessionFromVerification(
     @Req() request: FastifyRequest,
     @Body() body: unknown,
@@ -142,7 +143,7 @@ export class WebSessionController {
     return createdWebSession(request, created);
   }
 
-  @Post(PUBLIC_ROUTES['auth.web_sessions.exchange'].path)
+  @Post(compatibleRoutePaths('auth.web_sessions.exchange'))
   @HttpCode(PUBLIC_ROUTES['auth.web_sessions.exchange'].successStatus)
   async exchangeWebSession(
     @Req() request: FastifyRequest,
@@ -188,7 +189,7 @@ export class WebSessionController {
    * sessions exist. There is no "log out all devices" route — a password reset
    * is what ends every session of an account.
    */
-  @Post(PUBLIC_ROUTES['auth.web_sessions.logout'].path)
+  @Post(compatibleRoutePaths('auth.web_sessions.logout'))
   @HttpCode(PUBLIC_ROUTES['auth.web_sessions.logout'].successStatus)
   async logoutWebSession(
     @Req() request: FastifyRequest,

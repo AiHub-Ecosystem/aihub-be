@@ -81,6 +81,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
   private readonly retiredMajor: (
+    method: string,
     url: string,
   ) => RetiredPublicApiMajor | undefined;
 
@@ -90,6 +91,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     @Optional()
     @Inject(RETIRED_PUBLIC_API_MAJOR_LOOKUP)
     retiredMajor: (
+      method: string,
       url: string,
     ) => RetiredPublicApiMajor | undefined = retiredPublicApiMajor,
   ) {
@@ -125,10 +127,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException &&
       (exception.getStatus() === 404 || exception.getStatus() === 405)
     ) {
-      const retired = this.retiredMajor(request.url);
+      const retired = this.retiredMajor(request.method, request.url);
       if (retired !== undefined) {
         exception = retired.error;
-        response.header('Link', retired.link);
+        if (retired.link !== undefined) response.header('Link', retired.link);
       }
     }
 

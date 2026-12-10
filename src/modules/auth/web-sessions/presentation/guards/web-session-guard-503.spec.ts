@@ -1,5 +1,6 @@
 import { AppModule } from '@/app.module';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import { PUBLIC_ROUTES, publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { isRecord } from '@/common/is-record';
 import { MfaController } from '@/modules/auth/mfa/presentation/mfa.controller';
 import { WebSessionController } from '@/modules/auth/web-sessions/presentation/web-session/web-session.controller';
@@ -11,6 +12,7 @@ import {
   MODULE_METADATA,
   PATH_METADATA,
 } from '@nestjs/common/constants';
+import { routePathsFromMetadata } from '../../../../../../test/support/fixtures/route-handler-statuses';
 import {
   OptionalWebSessionClientGuard,
   WebSessionClientGuard,
@@ -60,18 +62,22 @@ function guardedRouteIds(controller: Controller): string[] {
     if (typeof handler !== 'function') continue;
     const path: unknown = Reflect.getMetadata(PATH_METADATA, handler);
     const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler);
-    if (typeof path !== 'string' || typeof method !== 'number') continue;
-
+    if (typeof method !== 'number') continue;
     const guards = [...classGuards, ...listOf(GUARDS_METADATA, handler)];
     if (!guards.some((guard) => WEB_SESSION_GUARDS.includes(guard))) continue;
 
-    const [id] =
-      Object.entries(PUBLIC_ROUTES).find(
-        ([, route]) =>
-          route.path === path && RequestMethod[route.method] === method,
-      ) ?? [];
-    if (id === undefined) throw new Error(`No catalogue route for ${path}`);
-    ids.push(id);
+    for (const routePath of routePathsFromMetadata(path)) {
+      const [id] =
+        publicRouteEntries().find(
+          ([routeId, route]) =>
+            compatibleRoutePaths(routeId).includes(routePath) &&
+            RequestMethod[route.method] === method,
+        ) ?? [];
+      if (id === undefined) {
+        throw new Error(`No catalogue route for ${routePath}`);
+      }
+      ids.push(id);
+    }
   }
   return ids;
 }

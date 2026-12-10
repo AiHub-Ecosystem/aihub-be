@@ -6,6 +6,7 @@ import {
   normalizeRefreshCookieAuth,
 } from './postman-collection-fixups';
 import { stripKey } from './postman-collection-utils';
+import { compatibleV2Folder } from './postman-compatible-v2-requests';
 import {
   CONCURRENCY_SCENARIOS,
   IDEMPOTENCY_SCENARIOS,
@@ -190,6 +191,7 @@ export async function buildPostmanCollection(
       speakingV2Folder(),
       writingV2Folder(),
       practiceV2Folder(),
+      compatibleV2Folder(),
       {
         name: 'D1 handover test cases (docs/history/aihub-deliverable-1-historical-contract.md §G)',
         item: D1_SCENARIOS.map(scenarioToItem),

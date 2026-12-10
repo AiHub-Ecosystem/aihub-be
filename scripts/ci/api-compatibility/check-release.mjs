@@ -32,7 +32,7 @@ const DOC_FIELDS = new Set([
   'examples',
 ]);
 
-/** @typedef {{info: Record<string, unknown>, paths: Record<string, unknown>, components?: Record<string, unknown>}} OpenApiDocument */
+/** @typedef {{info: Record<string, unknown>, paths: Record<string, unknown>, components?: Record<string, unknown>, 'x-api-major-lifecycle'?: unknown}} OpenApiDocument */
 /** @typedef {{level: number, text: string}} ApiChange */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -267,6 +267,8 @@ function withoutDocumentation(value, preservePropertyNames = false) {
 function withoutVersion(document) {
   const copy = structuredClone(document);
   delete copy.info.version;
+  // Lifecycle dates are validated independently from request/response versioning.
+  delete copy['x-api-major-lifecycle'];
   return copy;
 }
 

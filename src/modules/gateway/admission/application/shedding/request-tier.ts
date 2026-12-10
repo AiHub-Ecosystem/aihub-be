@@ -1,10 +1,11 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { operationEntries } from '@/catalog/operations/operation-id';
 import { compilePathTemplate } from '@/catalog/operations/path-template';
 import {
   PUBLIC_ROUTE_TIERS,
   type RequestTier,
 } from '@/catalog/operations/request-tiers';
-import { PUBLIC_ROUTES, type PublicRouteId } from '@/catalog/public-routes';
+import { publicRouteEntries } from '@/catalog/public-routes';
+import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { isHealthProbe, pathnameOf } from '@/common/http/request-path';
 import { METRICS_ROUTE_PATH } from '@/common/observability/metrics/metrics';
 
@@ -21,19 +22,21 @@ interface TieredRoute {
  * of them is `best-effort`. The non-dispatch registry decides the rest.
  */
 const TIERED_ROUTES: readonly TieredRoute[] = Object.freeze([
-  ...Object.values(OPERATION_CATALOG).map((operation) =>
+  ...operationEntries().map(([, operation]) =>
     Object.freeze({
       method: operation.method,
       path: operation.path,
       tier: 'best-effort' as const,
     }),
   ),
-  ...(Object.keys(PUBLIC_ROUTES) as readonly PublicRouteId[]).map((routeId) =>
-    Object.freeze({
-      method: PUBLIC_ROUTES[routeId].method,
-      path: PUBLIC_ROUTES[routeId].path,
-      tier: PUBLIC_ROUTE_TIERS[routeId],
-    }),
+  ...publicRouteEntries().flatMap(([routeId, route]) =>
+    compatibleRoutePaths(routeId).map((path) =>
+      Object.freeze({
+        method: route.method,
+        path,
+        tier: PUBLIC_ROUTE_TIERS[routeId],
+      }),
+    ),
   ),
 ]);
 

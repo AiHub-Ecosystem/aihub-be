@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { PUBLIC_API_MAJORS } from '@/catalog/majors/public-api-majors';
+import { routeCompatibilityMatrix } from '@/catalog/route-compatibility';
 import { publicApiMajorV1 } from '../../../test/support/catalog/public-api-major-v1';
 import { buildOpenApiDocument } from './build-openapi-document';
 
@@ -10,6 +11,10 @@ const SPEC_PATH = join(REPO_ROOT, 'openapi.json');
 const V1_SPEC_PATH = join(REPO_ROOT, 'openapi/v1.json');
 const V2_SPEC_PATH = join(REPO_ROOT, 'openapi/v2.json');
 const MAJORS_PATH = join(REPO_ROOT, 'openapi/majors.json');
+const ROUTE_COMPATIBILITY_PATH = join(
+  REPO_ROOT,
+  'openapi/route-compatibility.json',
+);
 
 // The assertions below name /v1 routes, so they read the /v1 contract.
 function committedDocument(): unknown {
@@ -32,6 +37,12 @@ describe('committed openapi.json', () => {
   it('keeps openapi/majors.json, the release gate input, equal to the major registry', () => {
     expect(JSON.parse(readFileSync(MAJORS_PATH, 'utf8'))).toEqual(
       JSON.parse(JSON.stringify(PUBLIC_API_MAJORS)),
+    );
+  });
+
+  it('keeps the generated route compatibility matrix equal to the catalogs', () => {
+    expect(JSON.parse(readFileSync(ROUTE_COMPATIBILITY_PATH, 'utf8'))).toEqual(
+      JSON.parse(JSON.stringify(routeCompatibilityMatrix())),
     );
   });
 
