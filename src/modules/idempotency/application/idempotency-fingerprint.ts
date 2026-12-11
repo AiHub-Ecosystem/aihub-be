@@ -28,7 +28,9 @@ export function createIdempotencyFingerprint(
       canonicalJson({
         organization_id: input.organizationId,
         operation: input.operation,
-        environment: input.environment,
+        ...(input.environment === null
+          ? {}
+          : { environment: input.environment }),
         actor_id: input.actorId,
         request: input.requestBody,
       }),
