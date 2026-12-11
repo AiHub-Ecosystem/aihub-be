@@ -98,6 +98,16 @@ for an authenticated caller. It is separate from the public error code and
 message and must not expose raw request content or internal failure data.
 _Avoid_: raw validation error, stack trace
 
+**Unexpected Fault Record**:
+A grouped, privacy-safe record of an unexpected exception in AIHUB's own code,
+held by the configured error-tracking destination. It carries the exception
+class and stack frames, the route template, the request ID, the runtime tier,
+the request environment, and the deployed commit. It never carries exception
+message or cause text, request or response content, credentials, or personal
+identifiers. A downstream fault and a handled AppError are not Unexpected Fault
+Records.
+_Avoid_: error log, Sentry event
+
 **Shared presentation primitive**:
 A presentation file that declares `module 'fastify'` to extend the request type
 every module already agrees on, such as the accessor for `aihubAuth` or the
