@@ -93,6 +93,7 @@ export function input(requestId = 'req_1', timeoutMs = 50) {
   return {
     organizationId: 'org_acme',
     operation: 'writing.task1.grade' as const,
+    environment: 'production' as const,
     idempotencyKey: 'grade-1',
     actorId: 'user_1',
     requestBody: { answer: 'hello' },

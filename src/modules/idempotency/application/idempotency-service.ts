@@ -12,6 +12,7 @@ import {
   isPostgresUnavailable,
 } from '@/common/postgres/postgres-unavailable-error';
 import {
+  type IdempotencyEnvironment,
   type IdempotencyFingerprintInput,
   createIdempotencyFingerprint,
 } from './idempotency-fingerprint';
@@ -26,7 +27,6 @@ import type {
   IdempotencyExecution,
   IdempotencyExecutionInput,
   IdempotencyReplayDecoder,
-  IdempotencyScope,
   IdempotencyServicePort,
   IdempotencyWork,
   IdempotencyWorkContext,
@@ -153,11 +153,12 @@ export class IdempotencyService implements IdempotencyServicePort {
       return await this.repository.findCompletedMatch({
         organizationId: input.organizationId,
         operation: input.operation,
-        actorScope: actorScope(input.scope, input.actorId),
+        actorScope: actorScope(input),
         idempotencyKey: input.idempotencyKey,
         fingerprintHex: createIdempotencyFingerprint({
           organizationId: input.organizationId,
           operation: input.operation,
+          environment: fingerprintEnvironment(input),
           actorId: input.actorId,
           requestBody: input.requestBody,
         }),
@@ -192,11 +193,12 @@ export class IdempotencyService implements IdempotencyServicePort {
     const keyedInput: KeyedIdempotencyExecutionInput = {
       ...input,
       idempotencyKey: input.idempotencyKey,
-      actorScope: actorScope(input.scope, input.actorId),
+      actorScope: actorScope(input),
     };
     const fingerprintInput: IdempotencyFingerprintInput = {
       organizationId: keyedInput.organizationId,
       operation: keyedInput.operation,
+      environment: fingerprintEnvironment(input),
       actorId: keyedInput.actorId,
       requestBody: keyedInput.requestBody,
     };
@@ -426,9 +428,27 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 }
 
+function requiredEnvironment(
+  input: Pick<IdempotencyExecutionInput, 'scope' | 'environment'>,
+): IdempotencyEnvironment {
+  if (input.environment !== 'production' && input.environment !== 'sandbox') {
+    throw internalError(
+      'Idempotency environment is required for gateway operations',
+    );
+  }
+  return input.environment;
+}
+
 function actorScope(
-  scope: IdempotencyScope | undefined,
-  actorId: string,
+  input: Pick<IdempotencyExecutionInput, 'scope' | 'actorId' | 'environment'>,
 ): string {
-  return scope === 'management' ? actorId : '';
+  return input.scope === 'management'
+    ? input.actorId
+    : requiredEnvironment(input);
+}
+
+function fingerprintEnvironment(
+  input: Pick<IdempotencyExecutionInput, 'scope' | 'environment'>,
+): IdempotencyEnvironment | null {
+  return input.scope === 'management' ? null : requiredEnvironment(input);
 }

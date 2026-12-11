@@ -147,6 +147,7 @@ export class SubmitSpeakingGradingJob {
         {
           organizationId: owner.organizationId,
           operation: SPEAKING_GRADING_JOB_CREATE_OPERATION,
+          environment: owner.environment,
           ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
           actorId: owner.endUserId,
           requestBody: request,

@@ -83,7 +83,11 @@ describe('IdempotencyService', () => {
   it('allows optional management operations without a key', async () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository);
-    const { idempotencyKey: _idempotencyKey, ...withoutKey } = input();
+    const {
+      idempotencyKey: _idempotencyKey,
+      environment: _env,
+      ...withoutKey
+    } = input();
 
     const result = await service.execute(
       {
@@ -107,9 +111,10 @@ describe('IdempotencyService', () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository);
 
+    const { environment: _env, ...base } = input();
     await service.execute(
       {
-        ...input(),
+        ...base,
         operation: 'organizations.invitations.create',
         scope: 'management',
         responseStatus: 201,
@@ -142,9 +147,10 @@ describe('IdempotencyService', () => {
     });
     const work = jest.fn(async () => ({ invitationId: 'unexpected' }));
 
+    const { environment: _env, ...base } = input();
     const result = await service.execute(
       {
-        ...input(),
+        ...base,
         operation: 'organizations.invitations.create',
         scope: 'management',
         responseStatus: 201,
@@ -184,10 +190,11 @@ describe('IdempotencyService', () => {
     const repository = new CompletionFailureRepository();
     const service = new IdempotencyService(repository);
 
+    const { environment: _env, ...base } = input();
     await expect(
       service.execute(
         {
-          ...input(),
+          ...base,
           operation: 'organizations.invitations.create',
           scope: 'management',
           responseStatus: 201,

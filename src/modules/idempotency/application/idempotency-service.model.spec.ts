@@ -111,6 +111,7 @@ class Harness {
     return {
       organizationId: ORGANIZATION_ID,
       operation: OPERATION,
+      environment: 'production' as const,
       idempotencyKey: KEY,
       actorId: ACTOR_ID,
       requestBody: BODIES[body],
@@ -268,11 +269,12 @@ class Harness {
       const match = await this.repository.findCompletedMatch({
         organizationId: ORGANIZATION_ID,
         operation: OPERATION,
-        actorScope: '',
+        actorScope: 'production',
         idempotencyKey: KEY,
         fingerprintHex: createIdempotencyFingerprint({
           organizationId: ORGANIZATION_ID,
           operation: OPERATION,
+          environment: 'production',
           actorId: ACTOR_ID,
           requestBody: BODIES[body],
         }),

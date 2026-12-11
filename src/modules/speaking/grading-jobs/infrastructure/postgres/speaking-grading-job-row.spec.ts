@@ -57,7 +57,8 @@ describe('stored Speaking grading job results', () => {
 
 describe('Speaking grading job idempotency key violations', () => {
   it.each([
-    ['speaking_grading_jobs_org_user_key_idx', true],
+    ['speaking_grading_jobs_org_env_user_key_idx', true],
+    ['speaking_grading_jobs_org_user_key_idx', false],
     ['speaking_grading_jobs_pkey', false],
     ['other_unique_index', false],
   ])('classifies the %s constraint', (constraint, expected) => {

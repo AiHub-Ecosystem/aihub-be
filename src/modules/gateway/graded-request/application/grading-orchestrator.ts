@@ -29,6 +29,7 @@ import type {
   IdempotencyServicePort,
   IdempotencyWorkContext,
 } from '@/modules/idempotency/application/idempotency-service.port';
+import { idempotencyEnvironment } from '@/modules/idempotency/public/idempotency-operation';
 import type {
   CommandFor,
   GradingOrchestratorPort,
@@ -212,6 +213,7 @@ export class GradingOrchestrator<
         organizationId: command.organizationId,
         // Idempotency records are keyed by production catalog operation ids.
         operation: operation as OperationId,
+        environment: idempotencyEnvironment(command.environment),
         ...(command.idempotencyKey === undefined
           ? {}
           : { idempotencyKey: command.idempotencyKey }),

@@ -29,8 +29,17 @@ export class InMemoryIdempotencyRepository
   /** `clock` returns epoch milliseconds; a spec injects one to move time. */
   constructor(private readonly clock: () => number = Date.now) {}
 
+  private recordKey(input: {
+    readonly organizationId: string | null;
+    readonly operation: string;
+    readonly actorScope?: string;
+    readonly idempotencyKey: string;
+  }): string {
+    return `${input.organizationId}:${input.operation}:${input.actorScope ?? ''}:${input.idempotencyKey}`;
+  }
+
   reserve(input: ReserveIdempotencyInput): Promise<IdempotencyReservation> {
-    const key = `${input.organizationId}:${input.operation}:${input.idempotencyKey}`;
+    const key = this.recordKey(input);
     const existing = this.records.get(key);
     const now = new Date(this.clock());
     if (existing === undefined) {
@@ -76,7 +85,7 @@ export class InMemoryIdempotencyRepository
   findCompletedMatch(
     input: HasCompletedIdempotencyMatchInput,
   ): Promise<CompletedIdempotencyReplay | undefined> {
-    const key = `${input.organizationId}:${input.operation}:${input.idempotencyKey}`;
+    const key = this.recordKey(input);
     const existing = this.records.get(key);
     return Promise.resolve(
       existing !== undefined &&
@@ -92,7 +101,7 @@ export class InMemoryIdempotencyRepository
   }
 
   complete(input: CompleteIdempotencyInput): Promise<void> {
-    const key = `${input.organizationId}:${input.operation}:${input.idempotencyKey}`;
+    const key = this.recordKey(input);
     const existing = this.records.get(key);
     if (
       existing?.state === 'pending' &&
@@ -106,7 +115,7 @@ export class InMemoryIdempotencyRepository
   }
 
   markFailed(input: IdempotencyAttemptInput): Promise<void> {
-    const key = `${input.organizationId}:${input.operation}:${input.idempotencyKey}`;
+    const key = this.recordKey(input);
     const existing = this.records.get(key);
     if (
       existing?.state === 'pending' &&
@@ -118,7 +127,7 @@ export class InMemoryIdempotencyRepository
   }
 
   delete(input: IdempotencyAttemptInput): Promise<void> {
-    const key = `${input.organizationId}:${input.operation}:${input.idempotencyKey}`;
+    const key = this.recordKey(input);
     const existing = this.records.get(key);
     if (
       existing?.state === 'pending' &&

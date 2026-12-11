@@ -61,6 +61,7 @@ export async function createSpeakingJobWithAdmission(
     const idempotencyKey = input.job.idempotencyKey;
     const keyed = {
       organizationId: input.job.organizationId,
+      environment: input.job.environment,
       endUserId: input.job.endUserId,
       idempotencyKey,
     };
@@ -214,6 +215,7 @@ async function recoverKeyedJob(
           (transaction) =>
             selectKeyedJob(transaction, {
               organizationId: job.organizationId,
+              environment: job.environment,
               endUserId: job.endUserId,
               idempotencyKey,
               unexpiredSince,

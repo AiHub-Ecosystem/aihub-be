@@ -372,6 +372,7 @@ export const groups: readonly Group[] = [
       findByIdempotencyKey: (client) =>
         speakingGradingJobs(client).findByIdempotencyKey({
           organizationId: ORG,
+          environment: 'production',
           endUserId: gradingJob.endUserId,
           idempotencyKey: 'idem-1',
         }),

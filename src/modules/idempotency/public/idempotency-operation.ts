@@ -4,5 +4,9 @@ export {
   SPEAKING_GRADING_JOB_CREATE_OPERATION,
   type IdempotencyOperation,
 } from '@/modules/idempotency/application/idempotency-operation';
+export {
+  idempotencyEnvironment,
+  type IdempotencyEnvironment,
+} from '@/modules/idempotency/application/idempotency-fingerprint';
 export { resolveIdempotencyKey } from '@/modules/idempotency/application/idempotency-key';
 export type { CompletedIdempotencyReplay } from '@/modules/idempotency/application/idempotency-repository.port';

@@ -5,6 +5,7 @@ import type {
   CompleteIdempotencyInput,
   ReserveIdempotencyInput,
 } from '@/modules/idempotency/application/idempotency-repository.port';
+import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { prismaFromQueryFake } from '@/modules/persistence/testing/query-fake-client';
 
@@ -232,5 +233,61 @@ describe('Postgres idempotency management scope', () => {
       responseStatus: 201,
       responseBody: { organizationId: 'org_new' },
     });
+  });
+
+  it('keeps Sandbox and Production keys independent in PostgreSQL and treats legacy empty actor_scope rows as expired misses (#2402)', async () => {
+    const service = new IdempotencyService(repository);
+    const decode = (value: unknown) => value as { env: string };
+    const base = {
+      organizationId: ORGANIZATION_ID,
+      operation: 'writing.task1.grade' as const,
+      idempotencyKey: 'cross-env-pg-1',
+      actorId: 'student_declared',
+      requestBody: { essay: 'shared body' },
+      timeoutMs: 60_000,
+      signal: AbortSignal.timeout(60_000),
+      deadlineAt: new Date(Date.now() + 60_000),
+    };
+
+    // Pre-change legacy gateway record with empty actor_scope does not cause
+    // 409 IDEMPOTENCY_CONFLICT after deployment; it misses cleanly.
+    await repository.reserve({
+      organizationId: ORGANIZATION_ID,
+      operation: base.operation,
+      actorScope: '',
+      idempotencyKey: base.idempotencyKey,
+      fingerprintHex: FINGERPRINT,
+      requestId: 'req_legacy',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await expect(
+      service.execute(
+        { ...base, environment: 'sandbox', requestId: 'req_sbx_1' },
+        async () => ({ env: 'sandbox' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox' }, replay: false });
+    await expect(
+      service.execute(
+        { ...base, environment: 'production', requestId: 'req_prod_1' },
+        async () => ({ env: 'production' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'production' }, replay: false });
+    await expect(
+      service.execute(
+        { ...base, environment: 'sandbox', requestId: 'req_sbx_replay' },
+        async () => ({ env: 'must-not-run' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox' }, replay: true });
+    await expect(
+      service.execute(
+        { ...base, environment: 'production', requestId: 'req_prod_replay' },
+        async () => ({ env: 'must-not-run' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'production' }, replay: true });
   });
 });

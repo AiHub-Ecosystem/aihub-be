@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   FakeRepository,
   input,
@@ -30,7 +31,7 @@ describe('IdempotencyService', () => {
 
     expect(repository.completed).toHaveLength(1);
     expect(repository.completed[0]).toMatchObject({
-      actorScope: '',
+      actorScope: 'production',
       responseBody: { ...result, end_user_id: 'user_1' },
     });
   });
@@ -47,6 +48,7 @@ describe('IdempotencyService', () => {
       service.findCompletedReplay({
         organizationId: 'org_acme',
         operation: 'writing.task1.grade',
+        environment: 'production',
         actorId: 'user_1',
         idempotencyKey: 'grade-1',
         requestBody: { answer: 'hello' },
@@ -60,13 +62,137 @@ describe('IdempotencyService', () => {
     expect(repository.completedMatchInputs[0]).toMatchObject({
       organizationId: 'org_acme',
       operation: 'writing.task1.grade',
-      actorScope: '',
+      actorScope: 'production',
       idempotencyKey: 'grade-1',
     });
     expect(repository.completedMatchInputs[0]?.fingerprintHex).toMatch(
       /^[a-f0-9]{64}$/,
     );
     expect(repository.reserved).toEqual([]);
+  });
+
+  it('keeps Sandbox and Production replays independent in both directions (#2402)', async () => {
+    const repository = new InMemoryIdempotencyRepository(() => 1_000);
+    const service = new IdempotencyService(repository, () => 1_000);
+    const decode = (value: unknown) => value as { env: string };
+
+    // Sandbox first, then Production with the same key, actorId, and body.
+    await expect(
+      service.execute(
+        {
+          ...input('req_sbx_1'),
+          environment: 'sandbox',
+          idempotencyKey: 'shared-key-1',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'sandbox-result' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox-result' }, replay: false });
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_prod_1'),
+          environment: 'production',
+          idempotencyKey: 'shared-key-1',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'production-result' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'production-result' }, replay: false });
+
+    // Reverse direction: Production first, then Sandbox.
+    await expect(
+      service.execute(
+        {
+          ...input('req_prod_2'),
+          environment: 'production',
+          idempotencyKey: 'shared-key-2',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'production-first' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'production-first' }, replay: false });
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_sbx_2'),
+          environment: 'sandbox',
+          idempotencyKey: 'shared-key-2',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'sandbox-second' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox-second' }, replay: false });
+
+    // Same-environment replays still return their own stored result.
+    await expect(
+      service.execute(
+        {
+          ...input('req_sbx_replay'),
+          environment: 'sandbox',
+          idempotencyKey: 'shared-key-1',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'must-not-run' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox-result' }, replay: true });
+
+    // Completed-replay lookup agrees with reserve: misses across environments.
+    await expect(
+      service.findCompletedReplay({
+        organizationId: 'org_acme',
+        operation: 'writing.task1.grade',
+        environment: 'sandbox',
+        actorId: 'user_1',
+        idempotencyKey: 'shared-key-1',
+        requestBody: { answer: 'hello' },
+      }),
+    ).resolves.toEqual({
+      responseStatus: 200,
+      responseBody: { env: 'sandbox-result' },
+    });
+    await expect(
+      service.findCompletedReplay({
+        organizationId: 'org_acme',
+        operation: 'writing.task1.grade',
+        environment: 'production',
+        actorId: 'user_1',
+        idempotencyKey: 'shared-key-1',
+        requestBody: { answer: 'hello' },
+      }),
+    ).resolves.toEqual({
+      responseStatus: 200,
+      responseBody: { env: 'production-result' },
+    });
+    await expect(
+      service.execute(
+        {
+          ...input('req_sbx_only'),
+          environment: 'sandbox',
+          idempotencyKey: 'sbx-only-key',
+          deadlineAt: new Date(1_050),
+        },
+        async () => ({ env: 'sandbox-only' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox-only' }, replay: false });
+    await expect(
+      service.findCompletedReplay({
+        organizationId: 'org_acme',
+        operation: 'writing.task1.grade',
+        environment: 'production',
+        actorId: 'user_1',
+        idempotencyKey: 'sbx-only-key',
+        requestBody: { answer: 'hello' },
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it('completes a first attempt and replays the stored result without running work again', async () => {

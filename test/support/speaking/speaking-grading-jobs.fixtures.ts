@@ -131,6 +131,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
         : [...this.jobs.values()].find(
             (job) =>
               job.organizationId === input.job.organizationId &&
+              job.environment === input.job.environment &&
               job.endUserId === input.job.endUserId &&
               job.idempotencyKey === input.job.idempotencyKey &&
               job.createdAt.getTime() >= unexpiredSince.getTime(),
@@ -189,12 +190,14 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async findByIdempotencyKey(input: {
     readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
     readonly endUserId: string;
     readonly idempotencyKey: string;
   }): ReturnType<SpeakingGradingJobRepositoryPort['findByIdempotencyKey']> {
     return [...this.jobs.values()].find(
       (job) =>
         job.organizationId === input.organizationId &&
+        job.environment === input.environment &&
         job.endUserId === input.endUserId &&
         job.idempotencyKey === input.idempotencyKey,
     );

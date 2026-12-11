@@ -280,4 +280,32 @@ describe('GradingOrchestratorPort', () => {
     });
     expect(calls).toHaveLength(0);
   });
+
+  it('passes the normalized request environment to idempotency execution (#2402)', async () => {
+    const { port, executions } = fixture();
+    const input = {
+      question: 'Describe the chart.',
+      chart_type: 'Bar Chart' as const,
+      essay: 'A clear essay.',
+      image_url: 'https://example.com/chart.png',
+    };
+
+    await port.execute({
+      ...metadata(new AbortController().signal),
+      environment: 'sandbox',
+      operation: 'writing.task1.grade',
+      input,
+      idempotencyKey: 'env-key-1',
+    });
+    await port.execute({
+      ...metadata(new AbortController().signal),
+      environment: 'development',
+      operation: 'writing.task1.grade',
+      input,
+      idempotencyKey: 'env-key-2',
+    });
+
+    expect(executions[0]).toMatchObject({ environment: 'sandbox' });
+    expect(executions[1]).toMatchObject({ environment: 'production' });
+  });
 });

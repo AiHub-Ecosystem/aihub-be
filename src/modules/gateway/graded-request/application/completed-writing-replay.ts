@@ -1,6 +1,9 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
-import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
+import type {
+  CompletedIdempotencyReplay,
+  IdempotencyEnvironment,
+} from '@/modules/idempotency/public/idempotency-operation';
 
 const WRITING_REPLAY_OPERATIONS = new Set<OperationId>([
   'writing.task1.grade',
@@ -16,6 +19,7 @@ const WRITING_REPLAY_OPERATIONS = new Set<OperationId>([
 export interface CompletedWritingReplayAttempt {
   readonly organizationId: string;
   readonly operation: OperationId;
+  readonly environment: IdempotencyEnvironment;
   readonly idempotencyKey: string | undefined;
   readonly actorId: string;
   readonly requestBody: unknown;
@@ -26,8 +30,14 @@ export async function findCompletedWritingReplay(
   idempotency: IdempotencyServicePort | undefined,
   attempt: CompletedWritingReplayAttempt,
 ): Promise<CompletedIdempotencyReplay | undefined> {
-  const { organizationId, operation, idempotencyKey, actorId, requestBody } =
-    attempt;
+  const {
+    organizationId,
+    operation,
+    environment,
+    idempotencyKey,
+    actorId,
+    requestBody,
+  } = attempt;
   if (
     idempotency?.findCompletedReplay === undefined ||
     idempotencyKey === undefined ||
@@ -40,6 +50,7 @@ export async function findCompletedWritingReplay(
     return await idempotency.findCompletedReplay({
       organizationId,
       operation,
+      environment,
       actorId,
       idempotencyKey,
       requestBody,

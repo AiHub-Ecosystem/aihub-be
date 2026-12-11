@@ -101,9 +101,10 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly hasQuotaRoom: (inFlight: number, monthlyUsage: number) => boolean;
   }): Promise<SpeakingGradingJobCreationOutcome>;
 
-  /** The non-terminal job whichever holds this idempotency key, if any. */
+  /** The non-terminal job whichever holds this idempotency key in an Environment, if any. */
   findByIdempotencyKey(input: {
     readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
     readonly endUserId: string;
     readonly idempotencyKey: string;
   }): Promise<SpeakingGradingJob | undefined>;

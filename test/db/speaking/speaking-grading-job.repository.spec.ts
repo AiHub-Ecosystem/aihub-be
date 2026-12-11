@@ -1377,10 +1377,102 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await expect(
       repository.findByIdempotencyKey({
         organizationId,
+        environment: firstJob.environment,
         endUserId: firstJob.endUserId,
         idempotencyKey,
       }),
     ).resolves.toMatchObject({ jobId: firstJob.jobId });
+  });
+
+  it('keeps the same end-user idempotency key independent across Sandbox and Production in PostgreSQL (#2402)', async () => {
+    const organizationId = 'org_' + ulid();
+    const idempotencyKey = 'key_' + ulid();
+    const sandboxFirst = makeJob({
+      organizationId,
+      environment: 'sandbox',
+      idempotencyKey,
+    });
+    const productionSecond = makeJob({
+      organizationId,
+      environment: 'production',
+      endUserId: sandboxFirst.endUserId,
+      idempotencyKey,
+    });
+
+    await expect(
+      repository.createWithAdmission({
+        job: sandboxFirst,
+        monthlyQuota: null,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(10),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
+
+    await expect(
+      repository.createWithAdmission({
+        job: productionSecond,
+        monthlyQuota: 10,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(10),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
+
+    await expect(
+      repository.findByIdempotencyKey({
+        organizationId,
+        environment: 'sandbox',
+        endUserId: sandboxFirst.endUserId,
+        idempotencyKey,
+      }),
+    ).resolves.toMatchObject({
+      jobId: sandboxFirst.jobId,
+      environment: 'sandbox',
+    });
+    await expect(
+      repository.findByIdempotencyKey({
+        organizationId,
+        environment: 'production',
+        endUserId: sandboxFirst.endUserId,
+        idempotencyKey,
+      }),
+    ).resolves.toMatchObject({
+      jobId: productionSecond.jobId,
+      environment: 'production',
+    });
+
+    // Reverse direction: Production first, then Sandbox.
+    const reverseKey = 'key_' + ulid();
+    const productionFirst = makeJob({
+      organizationId,
+      environment: 'production',
+      idempotencyKey: reverseKey,
+    });
+    const sandboxSecond = makeJob({
+      organizationId,
+      environment: 'sandbox',
+      endUserId: productionFirst.endUserId,
+      idempotencyKey: reverseKey,
+    });
+    await expect(
+      repository.createWithAdmission({
+        job: productionFirst,
+        monthlyQuota: 10,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(10),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
+    await expect(
+      repository.createWithAdmission({
+        job: sandboxSecond,
+        monthlyQuota: null,
+        backlogRefusal: () => undefined,
+        hasQuotaRoom: roomFor(10),
+        admit: async () => ({ admitted: true }),
+      }),
+    ).resolves.toEqual({ created: true });
   });
 
   it('gives an admitted reservation back when the job insert aborts', async () => {
@@ -1516,6 +1608,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       await expect(
         repository.findByIdempotencyKey({
           organizationId,
+          environment: winnerJob.environment,
           endUserId: winnerJob.endUserId,
           idempotencyKey,
         }),
@@ -1563,6 +1656,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await expect(
       repository.findByIdempotencyKey({
         organizationId,
+        environment: secondJob.environment,
         endUserId: secondJob.endUserId,
         idempotencyKey,
       }),

@@ -53,6 +53,7 @@ describe('background-completed grading billing', () => {
     return {
       organizationId: 'org_acme',
       operation: 'writing.task2.grade' as const,
+      environment: 'production' as const,
       idempotencyKey: 'essay-42',
       actorId: 'student_1',
       requestBody: { essay: 'same body' },

@@ -14,6 +14,8 @@ import { generateRequestId } from '@/common/request-context/request-id';
 import { GradeResponseSchema } from '@/contracts/writing/grading';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
+import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
+import { SANDBOX_DISPATCH_BUDGET } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
@@ -90,6 +92,12 @@ export const task2Request = fixture(
   Task2FixtureSchema,
 );
 
+export interface WritingGradingHarnessOptions {
+  readonly idempotency?: InMemoryIdempotencyRepository;
+  readonly databaseScope?: 'production' | 'sandbox';
+  readonly task1Response?: () => unknown;
+}
+
 export class WritingGradingHarness {
   app!: NestFastifyApplication;
   mockAgent!: MockAgent;
@@ -101,19 +109,37 @@ export class WritingGradingHarness {
   admissionUnavailable = false;
   readonly seenRetryKeys = new Set<string>();
 
+  constructor(private readonly options: WritingGradingHarnessOptions = {}) {}
+
   async init(): Promise<void> {
-    useTestRuntimeConfiguration({
-      AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
-      DOWNSTREAM_AI_WRITING_TOKEN: 'writing-token',
-      DOWNSTREAM_AI_WRITING_URL: 'https://ai-writing.test',
-    });
+    const databaseScope = this.options.databaseScope ?? 'production';
+    useTestRuntimeConfiguration(
+      databaseScope === 'sandbox'
+        ? {
+            AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'false',
+            AIHUB_RUNTIME_DATABASE_SCOPE: 'sandbox',
+            AIHUB_SANDBOX_HOST: 'sandbox.test',
+            DOWNSTREAM_AI_WRITING_TOKEN: 'writing-token',
+            DOWNSTREAM_AI_WRITING_URL: 'https://ai-writing.test',
+          }
+        : {
+            AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+            AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
+            AIHUB_PRODUCTION_HOST: 'production.test',
+            DOWNSTREAM_AI_WRITING_TOKEN: 'writing-token',
+            DOWNSTREAM_AI_WRITING_URL: 'https://ai-writing.test',
+          },
+    );
 
     this.mockAgent = new MockAgent();
     this.mockAgent.disableNetConnect();
     const pool = this.mockAgent.get('https://ai-writing.test');
     interceptWritingTask1(this.mockAgent, () => {
       this.task1DownstreamCalls += 1;
-      return rawFixture('grade-task1.response.json');
+      return (
+        this.options.task1Response?.() ??
+        rawFixture('grade-task1.response.json')
+      );
     });
     pool
       .intercept({
@@ -140,7 +166,7 @@ export class WritingGradingHarness {
         new DownstreamHttpClient('https://ai-writing.test', this.mockAgent),
       )
       .overrideProvider(IDEMPOTENCY_REPOSITORY)
-      .useValue(new InMemoryIdempotencyRepository())
+      .useValue(this.options.idempotency ?? new InMemoryIdempotencyRepository())
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue({
         beginAttempt: async () => {
@@ -168,6 +194,14 @@ export class WritingGradingHarness {
       .overrideProvider(USER_IDENTITY_RESOLVER)
       .useValue({
         async resolve({ organizationId, generate, value }) {
+          if (value !== undefined && value.startsWith('signed:')) {
+            return {
+              userId: value.slice('signed:'.length),
+              organizationId,
+              scopes: [],
+              mode: 'signed_assertion',
+            };
+          }
           return {
             userId: value ?? generate(),
             organizationId,
@@ -183,6 +217,13 @@ export class WritingGradingHarness {
           this.quotaCount += 1;
         },
       } satisfies QuotaCounterPort)
+      .overrideProvider(OPERATION_SUSPENSION)
+      .useValue({ isSuspended: async () => false })
+      .overrideProvider(SANDBOX_DISPATCH_BUDGET)
+      .useValue({
+        reserve: async () => true,
+        release: async () => undefined,
+      })
       .overrideProvider(CONCURRENCY_LIMITER)
       .useValue({
         acquire: async () => ({

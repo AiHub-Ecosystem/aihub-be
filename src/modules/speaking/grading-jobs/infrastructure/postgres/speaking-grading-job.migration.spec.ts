@@ -53,4 +53,24 @@ describe('Speaking grading jobs migration', () => {
       'ON speaking_grading_jobs (organization_id, end_user_id)',
     );
   });
+
+  it('scopes the keyed job unique index by environment (#2402)', () => {
+    const sql = readFileSync(
+      join(
+        __dirname,
+        '../../../../../../prisma/migrations/0097_speaking_grading_jobs_env_key_idx/migration.sql',
+      ),
+      'utf8',
+    );
+
+    expect(sql).toContain(
+      'DROP INDEX IF EXISTS speaking_grading_jobs_org_user_key_idx',
+    );
+    expect(sql).toContain(
+      'CREATE UNIQUE INDEX speaking_grading_jobs_org_env_user_key_idx',
+    );
+    expect(sql).toContain(
+      'ON speaking_grading_jobs (organization_id, environment, end_user_id, idempotency_key)',
+    );
+  });
 });

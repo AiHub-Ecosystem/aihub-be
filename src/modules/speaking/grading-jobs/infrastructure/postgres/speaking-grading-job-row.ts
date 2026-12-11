@@ -167,6 +167,7 @@ export async function selectKeyedJob(
   client: PrismaClient | Prisma.TransactionClient,
   input: {
     readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
     readonly endUserId: string;
     readonly idempotencyKey: string;
     readonly unexpiredSince?: Date;
@@ -174,16 +175,18 @@ export async function selectKeyedJob(
 ): Promise<SpeakingGradingJob | undefined> {
   if (input.unexpiredSince === undefined) {
     const rows = await client.$queryRawUnsafe<readonly SpeakingGradingJobRow[]>(
-      `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND end_user_id = $2 AND idempotency_key = $3`,
+      `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4`,
       input.organizationId,
+      input.environment,
       input.endUserId,
       input.idempotencyKey,
     );
     return mapJob(rows[0]);
   }
   const rows = await client.$queryRawUnsafe<readonly SpeakingGradingJobRow[]>(
-    `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND end_user_id = $2 AND idempotency_key = $3 AND created_at >= $4`,
+    `SELECT ${jobColumns()} FROM speaking_grading_jobs WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at >= $5`,
     input.organizationId,
+    input.environment,
     input.endUserId,
     input.idempotencyKey,
     input.unexpiredSince,
@@ -195,14 +198,16 @@ export async function clearExpiredKeyedJobs(
   client: PrismaClient | Prisma.TransactionClient,
   input: {
     readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
     readonly endUserId: string;
     readonly idempotencyKey: string;
     readonly expiredBefore: Date;
   },
 ): Promise<void> {
   await client.$executeRawUnsafe(
-    `UPDATE speaking_grading_jobs SET idempotency_key = NULL WHERE organization_id = $1 AND end_user_id = $2 AND idempotency_key = $3 AND created_at < $4`,
+    `UPDATE speaking_grading_jobs SET idempotency_key = NULL WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at < $5`,
     input.organizationId,
+    input.environment,
     input.endUserId,
     input.idempotencyKey,
     input.expiredBefore,
@@ -216,7 +221,7 @@ export function isKeyUniquenessViolation(error: unknown): boolean {
       (link) =>
         link.code === '23505' &&
         typeof link.message === 'string' &&
-        link.message.includes('speaking_grading_jobs_org_user_key_idx'),
+        link.message.includes('speaking_grading_jobs_org_env_user_key_idx'),
     ) !== undefined
   );
 }

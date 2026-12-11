@@ -15,6 +15,11 @@ import {
 const operationArbitrary = fc.constantFrom(
   ...Object.keys(OPERATION_CATALOG).filter(isOperationId),
 );
+const environmentArbitrary = fc.constantFrom(
+  'production' as const,
+  'sandbox' as const,
+  null,
+);
 const organizationArbitrary = fc.option(fc.string({ maxLength: 12 }), {
   nil: null,
 });
@@ -31,6 +36,7 @@ const bodyArbitrary = fc.object({
 const inputArbitrary = fc.record({
   organizationId: organizationArbitrary,
   operation: operationArbitrary,
+  environment: environmentArbitrary,
   actorId: fc.string({ maxLength: 12 }),
   requestBody: bodyArbitrary,
 });
@@ -81,6 +87,18 @@ describe('idempotency fingerprint properties', () => {
         fc.pre(other !== input.operation);
         expect(
           createIdempotencyFingerprint({ ...input, operation: other }),
+        ).not.toBe(createIdempotencyFingerprint(input));
+      }),
+      PROPERTY_OPTIONS,
+    );
+  });
+
+  it('changes the fingerprint when the environment differs', () => {
+    fc.assert(
+      fc.property(inputArbitrary, environmentArbitrary, (input, other) => {
+        fc.pre(other !== input.environment);
+        expect(
+          createIdempotencyFingerprint({ ...input, environment: other }),
         ).not.toBe(createIdempotencyFingerprint(input));
       }),
       PROPERTY_OPTIONS,

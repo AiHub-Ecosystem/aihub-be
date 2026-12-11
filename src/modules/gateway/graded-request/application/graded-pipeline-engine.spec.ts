@@ -323,12 +323,32 @@ describe('GradedPipelineEngine', () => {
     expect(findCompletedReplay).toHaveBeenCalledWith({
       organizationId: 'org_acme',
       operation,
+      environment: 'production',
       actorId: 'user_acme',
       idempotencyKey: 'key-1',
       requestBody: input,
     });
     expect(completedReplay).toEqual(replay);
     await completeGradedPipelineResponse(result);
+
+    findCompletedReplay.mockClear();
+    const sandboxResult = await engine.execute(
+      pipelineContext({
+        authenticated: {
+          ...pipelineContext().authenticated,
+          environment: 'sandbox',
+        },
+      }),
+    );
+    expect(findCompletedReplay).toHaveBeenCalledWith({
+      organizationId: 'org_acme',
+      operation,
+      environment: 'sandbox',
+      actorId: 'user_acme',
+      idempotencyKey: 'key-1',
+      requestBody: input,
+    });
+    await completeGradedPipelineResponse(sandboxResult);
   });
 
   it('releases a lease when input preparation fails after admission', async () => {

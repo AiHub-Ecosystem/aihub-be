@@ -82,6 +82,7 @@ describe('idempotent Writing hard deadline', () => {
     const request = {
       organizationId: 'org_acme',
       operation: 'writing.task1.grade' as const,
+      environment: 'production' as const,
       idempotencyKey: 'grade-1',
       actorId: 'user_1',
       requestBody: { essay: 'A clear essay.' },

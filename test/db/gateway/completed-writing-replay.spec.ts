@@ -2,7 +2,10 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { findCompletedWritingReplay } from '@/modules/gateway/graded-request/application/completed-writing-replay';
-import { createIdempotencyFingerprint } from '@/modules/idempotency/application/idempotency-fingerprint';
+import {
+  type IdempotencyEnvironment,
+  createIdempotencyFingerprint,
+} from '@/modules/idempotency/application/idempotency-fingerprint';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import type { IdempotencyWork } from '@/modules/idempotency/application/idempotency-service.port';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
@@ -43,10 +46,14 @@ interface ReplayLookup {
   readonly replay: { responseStatus: number; responseBody: unknown } | null;
 }
 
-async function lookup(organizationId: string): Promise<ReplayLookup> {
+async function lookup(
+  organizationId: string,
+  environment: IdempotencyEnvironment = 'production',
+): Promise<ReplayLookup> {
   const replay = await findCompletedWritingReplay(service, {
     organizationId,
     operation: OPERATION,
+    environment,
     idempotencyKey: IDEMPOTENCY_KEY,
     actorId: ACTOR_ID,
     requestBody: REQUEST_BODY,
@@ -81,17 +88,21 @@ afterAll(async () => {
 });
 
 /** Stores a completed graded request for the shared actor and key. */
-async function storeCompletedReplay(organizationId: string): Promise<string> {
+async function storeCompletedReplay(
+  organizationId: string,
+  environment: IdempotencyEnvironment = 'production',
+): Promise<string> {
   const fingerprintHex = createIdempotencyFingerprint({
     organizationId,
     operation: OPERATION,
+    environment,
     actorId: ACTOR_ID,
     requestBody: REQUEST_BODY,
   });
   const input = {
     organizationId,
     operation: OPERATION,
-    actorScope: '',
+    actorScope: environment,
     idempotencyKey: IDEMPOTENCY_KEY,
     fingerprintHex,
     requestId: `req_${ulid()}`,
@@ -104,7 +115,7 @@ async function storeCompletedReplay(organizationId: string): Promise<string> {
   await repository.complete({
     organizationId,
     operation: OPERATION,
-    actorScope: '',
+    actorScope: environment,
     idempotencyKey: IDEMPOTENCY_KEY,
     requestId: input.requestId,
     responseStatus: 200,
@@ -121,6 +132,7 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
         {
           organizationId,
           operation: OPERATION,
+          environment: 'production',
           idempotencyKey: IDEMPOTENCY_KEY,
           actorId: ACTOR_ID,
           requestBody: REQUEST_BODY,
@@ -155,7 +167,7 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
       repository.findCompletedMatch({
         organizationId: organizationB,
         operation: OPERATION,
-        actorScope: '',
+        actorScope: 'production',
         idempotencyKey: IDEMPOTENCY_KEY,
         fingerprintHex,
       }),
@@ -167,7 +179,7 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
       repository.findCompletedMatch({
         organizationId: organizationA,
         operation: OPERATION,
-        actorScope: '',
+        actorScope: 'production',
         idempotencyKey: IDEMPOTENCY_KEY,
         fingerprintHex,
       }),
@@ -177,5 +189,8 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
       replay: { responseStatus: 200, responseBody: RESPONSE_BODY },
     });
     await expect(lookup(organizationA)).resolves.toEqual({ replay: null });
+    await expect(lookup(organizationB, 'sandbox')).resolves.toEqual({
+      replay: null,
+    });
   });
 });

@@ -126,6 +126,7 @@ export class PostgresSpeakingGradingJobRepository
 
   async findByIdempotencyKey(input: {
     readonly organizationId: string;
+    readonly environment: SpeakingAudioEnvironment;
     readonly endUserId: string;
     readonly idempotencyKey: string;
   }): Promise<SpeakingGradingJob | undefined> {

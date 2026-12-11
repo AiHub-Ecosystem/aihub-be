@@ -6,6 +6,7 @@ const replay = { responseStatus: 200, responseBody: { data: {} } };
 const attempt = {
   organizationId: 'org_acme',
   operation: 'writing.task1.grade',
+  environment: 'production',
   idempotencyKey: 'key-1',
   actorId: 'user_acme',
   requestBody: { essay: 'A clear response.' },
@@ -25,15 +26,20 @@ describe('findCompletedWritingReplay', () => {
       operation.startsWith('writing.'),
     ),
   )(
-    'looks up %s with the complete replay identity and validated body',
+    'looks up %s with the complete replay identity, environment, and validated body',
     async (operation) => {
       const { service, findCompletedReplay } = serviceFinding(replay);
       await expect(
-        findCompletedWritingReplay(service, { ...attempt, operation }),
+        findCompletedWritingReplay(service, {
+          ...attempt,
+          operation,
+          environment: 'sandbox',
+        }),
       ).resolves.toEqual(replay);
       expect(findCompletedReplay).toHaveBeenCalledWith({
         organizationId: 'org_acme',
         operation,
+        environment: 'sandbox',
         actorId: 'user_acme',
         idempotencyKey: 'key-1',
         requestBody: attempt.requestBody,

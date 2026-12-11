@@ -2,6 +2,7 @@
 
 - Status: Accepted (retroactive record)
 - Date: decided 2026-09-07 in the implementation specification suite; file written 2026-11-07
+- Amended 2026-12-11 ([#2402](https://github.com/AiHub-Ecosystem/aihub-be/issues/2402)): Gateway operations scope both `actor_scope` (`'production'` or `'sandbox'`) and the `request_fingerprint` (`environment`) by request environment so Sandbox and Production keys never share or replay each other's rows. Management operations ([ADR-0038](0038-bearer-management-idempotency-scope.md)) have no environment dimension: they retain `actor_scope = actorId` and pass `environment: null` to the fingerprint. Pre-change gateway rows (`actor_scope = ''`) are left to age out across the 24-hour retention window rather than rewritten.
 
 ## Context
 

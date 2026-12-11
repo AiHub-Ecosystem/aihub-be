@@ -17,7 +17,6 @@ import type {
 } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
 import type {
-  OperationEnvironment,
   OperationSuspensionPort,
   OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
@@ -31,6 +30,7 @@ import type {
   IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
+import { idempotencyEnvironment } from '@/modules/idempotency/public/idempotency-operation';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
@@ -170,13 +170,14 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       if (!isEndUserId(userId)) {
         throw invalidDeclaredUserId();
       }
+      const requestEnvironment = idempotencyEnvironment(
+        authenticated.environment,
+      );
       if (OPERATION_CATALOG[operation].meteringMode === 'model') {
-        const environment: OperationEnvironment =
-          authenticated.environment === 'sandbox' ? 'sandbox' : 'production';
         await requireOperationEnabled(
           this.operationSuspension,
           operation,
-          environment,
+          requestEnvironment,
           this.recordSuspensionRefusal,
         );
       }
@@ -194,8 +195,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         ...(admissionIdempotencyKey === undefined
           ? {}
           : { idempotencyKey: admissionIdempotencyKey }),
-        environment:
-          authenticated.environment === 'sandbox' ? 'sandbox' : 'production',
+        environment: requestEnvironment,
         monthlyRequestQuota: authenticated.monthlyRequestQuota,
         hardStopOnQuota: authenticated.hardStopOnQuota,
       };
@@ -252,6 +252,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
           completedReplay = await findCompletedWritingReplay(this.idempotency, {
             organizationId: authenticated.organizationId,
             operation,
+            environment: requestEnvironment,
             idempotencyKey: admissionInput.idempotencyKey,
             actorId: userId,
             requestBody: prepared.input,

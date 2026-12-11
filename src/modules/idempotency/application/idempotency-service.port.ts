@@ -1,15 +1,23 @@
+import type { IdempotencyEnvironment } from './idempotency-fingerprint';
 import type { IdempotencyOperation } from './idempotency-operation';
 import type { CompletedIdempotencyReplay } from './idempotency-repository.port';
 
-export type IdempotencyScope = 'gateway' | 'management';
+type IdempotencyScopeFields =
+  | {
+      readonly scope?: 'gateway';
+      readonly environment: IdempotencyEnvironment;
+    }
+  | {
+      readonly scope: 'management';
+      readonly environment?: never;
+    };
 
-export interface IdempotencyExecutionInput {
+export type IdempotencyExecutionInput = IdempotencyScopeFields & {
   /** Null for an Account Idempotency Scope, which names no Organization. */
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
   readonly idempotencyKey?: string;
   readonly actorId: string;
-  readonly scope?: IdempotencyScope;
   readonly requestBody: unknown;
   readonly requestId: string;
   readonly timeoutMs: number;
@@ -19,17 +27,15 @@ export interface IdempotencyExecutionInput {
   readonly signal: AbortSignal;
   readonly deadlineAt: Date;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
-}
+};
 
-export type CompletedReplayLookupInput = Pick<
-  IdempotencyExecutionInput,
-  | 'organizationId'
-  | 'operation'
-  | 'actorId'
-  | 'scope'
-  | 'idempotencyKey'
-  | 'requestBody'
-> & { readonly idempotencyKey: string };
+export type CompletedReplayLookupInput = IdempotencyScopeFields & {
+  readonly organizationId: string | null;
+  readonly operation: IdempotencyOperation;
+  readonly actorId: string;
+  readonly idempotencyKey: string;
+  readonly requestBody: unknown;
+};
 
 export interface IdempotencyBackgroundLifecycle {
   started(): void;

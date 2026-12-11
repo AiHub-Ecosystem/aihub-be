@@ -1865,8 +1865,15 @@ product can accept another grading run.
 - Reuse the **same** key when retrying that submission. A new key means a new
   grading run and consumes another request allowance. Sandbox requests are
   free to the customer but use the Sandbox dispatch allowance.
-- Keys are scoped to your organization and the operation. Records are kept for
-  24 hours.
+- Keys are scoped to your organization, environment (`sandbox` or
+  `production`), and the operation — reusing the same `Idempotency-Key` across
+  Sandbox and Production runs independently in each environment rather than
+  replaying the other environment's stored result. Records are kept for 24
+  hours.
+- Gateway records created before environment scoping took effect carry an empty
+  environment scope and stop matching replays until their 24-hour retention
+  window expires; retrying such a pre-upgrade key runs as a fresh request rather
+  than replaying across environments or returning a conflict.
 - Same-key retries share an Organization-wide rolling 60-second budget across
   all API keys and AIHUB instances: at most 10% of first attempts, with a
   minimum of one retry. If the budget is spent, AIHUB returns `429 RATE_LIMITED`
@@ -1911,8 +1918,7 @@ the stored result. Retry with another active key of the same organization,
 allowed in the same environment, sending the same `Idempotency-Key`, the same
 body, and the same `X-User-Identity` user. If you omitted the header on the
 original request, omit it again to get the same generated identity. Within
-24 hours AIHUB replays the stored result without grading or billing again. The stored result is keyed by organization, operation, and
-`Idempotency-Key`, not by the API key that made the request.
+24 hours AIHUB replays the stored result without grading or billing again. The stored result is keyed by organization, environment, operation, and `Idempotency-Key`, not by the API key that made the request.
 
 ---
 
