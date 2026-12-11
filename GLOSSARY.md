@@ -730,6 +730,51 @@ A writing issue selected and ranked for the learner to address, with its error
 code and a short explanation of why it matters.
 _Avoid_: progress insight (the broader analysis of a learner's writing history)
 
+**Writing practice session**:
+An ordered series of **Micro-exercises** for one selected Writing priority error
+and one Writing task, owned by an **Organization** and **End-User ID** pair in
+one **Environment**. The learner can return to generated Micro-exercises in the
+session.
+
+**Micro-exercise**:
+One generated Writing practice task in a **Writing practice session**. Its
+stable AIHUB identity is scoped by the caller's session and exercise index, and
+its provider identity remains downstream evidence.
+
+**Practice attempt**:
+One learner submission for one **Micro-exercise**. It carries the submitted
+answers, the score reported by the client, and any score AIHUB verifies.
+It is an immutable historical record; a later submission creates another
+attempt.
+
+**Exercise snapshot**:
+The immutable exercise data AIHUB retains for one **Micro-exercise**, including
+the questions and the answer key needed to reproduce the learner view and
+verify a **Practice attempt**.
+
+**Reported practice score**:
+The score a client reports when it submits a **Practice attempt**. It is stored
+as evidence for comparison and does not establish an AIHUB-verified result.
+
+**Verified writing score**:
+The Writing score AIHUB derives only after every Writing answer in a
+**Practice attempt** has a matching **Writing exercise grade** for the same
+exercise, question and submitted answer.
+
+**Writing exercise grade**:
+One **AI Service** grading result for one Writing answer in a **Micro-exercise**.
+AIHUB can verify it against a **Practice attempt** only when the exercise,
+question and submitted answer match.
+
+**AIHUB-hosted iframe**:
+The static embed surface served by AIHUB and rendered inside a **Customer Web
+host page**. The iframe exchanges exercise data and learner events with its
+parent through the agreed message protocol and does not hold an AIHUB API key.
+
+**Customer Web host page**:
+The parent window that embeds an **AIHUB-hosted iframe**, calls AIHUB from its
+backend, and relays approved messages between the learner interface and AIHUB.
+
 **Writing practice session upstream assignment**:
 The binding of a Sandbox Writing practice session to Writing Dev or Writing
 Production from its first dispatch through the lifetime of the session.
