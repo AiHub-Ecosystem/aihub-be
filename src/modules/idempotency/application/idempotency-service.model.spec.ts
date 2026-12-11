@@ -269,7 +269,7 @@ class Harness {
       const match = await this.repository.findCompletedMatch({
         organizationId: ORGANIZATION_ID,
         operation: OPERATION,
-        actorScope: 'production',
+        actorScope: '',
         idempotencyKey: KEY,
         fingerprintHex: createIdempotencyFingerprint({
           organizationId: ORGANIZATION_ID,

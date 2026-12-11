@@ -99,10 +99,11 @@ async function storeCompletedReplay(
     actorId: ACTOR_ID,
     requestBody: REQUEST_BODY,
   });
+  const actorScope = environment === 'sandbox' ? 'sandbox' : '';
   const input = {
     organizationId,
     operation: OPERATION,
-    actorScope: environment,
+    actorScope,
     idempotencyKey: IDEMPOTENCY_KEY,
     fingerprintHex,
     requestId: `req_${ulid()}`,
@@ -115,7 +116,7 @@ async function storeCompletedReplay(
   await repository.complete({
     organizationId,
     operation: OPERATION,
-    actorScope: environment,
+    actorScope,
     idempotencyKey: IDEMPOTENCY_KEY,
     requestId: input.requestId,
     responseStatus: 200,
@@ -167,7 +168,7 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
       repository.findCompletedMatch({
         organizationId: organizationB,
         operation: OPERATION,
-        actorScope: 'production',
+        actorScope: '',
         idempotencyKey: IDEMPOTENCY_KEY,
         fingerprintHex,
       }),
@@ -179,7 +180,7 @@ describe('completed Writing replay ownership against PostgreSQL', () => {
       repository.findCompletedMatch({
         organizationId: organizationA,
         operation: OPERATION,
-        actorScope: 'production',
+        actorScope: '',
         idempotencyKey: IDEMPOTENCY_KEY,
         fingerprintHex,
       }),

@@ -18,7 +18,6 @@ const operationArbitrary = fc.constantFrom(
 const environmentArbitrary = fc.constantFrom(
   'production' as const,
   'sandbox' as const,
-  null,
 );
 const organizationArbitrary = fc.option(fc.string({ maxLength: 12 }), {
   nil: null,
@@ -93,7 +92,7 @@ describe('idempotency fingerprint properties', () => {
     );
   });
 
-  it('changes the fingerprint when the environment differs', () => {
+  it('changes the fingerprint between Production and Sandbox environments', () => {
     fc.assert(
       fc.property(inputArbitrary, environmentArbitrary, (input, other) => {
         fc.pre(other !== input.environment);

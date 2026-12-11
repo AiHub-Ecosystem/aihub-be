@@ -1870,10 +1870,11 @@ product can accept another grading run.
   Sandbox and Production runs independently in each environment rather than
   replaying the other environment's stored result. Records are kept for 24
   hours.
-- Gateway records created before environment scoping took effect carry an empty
-  environment scope and stop matching replays until their 24-hour retention
-  window expires; retrying such a pre-upgrade key runs as a fresh request rather
-  than replaying across environments or returning a conflict.
+- Pre-existing Production records continue to replay across the environment-scoping
+  rollout. Pre-existing Sandbox records written before environment scoping took
+  effect no longer match the Sandbox scope and age out over the 24-hour
+  retention window; retrying such a pre-upgrade Sandbox key runs as a fresh
+  request rather than replaying Production or returning a conflict.
 - Same-key retries share an Organization-wide rolling 60-second budget across
   all API keys and AIHUB instances: at most 10% of first attempts, with a
   minimum of one retry. If the budget is spent, AIHUB returns `429 RATE_LIMITED`

@@ -31,7 +31,7 @@ describe('IdempotencyService', () => {
 
     expect(repository.completed).toHaveLength(1);
     expect(repository.completed[0]).toMatchObject({
-      actorScope: 'production',
+      actorScope: '',
       responseBody: { ...result, end_user_id: 'user_1' },
     });
   });
@@ -62,7 +62,7 @@ describe('IdempotencyService', () => {
     expect(repository.completedMatchInputs[0]).toMatchObject({
       organizationId: 'org_acme',
       operation: 'writing.task1.grade',
-      actorScope: 'production',
+      actorScope: '',
       idempotencyKey: 'grade-1',
     });
     expect(repository.completedMatchInputs[0]?.fingerprintHex).toMatch(

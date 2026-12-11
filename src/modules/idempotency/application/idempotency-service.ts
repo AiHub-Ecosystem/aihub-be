@@ -442,9 +442,13 @@ function requiredEnvironment(
 function actorScope(
   input: Pick<IdempotencyExecutionInput, 'scope' | 'actorId' | 'environment'>,
 ): string {
-  return input.scope === 'management'
-    ? input.actorId
-    : requiredEnvironment(input);
+  if (input.scope === 'management') {
+    return input.actorId;
+  }
+  const environment = requiredEnvironment(input);
+  // Production keeps the pre-existing empty actor_scope so active Production
+  // and N-1 rollback replays stay readable across cutover (#2402).
+  return environment === 'production' ? '' : environment;
 }
 
 function fingerprintEnvironment(

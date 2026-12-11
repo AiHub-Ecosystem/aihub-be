@@ -255,15 +255,16 @@ describe('Postgres idempotency management scope', () => {
       deadlineAt: new Date(Date.now() + 60_000),
     };
 
-    // Pre-change legacy gateway record with empty actor_scope does not cause
-    // 409 IDEMPOTENCY_CONFLICT after deployment; it misses cleanly.
+    // Production keeps actor_scope = '' and omits environment from the digest
+    // so pre-change and N-1 Production replays remain readable across cutover,
+    // while Sandbox isolates into actor_scope = 'sandbox' (#2402).
     await repository.reserve({
       organizationId: ORGANIZATION_ID,
       operation: base.operation,
       actorScope: '',
       idempotencyKey: base.idempotencyKey,
       fingerprintHex: FINGERPRINT,
-      requestId: 'req_legacy',
+      requestId: 'req_legacy_sbx',
       expiresAt: new Date(Date.now() + 60_000),
     });
 
@@ -276,21 +277,38 @@ describe('Postgres idempotency management scope', () => {
     ).resolves.toEqual({ result: { env: 'sandbox' }, replay: false });
     await expect(
       service.execute(
-        { ...base, environment: 'production', requestId: 'req_prod_1' },
+        { ...base, environment: 'sandbox', requestId: 'req_sbx_replay' },
+        async () => ({ env: 'must-not-run' }),
+        decode,
+      ),
+    ).resolves.toEqual({ result: { env: 'sandbox' }, replay: true });
+
+    // Reverse direction on a fresh key: Production first, then Sandbox.
+    const reverse = {
+      ...base,
+      idempotencyKey: 'cross-env-pg-2',
+    };
+    await expect(
+      service.execute(
+        { ...reverse, environment: 'production', requestId: 'req_prod_1' },
         async () => ({ env: 'production' }),
         decode,
       ),
     ).resolves.toEqual({ result: { env: 'production' }, replay: false });
     await expect(
       service.execute(
-        { ...base, environment: 'sandbox', requestId: 'req_sbx_replay' },
-        async () => ({ env: 'must-not-run' }),
+        { ...reverse, environment: 'sandbox', requestId: 'req_sbx_2' },
+        async () => ({ env: 'sandbox-second' }),
         decode,
       ),
-    ).resolves.toEqual({ result: { env: 'sandbox' }, replay: true });
+    ).resolves.toEqual({ result: { env: 'sandbox-second' }, replay: false });
     await expect(
       service.execute(
-        { ...base, environment: 'production', requestId: 'req_prod_replay' },
+        {
+          ...reverse,
+          environment: 'production',
+          requestId: 'req_prod_replay',
+        },
         async () => ({ env: 'must-not-run' }),
         decode,
       ),

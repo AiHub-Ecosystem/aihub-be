@@ -20,8 +20,8 @@ describe('idempotency fingerprint', () => {
       createIdempotencyFingerprint({ ...base, environment: 'sandbox' }),
     ).not.toBe(createIdempotencyFingerprint(base));
     expect(
-      createIdempotencyFingerprint({ ...base, environment: null }),
-    ).not.toBe(createIdempotencyFingerprint(base));
+      createIdempotencyFingerprint({ ...base, environment: 'sandbox' }),
+    ).not.toBe(createIdempotencyFingerprint({ ...base, environment: null }));
     expect(
       createIdempotencyFingerprint({ ...base, actorId: 'user_456' }),
     ).not.toBe(createIdempotencyFingerprint(base));
@@ -39,11 +39,11 @@ describe('idempotency fingerprint', () => {
     ).not.toBe(createIdempotencyFingerprint(base));
   });
 
-  // Stored idempotency records are keyed on this digest. Updated deliberately
-  // for #2402 when `environment` entered the fingerprint for gateway
-  // operations; management operations (`environment: null`) omit the field so
-  // their pre-change and N-1 rollback digests stay unchanged.
-  it('keeps producing the digest already stored for known environment-scoped and management requests', () => {
+  // Stored idempotency records are keyed on this digest. Production and
+  // management (`environment: null`) omit `environment` from canonical JSON so
+  // existing Production records and N-1 rollback replicas stay compatible;
+  // Sandbox includes `environment: 'sandbox'` (#2402).
+  it('keeps producing the digest already stored for known Production, management, and Sandbox requests', () => {
     expect(
       createIdempotencyFingerprint({
         organizationId: 'org_acme',
@@ -56,7 +56,7 @@ describe('idempotency fingerprint', () => {
           tags: ['b', 'a'],
         },
       }),
-    ).toBe('8d6aae555e36c1eb785ae077d1cdf9eea1b2f3ccdd5e44a6d1cc32b6cecc3fbe');
+    ).toBe('524754b57971dc45076cb65af89574cb61410c4a327e67afef52d802ed75355e');
 
     expect(
       createIdempotencyFingerprint({
@@ -71,5 +71,19 @@ describe('idempotency fingerprint', () => {
         },
       }),
     ).toBe('524754b57971dc45076cb65af89574cb61410c4a327e67afef52d802ed75355e');
+
+    expect(
+      createIdempotencyFingerprint({
+        organizationId: 'org_acme',
+        operation: 'writing.task1.grade',
+        environment: 'sandbox',
+        actorId: 'user_123',
+        requestBody: {
+          answer: 'hello',
+          metadata: { level: 2 },
+          tags: ['b', 'a'],
+        },
+      }),
+    ).toBe('0fd36cded08f3b06d91bbae5b2f38ad5bbe44458acb72617beffeefdc8b73a0e');
   });
 });
