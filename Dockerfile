@@ -43,6 +43,7 @@ LABEL org.opencontainers.image.source="https://github.com/AiHub-Ecosystem/aihub-
 
 ENV NODE_ENV=production \
     OTEL_NODE_EXPERIMENTAL_SDK_METRICS=true \
+    AIHUB_DEPLOYED_REVISION=${VCS_REF} \
     PORT=3000 \
     UV_THREADPOOL_SIZE=4
 

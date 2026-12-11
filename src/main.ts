@@ -11,6 +11,7 @@ import {
   type SheddingLevelPort,
 } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { createAppFastifyProxyOptions } from './app-fastify-proxy-options';
+import { TELEMETRY_FLUSH_MS } from './common/http/runtime/shutdown-budget';
 import { createAppFastifyErrorOptions } from './common/http/transport/framework-error-responses';
 import {
   CONNECTION_TIMEOUT_MS,
@@ -44,11 +45,18 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 export async function bootstrap(): Promise<void> {
   bootstrapConfiguration();
-  const [{ requestTracer, shutdownOpenTelemetry }, { AppModule }] =
-    await Promise.all([
-      import('./common/observability/tracing/open-telemetry'),
-      import('./app.module'),
-    ]);
+  const [
+    { requestTracer, shutdownOpenTelemetry },
+    sentryFaultCapture,
+    { AppModule },
+  ] = await Promise.all([
+    import('./common/observability/tracing/open-telemetry'),
+    import('./common/observability/errors/sentry-unexpected-fault-capture'),
+    import('./app.module'),
+  ]);
+  const faultCapture =
+    sentryFaultCapture.initializeSentryUnexpectedFaultCapture();
+  faultCapture.installUnhandledHandlers();
   const configuration = getRuntimeConfiguration();
   const listenSocket = configuration.AIHUB_LISTEN_SOCKET as string | undefined;
 
@@ -75,7 +83,10 @@ export async function bootstrap(): Promise<void> {
         // ids are never trusted; correlation travels in `X-Correlation-Id`.
         genReqId: () => generateRequestId(),
       },
-      shutdownOpenTelemetry,
+      async () => {
+        await faultCapture.flushUnexpectedFaults(TELEMETRY_FLUSH_MS);
+        await shutdownOpenTelemetry();
+      },
     ),
     { bufferLogs: true },
   );

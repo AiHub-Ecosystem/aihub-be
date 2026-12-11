@@ -289,7 +289,14 @@ Global ExceptionFilter
  ├─ AihubError            -> uses explicitly mapped code/status
  ├─ Fastify schema error  -> INVALID_REQUEST + JSON path to invalid property
  ├─ undici / opossum error-> DownstreamErrorMapper (shared across all adapters)
- └─ Unhandled exceptions  -> INTERNAL_ERROR + full internal stack logging
+ └─ Unhandled exceptions  -> INTERNAL_ERROR. An Unexpected Fault Record
+                             (exception class and stack frames, route template,
+                             request ID, runtime tier, request environment,
+                             deployed commit) is captured to the configured
+                             error-tracking destination (#465). Exception
+                             message/cause text and request content never
+                             leave the process; there is no full stack logging
+                             to the application log.
 ```
 
 **Controllers never craft custom error responses. Adapters never throw raw HTTP exceptions.**

@@ -18,7 +18,7 @@ export const BACKGROUND_PAST_RESPONSE_TIMEOUTS = 1;
 
 // Slack past the timeout for the final writes after late work ends.
 export const BACKGROUND_SLACK_MS = 15_000;
-const TELEMETRY_FLUSH_MS = 5_000;
+export const TELEMETRY_FLUSH_MS = 5_000;
 const SHUTDOWN_MARGIN_MS = 10_000;
 
 export function backgroundHardDeadlineMs(timeoutMs: number): number {

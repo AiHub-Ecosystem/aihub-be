@@ -117,6 +117,35 @@ describe('runtime configuration', () => {
     },
   );
 
+  it.each(['production', 'staging'] as const)(
+    'requires an HTTPS Sentry DSN in %s (#465)',
+    (mode) => {
+      let caught: unknown;
+      try {
+        loadRuntimeConfiguration({
+          ...deployedEnvironment,
+          NODE_ENV: mode,
+          SENTRY_DSN: 'http://sentry.test.invalid/0',
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(RuntimeConfigurationError);
+      expect((caught as RuntimeConfigurationError).variableNames).toContain(
+        'SENTRY_DSN',
+      );
+      expect((caught as Error).message).not.toContain('sentry.test.invalid');
+      expect(
+        loadRuntimeConfiguration({
+          ...deployedEnvironment,
+          NODE_ENV: mode,
+          SENTRY_DSN: 'https://public@sentry.test.invalid/0',
+        }).SENTRY_DSN,
+      ).toBe('https://public@sentry.test.invalid/0');
+    },
+  );
+
   it.each(['development', 'test'] as const)(
     'allows a local HTTP OTLP trace endpoint in %s',
     (mode) => {
@@ -127,6 +156,19 @@ describe('runtime configuration', () => {
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'http://127.0.0.1:4318/v1/traces',
         }).OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
       ).toBe('http://127.0.0.1:4318/v1/traces');
+    },
+  );
+
+  it.each(['development', 'test'] as const)(
+    'allows a local HTTP Sentry DSN in %s',
+    (mode) => {
+      expect(
+        loadRuntimeConfiguration({
+          ...deployedEnvironment,
+          NODE_ENV: mode,
+          SENTRY_DSN: 'http://127.0.0.1:9000/0',
+        }).SENTRY_DSN,
+      ).toBe('http://127.0.0.1:9000/0');
     },
   );
 

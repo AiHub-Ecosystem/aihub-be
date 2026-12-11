@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { Logger, Module } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 
+import { initializeSentryUnexpectedFaultCapture } from '@/common/observability/errors/sentry-unexpected-fault-capture';
+import {
+  UNEXPECTED_FAULT_CAPTURE,
+  type UnexpectedFaultCapturePort,
+} from '@/common/observability/errors/unexpected-fault-capture.port';
 import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import {
@@ -235,6 +240,11 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
       useExisting: PostgresDispatchAttemptRepository,
     },
     DispatchAttemptMetricsRegistrar,
+    {
+      provide: UNEXPECTED_FAULT_CAPTURE,
+      useFactory: (): UnexpectedFaultCapturePort =>
+        initializeSentryUnexpectedFaultCapture(),
+    },
     HttpExceptionFilter,
   ],
   exports: [

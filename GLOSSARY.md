@@ -104,8 +104,8 @@ held by the configured error-tracking destination. It carries the exception
 class and stack frames, the route template, the request ID, the runtime tier,
 the request environment, and the deployed commit. It never carries exception
 message or cause text, request or response content, credentials, or personal
-identifiers. A downstream fault and a handled AppError are not Unexpected Fault
-Records.
+identifiers. A downstream fault is not an Unexpected Fault Record, and neither
+is a handled AppError whose code is not `INTERNAL_ERROR`.
 _Avoid_: error log, Sentry event
 
 **Shared presentation primitive**:

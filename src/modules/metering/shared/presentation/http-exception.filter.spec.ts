@@ -9,6 +9,10 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { PublicApiMajorDef } from '@/catalog/majors/public-api-majors';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
+import type {
+  UnexpectedFaultCapturePort,
+  UnexpectedFaultInput,
+} from '@/common/observability/errors/unexpected-fault-capture.port';
 import { retiredPublicApiMajor } from '@/modules/metering/public-api-usage/presentation/retired-public-api-major';
 import { HttpExceptionFilter } from './http-exception.filter';
 
@@ -29,11 +33,13 @@ async function catchException(
   ) => ReturnType<typeof retiredPublicApiMajor> = retiredPublicApiMajor,
   requestId = 'invalid-request-id',
   withEvidence = false,
+  faultCapture?: UnexpectedFaultCapturePort,
 ): Promise<Caught> {
   const request = {
     id: requestId,
     method: 'POST',
     url,
+    routeOptions: { url },
     raw: {},
     ...(withEvidence
       ? {
@@ -73,6 +79,7 @@ async function catchException(
       finalize,
     },
     retiredMajor,
+    faultCapture,
   );
 
   await filter.catch(exception, host);
@@ -208,6 +215,117 @@ describe('HttpExceptionFilter for a wrapped database outage', () => {
 
     expect(status).toHaveBeenCalledWith(500);
     expect(body).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+  });
+});
+
+describe('HttpExceptionFilter unexpected fault capture (#465)', () => {
+  function recordingCapture(): {
+    readonly inputs: UnexpectedFaultInput[];
+    readonly port: UnexpectedFaultCapturePort;
+  } {
+    const inputs: UnexpectedFaultInput[] = [];
+    const port: UnexpectedFaultCapturePort = {
+      captureUnexpectedFault(input: UnexpectedFaultInput): void {
+        inputs.push(input);
+      },
+      async flushUnexpectedFaults(): Promise<boolean> {
+        return true;
+      },
+    };
+    return { inputs, port };
+  }
+
+  function catchCaptured(
+    exception: unknown,
+    port: UnexpectedFaultCapturePort,
+  ): Promise<Caught> {
+    return catchException(
+      exception,
+      '/v1/auth/login',
+      retiredPublicApiMajor,
+      'req_01J00000000000000000000000',
+      false,
+      port,
+    );
+  }
+
+  it('captures an unknown exception once with request and route identity', async () => {
+    const { inputs, port } = recordingCapture();
+    const fault = new Error('boom');
+    fault.name = 'BoomFault';
+
+    await catchCaptured(fault, port);
+
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).toMatchObject({
+      exception: fault,
+      requestId: 'req_01J00000000000000000000000',
+      routeTemplate: '/v1/auth/login',
+    });
+  });
+
+  it('captures an AppError coded INTERNAL_ERROR once', async () => {
+    const { inputs, port } = recordingCapture();
+    const fault = new AppError({
+      code: 'INTERNAL_ERROR',
+      message: 'Graded admission is not wired for this route',
+      retryable: false,
+    });
+
+    await catchCaptured(fault, port);
+
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]?.exception).toBe(fault);
+  });
+
+  it('does not capture a classified AppError', async () => {
+    const { inputs, port } = recordingCapture();
+
+    await catchCaptured(
+      new AppError({
+        code: 'AI_SERVICE_UNAVAILABLE',
+        message: 'AI service is temporarily unavailable',
+        retryable: true,
+        localRefusal: true,
+      }),
+      port,
+    );
+
+    expect(inputs).toHaveLength(0);
+  });
+
+  it('captures a framework HttpException answered 500', async () => {
+    const { inputs, port } = recordingCapture();
+    const fault = new HttpException('Internal Server Error', 500);
+
+    await catchCaptured(fault, port);
+
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]?.exception).toBe(fault);
+  });
+
+  it('does not capture a mapped HttpException 404', async () => {
+    const { inputs, port } = recordingCapture();
+
+    await catchCaptured(new HttpException('Not Found', 404), port);
+
+    expect(inputs).toHaveLength(0);
+  });
+
+  it('does not capture an unknown Postgres outage remapped to 503', async () => {
+    const { inputs, port } = recordingCapture();
+    const outage = Object.assign(new Error('Connection terminated'), {
+      name: 'PrismaClientInitializationError',
+      code: 'P1001',
+    });
+
+    const { status, body } = await catchCaptured(outage, port);
+
+    expect(status).toHaveBeenCalledWith(503);
+    expect(body).toMatchObject({
+      error: { code: 'DATABASE_UNAVAILABLE' },
+    });
+    expect(inputs).toHaveLength(0);
   });
 });
 

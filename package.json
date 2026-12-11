@@ -146,6 +146,7 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@prometheus-io/client": "0.16.1",
+    "@sentry/node": "^11.26.0",
     "@sinclair/typebox": "^0.34.41",
     "argon2": "^0.45.1",
     "bullmq": "^6.7.6",

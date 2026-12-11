@@ -21,6 +21,11 @@ import {
   requestDurationMs,
 } from '@/common/http/hooks/request-timing.hook';
 import { recordRequestFailure } from '@/common/http/request-failure.recorder';
+import {
+  UNEXPECTED_FAULT_CAPTURE,
+  type UnexpectedFaultCapturePort,
+  noopUnexpectedFaultCapture,
+} from '@/common/observability/errors/unexpected-fault-capture.port';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import {
   databaseUnavailableError,
@@ -94,6 +99,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       method: string,
       url: string,
     ) => RetiredPublicApiMajor | undefined = retiredPublicApiMajor,
+    @Optional()
+    @Inject(UNEXPECTED_FAULT_CAPTURE)
+    private readonly faultCapture: UnexpectedFaultCapturePort = noopUnexpectedFaultCapture,
   ) {
     this.retiredMajor = retiredMajor;
   }
@@ -107,20 +115,30 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // A refusal has no controller dispatch boundary; preserve an earlier mark.
     markRequestAdmission(request.raw);
 
+    const evidence = getMeteringEvidence(request);
     const postgresTimeout = postgresTimeoutKind(exception);
+    // A seam that pre-wraps a driver failure as INTERNAL_ERROR hides the
+    // outage from the client; its cause still names it (#373).
+    const postgresUnavailable =
+      (!(exception instanceof AppError) ||
+        exception.code === 'INTERNAL_ERROR') &&
+      isPostgresUnavailable(exception);
+    this.captureUnexpectedFaultIfUnexpected(
+      exception,
+      request,
+      requestId,
+      evidence?.environment,
+      postgresTimeout !== undefined,
+      postgresUnavailable,
+    );
+
     if (postgresTimeout !== undefined) {
       this.logger.error({
         event: 'postgres_timeout',
         timeout: postgresTimeout,
       });
       exception = databaseUnavailableError();
-    } else if (
-      // A seam that pre-wraps a driver failure as INTERNAL_ERROR hides the
-      // outage from the client; its cause still names it (#373).
-      (!(exception instanceof AppError) ||
-        exception.code === 'INTERNAL_ERROR') &&
-      isPostgresUnavailable(exception)
-    ) {
+    } else if (postgresUnavailable) {
       this.logger.error({ event: 'postgres_unavailable' });
       exception = databaseUnavailableError();
     } else if (
@@ -165,20 +183,55 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // A request whose id never validated cannot be identified, so there is
     // nothing to write a record against.
     if (requestId !== undefined) {
-      await completeRequestMetering(
-        getMeteringEvidence(request),
-        this.metering,
-        {
-          requestId,
-          outcome: requestOutcome(status, envelope.error.code, localRefusal),
-          httpStatus: status,
-          errorCode: envelope.error.code,
-          totalMs: requestDurationMs(request.raw, response.elapsedTime),
-        },
-      );
+      await completeRequestMetering(evidence, this.metering, {
+        requestId,
+        outcome: requestOutcome(status, envelope.error.code, localRefusal),
+        httpStatus: status,
+        errorCode: envelope.error.code,
+        totalMs: requestDurationMs(request.raw, response.elapsedTime),
+      });
     }
 
     response.status(status).send(envelope);
+  }
+
+  private captureUnexpectedFaultIfUnexpected(
+    exception: unknown,
+    request: FastifyRequest,
+    requestId: string | undefined,
+    requestEnvironment: string | undefined,
+    isPostgresTimeout: boolean,
+    isPostgresUnavailable: boolean,
+  ): void {
+    // #465 captures what the caller sees as 500 INTERNAL_ERROR: an exception
+    // this filter cannot classify, an AppError coded INTERNAL_ERROR, or a
+    // framework HttpException answered 5xx. Classified AppErrors and 4xx
+    // HttpExceptions are expected errors with their own metering record, and
+    // Postgres outages remapped above keep their log events and alerts —
+    // capturing either class would spend the quota on classified noise. A
+    // non-Error throw carries no class or stack to record.
+    if (
+      !(exception instanceof Error) ||
+      isPostgresTimeout ||
+      isPostgresUnavailable
+    ) {
+      return;
+    }
+    const isUnexpected =
+      exception instanceof AppError
+        ? exception.code === 'INTERNAL_ERROR'
+        : exception instanceof HttpException
+          ? exception.getStatus() >= 500
+          : true;
+    if (!isUnexpected) {
+      return;
+    }
+    this.faultCapture.captureUnexpectedFault({
+      exception,
+      requestId,
+      routeTemplate: request.routeOptions?.url,
+      requestEnvironment,
+    });
   }
 
   private resolve(

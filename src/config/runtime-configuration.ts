@@ -82,6 +82,19 @@ const fields = {
     allowEmpty: true,
     format: 'url',
   },
+  // A Sentry DSN is a public key by design, not a credential: it stays out of
+  // the secret-field handling so hosts can supply it through the normal
+  // environment file (#465).
+  // No format:'url': a DSN carries its public key as URL userinfo, which the
+  // generic URL validator rejects. validateSentryDsn enforces HTTPS instead.
+  SENTRY_DSN: {
+    kind: 'string',
+    allowEmpty: true,
+  },
+  AIHUB_DEPLOYED_REVISION: {
+    kind: 'string',
+    allowEmpty: true,
+  },
   AIHUB_ALLOW_UNAUTHENTICATED_DEV: {
     kind: 'boolean',
     defaultValue: false,
@@ -469,6 +482,8 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'LOG_LEVEL',
     'OTEL_SERVICE_NAME',
     'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT',
+    'SENTRY_DSN',
+    'AIHUB_DEPLOYED_REVISION',
     'AIHUB_ALLOW_UNAUTHENTICATED_DEV',
     'AIHUB_RUNTIME_SECRET_SOURCE',
     'AIHUB_RUNTIME_SECRETS_FILE',
@@ -937,6 +952,7 @@ export function loadRuntimeConfiguration(
   validateCustomerWebUrl(configuration, problems);
   validateHostBindings(configuration, problems);
   validateTraceEndpoint(configuration, problems);
+  validateSentryDsn(configuration, problems);
   validateLegacyContentBackendUrl(configuration, problems);
   validateWritingPracticePreview(configuration, problems);
   validateSandboxBudget(configuration, problems);
@@ -1156,6 +1172,21 @@ function validateTraceEndpoint(
     !value.startsWith('https:')
   ) {
     problems.push('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+  }
+}
+
+function validateSentryDsn(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  const value = config.SENTRY_DSN;
+  if (
+    value !== undefined &&
+    value.length > 0 &&
+    isProductionLike(config.NODE_ENV) &&
+    !value.startsWith('https:')
+  ) {
+    problems.push('SENTRY_DSN');
   }
 }
 
