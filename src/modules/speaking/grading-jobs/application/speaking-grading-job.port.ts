@@ -7,6 +7,7 @@ import type {
   NewSpeakingGradingJob,
   SpeakingGradingJob,
   SpeakingGradingJobError,
+  SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobOwner,
 } from './speaking-grading-job';
 
@@ -102,12 +103,9 @@ export interface SpeakingGradingJobRepositoryPort {
   }): Promise<SpeakingGradingJobCreationOutcome>;
 
   /** The non-terminal job whichever holds this idempotency key in an Environment, if any. */
-  findByIdempotencyKey(input: {
-    readonly organizationId: string;
-    readonly environment: SpeakingAudioEnvironment;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-  }): Promise<SpeakingGradingJob | undefined>;
+  findByIdempotencyKey(
+    input: SpeakingGradingJobKeyedLookup,
+  ): Promise<SpeakingGradingJob | undefined>;
 
   /** The job only when it belongs to this Organization, End-User ID and Environment. */
   findOwned(

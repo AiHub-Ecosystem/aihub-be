@@ -7,6 +7,7 @@ import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/s
 import type {
   SpeakingGradingJob,
   SpeakingGradingJobError,
+  SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobStatus,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { speakingGradingJobOrganizationClass } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
@@ -165,13 +166,7 @@ export async function settleQuotaReservation(
 
 export async function selectKeyedJob(
   client: PrismaClient | Prisma.TransactionClient,
-  input: {
-    readonly organizationId: string;
-    readonly environment: SpeakingAudioEnvironment;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-    readonly unexpiredSince?: Date;
-  },
+  input: SpeakingGradingJobKeyedLookup & { readonly unexpiredSince?: Date },
 ): Promise<SpeakingGradingJob | undefined> {
   if (input.unexpiredSince === undefined) {
     const rows = await client.$queryRawUnsafe<readonly SpeakingGradingJobRow[]>(
@@ -196,13 +191,7 @@ export async function selectKeyedJob(
 
 export async function clearExpiredKeyedJobs(
   client: PrismaClient | Prisma.TransactionClient,
-  input: {
-    readonly organizationId: string;
-    readonly environment: SpeakingAudioEnvironment;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-    readonly expiredBefore: Date;
-  },
+  input: SpeakingGradingJobKeyedLookup & { readonly expiredBefore: Date },
 ): Promise<void> {
   await client.$executeRawUnsafe(
     `UPDATE speaking_grading_jobs SET idempotency_key = NULL WHERE organization_id = $1 AND environment = $2 AND end_user_id = $3 AND idempotency_key = $4 AND created_at < $5`,

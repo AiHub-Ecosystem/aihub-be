@@ -47,6 +47,10 @@ export interface SpeakingGradingJobOwner {
   readonly environment: SpeakingAudioEnvironment;
 }
 
+export interface SpeakingGradingJobKeyedLookup extends SpeakingGradingJobOwner {
+  readonly idempotencyKey: string;
+}
+
 export interface SpeakingGradingJob extends SpeakingGradingJobOwner {
   readonly identityMode: UserIdentityMode;
   readonly jobId: string;

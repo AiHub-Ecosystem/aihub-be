@@ -17,6 +17,7 @@ import type {
 } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
 import type {
+  OperationEnvironment,
   OperationSuspensionPort,
   OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
@@ -30,7 +31,6 @@ import type {
   IdempotencyServicePort,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
-import { idempotencyEnvironment } from '@/modules/idempotency/public/idempotency-operation';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
@@ -170,9 +170,8 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       if (!isEndUserId(userId)) {
         throw invalidDeclaredUserId();
       }
-      const requestEnvironment = idempotencyEnvironment(
-        authenticated.environment,
-      );
+      const requestEnvironment: OperationEnvironment =
+        authenticated.environment === 'sandbox' ? 'sandbox' : 'production';
       if (OPERATION_CATALOG[operation].meteringMode === 'model') {
         await requireOperationEnabled(
           this.operationSuspension,

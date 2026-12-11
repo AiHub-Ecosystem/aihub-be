@@ -1,6 +1,7 @@
 import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
+import { isRecord } from '@/common/is-record';
 import {
   SpeakingGradingJobsHarness,
   json,
@@ -343,6 +344,17 @@ describe('Speaking grading jobs HTTP flow', () => {
   });
 
   it('keeps Speaking grading-job idempotency independent across Sandbox and Production (#2402)', async () => {
+    const jobIdOf = (response: { readonly payload: string }): string => {
+      const parsed = json(response);
+      if (
+        !isRecord(parsed) ||
+        !isRecord(parsed['data']) ||
+        typeof parsed['data']['job_id'] !== 'string'
+      ) {
+        throw new Error('response did not contain data.job_id');
+      }
+      return parsed['data']['job_id'];
+    };
     const submitFor = (environment: 'sandbox' | 'production', key: string) =>
       harness.submit(
         REQUEST_BODY,
@@ -359,13 +371,10 @@ describe('Speaking grading jobs HTTP flow', () => {
     const sbxSecond = await submitFor('sandbox', 'speaking-env-key-1');
     expect(prodFirst.statusCode).toBe(202);
     expect(sbxSecond.statusCode).toBe(404);
-    const prodJobId = (json(prodFirst) as { data: { job_id: string } }).data
-      .job_id;
+    const prodJobId = jobIdOf(prodFirst);
     const prodReplay = await submitFor('production', 'speaking-env-key-1');
     expect(prodReplay.statusCode).toBe(202);
-    expect((json(prodReplay) as { data: { job_id: string } }).data.job_id).toBe(
-      prodJobId,
-    );
+    expect(jobIdOf(prodReplay)).toBe(prodJobId);
 
     // Reverse direction (Sandbox first with Sandbox-owned asset):
     // Production with the same key and exact same body probes Production (404),
@@ -384,13 +393,10 @@ describe('Speaking grading jobs HTTP flow', () => {
     const prodSecond = await submitFor('production', 'speaking-env-key-2');
     expect(sbxFirst.statusCode).toBe(202);
     expect(prodSecond.statusCode).toBe(404);
-    const sbxJobId = (json(sbxFirst) as { data: { job_id: string } }).data
-      .job_id;
+    const sbxJobId = jobIdOf(sbxFirst);
     const sbxReplay = await submitFor('sandbox', 'speaking-env-key-2');
     expect(sbxReplay.statusCode).toBe(202);
-    expect((json(sbxReplay) as { data: { job_id: string } }).data.job_id).toBe(
-      sbxJobId,
-    );
+    expect(jobIdOf(sbxReplay)).toBe(sbxJobId);
     expect(harness.repository.jobs.size).toBe(1);
   });
 });

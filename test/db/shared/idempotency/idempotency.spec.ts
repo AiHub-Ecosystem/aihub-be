@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 
+import { isRecord } from '@/common/is-record';
 import { ORGANIZATION_CREATE_OPERATION } from '@/modules/idempotency/application/idempotency-operation';
 import type {
   CompleteIdempotencyInput,
@@ -237,7 +238,12 @@ describe('Postgres idempotency management scope', () => {
 
   it('keeps Sandbox and Production keys independent in PostgreSQL and treats legacy empty actor_scope rows as expired misses (#2402)', async () => {
     const service = new IdempotencyService(repository);
-    const decode = (value: unknown) => value as { env: string };
+    const decode = (value: unknown) => {
+      if (!isRecord(value) || typeof value['env'] !== 'string') {
+        throw new Error('invalid replay shape');
+      }
+      return { env: value['env'] };
+    };
     const base = {
       organizationId: ORGANIZATION_ID,
       operation: 'writing.task1.grade' as const,

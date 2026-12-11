@@ -92,6 +92,10 @@ export const task2Request = fixture(
   Task2FixtureSchema,
 );
 
+export function createSharedIdempotencyRepository(): InMemoryIdempotencyRepository {
+  return new InMemoryIdempotencyRepository();
+}
+
 export interface WritingGradingHarnessOptions {
   readonly idempotency?: InMemoryIdempotencyRepository;
   readonly databaseScope?: 'production' | 'sandbox';

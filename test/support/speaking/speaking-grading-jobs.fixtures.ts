@@ -18,6 +18,7 @@ import type {
   NewSpeakingGradingJob,
   SpeakingGradingJob,
   SpeakingGradingJobError,
+  SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import {
@@ -188,12 +189,9 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return { created: true };
   }
 
-  async findByIdempotencyKey(input: {
-    readonly organizationId: string;
-    readonly environment: SpeakingAudioEnvironment;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-  }): ReturnType<SpeakingGradingJobRepositoryPort['findByIdempotencyKey']> {
+  async findByIdempotencyKey(
+    input: SpeakingGradingJobKeyedLookup,
+  ): ReturnType<SpeakingGradingJobRepositoryPort['findByIdempotencyKey']> {
     return [...this.jobs.values()].find(
       (job) =>
         job.organizationId === input.organizationId &&

@@ -74,7 +74,12 @@ describe('IdempotencyService', () => {
   it('keeps Sandbox and Production replays independent in both directions (#2402)', async () => {
     const repository = new InMemoryIdempotencyRepository(() => 1_000);
     const service = new IdempotencyService(repository, () => 1_000);
-    const decode = (value: unknown) => value as { env: string };
+    const decode = (value: unknown) => {
+      if (!isRecord(value) || typeof value['env'] !== 'string') {
+        throw new Error('invalid replay shape');
+      }
+      return { env: value['env'] };
+    };
 
     // Sandbox first, then Production with the same key, actorId, and body.
     await expect(

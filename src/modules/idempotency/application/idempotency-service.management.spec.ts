@@ -11,6 +11,11 @@ import type {
 } from './idempotency-repository.port';
 import { IdempotencyService } from './idempotency-service';
 
+function managementInput() {
+  const { environment: _env, ...base } = input();
+  return base;
+}
+
 describe('IdempotencyService', () => {
   it('deletes the record when delayed downstream work eventually returns a 4xx', () =>
     withFakeTimers(async () => {
@@ -83,11 +88,8 @@ describe('IdempotencyService', () => {
   it('allows optional management operations without a key', async () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository);
-    const {
-      idempotencyKey: _idempotencyKey,
-      environment: _env,
-      ...withoutKey
-    } = input();
+    const { idempotencyKey: _idempotencyKey, ...withoutKey } =
+      managementInput();
 
     const result = await service.execute(
       {
@@ -111,10 +113,9 @@ describe('IdempotencyService', () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository);
 
-    const { environment: _env, ...base } = input();
     await service.execute(
       {
-        ...base,
+        ...managementInput(),
         operation: 'organizations.invitations.create',
         scope: 'management',
         responseStatus: 201,
@@ -147,10 +148,9 @@ describe('IdempotencyService', () => {
     });
     const work = jest.fn(async () => ({ invitationId: 'unexpected' }));
 
-    const { environment: _env, ...base } = input();
     const result = await service.execute(
       {
-        ...base,
+        ...managementInput(),
         operation: 'organizations.invitations.create',
         scope: 'management',
         responseStatus: 201,
@@ -190,11 +190,10 @@ describe('IdempotencyService', () => {
     const repository = new CompletionFailureRepository();
     const service = new IdempotencyService(repository);
 
-    const { environment: _env, ...base } = input();
     await expect(
       service.execute(
         {
-          ...base,
+          ...managementInput(),
           operation: 'organizations.invitations.create',
           scope: 'management',
           responseStatus: 201,

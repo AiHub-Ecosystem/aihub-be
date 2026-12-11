@@ -1,7 +1,7 @@
 import { isRecord } from '@/common/is-record';
-import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   WritingGradingHarness,
+  createSharedIdempotencyRepository,
   expectErrorCode,
   gradingResponse,
   rawFixture,
@@ -272,7 +272,7 @@ describe('Writing grading HTTP flow', () => {
 });
 
 describe('Writing cross-environment idempotency HTTP flow (#2402)', () => {
-  const sharedIdempotency = new InMemoryIdempotencyRepository();
+  const sharedIdempotency = createSharedIdempotencyRepository();
   const sandboxResponse = () => {
     const base = rawFixture('grade-task1.response.json');
     if (isRecord(base) && isRecord(base['data'])) {
@@ -292,6 +292,32 @@ describe('Writing cross-environment idempotency HTTP flow (#2402)', () => {
     task1Response: productionResponse,
   });
 
+  const payload = {
+    question: task1Request.question,
+    chart_type: task1Request.topic,
+    essay: task1Request.essay,
+    image_url: task1Request.url,
+  };
+
+  function sendTask1(
+    environment: 'sandbox' | 'production',
+    identityHeader: string,
+    idempotencyKey: string,
+  ) {
+    const target = environment === 'sandbox' ? sandbox : production;
+    return target.app.inject({
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/grade',
+      headers: {
+        host: `${environment}.test`,
+        'x-api-key': `sk_${environment}_shared`,
+        'x-user-identity': identityHeader,
+        'idempotency-key': idempotencyKey,
+      },
+      payload,
+    });
+  }
+
   beforeAll(async () => {
     await sandbox.init();
     await production.init();
@@ -308,41 +334,14 @@ describe('Writing cross-environment idempotency HTTP flow (#2402)', () => {
   ])(
     'dispatches Sandbox and Production independently in both directions for %s (#2402)',
     async (_mode, identityHeader) => {
-      const payload = {
-        question: task1Request.question,
-        chart_type: task1Request.topic,
-        essay: task1Request.essay,
-        image_url: task1Request.url,
-      };
-      const sendSandbox = (idempotencyKey: string) =>
-        sandbox.app.inject({
-          method: 'POST',
-          url: '/v1/ielts/writing/task1/grade',
-          headers: {
-            host: 'sandbox.test',
-            'x-api-key': 'sk_sandbox_shared',
-            'x-user-identity': identityHeader,
-            'idempotency-key': idempotencyKey,
-          },
-          payload,
-        });
-      const sendProduction = (idempotencyKey: string) =>
-        production.app.inject({
-          method: 'POST',
-          url: '/v1/ielts/writing/task1/grade',
-          headers: {
-            host: 'production.test',
-            'x-api-key': 'sk_production_shared',
-            'x-user-identity': identityHeader,
-            'idempotency-key': idempotencyKey,
-          },
-          payload,
-        });
-
       production.quotaCount = 0;
       const forwardKey = `sbx-to-prod-${identityHeader}`;
-      const sbxFirst = await sendSandbox(forwardKey);
-      const prodSecond = await sendProduction(forwardKey);
+      const sbxFirst = await sendTask1('sandbox', identityHeader, forwardKey);
+      const prodSecond = await sendTask1(
+        'production',
+        identityHeader,
+        forwardKey,
+      );
       expect(sbxFirst.statusCode).toBe(200);
       expect(prodSecond.statusCode).toBe(200);
       expect(prodSecond.headers['idempotent-replay']).toBeUndefined();
@@ -350,15 +349,19 @@ describe('Writing cross-environment idempotency HTTP flow (#2402)', () => {
       expect(gradingResponse(prodSecond).data.overall_band).toBe(7);
 
       // Same-environment replays still hit their own stored response.
-      const sbxReplay = await sendSandbox(forwardKey);
+      const sbxReplay = await sendTask1('sandbox', identityHeader, forwardKey);
       expect(sbxReplay.headers['idempotent-replay']).toBe('true');
       expect(gradingResponse(sbxReplay).data.overall_band).toBe(5.5);
 
       // Reverse direction: Production first, then Sandbox.
       production.quotaCount = 0;
       const reverseKey = `prod-to-sbx-${identityHeader}`;
-      const prodFirst = await sendProduction(reverseKey);
-      const sbxSecond = await sendSandbox(reverseKey);
+      const prodFirst = await sendTask1(
+        'production',
+        identityHeader,
+        reverseKey,
+      );
+      const sbxSecond = await sendTask1('sandbox', identityHeader, reverseKey);
       expect(prodFirst.statusCode).toBe(200);
       expect(sbxSecond.statusCode).toBe(200);
       expect(sbxSecond.headers['idempotent-replay']).toBeUndefined();
@@ -368,38 +371,16 @@ describe('Writing cross-environment idempotency HTTP flow (#2402)', () => {
   );
 
   it('does not bypass exhausted Production quota using a Sandbox completed replay (#2402)', async () => {
-    const payload = {
-      question: task1Request.question,
-      chart_type: task1Request.topic,
-      essay: task1Request.essay,
-      image_url: task1Request.url,
-    };
     const sbxOnlyKey = 'sbx-completed-only-quota-key';
-    const sbxRes = await sandbox.app.inject({
-      method: 'POST',
-      url: '/v1/ielts/writing/task1/grade',
-      headers: {
-        host: 'sandbox.test',
-        'x-api-key': 'sk_sandbox_shared',
-        'x-user-identity': 'student_quota',
-        'idempotency-key': sbxOnlyKey,
-      },
-      payload,
-    });
+    const sbxRes = await sendTask1('sandbox', 'student_quota', sbxOnlyKey);
     expect(sbxRes.statusCode).toBe(200);
 
     production.quotaCount = 1; // monthlyRequestQuota = 1 in harness
-    const prodExhausted = await production.app.inject({
-      method: 'POST',
-      url: '/v1/ielts/writing/task1/grade',
-      headers: {
-        host: 'production.test',
-        'x-api-key': 'sk_production_shared',
-        'x-user-identity': 'student_quota',
-        'idempotency-key': sbxOnlyKey,
-      },
-      payload,
-    });
+    const prodExhausted = await sendTask1(
+      'production',
+      'student_quota',
+      sbxOnlyKey,
+    );
     expect(prodExhausted.statusCode).toBe(429);
     expectErrorCode(prodExhausted, 'QUOTA_EXCEEDED');
   });

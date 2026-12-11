@@ -6,6 +6,7 @@ import type {
   NewSpeakingGradingJob,
   SpeakingGradingJob,
   SpeakingGradingJobError,
+  SpeakingGradingJobKeyedLookup,
   SpeakingGradingJobOwner,
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import type {
@@ -124,12 +125,9 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async findByIdempotencyKey(input: {
-    readonly organizationId: string;
-    readonly environment: SpeakingAudioEnvironment;
-    readonly endUserId: string;
-    readonly idempotencyKey: string;
-  }): Promise<SpeakingGradingJob | undefined> {
+  async findByIdempotencyKey(
+    input: SpeakingGradingJobKeyedLookup,
+  ): Promise<SpeakingGradingJob | undefined> {
     return this.scoped(input.organizationId, (transaction) =>
       selectKeyedJob(transaction, input),
     );
