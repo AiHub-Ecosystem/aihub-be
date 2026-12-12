@@ -205,6 +205,24 @@ describe('PostgresEmailDeliveryRequestRepository', () => {
     expect(failures[0]?.lastErrorCode).toBe('provider_permanent_rejection');
   });
 
+  it('reads payload_changed_suppressed before the writer rollout (#2405)', async () => {
+    const failures =
+      await new PostgresEmailDeliveryRequestRepository().claimUnreportedFailures(
+        clientReturning({
+          ...queuedRow({
+            status: 'failed',
+            payloadCiphertext: null,
+            lastErrorCode: 'payload_changed_suppressed',
+            completedAt: NOW,
+          }),
+          claim: CLAIM,
+        }),
+        { limit: 1, now: NOW, leaseMs: 30_000 },
+      );
+
+    expect(failures[0]?.lastErrorCode).toBe('payload_changed_suppressed');
+  });
+
   it('reads key_unavailable before the writer rollout', async () => {
     const failures =
       await new PostgresEmailDeliveryRequestRepository().claimUnreportedFailures(

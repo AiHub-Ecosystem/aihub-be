@@ -22,6 +22,8 @@ export const EMAIL_DELIVERY_ERROR_CODES = [
   'delivery_window_expired',
   // Deploy readers before the poller starts writing this value (#266).
   'key_unavailable',
+  // Deploy readers before the poller starts writing this value (#2405).
+  'payload_changed_suppressed',
 ] as const;
 
 export const EMAIL_REFUND_UNKNOWN_REASONS = [
