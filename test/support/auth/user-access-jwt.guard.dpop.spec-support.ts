@@ -1,3 +1,4 @@
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import type { ExecutionContext } from '@nestjs/common';
 
 import type { AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
@@ -103,6 +104,7 @@ export function setup(
       },
     },
     rateLimiter,
+    unboundedUserAccessVerificationAdmission(),
   );
   return { guard, seen, uses, response: { header: jest.fn() } };
 }

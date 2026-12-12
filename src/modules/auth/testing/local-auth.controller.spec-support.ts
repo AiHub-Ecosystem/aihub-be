@@ -92,6 +92,11 @@ import {
   type UserAccessTokenIssuerPort,
   type UserAccessTokenVerifierPort,
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import {
+  USER_ACCESS_VERIFICATION_ADMISSION,
+  USER_ACCESS_VERIFICATION_ADMISSION_LIMITS,
+  UserAccessVerificationAdmission,
+} from '@/modules/auth/web-sessions/application/access-token/user-access-verification-admission';
 import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 import {
   type IssuedRefreshToken,
@@ -553,7 +558,14 @@ export async function createLocalAuthTestContext(
     .overrideProvider(WEB_SESSION_CLIENT_SECRET)
     .useValue({ resolve: () => clientSecret })
     .overrideProvider(USER_ACCESS_DPOP_POLICY)
-    .useValue(dpopPolicy);
+    .useValue(dpopPolicy)
+    .overrideProvider(USER_ACCESS_VERIFICATION_ADMISSION)
+    .useValue(
+      new UserAccessVerificationAdmission(
+        USER_ACCESS_VERIFICATION_ADMISSION_LIMITS,
+        () => clock.now,
+      ),
+    );
   if (closure !== undefined) {
     moduleBuilder
       .overrideProvider(CLOSE_OWN_ACCOUNT_STORE)

@@ -10,6 +10,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '@/common/errors/app-error';
 import { authenticationConfigurationInvalid } from '@/common/errors/auth-boundary-errors';
 import { isRecord } from '@/common/is-record';
+import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -23,7 +24,11 @@ import {
   AUTH_RATE_LIMITER,
   type AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
-import { enforceAuthRateLimitsWithRejectionMetric } from '@/modules/auth/rate-limit/public/auth-rate-limit';
+import {
+  authCallerGroup,
+  authRateLimited,
+  enforceAuthRateLimitsWithRejectionMetric,
+} from '@/modules/auth/rate-limit/public/auth-rate-limit';
 import {
   USER_ACCESS_TOKEN_REVOCATION_RECORD,
   type UserAccessTokenRevocationRecordPort,
@@ -38,6 +43,11 @@ import {
   type UserAccessTokenVerifierPort,
   type VerifiedUserAccessToken,
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import {
+  USER_ACCESS_VERIFICATION_ADMISSION,
+  type UserAccessVerificationAdmission,
+  type UserAccessVerificationTicket,
+} from '@/modules/auth/web-sessions/application/access-token/user-access-verification-admission';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -91,6 +101,34 @@ function proofTargetUrl(request: FastifyRequest): string {
   return `${request.protocol}://${request.host}${path}`;
 }
 
+function verificationOverloaded(): AppError {
+  return new AppError({
+    code: 'SERVICE_OVERLOADED',
+    message: 'User access verification is temporarily overloaded',
+    retryable: true,
+    retryAfterMs: 1_000,
+  });
+}
+
+/**
+ * ADR-0253: admission is keyed by the trusted peer address only (Fastify's
+ * `request.ip`, resolved through the single trusted proxy hop), never by
+ * anything inside the unverified token or a caller-written header.
+ */
+function admitVerification(
+  admission: UserAccessVerificationAdmission,
+  request: FastifyRequest,
+): UserAccessVerificationTicket {
+  const decision = admission.admit(authCallerGroup(request.ip));
+  if (decision.admitted) return decision.ticket;
+  if (decision.reason === 'caller_budget') {
+    recordRejected('rate_limit');
+    throw authRateLimited(decision.retryAfterMs);
+  }
+  recordRejected('concurrency');
+  throw verificationOverloaded();
+}
+
 function hasAlternateTokenSource(request: FastifyRequest): boolean {
   const sources = [
     request.query,
@@ -122,6 +160,8 @@ export class UserAccessJwtGuard implements CanActivate {
     private readonly dpop: DpopGuardPolicy,
     @Inject(AUTH_RATE_LIMITER)
     private readonly rateLimiter: AuthRateLimiterPort,
+    @Inject(USER_ACCESS_VERIFICATION_ADMISSION)
+    private readonly admission: UserAccessVerificationAdmission,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -156,12 +196,15 @@ export class UserAccessJwtGuard implements CanActivate {
       throw invalidUserAccessToken();
     }
 
+    const ticket = admitVerification(this.admission, request);
     let verified: VerifiedUserAccessToken;
     try {
       verified = await this.verifier.verify(token);
     } catch {
       challenge(context, failure);
       throw invalidUserAccessToken();
+    } finally {
+      ticket.verificationFinished();
     }
 
     // Counted before any refusal below, so Bearer use that `enforce` turns away
@@ -181,6 +224,9 @@ export class UserAccessJwtGuard implements CanActivate {
       challenge(context, DPOP_CHALLENGE);
       throw invalidUserAccessToken();
     }
+    // ADR-0253: an accepted credential owes the address nothing; only refused
+    // verification work stays charged.
+    ticket.accepted();
 
     // ADR-0229: spend as soon as the token and proof are accepted, before the
     // authoritative reads below. A refused request then costs no database round

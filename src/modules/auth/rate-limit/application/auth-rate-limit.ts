@@ -19,7 +19,7 @@ type AuthRateLimitDecision = Awaited<
  * header whenever there is a wait, and a refusal that knows no wait carries
  * neither.
  */
-function authRateLimited(retryAfterMs: number | undefined): AppError {
+export function authRateLimited(retryAfterMs: number | undefined): AppError {
   return new AppError({
     code: 'RATE_LIMITED',
     message: 'Too many requests',

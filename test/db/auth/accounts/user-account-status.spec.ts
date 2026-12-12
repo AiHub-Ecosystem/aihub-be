@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
@@ -188,6 +189,7 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
         verifier: { verify: async () => undefined },
       },
       ALLOW_ALL_AUTH_RATE_LIMITER,
+      unboundedUserAccessVerificationAdmission(),
     );
 
     const bearerRequest = {

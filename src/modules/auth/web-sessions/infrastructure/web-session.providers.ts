@@ -30,6 +30,11 @@ import {
   USER_ACCESS_TOKEN_VERIFIER,
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import {
+  USER_ACCESS_VERIFICATION_ADMISSION,
+  USER_ACCESS_VERIFICATION_ADMISSION_LIMITS,
+  UserAccessVerificationAdmission,
+} from '@/modules/auth/web-sessions/application/access-token/user-access-verification-admission';
+import {
   WEB_SESSION_CLIENT_SECRET,
   type WebSessionClientSecretPort,
 } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
@@ -119,6 +124,15 @@ export const WEB_SESSION_PROVIDERS: Provider[] = [
         clockSkewSeconds: USER_ACCESS_CLOCK_SKEW_SECONDS,
       }),
     }),
+  },
+  {
+    // One per process: every module's UserAccessJwtGuard instance shares it,
+    // so the bound is per process rather than per hosting module (ADR-0253).
+    provide: USER_ACCESS_VERIFICATION_ADMISSION,
+    useFactory: (): UserAccessVerificationAdmission =>
+      new UserAccessVerificationAdmission(
+        USER_ACCESS_VERIFICATION_ADMISSION_LIMITS,
+      ),
   },
   {
     // Web Sessions live in their own table beside the four refresh tables, so

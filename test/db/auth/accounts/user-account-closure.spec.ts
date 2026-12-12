@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { ulid } from 'ulid';
@@ -231,6 +232,7 @@ describe('Account closure against PostgreSQL (#650, ADR-0209, ADR-0210)', () => 
       revocations,
       { mode: 'off', verifier: { verify: async () => undefined } },
       ALLOW_ALL_AUTH_RATE_LIMITER,
+      unboundedUserAccessVerificationAdmission(),
     );
     const bearer = { headers: { authorization: 'Bearer compact.jwt.token' } };
     await expect(guard.canActivate(executionContext(bearer))).resolves.toBe(

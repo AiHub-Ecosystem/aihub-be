@@ -36,6 +36,7 @@
     "benchmark:openapi": "bun --no-env-file --preload ./test/runtime-secret-env.ts scripts/ops/capacity-benchmark/runner/benchmark-openapi.ts",
     "benchmark:kysely-spike": "bun run build && node scripts/ops/kysely-evaluation/benchmark.mjs",
     "benchmark:kysely-database": "bun run build && node scripts/ops/kysely-evaluation/benchmark-database.mjs",
+    "measure:user-access-verification-admission": "bun --no-env-file scripts/ops/capacity-benchmark/probes/measure-user-access-verification-admission.ts",
     "measure:public-api-major-usage-buffer": "node --expose-gc scripts/ops/capacity-benchmark/probes/measure-public-api-major-usage-buffer.mjs",
     "vault:provision": "node ops/vault/provision-runtime-secrets.mjs",
     "vault:smoke": "node ops/vault/vault-smoke.mjs",

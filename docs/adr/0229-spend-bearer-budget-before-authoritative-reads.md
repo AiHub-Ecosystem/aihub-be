@@ -1,6 +1,6 @@
 # ADR-0229: Spend the Bearer budget before the authoritative authorization reads
 
-- Status: Accepted
+- Status: Accepted; residual pre-verification exposure bounded by [ADR-0253](0253-bound-user-access-jwt-verification-before-the-signature.md)
 - Date: 2026-12-04
 - Related issue: [#2267](https://github.com/AiHub-Ecosystem/aihub-be/issues/2267)
 - Amends: [ADR-0206](0206-bearer-request-rate-limit-fails-open.md) for the Bearer spend point

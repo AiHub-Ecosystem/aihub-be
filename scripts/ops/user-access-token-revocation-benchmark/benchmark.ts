@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 
 import { PrismaClient } from '@prisma-client/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -265,6 +266,7 @@ async function startProbeServer(prisma: PrismaClient) {
     noRevocationLookup,
     dpopOffPolicy,
     rateLimiter,
+    unboundedUserAccessVerificationAdmission(),
   );
   const exactGuard = new UserAccessJwtGuard(
     verifier,
@@ -272,6 +274,7 @@ async function startProbeServer(prisma: PrismaClient) {
     revocations,
     dpopOffPolicy,
     rateLimiter,
+    unboundedUserAccessVerificationAdmission(),
   );
   const app = fastify({ logger: false });
   registerGuardRoute(app, 'baseline', baselineGuard);

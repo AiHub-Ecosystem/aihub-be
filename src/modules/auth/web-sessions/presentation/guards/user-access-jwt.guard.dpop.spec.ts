@@ -5,6 +5,7 @@ import { createInMemoryAuthState } from '@/modules/auth/testing/in-memory/in-mem
 import { InMemoryUserAccessTokenRevocationAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-access-token-revocation.adapter';
 import { InMemoryUserAccountAdapter } from '@/modules/auth/testing/in-memory/in-memory-user-account.adapter';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import type {
   DpopMode,
   DpopTokenUse,
@@ -95,6 +96,7 @@ describe('UserAccessJwtGuard token use accounting', () => {
         verifier: { verify: async () => undefined },
       },
       ALLOW_ALL_AUTH_RATE_LIMITER,
+      unboundedUserAccessVerificationAdmission(),
     );
 
     await expect(
@@ -186,6 +188,7 @@ describe('UserAccessJwtGuard token use accounting', () => {
             : { allowed: false, retryAfterMs: 60_000 };
         },
       },
+      unboundedUserAccessVerificationAdmission(),
     );
 
     let accepted = 0;

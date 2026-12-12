@@ -1,3 +1,4 @@
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import type { ExecutionContext } from '@nestjs/common';
 
 import { AppError } from '@/common/errors/app-error';
@@ -80,6 +81,7 @@ describe('UserAccessJwtGuard', () => {
       revocations,
       DPOP_OFF_POLICY,
       limiter,
+      unboundedUserAccessVerificationAdmission(),
     );
   }
 
@@ -225,6 +227,7 @@ describe('UserAccessJwtGuard', () => {
       new InMemoryUserAccessTokenRevocationAdapter(),
       DPOP_OFF_POLICY,
       rateLimiter(calls),
+      unboundedUserAccessVerificationAdmission(),
     );
 
     await expect(
@@ -367,6 +370,7 @@ describe('UserAccessJwtGuard', () => {
             : { allowed: false, retryAfterMs: 60_000 };
         },
       },
+      unboundedUserAccessVerificationAdmission(),
     );
 
     let accepted = 0;

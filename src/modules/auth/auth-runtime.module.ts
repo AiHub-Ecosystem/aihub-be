@@ -75,6 +75,7 @@ import {
   USER_ACCESS_TOKEN_ISSUER,
   USER_ACCESS_TOKEN_VERIFIER,
 } from './web-sessions/application/access-token/user-access-token.port';
+import { USER_ACCESS_VERIFICATION_ADMISSION } from './web-sessions/application/access-token/user-access-verification-admission';
 import { REFRESH_SESSION_REPOSITORY } from './web-sessions/application/refresh/refresh-session-repository.port';
 import { REFRESH_TOKEN_ISSUER } from './web-sessions/application/refresh/refresh-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from './web-sessions/application/web-session-client-secret.port';
@@ -296,6 +297,7 @@ import { WebSessionController } from './web-sessions/presentation/web-session/we
     USER_ACCESS_TOKEN_VERIFIER,
     USER_ACCESS_TOKEN_REVOCATION_RECORD,
     USER_ACCESS_DPOP_POLICY,
+    USER_ACCESS_VERIFICATION_ADMISSION,
     WEB_SESSION_CLIENT_SECRET,
     UserAccessJwtGuard,
     WebSessionClientGuard,

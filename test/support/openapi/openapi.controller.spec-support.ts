@@ -11,6 +11,7 @@ import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/use
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import { AUTH_RATE_LIMITER } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
+import { unboundedUserAccessVerificationAdmission } from '@/modules/auth/testing/stubs/unbounded-user-access-verification-admission';
 import {
   NO_USER_ACCESS_TOKEN_REVOCATIONS,
   verifiedUserAccessToken,
@@ -18,6 +19,7 @@ import {
 import { USER_ACCESS_TOKEN_REVOCATION_RECORD } from '@/modules/auth/user-access-tokens/application/user-access-token-revocation-record.port';
 import { USER_ACCESS_DPOP_POLICY } from '@/modules/auth/web-sessions/application/access-token/user-access-token-dpop.port';
 import { USER_ACCESS_TOKEN_VERIFIER } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
+import { USER_ACCESS_VERIFICATION_ADMISSION } from '@/modules/auth/web-sessions/application/access-token/user-access-verification-admission';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { OpenApiController } from '@/openapi/openapi.controller';
@@ -65,6 +67,10 @@ export class OpenApiControllerHarness {
         {
           provide: USER_ACCOUNT_REPOSITORY,
           useValue: { findUserAccountStatus: async () => this.status },
+        },
+        {
+          provide: USER_ACCESS_VERIFICATION_ADMISSION,
+          useFactory: unboundedUserAccessVerificationAdmission,
         },
         {
           provide: USER_ACCESS_DPOP_POLICY,
