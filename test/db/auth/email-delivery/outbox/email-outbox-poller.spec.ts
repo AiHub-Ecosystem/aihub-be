@@ -5,6 +5,7 @@ import { ulid } from 'ulid';
 
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { PostgresResendWebhookReceiver } from '@/modules/auth/email-deliverability/infrastructure/postgres-resend-webhook-receiver';
 import {
   DEFER_RETRY_MS,
   EmailDeliveryPoller,
@@ -2347,7 +2348,33 @@ describe('email outbox dispatch poller', () => {
       });
     });
 
-    it('correlates webhook events to the request through the recovered provider ID', async () => {
+    it('keeps a staged provider ID when an acceptance write carries no usable ID', async () => {
+      const providerMessageId = `pm_${ulid()}`;
+      const seeded = await seedRequest();
+      await claim(OWNER_A, { leaseMs: 60_000 });
+      await store.recordFirstProviderHandoff({
+        id: seeded.id,
+        owner: OWNER_A,
+        handedOffAt: NOW,
+        providerMessageId,
+      });
+
+      // The acceptance response had a missing/malformed ID; that absence must
+      // not erase the identity already staged for this request (ADR-0223).
+      await store.markProviderAccepted({
+        id: seeded.id,
+        attemptedAt: NOW,
+        owner: OWNER_A,
+      });
+
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'provider_accepted',
+        provider_message_id: providerMessageId,
+        payload_ciphertext: null,
+      });
+    });
+
+    it('settles webhook correlation through the production receiver', async () => {
       const providerMessageId = `pm_${ulid()}`;
       const seeded = await seedRequest();
       const sender = accepting(providerMessageId);
@@ -2367,13 +2394,26 @@ describe('email outbox dispatch poller', () => {
       clock = new Date(NOW.getTime() + 2 * MINUTE);
       await poller(OWNER_A, new RecordingSender(), () => clock).runOnce();
 
-      const svixId = `msg_${ulid()}`;
-      await pool.query(
-        `INSERT INTO resend_webhook_events
-           (svix_id, email_id, event_type, received_at)
-         VALUES ($1, $2, 'email.delivered', $3)`,
-        [svixId, providerMessageId, clock],
+      // The real receiver does the read-time correlation (ADR-0223), so a
+      // broken join would show up as an unmatched classification here.
+      const classifications: string[] = [];
+      const receiver = new PostgresResendWebhookReceiver(
+        client,
+        outboxSecrets,
+        () => `urc_${ulid()}`,
+        (classification) => classifications.push(classification),
       );
+      await receiver.receive({
+        svixId: `msg_${ulid()}`,
+        eventType: 'email.bounced',
+        bounceType: 'Permanent',
+        emailId: providerMessageId,
+        recipient: 'bounced@example.com',
+        occurredAt: clock,
+        receivedAt: clock,
+      });
+
+      expect(classifications).toEqual(['hard_bounce']);
       const { rows } = await pool.query<{ svix_id: string }>(
         `SELECT event.svix_id
          FROM resend_webhook_events event
@@ -2382,8 +2422,7 @@ describe('email outbox dispatch poller', () => {
          WHERE request.id = $1`,
         [seeded.id],
       );
-
-      expect(rows.map((row) => row.svix_id)).toEqual([svixId]);
+      expect(rows).toHaveLength(1);
     });
   });
 

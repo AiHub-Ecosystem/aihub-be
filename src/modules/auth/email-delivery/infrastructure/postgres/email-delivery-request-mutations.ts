@@ -125,7 +125,12 @@ export class EmailDeliveryRequestMutations {
         data: {
           status: 'provider_accepted',
           lastAttemptAt: input.attemptedAt,
-          providerMessageId: input.providerMessageId ?? null,
+          // An absent ID is not evidence that no ID exists: an earlier attempt
+          // may have staged one, and erasing it would break webhook correlation
+          // for a request the provider already accepted (ADR-0223, #2339).
+          ...(input.providerMessageId === undefined
+            ? {}
+            : { providerMessageId: input.providerMessageId }),
           payloadCiphertext: null,
           organizationId: null,
           inviterId: null,
