@@ -1,6 +1,6 @@
 # ADR-0252: Operational capabilities are bought outside the core only at named triggers
 
-- Status: Proposed — drafted from the #481 criteria and operating evidence as of 2026-12-12. The monthly budget ceiling in Decision requires owner confirmation before this record is Accepted (see Confirmation).
+- Status: Accepted by the AIHUB owner on 2026-12-12 — aggregate ceiling USD 100/month confirmed (see Confirmation).
 - Date: 2026-12-12
 - Related: [ADR-0012](0012-defer-distributed-tracing.md),
   [ADR-0190](0190-centralized-log-pipeline-with-loki-and-alloy.md),
@@ -135,8 +135,9 @@ Operating evidence behind the classifications above, checked 2026-12-12:
   (`d69eb2a14`). Sentry Developer error retention of 30 days verified in the
   Sentry retention docs on 2026-12-12.
 
-Pending owner confirmation: the USD 100/month aggregate ceiling and the
-approver designation above. Until that confirmation is recorded here, this
-record stays Proposed and authorizes no new recurring external service beyond
-the rows already operating (R2 backups, the error-tracking pilot, and the
-self-run stack).
+Owner confirmation: on 2026-12-12 the AIHUB owner confirmed the USD
+100/month aggregate ceiling and the approver designation (AIHUB
+owner/maintainer; spend above the ceiling requires approval recorded here or
+in a successor record before purchase). This record is Accepted from that
+confirmation; the rows already operating (R2 backups, the error-tracking
+pilot, and the self-run stack) remain authorized within the ceiling.
