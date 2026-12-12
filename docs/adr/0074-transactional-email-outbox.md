@@ -59,9 +59,9 @@ that known suppression — earlier content delivered, new content not sent —
 from `outcome_unknown`, where no handoff outcome was ever recorded. Every
 send carries the stable key and the provider's documented `409` responses
 are idempotency conflicts, so a `409` whose body is truncated, unparseable,
-or carries an unknown name takes the same bounded
-`payload_changed_suppressed` path instead of burning attempts as
-`provider_rejected` (#2405). The request ID remains the provider
+or carries an unknown name proves neither and ends bounded as
+`outcome_unknown` with reason `unknown`, instead of burning attempts as
+`provider_rejected`; it does not assert a payload change (#2405). The request ID remains the provider
 idempotency key. ADR-0122 accepts duplicate suppression
 within the provider's 24-hour retention and possible duplication after that
 boundary for longer-lived notices, including the 14-day near-expiry window.

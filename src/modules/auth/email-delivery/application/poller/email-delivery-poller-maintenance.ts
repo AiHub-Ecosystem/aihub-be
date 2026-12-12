@@ -290,6 +290,9 @@ export class EmailDeliveryPollerMaintenance {
    * key, which would duplicate the delivered email. The terminal code
    * `payload_changed_suppressed` distinguishes that known suppression from
    * `outcome_unknown`, where no handoff outcome was ever recorded (#2405).
+   * `unclassified` means the `409` body proved neither conflict, so the row
+   * ends bounded as `outcome_unknown` with reason `unknown` rather than
+   * asserting a payload change or assuming a safe concurrent retry.
    */
   async recordIdempotencyConflict(
     request: EmailDeliveryRequestRecord,
@@ -311,12 +314,21 @@ export class EmailDeliveryPollerMaintenance {
       );
       return 'deferred';
     }
-    const input = {
-      id: request.id,
-      failedAt: at,
-      errorCode: 'payload_changed_suppressed',
-      owner: this.options.owner,
-    } as const;
+    const input =
+      conflict === 'unclassified'
+        ? ({
+            id: request.id,
+            failedAt: at,
+            errorCode: 'outcome_unknown',
+            outcomeUnknownReason: 'unknown',
+            owner: this.options.owner,
+          } as const)
+        : ({
+            id: request.id,
+            failedAt: at,
+            errorCode: 'payload_changed_suppressed',
+            owner: this.options.owner,
+          } as const);
     // Remembered until the write lands: a rejected write leaves the row queued,
     // and the next pass settles it before it can claim anything.
     this.pendingConflictFailures.set(request.id, {

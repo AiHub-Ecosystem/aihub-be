@@ -191,12 +191,13 @@ First steps:
    provider declined the API request; `provider_permanent_rejection` means a
    `400` or `422` response ended the request after one attempt;
    `payload_changed_suppressed` means Resend stored an earlier handoff under
-   the stable key with a different payload (or the `409` body could not be
-   classified), so the earlier version may have been delivered and the
+   the stable key with a different payload, so the earlier version may have
+   been delivered and the
    re-rendered version was suppressed instead of being sent again under a
    fresh key, which would duplicate it (#2405);
    `outcome_unknown` means the outcome is not known: a process died after
-   reserving the last attempt (see above), so
+   reserving the last attempt (see above), or a `409` conflict could not be
+   classified (reason `unknown`), so
    an earlier attempt may have been delivered; `payload_unreadable` means the stored payload
    never reached the provider because it was corrupt or invalid;
    `key_unavailable` means its envelope named a key version the instance no
@@ -268,9 +269,10 @@ Its bounded body parser discards raw provider response content.
   Missing, malformed, zero, short, and past values use the 60-second minimum.
   The recovery guarantee and changed-payload classification appear below.
 - Any other `409` — including one whose body is truncated, unparseable, or
-  carries an unknown name — takes the bounded payload-changed path below and
-  ends the request as `payload_changed_suppressed` at once (#2405). It is
-  never burned through `provider_rejected` attempts.
+  carries an unknown name — proves neither documented conflict, so it ends
+  the request bounded as `outcome_unknown` with reason `unknown` at once
+  (#2405). It is never burned through `provider_rejected` attempts, and no
+  payload change is asserted without evidence.
 - Other non-success responses, including unclassified `4xx` other than `409`,
   retain the normal bounded retry schedule and `provider_rejected` code.
 
@@ -407,8 +409,9 @@ the earlier version may have been delivered, and the request ends at once as
 `failed` with `payload_changed_suppressed` and alerts with that code. The
 re-rendered payload is not sent under a fresh key, which would deliver a
 second copy; the distinct code separates this known suppression from
-`outcome_unknown`. A `409` whose body cannot be classified takes the same
-bounded path. If the store rejects that write, the poller keeps retrying it at
+`outcome_unknown`. A `409` whose body cannot be classified instead ends
+bounded as `outcome_unknown` with reason `unknown`, without asserting that
+the payload changed. If the store rejects that write, the poller keeps retrying it at
 the start of each pass and claims nothing until it lands.
 
 The crash window before the first handoff record is staged is a bounded

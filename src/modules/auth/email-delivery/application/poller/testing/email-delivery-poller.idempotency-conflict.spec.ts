@@ -211,7 +211,7 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
     expect(reported).toEqual(['payload_changed_suppressed']);
   });
 
-  it('fails an unrecognised 409 as payload_changed_suppressed instead of burning provider_rejected attempts (#2405)', async () => {
+  it('fails an unrecognised 409 as outcome_unknown instead of burning provider_rejected attempts (#2405)', async () => {
     const sender = new RecordingSender();
     sender.response = { status: 409, retryAfter: undefined };
     const { poller, store } = harness({ sender });
@@ -222,7 +222,7 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
     expect(summary.failed).toBe(1);
     expect(store.attempts).toEqual([]);
     expect(store.failed).toEqual([
-      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
+      { id: ROW_ID, errorCode: 'outcome_unknown' },
     ]);
   });
 });

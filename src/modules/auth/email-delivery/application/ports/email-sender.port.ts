@@ -26,9 +26,15 @@ export interface EmailDispatchOptions {
  * Which idempotency conflict a provider `409` reported (#441). `concurrent`
  * means a request under the same key is still being processed; `payload_changed`
  * means an earlier request under the key carried a different payload, so that
- * earlier handoff may already have been accepted.
+ * earlier handoff may already have been accepted. `unclassified` is never
+ * reported by an adapter from a parsed body: the poller synthesizes it when a
+ * `409` body is truncated, unparseable, or carries an unknown name, so neither
+ * concurrent nor payload-changed is asserted without evidence (#2405).
  */
-export type EmailIdempotencyConflict = 'concurrent' | 'payload_changed';
+export type EmailIdempotencyConflict =
+  | 'concurrent'
+  | 'payload_changed'
+  | 'unclassified';
 
 /** The response metadata dispatch policy may inspect or retain. */
 export interface EmailProviderResponse {

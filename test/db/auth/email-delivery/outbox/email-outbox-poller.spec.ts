@@ -353,6 +353,7 @@ interface Row {
   readonly payload_ciphertext: string | null;
   readonly cancel_reason: string | null;
   readonly last_error_code: string | null;
+  readonly outcome_unknown_reason: string | null;
   readonly last_attempt_at: Date | null;
   readonly first_provider_handoff_at: Date | null;
   readonly completed_at: Date | null;
@@ -366,6 +367,7 @@ interface Row {
 async function rowOf(id: string): Promise<Row> {
   const result = await pool.query<Row>(
     `SELECT status, attempts, payload_ciphertext, cancel_reason, last_error_code,
+            outcome_unknown_reason,
             last_attempt_at, first_provider_handoff_at, completed_at, lease_owner, lease_expires_at,
             failure_reported_at, organization_id, inviter_id
      FROM email_delivery_requests WHERE id = $1`,
@@ -2192,7 +2194,7 @@ describe('email outbox dispatch poller', () => {
   });
 
   describe('payload-changed suppression (#2405)', () => {
-    it('fails an unclassifiable 409 as payload_changed_suppressed and erases the payload', async () => {
+    it('fails an unclassifiable 409 as outcome_unknown and erases the payload (#2405)', async () => {
       const seeded = await seedRequest();
       const sender = new RecordingSender();
       sender.response = { status: 409, retryAfter: undefined };
@@ -2202,7 +2204,8 @@ describe('email outbox dispatch poller', () => {
       expect(summary.failed).toBe(1);
       expect(await rowOf(seeded.id)).toMatchObject({
         status: 'failed',
-        last_error_code: 'payload_changed_suppressed',
+        last_error_code: 'outcome_unknown',
+        outcome_unknown_reason: 'unknown',
         payload_ciphertext: null,
         attempts: 1,
       });

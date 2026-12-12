@@ -459,7 +459,7 @@ Each queued email is handed off once, under a stable delivery identifier.
 If the provider's acknowledgement of that handoff is lost and the details
 used to render the email change before the retry — the account address, an
 Organization name, or the Customer Web address — the version already handed
-off is the one delivered, and the re-rendered version is not sent again. The
+off is the one the provider accepted, and the re-rendered version is not sent again. The
 link in a credential email still carries the same one-time token; if it does
 not work, use the existing resend or password-recovery flow to request a
 fresh email.
