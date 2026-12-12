@@ -64,7 +64,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'optional',
     requestSchema: CreateOrganizationRequestSchema,
     responseSchema: CreateOrganizationResponseSchema,
-    errorStatuses: [400, 401, 409, 429, 500],
+    errorStatuses: [400, 401, 409, 429, 500, 503],
   },
   'organizations.rename': {
     openApi: {
@@ -91,7 +91,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: RenameOrganizationRequestSchema,
     responseSchema: RenameOrganizationResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.me.members.list': {
     openApi: {
@@ -134,7 +134,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: OrganizationRosterResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.members.list': {
     openApi: {
@@ -193,7 +193,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: OrganizationMembershipListResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.invitations.list': {
     openApi: {
@@ -241,7 +241,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: ListOpenOrganizationInvitationsResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.invitations.create': {
     openApi: {
@@ -307,7 +307,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: null,
-    errorStatuses: [401, 403, 404, 429, 500],
+    errorStatuses: [401, 403, 404, 429, 500, 503],
   },
   'organizations.invitations.accept': {
     openApi: {
@@ -323,7 +323,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: AcceptOrganizationInvitationRequestSchema,
     responseSchema: AcceptOrganizationInvitationResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500],
+    errorStatuses: [400, 401, 403, 429, 500, 503],
   },
   'organizations.members.change_role': {
     openApi: {
@@ -340,7 +340,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: OrganizationMembershipMutationRequestSchema,
     responseSchema: OrganizationMembershipMutationResponseSchema,
-    errorStatuses: [400, 401, 403, 404, 409, 429, 500],
+    errorStatuses: [400, 401, 403, 404, 409, 429, 500, 503],
   },
   'organizations.members.disable': {
     openApi: {
@@ -357,7 +357,7 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: OrganizationMembershipMutationResponseSchema,
-    errorStatuses: [400, 401, 403, 404, 409, 429, 500],
+    errorStatuses: [400, 401, 403, 404, 409, 429, 500, 503],
   },
   'organizations.members.transfer': {
     openApi: {
@@ -374,6 +374,6 @@ export const ORGANIZATION_MEMBERS_PUBLIC_ROUTES = {
     idempotency: 'none',
     requestSchema: null,
     responseSchema: OrganizationMembershipMutationResponseSchema,
-    errorStatuses: [400, 401, 403, 404, 409, 429, 500],
+    errorStatuses: [400, 401, 403, 404, 409, 429, 500, 503],
   },
 } as const;

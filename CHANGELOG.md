@@ -9,6 +9,40 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.21.0] - 2026-12-13
+
+### Added
+
+- Every Bearer-authenticated route now bounds User Access JWT verification
+  before the signature is checked (ADR-0253). Attempts whose token is refused
+  are counted per caller address (an IPv6 caller by its /64); after 120 in 60
+  seconds that address receives `429 RATE_LIMITED` with `Retry-After`
+  before its token is read, until the window ends. A token that verifies is
+  not counted, so valid traffic from a shared address is unaffected. When a
+  process already has its verification capacity in flight, a request answers
+  retryable `503 SERVICE_OVERLOADED` with `Retry-After`. Both codes already
+  existed; clients that honour `error.retryable` need no change.
+- The organization, membership and invitation routes that omitted it now
+  document `503`, which the Bearer boundary could already return. The
+  matching `/v1` change ships as 1.28.0.
+
+## [1.28.0] - 2026-12-13
+
+### Added
+
+- Every Bearer-authenticated route now bounds User Access JWT verification
+  before the signature is checked (ADR-0253). Attempts whose token is refused
+  are counted per caller address (an IPv6 caller by its /64); after 120 in 60
+  seconds that address receives `429 RATE_LIMITED` with `Retry-After`
+  before its token is read, until the window ends. A token that verifies is
+  not counted, so valid traffic from a shared address is unaffected. When a
+  process already has its verification capacity in flight, a request answers
+  retryable `503 SERVICE_OVERLOADED` with `Retry-After`. Both codes already
+  existed; clients that honour `error.retryable` need no change.
+- The organization, membership and invitation routes that omitted it now
+  document `503`, which the Bearer boundary could already return. The
+  matching `/v2` change ships as 2.21.0.
+
 ## [2.20.0] - 2026-12-10
 
 ### Changed
