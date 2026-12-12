@@ -21,6 +21,7 @@ const PRODUCTION_DEPLOYMENT_ONLY_VARIABLES = new Set([
   'AIHUB_SANDBOX_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
   'AIHUB_SANDBOX_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
   'AIHUB_SANDBOX_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',
+  'AIHUB_SANDBOX_SENTRY_DSN',
   'AIHUB_DATABASE_NETWORK',
   'AIHUB_APP_PORT',
   'AIHUB_SOCKET_DIR',
@@ -234,6 +235,19 @@ describe('CI boot configuration', () => {
     expect(compose.slice(sandboxIndex, sandboxEnd)).toMatch(
       /AIHUB_SANDBOX_ORG_IDS:\s*\$\{AIHUB_SANDBOX_ORG_IDS:-\}/,
     );
+  });
+
+  it('gives the Sentry DSN to the sandbox app only (#465 pilot)', () => {
+    const compose = readFileSync('docker-compose.production.yml', 'utf8');
+    const sandboxIndex = compose.indexOf('  app-sandbox:');
+    const sandboxEnd = compose.indexOf('\nnetworks:', sandboxIndex);
+
+    expect(productionAppEnvironmentNames()).not.toContain('SENTRY_DSN');
+    expect(
+      compose
+        .slice(sandboxIndex, sandboxEnd)
+        .match(/SENTRY_DSN: \$\{AIHUB_SANDBOX_SENTRY_DSN:-\}/g),
+    ).toHaveLength(2);
   });
 
   it('pins each compose service to its intended database scope and fails if the sandbox override is removed', () => {
