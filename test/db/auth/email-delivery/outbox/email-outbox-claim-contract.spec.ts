@@ -257,4 +257,44 @@ describe('every email outbox claim-owned mutation (#1348)', () => {
       ).toMatchObject(contract.expected);
     },
   );
+
+  it('stages a later provider ID without replacing the first timestamp or a staged ID (#2405)', async () => {
+    const id = await seedLeaseRequest(pool);
+    await store.claim({ owner: OWNER_A, limit: 1, now: NOW, leaseMs: 60_000 });
+    const firstAt = new Date(NOW.getTime() + 1_000);
+    expect(
+      await store.recordFirstProviderHandoff({
+        id,
+        owner: OWNER_A,
+        handedOffAt: firstAt,
+        providerMessageId: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      await store.recordFirstProviderHandoff({
+        id,
+        owner: OWNER_A,
+        handedOffAt: new Date(NOW.getTime() + 2_000),
+        providerMessageId: 'retry-provider-id',
+      }),
+    ).toBe(false);
+    expect(
+      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({
+      firstProviderHandoffAt: firstAt,
+      providerMessageId: 'retry-provider-id',
+    });
+
+    expect(
+      await store.recordFirstProviderHandoff({
+        id,
+        owner: OWNER_A,
+        handedOffAt: new Date(NOW.getTime() + 3_000),
+        providerMessageId: 'other-provider-id',
+      }),
+    ).toBe(false);
+    expect(
+      await client.emailDeliveryRequest.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({ providerMessageId: 'retry-provider-id' });
+  });
 });

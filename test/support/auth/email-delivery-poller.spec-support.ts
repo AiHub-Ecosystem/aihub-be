@@ -124,7 +124,17 @@ export class FakeStore implements EmailDispatchPollerPort {
     handedOffAt: Date;
     providerMessageId: string | undefined;
   }): Promise<boolean> {
-    if (this.firstHandoffs.has(input.id)) return false;
+    if (this.firstHandoffs.has(input.id)) {
+      // A later accepted retry still stages its provider ID durably, without
+      // replacing a different ID that is already staged (#2339).
+      if (
+        input.providerMessageId !== undefined &&
+        !this.providerMessageIds.has(input.id)
+      ) {
+        this.providerMessageIds.set(input.id, input.providerMessageId);
+      }
+      return false;
+    }
     this.firstHandoffs.add(input.id);
     if (input.providerMessageId !== undefined) {
       this.providerMessageIds.set(input.id, input.providerMessageId);

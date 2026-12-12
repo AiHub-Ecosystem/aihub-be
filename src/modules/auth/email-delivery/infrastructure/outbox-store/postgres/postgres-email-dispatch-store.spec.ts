@@ -50,6 +50,35 @@ describe('PostgresEmailDispatchStore', () => {
     });
   });
 
+  it('stages a retry provider ID after the first handoff timestamp, preserving it (#2405)', async () => {
+    const updateMany = jest
+      .fn()
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    const store = new PostgresEmailDispatchStore({
+      emailDeliveryRequest: { updateMany },
+    } as never);
+
+    await expect(
+      store.recordFirstProviderHandoff({
+        id: ROW_ID,
+        owner: 'instance-a',
+        handedOffAt: RETRY_AT,
+        providerMessageId: 'provider-retry-id',
+      }),
+    ).resolves.toBe(false);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(updateMany).toHaveBeenLastCalledWith({
+      where: {
+        id: ROW_ID,
+        status: 'queued',
+        leaseOwner: 'instance-a',
+        providerMessageId: null,
+      },
+      data: { providerMessageId: 'provider-retry-id' },
+    });
+  });
+
   it('persists refund intent before committing the attempt refund', async () => {
     const updateMany = jest
       .fn()

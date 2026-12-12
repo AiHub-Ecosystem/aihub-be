@@ -246,10 +246,16 @@ export class EmailDeliveryPollerDispatchSteps {
       return 'configuration_failure';
     }
 
-    if (response.status === 409 && response.idempotencyConflict !== undefined) {
+    // Every send carries the row's stable key, and the provider's documented
+    // 409s are both idempotency conflicts. A 409 whose body cannot be
+    // classified (truncated, unparseable, unknown name) therefore takes the
+    // bounded payload-changed path rather than burning attempts as
+    // `provider_rejected` for an email that may already have been handed off
+    // once (#2405).
+    if (response.status === 409) {
       return this.maintenance.recordIdempotencyConflict(
         request,
-        response.idempotencyConflict,
+        response.idempotencyConflict ?? 'payload_changed',
         responseReceivedAt,
         response.retryAfter,
         reservationGeneration,

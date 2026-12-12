@@ -2,7 +2,7 @@
 
 - Status: Accepted; transaction-handle boundary amended by [ADR-0083](0083-email-delivery-transaction-handle-lifetime.md); authentication rate limits amended by [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md); dispatch ordering and credential-expiry cancellation alerts amended by [ADR-0117](0117-prioritize-and-pace-email-outbox-dispatch.md); daily reservation accounting amended by [ADR-0119](0119-shared-durable-email-daily-budget.md); actionability and stale cancellation for a request without a credential amended by [ADR-0120](0120-notification-event-catalog.md); provider-wide failure attempts and retry behavior amended by [ADR-0122](0122-provider-wide-email-outage-backoff.md); payload envelope binding amended by [issue #439](https://github.com/AiHub-Ecosystem/aihub-be/issues/439); unavailable key-version handling and retention amended by [issue #266](https://github.com/AiHub-Ecosystem/aihub-be/issues/266); accepted addresses amended by [ADR-0124](0124-one-email-address-has-one-canonical-form.md); request-boundary backpressure amended by [issue #635](https://github.com/AiHub-Ecosystem/aihub-be/issues/635); provider response classification amended by [issue #449](https://github.com/AiHub-Ecosystem/aihub-be/issues/449); credential expiry rechecked at provider handoff amended by [issue #1034](https://github.com/AiHub-Ecosystem/aihub-be/issues/1034); Organization Invitation email copy and payload amended by [ADR-0121](0121-organization-name-in-invitation-email.md); WAL-triggered dispatch amended by [ADR-0153](0153-wal-triggered-email-delivery.md); Redis-as-queue rule given one scoped exception, the Speaking grading job execution queue, by [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md); cancel reasons, suspended-Organization invitations, request traceability, and idempotency-conflict classification amended by [issue #441](https://github.com/AiHub-Ecosystem/aihub-be/issues/441)
 - Date: 2026-10-05
-- Amended by: [ADR-0241](0241-bounded-email-dispatch-lease-protection.md) (dispatch lease validity and bounded recovery; implemented locally, release pending).
+- Amended by: [ADR-0241](0241-bounded-email-dispatch-lease-protection.md) (dispatch lease validity and bounded recovery; implemented locally, release pending); [issue #2405](https://github.com/AiHub-Ecosystem/aihub-be/issues/2405) (payload-changed conflict classification and the first-attempt handoff crash window).
 - Related issue: [#230](https://github.com/AiHub-Ecosystem/aihub-be/issues/230)
 - Amends: [ADR-0025](0025-password-recovery-boundary.md) (email delivery only), [ADR-0038](0038-bearer-management-idempotency-scope.md) (invitation email delivery only)
 
@@ -50,13 +50,37 @@ unrefunded third reservation can end as terminal `outcome_unknown` after lease
 expiry. This boundary is accepted in #1390.
 
 A changed payload under the key ends the request as `failed` with
-`outcome_unknown`, because the earlier attempt may have been delivered. An
-unclassified `409` retains bounded `provider_rejected` retries. The request ID
-remains the provider idempotency key. ADR-0122 accepts duplicate suppression
+`payload_changed_suppressed`, because Resend stores a successful keyed
+request: a different payload under the same key proves an earlier handoff was
+stored by the provider. Sending the re-rendered payload under a fresh key
+would deliver a second copy, so the re-rendered content stays suppressed and
+the stable key is retained (ADR-0122); the distinct terminal code separates
+that known suppression — earlier content delivered, new content not sent —
+from `outcome_unknown`, where no handoff outcome was ever recorded. Every
+send carries the stable key and the provider's documented `409` responses
+are idempotency conflicts, so a `409` whose body is truncated, unparseable,
+or carries an unknown name takes the same bounded
+`payload_changed_suppressed` path instead of burning attempts as
+`provider_rejected` (#2405). The request ID remains the provider
+idempotency key. ADR-0122 accepts duplicate suppression
 within the provider's 24-hour retention and possible duplication after that
 boundary for longer-lived notices, including the 14-day near-expiry window.
 Credential actionability, expiry, per-kind stale settlement, queued-age signals,
 and first-handoff evidence continue to apply through repeated deferral.
+
+The first-attempt crash window is an accepted bounded tradeoff (#2405). The
+attempt is spent before the provider call so the three-attempt cap is hard,
+and a process that dies — or a staging write that fails — after the provider
+response arrives but before the first-handoff record commits leaves no
+durable evidence of that handoff; the attempt stays spent, unlike a
+transport error classified in-process. A live process still gets a second
+durable write in the acceptance transition, and a later accepted retry
+stages its provider ID while preserving the first-handoff timestamp
+(#2339), so recovery can settle without sending again. Only repeated
+deaths in that narrow window can exhaust a delivered email into
+`outcome_unknown`. Refunding unrecorded attempts on recovery was rejected:
+it would break the hard cap and could send past three provider calls.
+This matches the bounded recovery accepted in ADR-0241.
 
 ## Payload binding (#439)
 
@@ -110,7 +134,7 @@ It emits one bounded credential-configuration alert per poller until a send is
 accepted. Response `429` also does not consume an attempt and is deferred for
 the provider's `Retry-After` delta-seconds or HTTP date, with a 60-second default
 when the header is absent or invalid. Other non-success statuses, including
-unclassified `4xx`, use the existing bounded retry policy and
+unclassified `4xx` other than `409`, use the existing bounded retry policy and
 `provider_rejected` code.
 
 Each existing application instance runs the poller against its own environment database (Production or Sandbox). PostgreSQL claims use `FOR UPDATE SKIP LOCKED` plus a lease to coordinate concurrent instances; the stable provider idempotency key covers retries after an uncertain handoff. No separate worker container is added. On provider acceptance, retry exhaustion, or cancellation, the encrypted message payload is erased while delivery state and attempt evidence remain available for operations. Terminal `failed` items produce a safe structured event and metric and trigger an alert; logs contain no email address, token, message body, or raw provider response. Cancellations remain routine except when a queued credential expires before dispatch; [ADR-0117](0117-prioritize-and-pace-email-outbox-dispatch.md) adds a bounded alert signal for `credential_expired`.

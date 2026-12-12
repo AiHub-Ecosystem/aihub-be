@@ -284,9 +284,12 @@ export class EmailDeliveryPollerMaintenance {
    * A reused provider key is never a definitive rejection (#441). `concurrent`
    * means the provider is still processing an earlier attempt under the key, so
    * its reserved attempt is refunded before deferral (#1390). `payload_changed`
-   * means an earlier attempt under the key reached the provider and may have
-   * been delivered, so the request ends as `outcome_unknown`, which alerts,
-   * rather than being sent again.
+   * means an earlier attempt under the key was stored by the provider with a
+   * different payload, so that handoff may already have been delivered and the
+   * re-rendered content is suppressed rather than sent again under a fresh
+   * key, which would duplicate the delivered email. The terminal code
+   * `payload_changed_suppressed` distinguishes that known suppression from
+   * `outcome_unknown`, where no handoff outcome was ever recorded (#2405).
    */
   async recordIdempotencyConflict(
     request: EmailDeliveryRequestRecord,
@@ -311,8 +314,7 @@ export class EmailDeliveryPollerMaintenance {
     const input = {
       id: request.id,
       failedAt: at,
-      errorCode: 'outcome_unknown',
-      outcomeUnknownReason: 'payload_changed_conflict',
+      errorCode: 'payload_changed_suppressed',
       owner: this.options.owner,
     } as const;
     // Remembered until the write lands: a rejected write leaves the row queued,

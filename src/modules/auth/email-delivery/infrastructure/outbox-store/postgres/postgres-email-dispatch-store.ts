@@ -219,7 +219,22 @@ export class PostgresEmailDispatchStore
           : { providerMessageId: input.providerMessageId }),
       },
     });
-    return result.count === 1;
+    if (result.count === 1) return true;
+    if (input.providerMessageId !== undefined) {
+      // An earlier handoff already recorded the timestamp without an ID
+      // (#2339): stage this accepted retry's ID, preserving the original
+      // timestamp and never replacing a different staged ID.
+      await this.client.emailDeliveryRequest.updateMany({
+        where: {
+          id: input.id,
+          status: 'queued',
+          leaseOwner: input.owner,
+          providerMessageId: null,
+        },
+        data: { providerMessageId: input.providerMessageId },
+      });
+    }
+    return false;
   }
 
   async markProviderAccepted(input: {

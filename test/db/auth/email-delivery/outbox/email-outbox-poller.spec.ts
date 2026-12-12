@@ -2191,6 +2191,25 @@ describe('email outbox dispatch poller', () => {
     );
   });
 
+  describe('payload-changed suppression (#2405)', () => {
+    it('fails an unclassifiable 409 as payload_changed_suppressed and erases the payload', async () => {
+      const seeded = await seedRequest();
+      const sender = new RecordingSender();
+      sender.response = { status: 409, retryAfter: undefined };
+
+      const summary = await poller(OWNER_A, sender).runOnce();
+
+      expect(summary.failed).toBe(1);
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'failed',
+        last_error_code: 'payload_changed_suppressed',
+        payload_ciphertext: null,
+        attempts: 1,
+      });
+      expect(sender.sends).toHaveLength(1);
+    });
+  });
+
   describe.each<EmailProviderResponse>([
     { status: 429, retryAfter: '1' },
     { status: 409, retryAfter: '60', idempotencyConflict: 'concurrent' },

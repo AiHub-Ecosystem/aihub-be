@@ -116,6 +116,36 @@ describe('EmailDeliveryPoller', () => {
     expect(store.acceptedProviderMessageIds).toEqual([providerMessageId]);
   });
 
+  it('stages a successful retry provider ID after an earlier handoff and recovers without resending (#2339, #2405)', async () => {
+    let currentMs = NOW.getTime();
+    const { poller, store, sender } = harness({
+      now: () => new Date(currentMs),
+    });
+    store.claimResult = [claimed()];
+    sender.response = { status: 503, retryAfter: undefined };
+
+    expect((await poller.runOnce()).deferred).toBe(1);
+    expect(store.providerMessageIds.get(ROW_ID)).toBeUndefined();
+
+    currentMs += 60_000;
+    sender.response = {
+      status: 200,
+      retryAfter: undefined,
+      providerMessageId: 'provider-retry-id',
+    };
+    store.failMarkProviderAccepted = 1;
+    await poller.runOnce();
+
+    expect(store.providerMessageIds.get(ROW_ID)).toBe('provider-retry-id');
+    expect(store.accepted).toEqual([]);
+
+    store.claimResult = [claimed({ providerMessageId: 'provider-retry-id' })];
+    await poller.runOnce();
+
+    expect(sender.sends).toHaveLength(2);
+    expect(store.acceptedProviderMessageIds).toEqual(['provider-retry-id']);
+  });
+
   it.each(['missing', 'malformed'] as const)(
     'settles accepted messages and reports a %s provider ID',
     async (reason) => {

@@ -34,7 +34,12 @@ export interface EmailDispatchClaimPort {
 }
 
 export interface EmailDispatchAttemptOutcomePort {
-  /** Fenced, durable first confirmed handoff; false when already recorded. */
+  /**
+   * Fenced, durable first confirmed handoff; true only when this call records
+   * the first-handoff timestamp. A later accepted retry may still stage its
+   * provider message ID while preserving that timestamp, and never replaces a
+   * different staged ID (#2339).
+   */
   recordFirstProviderHandoff(input: {
     readonly id: string;
     readonly owner: string;

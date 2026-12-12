@@ -18,6 +18,7 @@ import {
   NOW,
   ROW_ID,
   RecordingSender,
+  VERIFICATION_PAYLOAD,
   claimed,
   harness,
   sealed,
@@ -186,7 +187,7 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
     expect(sender.sends).toHaveLength(1);
   });
 
-  it('fails a changed-payload conflict as outcome_unknown at once and reports it', async () => {
+  it('fails a changed-payload conflict as payload_changed_suppressed at once and reports it (#2405)', async () => {
     const sender = new RecordingSender();
     sender.response = {
       status: 409,
@@ -205,21 +206,23 @@ describe('EmailDeliveryPoller idempotency conflicts (#441)', () => {
     expect(summary.failed).toBe(1);
     expect(store.attempts).toEqual([]);
     expect(store.failed).toEqual([
-      { id: ROW_ID, errorCode: 'outcome_unknown' },
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
     ]);
-    expect(reported).toEqual(['outcome_unknown']);
+    expect(reported).toEqual(['payload_changed_suppressed']);
   });
 
-  it('keeps an unrecognised 409 on the bounded provider_rejected retry', async () => {
+  it('fails an unrecognised 409 as payload_changed_suppressed instead of burning provider_rejected attempts (#2405)', async () => {
     const sender = new RecordingSender();
     sender.response = { status: 409, retryAfter: undefined };
     const { poller, store } = harness({ sender });
     store.claimResult = [claimed()];
 
-    await poller.runOnce();
+    const summary = await poller.runOnce();
 
-    expect(store.attempts).toEqual([
-      { id: ROW_ID, errorCode: 'provider_rejected' },
+    expect(summary.failed).toBe(1);
+    expect(store.attempts).toEqual([]);
+    expect(store.failed).toEqual([
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
     ]);
   });
 });
@@ -251,7 +254,7 @@ class KeyRememberingResend implements EmailSenderPort {
           };
     }
     this.payloadByKey.set(key, payload);
-    this.deliveries.push(message.subject);
+    this.deliveries.push(payload);
     if (this.loseResponses > 0) {
       this.loseResponses -= 1;
       throw new EmailProviderTransportError();
@@ -267,7 +270,7 @@ describe('EmailDeliveryPoller lost acknowledgement across a restart (#441)', () 
     apiKeyIds: ['key_a'],
   };
 
-  it('records outcome_unknown when a renamed Organization changes the retried notice', async () => {
+  it('records payload_changed_suppressed when a renamed Organization changes the retried notice', async () => {
     const store = new FakeStore();
     let currentMs = NOW.getTime();
     const now = (): Date => new Date(currentMs);
@@ -320,8 +323,122 @@ describe('EmailDeliveryPoller lost acknowledgement across a restart (#441)', () 
     expect(resend.deliveries).toHaveLength(1);
     expect(store.accepted).toEqual([]);
     expect(store.failed).toEqual([
-      { id: ROW_ID, errorCode: 'outcome_unknown' },
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
     ]);
-    expect(reported).toEqual(['outcome_unknown']);
+    expect(reported).toEqual(['payload_changed_suppressed']);
+  });
+
+  interface LiveFacts {
+    email: string;
+    organizationName: string;
+    customerWebBaseUrl: string;
+  }
+
+  function lostAckHarness(): {
+    store: FakeStore;
+    resend: KeyRememberingResend;
+    reported: string[];
+    live: LiveFacts;
+    startProcess: (
+      payload: Parameters<typeof sealed>[0],
+    ) => EmailDeliveryPoller;
+    advanceMs: (ms: number) => void;
+  } {
+    const store = new FakeStore();
+    let currentMs = NOW.getTime();
+    const now = (): Date => new Date(currentMs);
+    const live: LiveFacts = {
+      email: 'owner@example.com',
+      organizationName: 'Resonance',
+      customerWebBaseUrl: 'https://old.example.com',
+    };
+    const notices: EmailNoticeResolvers = {
+      apiKeyNearExpiry: {
+        resolve: async () => ({
+          email: live.email,
+          organizationId: 'org_123',
+          organizationName: live.organizationName,
+          apiKeys: [
+            { id: 'key_a', name: 'Batch grader', expiresAt: new Date(NOW) },
+          ],
+        }),
+      },
+    };
+    const resend = new KeyRememberingResend();
+    resend.loseResponses = 1;
+    const reported: string[] = [];
+    const startProcess = (
+      payload: Parameters<typeof sealed>[0],
+    ): EmailDeliveryPoller =>
+      new EmailDeliveryPoller(
+        store,
+        new FakeCredentials(),
+        sealed(payload),
+        resend,
+        new FakeEmailSendRateLimiter(),
+        new FakeEmailProviderOutageCircuit(),
+        now,
+        { hash: () => 'a'.repeat(64) },
+        {
+          owner: 'instance-a',
+          notices,
+          customerWebBaseUrl: live.customerWebBaseUrl,
+          onTerminalFailure: (failure) => reported.push(failure.errorCode),
+        },
+      );
+    return {
+      store,
+      resend,
+      reported,
+      live,
+      startProcess,
+      advanceMs: (ms: number) => {
+        currentMs += ms;
+      },
+    };
+  }
+
+  it('records payload_changed_suppressed when the account email changes between attempts (near-expiry, #2405)', async () => {
+    const { store, resend, reported, live, startProcess, advanceMs } =
+      lostAckHarness();
+    store.claimResult = [claimed({ kind: 'api_key_near_expiry_notification' })];
+
+    const first = await startProcess(PAYLOAD).runOnce();
+    expect(first.deferred).toBe(1);
+    expect(resend.deliveries[0]).toContain('owner@example.com');
+
+    live.email = 'new-owner@example.com';
+    advanceMs(60 * 60_000);
+    const second = await startProcess(PAYLOAD).runOnce();
+
+    expect(second.failed).toBe(1);
+    expect(resend.deliveries).toHaveLength(1);
+    expect(store.failed).toEqual([
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
+    ]);
+    expect(reported).toEqual(['payload_changed_suppressed']);
+  });
+
+  it('records payload_changed_suppressed when the base URL changes between attempts (credential kind, #2405)', async () => {
+    const { store, resend, reported, live, startProcess, advanceMs } =
+      lostAckHarness();
+    store.claimResult = [claimed({ kind: 'verification_email' })];
+
+    const first = await startProcess(VERIFICATION_PAYLOAD).runOnce();
+    expect(first.deferred).toBe(1);
+    expect(resend.deliveries[0]).toContain('https://old.example.com');
+
+    live.customerWebBaseUrl = 'https://new.example.com';
+    advanceMs(60_000);
+    const second = await startProcess(VERIFICATION_PAYLOAD).runOnce();
+
+    expect(second.failed).toBe(1);
+    expect(resend.deliveries).toHaveLength(1);
+    expect(resend.deliveries[0]).toContain('https://old.example.com');
+    expect(resend.deliveries[0]).not.toContain('https://new.example.com');
+    expect(store.failed).toEqual([
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
+    ]);
+    expect(reported).toEqual(['payload_changed_suppressed']);
   });
 });

@@ -127,7 +127,7 @@ describe('EmailDeliveryPoller conflict whose terminal write is rejected (#441)',
     store.claimResult = [];
     await poller.runOnce();
     expect(store.failed).toEqual([
-      { id: ROW_ID, errorCode: 'outcome_unknown' },
+      { id: ROW_ID, errorCode: 'payload_changed_suppressed' },
     ]);
     expect(sender.sends).toHaveLength(1);
   });

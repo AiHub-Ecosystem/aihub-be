@@ -190,10 +190,13 @@ First steps:
    ran past the five-second provider timeout; `provider_rejected` means the
    provider declined the API request; `provider_permanent_rejection` means a
    `400` or `422` response ended the request after one attempt;
+   `payload_changed_suppressed` means Resend stored an earlier handoff under
+   the stable key with a different payload (or the `409` body could not be
+   classified), so the earlier version may have been delivered and the
+   re-rendered version was suppressed instead of being sent again under a
+   fresh key, which would duplicate it (#2405);
    `outcome_unknown` means the outcome is not known: a process died after
-   reserving the last attempt (see above), or Resend reported an idempotency
-   conflict for the key (see
-   [Provider-wide outage backoff](#provider-wide-outage-backoff-adr-0122-410)), so
+   reserving the last attempt (see above), so
    an earlier attempt may have been delivered; `payload_unreadable` means the stored payload
    never reached the provider because it was corrupt or invalid;
    `key_unavailable` means its envelope named a key version the instance no
@@ -264,8 +267,12 @@ Its bounded body parser discards raw provider response content.
   extended by a longer valid `Retry-After` delta-seconds value or HTTP date.
   Missing, malformed, zero, short, and past values use the 60-second minimum.
   The recovery guarantee and changed-payload classification appear below.
-- Other non-success responses, including unclassified `4xx`, retain the normal
-  bounded retry schedule and `provider_rejected` code.
+- Any other `409` — including one whose body is truncated, unparseable, or
+  carries an unknown name — takes the bounded payload-changed path below and
+  ends the request as `payload_changed_suppressed` at once (#2405). It is
+  never burned through `provider_rejected` attempts.
+- Other non-success responses, including unclassified `4xx` other than `409`,
+  retain the normal bounded retry schedule and `provider_rejected` code.
 
 ### Release order for the permanent rejection code
 
@@ -275,6 +282,14 @@ the reader's accepted vocabulary in a reader-only release while continuing to
 write `provider_rejected`. After that release is deployed to every instance,
 release the writer that stores `provider_permanent_rejection` for `400` and
 `422`. Do not deploy the new writer while any older reader remains active.
+
+### Release order for the payload-changed suppression code (#2405)
+
+`last_error_code` is validated against each image's accepted vocabulary, so
+the writer that stores `payload_changed_suppressed` ships only after a
+reader release that accepts the code without writing it is deployed to
+every instance. Do not deploy the writer while an older reader remains
+active: it would reject the terminal-failure claim for such a row.
 
 The configuration pause and its one-alert suppression are per poller process.
 If several application instances independently observe the same credential
@@ -385,11 +400,28 @@ the three-attempt cap without a durable classified refund.
 
 Resend answers `invalid_idempotent_request` when the retry's payload differs
 from the earlier attempt's, for example because a near-expiry notice re-read
-a renamed Organization. The earlier attempt reached the provider and may have
-been delivered, so the request ends at once as `failed` with `outcome_unknown`
-and alerts. If the store rejects that write, the poller keeps retrying it at
-the start of each pass and claims nothing until it lands. A `409` without
-either name keeps the bounded `provider_rejected` retry.
+a renamed Organization or a changed account address, or because a credential
+email's Customer Web base URL changed. Resend stores a successful keyed
+request, so that answer proves an earlier handoff was stored under the key:
+the earlier version may have been delivered, and the request ends at once as
+`failed` with `payload_changed_suppressed` and alerts with that code. The
+re-rendered payload is not sent under a fresh key, which would deliver a
+second copy; the distinct code separates this known suppression from
+`outcome_unknown`. A `409` whose body cannot be classified takes the same
+bounded path. If the store rejects that write, the poller keeps retrying it at
+the start of each pass and claims nothing until it lands.
+
+The crash window before the first handoff record is staged is a bounded
+tradeoff (#2405, ADR-0074). When the provider response arrives but the
+process dies, or the staging write fails, before that record commits, the
+attempt stays spent — unlike a transport error classified in-process, which
+is refunded. A live process still gets a second durable write in the
+acceptance transition, and a later accepted retry stages its provider ID
+while preserving the first-handoff timestamp (#2339), so recovery settles
+from that ID without sending again. Only repeated deaths in that narrow
+window can exhaust a delivered email into `outcome_unknown`; refunding
+unrecorded attempts on recovery was rejected because it would break the
+hard three-attempt cap.
 
 Retry and deferral times are read after the preflight that precedes them. A
 failed attempt's `last_attempt_at` is when the provider answered, and a
