@@ -59,11 +59,13 @@ function setup({
     throw new Error('signature verification failed');
   },
   dpop = { mode: 'off', verifier: { verify: async () => undefined } },
+  limiter,
 }: {
   attemptsPerCallerGroup?: number;
   maxInFlight?: number;
   verify?: UserAccessTokenVerifierPort['verify'];
   dpop?: DpopGuardPolicy;
+  limiter?: AuthRateLimiterPort;
 } = {}) {
   const state = createInMemoryAuthState();
   seedAccount(state, {
@@ -93,7 +95,7 @@ function setup({
     new InMemoryUserAccountAdapter(state),
     new InMemoryUserAccessTokenRevocationAdapter(),
     dpop,
-    {
+    limiter ?? {
       check: async () => ({ allowed: true }),
       consume: async (input) => {
         spends.push(input);
@@ -145,6 +147,31 @@ describe('UserAccessJwtGuard pre-verification admission', () => {
     await expect(
       guard.canActivate(context(request('198.51.100.20', VALID))),
     ).resolves.toBe(true);
+  });
+
+  it('keeps refusing forged attempts when Redis is down, because admission never touches the limiter', async () => {
+    const redisDown = async (): Promise<never> => {
+      throw new Error('redis unavailable');
+    };
+    const { guard, verifierStarts } = setup({
+      limiter: { check: redisDown, consume: redisDown },
+    });
+
+    const codes: string[] = [];
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const error = await refusal(
+        guard.canActivate(context(request('203.0.113.7', FORGED))),
+      );
+      codes.push(error.code);
+    }
+
+    expect(codes).toEqual([
+      'AUTH_USER_ACCESS_TOKEN_INVALID',
+      'AUTH_USER_ACCESS_TOKEN_INVALID',
+      'AUTH_USER_ACCESS_TOKEN_INVALID',
+      'RATE_LIMITED',
+    ]);
+    expect(verifierStarts).toHaveLength(3);
   });
 
   it('groups an IPv6 caller by its /64, so rotating the interface identifier earns no new budget', async () => {

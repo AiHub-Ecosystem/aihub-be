@@ -49,8 +49,11 @@ unverified token, its claims, or a header the caller writes.
 - **Customer Web BFF.** The BFF's own peer address. `X-AIHUB-End-User-IP` is
   not trusted here: on Bearer routes it is honoured only behind the
   client-secret guard, which runs after this one. The BFF presents tokens AIHUB
-  minted for it (ADR-0081), so its traffic verifies and is refunded. Only
-  tokens the BFF lets expire or corrupt spend its budget.
+  minted for it (ADR-0081), so its traffic verifies and is refunded. ADR-0081
+  has the BFF reuse a token only until shortly before it expires, so a
+  conforming BFF sends no expired tokens. A BFF that sends more than 120
+  refused tokens in a minute, expired ones included, puts every user behind
+  its address on `429` for the rest of that window.
 - **Shared NAT or proxy.** One budget per address (or /64). A client that sends
   forged tokens can lock out that address's correct clients until the window
   ends. Valid traffic from the address spends nothing. This is the trade-off
@@ -97,7 +100,14 @@ The cap is tied to capacity and to #472. 256 verifications in flight at the
 measured rate add about 7.5 ms of queueing. On a host a quarter as fast they
 add about 30 ms. Both are below the Redis round trip every Bearer request
 already pays for the Bearer budget (#472 recorded a 58.5 ms p50 for that hop),
-so the cap only engages when the process is genuinely saturated. A first cap of
+so the cap only engages when the process is genuinely saturated.
+
+The per-address budget is tied to the same capacity. 120 attempts a minute is
+2 verifications a second per address, so even the full table of 10,000 tracked
+addresses, each at its budget, asks for 20,000 a second, below the measured
+33,000. Past 10,000 addresses the oldest budgets are forgotten and the cap is
+what bounds the process. A correct client spends at most one refused token
+per expiry or key rotation, far below 120. A first cap of
 32 refused half the valid requests in the 64-attacker many-address run without
 lowering CPU, and was rejected.
 

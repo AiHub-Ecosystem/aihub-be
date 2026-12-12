@@ -102,8 +102,8 @@ describe('UserAccessVerificationAdmission', () => {
       admitted(admission, group).verificationFinished();
     }
 
-    expect(admission.trackedCallerGroups).toBe(2);
     expect(admission.admit('192.0.2.3').admitted).toBe(false);
+    expect(admission.admit('192.0.2.2').admitted).toBe(false);
     expect(admission.admit('192.0.2.1').admitted).toBe(true);
   });
 
@@ -123,5 +123,21 @@ describe('UserAccessVerificationAdmission', () => {
       admitted: false,
       retryAfterMs: 60_000,
     });
+  });
+
+  it('shares no state between instances, so a restart or another process starts with a fresh window', () => {
+    const before = new UserAccessVerificationAdmission(LIMITS, () => 1_000);
+    for (
+      let attempt = 0;
+      attempt < LIMITS.attemptsPerCallerGroup;
+      attempt += 1
+    ) {
+      admitted(before, '192.0.2.1').verificationFinished();
+    }
+    expect(before.admit('192.0.2.1').admitted).toBe(false);
+
+    const after = new UserAccessVerificationAdmission(LIMITS, () => 1_000);
+
+    expect(after.admit('192.0.2.1').admitted).toBe(true);
   });
 });

@@ -93,10 +93,6 @@ export class UserAccessVerificationAdmission {
     };
   }
 
-  get trackedCallerGroups(): number {
-    return this.windows.size;
-  }
-
   private evictOldestWhenFull(): void {
     if (this.windows.size < this.limits.maxCallerGroups) return;
     // ponytail: insertion-order eviction keeps memory bounded; a flood from more
