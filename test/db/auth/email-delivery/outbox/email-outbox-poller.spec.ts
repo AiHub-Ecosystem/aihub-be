@@ -354,6 +354,7 @@ interface Row {
   readonly cancel_reason: string | null;
   readonly last_error_code: string | null;
   readonly outcome_unknown_reason: string | null;
+  readonly provider_message_id: string | null;
   readonly last_attempt_at: Date | null;
   readonly first_provider_handoff_at: Date | null;
   readonly completed_at: Date | null;
@@ -367,7 +368,7 @@ interface Row {
 async function rowOf(id: string): Promise<Row> {
   const result = await pool.query<Row>(
     `SELECT status, attempts, payload_ciphertext, cancel_reason, last_error_code,
-            outcome_unknown_reason,
+            outcome_unknown_reason, provider_message_id,
             last_attempt_at, first_provider_handoff_at, completed_at, lease_owner, lease_expires_at,
             failure_reported_at, organization_id, inviter_id
      FROM email_delivery_requests WHERE id = $1`,
@@ -405,6 +406,59 @@ function claim(
     leaseMs: overrides.leaseMs ?? 60_000,
     now: overrides.now ?? NOW,
   });
+}
+
+/**
+ * The real store with chosen transitions replaced, so a spec can make exactly
+ * one write fail while every other poller step keeps working.
+ */
+function storeOver(
+  overrides: Partial<EmailDispatchPollerPort> = {},
+): EmailDispatchPollerPort {
+  return {
+    claim: (input) => store.claim(input),
+    reserveAttempt: (input) => store.reserveAttempt(input),
+    hasUnavailableUndeliverableListing: () =>
+      store.hasUnavailableUndeliverableListing(),
+    recordFirstProviderHandoff: (input) =>
+      store.recordFirstProviderHandoff(input),
+    releaseUnspentAttempt: (input) => store.releaseUnspentAttempt(input),
+    markProviderAccepted: (input) => store.markProviderAccepted(input),
+    markFailed: (input) => store.markFailed(input),
+    recordFailedAttempt: (input) => store.recordFailedAttempt(input),
+    markCancelled: (input) => store.markCancelled(input),
+    releaseDeferred: (input) => store.releaseDeferred(input),
+    settleStale: (input) => store.settleStale(input),
+    claimUnreportedFailures: (input) => store.claimUnreportedFailures(input),
+    markFailureReported: (input) => store.markFailureReported(input),
+    releaseFailureNotification: (input) =>
+      store.releaseFailureNotification(input),
+    failExhausted: (input) => store.failExhausted(input),
+    readDispatchState: (id) => store.readDispatchState(id),
+    ...overrides,
+  };
+}
+
+function pollerOver(
+  dispatchStore: EmailDispatchPollerPort,
+  sender: EmailSenderPort,
+  now: () => Date,
+): EmailDeliveryPoller {
+  return new EmailDeliveryPoller(
+    dispatchStore,
+    new PostgresEmailCredentialRepository(client),
+    cipher,
+    sender,
+    allowSendRateReservation,
+    allowProviderOutagePermit,
+    now,
+    { hash },
+    {
+      owner: OWNER_A,
+      invitationEmailRateLimiter: allowInvitationEmailRateLimit,
+      onTerminalFailure: reportTerminalEmailDeliveryFailure,
+    },
+  );
 }
 
 async function setAttemptEvidence(
@@ -1544,14 +1598,7 @@ describe('email outbox dispatch poller', () => {
       // Every outcome transition fails, which is the case the attempt cap has to
       // survive: the row keeps its lease, its payload, and its attempts, so only
       // the reservation taken before the call can bound the provider.
-      const unreachable: EmailDispatchPollerPort = {
-        claim: (input) => store.claim(input),
-        reserveAttempt: (input) => store.reserveAttempt(input),
-        hasUnavailableUndeliverableListing: () =>
-          store.hasUnavailableUndeliverableListing(),
-        recordFirstProviderHandoff: (input) =>
-          store.recordFirstProviderHandoff(input),
-        releaseUnspentAttempt: (input) => store.releaseUnspentAttempt(input),
+      const unreachable = storeOver({
         markProviderAccepted: async () => {
           throw new Error('store is unavailable');
         },
@@ -1561,33 +1608,9 @@ describe('email outbox dispatch poller', () => {
         recordFailedAttempt: async () => {
           throw new Error('store is unavailable');
         },
-        markCancelled: (input) => store.markCancelled(input),
-        releaseDeferred: (input) => store.releaseDeferred(input),
-        settleStale: (input) => store.settleStale(input),
-        claimUnreportedFailures: (input) =>
-          store.claimUnreportedFailures(input),
-        markFailureReported: (input) => store.markFailureReported(input),
-        releaseFailureNotification: (input) =>
-          store.releaseFailureNotification(input),
-        failExhausted: (input) => store.failExhausted(input),
-        readDispatchState: (id) => store.readDispatchState(id),
-      };
+      });
       let clock = NOW;
-      const failing = new EmailDeliveryPoller(
-        unreachable,
-        new PostgresEmailCredentialRepository(client),
-        cipher,
-        sender,
-        allowSendRateReservation,
-        allowProviderOutagePermit,
-        () => clock,
-        { hash },
-        {
-          owner: OWNER_A,
-          invitationEmailRateLimiter: allowInvitationEmailRateLimit,
-          onTerminalFailure: reportTerminalEmailDeliveryFailure,
-        },
-      );
+      const failing = pollerOver(unreachable, sender, () => clock);
 
       for (const minutes of [0, 1, 6, 20, 40]) {
         clock = new Date(NOW.getTime() + minutes * MINUTE);
@@ -2191,6 +2214,201 @@ describe('email outbox dispatch poller', () => {
         expect(sender.sends).toHaveLength(1);
       },
     );
+  });
+
+  describe('staged provider ID recovery (#2339)', () => {
+    /** A sender that answers successfully and reports one provider message ID. */
+    function accepting(providerMessageId: string): RecordingSender {
+      const sender = new RecordingSender();
+      sender.response = {
+        status: 200,
+        retryAfter: undefined,
+        providerMessageId,
+      };
+      return sender;
+    }
+
+    /** Every poller step works except the terminal acceptance write. */
+    function storeRefusingAcceptance(): EmailDispatchPollerPort {
+      return storeOver({
+        markProviderAccepted: async () => {
+          throw new Error('store is unavailable');
+        },
+      });
+    }
+
+    async function settledWithStagedId(
+      seeded: SeededRequest,
+      providerMessageId: string,
+    ): Promise<void> {
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'provider_accepted',
+        attempts: 1,
+        provider_message_id: providerMessageId,
+        payload_ciphertext: null,
+      });
+      expect(
+        await claim(OWNER_B, { now: new Date(NOW.getTime() + HOUR) }),
+      ).toEqual([]);
+    }
+
+    it('stages the accepted retry ID and recovers after a failed terminal write', async () => {
+      const providerMessageId = `pm_${ulid()}`;
+      const seeded = await seedRequest();
+      const sender = accepting(providerMessageId);
+      let clock = NOW;
+
+      // The first handoff is recorded with no provider ID.
+      sender.response = { status: 503, retryAfter: undefined };
+      await pollerOver(store, sender, () => clock).runOnce();
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'queued',
+        first_provider_handoff_at: NOW,
+        provider_message_id: null,
+      });
+
+      // The accepted retry stages its ID, but the terminal write fails.
+      clock = new Date(NOW.getTime() + MINUTE + 1_000);
+      sender.response = {
+        status: 200,
+        retryAfter: undefined,
+        providerMessageId,
+      };
+      await pollerOver(
+        storeRefusingAcceptance(),
+        sender,
+        () => clock,
+      ).runOnce();
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'queued',
+        first_provider_handoff_at: NOW,
+        provider_message_id: providerMessageId,
+      });
+
+      // A later pass, after restart and lease expiry, settles from the staged
+      // ID: one more handoff, never a second provider call.
+      clock = new Date(NOW.getTime() + 10 * MINUTE);
+      const recoverySender = new RecordingSender();
+      await pollerOver(store, recoverySender, () => clock).runOnce();
+
+      expect(recoverySender.sends).toEqual([]);
+      await settledWithStagedId(seeded, providerMessageId);
+    });
+
+    it('stages a final-attempt acceptance and recovers instead of exhausting to outcome_unknown', async () => {
+      const providerMessageId = `pm_${ulid()}`;
+      const seeded = await seedRequest();
+      // Two attempts were already consumed by earlier rejected responses.
+      await setAttemptEvidence(
+        seeded.id,
+        2,
+        new Date(NOW.getTime() - 6 * MINUTE),
+      );
+      const sender = accepting(providerMessageId);
+      let clock = NOW;
+
+      // The last attempt is accepted while its terminal write fails.
+      await pollerOver(
+        storeRefusingAcceptance(),
+        sender,
+        () => clock,
+      ).runOnce();
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'queued',
+        attempts: 3,
+        provider_message_id: providerMessageId,
+        payload_ciphertext: expect.any(String) as string,
+      });
+
+      // After the lease lapses, a later pass settles the accepted row instead
+      // of giving it up as outcome_unknown.
+      clock = new Date(NOW.getTime() + 10 * MINUTE);
+      await pollerOver(store, new RecordingSender(), () => clock).runOnce();
+
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'provider_accepted',
+        payload_ciphertext: null,
+      });
+      expect(await rowOf(seeded.id)).not.toMatchObject({
+        last_error_code: 'outcome_unknown',
+      });
+    });
+
+    it('never lets a stale claimant replace the staged ID or reopen a settled row', async () => {
+      const providerMessageId = `pm_${ulid()}`;
+      const seeded = await seedRequest();
+      await claim(OWNER_A, { leaseMs: 30_000 });
+      expect(
+        await store.recordFirstProviderHandoff({
+          id: seeded.id,
+          owner: OWNER_A,
+          handedOffAt: NOW,
+          providerMessageId,
+        }),
+      ).toBe(true);
+      // OWNER_B takes the row after A's lease lapses and settles it.
+      await claim(OWNER_B, { now: new Date(NOW.getTime() + 30_001) });
+      await store.markProviderAccepted({
+        id: seeded.id,
+        attemptedAt: NOW,
+        owner: OWNER_B,
+        providerMessageId,
+      });
+
+      expect(
+        await store.recordFirstProviderHandoff({
+          id: seeded.id,
+          owner: OWNER_A,
+          handedOffAt: NOW,
+          providerMessageId: `pm_${ulid()}`,
+        }),
+      ).toBe(false);
+      expect(await rowOf(seeded.id)).toMatchObject({
+        status: 'provider_accepted',
+        provider_message_id: providerMessageId,
+      });
+    });
+
+    it('correlates webhook events to the request through the recovered provider ID', async () => {
+      const providerMessageId = `pm_${ulid()}`;
+      const seeded = await seedRequest();
+      const sender = accepting(providerMessageId);
+      let clock = NOW;
+
+      sender.response = { status: 503, retryAfter: undefined };
+      await pollerOver(store, sender, () => clock).runOnce();
+      clock = new Date(NOW.getTime() + MINUTE + 1_000);
+      sender.response = {
+        status: 200,
+        retryAfter: undefined,
+        providerMessageId,
+      };
+      await pollerOver(
+        storeRefusingAcceptance(),
+        sender,
+        () => clock,
+      ).runOnce();
+      clock = new Date(NOW.getTime() + 2 * MINUTE);
+      await pollerOver(store, new RecordingSender(), () => clock).runOnce();
+
+      const svixId = `msg_${ulid()}`;
+      await pool.query(
+        `INSERT INTO resend_webhook_events
+           (svix_id, email_id, event_type, received_at)
+         VALUES ($1, $2, 'email.delivered', $3)`,
+        [svixId, providerMessageId, clock],
+      );
+      const { rows } = await pool.query<{ svix_id: string }>(
+        `SELECT event.svix_id
+         FROM resend_webhook_events event
+         JOIN email_delivery_requests request
+           ON request.provider_message_id = event.email_id
+         WHERE request.id = $1`,
+        [seeded.id],
+      );
+
+      expect(rows.map((row) => row.svix_id)).toEqual([svixId]);
+    });
   });
 
   describe('payload-changed suppression (#2405)', () => {
