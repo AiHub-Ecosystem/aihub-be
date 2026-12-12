@@ -310,12 +310,14 @@ function poller(
   {
     dailySendBudget,
     providerOutageCircuit = allowProviderOutagePermit,
+    dispatchStore = store,
   }: Pick<EmailDeliveryPollerOptions, 'dailySendBudget'> & {
     providerOutageCircuit?: EmailProviderOutageCircuitPort;
+    dispatchStore?: EmailDispatchPollerPort;
   } = {},
 ): EmailDeliveryPoller {
   return new EmailDeliveryPoller(
-    store,
+    dispatchStore,
     new PostgresEmailCredentialRepository(client),
     cipher,
     sender,
@@ -437,28 +439,6 @@ function storeOver(
     readDispatchState: (id) => store.readDispatchState(id),
     ...overrides,
   };
-}
-
-function pollerOver(
-  dispatchStore: EmailDispatchPollerPort,
-  sender: EmailSenderPort,
-  now: () => Date,
-): EmailDeliveryPoller {
-  return new EmailDeliveryPoller(
-    dispatchStore,
-    new PostgresEmailCredentialRepository(client),
-    cipher,
-    sender,
-    allowSendRateReservation,
-    allowProviderOutagePermit,
-    now,
-    { hash },
-    {
-      owner: OWNER_A,
-      invitationEmailRateLimiter: allowInvitationEmailRateLimit,
-      onTerminalFailure: reportTerminalEmailDeliveryFailure,
-    },
-  );
 }
 
 async function setAttemptEvidence(
@@ -1610,7 +1590,9 @@ describe('email outbox dispatch poller', () => {
         },
       });
       let clock = NOW;
-      const failing = pollerOver(unreachable, sender, () => clock);
+      const failing = poller(OWNER_A, sender, () => clock, {
+        dispatchStore: unreachable,
+      });
 
       for (const minutes of [0, 1, 6, 20, 40]) {
         clock = new Date(NOW.getTime() + minutes * MINUTE);
@@ -2260,7 +2242,7 @@ describe('email outbox dispatch poller', () => {
 
       // The first handoff is recorded with no provider ID.
       sender.response = { status: 503, retryAfter: undefined };
-      await pollerOver(store, sender, () => clock).runOnce();
+      await poller(OWNER_A, sender, () => clock).runOnce();
       expect(await rowOf(seeded.id)).toMatchObject({
         status: 'queued',
         first_provider_handoff_at: NOW,
@@ -2274,11 +2256,9 @@ describe('email outbox dispatch poller', () => {
         retryAfter: undefined,
         providerMessageId,
       };
-      await pollerOver(
-        storeRefusingAcceptance(),
-        sender,
-        () => clock,
-      ).runOnce();
+      await poller(OWNER_A, sender, () => clock, {
+        dispatchStore: storeRefusingAcceptance(),
+      }).runOnce();
       expect(await rowOf(seeded.id)).toMatchObject({
         status: 'queued',
         first_provider_handoff_at: NOW,
@@ -2289,7 +2269,7 @@ describe('email outbox dispatch poller', () => {
       // ID: one more handoff, never a second provider call.
       clock = new Date(NOW.getTime() + 10 * MINUTE);
       const recoverySender = new RecordingSender();
-      await pollerOver(store, recoverySender, () => clock).runOnce();
+      await poller(OWNER_A, recoverySender, () => clock).runOnce();
 
       expect(recoverySender.sends).toEqual([]);
       await settledWithStagedId(seeded, providerMessageId);
@@ -2308,11 +2288,9 @@ describe('email outbox dispatch poller', () => {
       let clock = NOW;
 
       // The last attempt is accepted while its terminal write fails.
-      await pollerOver(
-        storeRefusingAcceptance(),
-        sender,
-        () => clock,
-      ).runOnce();
+      await poller(OWNER_A, sender, () => clock, {
+        dispatchStore: storeRefusingAcceptance(),
+      }).runOnce();
       expect(await rowOf(seeded.id)).toMatchObject({
         status: 'queued',
         attempts: 3,
@@ -2323,7 +2301,7 @@ describe('email outbox dispatch poller', () => {
       // After the lease lapses, a later pass settles the accepted row instead
       // of giving it up as outcome_unknown.
       clock = new Date(NOW.getTime() + 10 * MINUTE);
-      await pollerOver(store, new RecordingSender(), () => clock).runOnce();
+      await poller(OWNER_A, new RecordingSender(), () => clock).runOnce();
 
       expect(await rowOf(seeded.id)).toMatchObject({
         status: 'provider_accepted',
@@ -2376,20 +2354,18 @@ describe('email outbox dispatch poller', () => {
       let clock = NOW;
 
       sender.response = { status: 503, retryAfter: undefined };
-      await pollerOver(store, sender, () => clock).runOnce();
+      await poller(OWNER_A, sender, () => clock).runOnce();
       clock = new Date(NOW.getTime() + MINUTE + 1_000);
       sender.response = {
         status: 200,
         retryAfter: undefined,
         providerMessageId,
       };
-      await pollerOver(
-        storeRefusingAcceptance(),
-        sender,
-        () => clock,
-      ).runOnce();
+      await poller(OWNER_A, sender, () => clock, {
+        dispatchStore: storeRefusingAcceptance(),
+      }).runOnce();
       clock = new Date(NOW.getTime() + 2 * MINUTE);
-      await pollerOver(store, new RecordingSender(), () => clock).runOnce();
+      await poller(OWNER_A, new RecordingSender(), () => clock).runOnce();
 
       const svixId = `msg_${ulid()}`;
       await pool.query(
