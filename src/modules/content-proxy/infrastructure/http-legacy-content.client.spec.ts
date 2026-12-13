@@ -1,3 +1,6 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { Response, type fetch as undiciFetch } from 'undici/index.js';
 
 import { encodeCursor } from '@/modules/content-proxy/application/cursor-pagination';
@@ -8,6 +11,7 @@ import {
   stubFetch,
 } from '../../../../test/support/content-proxy/http-legacy-content.client.spec-support';
 import { HttpLegacyContentClient } from './http-legacy-content.client';
+import { MAX_LEGACY_CONTENT_RESPONSE_BYTES } from './legacy-content-transport';
 
 describe('HttpLegacyContentClient /v2', () => {
   it('fetches Task 1 templates, applies cursor pagination and snake_case mapping', async () => {
@@ -338,5 +342,178 @@ describe('HttpLegacyContentClient /v2', () => {
       },
     );
     expect(cancelled).toBe(true);
+  });
+
+  describe('bounds the upstream response body (#2302)', () => {
+    const LIMIT = MAX_LEGACY_CONTENT_RESPONSE_BYTES;
+    const templates = (padding: number) =>
+      JSON.stringify([
+        {
+          id: 1,
+          question: 'Question',
+          typeName: 'Type',
+          sourceName: 'Source',
+          imageAnalysisStatus: false,
+          topic: 'x'.repeat(padding),
+        },
+      ]);
+    const fetchBody =
+      (
+        body: string,
+        headers: Record<string, string> = {},
+      ): typeof undiciFetch =>
+      async () =>
+        new Response(body, { status: 200, headers });
+
+    it.each([
+      ['below the limit', LIMIT - 1],
+      ['exactly at the limit', LIMIT],
+    ])('accepts a body %s', async (_name, size) => {
+      const body = templates(size - Buffer.byteLength(templates(0)));
+      expect(Buffer.byteLength(body)).toBe(size);
+      const client = new HttpLegacyContentClient(BASE_URL, fetchBody(body));
+      await expect(
+        client.fetchWritingTask1Templates(1, 1, REQ_ID),
+      ).resolves.toBeDefined();
+    });
+
+    it('refuses a body one byte over the limit and cancels it', async () => {
+      let cancelled = false;
+      const body = templates(LIMIT + 1 - Buffer.byteLength(templates(0)));
+      const fetchFn: typeof undiciFetch = async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(body));
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200 },
+        );
+
+      await expect(
+        new HttpLegacyContentClient(
+          BASE_URL,
+          fetchFn,
+        ).fetchWritingTask1Templates(1, 1, REQ_ID),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+      expect(cancelled).toBe(true);
+    });
+
+    it('refuses an oversized declared Content-Length without reading the body', async () => {
+      let cancelled = false;
+      const fetchFn: typeof undiciFetch = async () =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200, headers: { 'content-length': String(LIMIT + 1) } },
+        );
+
+      await expect(
+        new HttpLegacyContentClient(BASE_URL, fetchFn).fetchSpeakingLibrary(
+          10,
+          1,
+          REQ_ID,
+        ),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+      expect(cancelled).toBe(true);
+    });
+
+    it('refuses chunked data over the limit even without Content-Length', async () => {
+      const chunk = new Uint8Array(1024 * 1024);
+      let cancelled = false;
+      const fetchFn: typeof undiciFetch = async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (let sent = 0; sent <= LIMIT; sent += chunk.byteLength) {
+                controller.enqueue(chunk);
+              }
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 200 },
+        );
+
+      await expect(
+        new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
+          10,
+          1,
+          REQ_ID,
+        ),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+      expect(cancelled).toBe(true);
+    });
+
+    it('refuses a streamed body that understates its Content-Length', async () => {
+      const chunk = new Uint8Array(1024 * 1024);
+      const fetchFn: typeof undiciFetch = async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (let sent = 0; sent <= LIMIT; sent += chunk.byteLength) {
+                controller.enqueue(chunk);
+              }
+            },
+          }),
+          { status: 200, headers: { 'content-length': '10' } },
+        );
+
+      await expect(
+        new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
+          10,
+          1,
+          REQ_ID,
+        ),
+      ).rejects.toMatchObject({
+        code: 'AI_SERVICE_CONTRACT_VIOLATION',
+        retryable: false,
+      });
+    });
+
+    it('holds every captured legacy fixture under the shared limit', () => {
+      const oversized = readdirSync(
+        join(process.cwd(), 'test', 'fixtures', 'legacy-backend'),
+      )
+        .filter((name) => name.endsWith('.json'))
+        .map((fixtureName) => ({
+          fixture: fixtureName,
+          bytes: Buffer.byteLength(fixture(fixtureName)),
+        }))
+        .filter(({ bytes }) => bytes > MAX_LEGACY_CONTENT_RESPONSE_BYTES);
+
+      expect(oversized).toEqual([]);
+    });
+  });
+
+  it.each([
+    [404, 'AI_SERVICE_ERROR'],
+    [503, 'AI_SERVICE_UNAVAILABLE'],
+  ])('keeps upstream %i mapped to %s', async (status, code) => {
+    const fetchFn: typeof undiciFetch = async () =>
+      new Response('error', { status });
+    await expect(
+      new HttpLegacyContentClient(BASE_URL, fetchFn).fetchReadingTests(
+        10,
+        1,
+        REQ_ID,
+      ),
+    ).rejects.toMatchObject({ code });
   });
 });

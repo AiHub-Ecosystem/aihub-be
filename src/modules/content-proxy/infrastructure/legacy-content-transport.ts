@@ -7,6 +7,72 @@ import { isRecord } from '@/common/is-record';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+/**
+ * One shared ceiling for every legacy content family. The largest captured
+ * upstream body is the unpaginated Writing list at 165 KB, so 2 MiB leaves
+ * roughly 12x headroom for all catalog and detail contracts (#2302).
+ */
+export const MAX_LEGACY_CONTENT_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+function responseTooLarge(): AppError {
+  return new AppError({
+    code: 'AI_SERVICE_CONTRACT_VIOLATION',
+    message: `Legacy backend response exceeds the ${MAX_LEGACY_CONTENT_RESPONSE_BYTES} byte limit`,
+    retryable: false,
+  });
+}
+
+async function cancelQuietly(
+  target: { cancel(): Promise<unknown> } | null | undefined,
+): Promise<void> {
+  await target?.cancel().catch(() => undefined);
+}
+
+/**
+ * Reads a response body while counting bytes as they arrive. A declared
+ * `Content-Length` over the limit is refused before reading, and the stream
+ * counter enforces the same limit for chunked or understated responses.
+ * Cancelling the reader releases the connection (#2302).
+ */
+async function readBodyWithin(
+  body: ReadableStream<Uint8Array> | null,
+  contentLength: string | null,
+): Promise<string> {
+  // Content-Length is the wire size; the counter below bounds the decoded bytes.
+  const declared = contentLength === null ? Number.NaN : Number(contentLength);
+  if (
+    Number.isSafeInteger(declared) &&
+    declared > MAX_LEGACY_CONTENT_RESPONSE_BYTES
+  ) {
+    await cancelQuietly(body);
+    throw responseTooLarge();
+  }
+  if (body === null) {
+    return '';
+  }
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) {
+        break;
+      }
+      received += next.value.byteLength;
+      if (received > MAX_LEGACY_CONTENT_RESPONSE_BYTES) {
+        await cancelQuietly(reader);
+        throw responseTooLarge();
+      }
+      chunks.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 export class LegacyContentTransport {
   readonly baseUrl: string;
   private readonly fetchFn: typeof undiciFetch;
@@ -95,7 +161,7 @@ export class LegacyContentTransport {
       });
 
       if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined);
+        await cancelQuietly(response.body);
         throw new AppError({
           code:
             response.status >= 500
@@ -107,7 +173,10 @@ export class LegacyContentTransport {
         });
       }
 
-      return await response.text();
+      return await readBodyWithin(
+        response.body,
+        response.headers.get('content-length'),
+      );
     } catch (error) {
       if (error instanceof AppError) {
         throw error;
