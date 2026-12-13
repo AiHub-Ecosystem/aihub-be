@@ -33,7 +33,9 @@ export function withTraceExportSignals(exporter: SpanExporter): SpanExporter {
       try {
         exporter.export(spans, finish);
       } catch (cause) {
-        if (callbackCalled) throw cause;
+        // The exporter may call back synchronously and then throw; that second
+        // error is dropped because the result was already reported once.
+        if (callbackCalled) return;
         finish({
           code: ExportResultCode.FAILED,
           error:

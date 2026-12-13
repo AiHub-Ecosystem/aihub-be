@@ -120,8 +120,8 @@ function deferred<T = void>() {
 class BarrierRepository implements ApiKeyRepositoryPort {
   calls = 0;
   private holdNext = false;
-  private started = deferred<void>();
-  private release = deferred<void>();
+  private started = deferred();
+  private release = deferred();
 
   constructor(private readonly inner: ApiKeyRepositoryPort) {}
 
@@ -130,8 +130,8 @@ class BarrierRepository implements ApiKeyRepositoryPort {
     readonly release: () => void;
   } {
     this.holdNext = true;
-    this.started = deferred<void>();
-    this.release = deferred<void>();
+    this.started = deferred();
+    this.release = deferred();
     return {
       started: this.started.promise,
       release: () => this.release.resolve(),
@@ -449,8 +449,8 @@ describe('API-key cache invalidation fence (Postgres + Redis)', () => {
 
   it('fences a delayed Redis cache write that reaches Redis after purge', async () => {
     const key = await seedApiKey();
-    const setStarted = deferred<void>();
-    const releaseSet = deferred<void>();
+    const setStarted = deferred();
+    const releaseSet = deferred();
     const { authenticatorA, authenticatorB, revokeUseCase } = buildActors({
       beforeFencedSet: async () => {
         setStarted.resolve();

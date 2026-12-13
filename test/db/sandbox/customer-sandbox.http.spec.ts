@@ -987,7 +987,7 @@ describe('Customer Sandbox over Nest/Fastify, Postgres, and Redis', () => {
     );
     const invalidBody = await requestGrade(
       GRADE_PATH,
-      {} as Record<string, string>,
+      {},
       'sandbox-http-invalid-body-first',
       'api.sandbox.test',
       assertion,

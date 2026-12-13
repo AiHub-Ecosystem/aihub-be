@@ -309,7 +309,7 @@ export function expectAuthorizationDenial(
 ): void {
   expect({
     status: response.statusCode,
-    body: response.json<unknown>(),
+    body: response.json(),
   }).toEqual({
     status: 403,
     body: {

@@ -270,6 +270,7 @@ export function expectExpiredAssetCleanup(
     expect.objectContaining({
       ...(includeJobId ? { jobId: job.jobId } : {}),
       onlyBeforeDispatch: true,
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- narrows the matcher result so no-unsafe-assignment stays clean
       error: expect.objectContaining({
         code: 'AUDIO_ASSET_EXPIRED',
       }) as unknown as SpeakingGradingJobError,

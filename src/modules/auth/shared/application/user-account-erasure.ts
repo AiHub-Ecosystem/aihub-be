@@ -93,6 +93,7 @@ export class EraseUserAccount implements EraseUserAccountPort {
       kind: Object.values(stores).every(confirmedErasure)
         ? 'erased'
         : 'incomplete',
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- narrows the mapped stores back to the port's record type
       stores: stores as UserAccountErasureStores,
     };
   }

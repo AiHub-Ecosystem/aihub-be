@@ -55,7 +55,7 @@ export function pauseBeforeCommit(client: PostgresAuthClient): {
             return result;
           });
       },
-    }) as PostgresAuthClient,
+    }),
   };
 }
 
@@ -150,6 +150,6 @@ export function pauseAtStatement(
             );
           });
       },
-    }) as PostgresAuthClient,
+    }),
   };
 }

@@ -32,6 +32,7 @@ describe('buildOpenApiDocument', () => {
 
     for (const [routeId, route] of Object.entries(V1_PUBLIC_ROUTES)) {
       const pathItem = doc.paths[toOpenApiPath(route.path)];
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- path-item keys are narrowed from a dynamic method name
       const operation = pathItem?.[
         route.method.toLowerCase() as keyof OpenApiPathItem
       ] as (OpenApiOperation & { security?: unknown }) | undefined;
@@ -47,6 +48,7 @@ describe('buildOpenApiDocument', () => {
         continue;
       }
 
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- security is unknown on the widened operation
       const published = operation.security as readonly Record<
         string,
         readonly string[]

@@ -80,7 +80,7 @@ function parseData<T extends TSchema>(schema: T, body: unknown): Static<T> {
   }
   // These public schemas publish no text limit, so the adapter holds it (#377).
   assertTextWithinLimit(data, MODEL_TEXT_MAX_LENGTH);
-  return data as Static<T>;
+  return data;
 }
 
 function requireQuestionCount(data: {
@@ -110,7 +110,7 @@ function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
     ];
   const data = parseData(schema, body);
   requireQuestionCount(data);
-  return data as MicroExerciseResponse;
+  return data;
 }
 
 function parseLongWritingExerciseResponse(

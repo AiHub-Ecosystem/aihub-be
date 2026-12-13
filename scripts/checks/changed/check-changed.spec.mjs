@@ -1292,7 +1292,7 @@ await test('buffers concurrent gate output in declared order and names the failu
     ['$ bun run check:imports'],
   );
   assert.ok(lines.includes('check:imports failed'));
-  assert.ok(lines.includes('check:batch: also failed check:imports') === false);
+  assert.ok(!lines.includes('check:batch: also failed check:imports'));
 });
 
 await test('the entry-point comparison holds on both path shapes', () => {

@@ -51,14 +51,9 @@ export async function runWritingChartUploadSweepCommand(
     storage = createCliWritingChartStorage(environment);
   }
   const sweep = new WritingChartUploadSweep(
-    new UploadSessionSweep(
-      repository,
-      storage as Pick<
-        WritingChartUploadStoragePort,
-        'deleteStagingObject' | 'deletePublishedObject'
-      >,
-      { orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS },
-    ),
+    new UploadSessionSweep(repository, storage, {
+      orphanGraceMs: WRITING_CHART_ORPHAN_GRACE_MS,
+    }),
   );
   return runUploadSessionSweepCli({
     repository,

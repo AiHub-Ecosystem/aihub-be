@@ -138,6 +138,7 @@ describe('SpeakingGradingJobSweep', () => {
           NOW.getTime() -
             SPEAKING_GRADING_JOB_POLICY.dispatchInterruptedAfterMs,
         ),
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the matcher result needs the job error type
         error: expect.objectContaining({
           code: 'DISPATCH_INTERRUPTED',
         }) as unknown as SpeakingGradingJobError,
@@ -149,6 +150,7 @@ describe('SpeakingGradingJobSweep', () => {
         createdBefore: new Date(
           NOW.getTime() - SPEAKING_GRADING_JOB_POLICY.queueExpiryMs,
         ),
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the matcher result needs the job error type
         error: expect.objectContaining({
           code: 'JOB_EXPIRED',
         }) as unknown as SpeakingGradingJobError,

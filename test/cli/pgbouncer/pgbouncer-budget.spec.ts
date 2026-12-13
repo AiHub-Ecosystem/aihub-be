@@ -78,7 +78,7 @@ describe('PgBouncer Vault budget bundle', () => {
       'ai_portal',
     ] as const) {
       bundle.databases[alias] = {
-        ...bundle.databases[alias]!,
+        ...bundle.databases[alias],
         max_db_connections: 30,
         max_db_client_connections: 30,
         client_pool_max: 10,
@@ -138,11 +138,11 @@ describe('PgBouncer Vault budget bundle', () => {
 
     const sharedApplicationCredential = approvedBundle();
     sharedApplicationCredential.databases.aihub_be_read = {
-      ...sharedApplicationCredential.databases.aihub_be_read!,
+      ...sharedApplicationCredential.databases.aihub_be_read,
       users: [
         {
-          ...sharedApplicationCredential.databases.aihub_be_read!.users[0]!,
-          ...sharedApplicationCredential.databases.aihub_be!.users[0]!,
+          ...sharedApplicationCredential.databases.aihub_be_read.users[0]!,
+          ...sharedApplicationCredential.databases.aihub_be.users[0]!,
         },
       ],
     };
@@ -152,11 +152,11 @@ describe('PgBouncer Vault budget bundle', () => {
 
     const conflictingPassword = approvedBundle();
     conflictingPassword.databases.aihub_be_read = {
-      ...conflictingPassword.databases.aihub_be_read!,
+      ...conflictingPassword.databases.aihub_be_read,
       users: [
         {
-          ...conflictingPassword.databases.aihub_be_read!.users[0]!,
-          username: conflictingPassword.databases.aihub_be!.users[0]!.username,
+          ...conflictingPassword.databases.aihub_be_read.users[0]!,
+          username: conflictingPassword.databases.aihub_be.users[0]!.username,
           password: 'different-fixture-password',
         },
       ],
@@ -166,11 +166,11 @@ describe('PgBouncer Vault budget bundle', () => {
     );
 
     bundle.databases.ai_portal = {
-      ...bundle.databases.ai_portal!,
+      ...bundle.databases.ai_portal,
       users: [
         {
-          ...bundle.databases.ai_portal!.users[0]!,
-          username: bundle.databases.aihub_be!.users[0]!.username,
+          ...bundle.databases.ai_portal.users[0]!,
+          username: bundle.databases.aihub_be.users[0]!.username,
         },
       ],
     };

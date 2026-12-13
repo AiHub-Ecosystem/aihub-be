@@ -12,7 +12,7 @@ describe('Kysely quota reconciliation spike', () => {
     const database = createKyselyQuotaClient({} as Pool);
     const from = new Date('2026-09-01T00:00:00.000Z');
     const to = new Date('2026-10-01T00:00:00.000Z');
-    const compiled: CompiledQuery<unknown> = compileKyselyQuotaReconciliation(
+    const compiled: CompiledQuery = compileKyselyQuotaReconciliation(
       database,
       from,
       to,

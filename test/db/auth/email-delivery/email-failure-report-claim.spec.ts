@@ -22,15 +22,12 @@ let repository: PostgresEmailDeliveryRequestRepository;
 async function seedUnreportedFailure(): Promise<string> {
   const id = `edr_${ulid()}`;
   await client.$transaction(async (transaction) => {
-    await repository.insert(
-      new EmailDeliveryTransactionAdapter(transaction as never),
-      {
-        id,
-        kind: 'verification_email',
-        payloadCiphertext: 'v1.key-1.iv.tag.ciphertext',
-        createdAt: NOW,
-      },
-    );
+    await repository.insert(new EmailDeliveryTransactionAdapter(transaction), {
+      id,
+      kind: 'verification_email',
+      payloadCiphertext: 'v1.key-1.iv.tag.ciphertext',
+      createdAt: NOW,
+    });
   });
   await pool.query(
     `UPDATE email_delivery_requests

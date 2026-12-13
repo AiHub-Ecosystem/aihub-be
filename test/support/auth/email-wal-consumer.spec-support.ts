@@ -198,25 +198,22 @@ class FakeReplicationClient {
     return new Promise<void>((resolve, reject) => {
       this.subscription = { resolve, reject };
       this.started = true;
-      this.connection.emit('replicationStart' as never);
+      this.connection.emit('replicationStart');
     });
   }
 
   deliver(lsn: string, endLsn: string, ids: readonly string[]): void {
-    this.connection.emit(
-      'copyData' as never,
-      { chunk: xlogData(beginMessage(lsn), lsn) } as never,
-    );
+    this.connection.emit('copyData', {
+      chunk: xlogData(beginMessage(lsn), lsn),
+    });
     for (const id of ids) {
-      this.connection.emit(
-        'copyData' as never,
-        { chunk: xlogData(requestMessage(id), lsn) } as never,
-      );
+      this.connection.emit('copyData', {
+        chunk: xlogData(requestMessage(id), lsn),
+      });
     }
-    this.connection.emit(
-      'copyData' as never,
-      { chunk: xlogData(commitMessage(lsn, endLsn), endLsn) } as never,
-    );
+    this.connection.emit('copyData', {
+      chunk: xlogData(commitMessage(lsn, endLsn), endLsn),
+    });
   }
 
   heartbeat(lsn: string): void {
@@ -224,7 +221,7 @@ class FakeReplicationClient {
     chunk.writeUInt8(0x6b, 0);
     writeLsn(chunk, 1, lsn);
     chunk.writeUInt8(0b1, 17);
-    this.connection.emit('copyData' as never, { chunk } as never);
+    this.connection.emit('copyData', { chunk });
   }
 }
 

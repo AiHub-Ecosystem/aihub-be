@@ -54,9 +54,7 @@ export async function runSpeakingAudioUploadSweepCommand(
       new SpeakingAudioCoreRepositoryAdapter(
         repository as unknown as SpeakingAudioUploadRepositoryPort,
       ),
-      new SpeakingAudioCoreStorageAdapter(
-        storage as SpeakingAudioAssetStoragePort,
-      ),
+      new SpeakingAudioCoreStorageAdapter(storage),
       { orphanGraceMs: SPEAKING_AUDIO_ORPHAN_GRACE_MS },
       DELETION_CEILING,
       2,

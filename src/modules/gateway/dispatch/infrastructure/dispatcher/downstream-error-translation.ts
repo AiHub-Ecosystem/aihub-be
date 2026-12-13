@@ -68,6 +68,7 @@ export function loggedDownstreamErrorCode(
     return undefined;
   }
 
+  // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- only the loggable downstream codes are listed; every other code returns undefined
   switch (error.code) {
     case 'AI_SERVICE_THROTTLED':
     case 'AI_SERVICE_TIMEOUT':

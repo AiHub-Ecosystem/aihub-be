@@ -59,6 +59,7 @@ describe('GuardedOperationDispatcher', () => {
   it('refuses a suspended operation before each downstream send', async () => {
     const { transport, outcomes, release, beginAttempt } = fixture();
     const suspended = new GuardedOperationDispatcher(
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the fixture is a partial transport
       transport as unknown as OperationTransportPort,
       {
         beginAttempt,
@@ -67,6 +68,7 @@ describe('GuardedOperationDispatcher', () => {
         },
       },
       new SandboxAdmission(
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the fixture is a partial budget port
         {
           reserve: async () => true,
           release,

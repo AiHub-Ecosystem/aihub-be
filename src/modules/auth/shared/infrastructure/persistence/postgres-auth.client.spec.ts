@@ -26,7 +26,7 @@ describe('Auth transaction lifetime on Prisma', () => {
       await expect(
         authQueryRows<{ value: number }>(handle, 'SELECT value', []),
       ).resolves.toEqual([{ value: 42 }]);
-      return handle as Prisma.TransactionClient;
+      return handle;
     });
 
     const callsAtCallbackEnd = queryRaw.mock.calls.length;

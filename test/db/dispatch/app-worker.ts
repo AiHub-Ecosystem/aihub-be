@@ -95,7 +95,7 @@ export async function startWorker(configuration: {
     stderr += chunk.toString();
   });
   const ready = new Promise<number>((resolve, reject) => {
-    const lines = createInterface({ input: worker.stdout! });
+    const lines = createInterface({ input: worker.stdout });
     // A cold boot takes about 16 s; two lane workers booting together on a
     // loaded runner have needed over 45 s.
     const timeout = setTimeout(() => {

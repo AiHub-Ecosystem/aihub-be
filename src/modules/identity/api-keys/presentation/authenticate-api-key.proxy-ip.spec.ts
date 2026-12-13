@@ -103,11 +103,7 @@ describe('API-key failure budgets behind the trusted proxy', () => {
       return reply.status(500).send({ code: 'INTERNAL_ERROR' });
     });
     fastify.post('/api-key', async (request) => {
-      await authenticateApiKey(
-        request as AuthenticatedRequest,
-        authenticator,
-        REQUEST_CONFIG,
-      );
+      await authenticateApiKey(request, authenticator, REQUEST_CONFIG);
       return { authenticated: true };
     });
     await fastify.ready();

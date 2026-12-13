@@ -293,7 +293,7 @@ export class SubmitSpeakingGradingJob {
       },
     });
 
-    if (admission.created === false) {
+    if (!admission.created) {
       if (admission.existingJobId !== jobId) {
         return { job_id: admission.existingJobId, status: 'queued' };
       }

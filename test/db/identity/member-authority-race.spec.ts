@@ -423,6 +423,7 @@ describe('Invitation send and revoke re-read the caller under the Organization l
     const outcome = await raceBehindAuthorityChange(
       holder,
       () =>
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- narrows the repository result for the race helper
         creations.createInvitation({
           context: managementContext(inviter),
           invitationId: `oiv_${ulid()}`,

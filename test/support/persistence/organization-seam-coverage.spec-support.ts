@@ -141,7 +141,7 @@ export const groups: readonly Group[] = [
     prototype: PostgresUsageRepository.prototype,
     scoped: {
       insert: (client) =>
-        new PostgresUsageRepository(client as never).insert({
+        new PostgresUsageRepository(client).insert({
           requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
           organizationId: ORG,
           apiKeyId: 'ak_backend',
@@ -164,7 +164,7 @@ export const groups: readonly Group[] = [
     prototype: PostgresDispatchAttemptRepository.prototype,
     scoped: {
       beginAttempt: (client) =>
-        new PostgresDispatchAttemptRepository(client as never).beginAttempt({
+        new PostgresDispatchAttemptRepository(client).beginAttempt({
           requestId: 'req-1',
           organizationId: ORG,
           operation: 'writing.task1.grade',
@@ -172,7 +172,7 @@ export const groups: readonly Group[] = [
           operationTimeoutMs: 60_000,
         } as never),
       recordOutcome: (client) =>
-        new PostgresDispatchAttemptRepository(client as never).recordOutcome(
+        new PostgresDispatchAttemptRepository(client).recordOutcome(
           ORG,
           'attempt-1',
           'response_received',
@@ -191,17 +191,14 @@ export const groups: readonly Group[] = [
     prototype: PostgresSandboxDispatchBudget.prototype,
     scoped: {
       reserve: (client) =>
-        new PostgresSandboxDispatchBudget(client as never).reserve({
+        new PostgresSandboxDispatchBudget(client).reserve({
           organizationId: ORG,
           requestId: 'req_1',
         }),
       release: (client) =>
-        new PostgresSandboxDispatchBudget(client as never).release(
-          ORG,
-          'req_1',
-        ),
+        new PostgresSandboxDispatchBudget(client).release(ORG, 'req_1'),
       allowanceFor: (client) =>
-        new PostgresSandboxDispatchBudget(client as never).allowanceFor(ORG),
+        new PostgresSandboxDispatchBudget(client).allowanceFor(ORG),
     },
     unscoped: {
       reserveAt: HELPER,

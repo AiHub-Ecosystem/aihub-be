@@ -111,6 +111,7 @@ export function parseExcludedPaths(source) {
     index += 1; // the backslash
     const ch = at();
     index += 1;
+    // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default fails on any unknown escape, including undefined at end of input
     switch (ch) {
       case 'b':
         return '\b';

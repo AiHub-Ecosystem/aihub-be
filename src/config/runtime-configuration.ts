@@ -766,10 +766,7 @@ function loadRuntimeFieldGroup(
     }
 
     if (typeof value === 'string' && value.length > 0) {
-      if (
-        field.kind === 'enum' &&
-        !((field.values ?? []) as readonly string[]).includes(value)
-      ) {
+      if (field.kind === 'enum' && !(field.values ?? []).includes(value)) {
         problems.push(name);
       }
       if (field.format === 'url' && !validUrl(value, false)) {

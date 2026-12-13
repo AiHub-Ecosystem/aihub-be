@@ -320,10 +320,11 @@ export function routeSuccessor(id: RouteId): RouteSuccessor | undefined {
   const successor = ROUTE_SUCCESSOR_BY_ID.get(id);
   const targetId =
     successor?.kind === 'operation' ? successor.operationId : undefined;
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- operationId is OperationId | null, and the catalog lookup can miss a stale id
   if (targetId === undefined || targetId === null) return undefined;
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- external route metadata can name an id the catalog no longer has
+  if (OPERATION_CATALOG[targetId] === undefined) return undefined;
   const target = OPERATION_CATALOG[targetId];
-  if (target === undefined)
-    throw internalError(`Missing route successor ${targetId}`);
   return documentationTarget(targetId, target.method, target.path);
 }
 
@@ -334,9 +335,7 @@ export function routeDocumentation(id: RouteId): RouteSuccessor | undefined {
     return documentationTarget(id, route.method, route.path);
   }
   const operation = OPERATION_CATALOG[id];
-  return operation === undefined
-    ? undefined
-    : documentationTarget(id, operation.method, operation.path);
+  return documentationTarget(id, operation.method, operation.path);
 }
 
 export function successorLink(target: RouteSuccessor): string {

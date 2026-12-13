@@ -348,7 +348,7 @@ try {
       idleArgon2Probe.probeFailures === 0 &&
       argon2Probe.burst.probeFailures === 0,
     chartVerificationCompleted:
-      chartProbeAccepted.accepted === true &&
+      chartProbeAccepted.accepted &&
       argon2Probe.chartVerification?.result === 'sanitized',
     chartStartedAfterQueueWait:
       chartProbeAccepted.queueWaitCount > idleArgon2Probe.queueMetrics.waits,

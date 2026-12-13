@@ -80,6 +80,7 @@ export class PostgresEmailCredentialRepository
     tokenHash: string,
   ): Promise<CredentialState | null> {
     const where = { tokenHash };
+    // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- kinds without a credential table answer null
     switch (kind) {
       case 'verification_email':
         return this.client.emailVerificationToken.findUnique({

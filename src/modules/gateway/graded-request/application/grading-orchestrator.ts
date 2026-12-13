@@ -86,7 +86,7 @@ function decodeStoredResult<
       downstreamMs: value['downstreamMs'] as number,
     },
     readDispatchTelemetry(value),
-  ) as DispatchResult<M[K]['output']>;
+  );
 }
 
 /**
@@ -205,7 +205,7 @@ export class GradingOrchestrator<
         ),
         downstreamMs: 0,
         idempotentReplay: true,
-      } as DispatchResult<M[K]['output']>;
+      };
     }
 
     const execution = await this.idempotency.execute(

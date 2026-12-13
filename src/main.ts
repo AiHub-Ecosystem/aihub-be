@@ -58,7 +58,7 @@ export async function bootstrap(): Promise<void> {
     sentryFaultCapture.initializeSentryUnexpectedFaultCapture();
   faultCapture.installUnhandledHandlers();
   const configuration = getRuntimeConfiguration();
-  const listenSocket = configuration.AIHUB_LISTEN_SOCKET as string | undefined;
+  const listenSocket = configuration.AIHUB_LISTEN_SOCKET;
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,

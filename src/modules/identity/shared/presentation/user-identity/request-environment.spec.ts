@@ -15,6 +15,7 @@ function request(hostname: string, hostHeader = hostname): FastifyRequest {
 function configuration(
   overrides: Partial<RequestEnvironmentConfig> = {},
 ): RequestEnvironmentConfig {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- builds a full RuntimeConfiguration from partial overrides
   return {
     NODE_ENV: 'production',
     AIHUB_ALLOW_UNAUTHENTICATED_DEV: false,

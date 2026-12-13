@@ -83,7 +83,7 @@ export async function runOperationSuspensionCommand(
   let result: SetOperationSuspensionResult;
   try {
     result = await repository.setSuspension({
-      operation: input.operation as OperationId,
+      operation: input.operation,
       environments,
       suspended: input.suspended,
       reason: input.reason.trim(),

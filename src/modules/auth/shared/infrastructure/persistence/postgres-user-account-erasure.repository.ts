@@ -228,7 +228,7 @@ export class PostgresUserAccountErasureRepository
           status === 'completed' &&
           (step?.completion_evidence?.status === 'already absent' ||
             step?.completion_evidence?.status === 'erased')
-            ? (step.completion_evidence.status as ErasureStoreStatus)
+            ? step.completion_evidence.status
             : status === 'running' ||
                 status === 'unresolved' ||
                 status === 'action_required'

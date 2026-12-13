@@ -148,7 +148,7 @@ function stringBoundaries(schema: TSchema, base: unknown): unknown[] {
       }
     }
   };
-  visit(schema as Record<string, unknown>, []);
+  visit(schema, []);
   return found.flatMap(({ path, min, max }) =>
     [min, max, max + 1].flatMap((length) => {
       const copy = structuredClone(base) as Record<string, unknown>;

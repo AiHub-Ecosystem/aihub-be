@@ -297,7 +297,7 @@ async function startProbeServer(prisma: PrismaClient) {
       new Date(),
     );
     const account = rows[0];
-    if (account?.status !== 'active' || account.revoked === true) {
+    if (account?.status !== 'active' || account.revoked) {
       return reply.code(401).send({ ok: false });
     }
     return { ok: true };

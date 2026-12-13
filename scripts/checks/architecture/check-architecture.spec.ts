@@ -66,6 +66,7 @@ function parseDependencyCruiserViolations(
 }
 
 const rules =
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- narrows the untyped JSON config to the cruiser shape
   architectureConfig.forbidden as DependencyCruiserConfig['forbidden'];
 const crossModuleRule = rules.find(
   (rule) => rule.name === 'no-cross-module-internal-import',

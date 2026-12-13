@@ -195,7 +195,7 @@ export class GuardedOperationDispatcher<
     // tests, whose fakes key by the same string.
     const operationId = run.operation as OperationId;
     try {
-      return (await this.attemptsPolicy.execute(
+      return await this.attemptsPolicy.execute(
         operationId,
         run.context.requestId,
         {
@@ -297,7 +297,7 @@ export class GuardedOperationDispatcher<
             run.callInFlight = false;
           }
         },
-      )) as DispatchResult<M[O]['output']>;
+      );
     } finally {
       run.callInFlight = false;
       signal.removeEventListener('abort', noteDeadlineAbort);

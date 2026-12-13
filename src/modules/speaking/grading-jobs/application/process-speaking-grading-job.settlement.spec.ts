@@ -144,6 +144,7 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.fail).toHaveBeenCalledWith(
       expect.objectContaining({
         jobId: job.jobId,
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the matcher result needs the job error type
         error: expect.objectContaining({
           code: 'AUDIO_UNREADABLE',
           retryable: false,
@@ -190,6 +191,7 @@ describe('ProcessSpeakingGradingJob', () => {
     expect(subject.repository.fail).toHaveBeenCalledWith(
       expect.objectContaining({
         jobId: job.jobId,
+        // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the matcher result needs the job error type
         error: expect.objectContaining({
           code: 'INTERNAL_ERROR',
         }) as unknown as SpeakingGradingJobError,

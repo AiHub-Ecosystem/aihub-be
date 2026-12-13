@@ -30,7 +30,7 @@ let targetAccountId = '';
 
 function errorCode(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'code' in error) {
-    return String((error as { code: unknown }).code);
+    return String(error.code);
   }
   return undefined;
 }

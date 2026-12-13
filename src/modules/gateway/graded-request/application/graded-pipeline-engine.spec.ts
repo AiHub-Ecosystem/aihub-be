@@ -83,6 +83,7 @@ function engineWith(
   const release = jest.fn(async () => undefined);
   const engine = new GradedPipelineEngine(
     options.orchestrator ??
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial orchestrator fixture
       ({
         execute: async (command: { operation: OperationId }) => ({
           operation: command.operation,
@@ -90,6 +91,7 @@ function engineWith(
           downstreamMs: 2,
         }),
       } as unknown as GradingOrchestratorPort),
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial finalizer fixture
     {
       finalize: jest.fn(async () => undefined),
     } as unknown as MeteringFinalizerPort,

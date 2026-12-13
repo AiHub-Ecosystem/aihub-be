@@ -2242,7 +2242,7 @@ export function collectSourceTextFailures(options) {
                 (element) => element.isTypeOnly,
               )))) ||
         (ts.isExportDeclaration(statement) &&
-          (statement.isTypeOnly === true ||
+          (statement.isTypeOnly ||
             (statement.exportClause !== undefined &&
               ts.isNamedExports(statement.exportClause) &&
               statement.exportClause.elements.length > 0 &&

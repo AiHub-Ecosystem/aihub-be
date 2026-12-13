@@ -68,7 +68,7 @@ describe('PgBouncer metrics exporter', () => {
         query: async () => {
           throw new Error('connection closed');
         },
-      } as never,
+      },
       ALIASES,
     );
     const port = await new Promise<number>((resolve) => {

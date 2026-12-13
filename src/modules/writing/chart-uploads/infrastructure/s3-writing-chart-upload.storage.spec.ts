@@ -24,6 +24,7 @@ function createStorage(send = jest.fn().mockResolvedValue({}), overrides = {}) {
       stagingBucket: 'aihub-sandbox-writing-chart-staging',
       publicBucket: 'aihub-sandbox-writing-charts',
       publicBaseUrl: 'https://s3.wispace.app',
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the double cast keeps the fixture's minimal client typed
       client: { send } as unknown as Pick<S3ClientType, 'send'>,
       ...overrides,
     },

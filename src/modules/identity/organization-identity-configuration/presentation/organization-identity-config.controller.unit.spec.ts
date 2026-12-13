@@ -54,6 +54,7 @@ describe('OrganizationIdentityConfigController (unit)', () => {
     const readPort: jest.Mocked<ReadOrganizationIdentityConfigPort> = {
       read: jest.fn(
         async (_input) =>
+          // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the default literal narrows to the port's union
           (options.readResult ?? {
             configured: false,
           }) as ReadOrganizationIdentityConfigResult,

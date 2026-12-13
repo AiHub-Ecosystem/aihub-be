@@ -351,7 +351,7 @@ describe('Avatar records against PostgreSQL', () => {
       { created: false },
     ]);
     expect(
-      await sharp(storage.finalBytes.get(objectKey)!).metadata(),
+      await sharp(storage.finalBytes.get(objectKey)).metadata(),
     ).toMatchObject({
       width: 2,
       height: 2,

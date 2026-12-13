@@ -83,7 +83,13 @@
     "typescript/no-base-to-string": "error",
     "typescript/restrict-template-expressions": "error",
     "typescript/no-misused-spread": "error",
-    "typescript/require-array-sort-compare": "error"
+    "typescript/require-array-sort-compare": "error",
+    // Cheap strict-type-checked rules: a switch over a union must list every
+    // member, and a redundant type argument or boolean comparison is noise.
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-unnecessary-boolean-literal-compare": "error",
+    "typescript/no-unnecessary-type-arguments": "error",
+    "typescript/no-unnecessary-type-assertion": "error"
   },
   "overrides": [
     {
