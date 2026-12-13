@@ -51,10 +51,19 @@ Not available or not used:
 
 ## Serving interval
 
-The first deployed serving release that contained the shared Prisma adapter was
-merge commit `b60d34476400635c94a37c0a936d8353d82017a0` (PR #542). The preceding
-serving revision `21aa1dcf93d91c1ad1e4815b1afcdbd3d12f41e9` did not contain the
-adapter.
+The shared Prisma adapter entered the mainline in `76c0b833f`. Its first
+verified serving deployment was merge commit
+`b60d34476400635c94a37c0a936d8353d82017a0` (PR #542). The preceding serving
+revision `21aa1dcf93d91c1ad1e4815b1afcdbd3d12f41e9` did not receive the
+adapter: `76c0b833f` is an ancestor of `b60d344` but not of `21aa1dc`, and
+`git grep PrismaPg 21aa1dc -- src` finds nothing.
+
+This is a **known evidence boundary, not proof that no earlier deployment
+occurred**. Serving revisions before `b60d344` have no retained CD run proving
+the adapter was absent from Production, and `b60d344` is the earliest release
+whose deployed revision was checked in this assessment. Any earlier direct
+Compose deployment (the runbook's historical deployment mode) is part of the
+unknown boundary.
 
 | Tier       | Interval start (UTC) | Interval end (UTC)  | Duration           |
 | ---------- | -------------------- | ------------------- | ------------------ |
@@ -80,17 +89,17 @@ or excludes one.
 
 ## Evidence matrix
 
-| Path or interval                                                          | Classification                                           | Provenance and confidence limit                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Serving releases before `b60d344` (before 2026-10-12 07:30:25Z)           | Not exposed through the shared Prisma adapter            | The deployed revision contained no `PrismaPg` client. Any unrelated PostgreSQL client is outside this path and was not assessed.                                                                                                                                                                             |
-| Production serving interval, 2026-10-12 07:30:25Z to 2026-12-07 10:56:14Z | Undetermined                                             | The adapter could serialize `Date` parameters without an offset. No retained database/role/URL/environment timezone provenance was found.                                                                                                                                                                    |
-| Sandbox serving interval, 2026-10-12 07:31:06Z to 2026-12-07 10:57:19Z    | Undetermined, separate data realm                        | Same code path; Sandbox records and credentials are separate from Production. No timezone provenance retained.                                                                                                                                                                                               |
-| Runtime, control-plane write/read and email daily-budget clients          | Undetermined during the interval                         | All four roles used the shared factory and pool per distinct URL. The factory set pool capacity and timeouts but no `TimeZone`.                                                                                                                                                                              |
-| Operator clients during the interval                                      | Undetermined                                             | Operator commands use direct clients with `max: 1`. A command started from an old image, or a long-lived process not restarted, retains its prior session behavior; its start time is not recorded in the repository. After the documented cutovers, only newly started updated clients carry the invariant. |
-| Direct PostgreSQL connections                                             | Undetermined during the interval                         | No repository evidence of a conflicting database, role, URL or environment timezone option. Absence in repository configuration does not prove absence on the host.                                                                                                                                          |
-| PgBouncer transaction pooling                                             | Undetermined; no evidence it was enabled                 | The deployment default is `AIHUB_DATABASE_POOLER_ENABLED=false` and the runbook keeps it disabled until separate approval. The historical deployed value and any backend `TimeZone` state were not retained. The PgBouncer template's `connect_query` set timeouts only, not `TimeZone`.                     |
-| Email daily-budget SQL                                                    | Not timezone-sensitive for this statement                | `email_daily_send_budgets` computes its day with `statement_timestamp() AT TIME ZONE 'UTC'`; it does not pass a JavaScript `Date` into that boundary. This does not extend to other paths using the same client.                                                                                             |
-| Serving interval after the documented cutovers                            | UTC enforced for new and replacement managed connections | ADR-0240 implementation verifies UTC before lending a connection. This does not prove that every old process or connection was replaced.                                                                                                                                                                     |
+| Path or interval                                                          | Classification                                           | Provenance and confidence limit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Serving releases before `b60d344` (before 2026-10-12 07:30:25Z)           | Not exposed through the shared Prisma adapter            | The deployed revision contained no `PrismaPg` client. Any unrelated PostgreSQL client is outside this path and was not assessed.                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Production serving interval, 2026-10-12 07:30:25Z to 2026-12-07 10:56:14Z | Undetermined                                             | The adapter could serialize `Date` parameters without an offset. No retained database/role/URL/environment timezone provenance was found.                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Sandbox serving interval, 2026-10-12 07:31:06Z to 2026-12-07 10:57:19Z    | Undetermined, separate data realm                        | Same code path; Sandbox records and credentials are separate from Production. No timezone provenance retained.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Runtime, control-plane write/read and email daily-budget clients          | Undetermined during the interval                         | All four roles used the shared factory and pool per distinct URL. The factory set pool capacity and timeouts but no `TimeZone`.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Scheduled Operator jobs and ad-hoc Operator commands                      | Undetermined                                             | The cron inventory at `6e5e745` already ran `quota`, `prune`, `report`, `ttl-audit`, `avatar-sweep`, `chart-upload-sweep`, `speaking-upload-sweep`, `notification-sweep`, `registration-sweep`, the PostgreSQL backup and the container watchdog. Scheduled jobs are short-lived invocations from the then-current app directory; their per-run image, environment and session state are not retained. Ad-hoc and long-lived Operator processes are likewise unrecorded. After the documented cutovers, only newly started updated clients carry the invariant. |
+| Direct PostgreSQL connections                                             | Undetermined during the interval                         | No repository evidence of a conflicting database, role, URL or environment timezone option. Absence in repository configuration does not prove absence on the host.                                                                                                                                                                                                                                                                                                                                                                                             |
+| PgBouncer transaction pooling                                             | Undetermined; no evidence it was enabled                 | The deployment default is `AIHUB_DATABASE_POOLER_ENABLED=false` and the runbook keeps it disabled until separate approval. The historical deployed value and any backend `TimeZone` state were not retained. The PgBouncer template's `connect_query` set timeouts only, not `TimeZone`.                                                                                                                                                                                                                                                                        |
+| Email daily-budget SQL                                                    | Not timezone-sensitive for this statement                | `email_daily_send_budgets` computes its day with `statement_timestamp() AT TIME ZONE 'UTC'`; it does not pass a JavaScript `Date` into that boundary. This does not extend to other paths using the same client.                                                                                                                                                                                                                                                                                                                                                |
+| Serving interval after the documented cutovers                            | UTC enforced for new and replacement managed connections | ADR-0240 implementation verifies UTC before lending a connection. This does not prove that every old process or connection was replaced.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Impact assessment
 
@@ -128,7 +137,9 @@ The daily-budget SQL derives `budget_date` from PostgreSQL time with an explicit
 UTC conversion and does not take a JavaScript `Date` parameter. This bounds the
 timezone-serialization risk for that specific statement; it does not make the
 email client's other work or the rest of the shared pool safe. No historical
-budget rows were inspected.
+budget rows were inspected, and the email path also writes and compares
+JavaScript `Date` values on `email_delivery_requests` lease and completion
+columns through the same managed client. That path remains undetermined.
 
 ## Evidence needed to resolve the gaps
 
@@ -152,7 +163,12 @@ Each item is a read-only collection action requiring separate authorization:
    and the request IDs around UTC month boundaries. Compare exact request
    membership, not only totals. Keep results in the approved restricted
    location.
-6. For expiry, retained inputs and decision-time evidence. Do not synthesize
+6. Historical `email_daily_send_budgets` rows and the retained
+   `email_delivery_requests` lease/completion timestamps for the interval, plus
+   the session state that wrote them.
+7. Retained runs of the scheduled Operator jobs and any ad-hoc Operator
+   commands, including the app revision they executed.
+8. For expiry, retained inputs and decision-time evidence. Do not synthesize
    missing rows or replay requests.
 
 If items 1–3 cannot be recovered, the timezone classification remains
@@ -160,7 +176,8 @@ undetermined and no billing or expiry impact claim can be made.
 
 ## Reproduction
 
-All commands below are read-only and do not authorize host or Production access.
+The commands below read repository history and CI run logs only. They do not
+contact the host, query a database, or authorize Production access.
 
 ```bash
 # Code and deploy bounds
