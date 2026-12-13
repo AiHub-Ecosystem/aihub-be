@@ -1,0 +1,632 @@
+{
+  "contract": "ADR-0254 decisions 11, 12 and 17",
+  "version": 1,
+  "notes": "Shared by AIHUB and the wispace-micro iframe. Each exercise `data` is a stored snapshot; `answers` is an attempt body keyed by question number. An expected `error` pins only the first violation's JSON pointer.",
+  "objective": [
+    {
+      "type": "multiple_choice_single",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584000_a1b2c3",
+          "ai_grading": "false",
+          "difficulty": "easy",
+          "topic": "Environment",
+          "instruction": "Choose the correct answer.",
+          "number_of_questions": 2,
+          "rationale_for_exercise": null,
+          "type": "multiple_choice_single",
+          "error_code": "GRA01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "The number of species ___ rising.",
+            "question_image": null,
+            "explanation": "'The number of' takes a singular verb.",
+            "options": { "A": "is", "B": "are", "C": "were", "D": "be" },
+            "correct": "A"
+          },
+          {
+            "questions_no": 2,
+            "question_text": "Many people ___ cycling.",
+            "question_image": null,
+            "explanation": "'Many people' is plural.",
+            "options": { "A": "is", "B": "has", "C": "are", "D": "was" },
+            "correct": "C"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "all correct",
+          "answers": { "1": "A", "2": "C" },
+          "expect": {
+            "correct_count": 2,
+            "total": 2,
+            "questions": { "1": "correct", "2": "correct" }
+          }
+        },
+        {
+          "name": "one incorrect",
+          "answers": { "1": "B", "2": "C" },
+          "expect": {
+            "correct_count": 1,
+            "total": 2,
+            "questions": { "1": "incorrect", "2": "correct" }
+          }
+        },
+        {
+          "name": "unanswered stays in the denominator",
+          "answers": { "1": "A" },
+          "expect": {
+            "correct_count": 1,
+            "total": 2,
+            "questions": { "1": "correct", "2": "unanswered" }
+          }
+        },
+        {
+          "name": "empty attempt",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 2,
+            "questions": { "1": "unanswered", "2": "unanswered" }
+          }
+        },
+        {
+          "name": "letter outside A-D",
+          "answers": { "1": "E" },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "lowercase letter",
+          "answers": { "1": "a" },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "wrong value type",
+          "answers": { "1": ["A"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "extra question key",
+          "answers": { "1": "A", "3": "B" },
+          "expect": { "error": "/answers/3" }
+        },
+        {
+          "name": "question key is not a positive integer",
+          "answers": { "01": "A" },
+          "expect": { "error": "/answers/01" }
+        }
+      ]
+    },
+    {
+      "type": "multiple_choice_multiple",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584001_d4e5f6",
+          "ai_grading": "false",
+          "difficulty": "medium",
+          "topic": "Environment",
+          "instruction": "Choose all correct answers.",
+          "number_of_questions": 1,
+          "rationale_for_exercise": null,
+          "type": "multiple_choice_multiple",
+          "error_code": "GRA01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "Many communities ___ to reduce waste.",
+            "question_image": null,
+            "explanation": "A plural subject takes a plural verb.",
+            "options": {
+              "A": "is trying",
+              "B": "are trying",
+              "C": "has tried",
+              "D": "have tried"
+            },
+            "correct": ["B", "D"]
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "same set in another order",
+          "answers": { "1": ["D", "B"] },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "subset earns no partial credit",
+          "answers": { "1": ["B"] },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "superset is incorrect",
+          "answers": { "1": ["A", "B", "D"] },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "unanswered",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "unanswered" }
+          }
+        },
+        {
+          "name": "empty selection",
+          "answers": { "1": [] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "duplicate letter",
+          "answers": { "1": ["B", "B"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "letter outside A-D",
+          "answers": { "1": ["B", "E"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "single string instead of a list",
+          "answers": { "1": "B" },
+          "expect": { "error": "/answers/1" }
+        }
+      ]
+    },
+    {
+      "type": "choose_from_list",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584002_0a1b2c",
+          "ai_grading": "false",
+          "difficulty": "easy",
+          "topic": "Environment",
+          "instruction": "Choose the correct phrase.",
+          "number_of_questions": 1,
+          "rationale_for_exercise": null,
+          "type": "choose_from_list",
+          "error_code": "GRA01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "The number of endangered species ___ due to habitat loss.",
+            "question_image": null,
+            "explanation": "A singular subject takes 'is increasing'.",
+            "options": [
+              "is increasing",
+              "are increasing",
+              "increase",
+              "Is increasing"
+            ],
+            "correct": "is increasing"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "exact option text",
+          "answers": { "1": "is increasing" },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "another option",
+          "answers": { "1": "are increasing" },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "an option differing only in case is a different option",
+          "answers": { "1": "Is increasing" },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "text that is not an option",
+          "answers": { "1": " is increasing" },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "option index instead of text",
+          "answers": { "1": 0 },
+          "expect": { "error": "/answers/1" }
+        }
+      ]
+    },
+    {
+      "type": "gap_filling",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584003_3d4e5f",
+          "ai_grading": "false",
+          "difficulty": "easy",
+          "topic": "Food",
+          "instruction": "Fill each gap.",
+          "number_of_questions": 2,
+          "rationale_for_exercise": null,
+          "type": "gap_filling",
+          "error_code": "GRA01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "The number of species _______ (increase) every year.",
+            "question_image": null,
+            "explanation": "Singular verb after 'the number of'.",
+            "correct": ["increases"]
+          },
+          {
+            "questions_no": 2,
+            "question_text": "Local _______ (café) and _______ (shop) are busy.",
+            "question_image": null,
+            "explanation": "Plural nouns.",
+            "correct": ["cafés", "shops"]
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "exact answers",
+          "answers": { "1": ["increases"], "2": ["cafés", "shops"] },
+          "expect": {
+            "correct_count": 2,
+            "total": 2,
+            "questions": { "1": "correct", "2": "correct" }
+          }
+        },
+        {
+          "name": "case, surrounding space and inner whitespace are normalized",
+          "answers": { "1": ["  INCREASES "], "2": ["Cafés", "shops\t"] },
+          "expect": {
+            "correct_count": 2,
+            "total": 2,
+            "questions": { "1": "correct", "2": "correct" }
+          }
+        },
+        {
+          "name": "NFD input matches an NFC key",
+          "answers": { "1": ["increases"], "2": ["cafés", "shops"] },
+          "expect": {
+            "correct_count": 2,
+            "total": 2,
+            "questions": { "1": "correct", "2": "correct" }
+          }
+        },
+        {
+          "name": "a space inside a word is not removed",
+          "answers": { "1": ["in creases"], "2": ["cafés", "shops"] },
+          "expect": {
+            "correct_count": 1,
+            "total": 2,
+            "questions": { "1": "incorrect", "2": "correct" }
+          }
+        },
+        {
+          "name": "one wrong gap makes the question incorrect",
+          "answers": { "2": ["cafés", "shop"] },
+          "expect": {
+            "correct_count": 0,
+            "total": 2,
+            "questions": { "1": "unanswered", "2": "incorrect" }
+          }
+        },
+        {
+          "name": "an empty gap is answered and incorrect",
+          "answers": { "1": [""] },
+          "expect": {
+            "correct_count": 0,
+            "total": 2,
+            "questions": { "1": "incorrect", "2": "unanswered" }
+          }
+        },
+        {
+          "name": "too few gaps",
+          "answers": { "2": ["cafés"] },
+          "expect": { "error": "/answers/2" }
+        },
+        {
+          "name": "too many gaps",
+          "answers": { "1": ["increases", "extra"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "non-string gap",
+          "answers": { "1": [3] },
+          "expect": { "error": "/answers/1" }
+        }
+      ]
+    },
+    {
+      "type": "annotation",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584004_6a7b8c",
+          "ai_grading": "false",
+          "difficulty": "medium",
+          "topic": "Economy",
+          "instruction": "Highlight every agreement error.",
+          "number_of_questions": 1,
+          "rationale_for_exercise": null,
+          "type": "annotation",
+          "error_code": "GRA01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "Highlight the subject-verb agreement errors.",
+            "question_image": null,
+            "explanation": "'Sales' and 'profits' are plural.",
+            "text_for_annotation": "Sales 📈 was rising and profits was stable.",
+            "correct": ["was rising", "was stable"]
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "both phrases, UTF-16 offsets after an astral emoji",
+          "answers": {
+            "1": [{ "start": 9, "end": 19 }, { "start": 32, "end": 42 }]
+          },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "span order does not matter",
+          "answers": {
+            "1": [{ "start": 32, "end": 42 }, { "start": 9, "end": 19 }]
+          },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "surrounding whitespace in a span is trimmed",
+          "answers": {
+            "1": [{ "start": 8, "end": 19 }, { "start": 32, "end": 42 }]
+          },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "a missing phrase is incorrect",
+          "answers": { "1": [{ "start": 9, "end": 19 }] },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "an extra highlight is incorrect",
+          "answers": {
+            "1": [
+              { "start": 0, "end": 5 },
+              { "start": 9, "end": 19 },
+              { "start": 32, "end": 42 }
+            ]
+          },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "a partial phrase is incorrect",
+          "answers": {
+            "1": [{ "start": 9, "end": 12 }, { "start": 32, "end": 42 }]
+          },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "no highlights is answered and incorrect",
+          "answers": { "1": [] },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "unanswered",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "unanswered" }
+          }
+        },
+        {
+          "name": "span splits a surrogate pair",
+          "answers": { "1": [{ "start": 7, "end": 19 }] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "end past the text",
+          "answers": { "1": [{ "start": 32, "end": 44 }] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "empty span",
+          "answers": { "1": [{ "start": 9, "end": 9 }] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "overlapping spans",
+          "answers": {
+            "1": [{ "start": 9, "end": 19 }, { "start": 15, "end": 25 }]
+          },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "non-integer offset",
+          "answers": { "1": [{ "start": 9.5, "end": 19 }] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "unknown span field",
+          "answers": { "1": [{ "start": 9, "end": 19, "text": "was rising" }] },
+          "expect": { "error": "/answers/1" }
+        }
+      ]
+    },
+    {
+      "type": "reorder",
+      "data": {
+        "meta": {
+          "id": "micro_v3_1765584005_9d0e1f",
+          "ai_grading": "false",
+          "difficulty": "medium",
+          "topic": "Environment",
+          "instruction": "Put the sentences in order.",
+          "number_of_questions": 1,
+          "rationale_for_exercise": null,
+          "type": "reorder",
+          "error_code": "COH01"
+        },
+        "exercise": [
+          {
+            "questions_no": 1,
+            "question_text": "Order the sentences from problem to solution.",
+            "question_image": null,
+            "explanation": "Topic, cause, effect, solution.",
+            "options": [
+              "Forest loss is driven by farming.",
+              "Deforestation is an urgent problem.",
+              "Governments should fund reforestation.",
+              "Species lose their habitats."
+            ],
+            "correct": "B-A-D-C"
+          }
+        ]
+      },
+      "attempts": [
+        {
+          "name": "correct order",
+          "answers": { "1": ["B", "A", "D", "C"] },
+          "expect": {
+            "correct_count": 1,
+            "total": 1,
+            "questions": { "1": "correct" }
+          }
+        },
+        {
+          "name": "wrong order",
+          "answers": { "1": ["A", "B", "D", "C"] },
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "incorrect" }
+          }
+        },
+        {
+          "name": "unanswered",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": { "1": "unanswered" }
+          }
+        },
+        {
+          "name": "missing an item",
+          "answers": { "1": ["B", "A", "D"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "repeated item",
+          "answers": { "1": ["B", "A", "A", "C"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "letter past the last option",
+          "answers": { "1": ["B", "A", "D", "E"] },
+          "expect": { "error": "/answers/1" }
+        },
+        {
+          "name": "joined key string instead of a list",
+          "answers": { "1": "B-A-D-C" },
+          "expect": { "error": "/answers/1" }
+        }
+      ]
+    }
+  ],
+  "short_writing_aggregates": [
+    {
+      "name": "every question graded",
+      "questions": { "1": 7, "2": 8, "3": 8 },
+      "expect": { "status": "verified", "aggregate": 7.7, "reasons": {} }
+    },
+    {
+      "name": "half rounds up",
+      "questions": { "1": 8, "2": 8, "3": 8, "4": 9 },
+      "expect": { "status": "verified", "aggregate": 8.3, "reasons": {} }
+    },
+    {
+      "name": "another half rounds up",
+      "questions": { "1": 6, "2": 7, "3": 7, "4": 7 },
+      "expect": { "status": "verified", "aggregate": 6.8, "reasons": {} }
+    },
+    {
+      "name": "single question",
+      "questions": { "1": 10 },
+      "expect": { "status": "verified", "aggregate": 10, "reasons": {} }
+    },
+    {
+      "name": "a missing grade leaves no aggregate",
+      "questions": { "1": 7, "2": "missing_grade" },
+      "expect": {
+        "status": "unverified",
+        "aggregate": null,
+        "reasons": { "2": "missing_grade" }
+      }
+    },
+    {
+      "name": "a failed grade leaves no aggregate",
+      "questions": { "1": "grade_failed", "2": 9, "3": "missing_grade" },
+      "expect": {
+        "status": "unverified",
+        "aggregate": null,
+        "reasons": { "1": "grade_failed", "3": "missing_grade" }
+      }
+    }
+  ]
+}
