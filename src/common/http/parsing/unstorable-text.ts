@@ -1,4 +1,5 @@
 import { isRecord } from '@/common/is-record';
+import { MAX_JSON_DEPTH } from '@/common/serialization/canonical-json';
 
 /**
  * A NUL character, or half of a UTF-16 surrogate pair standing alone. Neither
@@ -19,12 +20,16 @@ function isUnstorable(text: string): boolean {
  * the boundary rather than reaching a query and surfacing as a server error or
  * as a stored value that differs from the one sent.
  */
-export function containsUnstorableText(value: unknown): boolean {
+export function containsUnstorableText(value: unknown, depth = 0): boolean {
   if (typeof value === 'string') return isUnstorable(value);
-  if (Array.isArray(value)) return value.some(containsUnstorableText);
-  if (isRecord(value)) {
+  if (Array.isArray(value) || isRecord(value)) {
+    if (depth >= MAX_JSON_DEPTH) return true;
+    if (Array.isArray(value)) {
+      return value.some((item) => containsUnstorableText(item, depth + 1));
+    }
     return Object.entries(value).some(
-      ([key, entry]) => isUnstorable(key) || containsUnstorableText(entry),
+      ([key, entry]) =>
+        isUnstorable(key) || containsUnstorableText(entry, depth + 1),
     );
   }
   return false;

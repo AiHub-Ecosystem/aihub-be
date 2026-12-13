@@ -1,7 +1,15 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 
-function serialize(value: unknown): string {
+/**
+ * The deepest JSON nesting a request body or an idempotency payload may have.
+ * A 256 KiB body of nested arrays carries far more levels than any real
+ * contract uses, and walking deeper would exhaust the call stack on Node.
+ * Shared with the unstorable-text walker so both refuse at the same bound.
+ */
+export const MAX_JSON_DEPTH = 64;
+
+function serialize(value: unknown, depth: number): string {
   if (
     value === null ||
     typeof value === 'string' ||
@@ -17,8 +25,14 @@ function serialize(value: unknown): string {
     return JSON.stringify(value);
   }
 
+  if (depth >= MAX_JSON_DEPTH) {
+    throw internalError(
+      `canonical JSON is nested deeper than ${MAX_JSON_DEPTH} levels`,
+    );
+  }
+
   if (Array.isArray(value)) {
-    return `[${Array.from(value, (item) => serialize(item)).join(',')}]`;
+    return `[${Array.from(value, (item) => serialize(item, depth + 1)).join(',')}]`;
   }
 
   // ponytail: accepts JSON-shaped values only. A Date, Map, Set or class
@@ -38,7 +52,7 @@ function serialize(value: unknown): string {
         if (item === undefined) {
           throw internalError('canonical JSON cannot contain undefined');
         }
-        return `${JSON.stringify(key)}:${serialize(item)}`;
+        return `${JSON.stringify(key)}:${serialize(item, depth + 1)}`;
       });
     return `{${members.join(',')}}`;
   }
@@ -52,5 +66,5 @@ function serialize(value: unknown): string {
  * the same string.
  */
 export function canonicalJson(value: unknown): string {
-  return serialize(value);
+  return serialize(value, 0);
 }

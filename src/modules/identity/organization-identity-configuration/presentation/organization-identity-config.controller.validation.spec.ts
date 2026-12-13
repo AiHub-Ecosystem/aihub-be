@@ -20,6 +20,21 @@ describe('Organization identity configuration HTTP flow', () => {
   afterAll(() => harness.close());
 
   beforeEach(() => harness.reset());
+
+  it('refuses a deeply nested open-ended body as INVALID_REQUEST, not a 500', async () => {
+    let nested: unknown = 'leaf';
+    for (let level = 0; level < 20_000; level += 1) nested = [nested];
+
+    const response = await harness.set({
+      issuer: 'https://acme.edu',
+      jwks_url: null,
+      public_keys_jwks: { keys: [{ kty: 'RSA', nested }] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expectErrorCode(response, 'INVALID_REQUEST');
+  });
+
   it('classifies a valid HTTP response with unsupported JWKS as invalid', async () => {
     harness.validateRemote.mockRejectedValueOnce(
       new AppError({

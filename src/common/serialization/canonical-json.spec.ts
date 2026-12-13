@@ -1,4 +1,10 @@
-import { canonicalJson } from './canonical-json';
+import { MAX_JSON_DEPTH, canonicalJson } from './canonical-json';
+
+function nested(depth: number): unknown {
+  let value: unknown = 'leaf';
+  for (let level = 0; level < depth; level += 1) value = [value];
+  return value;
+}
 
 describe('canonicalJson', () => {
   it('sorts object keys recursively but preserves array order', () => {
@@ -87,6 +93,17 @@ describe('canonicalJson', () => {
   it('rejects undefined, in a property and at the root', () => {
     expect(() => canonicalJson({ a: undefined })).toThrow(/undefined/);
     expect(() => canonicalJson(undefined)).toThrow(/unsupported/);
+  });
+
+  it('serializes a value nested exactly to the depth limit', () => {
+    expect(() => canonicalJson(nested(MAX_JSON_DEPTH))).not.toThrow();
+  });
+
+  it('refuses a value deeper than the limit instead of exhausting the stack', () => {
+    expect(() => canonicalJson(nested(MAX_JSON_DEPTH + 1))).toThrow(
+      /nested deeper/,
+    );
+    expect(() => canonicalJson(nested(20_000))).toThrow(/nested deeper/);
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(

@@ -1,6 +1,7 @@
 import { Type } from '@sinclair/typebox';
 
 import { AppError } from '@/common/errors/app-error';
+import { MAX_JSON_DEPTH } from '@/common/serialization/canonical-json';
 import { parseRequestBody } from './parse-request-body';
 
 const Schema = Type.Object({
@@ -11,6 +12,14 @@ const Schema = Type.Object({
     }),
   ),
 });
+
+const OpenEndedSchema = Type.Record(Type.String(), Type.Unknown());
+
+function nested(depth: number, leaf: unknown = 'leaf'): unknown {
+  let value = leaf;
+  for (let level = 0; level < depth; level += 1) value = [value];
+  return value;
+}
 
 describe('parseRequestBody', () => {
   it('applies the schema defaults the caller left out', () => {
@@ -98,5 +107,22 @@ describe('parseRequestBody', () => {
       name: 'bai',
       test_type: 'Mock',
     });
+  });
+
+  it('accepts an open-ended body nested to the depth limit', () => {
+    const keys = nested(MAX_JSON_DEPTH - 1);
+    expect(parseRequestBody(OpenEndedSchema, { keys })).toEqual({ keys });
+  });
+
+  it('refuses an open-ended body nested past the limit with INVALID_REQUEST', () => {
+    let thrown: unknown;
+    try {
+      parseRequestBody(OpenEndedSchema, { keys: nested(20_000) });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AppError);
+    expect(thrown).toMatchObject({ code: 'INVALID_REQUEST' });
   });
 });
