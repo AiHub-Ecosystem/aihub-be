@@ -22,14 +22,10 @@ describe('Organization identity configuration HTTP flow', () => {
   beforeEach(() => harness.reset());
 
   it('refuses a deeply nested open-ended body as INVALID_REQUEST, not a 500', async () => {
-    let nested: unknown = 'leaf';
-    for (let level = 0; level < 20_000; level += 1) nested = [nested];
-
-    const response = await harness.set({
-      issuer: 'https://acme.edu',
-      jwks_url: null,
-      public_keys_jwks: { keys: [{ kty: 'RSA', nested }] },
-    });
+    // Sent as raw JSON: the body arrives as text over HTTP, and an object
+    // payload would be stringified by the inject harness first.
+    const body = `{"issuer":"https://acme.edu","jwks_url":null,"public_keys_jwks":{"keys":[{"kty":"RSA","nested":${'['.repeat(20_000)}"leaf"${']'.repeat(20_000)}}]}}`;
+    const response = await harness.set(body);
 
     expect(response.statusCode).toBe(400);
     expectErrorCode(response, 'INVALID_REQUEST');

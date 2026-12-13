@@ -176,7 +176,7 @@ export class OrganizationIdentityConfigHarness {
   }
 
   set(
-    payload: Record<string, unknown>,
+    payload: Record<string, unknown> | string,
     headers: Record<string, string> = {
       authorization: 'Bearer valid.token.value',
     },
@@ -185,7 +185,10 @@ export class OrganizationIdentityConfigHarness {
     return this.app.inject({
       method: 'PUT',
       url,
-      headers,
+      headers:
+        typeof payload === 'string'
+          ? { ...headers, 'content-type': 'application/json' }
+          : headers,
       payload,
     });
   }
