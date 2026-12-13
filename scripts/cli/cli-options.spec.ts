@@ -32,7 +32,7 @@ interface CliResult {
   readonly stderr: string;
 }
 
-function runCli(
+async function runCli(
   args: readonly string[],
   env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: '' },
 ): Promise<CliResult> {

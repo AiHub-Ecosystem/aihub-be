@@ -125,7 +125,7 @@ describe('check batch', () => {
     const batch = runBatch({
       gates: ['slow', 'middle', 'fast'],
       freeBytes: BYTES_PER_CHILD * 5,
-      run: (gate) =>
+      run: async (gate) =>
         new Promise((resolve) => {
           markStarted.get(gate)?.();
           release.set(gate, () => {
@@ -168,7 +168,7 @@ describe('check batch', () => {
     const outcome = runBatch({
       gates: ['early-fail', 'late-fail', 'passing'],
       freeBytes: BYTES_PER_CHILD * 5,
-      run: (gate) =>
+      run: async (gate) =>
         new Promise((resolve) => {
           markStarted.get(gate)?.();
           results.set(gate, resolve);

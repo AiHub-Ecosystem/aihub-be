@@ -37,7 +37,7 @@ export async function purgeApiKeyCache(
   const redis = await connectCliRedis(redisUrl);
   try {
     await invalidateApiKeyCacheInRedis(
-      (script, numberOfKeys, ...args) =>
+      async (script, numberOfKeys, ...args) =>
         redis.eval(script, numberOfKeys, ...args),
       keyHashes,
     );

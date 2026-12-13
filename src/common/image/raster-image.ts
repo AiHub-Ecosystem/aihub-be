@@ -58,7 +58,7 @@ export function createRasterImageProcessingAdmission(capacity: number) {
 }
 
 /** Decoding is process-wide serialized; an aborted queued job is removed promptly. */
-export function serializeRasterImageProcessing<T>(
+export async function serializeRasterImageProcessing<T>(
   admission: RasterImageProcessingAdmission,
   signal: AbortSignal,
   operation: () => Promise<T>,

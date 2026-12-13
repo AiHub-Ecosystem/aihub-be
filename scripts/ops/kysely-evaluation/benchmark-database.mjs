@@ -231,18 +231,18 @@ async function main() {
 
     /** @type {Record<string, () => Promise<QueryResult>>} */
     const modes = {
-      prismaRaw: () =>
+      prismaRaw: async () =>
         /** @type {NonNullable<typeof prisma>} */ (prisma).$queryRawUnsafe(
           QUOTA_RECONCILIATION_SQL,
           from,
           to,
         ),
-      rawPg: () =>
+      rawPg: async () =>
         /** @type {NonNullable<typeof pool>} */ (pool).query(
           QUOTA_RECONCILIATION_SQL,
           [from, to],
         ),
-      kysely: () =>
+      kysely: async () =>
         /** @type {NonNullable<typeof database>} */ (database).executeQuery(
           compileKyselyQuotaReconciliation(
             /** @type {NonNullable<typeof database>} */ (database),

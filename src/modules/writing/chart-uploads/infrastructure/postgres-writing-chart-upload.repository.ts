@@ -109,15 +109,18 @@ export class PostgresWritingChartUploadRepository
   }
 
   async rejectIntent(owner: WritingChartUploadOwner, now: Date): Promise<void> {
-    await writingChartTransaction(this.client, owner.organizationId, (client) =>
-      client.writingChartUpload.updateMany({
-        where: {
-          ...ownerWhere(owner),
-          status: 'open',
-          expiresAt: { gt: now },
-        },
-        data: { status: 'rejected' },
-      }),
+    await writingChartTransaction(
+      this.client,
+      owner.organizationId,
+      async (client) =>
+        client.writingChartUpload.updateMany({
+          where: {
+            ...ownerWhere(owner),
+            status: 'open',
+            expiresAt: { gt: now },
+          },
+          data: { status: 'rejected' },
+        }),
     );
   }
 
@@ -287,7 +290,7 @@ export class PostgresWritingChartUploadRepository
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly WritingChartCleanupCandidate[]> {
-    const rows = await writingChartRun(() =>
+    const rows = await writingChartRun(async () =>
       this.client.writingChartUpload.findMany({
         where: {
           AND: [
@@ -341,7 +344,7 @@ export class PostgresWritingChartUploadRepository
   async removeCleanupCandidate(
     candidate: WritingChartCleanupCandidate,
   ): Promise<boolean> {
-    const result = await writingChartRun(() =>
+    const result = await writingChartRun(async () =>
       this.client.writingChartUpload.deleteMany({
         where: {
           id: candidate.assetId,
@@ -365,7 +368,7 @@ export class PostgresWritingChartUploadRepository
     const rows = await writingChartErasureTransaction(
       this.client,
       subject.organizationId,
-      (client) =>
+      async (client) =>
         client.writingChartUpload.findMany({
           where: {
             organizationId: subject.organizationId,

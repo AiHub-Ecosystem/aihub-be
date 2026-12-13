@@ -54,7 +54,7 @@ export class PostgresOrganizationApiKeyRepository
   constructor(private readonly client: IdentityRepositoryClient) {}
 
   /** Every key mutation declares its Organization before any statement runs. */
-  private scoped<T>(
+  private async scoped<T>(
     organizationId: string,
     callback: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {

@@ -16,7 +16,7 @@ export function backgroundWorkSettled(): void {
   }
 }
 
-export function waitForBackgroundWork(timeoutMs: number): Promise<void> {
+export async function waitForBackgroundWork(timeoutMs: number): Promise<void> {
   if (pendingWork === 0) return Promise.resolve();
 
   return new Promise((resolve, reject) => {

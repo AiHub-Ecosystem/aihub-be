@@ -47,7 +47,7 @@ export class IssueSandboxTrial {
     private readonly approvedMonth: string | undefined,
   ) {}
 
-  issue(callerGroup: string): Promise<SandboxTrialIssuanceOutcome> {
+  async issue(callerGroup: string): Promise<SandboxTrialIssuanceOutcome> {
     if (this.organizationId === undefined || this.approvedMonth === undefined) {
       return Promise.resolve({ kind: 'not_approved' });
     }

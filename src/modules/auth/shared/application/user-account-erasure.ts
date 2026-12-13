@@ -97,7 +97,7 @@ export class EraseUserAccount implements EraseUserAccountPort {
     };
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.persistence.close();
   }
 }

@@ -68,7 +68,7 @@ export async function createSpeakingJobWithAdmission(
     const existing = await withOrganizationTransaction(
       client,
       keyed.organizationId,
-      (transaction) =>
+      async (transaction) =>
         selectKeyedJob(transaction, { ...keyed, unexpiredSince }),
     );
     if (existing !== undefined) {
@@ -77,7 +77,7 @@ export async function createSpeakingJobWithAdmission(
     await withOrganizationTransaction(
       client,
       keyed.organizationId,
-      (transaction) =>
+      async (transaction) =>
         clearExpiredKeyedJobs(transaction, {
           ...keyed,
           expiredBefore: unexpiredSince,
@@ -88,7 +88,7 @@ export async function createSpeakingJobWithAdmission(
   const earlyBacklog = await withOrganizationTransaction(
     client,
     input.job.organizationId,
-    (transaction) => selectSpeakingJobBacklog(transaction, input.job),
+    async (transaction) => selectSpeakingJobBacklog(transaction, input.job),
   );
   const earlyRefusal = input.backlogRefusal(earlyBacklog);
   if (earlyRefusal !== undefined) {
@@ -212,7 +212,7 @@ async function recoverKeyedJob(
       : await withOrganizationTransaction(
           client,
           job.organizationId,
-          (transaction) =>
+          async (transaction) =>
             selectKeyedJob(transaction, {
               organizationId: job.organizationId,
               environment: job.environment,

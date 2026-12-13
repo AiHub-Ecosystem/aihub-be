@@ -79,7 +79,7 @@ export class SetOrganizationIdentityConfig {
     const saved = await applyIdentityConfigChange(
       input.organizationId,
       this.cache,
-      () =>
+      async () =>
         this.configs.saveForOwner({
           context: input.context,
           userId: input.userId,

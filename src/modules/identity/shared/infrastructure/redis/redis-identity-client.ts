@@ -31,19 +31,19 @@ export interface RedisIdentityClient {
 export class IoredisIdentityClient implements RedisIdentityClient {
   constructor(private readonly client: Redis) {}
 
-  get(key: string): Promise<string | null> {
+  async get(key: string): Promise<string | null> {
     return this.client.get(key);
   }
 
-  mget(...keys: string[]): Promise<(string | null)[]> {
+  async mget(...keys: string[]): Promise<(string | null)[]> {
     return this.client.mget(...keys);
   }
 
-  pttl(key: string): Promise<number> {
+  async pttl(key: string): Promise<number> {
     return this.client.pttl(key);
   }
 
-  set(
+  async set(
     key: string,
     value: string,
     mode: 'EX',
@@ -55,15 +55,15 @@ export class IoredisIdentityClient implements RedisIdentityClient {
       : this.client.set(key, value, mode, seconds, condition);
   }
 
-  del(...keys: string[]): Promise<number> {
+  async del(...keys: string[]): Promise<number> {
     return this.client.del(...keys);
   }
 
-  incr(key: string): Promise<number> {
+  async incr(key: string): Promise<number> {
     return this.client.incr(key);
   }
 
-  eval(
+  async eval(
     script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
@@ -71,13 +71,13 @@ export class IoredisIdentityClient implements RedisIdentityClient {
     return this.client.eval(script, numberOfKeys, ...args).then(numberReply);
   }
 
-  expire(key: string, seconds: number): Promise<number> {
+  async expire(key: string, seconds: number): Promise<number> {
     return this.client.expire(key, seconds);
   }
 
   // A quit that cannot reach Redis leaves ioredis reconnecting, which keeps
   // a shutting-down process alive; drop the connection instead.
-  quit(): Promise<unknown> {
+  async quit(): Promise<unknown> {
     return this.client.quit().catch(() => this.client.disconnect());
   }
 }

@@ -14,6 +14,6 @@ export async function createOperatorAuthClient(
     operatorPostgresApplicationName(role),
   );
   return Object.assign(holder.prisma, {
-    close: () => holder.close(),
+    close: async () => holder.close(),
   });
 }

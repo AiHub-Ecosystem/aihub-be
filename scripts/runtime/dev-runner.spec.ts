@@ -167,7 +167,7 @@ describe('dev runner graceful lifecycle', () => {
       });
 
       // Start an in-flight request
-      const requestPromise = fetch(`http://127.0.0.1:${port}`).then((r) =>
+      const requestPromise = fetch(`http://127.0.0.1:${port}`).then(async (r) =>
         r.text(),
       );
 
@@ -245,7 +245,9 @@ describe('dev runner graceful lifecycle', () => {
         });
       });
 
-      const result = await onPlatform('linux', () => stopApp(child, 3000));
+      const result = await onPlatform('linux', async () =>
+        stopApp(child, 3000),
+      );
       expect(result).toEqual({ code: 0, signal: null });
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -280,7 +282,7 @@ describe('dev runner graceful lifecycle', () => {
         });
       });
 
-      await onPlatform('linux', () => stopApp(child, 3000));
+      await onPlatform('linux', async () => stopApp(child, 3000));
       expect(signals[0]).toBe('SIGTERM');
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -312,7 +314,9 @@ describe('dev runner graceful lifecycle', () => {
       });
 
       // real-timer-ok: the grace period must elapse before the child exits.
-      const result = await onPlatform('linux', () => stopApp(child, 1500));
+      const result = await onPlatform('linux', async () =>
+        stopApp(child, 1500),
+      );
 
       // Windows terminates on SIGTERM without running the child's handler;
       // neither platform may report the SIGKILL fallback.

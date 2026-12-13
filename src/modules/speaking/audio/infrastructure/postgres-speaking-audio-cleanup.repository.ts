@@ -33,7 +33,7 @@ export class PostgresSpeakingAudioCleanupRepository extends SpeakingAudioUploadR
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
   }): Promise<readonly SpeakingAudioCleanupCandidate[]> {
-    const rows = await this.run(() =>
+    const rows = await this.run(async () =>
       this.client.$queryRawUnsafe<readonly CleanupRow[]>(
         `WITH candidates AS (
           SELECT 'intent'::text AS kind, id AS candidate_id, id AS asset_id,

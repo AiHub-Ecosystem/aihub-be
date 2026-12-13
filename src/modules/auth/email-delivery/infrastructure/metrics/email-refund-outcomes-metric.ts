@@ -42,7 +42,7 @@ export function registerEmailRefundOutcomeMetrics(registry: Registry): {
     collect: read,
   });
 
-  function read(): Promise<void> {
+  async function read(): Promise<void> {
     if (source === undefined) return Promise.resolve();
     pending ??= (async () => {
       try {

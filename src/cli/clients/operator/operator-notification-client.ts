@@ -38,6 +38,6 @@ export async function createOperatorNotificationClient(
       createIdentityTransactionRunner(holder.prisma),
       emailOutbox,
     ),
-    { close: () => holder.close() },
+    { close: async () => holder.close() },
   );
 }

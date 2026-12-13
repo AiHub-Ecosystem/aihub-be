@@ -34,7 +34,7 @@ export { ALLOWED_EXTENSIONS };
 export class FastifySpeakingMultipartParser
   implements SpeakingMultipartParserPort
 {
-  parse(
+  async parse(
     source: SpeakingMultipartSource,
     signal: AbortSignal,
     authenticated = false,
@@ -42,7 +42,7 @@ export class FastifySpeakingMultipartParser
     return this.readMultipart(source, signal, authenticated, parseFields);
   }
 
-  parseQuestionV2(
+  async parseQuestionV2(
     source: SpeakingMultipartSource,
     signal: AbortSignal,
     authenticated = false,

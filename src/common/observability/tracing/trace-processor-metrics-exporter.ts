@@ -55,11 +55,11 @@ export class TraceProcessorMetricsExporter implements PushMetricExporter {
     callback({ code: ExportResultCode.SUCCESS });
   }
 
-  forceFlush(): Promise<void> {
+  async forceFlush(): Promise<void> {
     return Promise.resolve();
   }
 
-  shutdown(): Promise<void> {
+  async shutdown(): Promise<void> {
     return Promise.resolve();
   }
 }

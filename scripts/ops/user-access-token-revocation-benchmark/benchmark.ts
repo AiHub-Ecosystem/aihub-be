@@ -311,7 +311,7 @@ async function startProbeServer(prisma: PrismaClient) {
   return { app, baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
-const sleep = (milliseconds: number) =>
+const sleep = async (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function runLoad(baseUrl: string, route: string, seconds: number) {

@@ -43,7 +43,7 @@ export async function runRegistrationsSweepCommand(
   const { result } = await runOperatorCommand(
     records,
     input.now,
-    ({ occurredAt }) => expiry.run(occurredAt),
+    async ({ occurredAt }) => expiry.run(occurredAt),
   );
 
   emit(

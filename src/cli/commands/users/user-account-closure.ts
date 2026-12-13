@@ -102,7 +102,8 @@ async function createErasure(input: EraseUserAccountCliInput): Promise<{
         redactAccountAudit,
         eraseAccountInvitations,
       },
-      (userId) => createOperatorAvatarErasure(client, storage).erase(userId),
+      async (userId) =>
+        createOperatorAvatarErasure(client, storage).erase(userId),
     );
     return { repository, storage };
   } catch (error) {
@@ -122,7 +123,7 @@ export async function runEraseUserAccountCommand(
   const { result } = await runOperatorCommand(
     repository,
     undefined,
-    () => repository.erase(input.userAccountId),
+    async () => repository.erase(input.userAccountId),
     storage,
   );
   switch (result.kind) {
@@ -165,7 +166,7 @@ export async function runErasureStatusCommand(
     createUserAccountErasureStatusReader(
       await createOperatorAuthClient(input.databaseUrl, 'runtime'),
     );
-  const { result } = await runOperatorCommand(reader, undefined, () =>
+  const { result } = await runOperatorCommand(reader, undefined, async () =>
     reader.readStatus(input.userAccountId),
   );
   if (result === undefined) {
@@ -204,7 +205,7 @@ export async function runCloseUserAccountCommand(
   const { result, context } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.closeUserAccount({
         user: input.user,
         actorUsername: input.actorUsername,

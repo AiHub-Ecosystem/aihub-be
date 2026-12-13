@@ -77,7 +77,7 @@ export async function runOperationSuspensionCommand(
   const now = input.now ?? Date.now;
   const sleep =
     input.sleep ??
-    ((milliseconds) =>
+    (async (milliseconds) =>
       new Promise((resolve) => setTimeout(resolve, milliseconds)));
 
   let result: SetOperationSuspensionResult;

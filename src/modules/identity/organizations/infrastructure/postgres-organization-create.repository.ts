@@ -50,7 +50,7 @@ export class PostgresOrganizationCreateRepository
     }
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 }

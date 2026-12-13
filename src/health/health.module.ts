@@ -75,21 +75,21 @@ export function uniquePostgresProbes(
           {
             name: 'runtime-postgres',
             databaseUrl: configuration.databaseUrl,
-            check: (timeoutMs) => runtimePostgres.check(timeoutMs),
+            check: async (timeoutMs) => runtimePostgres.check(timeoutMs),
           },
           {
             name: 'control-plane-write-postgres',
             databaseUrl: configuration.controlPlaneDatabaseUrl,
-            check: (timeoutMs) =>
+            check: async (timeoutMs) =>
               identityPostgres.checkControlPlaneWrite(timeoutMs),
           },
           {
             name: 'control-plane-read-postgres',
             databaseUrl: configuration.controlPlaneReadDatabaseUrl,
-            check: (timeoutMs) =>
+            check: async (timeoutMs) =>
               identityPostgres.checkControlPlaneRead(timeoutMs),
           },
-          { name: 'redis', check: () => redis.check() },
+          { name: 'redis', check: async () => redis.check() },
         ]),
     },
     {
@@ -100,7 +100,7 @@ export function uniquePostgresProbes(
         runtimePostgres: AuthPostgresReadiness,
       ): RuntimeTierReport => ({
         tier: configuration.databaseScope,
-        currentDatabase: (timeoutMs) =>
+        currentDatabase: async (timeoutMs) =>
           runtimePostgres.currentDatabase(timeoutMs),
       }),
     },

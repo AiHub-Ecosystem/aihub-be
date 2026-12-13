@@ -21,7 +21,7 @@ export function registerEmailOutboxUndeliverableKeyHeldMetric(
 } {
   let source: (() => Promise<boolean>) | undefined;
   let pending: Promise<void> | undefined;
-  function collect(): Promise<void> {
+  async function collect(): Promise<void> {
     if (source === undefined) return Promise.resolve();
     pending ??= (async () => {
       try {

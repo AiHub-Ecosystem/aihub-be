@@ -75,7 +75,7 @@ export class PostgresEmailCredentialRepository
    * verification consumed or superseded, password reset consumed, invitation
    * accepted, superseded, or revoked. A kind with no credential has none.
    */
-  private credential(
+  private async credential(
     kind: EmailDeliveryKind,
     tokenHash: string,
   ): Promise<CredentialState | null> {

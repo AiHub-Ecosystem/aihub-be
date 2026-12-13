@@ -132,7 +132,7 @@ export class SpeakingAudioUploadRepositorySupport {
     owner: SpeakingAudioUploadOwner,
   ): Promise<SpeakingAudioAsset | undefined> {
     return mapAsset(
-      (await this.run(() =>
+      (await this.run(async () =>
         client.speakingAudioAsset.findFirst({ where: ownerWhere(owner) }),
       )) ?? undefined,
     );

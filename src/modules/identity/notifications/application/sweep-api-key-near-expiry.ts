@@ -17,7 +17,7 @@ export class SweepApiKeyNearExpiry {
     private readonly newEventId: IdMinter,
   ) {}
 
-  run(now: Date): Promise<ApiKeyNearExpirySweepSummary> {
+  async run(now: Date): Promise<ApiKeyNearExpirySweepSummary> {
     return this.records.recordDue({
       now,
       windowEnd: new Date(now.getTime() + API_KEY_NEAR_EXPIRY_WINDOW_MS),

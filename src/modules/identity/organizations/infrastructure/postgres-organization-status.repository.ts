@@ -58,7 +58,7 @@ export class PostgresOrganizationStatusRepository
     }
   }
 
-  private transact(
+  private async transact(
     input: SetOrganizationStatusInput,
   ): Promise<SetOrganizationStatusResult> {
     return identityTransaction(
@@ -128,7 +128,7 @@ export class PostgresOrganizationStatusRepository
     );
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 }

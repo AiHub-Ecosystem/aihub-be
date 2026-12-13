@@ -11,7 +11,7 @@ export function registerEmailProviderOutageMetric(
     name: 'aihub_email_provider_outage_duration_seconds',
     help: 'Duration of the shared Resend provider outage circuit.',
     registers: [registry],
-    collect() {
+    async collect() {
       pending ??= (async () => {
         try {
           const durationMs = await source?.();

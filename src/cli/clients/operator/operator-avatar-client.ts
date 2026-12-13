@@ -17,6 +17,6 @@ export async function createOperatorAvatarClient(
     operatorPostgresApplicationName('runtime'),
   );
   return Object.assign(createOperatorAvatarRepository(holder.prisma), {
-    close: () => holder.close(),
+    close: async () => holder.close(),
   });
 }

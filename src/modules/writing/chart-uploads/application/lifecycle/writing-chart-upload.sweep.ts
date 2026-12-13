@@ -12,7 +12,7 @@ export interface WritingChartUploadSweepSummary {
 export class WritingChartUploadSweep {
   constructor(private readonly core: UploadSessionSweep) {}
 
-  run(input: {
+  async run(input: {
     readonly dryRun: boolean;
     readonly now: Date;
   }): Promise<WritingChartUploadSweepSummary> {

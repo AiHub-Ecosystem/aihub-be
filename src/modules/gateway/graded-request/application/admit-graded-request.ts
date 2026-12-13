@@ -91,7 +91,7 @@ export function gradedAdmissionPolicy(
  * declares. It returns the decision rather than throwing, so the caller decides
  * what a refusal means; `gradedAdmissionRefusal` is the public answer.
  */
-export function admitGradedRequest(
+export async function admitGradedRequest(
   port: GradedAdmissionPort,
   input: AdmitGradedRequestInput,
 ): Promise<GradedAdmissionDecision> {

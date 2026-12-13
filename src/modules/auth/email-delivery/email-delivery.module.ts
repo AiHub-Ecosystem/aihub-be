@@ -304,30 +304,31 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
         return new EmailOutboxPollerScheduler({
           poller,
           intervalMs: EMAIL_OUTBOX_RECONCILE_INTERVAL_MS,
-          backlog: () => store.backlog({ now: new Date() }),
+          backlog: async () => store.backlog({ now: new Date() }),
           enabled: configuration.NODE_ENV !== 'test',
           walDispatchEnabled: connections.emailWalDatabaseUrl !== undefined,
-          pruneExpiredRecipientLimits: () =>
+          pruneExpiredRecipientLimits: async () =>
             pruneExpiredAddressCounterWindows(runtime.prisma, new Date()),
-          pruneResendWebhookEvents: () => resendWebhookEvents.prune(new Date()),
-          pruneUndeliverableRecipients: () =>
+          pruneResendWebhookEvents: async () =>
+            resendWebhookEvents.prune(new Date()),
+          pruneUndeliverableRecipients: async () =>
             resendWebhookEvents.pruneClosedRecipients(new Date()),
-          cancellations: () => store.cancellationTimestamps(),
-          refundUnresolvedAge: () =>
+          cancellations: async () => store.cancellationTimestamps(),
+          refundUnresolvedAge: async () =>
             store.refundUnresolvedAge({ now: new Date() }),
-          dailyBudget: () => dailyBudget.usage(),
-          walSlotHealth: () => store.readWalSlotHealth(),
-          providerOutageDuration: () =>
+          dailyBudget: async () => dailyBudget.usage(),
+          walSlotHealth: async () => store.readWalSlotHealth(),
+          providerOutageDuration: async () =>
             providerOutageCircuit.readOutageDurationMs(),
-          verifyRecipientKeyVersions: () =>
+          verifyRecipientKeyVersions: async () =>
             assertRetainedKeyVersionsCoverLiveWindows(
               runtime.prisma,
               outboxSecrets,
               new Date(),
             ),
-          readMissingQueuedKeyVersions: () =>
+          readMissingQueuedKeyVersions: async () =>
             missingQueuedEmailPayloadKeyVersions(runtime.prisma, outboxSecrets),
-          hasUnavailableUndeliverableListing: () =>
+          hasUnavailableUndeliverableListing: async () =>
             store.hasUnavailableUndeliverableListing(),
           emailOutboxKeyring: {
             currentKeyId: outboxSecrets.currentKeyId,
@@ -376,7 +377,7 @@ registerEmailDeliveryMetrics(EMAIL_DELIVERY_KINDS, EMAIL_BACKPRESSURE_KINDS);
           store,
           scheduler,
           slotName: walSlotName,
-          readConfirmedLsn: () => store.readWalConfirmedLsn(),
+          readConfirmedLsn: async () => store.readWalConfirmedLsn(),
         });
       },
     },

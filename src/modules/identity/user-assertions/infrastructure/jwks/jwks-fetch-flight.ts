@@ -17,7 +17,7 @@ export interface FetchedJwks {
   readonly fetchedAtElapsed: number;
 }
 
-export function fetchRemoteJwksForOrganization(
+export async function fetchRemoteJwksForOrganization(
   flights: Map<
     string,
     { readonly key: string; readonly promise: Promise<FetchedJwks> }
@@ -50,7 +50,7 @@ export function fetchRemoteJwksForOrganization(
 
   let fetched: FetchedJwks | undefined;
   const promise = Promise.resolve()
-    .then(() =>
+    .then(async () =>
       fetchRemoteJwks(url, fetcher, resolverFactory, (jwks) => {
         // Capture before dispatcher cleanup or a waiter can delay publication.
         fetched = {

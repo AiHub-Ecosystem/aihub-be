@@ -175,11 +175,11 @@ export class PostgresResendWebhookEventPurger
 {
   constructor(private readonly client: AuthRepositoryClient) {}
 
-  prune(now: Date): Promise<number> {
+  async prune(now: Date): Promise<number> {
     return pruneResendWebhookEvents(this.client, now);
   }
 
-  pruneClosedRecipients(now: Date): Promise<number> {
+  async pruneClosedRecipients(now: Date): Promise<number> {
     return pruneClosedUndeliverableRecipients(this.client, now);
   }
 }

@@ -46,7 +46,7 @@ export async function runUndeliverableRecipientListCommand(
       await createOperatorAuthClient(input.databaseUrl),
       createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
     );
-  const { result } = await runOperatorCommand(repository, undefined, () =>
+  const { result } = await runOperatorCommand(repository, undefined, async () =>
     repository.list({
       status: input.status,
       limit: input.limit,
@@ -88,7 +88,7 @@ export async function runUndeliverableRecipientRemoveCommand(
   const { result, context } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.remove({
         id: input.id,
         reason: input.reason,

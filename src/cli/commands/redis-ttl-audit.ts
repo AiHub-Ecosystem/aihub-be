@@ -26,7 +26,7 @@ async function connectRedis(url: string): Promise<RedisTtlAuditClient> {
   const redis = await connectCliRedis(url);
 
   return {
-    scan: (cursor) =>
+    scan: async (cursor) =>
       redis.scan(cursor, 'MATCH', 'aihub:*', 'COUNT', AIHUB_KEY_SCAN_COUNT),
     getTtls: async (keys) => {
       if (keys.length === 0) {

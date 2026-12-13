@@ -53,7 +53,8 @@ export async function runAvatarSweepCommand(
   const { result } = await runOperatorCommand(
     repository,
     input.now,
-    ({ occurredAt }) => sweep.run({ dryRun: input.dryRun, now: occurredAt }),
+    async ({ occurredAt }) =>
+      sweep.run({ dryRun: input.dryRun, now: occurredAt }),
     storage,
   );
 

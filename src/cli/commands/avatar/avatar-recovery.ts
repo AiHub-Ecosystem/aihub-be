@@ -53,7 +53,7 @@ export async function runAvatarRecoveryCommand(
   const { result } = await runOperatorCommand(
     repository,
     () => input.now ?? new Date(),
-    ({ occurredAt }) =>
+    async ({ occurredAt }) =>
       sweep.runRecovery({
         now: occurredAt,
         ...(state?.finalCursor === undefined

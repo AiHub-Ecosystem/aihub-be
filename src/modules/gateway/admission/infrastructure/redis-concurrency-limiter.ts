@@ -273,7 +273,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     };
     scheduleRenewal();
     return {
-      release: () => {
+      release: async () => {
         clearTimeout(renewalTimer);
         releaseAttempt ??= Promise.resolve().then(async () => {
           try {
@@ -338,7 +338,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     const timer = setTimeout(() => {
       this.removalTimers.delete(settle);
       void Promise.resolve()
-        .then(() =>
+        .then(async () =>
           client.eval(
             RELEASE_CONCURRENCY_SCRIPT,
             keys.length,

@@ -238,7 +238,8 @@ export function prepareMembershipMutation(
     refuse: (draft) => {
       refused = draft;
     },
-    rethrow: (error) => rethrowMutationFailure(client, stamp, refused, error),
+    rethrow: async (error) =>
+      rethrowMutationFailure(client, stamp, refused, error),
   };
 }
 

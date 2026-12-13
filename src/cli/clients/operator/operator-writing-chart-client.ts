@@ -19,7 +19,7 @@ export async function createOperatorWritingChartClient(
   );
   return Object.assign(
     new repositoryModule.PostgresWritingChartUploadRepository(holder.prisma),
-    { close: () => holder.close() },
+    { close: async () => holder.close() },
   );
 }
 
@@ -43,6 +43,6 @@ export async function createOperatorWritingChartRevocationAuditClient(
     new repositoryModule.PostgresWritingChartRevocationAuditRepository(
       holder.prisma,
     ),
-    { close: () => holder.close() },
+    { close: async () => holder.close() },
   );
 }

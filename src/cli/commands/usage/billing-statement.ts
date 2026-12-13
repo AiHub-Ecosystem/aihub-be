@@ -180,7 +180,7 @@ export async function runBillingStatementCommand(
       input.databaseUrl,
       input.repository,
     );
-    const statement = await closed(repository, () =>
+    const statement = await closed(repository, async () =>
       new BillingStatementService(repository).statement({
         month,
         ...(input.organizationId === undefined
@@ -235,7 +235,7 @@ export async function runBillingAdjustCommand(
       input.databaseUrl,
       input.repository,
     );
-    const result = await closed(repository, () =>
+    const result = await closed(repository, async () =>
       new BillingStatementService(repository).adjust({
         id,
         organizationId: input.organizationId,

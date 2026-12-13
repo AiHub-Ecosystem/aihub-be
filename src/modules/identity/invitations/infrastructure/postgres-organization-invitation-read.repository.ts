@@ -56,7 +56,7 @@ export class PostgresOrganizationInvitationReadRepository
       const open = await identityTransaction(
         this.client,
         input.organizationId,
-        (transaction) =>
+        async (transaction) =>
           transaction.organizationInvitation.findMany({
             where: {
               organizationId: input.organizationId,

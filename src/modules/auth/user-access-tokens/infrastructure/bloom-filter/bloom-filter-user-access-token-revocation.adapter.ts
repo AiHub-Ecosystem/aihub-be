@@ -176,7 +176,7 @@ export class BloomFilterUserAccessTokenRevocationAdapter
     this.seedRetryTimer.unref?.();
   }
 
-  private startSeed(): Promise<number> {
+  private async startSeed(): Promise<number> {
     if (this.seedReady === undefined) {
       this.seedReady = this.seed();
     }

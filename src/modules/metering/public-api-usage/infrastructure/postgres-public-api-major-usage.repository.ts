@@ -295,7 +295,7 @@ export class PostgresPublicApiMajorUsageRepository
   ): Promise<PublicApiMajorSnapshot> {
     return this.client.$transaction(async (transaction) => {
       await transaction.$executeRawUnsafe(SNAPSHOT_TRANSACTION_SQL);
-      const read = (
+      const read = async (
         sql: string,
         ...values: unknown[]
       ): Promise<readonly unknown[]> =>

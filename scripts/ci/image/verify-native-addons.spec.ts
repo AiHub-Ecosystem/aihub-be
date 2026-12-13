@@ -19,7 +19,7 @@ describe('native addons verification in image boot check (#1482)', () => {
       .mockImplementation(() => true);
 
     const failingHasher = {
-      hash: (_password: string) =>
+      hash: async (_password: string) =>
         Promise.reject(new Error('incompatible binding ELF')),
     };
 

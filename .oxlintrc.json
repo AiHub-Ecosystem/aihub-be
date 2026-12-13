@@ -91,6 +91,9 @@
       "rules": {
         "complexity": ["error", 48],
         "max-depth": ["error", 4],
+        // #2364: production code returns promises only from async functions,
+        // so a caller always sees a rejection instead of a sync throw.
+        "typescript/promise-function-async": "error",
         // #1346: both rules are already written in .claude/rules/typescript.md.
         "typescript/no-non-null-assertion": "error",
         "typescript/explicit-module-boundary-types": "error"
@@ -104,8 +107,39 @@
         "src/**/testing/**"
       ],
       "rules": {
+        // Specs and testing helpers mock promises by returning them directly.
+        "typescript/promise-function-async": "off",
         "typescript/no-non-null-assertion": "off",
         "typescript/explicit-module-boundary-types": "off"
+      }
+    },
+    {
+      // Test harnesses and fixtures are production-shaped; spec files below
+      // opt back out.
+      "files": ["test/**"],
+      "rules": {
+        "typescript/promise-function-async": "error"
+      }
+    },
+    {
+      // Fakes and harnesses must keep the promise timing they simulate.
+      "files": ["test/support/**"],
+      "rules": {
+        "typescript/promise-function-async": "off"
+      }
+    },
+    {
+      // Test specs return promises from mock callbacks by design.
+      "files": ["test/**/*.spec.ts"],
+      "rules": {
+        "typescript/promise-function-async": "off"
+      }
+    },
+    {
+      // Operator scripts are production-shaped too; keep them in the rule.
+      "files": ["scripts/**"],
+      "rules": {
+        "typescript/promise-function-async": "error"
       }
     },
     {

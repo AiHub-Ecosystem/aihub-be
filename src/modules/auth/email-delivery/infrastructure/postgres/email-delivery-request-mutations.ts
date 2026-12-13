@@ -97,7 +97,7 @@ export class EmailDeliveryRequestMutations {
     // its retry delay becomes the only thing that decides when it is claimable
     // again. Holding a lease until it expired would add the lease length to
     // every retry delay. The attempt itself was already counted.
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: { id: input.id, status: 'queued', leaseOwner: input.owner },
         data: {
@@ -119,7 +119,7 @@ export class EmailDeliveryRequestMutations {
       providerMessageId?: string;
     },
   ): Promise<EmailDeliveryRequestRecord> {
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: { id: input.id, status: 'queued', leaseOwner: input.owner },
         data: {
@@ -148,7 +148,7 @@ export class EmailDeliveryRequestMutations {
       readonly failedAt: Date;
     },
   ): Promise<EmailDeliveryRequestRecord> {
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: { id: input.id, status: 'queued', leaseOwner: input.owner },
         data: {
@@ -187,7 +187,7 @@ export class EmailDeliveryRequestMutations {
       owner: string;
     },
   ): Promise<EmailDeliveryRequestRecord> {
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: { id: input.id, status: 'queued', leaseOwner: input.owner },
         data: {
@@ -214,7 +214,7 @@ export class EmailDeliveryRequestMutations {
     // lease in the future as held, so the row stays out of every batch until
     // then instead of coming straight back on the next pass. Stale
     // cancellation does not: an ownerless row is cancellable at any time.
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: { id: input.id, status: 'queued', leaseOwner: input.owner },
         data: { leaseOwner: null, leaseExpiresAt: input.retryAt },
@@ -243,7 +243,7 @@ export class EmailDeliveryRequestMutations {
     // still be `failed`, which a terminal state can never leave, and the
     // lease to still be this claim's: a reporter whose lease lapsed and was
     // claimed again matches nothing (#989).
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: {
           id: input.id,
@@ -264,7 +264,7 @@ export class EmailDeliveryRequestMutations {
   ): Promise<EmailDeliveryRequestRecord> {
     // Gives up a claim without emitting, so a callback that threw does not
     // lock the row out until the lease lapses. Only the current claim can.
-    return this.apply(client, input.id, () =>
+    return this.apply(client, input.id, async () =>
       client.emailDeliveryRequest.updateMany({
         where: {
           id: input.id,

@@ -4,6 +4,9 @@ import { type Prisma, type PrismaClient } from '@prisma-client/client';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import { runGuardedTransaction } from './prisma-raw';
 
+// oxlint-disable typescript/promise-function-async -- the empty-Organization
+// guard throws synchronously, and callers and specs rely on that.
+
 /**
  * The one transaction seam for Organization-owned persistence (#785, ADR-0109).
  *

@@ -22,7 +22,7 @@ export function createUserAccountErasure(
   return new EraseUserAccount(
     new PostgresUserAccountErasureRepository(
       prisma,
-      (transaction, subject) =>
+      async (transaction, subject) =>
         eraseQueuedAccountEmail(
           transaction,
           () => createEmailPayloadCipher(emailOutboxSecrets()),
@@ -42,7 +42,7 @@ export function createUserAccountErasureStatusReader(
   },
 ): UserAccountErasureStatusReader {
   return {
-    readStatus: (userAccountId) =>
+    readStatus: async (userAccountId) =>
       readUserAccountErasureStatus(prisma, userAccountId),
     close: async () => {
       await prisma.close?.();

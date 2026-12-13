@@ -115,7 +115,7 @@ async function resolveHost(
     );
     let ipv4: DnsResult<string[]> | undefined;
     let ipv6: DnsResult<string[]> | undefined;
-    const resolve = <T>(operation: () => Promise<T>) => {
+    const resolve = async <T>(operation: () => Promise<T>) => {
       try {
         return operation().then<DnsResult<T>, DnsResult<T>>(
           (value) => ({ status: 'fulfilled', value }),
@@ -125,12 +125,12 @@ async function resolveHost(
         return Promise.resolve<DnsResult<T>>({ status: 'rejected', reason });
       }
     };
-    const ipv4Lookup = resolve(() => resolver.resolve4(normalizedHost)).then(
-      (result) => (ipv4 = result),
-    );
-    const ipv6Lookup = resolve(() => resolver.resolve6(normalizedHost)).then(
-      (result) => (ipv6 = result),
-    );
+    const ipv4Lookup = resolve(async () =>
+      resolver.resolve4(normalizedHost),
+    ).then((result) => (ipv4 = result));
+    const ipv6Lookup = resolve(async () =>
+      resolver.resolve6(normalizedHost),
+    ).then((result) => (ipv6 = result));
     try {
       await withDeadline(Promise.all([ipv4Lookup, ipv6Lookup]), dnsDeadlineAt);
     } catch {

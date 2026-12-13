@@ -3,6 +3,9 @@ import type { LogicalReplicationService } from 'pg-logical-replication';
 
 import { emailOutboxFailureClass } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-outbox-failure-class';
 
+// oxlint-disable typescript/promise-function-async -- the reconciliation catch
+// handler returns stop()'s promise as-is; an async wrapper would delay it.
+
 export interface WalCheckpoint {
   readonly lsn: string;
   remaining: number;

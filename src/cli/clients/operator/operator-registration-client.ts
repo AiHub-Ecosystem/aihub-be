@@ -19,6 +19,6 @@ export async function createOperatorRegistrationClient(
   );
   return Object.assign(
     createOperatorPendingRegistrationRecords(holder.prisma),
-    { close: () => holder.close() },
+    { close: async () => holder.close() },
   );
 }

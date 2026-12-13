@@ -50,7 +50,7 @@ export async function runGrantOrganizationEntitlementCommand(
   const { result, context } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.grantEntitlement({
         organizationId: input.organizationId,
         actorUsername: input.actorUsername,
@@ -80,9 +80,9 @@ export async function runGrantOrganizationEntitlementCommand(
     return result.kind;
   }
   try {
-    await (input.purge ?? ((hashes) => purgeApiKeyCache(redisUrl, hashes)))(
-      result.keyHashes,
-    );
+    await (
+      input.purge ?? (async (hashes) => purgeApiKeyCache(redisUrl, hashes))
+    )(result.keyHashes);
     emit(`Purged the identity cache of ${result.keyHashes.length} API keys.`);
   } catch {
     await reportOperatorRedisFailure(

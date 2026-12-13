@@ -84,7 +84,7 @@ export class RedisIdentityStore
   // ponytail: keeps ApiKeyCachePort on RedisIdentityStore so API-key, JWKS, and
   // assertion-replay share one Redis client in identity.module.ts and the
   // N-1 compatibility probes keep instantiating RedisIdentityStore directly.
-  get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
+  async get(hashHex: string): Promise<ApiKeyRecord | null | undefined> {
     return this.apiKeyCache.get(hashHex);
   }
 
@@ -96,7 +96,7 @@ export class RedisIdentityStore
   // the N-1 compatibility probe calls set(hash, record) on both releases, and
   // the store specs do too. A ticket taken now is fenced by the local and Redis
   // tombstones but can never predate the watermark; lookups must pass theirs.
-  set(
+  async set(
     hashHex: string,
     record: ApiKeyRecord,
     ticket?: ApiKeyCacheFillTicket,
@@ -104,25 +104,25 @@ export class RedisIdentityStore
     return this.apiKeyCache.set(hashHex, record, ticket);
   }
 
-  setMiss(hashHex: string): Promise<void> {
+  async setMiss(hashHex: string): Promise<void> {
     return this.apiKeyCache.setMiss(hashHex);
   }
 
-  delete(
+  async delete(
     hashHex: string,
     invalidationSeam?: ApiKeyCacheInvalidationSeam,
   ): Promise<void> {
     return this.apiKeyCache.delete(hashHex, invalidationSeam);
   }
 
-  getJwks(
+  async getJwks(
     organizationId: string,
     configVersion: string,
   ): Promise<JwksCacheSnapshot> {
     return this.jwksCache.getJwks(organizationId, configVersion);
   }
 
-  setJwks(
+  async setJwks(
     organizationId: string,
     configVersion: string,
     generation: string,
@@ -138,11 +138,14 @@ export class RedisIdentityStore
     );
   }
 
-  deleteJwks(organizationId: string, configVersion: string): Promise<void> {
+  async deleteJwks(
+    organizationId: string,
+    configVersion: string,
+  ): Promise<void> {
     return this.jwksCache.deleteJwks(organizationId, configVersion);
   }
 
-  tryAcquireRefresh(organizationId: string): Promise<JwksRefreshLock> {
+  async tryAcquireRefresh(organizationId: string): Promise<JwksRefreshLock> {
     return this.jwksCache.tryAcquireRefresh(organizationId);
   }
 

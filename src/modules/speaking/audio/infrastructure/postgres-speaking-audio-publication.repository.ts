@@ -256,7 +256,7 @@ export class PostgresSpeakingAudioPublicationRepository extends SpeakingAudioUpl
     readonly owner: SpeakingAudioUploadOwner;
     readonly reservationId: string;
   }): Promise<void> {
-    await this.transaction(input.owner.organizationId, (client) =>
+    await this.transaction(input.owner.organizationId, async (client) =>
       client.$executeRawUnsafe(
         `UPDATE speaking_audio_publication_reservations
          SET status = 'abandoned'

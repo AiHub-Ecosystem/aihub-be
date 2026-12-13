@@ -46,7 +46,7 @@ let pending: Promise<void> | undefined;
  * read, so the source is sampled once instead of once per gauge (#1658),
  * mirroring the email outbox backlog metric.
  */
-function readPostgresPoolStats(): Promise<void> {
+async function readPostgresPoolStats(): Promise<void> {
   const currentSource = postgresPoolStatsSource;
   if (currentSource === undefined) return Promise.resolve();
   pending ??= (async () => {

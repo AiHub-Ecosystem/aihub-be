@@ -32,7 +32,7 @@ export async function runReleaseOrganizationIdentityIssuerCommand(
   const { result } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.releaseIssuer({
         organizationId: input.organizationId,
         actorUsername: input.actorUsername,

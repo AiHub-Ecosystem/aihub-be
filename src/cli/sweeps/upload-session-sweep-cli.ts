@@ -25,7 +25,7 @@ export async function runUploadSessionSweepCli<
   const { result } = await runOperatorCommand(
     input.repository,
     input.options.now,
-    ({ occurredAt }) =>
+    async ({ occurredAt }) =>
       input.sweep.run({ dryRun: input.options.dryRun, now: occurredAt }),
     input.storage,
   );

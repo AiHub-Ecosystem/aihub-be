@@ -18,6 +18,10 @@ export type AuthTransactionClient = Prisma.TransactionClient;
  * observed at once so a statement the caller never awaits cannot become an
  * unhandled rejection; the transaction guard still sees its failure.
  */
+// Stays non-async: the returned promise already carries a catch, so an
+// unawaited statement cannot become an unhandled rejection; an async wrapper
+// would add an uncaught rejection for that same caller.
+// oxlint-disable-next-line typescript/promise-function-async
 export function authQueryRows<T extends object = Record<string, unknown>>(
   client: AuthSqlClient,
   text: string,
@@ -49,7 +53,7 @@ export function isUniqueViolation(error: unknown): boolean {
   return code === '23505' || code === 'P2002';
 }
 
-export function authTransaction<T>(
+export async function authTransaction<T>(
   client: AuthRepositoryClient,
   callback: (transaction: AuthTransactionClient) => Promise<T>,
   options: {
@@ -61,7 +65,7 @@ export function authTransaction<T>(
   // callers branch on the SQLSTATE a raw statement would have thrown.
   return client
     .$transaction(
-      (transaction) =>
+      async (transaction) =>
         runGuardedTransaction(transaction, callback, {
           expired: () => internalError('Auth transaction is no longer active'),
           mapFailure: postgresError,

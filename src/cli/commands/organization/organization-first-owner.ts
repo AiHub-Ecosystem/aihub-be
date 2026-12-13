@@ -34,7 +34,7 @@ export async function runAttachFirstOwnerCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.attachFirstOwner({
         organizationId: input.organizationId,
         ownerUsername: input.ownerUsername,

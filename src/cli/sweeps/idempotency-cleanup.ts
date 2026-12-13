@@ -33,7 +33,7 @@ export async function runIdempotencyCleanupCommand(
 
   const cutoff = input.now ?? new Date();
   const cleanup =
-    input.cleanup ?? ((at) => cleanupExpired(input.databaseUrl, at));
+    input.cleanup ?? (async (at) => cleanupExpired(input.databaseUrl, at));
   const deleted = await cleanup(cutoff);
   const emit = input.emit ?? console.log;
   emit(

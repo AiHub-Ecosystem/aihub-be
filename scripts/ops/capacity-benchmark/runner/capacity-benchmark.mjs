@@ -760,7 +760,7 @@ function runSync(command, args) {
 }
 
 /** @param {string[]} args @param {import('./capacity-benchmark-process.mjs').RunProcessOptions} [options] */
-function dockerCompose(args, options = {}) {
+async function dockerCompose(args, options = {}) {
   return runProcess('docker', [...composePrefix, ...args], {
     ...options,
     env: benchmarkEnvironment,

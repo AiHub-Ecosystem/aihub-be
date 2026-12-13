@@ -77,7 +77,7 @@ if (exporterEndpoint !== undefined && exporterEndpoint.length > 0) {
   sdk.start();
 }
 
-export function shutdownOpenTelemetry(): Promise<void> {
+export async function shutdownOpenTelemetry(): Promise<void> {
   if (sdk === undefined) {
     return Promise.resolve();
   }

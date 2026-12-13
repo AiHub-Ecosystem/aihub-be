@@ -43,7 +43,7 @@ export function withTraceExportSignals(exporter: SpanExporter): SpanExporter {
         });
       }
     },
-    forceFlush: () => exporter.forceFlush?.() ?? Promise.resolve(),
-    shutdown: () => exporter.shutdown(),
+    forceFlush: async () => exporter.forceFlush?.() ?? Promise.resolve(),
+    shutdown: async () => exporter.shutdown(),
   };
 }

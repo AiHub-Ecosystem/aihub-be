@@ -131,7 +131,7 @@ export function createTenantIsolationRedisClients(
 ): TenantIsolationRedisClients {
   const raw = createTenantIsolationRedis(database);
   const gateway: RedisGatewayClient = {
-    waitUntilReady: (signal) => {
+    waitUntilReady: async (signal) => {
       if (raw.status === 'ready') return Promise.resolve(true);
       if (signal.aborted) return Promise.resolve(false);
       return new Promise((resolve) => {
@@ -147,11 +147,12 @@ export function createTenantIsolationRedisClients(
         if (raw.status === 'ready') onReady();
       });
     },
-    ping: () => raw.ping(),
-    get: (key) => raw.get(key),
-    set: (key, value, mode, seconds) => raw.set(key, value, mode, seconds),
-    incr: (key) => raw.incr(key),
-    expire: (key, seconds) => raw.expire(key, seconds),
+    ping: async () => raw.ping(),
+    get: async (key) => raw.get(key),
+    set: async (key, value, mode, seconds) =>
+      raw.set(key, value, mode, seconds),
+    incr: async (key) => raw.incr(key),
+    expire: async (key, seconds) => raw.expire(key, seconds),
     eval: async (script, numberOfKeys, ...args) => {
       const result = await raw.eval(script, numberOfKeys, ...args);
       if (typeof result !== 'number') {
@@ -161,19 +162,19 @@ export function createTenantIsolationRedisClients(
     },
     evalNumbers: async (script, numberOfKeys, ...args) =>
       integerArrayReply(await raw.eval(script, numberOfKeys, ...args)),
-    zrem: (key, member) => raw.zrem(key, member),
-    quit: () => raw.quit(),
+    zrem: async (key, member) => raw.zrem(key, member),
+    quit: async () => raw.quit(),
   };
   const identity: RedisIdentityClient = {
-    get: (key) => raw.get(key),
-    mget: (...keys) => raw.mget(...keys),
-    pttl: (key) => raw.pttl(key),
-    set: (key, value, mode, seconds, condition) =>
+    get: async (key) => raw.get(key),
+    mget: async (...keys) => raw.mget(...keys),
+    pttl: async (key) => raw.pttl(key),
+    set: async (key, value, mode, seconds, condition) =>
       condition === undefined
         ? raw.set(key, value, mode, seconds)
         : raw.set(key, value, mode, seconds, condition),
-    del: (...keys) => raw.del(...keys),
-    incr: (key) => raw.incr(key),
+    del: async (...keys) => raw.del(...keys),
+    incr: async (key) => raw.incr(key),
     eval: async (script, numberOfKeys, ...args) => {
       const result = await raw.eval(script, numberOfKeys, ...args);
       if (typeof result !== 'number') {
@@ -181,8 +182,8 @@ export function createTenantIsolationRedisClients(
       }
       return result;
     },
-    expire: (key, seconds) => raw.expire(key, seconds),
-    quit: () => raw.quit(),
+    expire: async (key, seconds) => raw.expire(key, seconds),
+    quit: async () => raw.quit(),
   };
   return { raw, gateway, identity };
 }
@@ -197,7 +198,7 @@ export async function resetTenantIsolation(
   }
   await flushOwnedRedisDatabase(
     redis.duplicate({ db: 0, enableOfflineQueue: true }),
-    () => redis.flushdb(),
+    async () => redis.flushdb(),
     'TENANT_ISOLATION_REDIS_URL',
   );
   await pool.query(`

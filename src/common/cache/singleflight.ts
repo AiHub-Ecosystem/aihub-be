@@ -2,6 +2,9 @@
 export class Singleflight<K, V> {
   private readonly flights = new Map<K, Promise<V>>();
 
+  // Stays non-async: callers share the exact flight promise, and an async
+  // wrapper would return a new promise per caller instead.
+  // oxlint-disable-next-line typescript/promise-function-async
   run(key: K, work: () => Promise<V>): Promise<V> {
     const existing = this.flights.get(key);
     if (existing !== undefined) {

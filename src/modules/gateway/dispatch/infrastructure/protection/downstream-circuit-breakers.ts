@@ -111,7 +111,7 @@ export class DownstreamCircuitBreakers implements OnModuleDestroy {
     const breaker = new CircuitBreaker<
       [action: DownstreamAction],
       InternalAIServiceResponse<unknown>
-    >((action) => action(), {
+    >(async (action) => action(), {
       errorThresholdPercentage: 50,
       volumeThreshold: 20,
       resetTimeout: RESET_TIMEOUT_MS,

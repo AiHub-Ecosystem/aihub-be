@@ -62,7 +62,7 @@ export class LegacyContentTransport {
    * caller still parses the shared text itself. The entry is dropped as
    * soon as the request settles, so this never serves a stale response.
    */
-  private fetchBody(
+  private async fetchBody(
     url: string,
     headers: Readonly<Record<string, string>>,
   ): Promise<string> {

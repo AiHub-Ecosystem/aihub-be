@@ -126,15 +126,17 @@ export class PostgresUserAccountErasureRepository
         );
         const where = { userAccountId };
         const erasers = {
-          user_mfa_factors: () =>
+          user_mfa_factors: async () =>
             transaction.userMfaFactor.deleteMany({ where }),
-          user_mfa_recovery_codes: () =>
+          user_mfa_recovery_codes: async () =>
             transaction.userMfaRecoveryCode.deleteMany({ where }),
-          refresh_tokens: () => transaction.refreshToken.deleteMany({ where }),
-          web_sessions: () => transaction.webSession.deleteMany({ where }),
-          email_verification_tokens: () =>
+          refresh_tokens: async () =>
+            transaction.refreshToken.deleteMany({ where }),
+          web_sessions: async () =>
+            transaction.webSession.deleteMany({ where }),
+          email_verification_tokens: async () =>
             transaction.emailVerificationToken.deleteMany({ where }),
-          password_reset_tokens: () =>
+          password_reset_tokens: async () =>
             transaction.passwordResetToken.deleteMany({ where }),
         } satisfies Record<
           keyof CredentialErasureStores,

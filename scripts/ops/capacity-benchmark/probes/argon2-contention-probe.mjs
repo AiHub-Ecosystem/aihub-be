@@ -170,8 +170,8 @@ async function startProbeServer() {
   })
     .png()
     .toBuffer();
-  verifyChart = () =>
-    processing.serializeWritingChartImageProcessing(() =>
+  verifyChart = async () =>
+    processing.serializeWritingChartImageProcessing(async () =>
       verifier.sanitizeWritingChartImage({
         contentType: 'image/png',
         bytes: chartBytes,
@@ -188,8 +188,10 @@ async function startProbeServer() {
       process.memoryUsage().rss,
     );
     void Promise.all([
-      timed(() => lookup('benchmark-support')),
-      timed(() => jwtVerify(token, verificationKey, { algorithms: ['RS256'] })),
+      timed(async () => lookup('benchmark-support')),
+      timed(async () =>
+        jwtVerify(token, verificationKey, { algorithms: ['RS256'] }),
+      ),
     ])
       .then(([dnsLookupMs, jwtVerifyMs]) => {
         samples.dnsLookupMs.push(dnsLookupMs);
@@ -222,21 +224,21 @@ async function startProbeServer() {
 }
 
 /** @returns {Promise<typeof import('jose')>} */
-function importJoseFromApp() {
+async function importJoseFromApp() {
   return /** @type {Promise<typeof import('jose')>} */ (
     import(pathToFileURL(requireFromApp.resolve('jose')).href)
   );
 }
 
 /** @returns {Promise<SharpModule>} */
-function importSharpFromApp() {
+async function importSharpFromApp() {
   return /** @type {Promise<SharpModule>} */ (
     import(pathToFileURL(requireFromApp.resolve('sharp')).href)
   );
 }
 
 /** @returns {Promise<ChartVerifierModule>} */
-function importChartVerifierFromApp() {
+async function importChartVerifierFromApp() {
   return /** @type {Promise<ChartVerifierModule>} */ (
     import(
       /** @type {any} */ (
@@ -247,7 +249,7 @@ function importChartVerifierFromApp() {
 }
 
 /** @returns {Promise<ChartProcessingModule>} */
-function importChartProcessingFromApp() {
+async function importChartProcessingFromApp() {
   return /** @type {Promise<ChartProcessingModule>} */ (
     import(
       /** @type {any} */ (

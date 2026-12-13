@@ -99,7 +99,7 @@ export class PostgresDispatchAttemptRepository
     await organizationTransaction(
       this.client,
       input.organizationId,
-      (transaction) =>
+      async (transaction) =>
         transaction.$executeRawUnsafe(
           INSERT_DISPATCH_ATTEMPT_SQL,
           attemptId,

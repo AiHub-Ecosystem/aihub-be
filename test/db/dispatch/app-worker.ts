@@ -32,7 +32,7 @@ export interface TestWorker {
 
 export const WRITING_TASK1_PATH = '/v1/ielts/writing/task1/grade';
 
-export function listen(server: Server): Promise<string> {
+export async function listen(server: Server): Promise<string> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
@@ -162,7 +162,7 @@ export async function startTwoWorkers(
   );
   const failure = results.find((result) => result.status === 'rejected');
   if (failure?.status === 'rejected') {
-    await Promise.allSettled(started.map((worker) => worker.stop()));
+    await Promise.allSettled(started.map(async (worker) => worker.stop()));
     throw failure.reason;
   }
 
@@ -183,7 +183,7 @@ export interface HttpAnswer {
 }
 
 /** One HTTP call to a worker; `undefined` when the connection broke. */
-export function sendRequest(
+export async function sendRequest(
   appUrl: string,
   request: {
     readonly path: string;
@@ -284,7 +284,7 @@ export async function seedGradingOrganization(
   return {
     organizationId,
     apiKey,
-    signAssertion: () =>
+    signAssertion: async () =>
       signUserAssertion(
         identity,
         new Date(),

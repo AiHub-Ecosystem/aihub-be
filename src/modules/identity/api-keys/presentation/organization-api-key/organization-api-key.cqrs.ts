@@ -54,7 +54,7 @@ export class CreateOrganizationApiKeyHandler
     private readonly useCase: CreateOrganizationApiKeyPort,
   ) {}
 
-  execute(
+  async execute(
     command: CreateOrganizationApiKeyCommand,
   ): Promise<CreatedOrganizationApiKey> {
     return this.useCase.create(command.input);
@@ -76,7 +76,7 @@ export class RotateOrganizationApiKeyHandler
     private readonly useCase: RotateOrganizationApiKeyPort,
   ) {}
 
-  execute(
+  async execute(
     command: RotateOrganizationApiKeyCommand,
   ): Promise<RotatedOrganizationApiKey> {
     return this.useCase.rotate(command.input);
@@ -98,7 +98,7 @@ export class RevokeOrganizationApiKeyHandler
     private readonly useCase: RevokeOrganizationApiKeyPort,
   ) {}
 
-  execute(
+  async execute(
     command: RevokeOrganizationApiKeyCommand,
   ): Promise<OrganizationApiKeyView> {
     return this.useCase.revoke(command.input);
@@ -120,7 +120,7 @@ export class ListOrganizationApiKeysHandler
     private readonly useCase: ListOrganizationApiKeysPort,
   ) {}
 
-  execute(
+  async execute(
     query: ListOrganizationApiKeysQuery,
   ): Promise<OrganizationApiKeyPage> {
     return this.useCase.list(query.input);

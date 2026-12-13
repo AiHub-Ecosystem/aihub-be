@@ -42,7 +42,7 @@ export type JwksFetcher = (
   init?: FetchInit,
 ) => Promise<FetchResponse>;
 
-export const defaultJwksFetcher: JwksFetcher = (url, init) => {
+export const defaultJwksFetcher: JwksFetcher = async (url, init) => {
   const dispatcher = init?.[JWKS_DISPATCHER];
 
   return undiciFetch(url, {

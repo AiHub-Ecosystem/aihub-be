@@ -20,6 +20,7 @@ const RECONCILE_CLASSES = {
   completion: ['password_reset', 'protected', 'routine'],
 } as const;
 
+// oxlint-disable-next-line typescript/promise-function-async -- hands back the timer promise unchanged
 export const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,6 +114,7 @@ export async function readQueuedWalIds(
         connection.reconciliationPending = true;
         connection.retryReconciliation(
           RECONNECT_DELAY_MS,
+          // oxlint-disable-next-line typescript/promise-function-async -- keeps the callback's promise identity
           () => reconcileQueuedWalRequests(context, connection, 'completion'),
           () => context.owns(connection),
         );

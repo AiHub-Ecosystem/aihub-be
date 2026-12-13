@@ -109,7 +109,7 @@ export class OrganizationController {
         signal: context.signal,
         deadlineAt: context.deadlineAt,
       },
-      (workContext) =>
+      async (workContext) =>
         this.createOrganization.create({
           context: {
             ...context,

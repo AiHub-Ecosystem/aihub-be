@@ -29,7 +29,7 @@ export function registerSandboxBudgetMetrics(registry: Registry): {
     collect: read,
   });
 
-  function read(): Promise<void> {
+  async function read(): Promise<void> {
     const current = source;
     if (current === undefined) return Promise.resolve();
     pending ??= (async () => {

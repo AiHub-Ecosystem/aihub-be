@@ -51,10 +51,10 @@ export class BullmqSpeakingGradingJobConsumer implements OnApplicationShutdown {
   }
 
   async close(): Promise<void> {
-    await Promise.all(this.workers.map((worker) => worker.close()));
+    await Promise.all(this.workers.map(async (worker) => worker.close()));
   }
 
-  onApplicationShutdown(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     return this.close();
   }
 }

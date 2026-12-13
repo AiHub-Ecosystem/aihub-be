@@ -30,7 +30,7 @@ export default async function globalTeardown(): Promise<void> {
   });
 
   try {
-    await timeDatabasePhase('PostgreSQL admin connection', () =>
+    await timeDatabasePhase('PostgreSQL admin connection', async () =>
       admin.connect(),
     );
     await withOwnedPostgresDatabase(
@@ -39,7 +39,7 @@ export default async function globalTeardown(): Promise<void> {
       async () => {
         for (const url of databaseUrls()) {
           const name = databaseName(url);
-          await timeDatabasePhase(`test database cleanup (${name})`, () =>
+          await timeDatabasePhase(`test database cleanup (${name})`, async () =>
             admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`),
           );
         }

@@ -46,7 +46,7 @@ export class WritingChartUploadService
     const { organizationId, userId, environment } = input.context;
     return this.completions.run(
       JSON.stringify([organizationId, userId, environment, input.assetId]),
-      () => this.core.complete(input),
+      async () => this.core.complete(input),
     );
   }
 }

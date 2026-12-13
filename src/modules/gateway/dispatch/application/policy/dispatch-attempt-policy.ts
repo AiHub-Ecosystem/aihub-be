@@ -26,7 +26,10 @@ interface RetryState {
 
 type RetryReason = 'connection' | 'retry_after' | 'server_error';
 
-function waitForRetry(delayMs: number, signal: AbortSignal): Promise<boolean> {
+async function waitForRetry(
+  delayMs: number,
+  signal: AbortSignal,
+): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false);
   if (delayMs <= 0) return Promise.resolve(true);
 
@@ -60,7 +63,7 @@ function retryDelayMs(
   return random() * Math.min(2_000, 200 * 2 ** (retryNumber - 1));
 }
 
-function reserveRetryBeforeAbort(
+async function reserveRetryBeforeAbort(
   budget: DownstreamRetryBudgetPort,
   operation: OperationId,
   requestId: string,
@@ -87,7 +90,7 @@ function reserveRetryBeforeAbort(
     // Redis cannot cancel an admitted reservation; an abort stops this wait and
     // the next send, while a command already in flight may still spend a token.
     void Promise.resolve()
-      .then(() =>
+      .then(async () =>
         signal.aborted
           ? undefined
           : budget.reserveRetry(operation, requestId, retryNumber),

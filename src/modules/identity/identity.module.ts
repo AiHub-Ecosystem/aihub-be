@@ -295,9 +295,9 @@ type IdentityTransactionClient = ReturnType<
         controlPlane: PrismaClientHolder,
         controlPlaneRead: PrismaClientHolder,
       ): IdentityPostgresReadiness => ({
-        checkControlPlaneWrite: (timeoutMs) =>
+        checkControlPlaneWrite: async (timeoutMs) =>
           controlPlane.checkConnection(timeoutMs),
-        checkControlPlaneRead: (timeoutMs) =>
+        checkControlPlaneRead: async (timeoutMs) =>
           controlPlaneRead.checkConnection(timeoutMs),
       }),
     },

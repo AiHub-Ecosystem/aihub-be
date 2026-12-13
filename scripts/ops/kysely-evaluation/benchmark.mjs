@@ -56,14 +56,14 @@ const rows = /** @type {BenchmarkRow[]} */ (
 /** @param {(text: string, values: readonly unknown[]) => void} record */
 function stubPool(record) {
   return /** @type {StubPool} */ ({
-    connect: () =>
+    connect: async () =>
       Promise.resolve({
         getTransactionStatus: () => 'I',
-        query: () =>
+        query: async () =>
           Promise.resolve({ rows, command: 'SELECT', rowCount: rows.length }),
         release: () => {},
       }),
-    query: (text, values) => {
+    query: async (text, values) => {
       record(text, values);
       return Promise.resolve({
         rows,
@@ -71,7 +71,7 @@ function stubPool(record) {
         rowCount: rows.length,
       });
     },
-    end: () => Promise.resolve(),
+    end: async () => Promise.resolve(),
     on: () => {},
     totalCount: 1,
     idleCount: 1,
@@ -250,7 +250,7 @@ async function rssProbe(mode) {
   }
   const pool = stubPool(() => {});
   const database = createKyselyQuotaClient(pool);
-  const operation = () =>
+  const operation = async () =>
     database.executeQuery(compileKyselyQuotaReconciliation(database, from, to));
   for (let index = 0; index < QUERY_COUNT; index += 1) {
     await operation();

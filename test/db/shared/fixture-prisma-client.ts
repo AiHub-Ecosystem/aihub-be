@@ -22,5 +22,5 @@ export function createFixturePrismaClient(
     databaseUrl,
     applicationName === undefined ? {} : { applicationName },
   );
-  return Object.assign(holder.prisma, { close: () => holder.close() });
+  return Object.assign(holder.prisma, { close: async () => holder.close() });
 }

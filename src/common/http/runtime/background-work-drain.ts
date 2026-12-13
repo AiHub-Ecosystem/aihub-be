@@ -23,7 +23,7 @@ export function shutdownStartedAt(): number | undefined {
   return shutdownBeganAt;
 }
 
-export function waitForBackgroundWork(): Promise<void> {
+export async function waitForBackgroundWork(): Promise<void> {
   // Sized for the slowest timed route in the catalog (ADR-0085 amendment).
   return waitForTrackedWork(backgroundDrainMs(largestRequestTimeoutMs()));
 }

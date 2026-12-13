@@ -58,7 +58,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
         };
   }
 
-  replaceRecoveryCodes(
+  async replaceRecoveryCodes(
     input: Parameters<AuthMfaRepositoryPort['replaceRecoveryCodes']>[0],
   ): ReturnType<AuthMfaRepositoryPort['replaceRecoveryCodes']> {
     return authTransaction(this.client, async (transaction) => {

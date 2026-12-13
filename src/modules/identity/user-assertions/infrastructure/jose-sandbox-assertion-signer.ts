@@ -61,7 +61,7 @@ export class JoseSandboxAssertionSigner implements SandboxAssertionSignerPort {
     return material;
   }
 
-  private privateKey(
+  private async privateKey(
     material: SandboxSigningMaterial,
   ): Promise<CryptoKey | KeyObject> {
     this.importedKey ??= importPKCS8(

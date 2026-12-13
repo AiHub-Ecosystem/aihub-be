@@ -283,7 +283,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       signal: controller.signal,
       deadlineAt: hardDeadlineAt,
     };
-    const workPromise = Promise.resolve().then(() => work(workContext));
+    const workPromise = Promise.resolve().then(async () => work(workContext));
     let responseTimer: ReturnType<typeof setTimeout> | undefined;
     let background = false;
 

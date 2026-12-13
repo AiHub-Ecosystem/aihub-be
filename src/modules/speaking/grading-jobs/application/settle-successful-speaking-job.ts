@@ -22,7 +22,7 @@ export async function settleSuccessfulSpeakingJob(input: {
   const { job, repository } = input;
   if (job.environment === 'production' && job.quotaTracked) {
     let settlementStarted = false;
-    const settle = (): Promise<MeteringStatus | undefined> => {
+    const settle = async (): Promise<MeteringStatus | undefined> => {
       settlementStarted = true;
       return input.finalize();
     };

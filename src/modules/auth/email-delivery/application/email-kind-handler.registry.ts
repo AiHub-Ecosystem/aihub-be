@@ -119,7 +119,10 @@ function createEmailKindHandler<S extends TSchema>(
       isPayload(value)
         ? {
             credential: () => credential(value),
-            render: (context) => render(value, context),
+            render: (
+              context,
+            ): EmailMessage | undefined | Promise<EmailMessage | undefined> =>
+              render(value, context),
           }
         : undefined,
   };

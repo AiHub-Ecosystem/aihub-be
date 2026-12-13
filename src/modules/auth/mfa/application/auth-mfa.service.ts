@@ -75,7 +75,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     private readonly securityEvents: AuthSecurityEventRecorderPort,
   ) {}
 
-  readRecoveryCodeStatus(
+  async readRecoveryCodeStatus(
     userId: string,
   ): Promise<RecoveryCodeStatus | undefined> {
     return this.repository.readRecoveryCodeStatus(userId);

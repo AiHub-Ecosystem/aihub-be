@@ -38,7 +38,7 @@ function safeErrorCode(error) {
 
 // Provider checks stop at TCP/TLS because grading requests may consume quota.
 /** @param {string} value @param {number} [timeoutMs] @returns {Promise<{ok: boolean, result: string}>} */
-function probeDependencyUrl(value, timeoutMs = PROBE_TIMEOUT_MS) {
+async function probeDependencyUrl(value, timeoutMs = PROBE_TIMEOUT_MS) {
   let url;
   try {
     url = new URL(value);

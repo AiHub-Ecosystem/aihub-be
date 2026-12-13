@@ -1,7 +1,7 @@
 import { identityRows } from '@/modules/identity/shared/infrastructure/postgres/postgres-identity.client';
 import type { Prisma } from '@prisma-client/client';
 
-export function findInvitationCredentials(
+export async function findInvitationCredentials(
   transaction: Prisma.TransactionClient,
   invitationIds: readonly string[],
 ): Promise<readonly { id: string; email: string; invitedBy: string }[]> {

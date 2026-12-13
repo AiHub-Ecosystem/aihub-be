@@ -1,7 +1,7 @@
 import type { ClaimEmailDeliveryRequestsInput } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.types';
 import type { EmailDispatchClaimPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 
-export function claimEmailDeliveryBatch(
+export async function claimEmailDeliveryBatch(
   store: EmailDispatchClaimPort,
   input: ClaimEmailDeliveryRequestsInput & { readonly batchSize: number },
   claimSuppressed: boolean,

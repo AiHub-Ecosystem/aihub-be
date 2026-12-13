@@ -72,7 +72,7 @@ export class PostgresOrganizationMembershipReadRepository
       rows = await identityTransaction(
         this.client,
         input.organizationId,
-        (transaction) =>
+        async (transaction) =>
           identityRows(transaction, RESOLVE_MEMBERSHIP_SQL, [
             input.userId,
             input.organizationId,
@@ -163,7 +163,7 @@ export class PostgresOrganizationMembershipReadRepository
       rows = await identityTransaction(
         this.client,
         input.organizationId,
-        (transaction) =>
+        async (transaction) =>
           identityRows(transaction, LIST_ORGANIZATION_MEMBERS_SQL, [
             input.organizationId,
             input.userId,

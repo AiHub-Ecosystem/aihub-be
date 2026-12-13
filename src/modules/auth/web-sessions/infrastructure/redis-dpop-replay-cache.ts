@@ -55,7 +55,7 @@ export class RedisDpopReplayCache implements DpopReplayCachePort {
 
 /** Used when Redis is not configured: every claim fails, so DPoP refuses instead of skipping replay checks. */
 export const UNAVAILABLE_DPOP_REPLAY_CACHE: DpopReplayCachePort = {
-  claim: () =>
+  claim: async () =>
     Promise.reject(
       new AppError({
         code: 'REDIS_UNAVAILABLE',

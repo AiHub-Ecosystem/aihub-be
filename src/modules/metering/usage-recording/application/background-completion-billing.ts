@@ -30,7 +30,7 @@ export interface BackgroundCompletionBillingInput {
 
 const DEFAULT_INNER_COMPLETED_TIMEOUT_MS = 100;
 
-function withTimeout<T>(
+async function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
 ): Promise<T | undefined> {
@@ -89,7 +89,7 @@ export function billBackgroundCompletion(
       // swallow its failure — the stored result is already durable, and the
       // charge below is the one this grading owes.
       const innerCompleted = Promise.resolve()
-        .then(() => inner?.completed?.())
+        .then(async () => inner?.completed?.())
         .catch(() => undefined);
 
       let billingError: unknown;

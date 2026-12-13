@@ -269,6 +269,7 @@ function instrumentPool(pool) {
       wrapped.add(client);
       const query = client.query.bind(client);
       client.query = /** @type {typeof client.query} */ (
+        // oxlint-disable-next-line typescript/promise-function-async -- timing probe: an async wrapper adds a microtask per query and turns sync throws into unawaited rejections
         (queryText, values, callback) => {
           statements += 1;
           if (callback !== undefined) return query(queryText, values, callback);
@@ -748,8 +749,8 @@ function percentile(samples, fraction) {
 }
 
 /** @param {number} milliseconds */
-function sleep(milliseconds) {
-  return new Promise((resolvePromise) =>
+async function sleep(milliseconds) {
+  await new Promise((resolvePromise) =>
     setTimeout(resolvePromise, milliseconds),
   );
 }

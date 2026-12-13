@@ -29,12 +29,12 @@ function createPostgresLaneClient(connectionString) {
   });
 
   return {
-    connect: () => client.connect().then(() => undefined),
+    connect: async () => client.connect().then(() => undefined),
     query: async (query, values) => {
       const result = await client.query(query, [...values]);
       return { rows: result.rows };
     },
-    end: () => client.end(),
+    end: async () => client.end(),
   };
 }
 
@@ -83,7 +83,7 @@ async function withDatabaseLaneLock(client, run) {
 }
 
 /** @param {string} command @param {string[]} args @returns {Promise<number>} */
-function runCommand(command, args) {
+async function runCommand(command, args) {
   return new Promise((resolveResult, reject) => {
     const child = childProcess.spawn(command, args, {
       cwd: ROOT,

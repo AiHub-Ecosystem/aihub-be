@@ -43,7 +43,7 @@ export async function runNotificationsSweepCommand(
   const { result } = await runOperatorCommand(
     records,
     input.now,
-    ({ occurredAt }) => sweep.run(occurredAt),
+    async ({ occurredAt }) => sweep.run(occurredAt),
   );
 
   emit(JSON.stringify(result));

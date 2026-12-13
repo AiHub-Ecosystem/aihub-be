@@ -149,7 +149,7 @@ const RAW_QUERY_METHODS: ReadonlySet<PropertyKey> = new Set([
  * connection from being released under a query. The callback's own error stays
  * primary.
  */
-export function runGuardedTransaction<T>(
+export async function runGuardedTransaction<T>(
   transaction: Prisma.TransactionClient,
   callback: (guarded: Prisma.TransactionClient) => Promise<T>,
   options: TransactionGuardOptions,
@@ -159,6 +159,9 @@ export function runGuardedTransaction<T>(
 
   const track =
     (method: (...args: unknown[]) => unknown, owner: object) =>
+    // Returns the tracked promise itself, so an unawaited call stays attached
+    // to its catch below; an async wrapper would add an uncaught rejection.
+    // oxlint-disable-next-line typescript/promise-function-async
     (...args: unknown[]): Promise<unknown> => {
       if (!active) {
         return Promise.reject(options.expired());

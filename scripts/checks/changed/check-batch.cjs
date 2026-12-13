@@ -92,7 +92,7 @@ function concurrencyFor({ freeBytes } = {}) {
 const GATE_NAME = /^[A-Za-z0-9:_-]+$/;
 
 /** @param {string} gate @returns {Promise<GateResult>} */
-function runGate(gate) {
+async function runGate(gate) {
   if (!GATE_NAME.test(gate)) {
     return Promise.resolve({
       code: 1,
@@ -177,7 +177,7 @@ async function runBatch({
     while (next < parallel.length) await execute(parallel[next++]);
   };
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, parallel.length) }, () =>
+    Array.from({ length: Math.min(concurrency, parallel.length) }, async () =>
       worker(),
     ),
   );

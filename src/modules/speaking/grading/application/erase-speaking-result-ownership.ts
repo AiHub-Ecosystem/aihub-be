@@ -8,7 +8,7 @@ export class EraseSpeakingResultOwnership {
     >,
   ) {}
 
-  execute(input: {
+  async execute(input: {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number> {

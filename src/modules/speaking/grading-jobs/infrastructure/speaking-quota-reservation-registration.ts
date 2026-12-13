@@ -25,7 +25,7 @@ export class SpeakingQuotaReservationRegistration
     this.registry.register(this);
   }
 
-  outstanding(input: {
+  async outstanding(input: {
     readonly organizationId: string;
     readonly environment: 'production' | 'sandbox';
   }): Promise<number> {

@@ -78,7 +78,7 @@ const SESSION_TOKEN_ISSUERS = Symbol('SESSION_TOKEN_ISSUERS');
         runtime: PrismaClientHolder,
         secrets: RuntimeSecretProvider,
       ): RegistrationAttemptCounterPort => ({
-        count: (input) =>
+        count: async (input) =>
           countRegistrationAttempt(
             runtime.prisma,
             secrets.getSnapshot().emailOutbox,

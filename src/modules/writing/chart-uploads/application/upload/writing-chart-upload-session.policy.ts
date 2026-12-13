@@ -121,7 +121,7 @@ export function writingChartUploadVerification(): UploadSessionVerificationPort<
         return await serializeWritingChartImageProcessing(
           lease as RasterImageProcessingAdmission,
           signal,
-          () =>
+          async () =>
             sanitizeWritingChartImage({
               contentType,
               bytes,

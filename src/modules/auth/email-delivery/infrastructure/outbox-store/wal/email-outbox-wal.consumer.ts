@@ -148,6 +148,7 @@ export class EmailOutboxWalConsumer
           connection,
           'startup',
         );
+        // oxlint-disable-next-line typescript/promise-function-async -- returns stop()'s promise as the catch handler's result
         void initialize.catch(() => service.stop());
       });
       service.on('error', () =>
@@ -400,6 +401,7 @@ export class EmailOutboxWalConsumer
   private async acknowledgeCompleted(connection: WalConnection): Promise<void> {
     const owns = (): boolean => this.owns(connection);
     connection.acknowledging = connection.acknowledging
+      // oxlint-disable-next-line typescript/promise-function-async -- chains the flush's promise unchanged
       .then(() => flushCompletedFeedback(connection, owns, this.logger))
       .catch(() => failConnection(connection, owns, this.logger));
     await connection.acknowledging;

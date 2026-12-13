@@ -19,7 +19,7 @@ export class PostgresMfaKeyringRepository implements MfaKeyringRepositoryPort {
     await this.client.close?.();
   }
 
-  listFactorsOutsideKey(input: {
+  async listFactorsOutsideKey(input: {
     readonly keyId: string;
     readonly afterFactorId: string;
     readonly limit: number;

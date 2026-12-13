@@ -69,7 +69,7 @@ export class PublicApiMajorUsageFlusher {
     }
   }
 
-  private write(stoppedCleanly: boolean): Promise<void> {
+  private async write(stoppedCleanly: boolean): Promise<void> {
     const pass = (async (): Promise<void> => {
       try {
         if (this.unconfirmed !== undefined) {

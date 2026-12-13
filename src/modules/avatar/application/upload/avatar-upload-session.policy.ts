@@ -113,7 +113,7 @@ export function avatarUploadSessionVerification(): UploadSessionVerificationPort
         return await serializeRasterImageProcessing(
           lease as RasterImageProcessingAdmission,
           signal,
-          () =>
+          async () =>
             sanitizeRasterImage({
               contentType,
               bytes,

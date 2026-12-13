@@ -104,9 +104,9 @@ export class AccountClosureModule {
               bindings.memberships,
             );
             return {
-              hasLiveSession: (session, now) =>
+              hasLiveSession: async (session, now) =>
                 closure.hasLiveSession(session, now),
-              close: (input) => closure.closeOwnAccount(input, outbox),
+              close: async (input) => closure.closeOwnAccount(input, outbox),
             };
           },
         },
@@ -126,7 +126,7 @@ export class AccountClosureModule {
               runtime.prisma,
               () => secrets.getSnapshot().emailOutbox,
               bindings.organizations,
-              (userId) => avatar.erase(userId),
+              async (userId) => avatar.erase(userId),
             ),
         },
       ],

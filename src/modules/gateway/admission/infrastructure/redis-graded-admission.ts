@@ -150,7 +150,7 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
 
     const now = this.now();
     const quota = request.monthlyRequestQuota;
-    const evaluate = (checkedQuota: number | null) =>
+    const evaluate = async (checkedQuota: number | null) =>
       this.evaluate(client, request, now, checkedQuota);
     let [result, rateCount, resetInMs] = await evaluate(quota);
     let quotaUnverified = false;

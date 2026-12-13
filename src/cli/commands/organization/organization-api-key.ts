@@ -81,7 +81,7 @@ export async function runCreateOperatorApiKeyCommand(
   const { result } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.createApiKey({
         organizationId: input.organizationId,
         actorUsername: input.actorUsername,
@@ -122,7 +122,7 @@ export async function runRevokeOperatorApiKeyCommand(
   const { result } = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.revokeApiKey({
         apiKeyId: input.apiKeyId,
         actorUsername: input.actorUsername,
@@ -149,7 +149,8 @@ export async function runRevokeOperatorApiKeyCommand(
     );
     return result.kind;
   }
-  const purge = input.purge ?? ((hashes) => purgeApiKeyCache(redisUrl, hashes));
+  const purge =
+    input.purge ?? (async (hashes) => purgeApiKeyCache(redisUrl, hashes));
   try {
     await purge([result.keyHash]);
     emit(`Revoked ${input.apiKeyId} and purged its identity cache entry.`);

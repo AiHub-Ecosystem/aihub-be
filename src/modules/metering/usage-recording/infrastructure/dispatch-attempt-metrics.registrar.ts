@@ -14,7 +14,7 @@ export class DispatchAttemptMetricsRegistrar
   constructor(private readonly repository: PostgresDispatchAttemptRepository) {}
 
   onModuleInit(): void {
-    setDispatchAttemptUnresolvedSource(() =>
+    setDispatchAttemptUnresolvedSource(async () =>
       this.repository.getUnresolvedByOperation(),
     );
   }

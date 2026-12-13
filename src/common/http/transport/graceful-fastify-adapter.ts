@@ -20,6 +20,8 @@ export class GracefulFastifyAdapter extends FastifyAdapter {
   // adapter's declaration returning void.
   override beforeClose(): void {
     beginShutdown();
-    return this.close().then(() => this.flushTelemetry()) as unknown as void;
+    return this.close().then(async () =>
+      this.flushTelemetry(),
+    ) as unknown as void;
   }
 }

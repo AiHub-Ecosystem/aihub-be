@@ -30,7 +30,7 @@ export async function withOwnedPostgresServer<T>(
   return operation();
 }
 
-export function withOwnedPostgresDatabase<T>(
+export async function withOwnedPostgresDatabase<T>(
   admin: PostgresOwnershipClient,
   databaseName: string,
   operation: () => Promise<T>,

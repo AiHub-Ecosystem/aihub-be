@@ -195,7 +195,7 @@ export class PostgresOperatorApiKeyRepository implements OperatorApiKeyPort {
     }
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 

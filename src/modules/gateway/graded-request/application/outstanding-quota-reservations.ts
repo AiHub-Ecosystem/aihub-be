@@ -39,7 +39,7 @@ export class OutstandingQuotaReservationRegistry
     readonly environment: 'production' | 'sandbox';
   }): Promise<number> {
     const counts = await Promise.all(
-      this.sources.map((source) => source.outstanding(input)),
+      this.sources.map(async (source) => source.outstanding(input)),
     );
     return counts.reduce((total, count) => total + count, 0);
   }

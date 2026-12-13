@@ -60,12 +60,12 @@ export async function identityRows(
   return normalizeRawRows(rows);
 }
 
-function runPrismaTransaction<T>(
+async function runPrismaTransaction<T>(
   prisma: PrismaClient,
   callback: (transaction: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(
-    (transaction) =>
+    async (transaction) =>
       runGuardedTransaction(transaction, callback, {
         expired: () => new PostgresIdentityTransactionExpiredError(),
       }),
@@ -87,7 +87,7 @@ export function identityTransaction<T>(
   organizationId: string,
   callback: (transaction: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T>;
-export function identityTransaction<T>(
+export async function identityTransaction<T>(
   client: IdentityRepositoryClient,
   organizationIdOrCallback:
     | string
@@ -175,16 +175,17 @@ function testIdentityClient(
   return new Proxy(runtimeClient as IdentityFixtureClient, {
     get(target, property, receiver) {
       if (property === 'query') {
-        return (text: string, values: readonly unknown[]) =>
+        return async (text: string, values: readonly unknown[]) =>
           identityRows(runtimeClient, text, values);
       }
       if (property === 'transaction') {
-        return <T>(
+        return async <T>(
           callback: (transaction: PostgresIdentityQueryClient) => Promise<T>,
         ) =>
-          runtimeClient.$transaction((transaction) =>
+          runtimeClient.$transaction(async (transaction) =>
             callback({
-              query: (text, values) => identityRows(transaction, text, values),
+              query: async (text, values) =>
+                identityRows(transaction, text, values),
             }),
           );
       }
@@ -209,5 +210,5 @@ export function createPostgresIdentityClient(
   }
 
   const holder = createPrismaClient('integration-test', databaseUrl);
-  return testIdentityClient(holder.prisma, () => holder.close());
+  return testIdentityClient(holder.prisma, async () => holder.close());
 }

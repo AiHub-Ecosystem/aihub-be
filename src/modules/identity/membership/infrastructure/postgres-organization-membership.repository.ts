@@ -37,35 +37,35 @@ export class PostgresOrganizationMembershipRepository
     );
   }
 
-  resolveMembership(
+  async resolveMembership(
     input: ResolveMembershipInput,
   ): Promise<OrganizationMembershipResolution> {
     return this.reads.resolveMembership(input);
   }
 
-  listRoster(input: ListRosterInput): Promise<OrganizationRosterPage> {
+  async listRoster(input: ListRosterInput): Promise<OrganizationRosterPage> {
     return this.reads.listRoster(input);
   }
 
-  listOrganizationMembers(
+  async listOrganizationMembers(
     input: ListOrganizationMembersInput,
   ): Promise<OrganizationMembershipListResult> {
     return this.reads.listOrganizationMembers(input);
   }
 
-  changeRole(
+  async changeRole(
     input: ChangeOrganizationMemberRoleInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return this.mutations.changeRole(input);
   }
 
-  disable(
+  async disable(
     input: OrganizationMembershipMutationInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return this.mutations.disable(input);
   }
 
-  transfer(
+  async transfer(
     input: OrganizationMembershipMutationInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return this.mutations.transfer(input);

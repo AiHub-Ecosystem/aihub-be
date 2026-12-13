@@ -37,7 +37,7 @@ export class RedisQuotaSeeder implements QuotaCounterSeedPort {
     private readonly source: MonthlyBillableUsagePort,
   ) {}
 
-  seed(organizationId: string, now: Date): Promise<void> {
+  async seed(organizationId: string, now: Date): Promise<void> {
     const period = quotaPeriod(now);
     const key = quotaKeyForMonth(organizationId, period.key);
     const existing = this.flights.get(key);

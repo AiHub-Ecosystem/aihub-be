@@ -115,7 +115,7 @@ export function createPrismaClient(
   return {
     prisma,
     pool,
-    checkConnection: (timeoutMs) =>
+    checkConnection: async (timeoutMs) =>
       checkPostgresPoolConnection(pool, timeoutMs),
     currentDatabase: async (timeoutMs) => {
       // pg reads query_timeout at runtime; @types/pg only declares it on

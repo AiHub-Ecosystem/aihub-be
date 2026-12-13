@@ -87,7 +87,7 @@ export default async function globalSetup(): Promise<void> {
 
   try {
     const adminDatabaseName = new URL(adminDatabaseUrl()).pathname.slice(1);
-    const withAdminDatabaseOwnership = <T>(operation: () => Promise<T>) =>
+    const withAdminDatabaseOwnership = async <T>(operation: () => Promise<T>) =>
       withOwnedPostgresDatabase(admin, adminDatabaseName, operation);
 
     await withAdminDatabaseOwnership(async () => {
@@ -238,9 +238,10 @@ export default async function globalSetup(): Promise<void> {
     if (!testDatabaseCreationStarted) throw error;
     try {
       const adminDatabaseName = new URL(adminDatabaseUrl()).pathname.slice(1);
-      await withOwnedPostgresDatabase(admin, adminDatabaseName, () =>
-        timeDatabasePhase('test database cleanup after setup failure', () =>
-          dropTestDatabases(admin),
+      await withOwnedPostgresDatabase(admin, adminDatabaseName, async () =>
+        timeDatabasePhase(
+          'test database cleanup after setup failure',
+          async () => dropTestDatabases(admin),
         ),
       );
     } catch (cleanupError) {

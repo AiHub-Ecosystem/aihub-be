@@ -99,8 +99,9 @@ async function connectRedis(
 ): Promise<RedisQuotaReconciliationClient> {
   const redis = await connectCliRedis(url);
   return {
-    get: (key) => redis.get(key),
-    set: (key, value, mode, seconds) => redis.set(key, value, mode, seconds),
+    get: async (key) => redis.get(key),
+    set: async (key, value, mode, seconds) =>
+      redis.set(key, value, mode, seconds),
     quit: async () => {
       await redis.quit().catch(() => undefined);
       redis.disconnect();

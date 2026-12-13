@@ -99,7 +99,7 @@ export class PostgresSpeakingAudioUploadRepository
   }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {
-    await this.transaction(intent.organizationId, (client) =>
+    await this.transaction(intent.organizationId, async (client) =>
       client.speakingAudioUploadIntent.create({
         data: intentData(intent),
       }),
@@ -166,7 +166,7 @@ export class PostgresSpeakingAudioUploadRepository
   }): Promise<boolean> {
     const matching = await this.transaction(
       input.owner.organizationId,
-      (client) =>
+      async (client) =>
         client.speakingAudioUploadIntent.count({
           where: {
             ...ownerWhere(input.owner),
@@ -179,7 +179,7 @@ export class PostgresSpeakingAudioUploadRepository
   }
 
   async removeRejectedIntent(owner: SpeakingAudioUploadOwner): Promise<void> {
-    await this.transaction(owner.organizationId, (client) =>
+    await this.transaction(owner.organizationId, async (client) =>
       client.speakingAudioUploadIntent.deleteMany({
         where: { ...ownerWhere(owner), status: 'rejected' },
       }),
@@ -296,7 +296,7 @@ export class PostgresSpeakingAudioUploadRepository
     );
   }
 
-  beginPublication(input: {
+  async beginPublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly now: Date;
     readonly reservationTtlMs: number;
@@ -306,7 +306,7 @@ export class PostgresSpeakingAudioUploadRepository
     return this.publication.beginPublication(input);
   }
 
-  finalizePublication(input: {
+  async finalizePublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly reservationId: string;
     readonly acceptedAt: Date;
@@ -317,14 +317,14 @@ export class PostgresSpeakingAudioUploadRepository
     return this.publication.finalizePublication(input);
   }
 
-  releasePublication(input: {
+  async releasePublication(input: {
     readonly owner: SpeakingAudioUploadOwner;
     readonly reservationId: string;
   }): Promise<void> {
     return this.publication.releasePublication(input);
   }
 
-  claimRefusal(
+  async claimRefusal(
     owner: SpeakingAudioUploadOwner,
     reservationId?: string,
   ): Promise<boolean> {
@@ -346,7 +346,7 @@ export class PostgresSpeakingAudioUploadRepository
               { createdAt: after.createdAt, id: { gt: after.assetId } },
             ],
           };
-    const rows = await this.run(() =>
+    const rows = await this.run(async () =>
       this.client.speakingAudioUploadIntent.findMany({
         where: {
           ...cursor,
@@ -373,7 +373,7 @@ export class PostgresSpeakingAudioUploadRepository
     readonly intent: SpeakingAudioUploadIntent;
     readonly expiredBefore: Date;
   }): Promise<boolean> {
-    const removed = await this.run(() =>
+    const removed = await this.run(async () =>
       this.client.speakingAudioUploadIntent.deleteMany({
         where: {
           id: input.intent.assetId,
@@ -391,7 +391,7 @@ export class PostgresSpeakingAudioUploadRepository
     return removed.count === 1;
   }
 
-  listDurableCleanupCandidates(input: {
+  async listDurableCleanupCandidates(input: {
     readonly expiredBefore: Date;
     readonly limit: number;
     readonly after?: { readonly createdAt: Date; readonly assetId: string };
@@ -399,7 +399,7 @@ export class PostgresSpeakingAudioUploadRepository
     return this.cleanup.listDurableCleanupCandidates(input);
   }
 
-  claimDurableCleanupCandidate(input: {
+  async claimDurableCleanupCandidate(input: {
     readonly candidate: SpeakingAudioCleanupCandidate;
     readonly orphanBefore: Date;
     readonly claimId: string;
@@ -408,7 +408,7 @@ export class PostgresSpeakingAudioUploadRepository
     return this.cleanup.claimDurableCleanupCandidate(input);
   }
 
-  removeDurableCleanupCandidate(input: {
+  async removeDurableCleanupCandidate(input: {
     readonly candidate: SpeakingAudioCleanupCandidate;
     readonly expiredBefore: Date;
     readonly claimId: string;

@@ -75,7 +75,7 @@ export class SpeakingV2WorkflowEngine {
   execute(
     context: TestGetContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2TestResult>>;
-  execute(
+  async execute(
     context: SpeakingV2WorkflowContext,
   ): Promise<SpeakingV2WorkflowResult> {
     switch (context.operation) {
@@ -130,7 +130,7 @@ export class SpeakingV2WorkflowEngine {
     }
   }
 
-  private gradeQuestion(
+  private async gradeQuestion(
     context: QuestionContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2QuestionResult>> {
     let partResultId: SpeakingV2QuestionGradeInput['partResultId'];
@@ -171,7 +171,7 @@ export class SpeakingV2WorkflowEngine {
     );
   }
 
-  private gradePart(
+  private async gradePart(
     context: PartGradeContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2PartResult>> {
     let input: SpeakingV2PartGradeInput | undefined;
@@ -208,7 +208,7 @@ export class SpeakingV2WorkflowEngine {
     );
   }
 
-  private gradeTest(
+  private async gradeTest(
     context: TestGradeContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2TestResult>> {
     let input: SpeakingV2TestGradeInput | undefined;
@@ -244,7 +244,7 @@ export class SpeakingV2WorkflowEngine {
     );
   }
 
-  private getResponse(
+  private async getResponse(
     context: ResponseGetContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2QuestionResult>> {
     return this.executePipeline(context, async (signal) => {
@@ -260,7 +260,7 @@ export class SpeakingV2WorkflowEngine {
     });
   }
 
-  private getPart(
+  private async getPart(
     context: PartGetContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2PartResult>> {
     return this.executePipeline(context, async (signal) => {
@@ -276,7 +276,7 @@ export class SpeakingV2WorkflowEngine {
     });
   }
 
-  private getTest(
+  private async getTest(
     context: TestGetContext,
   ): Promise<GradedPipelineDispatchResult<SpeakingV2TestResult>> {
     return this.executePipeline(context, async (signal) => {
@@ -292,7 +292,7 @@ export class SpeakingV2WorkflowEngine {
     });
   }
 
-  private executePipeline<K extends OperationId>(
+  private async executePipeline<K extends OperationId>(
     context: GradedPipelineContext<K>,
     prepareInput: GradedPipelineContext<K>['prepareInput'],
     onDispatchResult?: GradedPipelineContext<K>['onDispatchResult'],

@@ -146,18 +146,18 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
 
   async findByUser(userId: string): Promise<Avatar | undefined> {
     return mapRow(
-      await this.run(() =>
+      await this.run(async () =>
         this.client.userAvatar.findUnique({ where: { userAccountId: userId } }),
       ),
     );
   }
 
   async lockAccountStatus(userId: string): Promise<string | undefined> {
-    return this.run(() => lockUserAccountStatus(this.client, userId));
+    return this.run(async () => lockUserAccountStatus(this.client, userId));
   }
 
   async reservePublicWrite(objectKey: string): Promise<boolean> {
-    const result = await this.run(() =>
+    const result = await this.run(async () =>
       this.client.avatarPendingPublication.createMany({
         data: { objectKey },
         skipDuplicates: true,
@@ -167,13 +167,13 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
   }
 
   async settlePublicWrite(objectKey: string): Promise<void> {
-    await this.run(() =>
+    await this.run(async () =>
       this.client.avatarPendingPublication.deleteMany({ where: { objectKey } }),
     );
   }
 
   async hasPendingPublicWrite(prefix: string): Promise<boolean> {
-    const row = await this.run(() =>
+    const row = await this.run(async () =>
       this.client.avatarPendingPublication.findFirst({
         where: { objectKey: { startsWith: prefix } },
         select: { objectKey: true },
@@ -211,7 +211,7 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     if (objectKeys.length === 0) {
       return new Set();
     }
-    const rows = await this.run(() =>
+    const rows = await this.run(async () =>
       this.client.userAvatar.findMany({
         where: { objectKey: { in: [...objectKeys] } },
         select: { objectKey: true },
@@ -224,7 +224,7 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
     userId: string,
     now: Date,
   ): Promise<readonly AvatarUploadGrantRecord[]> {
-    const rows = await this.run(() =>
+    const rows = await this.run(async () =>
       this.client.userAvatarUploadGrant.findMany({
         where: {
           userAccountId: userId,
@@ -287,7 +287,7 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
   }
 
   async consumeUploadGrant(userId: string, assetId: string): Promise<void> {
-    await this.run(() =>
+    await this.run(async () =>
       this.client.$executeRawUnsafe(CONSUME_GRANT_SQL, userId, assetId),
     );
   }
@@ -392,7 +392,7 @@ export class PostgresAvatarRepository implements AvatarRepositoryPort {
         return await run(this.client);
       }
       return await this.client.$transaction(
-        (transaction) => run(transaction),
+        async (transaction) => run(transaction),
         AVATAR_LOCK_TRANSACTION_OPTIONS,
       );
     } catch (error) {

@@ -119,7 +119,7 @@ export function leaseDatabase() {
     pool,
     client,
     store,
-    reset: () => resetIdentityTables(pool),
+    reset: async () => resetIdentityTables(pool),
     close: async () => {
       await client.close();
       await pool.end();
@@ -213,7 +213,7 @@ export async function providerFixture(outcome: FixtureOutcome = 409): Promise<{
     );
   });
   server.listen(0, '127.0.0.1');
-  const close = (): Promise<void> =>
+  const close = async (): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       server.close((error) =>
         error === undefined ? resolve() : reject(error),
@@ -254,7 +254,7 @@ export function makePoller(input: {
   const sender = new ResendEmailSender(
     { apiKey: 'local-fixture-only' },
     'fixture@example.test',
-    (_url, init) => fetch(input.url, init),
+    async (_url, init) => fetch(input.url, init),
   );
   return new EmailDeliveryPoller(
     input.store,
@@ -389,7 +389,7 @@ export function discoveryHarness(input: {
         store: input.store,
         scheduler,
         slotName: input.slot,
-        readConfirmedLsn: () => input.store.readWalConfirmedLsn(),
+        readConfirmedLsn: async () => input.store.readWalConfirmedLsn(),
       });
       consumer.onModuleInit();
       return consumer;
@@ -409,7 +409,7 @@ export async function restartConsumerUntilTerminal(input: {
   readonly id: string;
 }): Promise<EmailOutboxWalConsumer> {
   await input.consumer?.onApplicationShutdown();
-  if (!(await waitFor(() => input.held.inactive(), 5_000))) {
+  if (!(await waitFor(async () => input.held.inactive(), 5_000))) {
     throw new Error('replication slot stayed active after consumer shutdown');
   }
   const restarted = input.harness.startConsumer();
@@ -469,7 +469,7 @@ export async function dropPublication(pool: Pool): Promise<void> {
 /** Waits for the walsender to release the slot, then drops it. */
 export async function releaseSlot(held: HeldSlot | undefined): Promise<void> {
   if (held === undefined) return;
-  if (!(await waitFor(() => held.inactive(), 5_000))) {
+  if (!(await waitFor(async () => held.inactive(), 5_000))) {
     throw new Error(`Replication slot ${held.slot} stayed active after 5000ms`);
   }
   await held.drop();
@@ -495,10 +495,10 @@ export async function heldPublicationSlot(
     let released: Promise<void> | undefined;
     return {
       held,
-      release: () =>
+      release: async () =>
         (released ??= cleanupAll([
-          () => releaseSlot(held),
-          () => dropPublication(pool),
+          async () => releaseSlot(held),
+          async () => dropPublication(pool),
         ])),
     };
   } catch (error) {
@@ -606,8 +606,8 @@ export async function seedConfirmedRefund(
     // Every cleanup runs, but the setup failure stays the one the caller sees.
     const child = worker;
     await cleanupAll([
-      () => fixture.close(),
-      ...(child === undefined ? [] : [() => killWorker(child)]),
+      async () => fixture.close(),
+      ...(child === undefined ? [] : [async () => killWorker(child)]),
     ]).catch(() => undefined);
     throw error;
   }
@@ -639,7 +639,7 @@ export async function crashedRefundScenario(
       row: crashed.row,
       fixture: crashed.fixture,
       held: setup.held,
-      release: () => setup.release(),
+      release: async () => setup.release(),
     };
   } catch (error) {
     // Cleanup must not replace the setup failure the caller needs.
@@ -714,7 +714,7 @@ export async function capacityCharges(pool: Pool): Promise<CapacityCharges> {
     return {
       limiter,
       redis,
-      rateSlot: () => redis.get(EMAIL_SEND_RATE_RESERVATION_KEY),
+      rateSlot: async () => redis.get(EMAIL_SEND_RATE_RESERVATION_KEY),
       dailyUsed: async () => {
         const result = await pool.query<{ used: number }>(
           'SELECT reserved_sends::int AS used FROM email_daily_send_budgets WHERE id = 1',

@@ -54,7 +54,7 @@ interface PostmanCollectionShape {
   readonly [key: string]: unknown;
 }
 
-function convertOpenApiToPostman(
+async function convertOpenApiToPostman(
   openApiDocument: unknown,
 ): Promise<PostmanCollectionShape> {
   return new Promise((resolve, reject) => {

@@ -12,7 +12,7 @@ export function concurrencyClock(
   advanceTo: (elapsed: number) => Promise<PromiseSettledResult<number>[]>;
 } {
   const pending: Promise<number>[] = [];
-  const evalAtClock: RedisConcurrencyClient['eval'] = (
+  const evalAtClock: RedisConcurrencyClient['eval'] = async (
     script,
     count,
     ...args
@@ -30,7 +30,7 @@ export function concurrencyClock(
 
   return {
     limiter: new RedisConcurrencyLimiter({
-      eval: (script, count, ...args) => {
+      eval: async (script, count, ...args) => {
         const result = evalAtClock(script, count, ...args);
         pending.push(result);
         return result;

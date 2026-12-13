@@ -50,7 +50,8 @@ export const USER_ACCESS_TOKEN_REVOCATION_PROVIDERS: Provider[] = [
       }
       return new BloomFilterUserAccessTokenRevocationAdapter({
         underlying,
-        checkStoreReady: (timeoutMs) => runtime.checkConnection(timeoutMs),
+        checkStoreReady: async (timeoutMs) =>
+          runtime.checkConnection(timeoutMs),
         redisPublisher: publisher,
         redisSubscriber: subscriber,
       });

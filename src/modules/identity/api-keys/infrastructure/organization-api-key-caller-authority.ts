@@ -107,7 +107,7 @@ export async function lockOrganizationAndAuthorize(
  * Organization lock: the policy decides, this only supplies the rows and
  * the locked Organization status, and create, rotate, and revoke share it.
  */
-function callerRefusal(
+async function callerRefusal(
   transaction: IdentitySqlClient,
   input: { readonly organizationId: string; readonly actorUserId: string },
   surface: OrganizationApiKeySurface,

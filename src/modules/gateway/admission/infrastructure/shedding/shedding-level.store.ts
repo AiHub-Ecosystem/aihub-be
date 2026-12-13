@@ -68,7 +68,7 @@ export class SheddingLevelStore implements SheddingLevelPort {
     );
   }
 
-  waitUntilReady(signal: AbortSignal): Promise<boolean> {
+  async waitUntilReady(signal: AbortSignal): Promise<boolean> {
     return this.client?.waitUntilReady(signal) ?? Promise.resolve(true);
   }
 
@@ -81,7 +81,7 @@ export class SheddingLevelStore implements SheddingLevelPort {
     return Math.max(this.local, shared);
   }
 
-  setLocal(level: number): Promise<void> {
+  async setLocal(level: number): Promise<void> {
     const next = clampSheddingLevel(level);
     this.local = next;
     return next > 0 ? this.publish(next) : Promise.resolve();
@@ -102,7 +102,7 @@ export class SheddingLevelStore implements SheddingLevelPort {
     }
   }
 
-  private publish(level: number): Promise<void> {
+  private async publish(level: number): Promise<void> {
     const client = this.client;
     if (client === undefined) return Promise.resolve();
     return client

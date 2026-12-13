@@ -17,7 +17,7 @@ export async function openFlushedSandboxRedis(): Promise<Redis> {
   }
   await flushOwnedRedisDatabase(
     redis.duplicate({ db: 0, enableOfflineQueue: true }),
-    () => redis.flushdb(),
+    async () => redis.flushdb(),
     'SANDBOX_TEST_REDIS_URL',
   );
   return redis;

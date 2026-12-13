@@ -12,7 +12,7 @@ export * from './postgres-pool-metrics';
 
 export const METRICS_ROUTE_PATH = '/metrics';
 
-export function getMetrics(): Promise<string> {
+export async function getMetrics(): Promise<string> {
   return registry.metrics();
 }
 

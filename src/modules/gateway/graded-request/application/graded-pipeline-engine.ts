@@ -79,13 +79,13 @@ function concurrencyPermit(
   let releaseAttempt: Promise<void> | undefined;
   let released = false;
 
-  const releaseIfSettled = (): Promise<void> => {
+  const releaseIfSettled = async (): Promise<void> => {
     if (releaseAttempt !== undefined) return releaseAttempt;
     if (!requestSettled || (backgroundStarted && !backgroundSettled)) {
       return Promise.resolve();
     }
     releaseAttempt = Promise.resolve()
-      .then(() => lease.release())
+      .then(async () => lease.release())
       .then(() => {
         released = true;
         return undefined;

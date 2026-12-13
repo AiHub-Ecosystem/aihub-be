@@ -98,7 +98,7 @@ export async function runMfaResealCommand(
 ): Promise<MfaResealOutcome> {
   const emit = input.emit ?? console.log;
   const cipher = input.cipher ?? operatorCipher();
-  const outcome = await withRepository(input, (repository) =>
+  const outcome = await withRepository(input, async (repository) =>
     resealMfaFactors({
       repository,
       cipher,
@@ -152,7 +152,7 @@ export async function runMfaKeyStatusCommand(
 ): Promise<MfaKeyStatus> {
   const emit = input.emit ?? console.log;
   const cipher = input.cipher ?? operatorCipher();
-  const status = await withRepository(input, (repository) =>
+  const status = await withRepository(input, async (repository) =>
     readMfaKeyStatus({ repository, cipher }),
   );
   emit(

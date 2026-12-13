@@ -44,7 +44,7 @@ export class PostgresOrganizationMembershipMutationRepository
 {
   constructor(private readonly client: IdentityRepositoryClient) {}
 
-  changeRole(
+  async changeRole(
     input: ChangeOrganizationMemberRoleInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return runAuthorizedMutation(
@@ -99,7 +99,7 @@ export class PostgresOrganizationMembershipMutationRepository
     );
   }
 
-  disable(
+  async disable(
     input: OrganizationMembershipMutationInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return runAuthorizedMutation(
@@ -151,7 +151,7 @@ export class PostgresOrganizationMembershipMutationRepository
     );
   }
 
-  transfer(
+  async transfer(
     input: OrganizationMembershipMutationInput,
   ): Promise<OrganizationMembershipMutationResult> {
     return runAuthorizedMutation(

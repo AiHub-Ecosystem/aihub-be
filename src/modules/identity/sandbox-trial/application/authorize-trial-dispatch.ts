@@ -26,7 +26,7 @@ export function authorizeTrialDispatch(
   organizationId: string | undefined,
   approvedMonth: string | undefined,
 ): TrialDispatchAuthorization {
-  return (context) => {
+  return (context): Promise<void> | undefined => {
     if (
       organizationId === undefined ||
       context.environment !== 'sandbox' ||

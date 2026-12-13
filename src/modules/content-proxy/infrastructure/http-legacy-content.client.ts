@@ -39,7 +39,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     this.transport = new LegacyContentTransport(baseUrl, fetchFn, internalKey);
   }
 
-  fetchWritingTask1Templates(
+  async fetchWritingTask1Templates(
     limit: number,
     page: number,
     requestId: string,
@@ -47,7 +47,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     return fetchWritingTask1Templates(this.transport, limit, page, requestId);
   }
 
-  fetchWritingTask2Templates(
+  async fetchWritingTask2Templates(
     limit: number,
     page: number,
     requestId: string,
@@ -55,7 +55,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     return fetchWritingTask2Templates(this.transport, limit, page, requestId);
   }
 
-  fetchSpeakingLibrary(
+  async fetchSpeakingLibrary(
     limit: number,
     page: number,
     requestId: string,
@@ -63,7 +63,7 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     return fetchSpeakingLibrary(this.transport, limit, page, requestId);
   }
 
-  fetchListeningTests(
+  async fetchListeningTests(
     limit: number,
     page: number,
     requestId: string,
@@ -71,21 +71,21 @@ export class HttpLegacyContentClient implements FetchLegacyContentPort {
     return fetchListeningTests(this.transport, limit, page, requestId);
   }
 
-  fetchListeningTest(
+  async fetchListeningTest(
     id: number,
     requestId: string,
   ): Promise<ListeningTestResponse> {
     return fetchListeningTest(this.transport, id, requestId);
   }
 
-  fetchReadingTest(
+  async fetchReadingTest(
     id: number,
     requestId: string,
   ): Promise<ReadingTestResponse> {
     return fetchReadingTest(this.transport, id, requestId);
   }
 
-  fetchReadingTests(
+  async fetchReadingTests(
     limit: number,
     page: number,
     requestId: string,

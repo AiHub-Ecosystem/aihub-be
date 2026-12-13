@@ -135,7 +135,7 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
     try {
       const key = `aihub:v1:authfail:${ip}`;
       const count = await incrementRedisCounterWithExpiry(
-        (script, numberOfKeys, ...args) =>
+        async (script, numberOfKeys, ...args) =>
           client.eval(script, numberOfKeys, ...args),
         key,
         AUTH_FAILURE_WINDOW_SECONDS,
@@ -201,7 +201,7 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
 
     try {
       const count = await incrementRedisCounterWithExpiry(
-        (script, numberOfKeys, ...args) =>
+        async (script, numberOfKeys, ...args) =>
           client.eval(script, numberOfKeys, ...args),
         `aihub:v1:sandbox-key-auth:${hashHex}`,
         60,

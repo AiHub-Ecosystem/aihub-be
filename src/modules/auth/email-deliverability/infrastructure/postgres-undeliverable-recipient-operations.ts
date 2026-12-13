@@ -40,7 +40,7 @@ export class PostgresUndeliverableRecipientRepository
     private readonly secrets: EnvelopeKeyring,
   ) {}
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close?.() ?? Promise.resolve();
   }
 

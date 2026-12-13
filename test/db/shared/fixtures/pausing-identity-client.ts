@@ -62,7 +62,7 @@ export class PausingIdentityClient implements QueryFake {
    * backend happens to be sitting in a transaction, so a second session on the
    * same database cannot be mistaken for it.
    */
-  heldBackend(): Promise<number | undefined> {
+  async heldBackend(): Promise<number | undefined> {
     return Promise.resolve(this.heldBackendPid);
   }
 
@@ -124,7 +124,7 @@ export class PausingIdentityClient implements QueryFake {
   async transaction<T>(
     callback: (client: PostgresIdentityQueryClient) => Promise<T>,
   ): Promise<T> {
-    const result = await this.client.transaction((client) =>
+    const result = await this.client.transaction(async (client) =>
       callback({
         query: async (text, values) => {
           const rows = await client.query(text, values);
@@ -168,7 +168,7 @@ export class PausingIdentityClient implements QueryFake {
     return prismaFromQueryFake(this);
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 }

@@ -36,7 +36,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
     this.configs = new PostgresOrganizationIdentityConfigRepository(client);
   }
 
-  findByOrganizationId(
+  async findByOrganizationId(
     organizationId: string,
   ): Promise<StoredOrganizationIdentityConfig | null> {
     return this.configs.findByOrganizationId(organizationId);
@@ -45,7 +45,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
   async setForOperator(
     input: SetOrganizationIdentityConfigForOperatorInput,
   ): Promise<SetOrganizationIdentityConfigForOperatorResult> {
-    return this.write(input, (transaction, stamp) =>
+    return this.write(input, async (transaction, stamp) =>
       saveIdentityConfigChange(transaction, input, stamp),
     );
   }
@@ -96,7 +96,7 @@ export class PostgresOperatorOrganizationIdentityConfigRepository
       : result;
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 

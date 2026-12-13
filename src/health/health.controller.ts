@@ -81,7 +81,7 @@ export class HealthController {
     const checks = this.readinessProbes.map((probe) =>
       this.healthIndicator
         .check(probe.name)
-        .attempt(() => probe.check(READINESS_TIMEOUT_MS))
+        .attempt(async () => probe.check(READINESS_TIMEOUT_MS))
         .withTimeout(READINESS_TIMEOUT_MS),
     );
 

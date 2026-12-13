@@ -57,11 +57,11 @@ export class PostgresOrganizationFirstOwnerRepository
     }
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     return this.client.close();
   }
 
-  private transact(
+  private async transact(
     input: AttachFirstOwnerInput,
   ): Promise<AttachFirstOwnerResult> {
     return identityTransaction(

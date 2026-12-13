@@ -52,7 +52,7 @@ export async function runDisableUserAccountCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.disableUserAccount({
         user: input.user,
         actorUsername: input.actorUsername,
@@ -116,7 +116,7 @@ export async function runRestoreUserAccountCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.restoreUserAccount({
         user: input.user,
         actorUsername: input.actorUsername,
@@ -173,7 +173,7 @@ export async function runRevokeAllRefreshSessionsCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository
         .revokeAllRefreshSessions({
           actorUsername: input.actorUsername,

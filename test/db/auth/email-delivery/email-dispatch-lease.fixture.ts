@@ -36,7 +36,7 @@ export function leaseDatabase(): {
       client,
       new PostgresEmailDeliveryRequestRepository(secrets),
     ),
-    reset: () => resetIdentityTables(pool),
+    reset: async () => resetIdentityTables(pool),
     close: async () => {
       await client.close();
       await pool.end();

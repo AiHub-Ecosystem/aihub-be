@@ -53,6 +53,9 @@ export class Argon2PasswordHasher implements PasswordHasherPort {
     return argon2.needsRehash(encodedHash, ARGON2ID_OPTIONS);
   }
 
+  // Stays non-async: an async wrapper defers the fast-path grant by a
+  // microtask, and queued waiters are granted on release, not here.
+  // oxlint-disable-next-line typescript/promise-function-async
   private acquire(): Promise<() => void> {
     if (this.active < this.maxConcurrency) {
       this.active += 1;

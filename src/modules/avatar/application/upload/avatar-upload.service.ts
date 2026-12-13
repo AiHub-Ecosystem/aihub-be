@@ -158,7 +158,7 @@ export class AvatarUploadService {
     try {
       published = await this.completions.run(
         JSON.stringify([input.userId, input.assetId]),
-        () =>
+        async () =>
           this.core.complete({
             context: this.context(input.userId, input.requestId, signal),
             assetId: input.assetId,

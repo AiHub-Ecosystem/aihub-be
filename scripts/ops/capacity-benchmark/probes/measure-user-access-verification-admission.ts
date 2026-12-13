@@ -63,7 +63,7 @@ function context(ip: string, token: string): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-const yieldToEventLoop = (): Promise<void> =>
+const yieldToEventLoop = async (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
 
 async function measureCapacity(
@@ -101,7 +101,7 @@ async function scenario(input: {
   let forgedVerifierStarts = 0;
   const guard = new UserAccessJwtGuard(
     {
-      verify: (token) => {
+      verify: async (token) => {
         if (token === input.forged) forgedVerifierStarts += 1;
         return input.verifier.verify(token);
       },

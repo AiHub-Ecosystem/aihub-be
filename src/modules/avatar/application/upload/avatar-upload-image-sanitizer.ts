@@ -225,7 +225,7 @@ export class AvatarUploadImageSanitizer {
     const sanitized = await serializeRasterImageProcessing(
       admission,
       signal,
-      () =>
+      async () =>
         sanitizeRasterImage({
           contentType: stagingObject.contentType,
           bytes: staged.bytes,

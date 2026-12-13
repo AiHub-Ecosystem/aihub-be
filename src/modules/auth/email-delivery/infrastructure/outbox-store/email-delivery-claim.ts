@@ -167,7 +167,7 @@ async function claimEmailDeliveryRequestsInTransaction(
   );
 }
 
-export function claimEmailDeliveryRequests(
+export async function claimEmailDeliveryRequests(
   client: AuthRepositoryClient,
   input: ClaimEmailDeliveryRequestsInput,
   toKnownRecords: (

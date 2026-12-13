@@ -160,7 +160,7 @@ export class SubmitSpeakingGradingJob {
             await this.admitRepeat(admissionInput, owner.organizationId);
           },
         },
-        () =>
+        async () =>
           this.submit(
             owner,
             authenticated,
@@ -285,7 +285,7 @@ export class SubmitSpeakingGradingJob {
         // not commit, including a rollback after the callback returned.
         return {
           admitted: true,
-          release: () =>
+          release: async () =>
             this.sandboxBudget
               .release(owner.organizationId, jobId)
               .catch(() => undefined),

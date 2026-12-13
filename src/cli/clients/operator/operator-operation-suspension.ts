@@ -47,7 +47,7 @@ export async function createOperatorOperationSuspensionClient(
     }
   } catch (error) {
     await Promise.all([
-      ...[...runtimeClients.values()].map((client) =>
+      ...[...runtimeClients.values()].map(async (client) =>
         client.close().catch(() => undefined),
       ),
       controlPlane.close().catch(() => undefined),
@@ -56,10 +56,10 @@ export async function createOperatorOperationSuspensionClient(
   }
 
   return {
-    setSuspension: (input) => suspension.setSuspension(input),
-    getSnapshot: (operation, environment) =>
+    setSuspension: async (input) => suspension.setSuspension(input),
+    getSnapshot: async (operation, environment) =>
       suspension.getSnapshot(operation, environment),
-    getPotentiallySendingCount: (
+    getPotentiallySendingCount: async (
       operation: OperationId,
       environment: OperationEnvironment,
     ) => {
@@ -73,7 +73,7 @@ export async function createOperatorOperationSuspensionClient(
     },
     close: async () => {
       await Promise.all([
-        ...[...runtimeClients.values()].map((client) => client.close()),
+        ...[...runtimeClients.values()].map(async (client) => client.close()),
         controlPlane.close(),
       ]);
     },

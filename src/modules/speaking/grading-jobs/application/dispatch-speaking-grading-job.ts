@@ -326,7 +326,7 @@ export async function dispatchSpeakingGradingJob(
     return;
   }
 
-  const finalizeSuccess = () =>
+  const finalizeSuccess = async () =>
     finalizeSpeakingGradingJob(
       dependencies,
       now,

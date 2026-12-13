@@ -13,7 +13,7 @@ interface OpenApiRepresentation {
 const documents = new Map<number, Promise<OpenApiRepresentation>>();
 
 /** Share the in-flight build too, while retaining the lazy startup boundary. */
-export function openApiDocument(
+export async function openApiDocument(
   major: PublicApiMajorDef = latestPublicApiMajor(),
 ): Promise<OpenApiRepresentation> {
   const cached = documents.get(major.major);

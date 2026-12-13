@@ -18,7 +18,7 @@ let dispatchAttemptUnresolvedSource:
   | undefined;
 let pendingDispatchAttemptRead: Promise<void> | undefined;
 
-function readDispatchAttemptUnresolved(): Promise<void> {
+async function readDispatchAttemptUnresolved(): Promise<void> {
   const source = dispatchAttemptUnresolvedSource;
   if (source === undefined) {
     dispatchAttemptsUnresolved.reset();

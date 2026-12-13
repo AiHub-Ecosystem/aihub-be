@@ -165,7 +165,7 @@ export class SpeakingAudioCoreStorageAdapter
     );
   }
 
-  private deleteObject(
+  private async deleteObject(
     input: Parameters<SpeakingAudioAssetStoragePort['deleteObject']>[0],
     signal?: AbortSignal,
   ): Promise<void> {

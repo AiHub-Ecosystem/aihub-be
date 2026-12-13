@@ -173,7 +173,7 @@ async function driftAgainstMigrations({
   let drifted = [];
 
   try {
-    await timePhase('drift scratch database creation', () =>
+    await timePhase('drift scratch database creation', async () =>
       withAdmin(adminUrl, async (admin) => {
         cleanupRequired = true;
         await admin.query(
@@ -214,7 +214,7 @@ async function driftAgainstMigrations({
 
   if (cleanupRequired) {
     try {
-      await timePhase('drift scratch database cleanup', () =>
+      await timePhase('drift scratch database cleanup', async () =>
         withAdmin(adminUrl, async (admin) => {
           await admin.query(
             `DROP DATABASE IF EXISTS ${scratchName} WITH (FORCE)`,

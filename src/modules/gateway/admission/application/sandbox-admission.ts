@@ -82,7 +82,8 @@ export class SandboxAdmission {
       throw sandboxBudgetUnavailable(error);
     }
     const reservation: SandboxReservation = {
-      release: () => this.release(budget, organizationId, context.requestId),
+      release: async () =>
+        this.release(budget, organizationId, context.requestId),
     };
     try {
       requireTimeLeft(context);

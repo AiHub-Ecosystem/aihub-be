@@ -123,7 +123,9 @@ function startPublicHealthMonitor(
         busy = true;
         const publicHosts = /** @type {readonly PublicHost[]} */ (hosts);
         const results = await Promise.all(
-          publicHosts.map(({ hostname }) => probeHost(hostname, fetchImpl)),
+          publicHosts.map(async ({ hostname }) =>
+            probeHost(hostname, fetchImpl),
+          ),
         );
         samples += results.length;
         for (const result of results) {

@@ -230,7 +230,7 @@ export function createExporter(pool, aliases) {
   /** @type {Promise<void> | undefined} */
   let inFlight;
 
-  const collect = () => {
+  const collect = async () => {
     inFlight ??= (async () => {
       const [clients, pools] = await Promise.all([
         pool.query('SHOW CLIENTS'),

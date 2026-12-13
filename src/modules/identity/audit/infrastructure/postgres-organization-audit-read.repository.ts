@@ -199,7 +199,7 @@ export class PostgresOrganizationAuditReadRepository
       rows = await identityTransaction(
         this.client,
         input.organizationId,
-        (transaction) =>
+        async (transaction) =>
           identityRows(transaction, LIST_AUDIT_EVENTS_SQL, [
             input.organizationId,
             after?.occurredAt ?? null,

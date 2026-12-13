@@ -18,6 +18,6 @@ export async function createOperatorSpeakingAudioClient(
   );
   return Object.assign(
     createOperatorSpeakingAudioUploadRepository(holder.prisma),
-    { close: () => holder.close() },
+    { close: async () => holder.close() },
   );
 }

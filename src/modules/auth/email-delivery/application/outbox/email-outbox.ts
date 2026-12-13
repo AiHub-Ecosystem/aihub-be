@@ -30,7 +30,7 @@ export class EmailOutbox implements EmailOutboxPort {
     return operation();
   }
 
-  reserveAuthenticationEmailRecipient(
+  async reserveAuthenticationEmailRecipient(
     transaction: EmailDeliveryTransaction,
     input: { readonly email: string; readonly now: Date },
   ): Promise<boolean> {

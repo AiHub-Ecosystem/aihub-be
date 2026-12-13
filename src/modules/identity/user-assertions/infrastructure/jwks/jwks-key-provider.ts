@@ -194,7 +194,7 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     }
   }
 
-  private fetchAndCache(
+  private async fetchAndCache(
     ctx: JwksResolutionContext,
   ): Promise<PublicJsonWebKeySet> {
     const existing = this.resolutions.get(ctx.organizationId);

@@ -17,7 +17,7 @@ export function registerEmailOutboxWalMetric(registry: Registry): {
     | undefined;
   let pending: Promise<void> | undefined;
   const statuses = ['reserved', 'extended', 'unreserved', 'lost'] as const;
-  function collect(): Promise<void> {
+  async function collect(): Promise<void> {
     if (source === undefined) return Promise.resolve();
     pending ??= (async () => {
       try {

@@ -41,7 +41,7 @@ export async function runCreateOrganizationCommand(
       await createOperatorIdentityClient(input.databaseUrl),
     );
   const organizationId = input.organizationId ?? `org_${ulid()}`;
-  const execution = await runOperatorCommand(repository, input.now, () =>
+  const execution = await runOperatorCommand(repository, input.now, async () =>
     repository.createOrganization({
       id: organizationId,
       name: input.name,

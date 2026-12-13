@@ -63,7 +63,7 @@ export function integerArrayReply(result: unknown): readonly number[] {
 class IoredisGatewayClient implements RedisGatewayClient {
   constructor(private readonly client: Redis) {}
 
-  waitUntilReady(signal: AbortSignal): Promise<boolean> {
+  async waitUntilReady(signal: AbortSignal): Promise<boolean> {
     if (this.client.status === 'ready') return Promise.resolve(true);
     if (signal.aborted) return Promise.resolve(false);
 
@@ -85,15 +85,15 @@ class IoredisGatewayClient implements RedisGatewayClient {
     });
   }
 
-  ping(): Promise<string> {
+  async ping(): Promise<string> {
     return this.client.ping();
   }
 
-  get(key: string): Promise<string | null> {
+  async get(key: string): Promise<string | null> {
     return this.client.get(key);
   }
 
-  set(
+  async set(
     key: string,
     value: string,
     mode: 'EX',
@@ -102,15 +102,15 @@ class IoredisGatewayClient implements RedisGatewayClient {
     return this.client.set(key, value, mode, seconds);
   }
 
-  incr(key: string): Promise<number> {
+  async incr(key: string): Promise<number> {
     return this.client.incr(key);
   }
 
-  expire(key: string, seconds: number): Promise<number> {
+  async expire(key: string, seconds: number): Promise<number> {
     return this.client.expire(key, seconds);
   }
 
-  eval(
+  async eval(
     script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
@@ -118,7 +118,7 @@ class IoredisGatewayClient implements RedisGatewayClient {
     return this.client.eval(script, numberOfKeys, ...args).then(numberReply);
   }
 
-  evalNumbers(
+  async evalNumbers(
     script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
@@ -128,13 +128,13 @@ class IoredisGatewayClient implements RedisGatewayClient {
       .then(integerArrayReply);
   }
 
-  zrem(key: string, member: string): Promise<number> {
+  async zrem(key: string, member: string): Promise<number> {
     return this.client.zrem(key, member);
   }
 
   // A quit that cannot reach Redis leaves ioredis reconnecting, which keeps
   // a shutting-down process alive; drop the connection instead.
-  quit(): Promise<unknown> {
+  async quit(): Promise<unknown> {
     return this.client.quit().catch(() => this.client.disconnect());
   }
 }

@@ -48,8 +48,10 @@ export class SetOrganizationIdentityConfigForOperator {
   async set(
     input: SetOrganizationIdentityConfigForOperatorCommandInput,
   ): Promise<SetOrganizationIdentityConfigForOperatorCommandResult> {
-    return applyIdentityConfigChange(input.organizationId, this.cache, () =>
-      this.write(input),
+    return applyIdentityConfigChange(
+      input.organizationId,
+      this.cache,
+      async () => this.write(input),
     );
   }
 

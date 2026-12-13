@@ -58,10 +58,12 @@ export class BullmqSpeakingGradingJobQueue
   }
 
   async close(): Promise<void> {
-    await Promise.all(Object.values(this.queues).map((queue) => queue.close()));
+    await Promise.all(
+      Object.values(this.queues).map(async (queue) => queue.close()),
+    );
   }
 
-  onApplicationShutdown(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     return this.close();
   }
 }

@@ -327,13 +327,16 @@ export class PostgresSandboxDispatchBudget
   }
 
   async release(organizationId: string, requestId: string): Promise<void> {
-    await organizationTransaction(this.client, organizationId, (transaction) =>
-      releaseSandboxDispatchReservations(
-        transaction,
-        organizationId,
-        requestId,
-        this.now(),
-      ),
+    await organizationTransaction(
+      this.client,
+      organizationId,
+      async (transaction) =>
+        releaseSandboxDispatchReservations(
+          transaction,
+          organizationId,
+          requestId,
+          this.now(),
+        ),
     );
   }
 

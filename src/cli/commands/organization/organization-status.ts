@@ -50,7 +50,7 @@ export async function runOrganizationStatusCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    ({ requestId, occurredAt }) =>
+    async ({ requestId, occurredAt }) =>
       repository.setOrganizationStatus({
         organizationId: input.organizationId,
         actorUsername: input.actorUsername,
@@ -89,7 +89,8 @@ export async function runOrganizationStatusCommand(
     );
     return result.kind;
   }
-  const purge = input.purge ?? ((hashes) => purgeApiKeyCache(redisUrl, hashes));
+  const purge =
+    input.purge ?? (async (hashes) => purgeApiKeyCache(redisUrl, hashes));
   try {
     await purge(result.keyHashes);
     emit(`Purged the identity cache of ${result.keyHashes.length} API keys.`);

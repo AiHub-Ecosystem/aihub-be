@@ -165,7 +165,7 @@ export class GradingOrchestrator<
         : { onBeforeDownstreamSend: command.onBeforeDownstreamSend }),
     });
 
-    const dispatch = (
+    const dispatch = async (
       work?: IdempotencyWorkContext,
     ): Promise<DispatchResult<M[K]['output']>> => {
       command.onDispatchStart?.();

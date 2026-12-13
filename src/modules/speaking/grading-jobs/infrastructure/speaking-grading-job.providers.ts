@@ -74,7 +74,7 @@ const SPEAKING_GRADING_JOB_CONCURRENCY = 4;
 
 /** Without Redis the queue refuses; submit still answers 202 and the sweep re-enqueues later. */
 const UNAVAILABLE_QUEUE: SpeakingGradingJobQueuePort = {
-  enqueue: () =>
+  enqueue: async () =>
     Promise.reject(internalError('Speaking grading job queue is unavailable')),
 };
 
@@ -247,7 +247,7 @@ export const SPEAKING_GRADING_JOB_PROVIDERS: Provider[] = [
         ? {}
         : new BullmqSpeakingGradingJobConsumer(
             url,
-            (input) => processor.execute(input),
+            async (input) => processor.execute(input),
             { concurrency: SPEAKING_GRADING_JOB_CONCURRENCY },
           );
     },

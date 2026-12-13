@@ -13,5 +13,5 @@ export async function createOperatorMeteringClient(
     databaseUrl,
     operatorPostgresApplicationName('runtime'),
   );
-  return Object.assign(holder.prisma, { close: () => holder.close() });
+  return Object.assign(holder.prisma, { close: async () => holder.close() });
 }

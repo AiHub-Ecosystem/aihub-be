@@ -49,7 +49,7 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
           ...(configVersion === undefined
             ? {}
             : {
-                isConfigurationCurrent: () =>
+                isConfigurationCurrent: async () =>
                   this.isConfigurationCurrent(
                     input.organizationId,
                     configVersion,

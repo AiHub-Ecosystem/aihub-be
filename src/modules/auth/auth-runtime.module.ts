@@ -108,8 +108,9 @@ import { WebSessionController } from './web-sessions/presentation/web-session/we
       provide: AUTH_POSTGRES_READINESS,
       inject: [RUNTIME_PRISMA_CLIENT],
       useFactory: (runtime: PrismaClientHolder): AuthPostgresReadiness => ({
-        check: (timeoutMs) => runtime.checkConnection(timeoutMs),
-        currentDatabase: (timeoutMs) => runtime.currentDatabase(timeoutMs),
+        check: async (timeoutMs) => runtime.checkConnection(timeoutMs),
+        currentDatabase: async (timeoutMs) =>
+          runtime.currentDatabase(timeoutMs),
       }),
     },
     // One adapter per aggregate, all four over the shared runtime client: the

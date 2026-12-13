@@ -235,20 +235,22 @@ export class PostgresIdempotencyRepository
    * (#785, ADR-0109). An Account Idempotency Scope has no Organization, so it
    * stays on the unscoped client until #80 gives it a named pre-tenant path.
    */
-  private scoped<T>(
+  private async scoped<T>(
     organizationId: string | null,
     run: (query: IdempotencyQuery) => Promise<T>,
   ): Promise<T> {
     const bind =
       (client: IdempotencyQueryClient): IdempotencyQuery =>
-      (text, values) =>
+      async (text, values) =>
         // arch-check: shared wrapper separates reviewed SQL statements from bound values
         client.$queryRawUnsafe<readonly IdempotencyQueryRow[]>(text, ...values);
     if (organizationId === null) {
       return run(bind(this.client));
     }
-    return organizationTransaction(this.client, organizationId, (transaction) =>
-      run(bind(transaction)),
+    return organizationTransaction(
+      this.client,
+      organizationId,
+      async (transaction) => run(bind(transaction)),
     );
   }
 
@@ -312,7 +314,7 @@ export class PostgresIdempotencyRepository
   async findCompletedMatch(
     input: HasCompletedIdempotencyMatchInput,
   ): Promise<CompletedIdempotencyReplay | undefined> {
-    const rows = await this.scoped(input.organizationId, (query) =>
+    const rows = await this.scoped(input.organizationId, async (query) =>
       query(IDEMPOTENCY_COMPLETED_REPLAY_SQL, [
         input.organizationId,
         input.operation,
@@ -334,7 +336,7 @@ export class PostgresIdempotencyRepository
   }
 
   async complete(input: CompleteIdempotencyInput): Promise<void> {
-    const rows = await this.scoped(input.organizationId, (query) =>
+    const rows = await this.scoped(input.organizationId, async (query) =>
       query(COMPLETE_SQL, [
         input.organizationId,
         input.operation,
@@ -349,7 +351,7 @@ export class PostgresIdempotencyRepository
   }
 
   async markFailed(input: IdempotencyAttemptInput): Promise<void> {
-    const rows = await this.scoped(input.organizationId, (query) =>
+    const rows = await this.scoped(input.organizationId, async (query) =>
       query(FAILED_SQL, [
         input.organizationId,
         input.operation,
@@ -362,7 +364,7 @@ export class PostgresIdempotencyRepository
   }
 
   async delete(input: IdempotencyAttemptInput): Promise<void> {
-    const rows = await this.scoped(input.organizationId, (query) =>
+    const rows = await this.scoped(input.organizationId, async (query) =>
       query(DELETE_SQL, [
         input.organizationId,
         input.operation,
@@ -376,7 +378,7 @@ export class PostgresIdempotencyRepository
 
   /** Fleet-wide retention sweep: it spans Organizations, so it stays off the seam. */
   async cleanupExpired(cutoff?: Date): Promise<number> {
-    const rows = await this.scoped(null, (query) =>
+    const rows = await this.scoped(null, async (query) =>
       query(IDEMPOTENCY_RETENTION_CLEANUP_SQL, [cutoff ?? null]),
     );
     return rows.length;

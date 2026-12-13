@@ -36,7 +36,7 @@ function withQuery(
   return new Proxy(transaction, {
     get(target, property) {
       if (property === 'query') {
-        return (text: string, values: readonly unknown[]) =>
+        return async (text: string, values: readonly unknown[]) =>
           authQueryRows(target, text, values);
       }
       const value: unknown = Reflect.get(target, property, target);
@@ -55,14 +55,14 @@ function fixtureClient(
   close: () => Promise<void>,
 ): PostgresAuthClient {
   const helpers = {
-    query: (text: string, values: readonly unknown[]) =>
+    query: async (text: string, values: readonly unknown[]) =>
       authQueryRows(prisma, text, values),
-    transaction: <T>(
+    transaction: async <T>(
       callback: (
         client: Prisma.TransactionClient & PostgresAuthQueryClient,
       ) => Promise<T>,
     ) =>
-      authTransaction(prisma, (transaction) =>
+      authTransaction(prisma, async (transaction) =>
         callback(withQuery(transaction)),
       ),
     checkConnection,
@@ -103,7 +103,7 @@ export function createPostgresAuthClient(
 
   return fixtureClient(
     holder.prisma,
-    (timeoutMs) => holder.checkConnection(timeoutMs),
-    () => holder.close(),
+    async (timeoutMs) => holder.checkConnection(timeoutMs),
+    async () => holder.close(),
   );
 }

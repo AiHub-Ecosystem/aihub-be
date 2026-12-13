@@ -256,6 +256,9 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       .catch(() => undefined);
   }
 
+  // Stays non-async: the flight must be registered in lookupFlights before any
+  // await, or a concurrent miss for the same key starts a second lookup.
+  // oxlint-disable-next-line typescript/promise-function-async
   private findAndCache(hashHex: string): Promise<ApiKeyRecord | null> {
     const existing = this.lookupFlights.get(hashHex);
     if (existing !== undefined) {

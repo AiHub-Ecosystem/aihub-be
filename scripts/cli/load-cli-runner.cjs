@@ -95,7 +95,7 @@ async function loadRunnerModule(descriptor) {
  * @param {CliRunnerDescriptor<T>} descriptor
  * @returns {Promise<T>}
  */
-function loadCliRunner(descriptor) {
+async function loadCliRunner(descriptor) {
   const cached = runnerPromises.get(descriptor);
   if (cached !== undefined) {
     return /** @type {Promise<T>} */ (cached);

@@ -1,6 +1,9 @@
 import type { PrismaClient } from '@prisma-client/client';
 import type { Pool } from 'pg';
 
+// oxlint-disable typescript/promise-function-async -- transaction wrappers
+// return $transaction's promise unchanged; ordering specs race its commit.
+
 import { interceptStatements } from '@/modules/persistence/testing/query-fake-client';
 import { waitForBlockedBy } from '../shared/database';
 import type { PostgresAuthClient } from './postgres-auth.client';

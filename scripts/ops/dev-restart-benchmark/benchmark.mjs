@@ -203,7 +203,7 @@ function childExited(child) {
  * @param {number} timeoutMs
  * @returns {Promise<boolean>}
  */
-function waitForChildExit(child, timeoutMs) {
+async function waitForChildExit(child, timeoutMs) {
   if (childExited(child)) return Promise.resolve(true);
   return new Promise((resolve) => {
     const onExit = () => {
@@ -571,7 +571,7 @@ async function main() {
     );
     /** @type {Resources} */
     const resources = {};
-    const measurements = await withBenchmarkCleanup(resources, () =>
+    const measurements = await withBenchmarkCleanup(resources, async () =>
       runMeasurement(resources),
     );
     if (!report(measurements, baseline)) process.exitCode = 1;

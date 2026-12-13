@@ -23,18 +23,21 @@ export {
 } from '../../../support/gateway/fault-timing';
 import { eventually, metricValue } from '../../../support/gateway/fault-timing';
 
-export function redisUnavailableCount(
+export async function redisUnavailableCount(
   seam: RedisProtectionSeam,
 ): Promise<number> {
   return metricValue('aihub_redis_unavailable_total', { seam });
 }
 
 /** Concurrency leases Redis holds for an Organization, or for all Sandbox. */
-export function inflight(raw: Redis, organizationId: string): Promise<number> {
+export async function inflight(
+  raw: Redis,
+  organizationId: string,
+): Promise<number> {
   return raw.zcard(`aihub:v1:inflight:${organizationId}`);
 }
 
-export function sandboxInflight(raw: Redis): Promise<number> {
+export async function sandboxInflight(raw: Redis): Promise<number> {
   return raw.zcard('aihub:v1:inflight:sandbox');
 }
 

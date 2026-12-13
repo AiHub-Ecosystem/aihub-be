@@ -309,12 +309,12 @@ export class PostgresBillingStatementRepository
 {
   constructor(private readonly client: PrismaMeteringClient) {}
 
-  snapshot(
+  async snapshot(
     month: BillingMonth,
     organizationId: string | undefined,
   ): Promise<BillingSnapshot> {
     return this.client.$transaction(
-      (transaction) => readSnapshot(transaction, month, organizationId),
+      async (transaction) => readSnapshot(transaction, month, organizationId),
       SNAPSHOT_TRANSACTION_OPTIONS,
     );
   }

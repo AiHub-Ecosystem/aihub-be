@@ -1,4 +1,4 @@
-const sleep = (ms: number): Promise<void> =>
+const sleep = async (ms: number): Promise<void> =>
   // real-timer-ok: database specs poll asynchronous PostgreSQL work they cannot await.
   new Promise((resolve) => setTimeout(resolve, ms));
 

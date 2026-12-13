@@ -49,17 +49,17 @@ export class PostgresSpeakingGradingJobRepository
   ) {}
 
   /** Request-serving access declares its Organization before any statement. */
-  private scoped<T>(
+  private async scoped<T>(
     organizationId: string,
     callback: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    return this.run(() =>
+    return this.run(async () =>
       organizationTransaction(this.client, organizationId, callback),
     );
   }
 
   async create(job: NewSpeakingGradingJob): Promise<void> {
-    await this.scoped(job.organizationId, (transaction) =>
+    await this.scoped(job.organizationId, async (transaction) =>
       insertSpeakingGradingJob(transaction, job),
     );
   }
@@ -128,7 +128,7 @@ export class PostgresSpeakingGradingJobRepository
   async findByIdempotencyKey(
     input: SpeakingGradingJobKeyedLookup,
   ): Promise<SpeakingGradingJob | undefined> {
-    return this.scoped(input.organizationId, (transaction) =>
+    return this.scoped(input.organizationId, async (transaction) =>
       selectKeyedJob(transaction, input),
     );
   }
@@ -136,13 +136,15 @@ export class PostgresSpeakingGradingJobRepository
   async claim(
     input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
   ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
-    return this.run(() => claimSpeakingGradingJob(this.client, input));
+    return this.run(async () => claimSpeakingGradingJob(this.client, input));
   }
 
   async claimNext(
     input: Parameters<SpeakingGradingJobRepositoryPort['claimNext']>[0],
   ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
-    return this.run(() => claimNextSpeakingGradingJob(this.client, input));
+    return this.run(async () =>
+      claimNextSpeakingGradingJob(this.client, input),
+    );
   }
 
   async returnToQueue(jobId: string): Promise<boolean> {
@@ -220,7 +222,7 @@ export class PostgresSpeakingGradingJobRepository
   async settleQuotaReservation(
     input: Parameters<typeof settleQuotaReservationRow>[1],
   ): Promise<void> {
-    return this.scoped(input.organizationId, (transaction) =>
+    return this.scoped(input.organizationId, async (transaction) =>
       settleQuotaReservationRow(transaction, input),
     );
   }
@@ -251,13 +253,15 @@ export class PostgresSpeakingGradingJobRepository
   }
 
   async countInFlight(input: InFlightCountInput): Promise<number> {
-    return this.scoped(input.organizationId, (transaction) =>
+    return this.scoped(input.organizationId, async (transaction) =>
       countInFlight(transaction, input),
     );
   }
 
-  oldestQueuedCreatedAt(): ReturnType<typeof selectOldestQueuedCreatedAt> {
-    return this.run(() => selectOldestQueuedCreatedAt(this.client));
+  async oldestQueuedCreatedAt(): ReturnType<
+    typeof selectOldestQueuedCreatedAt
+  > {
+    return this.run(async () => selectOldestQueuedCreatedAt(this.client));
   }
 
   async listStaleQueued(input: {

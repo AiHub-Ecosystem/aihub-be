@@ -20,7 +20,7 @@ export class PostgresSpeakingV2ResultOwnershipRepository
       return await organizationTransaction(
         this.client,
         input.organizationId,
-        (transaction) =>
+        async (transaction) =>
           transaction.$executeRawUnsafe(
             `DELETE FROM speaking_v2_result_ownership
          WHERE organization_id = $1 AND end_user_id = $2`,

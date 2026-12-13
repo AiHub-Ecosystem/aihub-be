@@ -18,6 +18,6 @@ export async function createOperatorIdentityClient(
     operatorPostgresApplicationName('control-plane'),
   );
   return Object.assign(createIdentityTransactionRunner(holder.prisma), {
-    close: () => holder.close(),
+    close: async () => holder.close(),
   });
 }

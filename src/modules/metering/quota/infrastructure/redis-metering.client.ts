@@ -31,11 +31,11 @@ export const REDIS_METERING_CLIENT = Symbol('REDIS_METERING_CLIENT');
 class IoredisMeteringClient implements RedisMeteringClient {
   constructor(private readonly client: Redis) {}
 
-  get(key: string): Promise<string | null> {
+  async get(key: string): Promise<string | null> {
     return this.client.get(key);
   }
 
-  set(
+  async set(
     key: string,
     value: string,
     mode: 'EX',
@@ -44,7 +44,7 @@ class IoredisMeteringClient implements RedisMeteringClient {
     return this.client.set(key, value, mode, seconds);
   }
 
-  eval(
+  async eval(
     script: string,
     numberOfKeys: number,
     ...args: readonly (string | number)[]
@@ -54,7 +54,7 @@ class IoredisMeteringClient implements RedisMeteringClient {
 
   // A quit that cannot reach Redis leaves ioredis reconnecting, which keeps
   // a shutting-down process alive; drop the connection instead.
-  quit(): Promise<unknown> {
+  async quit(): Promise<unknown> {
     return this.client.quit().catch(() => this.client.disconnect());
   }
 }

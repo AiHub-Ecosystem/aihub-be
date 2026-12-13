@@ -122,7 +122,7 @@ export class PostgresEmailDispatchStore
     );
   }
 
-  claim(
+  async claim(
     input: ClaimEmailDeliveryRequestsInput,
   ): Promise<readonly EmailDeliveryRequestRecord[]> {
     return this.requests.claim(this.client, input);
@@ -184,7 +184,7 @@ export class PostgresEmailDispatchStore
     return rows.map(({ id }) => id);
   }
 
-  readWalSlotHealth(): Promise<EmailOutboxWalSlotHealth | null> {
+  async readWalSlotHealth(): Promise<EmailOutboxWalSlotHealth | null> {
     return readEmailOutboxWalSlotHealth(this.client, this.walSlotName);
   }
 
@@ -280,7 +280,7 @@ export class PostgresEmailDispatchStore
     await this.requests.recordFailedAttempt(this.client, input);
   }
 
-  reserveAttempt(input: {
+  async reserveAttempt(input: {
     readonly id: string;
     readonly attemptedAt: Date;
     readonly leaseExpiresAt: Date;
@@ -290,7 +290,7 @@ export class PostgresEmailDispatchStore
     return this.requests.reserveAttempt(this.client, input);
   }
 
-  hasUnavailableUndeliverableListing(): Promise<boolean> {
+  async hasUnavailableUndeliverableListing(): Promise<boolean> {
     // A store built without secrets (queue-age and WAL reads) cannot answer
     // this question: "no keyring" must never read as "no loaded keys", which
     // would report every active listing as held. The repository throws so the
@@ -421,27 +421,27 @@ export class PostgresEmailDispatchStore
     await this.requests.releaseDeferred(this.client, input);
   }
 
-  settleStale(
+  async settleStale(
     input: SettleStaleEmailDeliveryRequestsInput,
   ): Promise<readonly EmailDeliveryRequestRecord[]> {
     return this.requests.settleStale(this.client, input);
   }
 
   /** Not part of the dispatch port: only the backlog metrics read it. */
-  backlog(input: {
+  async backlog(input: {
     readonly now: Date;
   }): Promise<readonly EmailDeliveryBacklogRow[]> {
     return this.requests.backlog(this.client, input);
   }
 
   /** Durable bounded cancellation samples for alerting. */
-  cancellationTimestamps(): ReturnType<
+  async cancellationTimestamps(): ReturnType<
     typeof readEmailOutboxCancellationTimestamps
   > {
     return readEmailOutboxCancellationTimestamps(this.client);
   }
 
-  refundUnresolvedAge(input: { readonly now: Date }): ReturnType<
+  async refundUnresolvedAge(input: { readonly now: Date }): ReturnType<
     typeof readEmailRefundUnresolvedAge
   > {
     return readEmailRefundUnresolvedAge(this.client, {
@@ -450,7 +450,7 @@ export class PostgresEmailDispatchStore
     });
   }
 
-  claimUnreportedFailures(input: {
+  async claimUnreportedFailures(input: {
     readonly limit: number;
     readonly now: Date;
     readonly leaseMs: number;

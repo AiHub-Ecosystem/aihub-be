@@ -12,7 +12,7 @@ const repositoryRoot = path.resolve(
 /** @typedef {{timeout?: number, killProcessGroup?: boolean, killSignal?: NodeJS.Signals, stdio?: StdioOptions, env?: NodeJS.ProcessEnv, allowNonZeroExit?: boolean, onStdout?: (chunk: string) => void, onStderr?: (chunk: string) => void}} RunProcessOptions */
 
 /** @param {string} command @param {readonly string[]} args @param {RunProcessOptions} [options] @returns {Promise<{stdout: string, stderr: string, exitCode: number | null}>} */
-export function runProcess(command, args, options = {}) {
+export async function runProcess(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const killProcessGroup =
       options.killProcessGroup === true && process.platform !== 'win32';

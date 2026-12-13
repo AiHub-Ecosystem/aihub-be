@@ -209,7 +209,7 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     try {
       const client = this.client;
       const written = await writeFencedApiKeyCacheEntry(
-        (script, numberOfKeys, ...args) =>
+        async (script, numberOfKeys, ...args) =>
           client.eval(script, numberOfKeys, ...args),
         hashHex,
         serialized,
@@ -224,7 +224,7 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     }
   }
 
-  setMiss(hashHex: string): Promise<void> {
+  async setMiss(hashHex: string): Promise<void> {
     if (this.hasLocalTombstone(hashHex)) {
       return Promise.resolve();
     }
@@ -248,7 +248,7 @@ export class ApiKeyRedisCache implements ApiKeyCachePort {
     if (client === undefined) return;
 
     await invalidateApiKeyCacheInRedis(
-      (script, numberOfKeys, ...args) =>
+      async (script, numberOfKeys, ...args) =>
         client.eval(script, numberOfKeys, ...args),
       [hashHex],
     ).catch(() => {
