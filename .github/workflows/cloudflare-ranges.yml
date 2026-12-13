@@ -1,0 +1,37 @@
+name: Cloudflare edge ranges
+
+# Scheduled, not per-PR: Cloudflare's published ranges change outside this
+# repository. nginx honours CF-Connecting-IP only from the committed ranges
+# (ADR-0086, #2416), so a dropped range could let its next owner spoof the
+# caller, and a missing new one would key callers on the edge address.
+on:
+  schedule:
+    - cron: "20 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-ranges
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: Committed ranges match Cloudflare's published lists
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Compare with Cloudflare
+        run: node scripts/ops/firewall/check-cloudflare-ranges.mjs --remote

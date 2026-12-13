@@ -334,6 +334,9 @@ jobs:
       - name: Check nginx configuration headers
         run: bun run check:nginx-headers
 
+      - name: Check Cloudflare edge ranges match in both AIHUB hosts
+        run: bun run test:cloudflare-ranges && bun run check:cloudflare-ranges
+
   api-compatibility-release:
     name: Release API compatibility
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

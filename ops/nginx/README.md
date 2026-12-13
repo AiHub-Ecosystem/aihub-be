@@ -73,9 +73,21 @@ and logrotate preserves that mode for new active files. The rotation policy
 uses `su root adm` because this host's shared `/var/log` directory is group
 writable.
 
+Both TLS server blocks carry `real_ip_header CF-Connecting-IP` and one
+`set_real_ip_from` line per Cloudflare range (ADR-0086, #2416). nginx uses the
+header as the caller only when the connecting peer is a Cloudflare edge, so the
+directives are dormant while `api.` and `sandbox.` are DNS-only and ready for
+the edge switch in #575. Keep the two lists identical:
+`bun run check:cloudflare-ranges` fails CI when they differ, and the daily
+`Cloudflare edge ranges` workflow fails when they drift from Cloudflare's
+published lists. To update them, replace the lines in both files with
+`https://www.cloudflare.com/ips-v4` and `ips-v6`, then run
+`node scripts/ops/firewall/check-cloudflare-ranges.mjs --remote`.
+
 Run `bash ops/nginx/check-gzip.sh` with nginx, logrotate, and sudo installed to
 prove the access-log fields and query redaction, validate rotation syntax, and
 check the two Speaking grading locations against the captured verdict fixture.
 It also verifies that `/metrics` is served only through the loopback scrape
 listeners and remains unavailable on both public hosts, with the Sandbox block
-exercised alongside the API block.
+exercised alongside the API block, and that a forged `CF-Connecting-IP` from a
+non-edge peer is ignored while an edge peer's header becomes the caller.

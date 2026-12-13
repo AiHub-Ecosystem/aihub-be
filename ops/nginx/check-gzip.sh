@@ -176,6 +176,22 @@ sed \
   -e 's#127.0.0.1:3022#127.0.0.1:3021#g' \
   "$repo_root/ops/nginx/sandbox.conf" > "$tmp/sandbox.conf"
 
+# The same Sandbox block, trusting the loopback peer in place of Cloudflare's
+# ranges, stands in for an edge peer (#2416). The real blocks above keep the
+# committed ranges, so a loopback request to them is a direct, non-edge caller.
+sed \
+  -e '/ssl_certificate/d' \
+  -e '/include \/etc\/letsencrypt\/options-ssl-nginx.conf/d' \
+  -e '/ssl_dhparam/d' \
+  -e "s#/var/log/aihub-access.log#$tmp/aihub-access.log#g" \
+  -e 's/listen 443 ssl;/listen 127.0.0.1:18086;/' \
+  -e 's/listen 80;/listen 127.0.0.1:18087;/' \
+  -e 's/listen 127.0.0.1:19104;/listen 127.0.0.1:18088;/' \
+  -e 's#127.0.0.1:3022#127.0.0.1:3021#g' \
+  -e '/set_real_ip_from /d' \
+  -e 's/real_ip_header CF-Connecting-IP;/real_ip_header CF-Connecting-IP; set_real_ip_from 127.0.0.1;/' \
+  "$repo_root/ops/nginx/sandbox.conf" > "$tmp/sandbox-edge.conf"
+
 cat > "$tmp/nginx.conf" <<EOF
 pid $tmp/nginx.pid;
 error_log stderr;
@@ -190,6 +206,7 @@ http {
   include $repo_root/ops/nginx/00-aihub-log-format.conf;
   include $tmp/aihub-api.conf;
   include $tmp/sandbox.conf;
+  include $tmp/sandbox-edge.conf;
 }
 EOF
 
@@ -412,3 +429,31 @@ if curl --silent --show-error -o /dev/null -w '%{http_code}' \
   printf 'The private Sandbox scrape listener unexpectedly proxied a non-metrics path.\n' >&2
   exit 1
 fi
+
+# A CF-Connecting-IP from a peer outside Cloudflare's ranges is ignored by both
+# hosts. From an edge peer it becomes the caller nginx logs and appends, so the
+# application's rightmost X-Forwarded-For entry is the caller, not the edge.
+for port in 18080 18083 18086; do
+  curl --silent --show-error -o /dev/null \
+    -H 'CF-Connecting-IP: 198.51.100.7' -H 'X-Forwarded-For: 203.0.113.9' \
+    "http://127.0.0.1:$port/edge-address-check-$port"
+done
+node -e '
+  const { readFileSync } = require("node:fs");
+  const read = (path) => readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const upstream = read(process.argv[1]);
+  const access = read(process.argv[2]);
+  const expected = {
+    18080: ["127.0.0.1", "203.0.113.9, 127.0.0.1"],
+    18083: ["127.0.0.1", "203.0.113.9, 127.0.0.1"],
+    18086: ["198.51.100.7", "203.0.113.9, 198.51.100.7"],
+  };
+  for (const [port, [caller, forwardedFor]] of Object.entries(expected)) {
+    const path = `/edge-address-check-${port}`;
+    const forwarded = upstream.find((record) => record.url === path);
+    const logged = access.find((record) => record.path === path);
+    if (forwarded?.realIp !== caller || forwarded?.forwardedFor !== forwardedFor || logged?.client_ip !== caller) {
+      throw new Error(`${path}: expected caller ${caller}, got ${JSON.stringify({ forwarded, logged })}`);
+    }
+  }
+' "$tmp/upstream-headers.jsonl" "$tmp/aihub-access.log"

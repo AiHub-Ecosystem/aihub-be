@@ -1,6 +1,6 @@
 # ADR-0086: Trust the single nginx hop for caller IPs
 
-- Status: Accepted; authentication email dimensions amended by [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md); runtime trust configuration and deployment verification clarified by #496
+- Status: Accepted; authentication email dimensions amended by [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md); runtime trust configuration and deployment verification clarified by #496; Cloudflare edge peers recognised by nginx under #2416
 - Date: 2026-10-09
 - Related: [#139](https://github.com/AiHub-Ecosystem/aihub-be/issues/139), [ADR-0079](0079-managed-nginx-configuration-on-shared-vps.md), [ADR-0081](0081-aihub-owned-customer-web-web-sessions.md)
 
@@ -53,3 +53,35 @@ both records; missing or mismatched evidence fails the gate and rolls back only
 that tier. Actions output reports pass/fail without either address. Production
 is checked before Sandbox; a Sandbox failure does not roll back a passing
 Production release, consistent with ADR-0085.
+
+## Cloudflare edge amendment for #2416 (2026-12-13)
+
+On 2026-12-13 `sandbox.` and `www` were proxied by Cloudflare, but the nginx
+blocks had no `real_ip` handling, so `$remote_addr` was a Cloudflare edge
+address. Every per-address budget on Sandbox was shared by all callers behind
+the same point of presence, including the ADR-0253 pre-verification budget.
+Both names are served DNS-only, pointing straight at the host, as ADR-0252
+requires while no edge provider is cleared to terminate TLS.
+
+The TLS server blocks in `aihub-api.conf` and `sandbox.conf` carry
+`real_ip_header CF-Connecting-IP` and one `set_real_ip_from` line per
+Cloudflare range. nginx replaces `$remote_addr` with `CF-Connecting-IP` only
+when the connecting peer is inside one of those ranges. From any other peer the
+header is ignored, and nginx keeps the default non-recursive mode, so a client
+cannot extend the chain. While both names are DNS-only no peer is a Cloudflare
+edge and the directives change nothing. They exist so the edge switch decided
+in #575 needs no client-address change.
+
+The application is unchanged: it still trusts exactly one hop, nginx, and takes
+the rightmost `X-Forwarded-For` entry, which nginx appends from `$remote_addr`.
+`scripts/ops/firewall/check-cloudflare-ranges.mjs` fails CI when the two hosts'
+ranges differ. A daily workflow runs it with `--remote` against Cloudflare's
+published lists and fails on either a missing range or a range Cloudflare no
+longer publishes. `ops/nginx/check-gzip.sh` proves a forged header from a
+non-edge peer is ignored and an edge peer's header becomes the logged and
+forwarded caller.
+
+The deployment IP proof above compares the application's caller with nginx's.
+Behind an edge without these directives both would record the edge address
+and the proof would still pass, so the proof cannot detect this failure; the
+nginx check is what covers it.
