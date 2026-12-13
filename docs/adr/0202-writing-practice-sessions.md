@@ -1,6 +1,6 @@
 # ADR-0202: Add Writing practice sessions to Public API v2
 
-- Status: Accepted (Production rollout pending). Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md).
+- Status: Accepted (Production rollout pending). Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md). Retention, session parameter binding, conflict mapping and exercise identity amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
 - Date: 2026-11-28
 - Related: [ADR-0007](0007-postgres-idempotency-no-distributed-locks.md), [ADR-0129](0129-public-route-and-response-convention.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0146](0146-ai-writing-micro-exercises-public-contract.md)
 

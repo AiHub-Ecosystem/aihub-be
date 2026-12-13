@@ -1,6 +1,6 @@
 # ADR-0078: Application security headers and edge HSTS
 
-- Status: Accepted
+- Status: Accepted; the embedded Writing practice iframe route amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md)
 - Date: 2026-10-07
 - Related: [#112](https://github.com/AiHub-Ecosystem/aihub-be/issues/112), [#316](https://github.com/AiHub-Ecosystem/aihub-be/issues/316)
 

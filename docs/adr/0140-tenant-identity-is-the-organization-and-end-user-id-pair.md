@@ -1,6 +1,6 @@
 # ADR-0140: Tenant identity is the pair (Organization, End-User ID), carried as headers
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-10-31 in [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70).
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-10-31 in [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70). Decision 2 amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md): Writing receives the identity headers.
 - Date: 2026-10-31
 - Related: [ADR-0053](0053-optional-user-identity-verification.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0109](0109-adopt-postgres-row-level-security-as-tenant-backstop.md), [ADR-0138](0138-batch-ai-service-breaking-changes-into-public-v2.md), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#71](https://github.com/AiHub-Ecosystem/aihub-be/issues/71), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#73](https://github.com/AiHub-Ecosystem/aihub-be/issues/73), [#74](https://github.com/AiHub-Ecosystem/aihub-be/issues/74)
 
