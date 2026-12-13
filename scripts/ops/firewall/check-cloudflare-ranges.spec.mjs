@@ -58,7 +58,7 @@ await test('reports drift from the published lists in both directions', () => {
       ['173.245.48.0/20', '2a06:98c0::/29'],
     ),
     [
-      'Cloudflare publishes ranges nginx does not trust: 2a06:98c0::/29',
+      'Cloudflare publishes ranges nginx does not trust; compare with https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6',
       'nginx trusts ranges Cloudflare no longer publishes: 199.27.128.0/21',
     ],
   );

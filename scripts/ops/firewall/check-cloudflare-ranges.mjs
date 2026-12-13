@@ -53,7 +53,8 @@ export function cloudflareRangeProblems(configs, published) {
     const stale = trusted.filter((range) => !published.includes(range));
     if (missing.length > 0) {
       problems.push(
-        `Cloudflare publishes ranges nginx does not trust: ${missing.join(', ')}`,
+        // The remote text stays out of the log; the lists name the ranges.
+        `Cloudflare publishes ranges nginx does not trust; compare with ${PUBLISHED_LISTS.join(' and ')}`,
       );
     }
     if (stale.length > 0) {
