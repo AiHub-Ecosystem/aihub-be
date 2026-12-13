@@ -256,6 +256,17 @@ The source network addresses treated as one caller for authentication request
 budgets. It is a protection boundary, not an **AIHUB User Account** or proof
 that requests belong to one person.
 
+**Origin host**:
+The machine that serves AIHUB directly, as opposed to any edge provider placed
+in front of it.
+_Avoid_: origin server, backend host
+
+**Many-source flood**:
+Traffic from many network addresses, each within its own per-address limits,
+that together exceed what the **Origin host** can serve. A flood from one
+**Authentication caller group** is not a many-source flood.
+_Avoid_: DDoS (as a synonym), distributed attack
+
 **Caller-and-address budget**:
 An allowance for one **Authentication caller group** making requests concerning
 one email address. Different caller groups have independent allowances.
