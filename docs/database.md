@@ -84,6 +84,8 @@ and its amendments: append an auditable adjustment naming the affected requests
 or period, with actor and reason; correct a closed period through the next open
 month. This connection rule preserves supplied instants, not the source clock
 owned by #1990/#1991 or the adoption-report predicate owned by #2175.
+The published pre-fix assessment and its evidence gaps are in
+[utc-session-historical-assessment.md](operations/utc-session-historical-assessment.md).
 
 ## Elapsed-time deadlines (#2167)
 
