@@ -1,4 +1,10 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -22,6 +28,7 @@ const END_USER_ID = 'learner';
 const AUDIO_ASSET_ID = `aud_${ulid()}`;
 const JOB_ID = `sgj_${ulid()}`;
 const STOP_FILE = join(process.cwd(), 'temp', `shutdown-${JOB_ID}.stop`);
+const TEMP_DIR = join(process.cwd(), 'temp');
 const providerResponse = fixtureJson(
   'ai-speaking',
   'grading-v2-question-post.200.json',
@@ -59,6 +66,9 @@ describe('a held Speaking grading job across SIGTERM', () => {
     await queue?.close();
     queue = undefined;
     rmSync(STOP_FILE, { force: true });
+    if (existsSync(TEMP_DIR) && readdirSync(TEMP_DIR).length === 0) {
+      rmSync(TEMP_DIR, { recursive: true, force: true });
+    }
   });
 
   it('finishes the job the provider already graded instead of failing it on teardown', async () => {
@@ -66,7 +76,6 @@ describe('a held Speaking grading job across SIGTERM', () => {
     const held = new Promise<void>((resolve) => {
       announceHeld = resolve;
     });
-    let childExited = false;
     let releaseCall!: () => void;
     const released = new Promise<void>((resolve) => {
       releaseCall = resolve;
@@ -85,7 +94,7 @@ describe('a held Speaking grading job across SIGTERM', () => {
     const downstreamUrl = await listen(provider);
     const redisUrl = sandboxTestRedisUrl();
     const redis = await openFlushedSandboxRedis();
-    mkdirSync(join(process.cwd(), 'temp'), { recursive: true });
+    mkdirSync(TEMP_DIR, { recursive: true });
     worker = await startWorker({
       downstreamUrl,
       redisUrl,
@@ -182,9 +191,6 @@ describe('a held Speaking grading job across SIGTERM', () => {
         );
       }
       const child = worker.child;
-      child.once('exit', () => {
-        childExited = true;
-      });
       const stopping = new Promise<{
         code: number | null;
         signal: string | null;
@@ -192,7 +198,16 @@ describe('a held Speaking grading job across SIGTERM', () => {
         child.once('exit', (code, signal) => resolve({ code, signal })),
       );
       writeFileSync(STOP_FILE, 'stop');
-      // The provider call is still held when the process begins to stop.
+      // The provider call stays held until the worker has begun to stop, so
+      // the teardown, not the provider's speed, decides the job's outcome.
+      const beganWaitingAt = Date.now();
+      while (!childOutput.includes('shutdown SIGTERM began')) {
+        if (Date.now() - beganWaitingAt > 30_000) {
+          throw new Error('the worker never began shutdown');
+        }
+        // real-timer-ok: poll a separate app process's stderr.
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      }
       releaseCall();
       let stopTimeout: ReturnType<typeof setTimeout> | undefined;
       // real-timer-ok: bound a separate app process shutting down.
@@ -207,27 +222,29 @@ describe('a held Speaking grading job across SIGTERM', () => {
         throw new Error('the worker did not exit after the graceful stop');
       }
       exit = stoppedInTime;
-      expect(childExited).toBe(true);
     } finally {
       await pool.end();
     }
 
     expect(exit).toEqual({ code: 0, signal: null });
-    const pool2 = new Pool({ connectionString: testDatabaseUrl() });
+    // The permit release goes through the gateway client, which stays open
+    // until after the worker; a failing final release expires through
+    // ADR-0212's stale-lease window with no extra retry (ADR-0262 decision 4).
+    const evidence = new Pool({ connectionString: testDatabaseUrl() });
     try {
-      const job = await pool2.query<{ status: string }>(
+      const job = await evidence.query<{ status: string }>(
         'SELECT status, error_code, dispatch_started_at, completed_at FROM speaking_grading_jobs WHERE job_id = $1',
         [JOB_ID],
       );
       if (job.rows[0]?.status !== 'succeeded') {
         throw new Error(`job did not succeed: ${JSON.stringify(job.rows)}`);
       }
-      const attempt = await pool2.query(
+      const attempt = await evidence.query(
         'SELECT outcome FROM dispatch_attempts WHERE request_id = $1',
         [JOB_ID],
       );
       expect(attempt.rows).toEqual([{ outcome: 'response_received' }]);
-      const usage = await pool2.query(
+      const usage = await evidence.query(
         'SELECT metering_status FROM usage_records WHERE request_id = $1',
         [JOB_ID],
       );
@@ -236,7 +253,7 @@ describe('a held Speaking grading job across SIGTERM', () => {
         metering_status: 'quota_unverified',
       });
     } finally {
-      await pool2.end();
+      await evidence.end();
     }
   }, 120_000);
 });

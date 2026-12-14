@@ -6,6 +6,7 @@ import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   BACKGROUND_PAST_RESPONSE_TIMEOUTS,
   BACKGROUND_SLACK_MS,
+  SHUTDOWN_MARGIN_MS,
   TELEMETRY_FLUSH_MS,
   backgroundDrainMs,
   backgroundHardDeadlineMs,
@@ -43,13 +44,13 @@ describe('shutdown budget', () => {
     expect(requiredStopGraceMs(300_000)).toBe(630_000);
   });
 
-  it('adds the grading-job term after the drain instead of the HTTP term twice', () => {
+  it('runs the grading-job term alongside the HTTP drain, not after it', () => {
     for (const timeoutMs of [60_000, 125_000, 300_000]) {
       expect(requiredStopGraceMs(timeoutMs)).toBe(
-        backgroundDrainMs(timeoutMs) +
-          gradingJobTermMs() +
+        Math.max(timeoutMs, gradingJobTermMs()) +
+          backgroundDrainMs(timeoutMs) +
           TELEMETRY_FLUSH_MS +
-          10_000,
+          SHUTDOWN_MARGIN_MS,
       );
     }
   });

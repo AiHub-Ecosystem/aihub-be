@@ -39,12 +39,12 @@ describe('AIHUB shutdown grading worker', () => {
         process.stderr.write(`shutdown ${signal} settled\n`);
       });
     };
-    process.on('SIGTERM', () => {
-      void appShutdown('SIGTERM').finally(() => process.exit(0));
-    });
-    process.on('SIGINT', () => {
-      void appShutdown('SIGINT').finally(() => process.exit(0));
-    });
+    for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+      process.on(signal, () => {
+        process.stderr.write(`shutdown ${signal} began\n`);
+        void appShutdown(signal).finally(() => process.exit(0));
+      });
+    }
     await app.init();
     const fastify = app.getHttpAdapter().getInstance();
     await fastify.ready();

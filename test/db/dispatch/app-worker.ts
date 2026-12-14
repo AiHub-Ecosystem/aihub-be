@@ -143,8 +143,13 @@ export async function startWorker(configuration: {
     child: worker,
     url: `http://127.0.0.1:${port}`,
     async stop() {
-      const exited = once(worker, 'exit');
-      if (worker.exitCode !== null || worker.signalCode !== null) return;
+      const exited = new Promise<void>((resolve) => {
+        if (worker.exitCode !== null || worker.signalCode !== null) {
+          resolve();
+          return;
+        }
+        worker.once('exit', () => resolve());
+      });
       worker.kill('SIGTERM');
       await exited;
     },
