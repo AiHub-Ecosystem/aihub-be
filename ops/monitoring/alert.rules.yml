@@ -273,13 +273,28 @@ groups:
           description: "{{ $labels.job }} dropped one or more spans in the last five minutes."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#trace-delivery
 
+  # #1960: the size cap deleting blocks younger than retention.time is an
+  # alert, not silent. Prometheus scrapes itself as aihub-prometheus.
+  - name: aihub-prometheus-retention
+    rules:
+      - alert: AIHUBPrometheusRetentionBySize
+        expr: increase(prometheus_tsdb_size_retentions_total{job="aihub-prometheus"}[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: aihub-operations
+        annotations:
+          summary: "AIHUB Prometheus deleted blocks by size before the time limit"
+          description: "prometheus-aihub deleted TSDB blocks because retention.size was reached, shortening the SLO window below the configured retention time. Check the 30-day coverage query in slo.md and the TSDB disk budget."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#prometheus-retention
+
   # Identifies the exact rule-file revision that Prometheus loaded.
   - name: aihub-rule-integrity
     rules:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "672e3f16e96a3dd5c880d6cc1f2c432002489482d8c13b264ff0ab059098c624"
+          rules_sha256: "b9cd167d8246512b122d4276c22d8b711bdf101bdf717f2d8504df31ad69e4c6"
 
   - name: aihub-speaking-grading-jobs
     rules:

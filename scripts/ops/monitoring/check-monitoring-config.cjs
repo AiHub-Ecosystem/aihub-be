@@ -389,10 +389,23 @@ function validateExporterCompose(compose) {
     }
 
     if (name === 'prometheus-aihub') {
+      const retentionSeconds = (service.command ?? [])
+        .find((argument) =>
+          argument.startsWith('--storage.tsdb.retention.time='),
+        )
+        ?.slice('--storage.tsdb.retention.time='.length);
+      const retentionDays = retentionSeconds?.match(/^(\d+)d$/)?.[1];
+      if (retentionDays === undefined || Number(retentionDays) < 31) {
+        throw new Error(
+          'prometheus-aihub must retain at least 31 days so the 30-day SLO window is measurable (ADR-0261)',
+        );
+      }
       if (
-        !(service.command ?? []).includes('--storage.tsdb.retention.size=512MB')
+        !(service.command ?? []).includes('--storage.tsdb.retention.size=2GB')
       ) {
-        throw new Error('prometheus-aihub must cap TSDB retention at 512MB');
+        throw new Error(
+          'prometheus-aihub must cap TSDB retention at 2GB (ADR-0261)',
+        );
       }
       if (
         Object.keys(service.networks ?? {}).join(',') !== 'monitoring' ||

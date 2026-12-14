@@ -6,15 +6,23 @@ import {
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import { createPracticeSessionExerciseAdapter } from './writing-micro-exercises.adapters';
 
+function practiceInput(
+  exercise_index: number,
+): CreatePracticeSessionExerciseInput {
+  return {
+    session_id: '11111111-1111-4111-8111-111111111111',
+    exercise_index,
+    topic: 'Environment',
+    writing_task: 2,
+    criterion: 'coherence_cohesion',
+    error_code: 'CC03',
+  };
+}
+
 describe('createPracticeSessionExerciseAdapter', () => {
   it('keeps the provider session stable and isolates every owner and environment', () => {
     const input = {
-      session_id: '11111111-1111-4111-8111-111111111111',
-      exercise_index: 2,
-      topic: 'Environment',
-      writing_task: 2,
-      criterion: 'coherence_cohesion',
-      error_code: 'CC03',
+      ...practiceInput(2),
       reference: {
         prompt: 'Connect the conclusions.',
         question_type: 'agree_disagree',
@@ -59,6 +67,75 @@ describe('createPracticeSessionExerciseAdapter', () => {
       return isRecord(body) ? body['session_id'] : undefined;
     });
     expect(new Set(ids).size).toBe(owners.length);
+  });
+
+  it('rejects a returned exercise whose type differs from the plan at the requested index', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    expect(() =>
+      createPracticeSessionExerciseAdapter.parseResponse(
+        { status: 200, headers: {}, body },
+        practiceInput(1),
+      ),
+    ).toThrow('AI service returned an unexpected response shape');
+  });
+
+  it('rejects a returned exercise when the plan has no entry at the requested index', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    expect(() =>
+      createPracticeSessionExerciseAdapter.parseResponse(
+        { status: 200, headers: {}, body },
+        practiceInput(4),
+      ),
+    ).toThrow('AI service returned an unexpected response shape');
+  });
+
+  it('accepts the captured exercise at its matching plan position', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    const result = createPracticeSessionExerciseAdapter.parseResponse(
+      { status: 200, headers: {}, body },
+      practiceInput(2),
+    );
+    expect(result.meta.type).toBe('gap_filling');
+    expect(result.planned_types).toEqual([
+      'choose_from_list',
+      'gap_filling',
+      'short_writing',
+    ]);
+  });
+
+  it('accepts a consistent extended plan', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    const result = createPracticeSessionExerciseAdapter.parseResponse(
+      {
+        status: 200,
+        headers: {},
+        body: {
+          ...body,
+          planned_types: [
+            'choose_from_list',
+            'gap_filling',
+            'short_writing',
+            'gap_filling',
+          ],
+        },
+      },
+      practiceInput(4),
+    );
+    expect(result.meta.type).toBe('gap_filling');
+    expect(result.planned_types).toHaveLength(4);
+  });
+
+  it('requires the requested index to parse a practice session response', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    expect(() =>
+      createPracticeSessionExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body,
+      }),
+    ).toThrow(
+      'Writing practice session adapter requires the requested exercise_index to parse a response',
+    );
   });
 
   it('rejects an unknown type in the plan', () => {

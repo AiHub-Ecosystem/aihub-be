@@ -50,6 +50,13 @@ scrape_configs:
       - targets: [172.27.0.1:9100]
         labels: { host: monitoring }
 
+  # #1960: AIHUB Prometheus scrapes itself so a size-triggered block deletion
+  # (prometheus_tsdb_size_retentions_total) is alertable.
+  - job_name: aihub-prometheus
+    static_configs:
+      - targets: [localhost:9090]
+        labels: { host: monitoring }
+
   # One exporter on the Production host scrapes each AIHUB Redis (ADR-0245).
   - job_name: aihub-redis
     metrics_path: /scrape

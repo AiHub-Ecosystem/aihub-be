@@ -77,6 +77,24 @@ Replace `graded_request` with `authentication`, `organization_management`, or
 `api_key_management` for the other gateway journeys. The SLO window query uses
 `[30d]`; live alerts use the short windows in the next section.
 
+### Coverage
+
+AIHUB Prometheus keeps 35 days (ADR-0261), so the 30-day window is measurable
+once the store has filled. Until then, a `[30d]` query reads only the samples
+still retained and can report "at target" on a partial window. Read coverage
+before the objective:
+
+```promql
+time() - prometheus_tsdb_lowest_timestamp_seconds
+```
+
+**Coverage under 30 days means the objective is unknown, never "at target".**
+While an objective is unknown, the error-budget policy decides from the
+incidents recorded in that window, and a critical burn-rate alert counts as
+spent budget. The full window exists about 16 days after the raised retention
+is deployed; no history is backfilled, and shared-Prometheus data is not
+stitched in.
+
 Gateway availability:
 
 ```promql
@@ -112,8 +130,9 @@ identity explicit; the operation-to-provider mapping is owned by
 
 Use these queries for a preliminary seven-day baseline of the Production
 worker's observed success ratio and downstream wait distribution. Verify
-sample coverage before interpreting the results. The AIHUB Prometheus
-14-day and 512 MB retention limits can leave less than seven days of data.
+sample coverage before interpreting the results. AIHUB Prometheus retains
+35 days (ADR-0261), so after the store fills this baseline is available; until
+then, apply the coverage rule above.
 The attempt counter includes connection failures and in-flight timeouts.
 The histogram filters to `transport="worker"` because synchronous question
 grading shares the operation label.
@@ -149,8 +168,16 @@ repository maintainer and incident commander, `@lengocanh2005it`, pauses new
 feature merges to `main`. Only fixes that restore reliability, security, or
 data integrity may merge until every affected SLO is back at target. The
 maintainer records the decision and recovery evidence on the active incident
-or reliability issue. This is a human-reviewed release policy; it is not
-enforced by a GitHub branch rule.
+or reliability issue.
+
+While an objective is **unknown** (coverage under 30 days, see
+[Coverage](#coverage)), the same policy applies, decided from the incidents
+recorded in the window. A critical burn-rate alert counts as spent budget: if
+one fired in the window, treat the budget as spent and pause merges until the
+incident is closed and the window is re-read with full coverage.
+
+This is a human-reviewed release policy; it is not enforced by a GitHub
+branch rule.
 
 See the [SLO alert runbook](aihub-observability.md#slo-alerts) for response
 steps and the [alert catalog](alert-catalog.md) for the configured route.

@@ -17,7 +17,13 @@ export interface DownstreamAdapter<TInput, TOutput> {
   readonly operation: string;
   readonly downstream: DownstreamId;
   buildRequest(input: TInput, context: RequestContext): DownstreamRequest;
-  parseResponse(raw: InternalAIServiceResponse<unknown>): TOutput;
+  // The dispatcher passes the original input so an adapter can validate the
+  // response against the request (for example a practice-session plan index);
+  // adapters that do not need it ignore the second argument.
+  parseResponse(
+    raw: InternalAIServiceResponse<unknown>,
+    input?: TInput,
+  ): TOutput;
   parseError?(status: number, body: unknown): DownstreamErrorHint | undefined;
 }
 

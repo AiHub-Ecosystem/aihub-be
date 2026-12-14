@@ -1,8 +1,8 @@
 # ADR-0016: Durable metering boundary and billing evidence
 
-- Status: Accepted; billed usage evidence and closed-month behavior were amended by [ADR-0097](0097-billing-statements-adjustments-and-closed-months.md)
+- Status: Accepted; billed usage evidence and closed-month behavior were amended by [ADR-0097](0097-billing-statements-adjustments-and-closed-months.md); undelivered responses are recorded beside usage by [ADR-0258](0258-undelivered-responses-stay-billed-and-are-recorded-beside-usage.md)
 - Related issues: #9, #56, #57
-- Amended by: [ADR-0097](0097-billing-statements-adjustments-and-closed-months.md) for billing statements, internal keys, adjustments, closed months, and the charge for a Writing grading completed after its `504`
+- Amended by: [ADR-0097](0097-billing-statements-adjustments-and-closed-months.md) for billing statements, internal keys, adjustments, closed months, and the charge for a Writing grading completed after its `504`; [ADR-0258](0258-undelivered-responses-stay-billed-and-are-recorded-beside-usage.md) for billed responses whose connection closed before they were fully sent
 
 AIHUB records one durable internal metering record for each request after the API key has resolved the organization and key, including later assertion, validation, downstream, and internal failures; requests that never authenticate have no metering record. The record is written before the response, billability is limited to successful outcomes, and a metering write failure never changes a successful customer response. `request_id` is the uniqueness boundary; billable request units are binary and default to non-billable (deliberately overriding the earlier schema default of one), so an idempotency replay records evidence without charging a second request. Gateway validation/authentication and gateway rate-limit failures are client errors, downstream failures (including provider throttling) are downstream errors, and unexpected failures are internal errors.
 

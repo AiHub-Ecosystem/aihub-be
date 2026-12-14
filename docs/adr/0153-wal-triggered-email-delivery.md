@@ -1,6 +1,6 @@
 # ADR-0153: WAL-triggered email delivery
 
-- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150); admission-read recovery accepted for [#2220](https://github.com/AiHub-Ecosystem/aihub-be/issues/2220); keepalive implemented for [#2171](https://github.com/AiHub-Ecosystem/aihub-be/issues/2171)
+- Status: Accepted; amends [ADR-0074](0074-transactional-email-outbox.md); WAL acknowledgement, scheduling bound and handoff signal amended for [#2005](https://github.com/AiHub-Ecosystem/aihub-be/issues/2005); password-reset admission amended for [#2150](https://github.com/AiHub-Ecosystem/aihub-be/issues/2150); admission-read recovery accepted for [#2220](https://github.com/AiHub-Ecosystem/aihub-be/issues/2220); keepalive implemented for [#2171](https://github.com/AiHub-Ecosystem/aihub-be/issues/2171); restored outbox recovery amended by [ADR-0264](0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)
 - Date: 2026-11-06
 - Related issue: [#1630](https://github.com/AiHub-Ecosystem/aihub-be/issues/1630)
 
