@@ -15,8 +15,10 @@ export type MeteringStatus =
 /**
  * Which event a Metering record bills (ADR-0097). `response` is the request
  * the caller received an answer to. `background_completion` is the one charge
- * for a grading AIHUB finished after it had already answered `504`; the
- * `504` record itself stays a `response` and stays non-billable.
+ * for a grading AIHUB finished after it had already answered `504` — and,
+ * since ADR-0256, also the non-billable settlement (`billable_requests = 0`)
+ * for a background result whose storage gave up; the `504` record itself
+ * stays a `response` and stays non-billable.
  */
 export type BillingBasis = 'response' | 'background_completion';
 

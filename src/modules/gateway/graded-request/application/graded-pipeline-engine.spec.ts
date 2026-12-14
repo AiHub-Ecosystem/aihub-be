@@ -631,6 +631,7 @@ describe('GradedPipelineEngine with unstored completion (#498)', () => {
           httpStatus: 503,
           errorCode: 'DATABASE_UNAVAILABLE',
           billableRequests: 0,
+          billingBasis: 'background_completion',
           usage,
           meteringStatus: 'complete',
         }),

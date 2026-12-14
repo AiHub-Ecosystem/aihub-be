@@ -138,6 +138,7 @@ export function billBackgroundCompletion(
           errorCode: error.code,
           totalMs: Math.max(0, now() - input.receivedAt.getTime()),
           modelCalled: true,
+          billingBasis: 'background_completion',
           ...telemetryFromEvidence(evidence),
         });
       } catch (caught) {
