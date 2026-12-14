@@ -128,12 +128,10 @@ function isCorrect(type: ObjectiveType, item: Item, answer: unknown): boolean {
       }
       return answer === item['correct'];
     case 'gap_filling': {
-      const key = item['correct'] as string[];
-      if (!isStringArray(answer) || answer.length !== key.length) {
-        throw new InvalidAnswer();
-      }
-      return answer.every(
-        (gap, i) => normalizeGap(gap) === normalizeGap(key[i] ?? ''),
+      // One blank per question; the key lists its accepted alternatives.
+      if (typeof answer !== 'string') throw new InvalidAnswer();
+      return (item['correct'] as string[]).some(
+        (alternative) => normalizeGap(alternative) === normalizeGap(answer),
       );
     }
     case 'annotation': {
