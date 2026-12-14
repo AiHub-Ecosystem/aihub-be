@@ -100,7 +100,8 @@
     // Throw Error objects only; caught unknowns are wrapped at the throw site.
     "typescript/only-throw-error": "error",
     "typescript/no-unsafe-enum-comparison": "error",
-    "typescript/no-unsafe-enum-assignment": "error"
+    "typescript/no-unsafe-enum-assignment": "error",
+    "typescript/no-deprecated": "error"
   },
   "overrides": [
     {

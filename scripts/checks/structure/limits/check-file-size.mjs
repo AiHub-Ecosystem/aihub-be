@@ -23,7 +23,7 @@ const srcDir = join(root, 'src');
 function collectFiles(dir) {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
-    .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
+    .map((entry) => join(entry.parentPath, entry.name))
     .filter((p) => !p.includes(`${sep}testing${sep}`));
 }
 

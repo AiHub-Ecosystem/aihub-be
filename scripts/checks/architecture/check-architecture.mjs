@@ -1176,7 +1176,8 @@ export function collectSourceTextFailures(options) {
       }
 
       if (ts.isImportDeclaration(statement)) {
-        if (statement.importClause?.isTypeOnly === true) continue;
+        if (statement.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword)
+          continue;
         const bindings = statement.importClause?.namedBindings;
         if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
           fail(
@@ -1408,7 +1409,7 @@ export function collectSourceTextFailures(options) {
       if (
         !ts.isImportDeclaration(statement) ||
         !ts.isStringLiteral(statement.moduleSpecifier) ||
-        statement.importClause?.isTypeOnly === true
+        statement.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword
       ) {
         continue;
       }
@@ -1933,7 +1934,10 @@ export function collectSourceTextFailures(options) {
         continue;
       }
       const clause = statement.importClause;
-      if (clause === undefined || clause.isTypeOnly) {
+      if (
+        clause === undefined ||
+        clause.phaseModifier === ts.SyntaxKind.TypeKeyword
+      ) {
         continue;
       }
       if (clause.name !== undefined) {
@@ -2139,7 +2143,8 @@ export function collectSourceTextFailures(options) {
       }
       const typeOnly =
         (ts.isImportDeclaration(statement) &&
-          statement.importClause?.isTypeOnly === true) ||
+          statement.importClause?.phaseModifier ===
+            ts.SyntaxKind.TypeKeyword) ||
         (ts.isExportDeclaration(statement) &&
           statement.exportClause !== undefined &&
           ts.isNamedExports(statement.exportClause) &&
@@ -2233,7 +2238,8 @@ export function collectSourceTextFailures(options) {
       // Inline `type` specifiers are as erased as `import type` at runtime.
       const typeOnly =
         (ts.isImportDeclaration(statement) &&
-          (statement.importClause?.isTypeOnly === true ||
+          (statement.importClause?.phaseModifier ===
+            ts.SyntaxKind.TypeKeyword ||
             (statement.importClause?.name === undefined &&
               statement.importClause?.namedBindings !== undefined &&
               ts.isNamedImports(statement.importClause.namedBindings) &&

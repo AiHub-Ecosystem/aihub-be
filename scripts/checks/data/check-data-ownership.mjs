@@ -67,7 +67,7 @@ function collectFiles(dir) {
         entry.name.endsWith('.ts') &&
         !entry.name.endsWith('.spec.ts'),
     )
-    .map((entry) => join(entry.parentPath ?? entry.path, entry.name));
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 /** @type {Map<string, string>} */

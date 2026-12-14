@@ -74,9 +74,11 @@ async function onWire(request: DownstreamRequest): Promise<{
         mode: String(incoming.headers['x-aihub-user-identity-mode'] ?? ''),
       };
       if (contentType.startsWith('multipart/form-data')) {
-        const form = await new Response(bytes, {
+        const response = new Response(bytes, {
           headers: { 'content-type': contentType },
-        }).formData();
+        });
+        // oxlint-disable-next-line typescript/no-deprecated -- parses this test's own in-memory bytes, a trusted local response
+        const form = await response.formData();
         for (const [key, value] of form.entries()) {
           body[key] = typeof value === 'string' ? value : value.name;
           if (typeof value !== 'string')

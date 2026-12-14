@@ -99,11 +99,14 @@ export function runStagedChecks({ stagedFiles, runCommand: run = runCommand }) {
   if (javascriptFiles.length > 0) {
     // #2257: JavaScript staged files run the same type-aware rule set as
     // TypeScript, minus the typescript/no-unsafe-* family (assignment,
-    // member-access, call, return, argument). JavaScript files are outside
-    // the root tsconfig program (its include lists only *.ts), so their
-    // imports resolve to the error type and the unsafe rules cannot tell a
-    // real any from an unresolved import. Revisit: drop these exclusions
-    // when JavaScript files enter the lint tsconfig program.
+    // member-access, call, return, argument) and strict-boolean-expressions.
+    // JavaScript files are outside the root tsconfig program (its include
+    // lists only *.ts), so their imports resolve to the error type and the
+    // unsafe rules cannot tell a real any from an unresolved import; the
+    // same unresolved types read as `any` to strict-boolean-expressions.
+    // The whole-repo lint resolves these files through the root program and
+    // stays authoritative. Revisit: drop these exclusions when JavaScript
+    // files enter the lint tsconfig program.
     exitCode = run(process.execPath, [
       'lint',
       '--no-script',
@@ -120,6 +123,8 @@ export function runStagedChecks({ stagedFiles, runCommand: run = runCommand }) {
       'typescript/no-unsafe-return: off',
       '--rule',
       'typescript/no-unsafe-argument: off',
+      '--rule',
+      'typescript/strict-boolean-expressions: off',
       ...javascriptFiles,
     ]);
     if (exitCode !== 0) return exitCode;
