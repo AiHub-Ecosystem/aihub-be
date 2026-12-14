@@ -1,6 +1,6 @@
 # ADR-0246: AIHUB runs its own PostgreSQL with owner and runtime roles
 
-- Status: Accepted; implementation pending (#298).
+- Status: Accepted; implemented, and #298 closed 2026-12-09 after the Production and Sandbox databases moved to `aihub-postgres`.
 - Date: 2026-12-09
 - Approval: User accepted the recommended answers to Q1–Q16 in the issue #298 design discussion and confirmed the shared understanding on 2026-12-09.
 - Related issue: [#298](https://github.com/AiHub-Ecosystem/aihub-be/issues/298)
