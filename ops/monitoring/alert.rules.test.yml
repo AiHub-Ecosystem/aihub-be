@@ -1502,7 +1502,47 @@ tests:
               description: "Certificate expiry probe target api-ielts-speaking.aihubproduction.com:443 is within 14 days."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates
 
-  # ADR-0245: each AIHUB Redis warns at 75% of its own maxmemory (spec 04-redis F.6).
+  # ADR-0261 (#1960): a size-triggered deletion fires; a flat counter and a
+  # sample already at 1 with no earlier point stay quiet.
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "0 0 0 1x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-prometheus
+              instance: localhost:9090
+            exp_annotations:
+              summary: "AIHUB Prometheus deleted blocks by size before the time limit"
+              description: "prometheus-aihub deleted TSDB blocks because retention.size was reached, shortening the SLO window below the configured retention time. Check the 30-day coverage query in slo.md and the TSDB disk budget."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#prometheus-retention
+
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "_x5 1x15"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+
   - interval: 1m
     input_series:
       - series: 'redis_memory_used_bytes{job="aihub-redis",instance="production",host="production",redis="production"}'
