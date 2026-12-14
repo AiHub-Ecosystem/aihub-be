@@ -120,3 +120,16 @@ feedback and labels, and 20,000 units for the transcript, which
 fits about 3,000 words, over 20 minutes of speech at 150 words a minute.
 Raise a Speaking limit only after capturing a real
 long response.
+
+Chunking does not change what a body can cost (#2242). The reader copies
+each arriving chunk into one buffer that doubles up to the limit and drops
+the chunk, so while a body is being read it retains at most one buffer of
+the limit — 1 MiB here, under 2 MiB transiently while the buffer grows —
+whether the body arrived in one-byte writes or in one write. The regression
+(`downstream-http.client.fragmented.spec.ts`) measures this over real
+loopback HTTP through the real Undici pool: the same JSON bytes, fragmented
+and coalesced, are paused mid-body and the heap after a forced collection is
+compared. The previous array-of-chunks reader retained 6,668,319 bytes for
+32 KiB of one-byte chunks; the copying reader stays within 256 KiB of the
+coalesced sample. See the Writing response-limits note for the same
+measurement at the 256 KiB limit.

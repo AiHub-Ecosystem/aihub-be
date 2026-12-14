@@ -66,18 +66,30 @@ export function normalizeHeaders(
   return normalized;
 }
 
+const INITIAL_RESPONSE_CAPACITY_BYTES = 8 * 1024;
+
 /**
  * Reads a response body as JSON, counting the bytes as they arrive. Past the
  * limit the body is destroyed, which cancels the stream and frees its
  * connection, before an oversized value is allocated. The limit applies to the
  * bytes on the wire: the client does not ask for or decode a content encoding,
  * so those are also the bytes that become the JSON text (#377).
+ *
+ * Bytes are copied into one buffer that grows by doubling, capped at
+ * `maxBytes`, and each received chunk is dropped as soon as it is copied.
+ * Allocation therefore depends on the bounded body size, never on how many
+ * chunks carried it: a one-byte-chunked body retains at most one
+ * `maxBytes` buffer steady-state (256 KiB for Writing, 1 MiB for Speaking),
+ * and under `2 * maxBytes` transiently while a grow copies the old buffer
+ * into a new one (#2242).
  */
 export async function readJsonWithin(
   body: AsyncIterable<unknown> & { destroy(): unknown },
   maxBytes: number,
 ): Promise<unknown> {
-  const chunks: Uint8Array[] = [];
+  let buffer = Buffer.allocUnsafe(
+    Math.min(maxBytes, INITIAL_RESPONSE_CAPACITY_BYTES),
+  );
   let received = 0;
   for await (const chunk of body) {
     const bytes =
@@ -89,9 +101,16 @@ export async function readJsonWithin(
         `response body exceeds the ${maxBytes} byte limit`,
       );
     }
-    chunks.push(bytes);
+    if (received > buffer.length) {
+      const grown = Buffer.allocUnsafe(
+        Math.min(maxBytes, Math.max(buffer.length * 2, received)),
+      );
+      buffer.copy(grown);
+      buffer = grown;
+    }
+    buffer.set(bytes, received - bytes.byteLength);
   }
-  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
+  return JSON.parse(new TextDecoder().decode(buffer.subarray(0, received)));
 }
 
 export function isMultipartBody(

@@ -19,6 +19,18 @@ To raise one, measure again here first.
 
 A unit is a UTF-16 code unit.
 
+Chunking does not change what a body can cost (#2242). The reader copies
+each arriving chunk into one buffer that doubles up to the limit and drops
+the chunk, so while a body is being read it retains at most one buffer of
+the limit — 256 KiB here, under 512 KiB transiently while the buffer grows —
+whether the body arrived in one-byte writes or in one write. The regression
+(`downstream-http.client.fragmented.spec.ts`) measures this over real
+loopback HTTP through the real Undici pool: the same JSON bytes, fragmented
+and coalesced, are paused mid-body and the heap after a forced collection is
+compared. The previous array-of-chunks reader retained 6,668,319 bytes for
+32 KiB of one-byte chunks; the copying reader stays within 256 KiB of the
+coalesced sample.
+
 What the captures show:
 
 - The largest response is `grade-v3-task2.response.json` at 17,759 bytes, so the
