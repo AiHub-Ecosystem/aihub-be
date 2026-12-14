@@ -50,7 +50,7 @@ export async function* listBucketObjects(
     const next = page.NextContinuationToken;
     if (
       (page.IsTruncated === true
-        ? next === undefined || seen.has(next)
+        ? next === undefined || next === '' || seen.has(next)
         : next !== undefined) ||
       (deadline !== undefined && typeof page.IsTruncated !== 'boolean') ||
       (page.Contents ?? []).some(

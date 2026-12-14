@@ -322,7 +322,7 @@ export class AvatarCoreRepositoryAdapter
   ): Promise<void> {
     this.gates.delete(key);
     const settled = this.storage?.takeSettledWrite(key);
-    if (settled !== undefined || beforeStorageWrite)
+    if (settled === true || beforeStorageWrite)
       await this.repository.settlePublicWrite(key);
   }
 
