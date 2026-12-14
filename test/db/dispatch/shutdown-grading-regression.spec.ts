@@ -22,8 +22,11 @@ import { sandboxTestRedisUrl, testDatabaseUrl } from '../shared/database';
 import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redis';
 import { type TestWorker, listen, startWorker } from './app-worker';
 
-const ORGANIZATION_ID = 'org_shutdown_regression';
-const API_KEY_ID = 'key_shutdown_regression';
+// Unique per run: Jest runs the lane serially, but a leftover row from an
+// earlier run would give this job an unrelated Organization's running count.
+const RUN_ID = ulid();
+const ORGANIZATION_ID = `org_shutdown_regression_${RUN_ID}`;
+const API_KEY_ID = `key_shutdown_regression_${RUN_ID}`;
 const END_USER_ID = 'learner';
 const AUDIO_ASSET_ID = `aud_${ulid()}`;
 const JOB_ID = `sgj_${ulid()}`;
@@ -187,7 +190,7 @@ describe('a held Speaking grading job across SIGTERM', () => {
         );
         const bullJob = await queue.getJob(JOB_ID);
         throw new Error(
-          `The grading call never reached the provider: ${JSON.stringify(stuck.rows)} bull=${JSON.stringify(bullJob === undefined ? 'gone' : await bullJob.getState())} counts=${JSON.stringify(await queue.getJobCounts())} child=${JSON.stringify({ exitCode: worker.child.exitCode, signalCode: worker.child.signalCode })}\nchild output (${childOutput.length} chars): ${JSON.stringify(childOutput.slice(-4000))}`,
+          `The grading call never reached the provider: ${JSON.stringify(stuck.rows)} bull=${JSON.stringify(bullJob === undefined ? 'gone' : await bullJob.getState())} counts=${JSON.stringify(await queue.getJobCounts())} child=${JSON.stringify({ exitCode: worker.child.exitCode, signalCode: worker.child.signalCode })}\nchild output (${childOutput.length} chars): ${JSON.stringify(childOutput.slice(-12_000))}`,
         );
       }
       const child = worker.child;
