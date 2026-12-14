@@ -22,12 +22,7 @@ function practiceInput(
 describe('createPracticeSessionExerciseAdapter', () => {
   it('keeps the provider session stable and isolates every owner and environment', () => {
     const input = {
-      session_id: '11111111-1111-4111-8111-111111111111',
-      exercise_index: 2,
-      topic: 'Environment',
-      writing_task: 2,
-      criterion: 'coherence_cohesion',
-      error_code: 'CC03',
+      ...practiceInput(2),
       reference: {
         prompt: 'Connect the conclusions.',
         question_type: 'agree_disagree',
@@ -128,6 +123,19 @@ describe('createPracticeSessionExerciseAdapter', () => {
     );
     expect(result.meta.type).toBe('gap_filling');
     expect(result.planned_types).toHaveLength(4);
+  });
+
+  it('requires the requested index to parse a practice session response', () => {
+    const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
+    expect(() =>
+      createPracticeSessionExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body,
+      }),
+    ).toThrow(
+      'Writing practice session adapter requires the requested exercise_index to parse a response',
+    );
   });
 
   it('rejects an unknown type in the plan', () => {

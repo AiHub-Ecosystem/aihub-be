@@ -222,6 +222,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           const exercise = fixtureJson('ai-writing', file);
           if (!isRecord(exercise))
             throw new Error('Missing Writing exercise fixture');
+          const expectedPlan =
+            index === 4 ? extendedPlan : captured['planned_types'];
 
           upstream
             .intercept({
@@ -245,8 +247,7 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
             .reply(200, {
               ...captured,
               data: exercise['data'],
-              planned_types:
-                index === 4 ? extendedPlan : captured['planned_types'],
+              planned_types: expectedPlan,
             });
 
           const response = await app.inject({
@@ -263,8 +264,7 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           const result = response.json<{ data: unknown }>().data;
           expect(result).toMatchObject({
             meta: { type },
-            planned_types:
-              index === 4 ? extendedPlan : captured['planned_types'],
+            planned_types: expectedPlan,
           });
           data.push(result);
         }
@@ -292,6 +292,38 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         expect((await getMetrics()).split('\n')).toContain(
           metricLabel + String(countBefore + 1),
         );
+
+        let incoherentAttempts = 0;
+        while (incoherentAttempts < 2) {
+          upstream
+            .intercept({
+              method: 'POST',
+              path: '/v3/create-micro-exercise',
+              headers: { authorization: 'Bearer ' + devCredential },
+              body: (body) => {
+                const input: unknown = JSON.parse(body);
+                return isRecord(input) && input['exercise_index'] === 1;
+              },
+            })
+            .reply(200, captured);
+          const incoherent = await app.inject({
+            ...request,
+            headers: {
+              ...request.headers,
+              'x-api-key': sandboxKey,
+              'idempotency-key': 'wispace-qa-incoherent',
+            },
+            payload: { ...payload, exercise_index: 1 },
+          });
+          expect(incoherent.statusCode).toBe(502);
+          expect(incoherent.json()).toMatchObject({
+            error: {
+              code: 'AI_SERVICE_CONTRACT_VIOLATION',
+              retryable: false,
+            },
+          });
+          incoherentAttempts += 1;
+        }
 
         routing.paused = true;
         const reopen = {

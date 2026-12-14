@@ -221,8 +221,8 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
         throw contractViolation('response has an invalid micro-exercise plan');
       }
       if (input === undefined) {
-        throw contractViolation(
-          'practice session response cannot be checked against the requested exercise_index',
+        throw internalError(
+          'Writing practice session adapter requires the requested exercise_index to parse a response',
         );
       }
       if (plan[input.exercise_index - 1] !== data.meta.type) {
