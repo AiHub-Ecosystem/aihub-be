@@ -129,26 +129,26 @@ decision.
 _Avoid_: kill switch, feature flag
 
 **Graded admission**:
-The single decision on a graded request that applies the API key's rate limit,
-then the Organization retry budget, then the monthly quota, in the order
+The single decision on a graded request that applies the Organization rate
+limit, then the Organization retry budget, then the monthly quota, in the order
 [ADR-0057](docs/adr/0057-graded-request-order-is-a-declared-contract.md)
 declares. It is distinct from Request admission and Organization admission; the
 Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
-**API-key rate limit**:
-The maximum number of requests admitted for one **API key** in each of its
-fixed 60-second windows, shared across every application instance. Each key
-keeps its own stable reset schedule; requests on opposite sides of a reset
-belong to different windows.
-_Avoid_: rolling 60-second allowance, per-instance allowance
+**Organization rate limit**:
+The maximum number of requests admitted for one **Organization** in each
+fixed 60-second window, across all of its API keys and every application
+instance (ADR-0255). The reset schedule belongs to the Organization, not to
+a key; requests on opposite sides of a reset belong to different windows.
+_Avoid_: API-key rate limit, per-key allowance, rolling 60-second allowance
 
 **Bearer Request Rate Limit**:
 The maximum number of authenticated requests one AIHUB User Account may send
 across the Bearer boundary in a time window, whatever Organization they name.
 Every authenticated request counts, including one later denied or replayed;
 a request whose User Access JWT is not accepted has no User Account and is not
-counted. It is separate from the API key's rate limit in Graded admission and
+counted. It is separate from the Organization rate limit in Graded admission and
 from act-specific limits such as the Organization Invitation Send Limit.
 _Avoid_: per-user rate limit, account quota
 
@@ -202,6 +202,30 @@ Fair Share**, including demand whose permitted wait ended before capacity became
 available. It is evidence for capacity recovery, not a right to resume the
 original dispatch.
 _Avoid_: queued request, retry allowance
+
+**Origin dispatch limit**:
+The process-local adaptive capacity for dispatching to one AI service
+origin: at least 2 and at most 20 concurrent dispatches, whatever the
+Organization or Environment (ADR-0185, ADR-0255).
+_Avoid_: downstream connection count, Organization slot ceiling
+
+**Organization slot ceiling**:
+The most of an **Origin dispatch limit** one Organization may hold while
+other Organizations are waiting for it, set by **AI Service Dispatch Fair
+Share** from the current limit.
+_Avoid_: Concurrency permit, Organization share
+
+**Monthly quota**:
+The Organization's billable usage allowance for a calendar month. Graded
+admission compares against it without spending it; metering records against
+it only for completed billable work.
+_Avoid_: rate limit, rate window
+
+**Shared-capacity refusal**:
+A fast, retryable refusal made before any downstream call when shared
+capacity is unavailable within its bounded wait. It spends no **Monthly
+quota**.
+_Avoid_: shedding, timeout
 
 **Organization retry budget**:
 The Organization-wide allowance for same-key repeats of operations that
