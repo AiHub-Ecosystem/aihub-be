@@ -92,7 +92,11 @@
     "typescript/no-unnecessary-type-assertion": "error",
     // A condition must say what it means: no truthiness on nullable strings,
     // numbers or objects. Every existing site was made explicit.
-    "typescript/strict-boolean-expressions": "error"
+    "typescript/strict-boolean-expressions": "error",
+    // Measured repo-wide at zero findings; on so they stay zero.
+    "typescript/restrict-plus-operands": "error",
+    "typescript/no-redundant-type-constituents": "error",
+    "typescript/no-explicit-any": "error"
   },
   "overrides": [
     {
