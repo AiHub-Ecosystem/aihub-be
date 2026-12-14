@@ -1,8 +1,9 @@
 # ADR-0007: Postgres-backed idempotency without distributed locks
 
-- Status: Accepted (retroactive record)
+- Status: Accepted (retroactive record); completion-write failure amended by ADR-0256
 - Date: decided 2026-09-07 in the implementation specification suite; file written 2026-11-07
 - Amended 2026-12-11 ([#2402](https://github.com/AiHub-Ecosystem/aihub-be/issues/2402)): Sandbox gateway operations isolate into `actor_scope = 'sandbox'` and include `environment: 'sandbox'` in `request_fingerprint`. Production gateway operations keep `actor_scope = ''` and omit `environment` from `request_fingerprint` so existing Production records and N-1 rollback replicas stay readable across cutover while never colliding with Sandbox (`'sandbox'`) or management (`actorId`). Management operations ([ADR-0038](0038-bearer-management-idempotency-scope.md)) have no environment dimension: they retain `actor_scope = actorId` and pass `environment: null`, omitting `environment` from the digest. Pre-change Sandbox rows (`actor_scope = ''`) age out across the 24-hour retention window rather than rewritten.
+- Amended 2026-12-14 by [ADR-0256](0256-store-a-returned-result-before-giving-it-up.md) ([#498](https://github.com/AiHub-Ecosystem/aihub-be/issues/498)): a failed completion write is retried within the request's time before the row becomes `failed`, and a result that still cannot be stored is never billable and is counted.
 
 ## Context
 
