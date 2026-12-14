@@ -492,14 +492,22 @@ for _ in $(seq 1 60); do
     http://127.0.0.1:18086/v1/auth/login)"
   printf '%s\n' "$code" >> "$tmp/rate-limited.codes"
 done
-grep -Fxq '429' "$tmp/rate-limited.codes"
+grep -Fxq '429' "$tmp/rate-limited.codes" || {
+  printf 'edge flood produced no 429; codes follow\n' >&2
+  cat "$tmp/rate-limited.codes" >&2
+  exit 1
+}
 curl --silent --show-error -D "$tmp/rate-limited.headers" -o "$tmp/rate-limited.json" \
   -H 'CF-Connecting-IP: 198.51.100.21' -X POST \
   http://127.0.0.1:18086/v1/auth/login
-grep -Eiq '^HTTP/1\.1 429 ' "$tmp/rate-limited.headers"
-grep -Eiq '^Retry-After: 60\r?$' "$tmp/rate-limited.headers"
-grep -Eiq '^X-AIHUB-Edge-Block: rate-limited\r?$' "$tmp/rate-limited.headers"
-grep -Eiq '^Content-Type: application/json' "$tmp/rate-limited.headers"
+for pattern in '^HTTP/1\.1 429 ' '^Retry-After: 60' '^X-AIHUB-Edge-Block: rate-limited' \
+  '^Content-Type: application/json'; do
+  grep -Eiq "$pattern" "$tmp/rate-limited.headers" || {
+    printf 'edge refusal headers missing %s; headers follow\n' "$pattern" >&2
+    cat "$tmp/rate-limited.headers" >&2
+    exit 1
+  }
+done
 node -e '
   const { readFileSync } = require("node:fs");
   const payload = JSON.parse(readFileSync(process.argv[1], "utf8"));
@@ -512,12 +520,20 @@ node -e '
     throw new Error(`Unexpected edge rate-limit envelope: ${JSON.stringify(payload)}`);
   }
 ' "$tmp/rate-limited.json"
-test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+second_code="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
   -H 'CF-Connecting-IP: 198.51.100.22' -X POST \
-  http://127.0.0.1:18086/v1/auth/login)" = 200
-test "$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+  http://127.0.0.1:18086/v1/auth/login)"
+test "$second_code" = 200 || {
+  printf 'second address got %s, expected 200\n' "$second_code" >&2
+  exit 1
+}
+direct_code="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
   -H 'Host: sandbox.aihubproduction.com' \
-  http://127.0.0.1:18086/__aihub/rate-limited)" = 404
+  http://127.0.0.1:18086/__aihub/rate-limited)"
+test "$direct_code" = 404 || {
+  printf 'direct rate-limited location got %s, expected 404\n' "$direct_code" >&2
+  exit 1
+}
 node -e '
   const { readFileSync } = require("node:fs");
   const read = (path) => readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
