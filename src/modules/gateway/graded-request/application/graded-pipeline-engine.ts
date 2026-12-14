@@ -40,6 +40,7 @@ import {
   gradedAdmissionRefusal,
 } from './admit-graded-request';
 import { findCompletedWritingReplay } from './completed-writing-replay';
+import { dispatchResultEvidence } from './dispatch-result-evidence';
 import {
   GRADED_PIPELINE_COMPLETION,
   type GradedPipelineContext,
@@ -311,7 +312,13 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         receivedAt: context.receivedAt,
         signal: context.signal,
         onDispatchStart: () => context.markAdmission(),
-        onAiServiceResultAvailable: () => metering.markCompletionStarted(),
+        onAiServiceResultAvailable: (result) => {
+          metering.markCompletionStarted();
+          // Evidence now, before idempotency persistence: if storing the
+          // result fails for good, the metering record must still say the
+          // model ran and carry any reported usage (ADR-0256, #498).
+          metering.addEvidence(dispatchResultEvidence(result));
+        },
         organizationId: authenticated.organizationId,
         apiKeyId: authenticated.apiKeyId,
         environment: authenticated.environment,

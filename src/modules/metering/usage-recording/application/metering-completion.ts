@@ -6,6 +6,7 @@ import type {
 import {
   type MeteringEvidence,
   attributionFromEvidence,
+  telemetryFromEvidence,
 } from './metering-evidence';
 
 export interface MeteringCompletion {
@@ -58,14 +59,7 @@ function record(
     ...(completion.errorCode === undefined
       ? {}
       : { errorCode: completion.errorCode }),
-    ...(evidence.usage === undefined ? {} : { usage: evidence.usage }),
-    ...(evidence.models === undefined ? {} : { models: evidence.models }),
-    ...(evidence.downstreamMs === undefined
-      ? {}
-      : { downstreamMs: evidence.downstreamMs }),
-    ...(evidence.aiProcessingMs === undefined
-      ? {}
-      : { aiProcessingMs: evidence.aiProcessingMs }),
+    ...telemetryFromEvidence(evidence),
     ...(evidence.idempotentReplay === undefined
       ? {}
       : { idempotentReplay: evidence.idempotentReplay }),

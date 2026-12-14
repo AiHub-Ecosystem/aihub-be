@@ -1,8 +1,9 @@
-import { internalError } from '@/common/errors/app-error';
+import { type AppError, internalError } from '@/common/errors/app-error';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type MeteringEvidence,
   attributionFromEvidence,
+  telemetryFromEvidence,
 } from './metering-evidence';
 
 /** Structurally the idempotency background lifecycle, without importing it. */
@@ -10,6 +11,7 @@ export interface BackgroundWorkLifecycle {
   started(): void;
   settled(): void | Promise<void>;
   completed?(): void | Promise<void>;
+  failed?(error: AppError): void | Promise<void>;
 }
 
 export interface BackgroundCompletionBillingInput {
@@ -116,6 +118,38 @@ export function billBackgroundCompletion(
         throw billingError instanceof Error
           ? billingError
           : internalError('Unknown error', { cause: billingError });
+      }
+    },
+    // The background result could not be stored (ADR-0256, #498): never
+    // billable, but the provider ran, so a record still says so under the
+    // background id — model called, reported usage, no charge.
+    failed: async (error) => {
+      const innerFailed = Promise.resolve()
+        .then(async () => inner?.failed?.(error))
+        .catch(() => undefined);
+
+      let recordError: unknown;
+      try {
+        await input.finalizer.finalize({
+          requestId: backgroundCompletionRequestId(input.requestId),
+          ...attributionFromEvidence(evidence),
+          outcome: 'internal_error',
+          httpStatus: error.httpStatus,
+          errorCode: error.code,
+          totalMs: Math.max(0, now() - input.receivedAt.getTime()),
+          modelCalled: true,
+          ...telemetryFromEvidence(evidence),
+        });
+      } catch (caught) {
+        recordError = caught;
+      }
+
+      await withTimeout(innerFailed, innerCompletedTimeoutMs);
+
+      if (recordError !== undefined) {
+        throw recordError instanceof Error
+          ? recordError
+          : internalError('Unknown error', { cause: recordError });
       }
     },
   };

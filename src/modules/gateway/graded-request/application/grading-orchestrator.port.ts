@@ -16,8 +16,14 @@ export interface GradingRequestMetadata {
   readonly signal: AbortSignal;
   /** Called only when work crosses the idempotency gate into dispatch. */
   readonly onDispatchStart?: () => void;
-  /** Called when the AI Service result is available, before persistence and metering. */
-  readonly onAiServiceResultAvailable?: () => void;
+  /**
+   * Called when the AI Service result is available, before persistence and
+   * metering, with the dispatch result (#498). A later persistence failure
+   * must still be metered as work the provider ran.
+   */
+  readonly onAiServiceResultAvailable?: (
+    result: DispatchResult<unknown>,
+  ) => void;
   readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
   readonly onBeforeDownstreamSend?: () => Promise<void>;
   readonly organizationId: string;

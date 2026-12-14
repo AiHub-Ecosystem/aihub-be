@@ -308,4 +308,31 @@ describe('GradingOrchestratorPort', () => {
     expect(executions[0]).toMatchObject({ environment: 'sandbox' });
     expect(executions[1]).toMatchObject({ environment: 'production' });
   });
+
+  it('hands the dispatch result to onAiServiceResultAvailable before persistence (#498)', async () => {
+    const { port } = fixture();
+    const onAiServiceResultAvailable = jest.fn();
+
+    await port.execute({
+      ...metadata(new AbortController().signal),
+      operation: 'writing.task1.grade',
+      input: {
+        question: 'Describe the chart.',
+        chart_type: 'Bar Chart' as const,
+        essay: 'A clear essay.',
+        image_url: 'https://example.com/chart.png',
+      },
+      idempotencyKey: 'result-available-key',
+      onAiServiceResultAvailable,
+    });
+
+    expect(onAiServiceResultAvailable).toHaveBeenCalledTimes(1);
+    expect(onAiServiceResultAvailable).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'writing.task1.grade',
+        data: writingData,
+        downstreamMs: 23,
+      }),
+    );
+  });
 });
