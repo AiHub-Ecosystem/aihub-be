@@ -27,6 +27,20 @@ export function fixtureRecord(name: string): Record<string, unknown> {
   return parsed;
 }
 
+export function responseWithAnswerKey(
+  name: string,
+  rowIndex: number,
+  key: unknown,
+): Record<string, unknown> {
+  const response = fixtureRecord(name);
+  const data = response['data'] as Record<string, unknown>;
+  const rows = data['exercise'] as Record<string, unknown>[];
+  const row = rows[rowIndex];
+  if (row === undefined) throw new Error('fixture row is missing');
+  rows[rowIndex] = { ...row, correct: key };
+  return response;
+}
+
 export interface CapturedReference {
   readonly question: {
     readonly prompt: string;

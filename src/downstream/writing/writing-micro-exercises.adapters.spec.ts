@@ -3,6 +3,7 @@ import { type CreatePracticeSessionExerciseInput } from '@/contracts/writing/v2/
 import {
   context,
   fixtureRecord,
+  responseWithAnswerKey,
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import { createPracticeSessionExerciseAdapter } from './writing-micro-exercises.adapters';
 
@@ -137,6 +138,85 @@ describe('createPracticeSessionExerciseAdapter', () => {
       'Writing practice session adapter requires the requested exercise_index to parse a response',
     );
   });
+
+  it.each([
+    [
+      'multiple_choice_single',
+      'micro-multiple_choice_single.response.json',
+      ['multiple_choice_single', 'gap_filling', 'short_writing'],
+      1,
+    ],
+    [
+      'multiple_choice_multiple',
+      'micro-multiple_choice_multiple.response.json',
+      ['choose_from_list', 'multiple_choice_multiple', 'short_writing'],
+      2,
+    ],
+    [
+      'choose_from_list',
+      'micro-choose_from_list.response.json',
+      ['gap_filling', 'short_writing', 'choose_from_list'],
+      3,
+    ],
+  ] as const)(
+    'accepts a captured %s exercise at its matching plan position',
+    (type, name, plannedTypes, exerciseIndex) => {
+      const result = createPracticeSessionExerciseAdapter.parseResponse(
+        {
+          status: 200,
+          headers: {},
+          body: {
+            ...fixtureRecord(name),
+            planned_types: plannedTypes,
+          },
+        },
+        practiceInput(exerciseIndex),
+      );
+      expect(result.meta.type).toBe(type);
+      expect(result.planned_types).toEqual(plannedTypes);
+    },
+  );
+
+  it.each([
+    [
+      'micro-multiple_choice_single.response.json',
+      ['multiple_choice_single', 'gap_filling', 'short_writing'],
+      1,
+      9,
+      'E',
+    ],
+    [
+      'micro-multiple_choice_multiple.response.json',
+      ['choose_from_list', 'multiple_choice_multiple', 'short_writing'],
+      2,
+      0,
+      ['A', 'E'],
+    ],
+    [
+      'micro-choose_from_list.response.json',
+      ['gap_filling', 'short_writing', 'choose_from_list'],
+      3,
+      9,
+      'not-in-options',
+    ],
+  ] as const)(
+    'rejects a practice %s answer key outside the returned options',
+    (name, plannedTypes, exerciseIndex, rowIndex, key) => {
+      expect(() =>
+        createPracticeSessionExerciseAdapter.parseResponse(
+          {
+            status: 200,
+            headers: {},
+            body: {
+              ...responseWithAnswerKey(name, rowIndex, key),
+              planned_types: plannedTypes,
+            },
+          },
+          practiceInput(exerciseIndex),
+        ),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
 
   it('rejects an unknown type in the plan', () => {
     const body = fixtureRecord('micro-session-v3-gap-filling.response.json');

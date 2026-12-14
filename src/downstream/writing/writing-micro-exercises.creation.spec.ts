@@ -13,6 +13,7 @@ import {
   fixtureRecord,
   microInput,
   providerResponse,
+  responseWithAnswerKey,
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import {
   createLongWritingExerciseAdapter,
@@ -72,6 +73,50 @@ describe('createMicroExerciseAdapter', () => {
     expect(Value.Check(MicroExerciseResponseSchema, result)).toBe(true);
     expect(result.meta.type).toBe(type);
     expect(JSON.stringify(result)).not.toMatch(/"(usage|metrics|message)"/);
+  });
+
+  it.each([
+    ['micro-multiple_choice_single.response.json', 0, 'E'],
+    ['micro-multiple_choice_single.response.json', 0, 'a'],
+    ['micro-multiple_choice_single.response.json', 0, ''],
+    ['micro-multiple_choice_single.response.json', 9, 'E'],
+    ['micro-multiple_choice_multiple.response.json', 0, ['E']],
+    ['micro-multiple_choice_multiple.response.json', 0, ['A', 'E']],
+    ['micro-multiple_choice_multiple.response.json', 9, ['a']],
+    ['micro-multiple_choice_multiple.response.json', 0, ['']],
+    ['micro-choose_from_list.response.json', 0, 'not-in-options'],
+    ['micro-choose_from_list.response.json', 9, 'not-in-options'],
+    ['micro-choose_from_list.response.json', 0, ''],
+    ['micro-choose_from_list.response.json', 0, 42],
+  ])('rejects an off-option answer key in %s row %i', (name, rowIndex, key) => {
+    expect(() =>
+      createMicroExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body: responseWithAnswerKey(name, rowIndex, key),
+      }),
+    ).toThrow('AI service returned an unexpected response shape');
+  });
+
+  it('rejects a declared question count that does not match the rows', () => {
+    const response = responseWithAnswerKey(
+      'micro-choose_from_list.response.json',
+      0,
+      'is increasing',
+    );
+    const data = response['data'] as Record<string, unknown>;
+    data['meta'] = {
+      ...(data['meta'] as Record<string, unknown>),
+      number_of_questions: 9,
+    };
+
+    expect(() =>
+      createMicroExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body: response,
+      }),
+    ).toThrow('AI service returned an unexpected response shape');
   });
 
   it('removes provider-only additions from the public response', () => {
