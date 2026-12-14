@@ -1,6 +1,6 @@
 # ADR-0227: Coordinate adaptive dispatch and Fair Share
 
-- Status: Accepted; shared-capacity classes extended by [ADR-0255](0255-shared-capacity-across-organizations.md) (#398)
+- Status: Accepted; shared-capacity extension proposed in [ADR-0255](0255-shared-capacity-across-organizations.md) (#398)
 - Date: 2026-12-04
 - Approval: Q1–Q10 accepted in the local issue #2219 design discussion; reopened Q6 resolved by accepting the downshift denominator
 - Related issue: [#2219](https://github.com/AiHub-Ecosystem/aihub-be/issues/2219)

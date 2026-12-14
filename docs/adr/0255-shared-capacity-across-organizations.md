@@ -1,9 +1,9 @@
 # ADR-0255: Shared capacity across Organizations
 
-- Status: Accepted
+- Status: Proposed
 - Date: 2026-12-14
-- Approval: Confirmed by the AIHUB owner in the #398 design session, 2026-12-14
-  (decisions Q1-Q31).
+- Approval: The AIHUB owner confirmed the design-session recommendations
+  (Q1-Q31), including delivery as a Proposed ADR pending separate acceptance.
 - Related issue: [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398)
 - Amends: [ADR-0218](0218-ai-service-dispatch-fair-share.md) — extends its
   scope from AI Service dispatch slots to every shared-capacity class below
@@ -44,6 +44,10 @@ therefore set by the measurement method each decision names, not by values
 guessed now.
 
 ## Decision
+
+The following policy is proposed. Existing controls are distinguished from
+planned changes; this record does not establish implementation or capacity
+evidence, and does not authorize a production rollout.
 
 ### 1. One record, every class named
 
@@ -246,6 +250,5 @@ not block closure; #273 continues to own provider-side sizing.
 - CPU, disk, and Postgres-pool contention remain unpartitioned and can
   degrade non-offending tenants; Decision 6 accepts that consequence with
   named guards instead of pretending a share exists.
-- The one waiting queue that did not exist before (fair-share wait, at most
-  2 seconds) is the only queue this decision adds; every other refusal path
-  stays immediate.
+- The existing fair-share wait remains bounded at 2 seconds; this proposal
+  adds no waiting queue.
