@@ -1,3 +1,4 @@
+import { internalError } from '@/common/errors/app-error';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type MeteringEvidence,
@@ -114,7 +115,7 @@ export function billBackgroundCompletion(
       if (billingError !== undefined) {
         throw billingError instanceof Error
           ? billingError
-          : new Error('Unknown error', { cause: billingError });
+          : internalError('Unknown error', { cause: billingError });
       }
     },
   };

@@ -236,7 +236,11 @@ export class GuardedOperationDispatcher<
               deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
             }
             deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-            if (OPERATION_CATALOG[operationId].meteringMode === 'model') {
+            // An operation registered only as an adapter has no catalog entry.
+            if (
+              Object.hasOwn(OPERATION_CATALOG, operationId) &&
+              OPERATION_CATALOG[operationId].meteringMode === 'model'
+            ) {
               const environment: OperationEnvironment =
                 run.context.environment === 'sandbox'
                   ? 'sandbox'
