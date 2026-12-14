@@ -732,7 +732,8 @@ function loadRuntimeFieldGroup(
 
   for (const name of runtimeFieldGroups[group]) {
     const field: RuntimeField = fields[name];
-    const rawValue = field.allowEmpty ? raw[name] : nonEmpty(raw[name]);
+    const rawValue =
+      field.allowEmpty === true ? raw[name] : nonEmpty(raw[name]);
     let value: RuntimeValue = rawValue;
 
     if (rawValue === undefined || rawValue === '') {
@@ -756,11 +757,12 @@ function loadRuntimeFieldGroup(
       }
     }
 
-    const required = field.requiredWhenSecretSource
-      ? context.secretSource === 'env' &&
-        (field.requiredIn === undefined ||
-          field.requiredIn.includes(context.modeValue as RuntimeMode))
-      : field.requiredIn?.includes(context.modeValue as RuntimeMode);
+    const required =
+      field.requiredWhenSecretSource === true
+        ? context.secretSource === 'env' &&
+          (field.requiredIn === undefined ||
+            field.requiredIn.includes(context.modeValue as RuntimeMode))
+        : field.requiredIn?.includes(context.modeValue as RuntimeMode) === true;
     if (required && (rawValue === undefined || rawValue === '')) {
       problems.push(name);
     }
@@ -990,7 +992,7 @@ export function getRuntimeSecretEnvironment(): Readonly<
   return Object.freeze(
     Object.fromEntries(
       (Object.entries(fields) as [string, RuntimeField][])
-        .filter(([, field]) => field.secret)
+        .filter(([, field]) => field.secret === true)
         .map(([name]) => [name, config[name as keyof RuntimeConfiguration]]),
     ) as Record<string, string | undefined>,
   );
@@ -1032,7 +1034,7 @@ export const appConfig = registerAs('app', (): PublicRuntimeConfiguration => {
   const configuration = getRuntimeConfiguration();
   const publicConfiguration = Object.fromEntries(
     (Object.entries(fields) as [string, RuntimeField][])
-      .filter(([, field]) => !field.secret)
+      .filter(([, field]) => field.secret !== true)
       .map(([name]) => [
         name,
         configuration[name as keyof RuntimeConfiguration],

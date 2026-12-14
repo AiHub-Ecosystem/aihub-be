@@ -74,9 +74,9 @@ function loopbackHost(url: URL): string {
 
 /** The lane's Redis database 15, the only Redis these tests may touch. */
 export function redisTarget(): FaultTarget & { readonly database: string } {
+  const configured = process.env['TENANT_ISOLATION_REDIS_URL']?.trim() ?? '';
   const target = new URL(
-    process.env['TENANT_ISOLATION_REDIS_URL']?.trim() ||
-      'redis://127.0.0.1:6379/15',
+    configured === '' ? 'redis://127.0.0.1:6379/15' : configured,
   );
   const host = loopbackHost(target);
   if (

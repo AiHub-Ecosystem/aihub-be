@@ -28,7 +28,7 @@ function failureReason(
   error: unknown,
   signal?: AbortSignal,
 ): ObjectStorageFailureReason {
-  if (signal?.aborted) {
+  if (signal?.aborted === true) {
     const reason: unknown = signal.reason;
     return isRecord(reason) && reason['name'] === 'TimeoutError'
       ? 'deadline'

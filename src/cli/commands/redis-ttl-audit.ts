@@ -91,7 +91,7 @@ export async function runRedisTtlAuditCommand(
         }
 
         // This persistent generation fence prevents a purged JWKS cache entry from becoming current again.
-        if (keys[index]?.startsWith(JWKS_GENERATION_PREFIX)) {
+        if (keys[index]?.startsWith(JWKS_GENERATION_PREFIX) === true) {
           intentionallyPersistent += 1;
         } else {
           missingTtl += 1;

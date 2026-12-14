@@ -23,7 +23,7 @@ function portsInConfig(config) {
 /** @param {Tier} tier @param {number} port @returns {Slot} */
 function slotForPort(tier, port) {
   const slots = SLOT_PORTS[tier];
-  if (!slots) throw new Error(`unknown deployment tier: ${tier}`);
+  if (slots === undefined) throw new Error(`unknown deployment tier: ${tier}`);
   if (slots.a === port) return 'a';
   if (slots.b === port) return 'b';
   throw new Error(`unsupported ${tier} upstream port: ${port}`);

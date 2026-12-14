@@ -98,7 +98,9 @@ export class FakeKeyProvider implements JwksKeyProviderPort {
 
   resolve(input: { forceRefresh?: boolean }) {
     this.calls.push(input.forceRefresh === true);
-    return Promise.resolve(input.forceRefresh ? this.refreshed : this.initial);
+    return Promise.resolve(
+      input.forceRefresh === true ? this.refreshed : this.initial,
+    );
   }
 
   validateRemote(_input: {

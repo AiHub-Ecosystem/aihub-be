@@ -144,7 +144,8 @@ export class S3WritingChartUploadStorage
       if (
         head.ContentLength === undefined ||
         head.ContentLength < 1 ||
-        !head.ETag
+        head.ETag === undefined ||
+        head.ETag === ''
       )
         return undefined;
       const size = head.ContentLength;

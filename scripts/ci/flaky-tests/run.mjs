@@ -124,11 +124,12 @@ const attempts = runWithRetries(({ attempt, files }) => {
   } finally {
     rmSync(junitPath, { force: true });
   }
-  if (result.error) console.error(result.error.message);
+  if (result.error !== undefined && result.error !== null)
+    console.error(result.error.message);
   return {
     exitCode: result.status ?? 1,
     ...parsed,
-    ...(reportError ? { reportError } : {}),
+    ...(reportError === undefined ? {} : { reportError }),
   };
 }, retries);
 
@@ -144,7 +145,10 @@ writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
 
 const summary = formatFlakyComment(report);
-if (process.env.GITHUB_STEP_SUMMARY) {
+if (
+  process.env.GITHUB_STEP_SUMMARY !== undefined &&
+  process.env.GITHUB_STEP_SUMMARY !== ''
+) {
   writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`, { flag: 'a' });
 }
 if (report.alert) {

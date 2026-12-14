@@ -178,7 +178,7 @@ describe('Speaking Audio upload HTTP flow', () => {
     const describe = jest
       .spyOn(harness.storage, 'describeObject')
       .mockImplementation(async (_input, signal) => {
-        if (signal?.aborted)
+        if (signal?.aborted === true)
           throw new AppError({
             code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
             message: 'Storage unavailable',

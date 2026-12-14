@@ -773,7 +773,7 @@ export async function runCheckChanged({
   }
 
   const plan = planChangedFiles(files);
-  if (plan.fullVerify) {
+  if (plan.fullVerify === true) {
     console.error(`[check:changed] ${plan.reason}; running the full loop.`);
     runFullVerify();
     return 'full-verify';

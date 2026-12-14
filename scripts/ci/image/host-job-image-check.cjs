@@ -77,7 +77,8 @@ function collectHostJobImagePaths(repositoryRoot) {
 
 /** @param {string | undefined} image @param {string} [repositoryRoot] */
 function checkImagePaths(image, repositoryRoot = process.cwd()) {
-  if (!image) throw new Error('usage: host-job-image-check.cjs <image>');
+  if (image === undefined || image === '')
+    throw new Error('usage: host-job-image-check.cjs <image>');
   const imagePaths = collectHostJobImagePaths(repositoryRoot);
   const script =
     'const fs=require("node:fs"); for (const p of process.argv.slice(1)) { if (!fs.existsSync(p)) { console.error(`missing from image: ${p}`); process.exitCode=1; } }';

@@ -383,7 +383,7 @@ describe('renewing one Web Session concurrently on PostgreSQL', () => {
       ),
     );
 
-    const written = targets.filter((_unused, index) => renewed[index]);
+    const written = targets.filter((_unused, index) => renewed[index] === true);
     expect(written.length).toBeGreaterThan(0);
     // Every value a concurrent renewal managed to write sits after the expiry the
     // burst started from: none of them moved the session's lifetime backwards.

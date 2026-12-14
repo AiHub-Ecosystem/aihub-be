@@ -62,7 +62,7 @@ void test('expression, label, and annotation edits invalidate the loaded-file fi
     let previous = readFileSync(file, 'utf8').match(
       /rules_sha256: "([0-9a-f]{64})"/,
     )?.[1];
-    assert.ok(previous);
+    assert.notEqual(previous, undefined);
     assert.equal(run(file, true).status, 0);
 
     for (const [before, after] of [
@@ -77,7 +77,7 @@ void test('expression, label, and annotation edits invalidate the loaded-file fi
       const current = readFileSync(file, 'utf8').match(
         /rules_sha256: "([0-9a-f]{64})"/,
       )?.[1];
-      assert.ok(current);
+      assert.notEqual(current, undefined);
       assert.notEqual(current, previous);
       previous = current;
     }

@@ -29,7 +29,8 @@ function pathsFromRule(content, path) {
   const pathList = /^paths:\r?\n((?:\s+- "[^"\r\n]+"\r?\n?)+)/mu.exec(
     frontmatter ?? '',
   )?.[1];
-  if (!pathList) throw new Error(`${path} has no paths frontmatter`);
+  if (pathList === undefined)
+    throw new Error(`${path} has no paths frontmatter`);
   return [...pathList.matchAll(/^\s+- "([^"]+)"/gmu)].map((match) => match[1]);
 }
 

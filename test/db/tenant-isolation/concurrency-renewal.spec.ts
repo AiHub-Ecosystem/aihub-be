@@ -257,7 +257,7 @@ it('refreshes both Sandbox sets and makes an abandoned hold reclaimable after it
   } finally {
     jest.restoreAllMocks();
     await permit.lease.release();
-    if (replacement?.allowed) await replacement.lease.release();
+    if (replacement?.allowed === true) await replacement.lease.release();
   }
 });
 
@@ -285,7 +285,7 @@ it('ignores a renewal from the previous owner after a synchronous refresh', asyn
     expect(await clients.raw.zscore(key, member)).toBe(String(start + 15_000));
   } finally {
     await first.lease.release();
-    if (latest?.allowed) await latest.lease.release();
+    if (latest?.allowed === true) await latest.lease.release();
   }
 });
 

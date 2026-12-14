@@ -529,7 +529,7 @@ async function queue(
         : cipher
       ).encrypt(JSON.stringify(payload), { id, kind }),
       createdAt: new Date(),
-      ...(options.lease
+      ...(options.lease === true
         ? {
             leaseOwner: 'test-worker',
             leaseExpiresAt: new Date(Date.now() + 60_000),

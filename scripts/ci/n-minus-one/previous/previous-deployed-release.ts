@@ -116,7 +116,7 @@ export async function previousDeployedRelease({
     if (
       cdArtifacts.artifacts?.some(
         (artifact) => artifact.name === 'image-digest' && !artifact.expired,
-      )
+      ) === true
     ) {
       return run.id;
     }
@@ -374,19 +374,32 @@ export async function previousDeployedRelease({
 async function main(): Promise<void> {
   const repository = process.env['GITHUB_REPOSITORY'];
   const token = process.env['GITHUB_TOKEN'];
-  if (!repository || !token) {
+  if (
+    repository === undefined ||
+    repository === '' ||
+    token === undefined ||
+    token === ''
+  ) {
     throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are required');
   }
 
   const release = await previousDeployedRelease({
     repository,
     token,
-    activeProductionSha: process.env['ACTIVE_PRODUCTION_SHA'] || undefined,
-    activeSandboxSha: process.env['ACTIVE_SANDBOX_SHA'] || undefined,
+    activeProductionSha:
+      process.env['ACTIVE_PRODUCTION_SHA'] === undefined ||
+      process.env['ACTIVE_PRODUCTION_SHA'] === ''
+        ? undefined
+        : process.env['ACTIVE_PRODUCTION_SHA'],
+    activeSandboxSha:
+      process.env['ACTIVE_SANDBOX_SHA'] === undefined ||
+      process.env['ACTIVE_SANDBOX_SHA'] === ''
+        ? undefined
+        : process.env['ACTIVE_SANDBOX_SHA'],
     activeSandboxDisabled: process.env['ACTIVE_SANDBOX_DISABLED'] === 'true',
   });
   const output = process.env['GITHUB_OUTPUT'];
-  if (output) {
+  if (output !== undefined && output !== '') {
     appendFileSync(
       output,
       `previous_sha=${release.production.sha}\nprevious_run_id=${release.production.runId}\nprevious_digest_run_id=${release.production.digestRunId}\nsandbox_sha=${release.sandbox?.sha ?? ''}\nsandbox_run_id=${release.sandbox?.runId ?? ''}\nsandbox_digest_run_id=${release.sandbox?.digestRunId ?? ''}\n`,
@@ -399,7 +412,7 @@ async function main(): Promise<void> {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   main().catch((error: unknown) => {

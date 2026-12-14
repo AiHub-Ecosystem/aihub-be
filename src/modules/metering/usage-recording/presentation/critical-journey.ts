@@ -35,11 +35,13 @@ export function criticalJourneyForRequest(
   if (operation !== undefined) return 'graded_request';
 
   const routeId = PUBLIC_ROUTE_ID_BY_SIGNATURE.get(`${method} ${route}`);
-  if (routeId?.startsWith('auth.')) return 'authentication';
-  if (routeId?.startsWith('organizations.apiKeys.')) {
+  if (routeId !== undefined && routeId.startsWith('auth.'))
+    return 'authentication';
+  if (routeId !== undefined && routeId.startsWith('organizations.apiKeys.')) {
     return 'api_key_management';
   }
-  if (routeId?.startsWith('organizations.')) return 'organization_management';
+  if (routeId !== undefined && routeId.startsWith('organizations.'))
+    return 'organization_management';
 
   return undefined;
 }

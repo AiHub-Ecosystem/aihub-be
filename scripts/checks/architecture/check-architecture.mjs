@@ -165,7 +165,7 @@ export function collectSourceTextFailures(options) {
         scope = scope.parent;
       }
       while (scope !== undefined) {
-        if (timerWaitVariables.get(scope)?.has(node.text)) return true;
+        if (timerWaitVariables.get(scope)?.has(node.text) === true) return true;
         scope = scope.parent;
         while (scope !== undefined && !ts.isFunctionLike(scope)) {
           scope = scope.parent;
@@ -205,7 +205,7 @@ export function collectSourceTextFailures(options) {
         scope = scope.parent;
       }
       while (scope !== undefined) {
-        if (scopedNames.get(scope)?.has(name.text)) return true;
+        if (scopedNames.get(scope)?.has(name.text) === true) return true;
         scope = scope.parent;
         while (scope !== undefined && !ts.isFunctionLike(scope)) {
           scope = scope.parent;
@@ -2363,7 +2363,7 @@ function main() {
     { cwd: root, stdio: 'inherit' },
   );
 
-  if (result.error) {
+  if (result.error !== undefined && result.error !== null) {
     console.error(
       `Could not start dependency-cruiser: ${result.error.message}`,
     );

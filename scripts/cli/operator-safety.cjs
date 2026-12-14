@@ -321,7 +321,7 @@ function previewOperatorMutation(command, options) {
   const [action, targetOption] = description;
   const target =
     targetOption === undefined ? undefined : options.get(targetOption);
-  if (targetOption !== undefined && !target?.trim()) {
+  if (targetOption !== undefined && (target?.trim() ?? '') === '') {
     throw new Error(`operator preview requires --${targetOption}`);
   }
   /** @param {string} name @param {string} value */

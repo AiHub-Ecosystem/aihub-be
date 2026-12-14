@@ -62,11 +62,11 @@ function controlledRedisClient(
   const base = new IoredisIdentityClient(client);
   return {
     get: (key) =>
-      controls.failReads
+      controls.failReads === true
         ? Promise.reject(new Error('Redis read unavailable'))
         : base.get(key),
     mget: (...keys) =>
-      controls.failReads
+      controls.failReads === true
         ? Promise.reject(new Error('Redis read unavailable'))
         : base.mget(...keys),
     pttl: base.pttl.bind(base),
@@ -74,7 +74,7 @@ function controlledRedisClient(
     del: base.del.bind(base),
     incr: base.incr.bind(base),
     eval: async (script, numberOfKeys, ...args) => {
-      if (controls.failInvalidation && script.includes("'DEL'")) {
+      if (controls.failInvalidation === true && script.includes("'DEL'")) {
         throw new Error('Redis invalidation unavailable');
       }
       if (

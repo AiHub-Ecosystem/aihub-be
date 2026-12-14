@@ -56,11 +56,13 @@ export interface StubState {
 
 export function required(name: string): string {
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} is required`);
+  if (value === undefined || value === '')
+    throw new Error(`${name} is required`);
   return value;
 }
 
 export function check(condition: unknown, message: string): asserts condition {
+  // oxlint-disable-next-line typescript/strict-boolean-expressions -- unknown must be checked for every falsy value, including 0 and NaN
   if (!condition) throw new Error(message);
 }
 
@@ -277,10 +279,13 @@ export async function request(
   } = {},
 ): Promise<HttpResult> {
   const headers: Record<string, string> = { host: API_HOST };
-  if (options.token) headers['authorization'] = `Bearer ${options.token}`;
-  if (options.apiKey) headers['x-api-key'] = options.apiKey;
-  if (options.assertion) headers['x-user-identity'] = options.assertion;
-  if (options.idempotencyKey)
+  if (options.token !== undefined && options.token !== '')
+    headers['authorization'] = `Bearer ${options.token}`;
+  if (options.apiKey !== undefined && options.apiKey !== '')
+    headers['x-api-key'] = options.apiKey;
+  if (options.assertion !== undefined && options.assertion !== '')
+    headers['x-user-identity'] = options.assertion;
+  if (options.idempotencyKey !== undefined && options.idempotencyKey !== '')
     headers['idempotency-key'] = options.idempotencyKey;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   const response = await new Promise<{ status: number; text: string }>(
@@ -446,7 +451,7 @@ export async function resetNMinusOneDatabase(database: Pool): Promise<void> {
     'SELECT active FROM pg_replication_slots WHERE slot_name = $1',
     ['aihub_email_delivery'],
   );
-  if (slots.rows[0]?.active) {
+  if (slots.rows[0]?.active === true) {
     throw new Error('N-1 reset cannot drop an active email replication slot');
   }
   if (slots.rows.length > 0) {

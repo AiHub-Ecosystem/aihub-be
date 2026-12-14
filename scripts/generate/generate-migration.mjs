@@ -45,7 +45,7 @@ if (!slug || !/^[a-z0-9_]+$/.test(slug)) {
   process.exit(1);
 }
 
-if (!process.env.DATABASE_URL) {
+if (process.env.DATABASE_URL === undefined || process.env.DATABASE_URL === '') {
   console.error(
     'DATABASE_URL must name a database already built from the current migrations; run `bun run migrate` first.',
   );

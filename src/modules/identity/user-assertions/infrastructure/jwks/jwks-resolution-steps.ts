@@ -62,7 +62,7 @@ export function resolveFreshCache(
   now: number,
   freshUntilElapsed?: number,
 ): PublicJsonWebKeySet | undefined {
-  if (forceRefresh || cached === undefined) {
+  if (forceRefresh === true || cached === undefined) {
     return undefined;
   }
   const fresh =

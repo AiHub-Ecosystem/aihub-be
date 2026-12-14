@@ -120,7 +120,7 @@ export class FakeClient {
     }) => {
       if (this.policy.failReads === true)
         throw new Error('connection terminated');
-      if (where.apiKeyId && typeof where.apiKeyId === 'object')
+      if (where.apiKeyId !== undefined && typeof where.apiKeyId === 'object')
         return this.policy.trialReserved ?? 0;
       if (typeof where.apiKeyId === 'string')
         return this.policy.reservedByKey?.[where.apiKeyId] ?? 0;

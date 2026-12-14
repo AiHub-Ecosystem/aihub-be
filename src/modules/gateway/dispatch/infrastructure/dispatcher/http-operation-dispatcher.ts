@@ -170,7 +170,7 @@ export class HttpOperationTransport<
           response = await this.circuitBreakers.execute(
             operationId,
             async () => {
-              if (!useDev) await call.onAttemptAdmitted?.();
+              if (useDev !== true) await call.onAttemptAdmitted?.();
               const deadlineMs = sandboxPractice
                 ? Math.max(
                     1,

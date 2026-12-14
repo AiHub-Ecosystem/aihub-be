@@ -66,7 +66,7 @@ function runProbe(endpoint: string): Promise<void> {
         // writes nothing, so the message must say it was the clock.
         reject(
           new Error(
-            error.killed
+            error.killed === true
               ? `probe exceeded ${PROBE_TIMEOUT_MS} ms and was killed (${error.signal ?? 'no signal'}): ${stderr}`
               : `probe failed: ${stderr}`,
           ),
@@ -150,7 +150,8 @@ describe('outbound trace context', () => {
       const headers = normalizeHeaders(request.headers);
       if (request.url === '/emails') resendRequests.push(headers);
       if (request.url === '/.well-known/jwks.json') jwksRequests.push(headers);
-      if (request.url?.startsWith('/grade')) aiServiceRequests.push(headers);
+      if (request.url !== undefined && request.url.startsWith('/grade'))
+        aiServiceRequests.push(headers);
       request.on('data', () => undefined);
       request.on('end', () => {
         response.statusCode = 200;

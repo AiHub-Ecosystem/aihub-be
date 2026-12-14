@@ -55,7 +55,7 @@ describe('email refund unresolved age query', () => {
           row.kind,
           createdAt,
           lastAttemptAt,
-          row.committed ? now : null,
+          row.committed === true ? now : null,
         ],
       );
     }

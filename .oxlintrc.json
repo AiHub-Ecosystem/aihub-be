@@ -89,7 +89,10 @@
     "typescript/switch-exhaustiveness-check": "error",
     "typescript/no-unnecessary-boolean-literal-compare": "error",
     "typescript/no-unnecessary-type-arguments": "error",
-    "typescript/no-unnecessary-type-assertion": "error"
+    "typescript/no-unnecessary-type-assertion": "error",
+    // A condition must say what it means: no truthiness on nullable strings,
+    // numbers or objects. Every existing site was made explicit.
+    "typescript/strict-boolean-expressions": "error"
   },
   "overrides": [
     {

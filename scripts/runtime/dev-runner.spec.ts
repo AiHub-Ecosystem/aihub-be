@@ -162,7 +162,7 @@ describe('dev runner graceful lifecycle', () => {
       const port = await new Promise<number>((resolve) => {
         child.stdout?.on('data', (d: unknown) => {
           const match = /PORT:(\d+)/.exec(String(d));
-          if (match?.[1]) resolve(Number(match[1]));
+          if (match?.[1] !== undefined) resolve(Number(match[1]));
         });
       });
 

@@ -753,7 +753,11 @@ function runSync(command, args) {
   });
   if (result.status !== 0) {
     throw new Error(
-      result.error?.message || result.stderr || `${command} failed`,
+      (result.error?.message ?? '') !== ''
+        ? result.error?.message
+        : (result.stderr ?? '') !== ''
+          ? result.stderr
+          : `${command} failed`,
     );
   }
   return result.stdout;
@@ -1352,7 +1356,7 @@ function routeSummary(metrics, name, logTiming, durationSeconds, isRecovery) {
       requestsPerSecond: round(goodputCount / durationSeconds, 2),
       deadlineMs: gradingRouteDeadlinesMs[name],
     };
-    if (isRecovery) {
+    if (isRecovery === true) {
       result.goodputBySecond = goodputCountsBySecond(
         metrics,
         name,

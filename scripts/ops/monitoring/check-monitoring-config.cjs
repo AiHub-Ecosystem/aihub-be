@@ -68,11 +68,18 @@ function serviceListenAddress(service) {
   const webAddress = command.find((value) =>
     value.startsWith('--web.listen-address='),
   );
-  if (webAddress) return webAddress.slice('--web.listen-address='.length);
+  if (webAddress !== undefined)
+    return webAddress.slice('--web.listen-address='.length);
 
   const bindAddress = command.find((value) => value.startsWith('--listen_ip='));
   const port = command.find((value) => value.startsWith('--port='));
-  if (!bindAddress || !port) return undefined;
+  if (
+    bindAddress === undefined ||
+    bindAddress === '' ||
+    port === undefined ||
+    port === ''
+  )
+    return undefined;
   return `${bindAddress.slice('--listen_ip='.length)}:${port.slice('--port='.length)}`;
 }
 
@@ -252,12 +259,17 @@ function validateExporterCompose(compose) {
 
   for (const name of EXPORTER_SERVICES) {
     const service = services[name];
-    if (!service) throw new Error(`${name} is missing from monitoring Compose`);
+    if (service === undefined)
+      throw new Error(`${name} is missing from monitoring Compose`);
     if (HOST_NETWORK_SERVICES.includes(name)) {
       if (service.network_mode !== 'host') {
         throw new Error(`${name} must use host networking`);
       }
-    } else if (service.network_mode || !service.networks) {
+    } else if (
+      service.network_mode !== undefined ||
+      service.networks === undefined ||
+      Object.keys(service.networks).length === 0
+    ) {
       throw new Error(`${name} must use its private Docker networks`);
     }
     if (name === 'prometheus-aihub') {
@@ -319,20 +331,20 @@ function validateExporterCompose(compose) {
     }
     if (
       name === 'cadvisor' &&
-      !service.volumes?.some(
+      service.volumes?.some(
         (volume) =>
           volume.target === '/var/run/docker.sock' && volume.read_only === true,
-      )
+      ) !== true
     ) {
       throw new Error('cadvisor Docker socket mount must be read-only');
     }
     if (
       name === 'cadvisor' &&
-      !service.volumes?.some(
+      service.volumes?.some(
         (volume) =>
           volume.target === '/run/containerd/containerd.sock' &&
           volume.read_only === true,
-      )
+      ) !== true
     ) {
       throw new Error('cadvisor containerd socket mount must be read-only');
     }
@@ -395,11 +407,11 @@ function validateExporterCompose(compose) {
         );
       }
       if (
-        !service.volumes?.some(
+        service.volumes?.some(
           (volume) =>
             volume.target === '/etc/prometheus/sandbox-targets' &&
             volume.read_only === true,
-        )
+        ) !== true
       ) {
         throw new Error(
           'prometheus-aihub must mount the optional Sandbox app targets read-only',
@@ -424,7 +436,7 @@ function validateExporterCompose(compose) {
       }
       continue;
     }
-    if (!ip || !isPrivateOrLoopbackIPv4(ip)) {
+    if (ip === undefined || ip === '' || !isPrivateOrLoopbackIPv4(ip)) {
       throw new Error(
         `${name} listener must use a private or loopback IPv4 address`,
       );
@@ -547,7 +559,9 @@ function runMonitoringChecks(
           ? result.stderr
           : result.stderr?.toString('utf8');
       const detail = result.error?.message ?? stderr?.trim().slice(0, 500);
-      throw new Error(`${step.label} failed${detail ? `: ${detail}` : ''}`);
+      throw new Error(
+        `${step.label} failed${detail === undefined ? '' : `: ${detail}`}`,
+      );
     }
     if (isCompose) {
       try {

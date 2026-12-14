@@ -295,7 +295,7 @@ export async function initOrganizationTestApp(
       genReqId: () => options.requestId ?? DEFAULT_REQUEST_ID,
     }),
   );
-  if (options.securityHeaders) {
+  if (options.securityHeaders === true) {
     registerSecurityHeaders(app.getHttpAdapter().getInstance());
   }
   await app.init();

@@ -15,7 +15,7 @@ export function ownerIssueNumbers(markdown) {
   const numbers = new Set();
   for (const line of markdown.split(/\r?\n/u)) {
     const rowId = /^\|\s*([A-Z]\d+)\s*\|/iu.exec(line)?.[1];
-    if (!rowId) continue;
+    if (rowId === undefined) continue;
 
     const lastSeparator = line.lastIndexOf('|');
     const statusSeparator = line.lastIndexOf('|', lastSeparator - 1);
@@ -99,7 +99,11 @@ function ownerIssueStates(numbers) {
       JSON.parse(raw)
     );
   const issues = response.data?.repository;
-  if (!issues || response.errors?.length) {
+  if (
+    issues === undefined ||
+    issues === null ||
+    (response.errors?.length ?? 0) > 0
+  ) {
     throw new Error('GitHub returned an invalid issue-state response');
   }
 
@@ -149,7 +153,7 @@ function main() {
 }
 
 if (
-  process.argv[1] &&
+  process.argv[1] !== undefined &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {

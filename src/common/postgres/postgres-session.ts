@@ -3,7 +3,7 @@ import ConnectionParameters from 'pg/lib/connection-parameters';
 
 export function utcPostgresConfig(config: PoolConfig): PoolConfig {
   const options = `${new ConnectionParameters(config).options ?? ''} -c TimeZone=UTC`;
-  if (!config.connectionString) {
+  if (config.connectionString === undefined || config.connectionString === '') {
     return { ...config, options };
   }
   const url = new URL(config.connectionString);

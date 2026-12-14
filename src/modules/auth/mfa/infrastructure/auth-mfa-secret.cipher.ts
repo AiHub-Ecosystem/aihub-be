@@ -80,7 +80,12 @@ function loadKeyring(options: AuthMfaCipherOptions): AuthMfaKeyring {
     const currentKeyId =
       options.values['AIHUB_AUTH_MFA_CURRENT_KEY_ID']?.trim();
     const rawKeys = options.values['AIHUB_AUTH_MFA_KEYS'];
-    if (!currentKeyId || !rawKeys)
+    if (
+      currentKeyId === undefined ||
+      currentKeyId === '' ||
+      rawKeys === undefined ||
+      rawKeys === ''
+    )
       throw internalError('Auth MFA keyring is incomplete');
     let keys: unknown;
     try {
@@ -94,7 +99,8 @@ function loadKeyring(options: AuthMfaCipherOptions): AuthMfaKeyring {
   }
 
   const path = options.secretsFile?.trim();
-  if (!path) throw internalError('AIHUB_AUTH_MFA_SECRETS_FILE is required');
+  if (path === undefined || path === '')
+    throw internalError('AIHUB_AUTH_MFA_SECRETS_FILE is required');
   let parsed: unknown;
   try {
     parsed = JSON.parse((options.readFile ?? readUtf8File)(path));

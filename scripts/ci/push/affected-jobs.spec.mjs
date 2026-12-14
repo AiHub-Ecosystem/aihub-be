@@ -103,7 +103,11 @@ await test('every verify-only check from #941 can select the static lane', () =>
 
 await test('a path no row claims runs every job instead of skipping', () => {
   const { jobs, fallback } = plan(['notes/scratch.txt']);
-  assert.ok(fallback, 'an unclassified path must report a fallback');
+  assert.equal(
+    fallback !== undefined,
+    true,
+    'an unclassified path must report a fallback',
+  );
   for (const job of CI_JOBS) assert.equal(jobs[job], true, job);
 });
 
@@ -139,7 +143,7 @@ await test('a degraded-mode matrix change runs the unit lane (#2019)', () => {
 
 await test('an empty change set runs every job', () => {
   const { jobs, fallback } = plan([]);
-  assert.ok(fallback);
+  assert.equal(fallback !== undefined, true);
   for (const job of CI_JOBS) assert.equal(jobs[job], true, job);
 });
 
@@ -160,17 +164,22 @@ await test('a push diffs before..after', () => {
 
 await test('an unresolvable base fails open', () => {
   for (const baseSha of [NULL, undefined, 'not-a-sha'])
-    assert.ok(diffRange({ event: 'push', baseSha, headSha: HEAD }).fallback);
-  assert.ok(
+    assert.equal(
+      diffRange({ event: 'push', baseSha, headSha: HEAD }).fallback !==
+        undefined,
+      true,
+    );
+  assert.equal(
     diffRange({ event: 'pull_request', baseSha: BASE, headSha: undefined })
-      .fallback,
+      .fallback !== undefined,
+    true,
   );
 });
 
 await test('a manual run fails open', () => {
   assert.ok(
     diffRange({ event: 'workflow_dispatch', baseSha: BASE, headSha: HEAD })
-      .fallback,
+      .fallback !== undefined,
   );
 });
 
@@ -242,8 +251,8 @@ await test('push and PR select the unit lane for Markdown consumed by unit specs
 await test('the CI aggregate requires success from the selected unit lane', () => {
   const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
   const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
-  assert.ok(run, 'the aggregate Bash step must exist');
-  const input = run.replace(/^ {10}/gm, '');
+  assert.notEqual(run, undefined, 'the aggregate Bash step must exist');
+  const input = (run ?? '').replace(/^ {10}/gm, '');
 
   const cases = /** @type {const} */ ([
     [GUIDE, 'success', 0],
@@ -300,8 +309,8 @@ await test('the CI aggregate requires success from the selected unit lane', () =
 await test('the CI aggregate requires release compatibility on main and a skip on other events', () => {
   const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
   const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
-  assert.ok(run);
-  const input = run.replace(/^ {10}/gm, '');
+  assert.notEqual(run, undefined);
+  const input = (run ?? '').replace(/^ {10}/gm, '');
   for (const [event, ref] of [
     ['push', 'refs/heads/main'],
     ['push', 'refs/heads/topic'],

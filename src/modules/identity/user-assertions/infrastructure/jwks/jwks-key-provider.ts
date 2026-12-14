@@ -147,7 +147,7 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
     );
     if (fresh !== undefined) return fresh;
     if (
-      !ctx.forceRefresh &&
+      ctx.forceRefresh !== true &&
       ctx.cached !== undefined &&
       ctx.cached.staleUntil > ctx.now
     ) {
@@ -188,7 +188,7 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
       );
       return translateJwksFetchError(
         error,
-        ctx.rejectOnRefreshFailure ? undefined : current.entry,
+        ctx.rejectOnRefreshFailure === true ? undefined : current.entry,
         this.now(),
       );
     }
@@ -231,8 +231,9 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
   ): Promise<PublicJsonWebKeySet> {
     try {
       const lock = await this.cache.tryAcquireRefresh(ctx.organizationId);
-      if (lock.available && !lock.acquired && ctx.forceRefresh) {
-        if (ctx.rejectOnRefreshFailure) throw identityProviderUnavailable();
+      if (lock.available && !lock.acquired && ctx.forceRefresh === true) {
+        if (ctx.rejectOnRefreshFailure === true)
+          throw identityProviderUnavailable();
         // Another process owns the refresh: serve the current cached set, or
         // an empty set the verifier rejects as an invalid assertion (a forged
         // entry reads back as no entry).
@@ -242,7 +243,7 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
         );
         return snapshot.entry?.jwks ?? { keys: [] };
       }
-      if (!lock.available && ctx.forceRefresh) {
+      if (!lock.available && ctx.forceRefresh === true) {
         if (
           remainingCooldown(
             this.localRefreshCooldown,
@@ -250,7 +251,8 @@ export class JwksKeyProvider implements JwksKeyProviderPort {
             this.now(),
           ) > 0
         ) {
-          if (ctx.rejectOnRefreshFailure) throw identityProviderUnavailable();
+          if (ctx.rejectOnRefreshFailure === true)
+            throw identityProviderUnavailable();
           return await this.currentKeys(ctx);
         }
         setCooldown(

@@ -77,11 +77,14 @@ async function pendingMigrations(pool) {
   return migrations.filter(({ filename }) => !appliedNames.has(filename));
 }
 
+const runtimeDatabaseScope =
+  process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '';
+
 const pool = new Pool({
   connectionString: databaseUrl,
   application_name:
     'aihub-be:' +
-    (process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production') +
+    (runtimeDatabaseScope === '' ? 'production' : runtimeDatabaseScope) +
     ':migration',
   max: 1,
   connectionTimeoutMillis: 1_000,

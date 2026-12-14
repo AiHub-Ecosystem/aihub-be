@@ -416,9 +416,11 @@ async function main(): Promise<void> {
   const writingUrl = process.env['DOWNSTREAM_AI_WRITING_URL'];
   const webhookUrl = process.env['CANARY_WEBHOOK_URL'];
   const resolvedWebhookUrl =
-    webhookUrl && webhookUrl.trim().length > 0 ? webhookUrl.trim() : undefined;
+    webhookUrl === undefined || webhookUrl.trim().length === 0
+      ? undefined
+      : webhookUrl.trim();
 
-  if (!writingUrl || writingUrl.trim().length === 0) {
+  if (writingUrl === undefined || writingUrl.trim().length === 0) {
     console.error(
       JSON.stringify({
         event: 'canary_ai_writing_startup_failed',

@@ -218,7 +218,7 @@ function appendEvaluateReasons(issue, reasons) {
 export function findViolations(issues) {
   const violations = [];
   for (const issue of issues) {
-    if (issue.pull_request) continue;
+    if (issue.pull_request !== undefined) continue;
     const labels = (issue.labels ?? []).map((label) => label.name);
     const roles = labels.filter((name) => CANONICAL_ROLES.includes(name));
     const priorities = labels.filter((name) => PRIORITY_RE.test(name));
@@ -228,7 +228,8 @@ export function findViolations(issues) {
       reasons.push(`multiple triage roles: ${roles.join(', ')}`);
     if (priorities.length > 1)
       reasons.push(`multiple priority labels: ${priorities.join(', ')}`);
-    if (!issue.milestone) reasons.push('no milestone');
+    if (issue.milestone === undefined || issue.milestone === null)
+      reasons.push('no milestone');
     if (roles.some((role) => READY_ROLES.has(role)) && priorities.length === 0)
       reasons.push('ready-for-* without a priority');
     appendEvaluateReasons(issue, reasons);
@@ -240,6 +241,7 @@ export function findViolations(issues) {
 
 /** @returns {string} */
 function repository() {
+  // oxlint-disable-next-line typescript/strict-boolean-expressions -- process is untyped in this .mjs
   if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
   return execFileSync(
     'gh',
@@ -306,10 +308,11 @@ function repoVariables(repo) {
 
 async function main() {
   const target = parseTarget(process.argv.slice(2));
-  const issues = target ? targetIssue(target) : fullIssues(repository());
+  const issues =
+    target !== undefined ? targetIssue(target) : fullIssues(repository());
   const violations = findViolations(issues);
   if (violations.length === 0) {
-    const count = issues.filter((i) => !i.pull_request).length;
+    const count = issues.filter((i) => i.pull_request === undefined).length;
     console.log(
       `issue-triage: OK — ${count} open issues each have a milestone, one triage role, and a priority where ready.`,
     );

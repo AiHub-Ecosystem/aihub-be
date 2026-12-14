@@ -400,8 +400,13 @@ await test('CodeRabbit config is generated and has disjoint owner scopes', async
     const matchedOwners = entries.filter(({ path: pattern }) =>
       matchesGlob(path, pattern),
     );
-    assert.equal(matchedOwners.length, owner ? 1 : 0, `${path} scope count`);
-    if (owner) assert.ok(matchedOwners[0]?.instructions.includes(owner), path);
+    assert.equal(
+      matchedOwners.length,
+      owner === undefined ? 0 : 1,
+      `${path} scope count`,
+    );
+    if (owner !== undefined)
+      assert.ok(matchedOwners[0]?.instructions.includes(owner), path);
   }
 
   for (const file of new Set([
@@ -416,6 +421,7 @@ await test('CodeRabbit config is generated and has disjoint owner scopes', async
   }
 
   for (const file of trackedPaths.filter(
+    /** @param {string} path */
     (path) =>
       path.startsWith('src/modules/identity/') &&
       !path.includes('/presentation/') &&
@@ -438,6 +444,6 @@ await test('CodeRabbit config is generated and has disjoint owner scopes', async
   assert.ok(
     entries
       .find(({ instructions }) => instructions.includes('scripts/checks'))
-      ?.instructions.includes('check:changed and `bun run verify`'),
+      ?.instructions.includes('check:changed and `bun run verify`') === true,
   );
 });

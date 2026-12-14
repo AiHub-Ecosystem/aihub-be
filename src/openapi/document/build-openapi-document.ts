@@ -61,7 +61,11 @@ function addPublicRoute(
 // Manual because a generated HEAD operation needs bodyless copies of each GET response.
 function addHeadOperations(paths: Record<string, unknown>): void {
   for (const pathItem of Object.values(paths)) {
-    if (!isRecord(pathItem) || !isRecord(pathItem['get']) || pathItem['head']) {
+    if (
+      !isRecord(pathItem) ||
+      !isRecord(pathItem['get']) ||
+      pathItem['head'] !== undefined
+    ) {
       continue;
     }
 

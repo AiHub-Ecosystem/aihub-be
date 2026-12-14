@@ -74,7 +74,8 @@ describe('PgBouncer metrics exporter', () => {
     const port = await new Promise<number>((resolve) => {
       exporter.server.listen(0, '127.0.0.1', () => {
         const address = exporter.server.address();
-        if (address && typeof address !== 'string') resolve(address.port);
+        if (address !== null && typeof address !== 'string')
+          resolve(address.port);
       });
     });
 

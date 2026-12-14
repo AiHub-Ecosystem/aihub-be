@@ -13,9 +13,10 @@ export function bashExecutable(): string {
     ?.split(delimiter)
     .map((directory) => join(directory, 'git.exe'))
     .find(existsSync);
-  const gitBash = gitPath
-    ? resolve(dirname(gitPath), '..', 'bin', 'bash.exe')
-    : undefined;
+  const gitBash =
+    gitPath !== undefined
+      ? resolve(dirname(gitPath), '..', 'bin', 'bash.exe')
+      : undefined;
 
-  return gitBash && existsSync(gitBash) ? gitBash : 'bash';
+  return gitBash !== undefined && existsSync(gitBash) ? gitBash : 'bash';
 }

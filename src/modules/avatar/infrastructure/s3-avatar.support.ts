@@ -50,10 +50,12 @@ export async function* listBucketObjects(
     const next = page.NextContinuationToken;
     if (
       (page.IsTruncated === true
-        ? !next || seen.has(next)
+        ? next === undefined || seen.has(next)
         : next !== undefined) ||
       (deadline !== undefined && typeof page.IsTruncated !== 'boolean') ||
-      (page.Contents ?? []).some((object) => !object.Key)
+      (page.Contents ?? []).some(
+        (object) => object.Key === undefined || object.Key === '',
+      )
     ) {
       throw objectStorageUnavailable(
         'AVATAR_STORAGE_UNAVAILABLE',

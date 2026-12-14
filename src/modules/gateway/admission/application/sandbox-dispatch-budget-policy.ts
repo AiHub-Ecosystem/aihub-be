@@ -60,7 +60,8 @@ export function sandboxReservationPolicy(input: {
   readonly accountCreatorId: string | undefined;
 } {
   const pool =
-    input.heldPool ?? (input.organization?.standing ? 'standing' : 'customer');
+    input.heldPool ??
+    (input.organization?.standing === true ? 'standing' : 'customer');
   if (pool !== 'customer' && pool !== 'standing')
     throw sandboxPolicyUnavailable();
   const accountCapped = !input.isTrial && pool === 'customer';
@@ -122,9 +123,10 @@ export function sandboxDispatchRefusal(
   const standingPoolLimit =
     input.standingPoolLimit ?? SANDBOX_STANDING_MONTHLY_RESERVE;
   const keyUnits = input.trial
-    ? input.trial.keyCount - (input.trial.alreadyReserved ? 1 : 0)
+    ? input.trial.keyCount - (input.trial.alreadyReserved === true ? 1 : 0)
     : 0;
-  if (input.trial && keyUnits >= SANDBOX_TRIAL_KEY_LIMIT) return 'key_limit';
+  if (input.trial !== undefined && keyUnits >= SANDBOX_TRIAL_KEY_LIMIT)
+    return 'key_limit';
   if (input.organizationCount >= input.organizationLimit)
     return 'organization_limit';
   if (

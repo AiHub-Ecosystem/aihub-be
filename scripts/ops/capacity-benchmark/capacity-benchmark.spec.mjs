@@ -462,7 +462,7 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
   /** @type {import('./support/capacity-benchmark-utils.mjs').BenchmarkReport} */
   const measured = report(1, 10, 'sufficient');
   const [baseline] = measured.runs;
-  assert.ok(baseline);
+  assert.notEqual(baseline, undefined);
   const overload = structuredClone(baseline);
   overload.label = 'mixed_grading overload at 48 offered requests/s';
   overload.offeredRateRps = 48;

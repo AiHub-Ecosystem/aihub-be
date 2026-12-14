@@ -1,9 +1,10 @@
 import { isSafeObjectKey } from '@/modules/uploads/public';
 
 export function validBaseUrl(value: string | undefined): URL | undefined {
-  if (!value?.trim()) return undefined;
+  const trimmed = value?.trim() ?? '';
+  if (trimmed === '') return undefined;
   try {
-    const url = new URL(value);
+    const url = new URL(trimmed);
     if (
       url.protocol !== 'https:' ||
       url.username !== '' ||

@@ -22,13 +22,13 @@ function parseActiveRevisions(status) {
       throw new Error('refusing deployment with unresolved Sandbox routing');
     }
     const tier = /^(production|sandbox)\b/.exec(line)?.[1];
-    if (!tier) continue;
+    if (tier === undefined) continue;
     if (tier === 'sandbox' && /^sandbox disabled$/.test(line)) continue;
     if (seen.has(tier))
       throw new Error(`duplicate ${tier} revision in host status`);
     seen.add(tier);
     const sha = /\bsha=([a-f0-9]{40})\b/.exec(line)?.[1];
-    if (!sha)
+    if (sha === undefined)
       throw new Error(`${tier} revision is missing or invalid in host status`);
     revisions.push(sha);
   }
@@ -77,7 +77,10 @@ function validateDeployTarget({ targetSha, mainSha, activeShas, cwd }) {
       ['merge-base', '--is-ancestor', targetSha, activeSha],
       { cwd, stdio: 'ignore' },
     );
-    if (result.error || (result.status !== 0 && result.status !== 1)) {
+    if (
+      (result.error !== undefined && result.error !== null) ||
+      (result.status !== 0 && result.status !== 1)
+    ) {
       throw new Error(
         `could not compare deploy target with active revision ${activeSha}`,
       );
@@ -184,7 +187,10 @@ function describeDeployTarget({ targetSha, mainSha, cwd }) {
     ['merge-base', '--is-ancestor', targetSha, mainSha],
     { cwd, stdio: 'ignore' },
   );
-  if (result.error || (result.status !== 0 && result.status !== 1)) {
+  if (
+    (result.error !== undefined && result.error !== null) ||
+    (result.status !== 0 && result.status !== 1)
+  ) {
     throw new Error(
       `could not compare deploy target ${targetSha} with current main ${mainSha}`,
     );
@@ -214,9 +220,11 @@ if (require.main === module) {
   try {
     const [targetSha, mainSha, mode, ...extra] = process.argv.slice(2);
     if (
-      !targetSha ||
-      !mainSha ||
-      extra.length ||
+      targetSha === undefined ||
+      targetSha === '' ||
+      mainSha === undefined ||
+      mainSha === '' ||
+      extra.length > 0 ||
       (mode !== '--classify' && mode.split(',').some((sha) => !isSha(sha)))
     ) {
       throw new Error(

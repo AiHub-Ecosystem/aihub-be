@@ -24,7 +24,8 @@ export function evalApiKeyCacheFenceScript(
   },
 ): Promise<number> | undefined {
   if (script === options.invalidateScript) {
-    if (options.failDeletes) return Promise.reject(new Error('redis down'));
+    if (options.failDeletes === true)
+      return Promise.reject(new Error('redis down'));
     const keys = args.slice(0, numberOfKeys).map(String);
     const ttlSeconds = Number(args[numberOfKeys]);
     const tombstoneValue = String(args[numberOfKeys + 1]);
@@ -43,7 +44,8 @@ export function evalApiKeyCacheFenceScript(
   }
 
   if (script === options.fencedSetScript && numberOfKeys === 2) {
-    if (options.failWrites) return Promise.reject(new Error('redis down'));
+    if (options.failWrites === true)
+      return Promise.reject(new Error('redis down'));
     const recordKey = String(args[0]);
     const tombstoneKey = String(args[1]);
     const serialized = String(args[2]);

@@ -8,7 +8,8 @@ function isRecord(value) {
 }
 
 const compatibilityDir = process.env.AIHUB_COMPAT_DIR;
-if (!compatibilityDir) throw new Error('AIHUB_COMPAT_DIR is required');
+if (compatibilityDir === undefined || compatibilityDir === '')
+  throw new Error('AIHUB_COMPAT_DIR is required');
 
 /** @type {unknown} */
 const gradeResponse = JSON.parse(
@@ -80,7 +81,7 @@ const resend = createHttpsServer(
         if (!isRecord(parsed)) throw new Error('invalid provider request');
         const content = `${typeof parsed.html === 'string' ? parsed.html : ''}\n${typeof parsed.text === 'string' ? parsed.text : ''}`;
         const match = /\/verify-email\?token=([^&\s"'<>]+)/u.exec(content);
-        if (match?.[1]) {
+        if (match?.[1] !== undefined) {
           verificationToken = decodeURIComponent(match[1]);
         }
         emailCalls.push(revision);

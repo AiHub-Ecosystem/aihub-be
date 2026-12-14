@@ -58,7 +58,12 @@ function attributes(source) {
 /** @param {string | undefined} value */
 function normalizeFile(value) {
   const file = value?.replaceAll('\\', '/').replace(/^\.\//, '');
-  if (!file || file.startsWith('/') || file.split('/').includes('..')) {
+  if (
+    file === undefined ||
+    file === '' ||
+    file.startsWith('/') ||
+    file.split('/').includes('..')
+  ) {
     return null;
   }
   return file;
@@ -78,7 +83,7 @@ function parseJUnitReport(xml) {
   )) {
     const fields = attributes(match[1] ?? '');
     const file = normalizeFile(fields.file);
-    if (!file) continue;
+    if (file === null) continue;
 
     const name = fields.name ?? 'unnamed test';
     const className = fields.classname ?? '';
@@ -114,7 +119,7 @@ function parseJUnitReport(xml) {
     const fields = attributes(match[1] ?? '');
     const file = normalizeFile(fields.file);
     const failures = Number(fields.failures ?? 0) + Number(fields.errors ?? 0);
-    if (file && failures > 0) failedFiles.add(file);
+    if (file !== null && failures > 0) failedFiles.add(file);
   }
 
   return { cases, failedFiles: [...failedFiles].sort() };
@@ -154,7 +159,9 @@ function exemptionFor(testCase, exemptions) {
     (exemption) =>
       exemption.file === testCase.file &&
       exemption.name === testCase.name &&
-      (!exemption.className || exemption.className === testCase.className),
+      (exemption.className === undefined ||
+        exemption.className === '' ||
+        exemption.className === testCase.className),
   );
 }
 
@@ -214,7 +221,7 @@ function createFlakyReport(attempts, options = {}) {
     baseline
       .filter((testCase) => {
         const statuses = resultsById.get(testCase.id)?.statuses;
-        return statuses?.has('failed') && statuses.has('passed');
+        return statuses?.has('failed') === true && statuses.has('passed');
       })
       .map((testCase) => testCase.id),
   );

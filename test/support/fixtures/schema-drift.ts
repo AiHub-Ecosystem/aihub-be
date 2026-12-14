@@ -144,7 +144,7 @@ function walk(
   }
   if (theirs.values !== undefined && mine.values !== undefined) {
     const missing = theirs.values.filter(
-      (value) => !mine.values?.includes(value),
+      (value) => mine.values?.includes(value) !== true,
     );
     if (missing.length > 0) {
       found.push({

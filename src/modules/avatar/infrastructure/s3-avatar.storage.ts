@@ -74,7 +74,9 @@ export class S3AvatarStorage implements AvatarStoragePort {
     const environment = options.environment ?? 'production';
     const bucket = avatarBucketFor(environment, options.bucket);
     const defaultStagingBucket = AVATAR_STAGING_BUCKETS[environment];
-    const stagingBucket = options.stagingBucket?.trim() || defaultStagingBucket;
+    const trimmedStaging = options.stagingBucket?.trim() ?? '';
+    const stagingBucket =
+      trimmedStaging === '' ? defaultStagingBucket : trimmedStaging;
 
     if (
       sharedClient !== undefined &&

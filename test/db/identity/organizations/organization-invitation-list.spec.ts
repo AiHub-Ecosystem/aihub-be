@@ -441,9 +441,10 @@ describe('Organization Invitation List keyset pagination over PostgreSQL', () =>
     let nextCursor: string | null = null;
 
     do {
-      const query = nextCursor
-        ? `?limit=2&cursor=${encodeURIComponent(nextCursor)}`
-        : '?limit=2';
+      const query =
+        nextCursor !== null
+          ? `?limit=2&cursor=${encodeURIComponent(nextCursor)}`
+          : '?limit=2';
       const res = await listInvitations(ownerId, ORGANIZATION_ID, query);
       expect(res.statusCode).toBe(200);
       const body = invitationListBody(res);

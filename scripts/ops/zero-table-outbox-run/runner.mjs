@@ -145,7 +145,7 @@ async function runScenario(
     let produced = 0;
     let productionDurationMs = 0;
     while (produced < events) {
-      if (consumerError) throw consumerError;
+      if (consumerError !== undefined) throw consumerError;
       if (pending.size >= concurrency) await Promise.race(pending);
       const due = start + (produced * 1_000) / rate;
       if (due > performance.now()) await delay(due - performance.now());
@@ -167,9 +167,13 @@ async function runScenario(
     await Promise.all(pending);
     productionDurationMs = performance.now() - start;
     const drainDeadline = Date.now() + 120_000;
-    while (consumed < events && !consumerError && Date.now() < drainDeadline)
+    while (
+      consumed < events &&
+      consumerError === undefined &&
+      Date.now() < drainDeadline
+    )
       await delay(50);
-    if (consumerError) throw consumerError;
+    if (consumerError !== undefined) throw consumerError;
     if (consumed !== events)
       throw new Error(
         `${mode} consumed ${consumed} of ${events} events before timeout`,
@@ -227,7 +231,7 @@ async function runScenario(
 async function main() {
   const options = parseOptions(process.argv.slice(2));
   const connectionString = process.env.AIHUB_OUTBOX_EVAL_DATABASE_URL;
-  if (!connectionString)
+  if (connectionString === undefined || connectionString === '')
     throw new Error(
       'Set AIHUB_OUTBOX_EVAL_DATABASE_URL to the isolated local database',
     );

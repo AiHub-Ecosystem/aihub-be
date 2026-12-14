@@ -67,7 +67,7 @@ describe('CI push path filter', () => {
 
   it('runs CI when a docs-only push changes a Markdown input read by a test', () => {
     const markdownInput = markdownInputs[0];
-    if (!markdownInput)
+    if (markdownInput === undefined)
       throw new Error('expected at least one test-read Markdown input');
     expect(pushRunsCi([markdownInput])).toBe(true);
   });

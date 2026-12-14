@@ -83,7 +83,7 @@ for (const file of collectFiles(srcDir)) {
     continue;
   }
   const message = violation(rel, lines);
-  if (message) {
+  if (message !== undefined) {
     console.error(`${rel}: ${message}`);
     failed = true;
   } else if (lines >= WARN_LINES) {

@@ -53,10 +53,16 @@ if (
     );
     const provenance = `${baseline.provenance}\n`;
     process.stdout.write(provenance);
-    if (process.env.GITHUB_STEP_SUMMARY) {
+    if (
+      process.env.GITHUB_STEP_SUMMARY !== undefined &&
+      process.env.GITHUB_STEP_SUMMARY !== ''
+    ) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, provenance);
     }
-    if (process.env.GITHUB_OUTPUT) {
+    if (
+      process.env.GITHUB_OUTPUT !== undefined &&
+      process.env.GITHUB_OUTPUT !== ''
+    ) {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
         `sha=${'sha' in baseline ? baseline.sha : ''}\nbootstrap=${'bootstrap' in baseline}\n`,

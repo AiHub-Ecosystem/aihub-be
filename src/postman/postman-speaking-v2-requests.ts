@@ -79,21 +79,22 @@ interface V2Request {
 
 function item(request: V2Request): Record<string, unknown> {
   const writes = request.method === 'POST';
-  const headers = request.noAuth
-    ? []
-    : [
-        IDENTITY_HEADER,
-        ...(writes && request.body?.['mode'] === 'raw'
-          ? [JSON_BODY_HEADER]
-          : []),
-        ...(writes ? [IDEMPOTENCY_HEADER] : []),
-      ];
+  const headers =
+    request.noAuth === true
+      ? []
+      : [
+          IDENTITY_HEADER,
+          ...(writes && request.body?.['mode'] === 'raw'
+            ? [JSON_BODY_HEADER]
+            : []),
+          ...(writes ? [IDEMPOTENCY_HEADER] : []),
+        ];
   return {
     name: request.name,
     request: {
       method: request.method,
       header: headers,
-      ...(request.noAuth ? { auth: { type: 'noauth' } } : {}),
+      ...(request.noAuth === true ? { auth: { type: 'noauth' } } : {}),
       body: request.body,
       url: `{{baseUrl}}${request.path}`,
       description: request.description,

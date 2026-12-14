@@ -86,9 +86,9 @@ export function createSandboxTestPool(): Pool {
 }
 
 export function sandboxTestRedisUrl(): string {
+  const configured = process.env['SANDBOX_TEST_REDIS_URL']?.trim() ?? '';
   const url = new URL(
-    process.env['SANDBOX_TEST_REDIS_URL']?.trim() ||
-      'redis://127.0.0.1:6379/14',
+    configured === '' ? 'redis://127.0.0.1:6379/14' : configured,
   );
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (

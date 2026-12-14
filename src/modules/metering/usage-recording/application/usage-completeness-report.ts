@@ -84,9 +84,10 @@ function safeDatabaseErrorDiagnostic(error: unknown): string | undefined {
   const type = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
     ? error.name
     : undefined;
-  const details = [code && `code=${code}`, type && `type=${type}`].filter(
-    (detail): detail is string => detail !== undefined,
-  );
+  const details = [
+    code === undefined ? undefined : `code=${code}`,
+    type === undefined ? undefined : `type=${type}`,
+  ].filter((detail): detail is string => detail !== undefined);
   return details.length > 0 ? details.join(' ') : undefined;
 }
 
@@ -99,7 +100,7 @@ export class UsageReportDatabaseError extends UsageReportError {
     const message = `usage completeness report database ${operation} failed`;
     super(
       'USAGE_REPORT_DATABASE_FAILURE',
-      diagnostic ? `${message} (${diagnostic})` : message,
+      diagnostic === undefined ? message : `${message} (${diagnostic})`,
     );
     this.name = UsageReportDatabaseError.name;
   }

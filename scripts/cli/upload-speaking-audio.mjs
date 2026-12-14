@@ -56,7 +56,8 @@ function option(name) {
 /** @param {string} name @returns {string} */
 function required(name) {
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`${name} is required`);
+  if (value === undefined || value === '')
+    throw new Error(`${name} is required`);
   return value;
 }
 
@@ -97,7 +98,13 @@ function storageConfig() {
   ) {
     throw new Error('SEAWEEDFS_ENDPOINT_URL must be https://s3.wispace.app');
   }
-  if (!bucket || !region) throw new Error('bucket and region are required');
+  if (
+    bucket === undefined ||
+    bucket === '' ||
+    region === undefined ||
+    region === ''
+  )
+    throw new Error('bucket and region are required');
 
   return {
     endpoint,
@@ -129,7 +136,8 @@ async function sourceObjects(source) {
     }
 
     const file = entries[0];
-    if (!file) throw new Error(`Expected one audio file in ${directoryPath}`);
+    if (file === undefined)
+      throw new Error(`Expected one audio file in ${directoryPath}`);
     const match = /^Part([123]) - (.+)\.(mp3|webm)$/i.exec(file.name);
     if (!match || match[2] !== directory.name) {
       throw new Error(

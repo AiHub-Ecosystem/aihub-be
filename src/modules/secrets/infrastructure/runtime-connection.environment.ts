@@ -136,8 +136,14 @@ export function loadRuntimeConnectionEnvironment(
     scope === 'sandbox' ? 'sandbox_url' : 'url',
     scope === 'sandbox' ? 'sandbox database URL' : 'database URL',
   );
+  const trimmedControlPlaneDatabaseUrl =
+    env['CONTROL_PLANE_DATABASE_URL']?.trim() ?? '';
   const directControlPlaneDatabaseUrl =
-    env['CONTROL_PLANE_DATABASE_URL']?.trim() || directDatabaseUrl;
+    trimmedControlPlaneDatabaseUrl === ''
+      ? directDatabaseUrl
+      : trimmedControlPlaneDatabaseUrl;
+  const trimmedControlPlaneReadDatabaseUrl =
+    env['CONTROL_PLANE_READ_DATABASE_URL']?.trim() ?? '';
   const directControlPlaneReadDatabaseUrl =
     scope === 'sandbox'
       ? requiredRecordString(
@@ -145,8 +151,9 @@ export function loadRuntimeConnectionEnvironment(
           'sandbox_control_plane_read_url',
           'sandbox control-plane read URL',
         )
-      : env['CONTROL_PLANE_READ_DATABASE_URL']?.trim() ||
-        directControlPlaneDatabaseUrl;
+      : trimmedControlPlaneReadDatabaseUrl === ''
+        ? directControlPlaneDatabaseUrl
+        : trimmedControlPlaneReadDatabaseUrl;
   const directEmailBudgetDatabaseUrl = requiredRecordString(
     database,
     'email_send_budget_url',
@@ -192,7 +199,7 @@ export function loadRuntimeConnectionEnvironment(
       )
     : directEmailBudgetDatabaseUrl;
   const emailWalPath = env['AIHUB_EMAIL_WAL_SECRETS_FILE']?.trim();
-  if (emailWalPath) {
+  if (emailWalPath !== undefined && emailWalPath !== '') {
     let emailWalRaw: string;
     try {
       emailWalRaw = (options.readFile ?? readUtf8File)(emailWalPath);
@@ -376,7 +383,8 @@ function resolveScope(
 }
 
 function parsePoolerEnabled(value: string | undefined): boolean {
-  const normalized = value?.trim() || 'false';
+  const trimmed = value?.trim() ?? '';
+  const normalized = trimmed === '' ? 'false' : trimmed;
   if (normalized === 'true') return true;
   if (normalized === 'false') return false;
   throw configurationError('AIHUB_DATABASE_POOLER_ENABLED is invalid');

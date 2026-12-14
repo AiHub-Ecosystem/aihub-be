@@ -13,7 +13,7 @@
  * @returns {readonly string[]}
  */
 function knipCacheArgs(env) {
-  return env.CI ? [] : ['--cache'];
+  return env.CI === undefined || env.CI === '' ? ['--cache'] : [];
 }
 
 module.exports = { knipCacheArgs };

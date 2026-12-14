@@ -113,7 +113,10 @@ export function audioMultipartBody(
       fieldName: 'audio',
       blob: audio.blob,
       filename: audio.filename,
-      contentType: audio.contentType || 'application/octet-stream',
+      contentType:
+        audio.contentType === undefined || audio.contentType === ''
+          ? 'application/octet-stream'
+          : audio.contentType,
     },
   };
 }

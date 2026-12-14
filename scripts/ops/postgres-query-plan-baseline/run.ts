@@ -27,8 +27,9 @@ function localAdminUrl(): string {
     );
   }
 
+  const configuredAdminUrl = process.env['DB_LANE_ADMIN_URL']?.trim() ?? '';
   const connectionString =
-    process.env['DB_LANE_ADMIN_URL']?.trim() || DEFAULT_ADMIN_URL;
+    configuredAdminUrl === '' ? DEFAULT_ADMIN_URL : configuredAdminUrl;
   const url = new URL(connectionString);
   if (
     !['postgres:', 'postgresql:'].includes(url.protocol) ||

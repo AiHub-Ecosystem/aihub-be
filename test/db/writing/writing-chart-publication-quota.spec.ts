@@ -102,7 +102,7 @@ async function waitForPublicationLockWaiter(): Promise<void> {
           AND query LIKE '%pg_advisory_xact_lock(hashtextextended%'
       ) AS waiting
     `);
-    if (result.rows[0]?.waiting) return;
+    if (result.rows[0]?.waiting === true) return;
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
   throw new Error('publication transaction did not reach its advisory lock');

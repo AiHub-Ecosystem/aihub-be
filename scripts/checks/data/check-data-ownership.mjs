@@ -36,10 +36,10 @@ for (const line of schema.split(/\r?\n/)) {
     const tm = /@@map\("([^"]+)"\)/.exec(line);
     if (tm) current.table = tm[1];
     if (/^\s*\}/.test(line)) {
-      if (!current.table) {
+      if (current.table === undefined || current.table === '') {
         current.table = current.model.replace(
           /([A-Z])/g,
-          (c, i) => (i ? '_' : '') + c.toLowerCase(),
+          (c, i) => (i > 0 ? '_' : '') + c.toLowerCase(),
         );
       }
       if (current.owner === null) {

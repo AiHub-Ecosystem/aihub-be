@@ -202,12 +202,14 @@ async function probeRuntimeDependencies({
   fetchImpl = fetch,
   connect = probeDependencyUrl,
 } = {}) {
-  const expectedTier = env.AIHUB_EXPECTED_RUNTIME_TIER?.trim() || undefined;
+  const configuredTier = env.AIHUB_EXPECTED_RUNTIME_TIER?.trim() ?? '';
+  const expectedTier = configuredTier === '' ? undefined : configuredTier;
   const readiness = await probeReadiness(fetchImpl, expectedTier);
   const downstream = await Promise.all(
     DOWNSTREAMS.map(async ([name, variable]) => {
       const value = env[variable];
-      if (!value) return { name, ok: false, result: 'CONFIG_MISSING' };
+      if (value === undefined || value === '')
+        return { name, ok: false, result: 'CONFIG_MISSING' };
       return { name, ...(await connect(value)) };
     }),
   );

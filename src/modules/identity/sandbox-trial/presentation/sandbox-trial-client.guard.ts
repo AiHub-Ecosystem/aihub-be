@@ -28,12 +28,17 @@ export class SandboxTrialClientGuard implements CanActivate {
     const presented = clientSecretFrom(request);
     const root = this.secret.resolve();
     // Keep the issuance credential distinct from the Web Session credential.
-    const expected = root
-      ? createHmac('sha256', root)
-          .update('aihub-sandbox-trial-issuance:v1')
-          .digest('base64url')
-      : undefined;
-    if (!expected || !presented || !constantTimeEquals(presented, expected)) {
+    const expected =
+      root !== undefined && root !== ''
+        ? createHmac('sha256', root)
+            .update('aihub-sandbox-trial-issuance:v1')
+            .digest('base64url')
+        : undefined;
+    if (
+      expected === undefined ||
+      presented === undefined ||
+      !constantTimeEquals(presented, expected)
+    ) {
       recordSandboxTrialIssuance('invalid_client');
       throw clientSecretMissingOrInvalid();
     }

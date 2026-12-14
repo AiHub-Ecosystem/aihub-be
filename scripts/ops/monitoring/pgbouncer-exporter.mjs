@@ -125,7 +125,12 @@ function nonNegativeNumber(value) {
 function readConfiguration() {
   const credentialsPath = process.env.AIHUB_PGBOUNCER_METRICS_CREDENTIALS_FILE;
   const configPath = process.env.AIHUB_PGBOUNCER_CONFIG_FILE;
-  if (!credentialsPath || !configPath) {
+  if (
+    credentialsPath === undefined ||
+    credentialsPath === '' ||
+    configPath === undefined ||
+    configPath === ''
+  ) {
     throw new Error('PgBouncer metrics configuration is missing');
   }
   /** @type {unknown} */

@@ -44,7 +44,7 @@ function stepRun(block, name) {
     .split(`      - name: ${name}\n`)[1]
     ?.split('\n      - name:')[0];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1];
-  assert.ok(run, `Missing ${name} script`);
+  assert.ok(run !== undefined, `Missing ${name} script`);
   return run.replace(/^ {10}/gm, '');
 }
 
@@ -236,9 +236,9 @@ void test('the host reader distinguishes a reported unknown slot from SSH or rev
       },
     });
     assert.ifError(result.error);
-    assert.equal(result.status, expected ? 0 : 1, result.stderr);
+    assert.equal(result.status, expected === undefined ? 1 : 0, result.stderr);
     assert.equal(existsSync(artifact), expected !== undefined);
-    if (expected)
+    if (expected !== undefined)
       assert.equal(readFileSync(artifact, 'utf8'), `${expected}\ndisabled\n`);
   }
 });

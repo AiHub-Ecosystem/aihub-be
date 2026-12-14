@@ -45,11 +45,11 @@ function clientFor(
 ): RedisIdentityClient {
   return {
     get: (key) =>
-      options.failReads
+      options.failReads === true
         ? Promise.reject(new Error('Redis read unavailable'))
         : client.get(key),
     mget: (...keys) =>
-      options.failReads
+      options.failReads === true
         ? Promise.reject(new Error('Redis read unavailable'))
         : client.mget(...keys),
     pttl: async (key) => {
@@ -61,12 +61,12 @@ function clientFor(
         ? client.set(key, value, mode, seconds)
         : client.set(key, value, mode, seconds, condition),
     del: (...keys) =>
-      options.failDelete
+      options.failDelete === true
         ? Promise.reject(new Error('Redis delete unavailable'))
         : client.del(...keys),
     incr: (key) => client.incr(key),
     eval: (script, numberOfKeys, ...args) =>
-      options.failDelete && script.includes("'DEL'")
+      options.failDelete === true && script.includes("'DEL'")
         ? Promise.reject(new Error('Redis invalidation unavailable'))
         : client.eval(script, numberOfKeys, ...args).then(numberReply),
     expire: (key, seconds) => client.expire(key, seconds),

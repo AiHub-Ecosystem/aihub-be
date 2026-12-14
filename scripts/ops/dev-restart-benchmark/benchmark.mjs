@@ -114,14 +114,14 @@ export async function withBenchmarkCleanup(resources, operation) {
   } catch (error) {
     cleanupError = error;
   }
-  if (operationError && cleanupError) {
+  if (operationError !== undefined && cleanupError !== undefined) {
     throw new AggregateError(
       [operationError, cleanupError],
       'The benchmark failed and cleanup was incomplete.',
     );
   }
-  if (operationError) throw operationError;
-  if (cleanupError) throw cleanupError;
+  if (operationError !== undefined) throw operationError;
+  if (cleanupError !== undefined) throw cleanupError;
   return /** @type {T} */ (result);
 }
 
@@ -130,7 +130,7 @@ async function cleanupBenchmark({ child, workspaceRoot, tempParent }) {
   /** @type {unknown} */
   let cleanupError;
   try {
-    if (workspaceRoot) {
+    if (workspaceRoot !== undefined && workspaceRoot !== '') {
       const runnerPidFile = path.join(workspaceRoot, '.dev-runner.pid');
       if (existsSync(runnerPidFile)) {
         try {
@@ -155,7 +155,7 @@ async function cleanupBenchmark({ child, workspaceRoot, tempParent }) {
   } catch (error) {
     cleanupError = error;
   }
-  if (workspaceRoot) {
+  if (workspaceRoot !== undefined && workspaceRoot !== '') {
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline) {
       try {
@@ -163,39 +163,43 @@ async function cleanupBenchmark({ child, workspaceRoot, tempParent }) {
         break;
       } catch (error) {
         if (Date.now() >= deadline - 200) {
-          cleanupError = cleanupError
-            ? new AggregateError(
-                [cleanupError, error],
-                'Could not remove benchmark files.',
-              )
-            : error;
+          cleanupError =
+            cleanupError !== undefined
+              ? new AggregateError(
+                  [cleanupError, error],
+                  'Could not remove benchmark files.',
+                )
+              : error;
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
   }
-  if (tempParent) {
+  if (tempParent !== undefined && tempParent !== '') {
     try {
       rmdirSync(tempParent);
     } catch (error) {
       const code = /** @type {NodeJS.ErrnoException} */ (error).code;
       if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') {
-        cleanupError = cleanupError
-          ? new AggregateError(
-              [cleanupError, error],
-              'Could not remove benchmark temp folder.',
-            )
-          : error;
+        cleanupError =
+          cleanupError !== undefined
+            ? new AggregateError(
+                [cleanupError, error],
+                'Could not remove benchmark temp folder.',
+              )
+            : error;
       }
     }
   }
-  if (cleanupError) throw cleanupError;
+  if (cleanupError !== undefined) throw cleanupError;
 }
 
 /** @param {ChildProcess | undefined} child */
 function childExited(child) {
-  return !child || child.exitCode !== null || child.signalCode !== null;
+  return (
+    child === undefined || child.exitCode !== null || child.signalCode !== null
+  );
 }
 
 /**
@@ -253,10 +257,10 @@ function signalProcessGroup(processGroupId, signal) {
 
 /** @param {ChildProcess | undefined} child */
 async function stopProcessTree(child) {
-  if (!child || child.pid === undefined) return;
+  if (child === undefined || child.pid === undefined) return;
   if (process.platform === 'win32') {
     if (!childExited(child)) {
-      if (child.stdin && !child.stdin.destroyed) {
+      if (child.stdin !== null && !child.stdin.destroyed) {
         try {
           child.stdin.end();
         } catch {
@@ -292,7 +296,7 @@ function readEnvFile(filename) {
   return Object.fromEntries(
     readFileSync(filename, 'utf8')
       .split(/\r?\n/)
-      .filter((line) => line && !line.startsWith('#'))
+      .filter((line) => line !== '' && !line.startsWith('#'))
       .map((line) => {
         const separator = line.indexOf('=');
         return [line.slice(0, separator), line.slice(separator + 1)];
@@ -445,7 +449,7 @@ async function waitFor(tracker, predicate, label, timeoutMs = 60_000) {
   while (performance.now() < deadline) {
     assertDevRunning(tracker);
     const value = predicate();
-    if (value) return value;
+    if (value !== undefined && value !== null && value !== false) return value;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`Timed out waiting for ${label}.`);

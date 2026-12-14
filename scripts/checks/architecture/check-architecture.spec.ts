@@ -126,7 +126,7 @@ let workspace: string | undefined;
  * resolution still walks up to the repository's `node_modules`.
  */
 function workspaceRoot(): string {
-  if (workspace) return workspace;
+  if (workspace !== undefined && workspace !== '') return workspace;
 
   const temp = join(repoRoot, 'temp');
   mkdirSync(temp, { recursive: true });
@@ -190,7 +190,8 @@ function checkFixtures(fixtures: ReadonlyArray<readonly [string, string]>): {
 }
 
 afterAll(() => {
-  if (workspace) rmSync(workspace, { recursive: true, force: true });
+  if (workspace !== undefined && workspace !== '')
+    rmSync(workspace, { recursive: true, force: true });
   try {
     // Only an empty `temp/` goes; another run's directory keeps it.
     rmdirSync(join(repoRoot, 'temp'));

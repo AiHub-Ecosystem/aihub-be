@@ -223,7 +223,7 @@ function report(violations: Violation[], remedy: string): void {
   process.exitCode = 1;
 }
 
-if (process.argv[1]?.endsWith('check-import-style.ts')) {
+if (process.argv[1]?.endsWith('check-import-style.ts') === true) {
   const root = process.cwd();
 
   if (process.argv.includes('--dist')) {

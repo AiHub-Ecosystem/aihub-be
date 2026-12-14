@@ -17,7 +17,7 @@ export function requestOutcome(
   localRefusal = false,
 ): MeteringOutcome {
   if (localRefusal) return 'client_error';
-  if (errorCode?.startsWith('AI_SERVICE_')) {
+  if (errorCode !== undefined && errorCode.startsWith('AI_SERVICE_')) {
     return 'downstream_error';
   }
   if (statusCode < 400) {

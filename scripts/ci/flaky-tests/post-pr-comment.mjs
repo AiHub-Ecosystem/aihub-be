@@ -71,19 +71,20 @@ for (const value of new Set(pullRequests)) {
     '.[] | select(.body | contains("<!-- aihub-flaky-tests -->")) | .id',
   ]);
   const commentId = matches.split(/\s+/).filter(Boolean).at(-1);
-  const args = commentId
-    ? [
-        'api',
-        `repos/${repository}/issues/comments/${commentId}`,
-        '--method',
-        'PATCH',
-      ]
-    : [
-        'api',
-        `repos/${repository}/issues/${number}/comments`,
-        '--method',
-        'POST',
-      ];
+  const args =
+    commentId !== undefined
+      ? [
+          'api',
+          `repos/${repository}/issues/comments/${commentId}`,
+          '--method',
+          'PATCH',
+        ]
+      : [
+          'api',
+          `repos/${repository}/issues/${number}/comments`,
+          '--method',
+          'POST',
+        ];
   gh([...args, '-f', `body=${body}`]);
   console.log(`flaky tests: updated PR #${number}`);
 }

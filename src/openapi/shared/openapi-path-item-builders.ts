@@ -111,7 +111,8 @@ export function operationToPathItem(
     }
     responses[String(status)] =
       status === 409 &&
-      operation.namedDownstreamErrors?.includes('WRITING_SESSION_CONFLICT')
+      operation.namedDownstreamErrors?.includes('WRITING_SESSION_CONFLICT') ===
+        true
         ? buildStatusErrorResponse(409, [
             'IDEMPOTENCY_CONFLICT',
             ...WRITING_SESSION_CONFLICT_CODES,

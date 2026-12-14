@@ -122,13 +122,22 @@ const speakingMultipart = {
 
 const workload =
   /** @type {RouteName | 'mixed_grading' | 'auth_and_grading'} */ (
-    __ENV.WORKLOAD || 'mixed_grading'
+    __ENV.WORKLOAD === undefined || __ENV.WORKLOAD === ''
+      ? 'mixed_grading'
+      : __ENV.WORKLOAD
   );
-const rate = Number(__ENV.RATE || 4);
-const duration = __ENV.DURATION || '15s';
+const rate = Number(
+  __ENV.RATE === undefined || __ENV.RATE === '' ? 4 : __ENV.RATE,
+);
+const duration =
+  __ENV.DURATION === undefined || __ENV.DURATION === ''
+    ? '15s'
+    : __ENV.DURATION;
 const durationSeconds = Number.parseInt(duration, 10);
 const isRecovery = __ENV.IS_RECOVERY === 'true';
-const maxVUs = Number(__ENV.MAX_VUS || 256);
+const maxVUs = Number(
+  __ENV.MAX_VUS === undefined || __ENV.MAX_VUS === '' ? 256 : __ENV.MAX_VUS,
+);
 const metricsScenarioVUs = 1;
 
 export const options = {
@@ -366,7 +375,7 @@ function requestRefresh(user) {
     headers: {
       Host: host,
       'Content-Type': 'application/json',
-      Cookie: `${refreshCookieName}=${refreshToken || user.refreshToken}`,
+      Cookie: `${refreshCookieName}=${refreshToken === undefined || refreshToken === '' ? user.refreshToken : refreshToken}`,
     },
   });
   captureRefreshToken(response);
@@ -435,7 +444,11 @@ function recordProbe(name, path) {
     tags: { name: `probe_${name}` },
   });
   probeLatencies[name].add(response.timings.duration);
-  if (response.status < 200 || response.status >= 300 || response.error) {
+  if (
+    response.status < 200 ||
+    response.status >= 300 ||
+    response.error !== undefined
+  ) {
     probeFailures[name].add(1);
   }
 }
@@ -443,12 +456,17 @@ function recordProbe(name, path) {
 /** @param {HttpResponse} response */
 function captureRefreshToken(response) {
   const cookie =
-    response.headers['Set-Cookie'] || response.headers['set-cookie'];
+    response.headers['Set-Cookie'] !== undefined &&
+    response.headers['Set-Cookie'] !== ''
+      ? response.headers['Set-Cookie']
+      : response.headers['set-cookie'];
   const values = Array.isArray(cookie) ? cookie : [cookie];
   for (const value of values) {
     const match =
-      value && value.match(new RegExp(`${refreshCookieName}=([^;]+)`));
-    if (match && match[1] !== undefined) {
+      value === undefined || value === ''
+        ? null
+        : value.match(new RegExp(`${refreshCookieName}=([^;]+)`));
+    if (match !== null && match[1] !== undefined) {
       refreshToken = decodeURIComponent(match[1]);
     }
   }

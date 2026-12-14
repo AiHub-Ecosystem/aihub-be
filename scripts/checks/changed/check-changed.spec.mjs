@@ -690,7 +690,7 @@ const pathCases = [
 /** @param {readonly string[]} paths */
 function gatesFor(paths) {
   const plan = planChangedFiles(paths);
-  if (plan.fullVerify) throw new Error('expected a changed-file plan');
+  if (plan.fullVerify === true) throw new Error('expected a changed-file plan');
   return plan.gates;
 }
 

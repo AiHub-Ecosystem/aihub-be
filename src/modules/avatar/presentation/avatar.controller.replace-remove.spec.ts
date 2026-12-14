@@ -219,7 +219,7 @@ describe('Avatar upload HTTP flow', () => {
       const remove = jest
         .spyOn(harness.storage, 'deleteObject')
         .mockImplementation(async (_key, signal) => {
-          if (signal?.aborted) throw storageUnavailable();
+          if (signal?.aborted === true) throw storageUnavailable();
           throw new Error('caller deadline did not reach storage');
         });
       try {

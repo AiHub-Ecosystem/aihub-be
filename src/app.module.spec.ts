@@ -138,7 +138,8 @@ describe('AppModule wiring', () => {
           ['active.payload.signature', 'active-user'],
           ['disabled.payload.signature', 'disabled-user'],
         ]).get(token);
-        if (!userId) throw new Error('invalid token');
+        if (userId === undefined || userId === '')
+          throw new Error('invalid token');
         return verifiedUserAccessToken(userId, 'test-token');
       }),
     });
@@ -212,7 +213,7 @@ describe('AppModule wiring', () => {
         const response = await app.inject({
           method: 'GET',
           url,
-          headers: authorization ? { authorization } : {},
+          headers: authorization === undefined ? {} : { authorization },
         });
 
         expect(response.statusCode).toBe(401);

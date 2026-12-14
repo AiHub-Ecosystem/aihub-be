@@ -77,7 +77,7 @@ export async function runProcess(command, args, options = {}) {
     });
     child.once('close', (code, signal) => {
       clearTimeout(timeoutId);
-      if (code !== 0 && !options.allowNonZeroExit) {
+      if (code !== 0 && options.allowNonZeroExit !== true) {
         reject(
           new Error(
             `${command} ${

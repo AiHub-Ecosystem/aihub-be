@@ -15,9 +15,17 @@ const require = createRequire(import.meta.url);
  * in restricted or virtualized profiles.
  */
 export function ensureSwcBindingCache(cwd = process.cwd()) {
-  if (process.platform === 'win32' && !process.env.SWC_NATIVE_BINDING_CACHE) {
+  if (
+    process.platform === 'win32' &&
+    (process.env.SWC_NATIVE_BINDING_CACHE === undefined ||
+      process.env.SWC_NATIVE_BINDING_CACHE === '')
+  ) {
     const localAppData = process.env.LOCALAPPDATA;
-    if (!localAppData || !existsSync(path.join(localAppData, 'swc'))) {
+    if (
+      localAppData === undefined ||
+      localAppData === '' ||
+      !existsSync(path.join(localAppData, 'swc'))
+    ) {
       const tempCache = path.join(cwd, 'temp', 'swc-cache');
       try {
         mkdirSync(tempCache, { recursive: true });
@@ -39,7 +47,11 @@ export function ensureSwcBindingCache(cwd = process.cwd()) {
  * @returns {Promise<{code: number | null, signal: NodeJS.Signals | null}>}
  */
 export async function stopApp(child, timeoutMs = 5000) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
+  if (
+    child === undefined ||
+    child.exitCode !== null ||
+    child.signalCode !== null
+  ) {
     return {
       code: child?.exitCode ?? null,
       signal: child?.signalCode ?? null,
@@ -68,7 +80,7 @@ export async function stopApp(child, timeoutMs = 5000) {
   if (child.connected) {
     try {
       child.send('shutdown', (error) => {
-        if (error) {
+        if (error !== null && error !== undefined) {
           signalTerm();
           return;
         }
@@ -185,9 +197,10 @@ export function runDev(options = {}) {
     );
     child.on('exit', (code, signal) => {
       if (!shuttingDown && !restarting) {
-        const reason = signal
-          ? `terminated by ${signal}`
-          : `exited with code ${code}`;
+        const reason =
+          signal !== null
+            ? `terminated by ${signal}`
+            : `exited with code ${code}`;
         console.log(
           `[dev-runner] application ${reason}. Waiting for file changes before restarting...`,
         );
@@ -205,7 +218,7 @@ export function runDev(options = {}) {
     }
     restarting = true;
     try {
-      if (currentChild) {
+      if (currentChild !== undefined) {
         await stopApp(currentChild);
         currentChild = undefined;
       }
@@ -233,10 +246,10 @@ export function runDev(options = {}) {
     fullOutDir,
     { recursive: true },
     (_event, filename) => {
-      if (shuttingDown || !filename) return;
+      if (shuttingDown || filename === null) return;
       const normalized = filename.toString().replace(/\\/g, '/');
       if (!/\.(?:[cm]?js|json)$/.test(normalized)) return;
-      if (restartTimer) clearTimeout(restartTimer);
+      if (restartTimer !== undefined) clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         restartTimer = undefined;
         void performRestart();
@@ -262,7 +275,7 @@ export function runDev(options = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(parentMonitor);
-    if (restartTimer) clearTimeout(restartTimer);
+    if (restartTimer !== undefined) clearTimeout(restartTimer);
     try {
       rmSync(pidFile, { force: true });
     } catch {
@@ -274,7 +287,7 @@ export function runDev(options = {}) {
       // ignore
     }
     if (
-      swcWatcher &&
+      swcWatcher !== undefined &&
       swcWatcher.exitCode === null &&
       swcWatcher.signalCode === null
     ) {
@@ -284,7 +297,7 @@ export function runDev(options = {}) {
         // ignore
       }
     }
-    if (currentChild) {
+    if (currentChild !== undefined) {
       await stopApp(currentChild);
       currentChild = undefined;
     }

@@ -3,8 +3,8 @@ import type { PostgresConnectionRole } from '@/common/observability/metrics/metr
 export function operatorPostgresApplicationName(
   role: PostgresConnectionRole,
 ): string {
-  const configuredScope =
-    process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() || 'production';
+  const configured = process.env['AIHUB_RUNTIME_DATABASE_SCOPE']?.trim() ?? '';
+  const configuredScope = configured === '' ? 'production' : configured;
   const scope =
     configuredScope === 'production' || configuredScope === 'sandbox'
       ? configuredScope

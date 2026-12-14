@@ -98,7 +98,7 @@ export const ALLOWLIST = new Map([
 /** @returns {Map<string, {baseline: number, note: string}>} */
 export function allowlistForRun() {
   const raw = process.env.FOLDER_ENTRIES_ALLOWLIST;
-  if (!raw) return ALLOWLIST;
+  if (raw === undefined || raw === '') return ALLOWLIST;
   const injected =
     /** @type {Record<string, {baseline: number, note: string}>} */ (
       JSON.parse(raw)

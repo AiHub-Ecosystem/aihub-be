@@ -33,7 +33,8 @@ export function admitsInMemorySession(
       factor.lastTotpStep = input.mfaProof.step;
     } else if (
       input.mfaProof?.kind === 'recovery' &&
-      state.recoveryCodes.get(input.userId)?.delete(input.mfaProof.codeHash)
+      state.recoveryCodes.get(input.userId)?.delete(input.mfaProof.codeHash) ===
+        true
     ) {
       // Recovery proof consumption and session creation share this write.
     } else {

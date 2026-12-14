@@ -210,7 +210,7 @@ export class DispatchFairShare {
     const share = this.origins.get(origin);
     if (share === undefined || share.held.size !== 1) return target;
     const first = share.held.entries().next();
-    if (first.done) return target;
+    if (first.done === true) return target;
     const [onlyOwner, onlyHeld] = first.value;
     if (this.hasCompetingWaiter(share, onlyOwner)) return target;
     return Math.max(

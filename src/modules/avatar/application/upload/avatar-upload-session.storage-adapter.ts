@@ -145,7 +145,7 @@ export class AvatarCoreStorageAdapter
     },
     signal?: AbortSignal,
   ): Promise<void> {
-    if (signal?.aborted) {
+    if (signal?.aborted === true) {
       this.publishedDescriptors.set(input.publishedKey, undefined);
       throw storageUnavailable();
     }

@@ -497,7 +497,7 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
     const inspect = jest
       .spyOn(storage, 'inspectObject')
       .mockImplementation(async (_input, signal) => {
-        if (signal?.aborted)
+        if (signal?.aborted === true)
           throw new AppError({
             code: 'WRITING_CHART_STORAGE_UNAVAILABLE',
             message: 'Storage unavailable',
@@ -758,8 +758,10 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
     const responses = await Promise.all([complete(), complete()]);
 
     expect(responses.map(({ statusCode }) => statusCode)).toEqual([200, 200]);
-    expect(responses[0] && chartAsset(responses[0]).data).toEqual(
-      responses[1] && chartAsset(responses[1]).data,
+    expect(
+      responses[0] !== undefined ? chartAsset(responses[0]).data : undefined,
+    ).toEqual(
+      responses[1] !== undefined ? chartAsset(responses[1]).data : undefined,
     );
     expect(storage.published).toEqual([intent.publishedKey]);
   });

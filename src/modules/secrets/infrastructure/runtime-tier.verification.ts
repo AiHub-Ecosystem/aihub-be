@@ -36,7 +36,7 @@ export async function verifyRuntimeTier(
 
   const tier = declaredTier(env['AIHUB_RUNTIME_DATABASE_SCOPE']);
   const databaseUrl = env['DATABASE_URL']?.trim();
-  if (!databaseUrl) {
+  if (databaseUrl === undefined || databaseUrl === '') {
     throw unverifiable('DATABASE_URL is missing');
   }
 
@@ -52,7 +52,7 @@ export async function verifyRuntimeTier(
   // A replication connection cannot sit behind the pooler, so the database in
   // its URL is the one the slot is created in.
   const emailWalUrl = env['AIHUB_EMAIL_WAL_DATABASE_URL']?.trim();
-  if (emailWalUrl) {
+  if (emailWalUrl !== undefined && emailWalUrl !== '') {
     assertSame(
       tier,
       'email WAL database',
@@ -62,7 +62,7 @@ export async function verifyRuntimeTier(
   }
 
   const redisUrl = env['REDIS_URL']?.trim();
-  if (redisUrl) {
+  if (redisUrl !== undefined && redisUrl !== '') {
     const index = parseUrl(redisUrl, 'Redis').pathname.slice(1);
     assertSame(
       tier,

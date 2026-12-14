@@ -47,7 +47,8 @@ function databaseLaneLockConnectionString(adminUrl) {
 
 /** @param {NodeJS.ProcessEnv} env */
 function databaseLaneAdminUrl(env) {
-  return env.DB_LANE_ADMIN_URL?.trim() || DEFAULT_ADMIN_URL;
+  const configured = env.DB_LANE_ADMIN_URL?.trim() ?? '';
+  return configured === '' ? DEFAULT_ADMIN_URL : configured;
 }
 
 /** @template T @param {DatabaseLaneClient} client @param {() => Promise<T>} run @returns {Promise<T>} */

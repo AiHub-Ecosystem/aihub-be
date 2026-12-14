@@ -20,7 +20,8 @@ const LOG_LEVELS = [
  * an error about a level nobody can trace back to `LOG_LEVEL`.
  */
 function configuredLogLevel(configured: string | undefined): string {
-  const levelName = configured?.trim() || DEFAULT_LOG_LEVEL;
+  const trimmed = configured?.trim() ?? '';
+  const levelName = trimmed === '' ? DEFAULT_LOG_LEVEL : trimmed;
   const level = LOG_LEVELS.find((candidate) => candidate === levelName);
   if (level === undefined) {
     throw internalError(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}`);

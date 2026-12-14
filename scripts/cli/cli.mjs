@@ -547,11 +547,19 @@ function databaseConfigurationSource(key) {
 /** @param {string} command @returns {string} */
 function selectedDatabaseConfigurationSource(command) {
   if (CONTROL_PLANE_COMMANDS.has(command)) {
-    return process.env.CONTROL_PLANE_DATABASE_URL?.trim()
+    const controlPlaneUrl =
+      process.env.CONTROL_PLANE_DATABASE_URL?.trim() ?? '';
+    return controlPlaneUrl !== ''
       ? databaseConfigurationSource('CONTROL_PLANE_DATABASE_URL')
       : `DATABASE_URL fallback (${databaseConfigurationSource('DATABASE_URL')})`;
   }
   return databaseConfigurationSource('DATABASE_URL');
+}
+
+/** The runtime tier name, defaulting to production like the CLI always did. */
+function runtimeDatabaseScope() {
+  const scope = process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() ?? '';
+  return scope === '' ? 'production' : scope;
 }
 
 /** @param {string[]} values @returns {CliOptions} */
@@ -812,8 +820,7 @@ async function parseIdentityOptions(options) {
 
 /** @param {string} role */
 function operatorApplicationName(role) {
-  const configuredScope =
-    process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production';
+  const configuredScope = runtimeDatabaseScope();
   const scope =
     configuredScope === 'production' || configuredScope === 'sandbox'
       ? configuredScope
@@ -832,7 +839,7 @@ async function createOrganization(options) {
   const monthlyRequestQuota = quotaOption(options, 'monthly-quota');
   const hardStopOnQuota = booleanOption(options, 'hard-stop');
   const safety = await prepareOperatorMutation('org:create', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runCreateOrganization({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -855,7 +862,7 @@ async function createOrganization(options) {
 /** @returns {string} */
 function controlPlaneDatabaseUrl() {
   const explicit = process.env.CONTROL_PLANE_DATABASE_URL?.trim();
-  if (explicit) return explicit;
+  if (explicit !== undefined && explicit !== '') return explicit;
   if (process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() === 'sandbox') {
     throw new Error(
       'CONTROL_PLANE_DATABASE_URL is required for control-plane commands from Sandbox',
@@ -900,7 +907,10 @@ async function inspectOperatorDatabase(databaseUrl, role) {
     return {
       database: row.database,
       deployment: classifyDatabase(row.database),
-      host: row.host && row.host.length > 0 ? row.host : configured.hostname,
+      host:
+        row.host !== undefined && row.host !== null && row.host.length > 0
+          ? row.host
+          : configured.hostname,
       port: row.port ?? Number(configured.port || '5432'),
       databaseNow,
     };
@@ -956,8 +966,7 @@ async function prepareOperatorMutation(command, options) {
     processNow,
     target.databaseNow,
   );
-  const runtimeScope =
-    process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production';
+  const runtimeScope = runtimeDatabaseScope();
   if (
     [
       'avatar:sweep',
@@ -1017,7 +1026,7 @@ async function createKey(options) {
   const environment = environmentOption(options, 'envs');
   const internal = booleanOption(options, 'internal');
   const safety = await prepareOperatorMutation('key:create', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const generateApiKey = await loadApiKeyGenerator();
   const generated = generateApiKey(`ak_${ulid()}`, environment);
@@ -1047,7 +1056,7 @@ async function revokeKey(options) {
   const apiKeyId = requiredOption(options, 'key');
   const actorUsername = requiredOption(options, 'actor');
   const safety = await prepareOperatorMutation('key:revoke', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runRevokeOperatorApiKey({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -1065,7 +1074,7 @@ async function setIdentity(options) {
   const input = await parseIdentityOptions(options);
   const actorUsername = requiredOption(options, 'actor');
   const safety = await prepareOperatorMutation('identity:set', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runSetIdentityConfig({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -1114,7 +1123,7 @@ async function reconcileQuotaCommand(options) {
   const redisUrl = process.env.REDIS_URL ?? '';
   if (databaseUrl.trim().length > 0 && redisUrl.trim().length > 0) {
     const safety = await prepareOperatorMutation('quota:reconcile', options);
-    if (safety?.previewed) return;
+    if (safety?.previewed === true) return;
   }
   await runQuotaReconciliation({
     requestedMonth,
@@ -1153,7 +1162,7 @@ async function organizationStatusCommand(options, status) {
     status === 'suspended' ? 'org:suspend' : 'org:restore',
     options,
   );
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runOrganizationStatus({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -1170,7 +1179,9 @@ async function organizationStatusCommand(options, status) {
 /** @param {CliOptions} options @param {boolean} suspend */
 async function operationSuspensionCommand(options, suspend) {
   const operation = requiredOption(options, 'operation');
-  if (!(await runCliCommand(modelOperationValidatorDescriptor, operation))) {
+  if (
+    (await runCliCommand(modelOperationValidatorDescriptor, operation)) !== true
+  ) {
     usageError();
   }
   const environment = requiredOption(options, 'environment');
@@ -1186,7 +1197,7 @@ async function operationSuspensionCommand(options, suspend) {
 
   const command = suspend ? 'operation:suspend' : 'operation:resume';
   const safety = await prepareOperatorMutation(command, options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   /** @type {Partial<Record<'production' | 'sandbox', string>>} */
   const runtimeDatabaseUrls = {};
@@ -1196,11 +1207,13 @@ async function operationSuspensionCommand(options, suspend) {
       environment === 'both' ? ['production', 'sandbox'] : [environment];
     for (const targetEnvironment of environments) {
       const setting = `AIHUB_OPERATION_SUSPENSION_${targetEnvironment.toUpperCase()}_DATABASE_URL`;
+      const configuredUrl = process.env[setting]?.trim() ?? '';
       const databaseUrl =
-        process.env[setting]?.trim() ||
-        (process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() === targetEnvironment
-          ? (process.env.DATABASE_URL ?? '')
-          : '');
+        configuredUrl !== ''
+          ? configuredUrl
+          : runtimeDatabaseScope() === targetEnvironment
+            ? (process.env.DATABASE_URL ?? '')
+            : '';
       // Each tier's CLI holds only its own runtime database (ADR-0244). The
       // suspension still applies to the other tier; its drain stays unconfirmed.
       if (databaseUrl.trim().length === 0) {
@@ -1258,7 +1271,7 @@ async function organizationGrantEntitlementCommand(options) {
     'org:grant-entitlement',
     options,
   );
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = /** @type {string} */ (
     await runGrantOrganizationEntitlement({
@@ -1281,7 +1294,7 @@ async function attachFirstOwnerCommand(options) {
   const ownerUsername = requiredOption(options, 'owner');
   const actorUsername = requiredOption(options, 'actor');
   const safety = await prepareOperatorMutation('org:attach-owner', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runAttachFirstOwner({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -1303,7 +1316,7 @@ async function userAccountStatusCommand(options, status) {
   const actorUsername = requiredOption(options, 'actor');
   const command = status === 'disabled' ? 'user:disable' : 'user:restore';
   const safety = await prepareOperatorMutation(command, options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome =
     status === 'disabled'
@@ -1346,7 +1359,7 @@ async function userAccountClosureCommand(options) {
     databaseUrl: controlPlaneDatabaseUrl(),
     runtimeScope:
       safety.target.deployment === 'test'
-        ? process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production'
+        ? runtimeDatabaseScope()
         : safety.target.deployment,
     user,
     actorUsername,
@@ -1505,7 +1518,7 @@ async function revokeAllRefreshSessionsCommand(options) {
     'session:revoke-all-refresh',
     options,
   );
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   const outcome = await runRevokeAllRefreshSessions({
     databaseUrl: controlPlaneDatabaseUrl(),
@@ -1596,7 +1609,7 @@ async function sweepRegistrationsCommand(options) {
 async function sweepNotificationsCommand(options) {
   booleanOption(options, 'dry-run');
   const safety = await prepareOperatorMutation('notifications:sweep', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
 
   await runCliCommand(notificationsSweepDescriptor, {
     databaseUrl: process.env.DATABASE_URL ?? '',
@@ -1663,7 +1676,7 @@ async function revokeWritingChartCommand(options) {
 
   const environment =
     safety.target.deployment === 'test'
-      ? process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production'
+      ? runtimeDatabaseScope()
       : safety.target.deployment;
   if (environment !== 'production' && environment !== 'sandbox') usageError();
   let result;
@@ -1725,8 +1738,7 @@ async function reportPublicApiMajorCommand(options) {
     await runCliCommand(publicApiMajorReportDescriptor, {
       databaseUrl: process.env.DATABASE_URL ?? '',
       // Startup already refused a scope that names no Environment.
-      environment:
-        process.env.AIHUB_RUNTIME_DATABASE_SCOPE?.trim() || 'production',
+      environment: runtimeDatabaseScope(),
       from: requiredOption(options, 'from'),
       to: requiredOption(options, 'to'),
     });
@@ -1785,7 +1797,7 @@ async function billingStatementCommand(options) {
   };
   if (close) {
     const safety = await prepareOperatorMutation('billing:statement', options);
-    if (safety?.previewed) return;
+    if (safety?.previewed === true) return;
   }
   await runBilling(billingStatementDescriptor, input);
 }
@@ -1824,7 +1836,7 @@ async function billingAdjustCommand(options) {
         },
   };
   const safety = await prepareOperatorMutation('billing:adjust', options);
-  if (safety?.previewed) return;
+  if (safety?.previewed === true) return;
   await runBilling(billingAdjustDescriptor, input);
 }
 
@@ -1872,7 +1884,7 @@ async function main() {
     const organizationId = requiredOption(options, 'org');
     const actorUsername = requiredOption(options, 'actor');
     const safety = await prepareOperatorMutation('identity:release', options);
-    if (safety?.previewed) return;
+    if (safety?.previewed === true) return;
     const outcome = await runReleaseOrganizationIdentityIssuer({
       databaseUrl: controlPlaneDatabaseUrl(),
       organizationId,

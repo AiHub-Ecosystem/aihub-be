@@ -100,16 +100,17 @@ export function createPrismaClient(
     ),
     roles,
   );
-  const adapter = options.transactionPoolerEnabled
-    ? new PrismaPg(pool, {
-        statementNameGenerator: ({ sql, argTypes }) =>
-          `aihub_${createHash('sha256')
-            .update(sql)
-            .update(JSON.stringify(argTypes))
-            .digest('hex')
-            .slice(0, 32)}`,
-      })
-    : new PrismaPg(pool);
+  const adapter =
+    options.transactionPoolerEnabled === true
+      ? new PrismaPg(pool, {
+          statementNameGenerator: ({ sql, argTypes }) =>
+            `aihub_${createHash('sha256')
+              .update(sql)
+              .update(JSON.stringify(argTypes))
+              .digest('hex')
+              .slice(0, 32)}`,
+        })
+      : new PrismaPg(pool);
   const prisma = new PrismaClient({ adapter });
 
   return {

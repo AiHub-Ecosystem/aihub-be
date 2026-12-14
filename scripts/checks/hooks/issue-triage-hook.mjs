@@ -52,12 +52,14 @@ export function targetFromInput(input) {
     /\bgh\s+issue\s+create\b/.test(command) &&
     /(?:github\.com\/[^\s]+\/issues\/|\bissues\/|#)([1-9]\d*)/.exec(stdout);
   const match = edit ?? created;
-  return match ? Number(match[1]) : undefined;
+  if (match === null || match === undefined || match === false)
+    return undefined;
+  return Number(match[1]);
 }
 
 /** @param {number | undefined} target @returns {string[]} */
 export function auditArgs(target) {
-  return target ? ['--target', String(target)] : [];
+  return target === undefined ? [] : ['--target', String(target)];
 }
 
 async function main() {

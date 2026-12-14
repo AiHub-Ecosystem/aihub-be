@@ -109,7 +109,7 @@ function discoverModuleSeams() {
     const source = sourcesByPath.get(
       path.join(modulesDirectory, name, `${name}.module.ts`),
     );
-    if (!source) continue;
+    if (source === undefined || source === '') continue;
     exported.set(name, moduleExportSymbols(source));
   }
 
