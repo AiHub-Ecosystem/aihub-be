@@ -207,7 +207,14 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           [3, 'short_writing', 'micro-short_writing.response.json'],
           [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
           [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
+          [4, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
         ] as const;
+        const extendedPlan = [
+          'choose_from_list',
+          'gap_filling',
+          'short_writing',
+          'gap_filling',
+        ];
         const providerSessions = new Set<string>();
         const data: unknown[] = [];
         const upstream = agent.get(devOrigin);
@@ -235,7 +242,12 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
                 return true;
               },
             })
-            .reply(200, { ...captured, data: exercise['data'] });
+            .reply(200, {
+              ...captured,
+              data: exercise['data'],
+              planned_types:
+                index === 4 ? extendedPlan : captured['planned_types'],
+            });
 
           const response = await app.inject({
             ...request,
@@ -251,13 +263,14 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           const result = response.json<{ data: unknown }>().data;
           expect(result).toMatchObject({
             meta: { type },
-            planned_types: captured['planned_types'],
+            planned_types:
+              index === 4 ? extendedPlan : captured['planned_types'],
           });
           data.push(result);
         }
         expect(data[3]).toEqual(data[2]);
         expect(providerSessions.size).toBe(1);
-        expect(reserve).toHaveBeenCalledTimes(4);
+        expect(reserve).toHaveBeenCalledTimes(5);
 
         upstream
           .intercept({

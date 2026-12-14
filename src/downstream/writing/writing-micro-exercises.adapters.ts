@@ -214,11 +214,21 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
       );
     },
 
-    parseResponse({ body }) {
+    parseResponse({ body }, input) {
       const data = parseMicroExerciseResponse(body);
       const plan = isRecord(body) ? body['planned_types'] : undefined;
       if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
         throw contractViolation('response has an invalid micro-exercise plan');
+      }
+      if (input === undefined) {
+        throw contractViolation(
+          'practice session response cannot be checked against the requested exercise_index',
+        );
+      }
+      if (plan[input.exercise_index - 1] !== data.meta.type) {
+        throw contractViolation(
+          'response exercise type does not match the planned type at the requested exercise_index',
+        );
       }
       return { ...data, planned_types: plan };
     },

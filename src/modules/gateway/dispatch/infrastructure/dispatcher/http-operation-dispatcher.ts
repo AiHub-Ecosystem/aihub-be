@@ -228,7 +228,7 @@ export class HttpOperationTransport<
           // The one place the dispatch table's type erasure surfaces as a
           // cast: the adapter registered for this operation literal produced
           // `data`, so its shape matches `M[O]['output']` by construction.
-          const data = adapter.parseResponse(response);
+          const data = adapter.parseResponse(response, input);
           succeeded = true;
           return {
             operation,
