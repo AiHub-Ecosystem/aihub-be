@@ -1284,8 +1284,9 @@ Each entry also carries a signed `audio_url` for the sample answer, and
 all parts at once.
 
 `POST /v1/ielts/speaking/grading` accepts one audio file and the fields below. The
-route is synchronous, user-scoped, and does not currently provide an
-idempotent replay. A client retry can therefore start another grading run.
+route is synchronous, user-scoped, and does not provide an idempotent replay.
+A client retry can therefore start another grading run and another charge; see
+[Retrying Speaking safely](#retrying-speaking-safely).
 
 | Field         | Required | Rule                                                                                  |
 | ------------- | -------- | ------------------------------------------------------------------------------------- |
@@ -1477,7 +1478,8 @@ structure. `ielts/speaking/grading-json` has no v2 counterpart and stays on
 
 Only the three POST routes are billed. A GET never adds a charge. The POSTs do not accept an
 `Idempotency-Key`; retrying the question grading POST after a network failure
-can grade and charge twice.
+can grade and charge twice. For a Part or Test, look the result up by your own
+ID before reposting; see [Retrying Speaking safely](#retrying-speaking-safely).
 
 The provider writes a question result before answering and says it is normally
 readable or usable in aggregation immediately; v2.4 has no one-to-two-second
@@ -1866,9 +1868,9 @@ pages. Any row that remains unchanged throughout traversal is returned exactly o
 
 Writing grading can take up to a minute and may consume your plan's usage
 allowance. For Writing, `Idempotency-Key` makes a retry safe: the same key
-returns the stored result instead of grading again. The current Speaking routes
-have no idempotency support, so avoid retrying them automatically unless your
-product can accept another grading run.
+returns the stored result instead of grading again. The synchronous Speaking
+routes have no idempotency support; see [Retrying Speaking safely](#retrying-speaking-safely)
+before you retry one.
 
 - Generate one key per logical submission — a UUID works.
 - Reuse the **same** key when retrying that submission. A new key means a new
@@ -1929,6 +1931,38 @@ allowed in the same environment, sending the same `Idempotency-Key`, the same
 body, and the same `X-User-Identity` user. If you omitted the header on the
 original request, omit it again to get the same generated identity. Within
 24 hours AIHUB replays the stored result without grading or billing again. The stored result is keyed by organization, environment, operation, and `Idempotency-Key`, not by the API key that made the request.
+
+### Retrying Speaking safely
+
+Two things decide what a Speaking retry costs you. AIHUB bills only a
+completed grading. When your connection closes first, AIHUB cancels its own
+call to the AI Service and bills nothing. The AI Speaking service, however,
+has no idempotency key, so AIHUB cannot tell whether it had already finished
+the work. Never assume a retry leaves the AI Service untouched.
+
+| Route                                     | `Idempotency-Key` | How to retry safely                                                                                                                                                               |
+| ----------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/ielts/speaking/grading-jobs`    | Optional          | Resend with the same key and identical body: the original job is returned and graded once, and billed once. A different body with the same key answers `409 IDEMPOTENCY_CONFLICT` |
+| `POST /v2/ielts/speaking/parts/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/parts/{part_result_id}` with the ID you sent. Use the result if it exists. Repost with the **same** ID only after a `404`       |
+| `POST /v2/ielts/speaking/tests/grade`     | Ignored           | Look the result up first: `GET /v2/ielts/speaking/tests/{test_id}`. Use the result if it exists. Repost with the **same** `test_id` only after a `404`                            |
+| `POST /v2/ielts/speaking/questions/grade` | Ignored           | A retry grades and bills again. When you need a retry-safe single-question grade, upload the audio and use an async grading job instead                                           |
+| `POST /v1/ielts/speaking/grading`         | Ignored           | A retry grades and bills again. `/v1` is deprecated; move to the async grading job                                                                                                |
+| `POST /v1/ielts/speaking/grading-json`    | Ignored           | A retry grades and bills again. It retires with `/v1`; move to the async grading job                                                                                              |
+
+Look a Part or Test result up only after your first request has ended: your
+client timed out or closed the connection. A `GET` is never billed.
+`GET /v2/ielts/speaking/parts/{part_result_id}` and `/tests/{test_id}` return a
+result only when that first request completed and was billed. In that case,
+reading it costs nothing more. After a `404` your first request was not billed,
+so reposting it is billed once.
+
+The AI Service may still have aggregated the first request on its side. For a
+Test it then keeps the latest result. How it treats a repeated
+`part_result_id` is not yet verified.
+
+AIHUB still bills a completed synchronous Speaking grading whose response could
+not be fully sent to you. The window between the AI Service's answer and the
+end of the response is short, and AIHUB counts every such response.
 
 ---
 
@@ -2091,7 +2125,7 @@ separate table below.
 |  503 | `REDIS_UNAVAILABLE`                | AIHUB could not safely enforce a rate limit, check graded admission, or acquire/release its concurrency permit                                                                                               | Retry after `retry_after_ms`; AIHUB does not admit using local rate-limit counters                                 |
 |  503 | `SERVICE_OVERLOADED`               | The AI Services were saturated, so AIHUB refused a low-priority request before reading its body                                                                                                              | Retry after `Retry-After`; a `critical` route such as sign-in still answers                                        |
 |  503 | `RETRY_BUDGET_UNAVAILABLE`         | Reserved: AIHUB no longer returns this code; a Redis failure while checking graded admission is `REDIS_UNAVAILABLE`                                                                                          | If you handle it, treat it as `REDIS_UNAVAILABLE`: retry after `retry_after_ms`                                    |
-|  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: retry with the **same** `Idempotency-Key`; Speaking: retry only if another run is acceptable              |
+|  504 | `AI_SERVICE_TIMEOUT`               | Grading exceeded the budget                                                                                                                                                                                  | Writing: same `Idempotency-Key`; Speaking: see [Retrying Speaking safely](#retrying-speaking-safely)               |
 |  500 | `INTERNAL_ERROR`                   | Fault on our side; always `retryable: false`                                                                                                                                                                 | Do not retry automatically. Report it with the `request_id`                                                        |
 
 ### Signed identity configuration errors
@@ -2134,7 +2168,8 @@ In signed mode, retry with a fresh Signed User Assertion.
   same assertion. Reuse the same `Idempotency-Key` for a retry of a supported
   operation such as Writing.
 - Always resend the same `Idempotency-Key` when retrying a Writing grade; do not
-  blindly retry Speaking.
+  blindly retry Speaking. Follow
+  [Retrying Speaking safely](#retrying-speaking-safely) instead.
 
 Replay protection depends on ephemeral Redis state. If Redis loses marker data
 through restart, restore, or flush, a still-valid assertion may be accepted
@@ -2205,8 +2240,9 @@ Routes fall into three tiers, and AIHUB sheds from the lowest one upward:
 
 `critical` covers the calls you need in order to keep operating, so a
 saturation never stops you from authenticating, rotating a key, or reading your
-own profile. `best-effort` is where retries are harmless: a Writing or Speaking
-grading call you retry later costs you nothing.
+own profile. `best-effort` is where a refusal costs you least: a shed request
+is refused before it reaches an AI Service, so it is not billed and you can
+send it again later.
 
 Tier is a gateway decision only. AIHUB does not forward it to the AI Services;
 the documented AI Service contract is unchanged (ADR-0173). Recovery is
