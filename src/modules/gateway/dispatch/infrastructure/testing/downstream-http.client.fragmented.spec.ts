@@ -392,8 +392,11 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
     );
 
     expect(fragmentedRetained).toBeLessThan(RETAINED_CEILING_BYTES);
+    // A negative coalesced sample is baseline garbage the forced collection
+    // freed between samples, not negative retention; floor it at zero so
+    // the slack is measured against retention, not against that noise.
     expect(fragmentedRetained).toBeLessThanOrEqual(
-      coalescedRetained + FRAGMENT_OVERHEAD_SLACK_BYTES,
+      Math.max(0, coalescedRetained) + FRAGMENT_OVERHEAD_SLACK_BYTES,
     );
 
     // The same comparison at Writing's configured 256 KiB limit, paused
@@ -409,7 +412,7 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
 
     expect(fragmentedAtLimit).toBeLessThan(AT_LIMIT_CEILING_BYTES);
     expect(fragmentedAtLimit).toBeLessThanOrEqual(
-      coalescedAtLimit + AT_LIMIT_SLACK_BYTES,
+      Math.max(0, coalescedAtLimit) + AT_LIMIT_SLACK_BYTES,
     );
   }, 60_000);
 
