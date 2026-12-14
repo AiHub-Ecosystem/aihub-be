@@ -107,6 +107,8 @@ describe('a held Speaking grading job across SIGTERM', () => {
         DATABASE_URL: testDatabaseUrl(),
         SEAWEEDFS_AUDIO_ASSET_BUCKET: 'aihub-speaking-recordings',
         AIHUB_TEST_STOP_FILE: STOP_FILE,
+        // The CI lane captures child output only to report it on failure.
+        AIHUB_TEST_LOGS: '1',
       },
     });
     await redis.quit();
