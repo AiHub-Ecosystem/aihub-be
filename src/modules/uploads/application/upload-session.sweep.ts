@@ -47,7 +47,7 @@ export class UploadSessionSweep {
       | { readonly createdAt: Date; readonly assetId: string }
       | undefined;
 
-    while (true) {
+    for (;;) {
       const candidates = await this.candidateSource.cleanupCandidates({
         now: input.now,
         orphanBefore: new Date(input.now.getTime() - this.policy.orphanGraceMs),

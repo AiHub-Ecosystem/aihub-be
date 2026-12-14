@@ -236,7 +236,7 @@ export class GuardedOperationDispatcher<
               deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
             }
             deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-            if (OPERATION_CATALOG[operationId]?.meteringMode === 'model') {
+            if (OPERATION_CATALOG[operationId].meteringMode === 'model') {
               const environment: OperationEnvironment =
                 run.context.environment === 'sandbox'
                   ? 'sandbox'
@@ -261,13 +261,11 @@ export class GuardedOperationDispatcher<
                 responseStatus = statusCode;
                 run.responseStatus = statusCode;
                 run.hasReceivedResponse = true;
-                next.onResponseReceived?.(statusCode);
+                next.onResponseReceived(statusCode);
               },
             });
             run.hasReceivedResponse = true;
-            if (attemptId !== undefined) {
-              await this.record(run, attemptId, 'response_received');
-            }
+            await this.record(run, attemptId, 'response_received');
             // The retry policy is keyed by production catalog operations and
             // types its send callback over the whole catalog union; this
             // dispatch's own output type is restored by the cast on return.
@@ -282,16 +280,14 @@ export class GuardedOperationDispatcher<
               run.callStarted = false;
               run.callInFlight = false;
             }
-            if (attemptId !== undefined) {
-              await this.record(
-                run,
-                attemptId,
-                classifyAttemptOutcome(
-                  responseStatus,
-                  !callStarted || this.transport.isUndelivered(error),
-                ),
-              );
-            }
+            await this.record(
+              run,
+              attemptId,
+              classifyAttemptOutcome(
+                responseStatus,
+                !callStarted || this.transport.isUndelivered(error),
+              ),
+            );
             throw error;
           } finally {
             run.callInFlight = false;

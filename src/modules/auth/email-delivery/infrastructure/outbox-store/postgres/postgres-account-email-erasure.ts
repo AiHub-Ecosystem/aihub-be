@@ -76,7 +76,7 @@ export async function eraseQueuedAccountEmail(
     select: { id: true },
   });
   if (upperBound === null) return 'already absent';
-  while (true) {
+  for (;;) {
     const rows = await transaction.emailDeliveryRequest.findMany({
       where: {
         status: 'queued',

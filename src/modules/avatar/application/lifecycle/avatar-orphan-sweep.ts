@@ -202,7 +202,7 @@ export class AvatarOrphanSweep {
     let stagingDeleted = 0;
     let stagingFailed = 0;
     let nextStagingCursor = input.stagingCursor;
-    let stopped = false;
+    const stopState = { stopped: false };
 
     let batch: ListedAvatarObject[] = [];
     const flushFinal = async (): Promise<void> => {
@@ -222,7 +222,7 @@ export class AvatarOrphanSweep {
           continue;
         }
         if (deleted >= deleteLimit) {
-          stopped = true;
+          stopState.stopped = true;
           return;
         }
         try {
@@ -231,7 +231,7 @@ export class AvatarOrphanSweep {
           nextFinalCursor = key;
         } catch {
           failed += 1;
-          stopped = true;
+          stopState.stopped = true;
           return;
         }
       }
@@ -259,12 +259,12 @@ export class AvatarOrphanSweep {
       orphaned += 1;
       batch.push(object);
       if (batch.length >= BATCH_SIZE) await flushFinal();
-      if (stopped) break;
+      if (stopState.stopped) break;
     }
-    if (!stopped) await flushFinal();
-    const finalDone = !stopped && scanned < listLimit;
+    if (!stopState.stopped) await flushFinal();
+    const finalDone = !stopState.stopped && scanned < listLimit;
 
-    if (!stopped) {
+    if (!stopState.stopped) {
       for await (const object of this.storage.listStagingObjects(
         AVATAR_OBJECT_PREFIX,
         input.stagingCursor,
@@ -285,7 +285,7 @@ export class AvatarOrphanSweep {
         }
         stagingEligible += 1;
         if (deleted + stagingDeleted >= deleteLimit) {
-          stopped = true;
+          stopState.stopped = true;
           break;
         }
         try {
@@ -294,12 +294,12 @@ export class AvatarOrphanSweep {
           nextStagingCursor = object.objectKey;
         } catch {
           stagingFailed += 1;
-          stopped = true;
+          stopState.stopped = true;
           break;
         }
       }
     }
-    const stagingDone = !stopped && stagingScanned < listLimit;
+    const stagingDone = !stopState.stopped && stagingScanned < listLimit;
 
     return {
       scanned,
@@ -316,7 +316,7 @@ export class AvatarOrphanSweep {
       ...(nextStagingCursor === undefined ? {} : { nextStagingCursor }),
       finalDone,
       stagingDone,
-      partial: stopped || !finalDone || !stagingDone,
+      partial: stopState.stopped || !finalDone || !stagingDone,
     };
   }
 

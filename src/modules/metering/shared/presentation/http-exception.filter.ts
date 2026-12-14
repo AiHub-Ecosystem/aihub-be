@@ -226,10 +226,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (!isUnexpected) {
       return;
     }
+    const routeOptions = request.routeOptions as
+      | { readonly url?: string | undefined }
+      | undefined;
     this.faultCapture.captureUnexpectedFault({
       exception,
       requestId,
-      routeTemplate: request.routeOptions?.url,
+      routeTemplate: routeOptions?.url,
       requestEnvironment,
     });
   }

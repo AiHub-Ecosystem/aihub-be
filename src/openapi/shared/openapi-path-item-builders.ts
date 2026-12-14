@@ -52,9 +52,10 @@ export function operationToPathItem(
     },
   );
   const allowsGeneratedIdentity = allowsGeneratedUserIdentity(operationId);
+  const identityScope: string = operation.identityScope;
   const parameters = [
     { $ref: '#/components/parameters/CorrelationId' },
-    operation.identityScope === 'user'
+    identityScope === 'user'
       ? userIdentityParameter(allowsGeneratedIdentity)
       : undefined,
     idempotencyKeyParameter(operation.idempotency),

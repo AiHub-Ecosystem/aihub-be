@@ -147,13 +147,14 @@ export async function readAudio(
   if (signal.aborted) {
     throw timeoutError();
   }
+  const aborted = (): boolean => signal.aborted;
 
   const chunks: Uint8Array[] = [];
   let size = 0;
 
   try {
     for await (const chunk of part.bytes) {
-      if (signal.aborted) {
+      if (aborted()) {
         throw timeoutError();
       }
 
@@ -171,7 +172,7 @@ export async function readAudio(
 
     return new Blob(chunks);
   } catch (error) {
-    if (signal.aborted) {
+    if (aborted()) {
       throw timeoutError();
     }
     throw error;

@@ -178,9 +178,7 @@ export class OrganizationApiKeyController {
         organizationId,
         name: requested.name,
         scopes: requested.scopes,
-        ...(requested.allowed_environments === undefined
-          ? {}
-          : { allowedEnvironments: requested.allowed_environments }),
+        allowedEnvironments: requested.allowed_environments,
         ...(requested.expires_at === undefined
           ? {}
           : { expiresAt: requested.expires_at }),

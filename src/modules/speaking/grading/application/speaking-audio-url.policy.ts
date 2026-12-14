@@ -57,7 +57,8 @@ export function isApprovedSpeakingAudioUrl(
   if (raw === null || raw.groups?.['authority'] !== SPEAKING_AUDIO_URL_HOST) {
     return rejected('malformed');
   }
-  const rawPath = raw.groups?.['path'] ?? '';
+  const pathGroup: string | undefined = raw.groups['path'];
+  const rawPath = pathGroup ?? '';
   if (
     /[%\\]/.test(rawPath) ||
     rawPath.includes('//') ||

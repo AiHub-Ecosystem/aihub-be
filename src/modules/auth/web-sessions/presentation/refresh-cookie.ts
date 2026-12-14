@@ -28,7 +28,10 @@ export function refreshCookieFrom(request: FastifyRequest): string | undefined {
   if (hasDuplicateCookie(request, REFRESH_COOKIE_NAME)) {
     return undefined;
   }
-  const value = request.cookies?.[REFRESH_COOKIE_NAME];
+  const cookies = request.cookies as
+    | Record<string, string | undefined>
+    | undefined;
+  const value = cookies?.[REFRESH_COOKIE_NAME];
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
@@ -41,8 +44,11 @@ export function hasAlternateRefreshSource(request: FastifyRequest): boolean {
  * cookies of the credential's own name that the parsed map cannot disambiguate.
  */
 export function refreshCredentialPresent(request: FastifyRequest): boolean {
+  const cookies = request.cookies as
+    | Record<string, string | undefined>
+    | undefined;
   return (
-    request.cookies?.[REFRESH_COOKIE_NAME] !== undefined ||
+    cookies?.[REFRESH_COOKIE_NAME] !== undefined ||
     hasDuplicateCookie(request, REFRESH_COOKIE_NAME)
   );
 }

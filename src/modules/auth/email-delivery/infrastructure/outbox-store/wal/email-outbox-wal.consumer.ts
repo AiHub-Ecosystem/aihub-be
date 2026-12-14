@@ -101,6 +101,10 @@ export class EmailOutboxWalConsumer
     this.running = this.consume();
   }
 
+  private isStopped(): boolean {
+    return this.stopped;
+  }
+
   async onApplicationShutdown(): Promise<void> {
     this.stopped = true;
     for (const timer of this.requestTimers.values()) clearTimeout(timer);
@@ -262,7 +266,7 @@ export class EmailOutboxWalConsumer
         }
       } catch {
         // Reconnect below; never log a connection string or provider detail.
-        if (!this.stopped) {
+        if (!this.isStopped()) {
           reportConnectionFailure(connection, this.logger);
         }
       } finally {
@@ -270,7 +274,7 @@ export class EmailOutboxWalConsumer
         if (this.connection === connection) this.connection = undefined;
         await service.destroy();
       }
-      if (!this.stopped) await wait(RECONNECT_DELAY_MS);
+      if (!this.isStopped()) await wait(RECONNECT_DELAY_MS);
     }
   }
 
@@ -320,7 +324,7 @@ export class EmailOutboxWalConsumer
       const states = await this.options.store.readDispatchStates(settled);
       for (const id of settled) {
         const state = states.get(id);
-        if (this.stopped) continue;
+        if (this.isStopped()) continue;
         if (state !== undefined && state.status !== 'queued') {
           this.completeRequest(id);
         } else {
@@ -329,7 +333,7 @@ export class EmailOutboxWalConsumer
       }
     } catch {
       for (const id of candidates) {
-        if (!this.stopped && this.activeRequests.has(id))
+        if (!this.isStopped() && this.activeRequests.has(id))
           this.scheduleRetry(id);
       }
     } finally {
@@ -338,7 +342,7 @@ export class EmailOutboxWalConsumer
       if (
         connection?.reconciliationPending === true &&
         connection.reconciliationRetryTimer === undefined &&
-        !this.stopped
+        !this.isStopped()
       ) {
         await reconcileQueuedWalRequests(
           this.admissionContext,

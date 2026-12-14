@@ -46,9 +46,9 @@ export function registerEmailRefundOutcomeMetrics(registry: Registry): {
     if (source === undefined) return Promise.resolve();
     pending ??= (async () => {
       try {
-        const samples = await source?.();
+        const samples = await source();
         for (const kind of [...kinds, 'unknown']) {
-          const sample = samples?.find((entry) => entry.kind === kind);
+          const sample = samples.find((entry) => entry.kind === kind);
           unresolvedAge.set({ kind }, sample?.oldestAgeSeconds ?? 0);
         }
       } catch {

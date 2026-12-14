@@ -100,7 +100,7 @@ export class WritingChartUploadController {
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.create'].successStatus)
   @RequireOperation(
     OPERATION,
-    ...(PUBLIC_ROUTES['writing.chartUploads.create'].acceptedScopes ?? []),
+    ...PUBLIC_ROUTES['writing.chartUploads.create'].acceptedScopes,
   )
   async create(
     @Req() request: AuthenticatedRequest,
@@ -125,7 +125,7 @@ export class WritingChartUploadController {
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.refresh'].successStatus)
   @RequireOperation(
     OPERATION,
-    ...(PUBLIC_ROUTES['writing.chartUploads.refresh'].acceptedScopes ?? []),
+    ...PUBLIC_ROUTES['writing.chartUploads.refresh'].acceptedScopes,
   )
   async refresh(
     @Req() request: AuthenticatedRequest,
@@ -141,7 +141,7 @@ export class WritingChartUploadController {
   @HttpCode(PUBLIC_ROUTES['writing.chartUploads.complete'].successStatus)
   @RequireOperation(
     OPERATION,
-    ...(PUBLIC_ROUTES['writing.chartUploads.complete'].acceptedScopes ?? []),
+    ...PUBLIC_ROUTES['writing.chartUploads.complete'].acceptedScopes,
   )
   async complete(
     @Req() request: AuthenticatedRequest,

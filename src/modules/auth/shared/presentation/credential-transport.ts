@@ -53,7 +53,7 @@ export function offersCredentialOutsideTransport(
   return (
     request.headers.authorization !== undefined ||
     hasQueryValue(request.query) ||
-    Object.keys(request.cookies ?? {}).some((name) => name !== cookieName) ||
+    Object.keys(request.cookies).some((name) => name !== cookieName) ||
     (cookieName !== undefined && hasDuplicateCookie(request, cookieName))
   );
 }

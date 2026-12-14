@@ -276,12 +276,6 @@ export class RedisGradedAdmission implements GradedAdmissionPort {
       this.health.reportDegraded();
       throw redisUnavailable(cause, this.random);
     }
-    if (
-      result === undefined ||
-      rateCount === undefined ||
-      resetInMs === undefined
-    )
-      throw redisUnavailable(undefined, this.random);
-    return [result, rateCount, resetInMs];
+    return [result, rateCount, resetInMs] as [number, number, number];
   }
 }

@@ -42,7 +42,7 @@ export class AvatarErasure {
         if (await repository.hasPendingPublicWrite(prefix))
           return 'in progress';
         const keys = new Set<string>();
-        let deleted = false;
+        const progress = { deleted: false };
         const eraseObject = async (key: string): Promise<boolean> => {
           signal.throwIfAborted();
           keys.add(key);
@@ -55,7 +55,7 @@ export class AvatarErasure {
             (await this.storage.describeFinalObject(key, signal)) !== undefined
           )
             return false;
-          deleted = true;
+          progress.deleted = true;
           return true;
         };
         try {
@@ -84,7 +84,7 @@ export class AvatarErasure {
           userId,
           avatar?.assetId,
         );
-        return removed || deleted ? 'erased' : 'already absent';
+        return removed || progress.deleted ? 'erased' : 'already absent';
       });
     } catch {
       return 'failed';

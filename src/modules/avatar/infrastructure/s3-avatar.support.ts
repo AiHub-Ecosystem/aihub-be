@@ -24,7 +24,7 @@ export async function* listBucketObjects(
 ): AsyncIterable<ListedAvatarObject> {
   let continuationToken: string | undefined;
   const seen = new Set<string>();
-  do {
+  for (;;) {
     const signal = deadline ?? objectStorageSignal();
     let page: ListObjectsV2CommandOutput;
     try {
@@ -69,5 +69,5 @@ export async function* listBucketObjects(
     if (next === undefined) return;
     seen.add(next);
     continuationToken = next;
-  } while (continuationToken !== undefined);
+  }
 }

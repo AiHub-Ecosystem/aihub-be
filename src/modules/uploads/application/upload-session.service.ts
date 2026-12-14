@@ -260,7 +260,8 @@ export class UploadSessionService<
     }
     if (reservation === 'limited') throw policy.rateLimited();
     if (reservation === 'in_progress') {
-      while (policy.waitForPublication === true && !signal.aborted) {
+      const aborted = (): boolean => signal.aborted;
+      while (policy.waitForPublication === true && !aborted()) {
         const current = await this.repository.findUpload(owner);
         if (current.kind === 'asset') return current.asset;
         if (current.kind === 'missing') throw policy.notFound();
@@ -293,7 +294,8 @@ export class UploadSessionService<
         : intent.publishedKey;
     let imageUrl: string | undefined;
     try {
-      if (signal.aborted) throw policy.storageUnavailable();
+      const abortedAtPublish = (): boolean => signal.aborted;
+      if (abortedAtPublish()) throw policy.storageUnavailable();
       imageUrl = this.storage.publicUrl({
         environment: intent.environment,
         publishedKey,

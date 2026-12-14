@@ -112,13 +112,14 @@ export function postgresError(error: unknown): unknown {
   const message: unknown = isRecord(cause)
     ? Reflect.get(cause, 'originalMessage')
     : undefined;
+  const text = JSON.stringify(error) as string | undefined;
   return Object.assign(
     internalError(
       typeof message === 'string'
         ? message
         : error instanceof Error
           ? error.message
-          : (JSON.stringify(error) ?? ''),
+          : (text ?? ''),
     ),
     { code, cause: error },
   );

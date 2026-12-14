@@ -235,6 +235,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     owner: string,
   ): ConcurrencyLease {
     let releaseAttempt: Promise<void> | undefined;
+    const isReleaseAttempted = (): boolean => releaseAttempt !== undefined;
     // Speaking can still be draining after module destruction.
     let renewalTimer: ReturnType<typeof setTimeout>;
     const scheduleRenewal = (): void => {
@@ -259,7 +260,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
         }
         this.health.reportRecovered();
         if (result === 0) {
-          if (releaseAttempt === undefined) {
+          if (!isReleaseAttempted()) {
             this.logger.warn({ event: 'concurrency_permit_lost' });
           }
           return;
@@ -267,7 +268,7 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
       } catch (error) {
         this.health.reportDegraded(error);
       }
-      if (releaseAttempt === undefined) {
+      if (!isReleaseAttempted()) {
         scheduleRenewal();
       }
     };

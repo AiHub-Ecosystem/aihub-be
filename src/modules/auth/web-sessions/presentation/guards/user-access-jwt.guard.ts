@@ -97,7 +97,7 @@ function replayStateUnavailable(cause: unknown): AppError {
 
 /** The request URL the proof must name: trusted-proxy scheme and host, path only. */
 function proofTargetUrl(request: FastifyRequest): string {
-  const path = (request.url ?? '').split(/[?#]/u, 1)[0] ?? '';
+  const path = request.url.split(/[?#]/u, 1)[0] ?? '';
   return `${request.protocol}://${request.host}${path}`;
 }
 

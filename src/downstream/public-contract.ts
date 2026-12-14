@@ -20,7 +20,7 @@ export function schemaFailures(schema: TSchema, value: unknown): string {
     // replaced rather than copied into the log.
     const path = error.path.replace(/[^A-Za-z0-9_/.[\]-]/g, '?');
     failures.push(
-      `${path.slice(0, MAX_PATH_LENGTH) || '/'} (${ValueErrorType[error.type] ?? 'Invalid'})`,
+      `${path.slice(0, MAX_PATH_LENGTH) || '/'} (${ValueErrorType[error.type]})`,
     );
     if (failures.length === MAX_REPORTED_FAILURES) {
       break;

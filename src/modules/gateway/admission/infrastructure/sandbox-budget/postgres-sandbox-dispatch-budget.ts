@@ -144,7 +144,7 @@ export class PostgresSandboxDispatchBudget
         };
         if (
           isTrial &&
-          (apiKeyId === undefined || this.trial?.approvedMonth !== month)
+          (apiKeyId === undefined || this.trial.approvedMonth !== month)
         )
           return refuse('unavailable');
         if (held?.monthStart.getTime() === monthStart.getTime())
@@ -377,7 +377,7 @@ export class PostgresSandboxDispatchBudget
           const isTrial = organizationId === this.trial?.organizationId;
           if (
             monthlyLimit === null ||
-            (isTrial && this.trial?.approvedMonth !== month)
+            (isTrial && this.trial.approvedMonth !== month)
           )
             return null;
           const reservation = { status: 'reserved', monthStart } as const;

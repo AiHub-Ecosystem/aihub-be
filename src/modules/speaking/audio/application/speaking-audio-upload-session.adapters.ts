@@ -123,7 +123,7 @@ export class SpeakingAudioCoreRepositoryAdapter
     | 'missing'
   > {
     const owner = speakingOwner(input.owner);
-    while (true) {
+    for (;;) {
       const result =
         (await this.repository.beginPublication?.({
           owner,
@@ -295,37 +295,39 @@ export class SpeakingAudioCoreRepositoryAdapter
           limit: input.limit,
           ...(input.after === undefined ? {} : { after: input.after }),
         }));
-    return rows.map((row) => ({
-      kind: 'kind' in row ? row.kind : 'intent',
-      assetId: row.assetId,
-      candidateId: 'candidateId' in row ? row.candidateId : row.assetId,
-      organizationId: row.organizationId,
-      endUserId: row.endUserId,
-      environment: row.environment,
-      ...(('kind' in row ? row.kind : 'intent') === 'intent'
-        ? {
-            stagingKey: speakingAudioStagingObjectKey(
-              row.organizationId,
-              row.assetId,
-            ),
-          }
-        : {}),
-      publishedKey: row.objectKey,
-      createdAt: row.createdAt,
-      expiresAt: row.expiresAt,
-      status: row.status,
-      ...(row.contentType === undefined
-        ? {}
-        : { contentType: row.contentType }),
-      ...(row.byteSize === undefined ? {} : { byteSize: row.byteSize }),
-      orphanBefore: input.orphanBefore,
-      ...(!('reservationId' in row) || row.reservationId === undefined
-        ? {}
-        : { reservationId: row.reservationId }),
-      ...(!('lastCleanedAt' in row) || row.lastCleanedAt === undefined
-        ? {}
-        : { lastCleanedAt: row.lastCleanedAt }),
-    }));
+    return rows.map((row) => {
+      const reservationId: string | undefined =
+        'reservationId' in row ? row.reservationId : undefined;
+      const lastCleanedAt: Date | undefined =
+        'lastCleanedAt' in row ? row.lastCleanedAt : undefined;
+      return {
+        kind: 'kind' in row ? row.kind : 'intent',
+        assetId: row.assetId,
+        candidateId: 'candidateId' in row ? row.candidateId : row.assetId,
+        organizationId: row.organizationId,
+        endUserId: row.endUserId,
+        environment: row.environment,
+        ...(('kind' in row ? row.kind : 'intent') === 'intent'
+          ? {
+              stagingKey: speakingAudioStagingObjectKey(
+                row.organizationId,
+                row.assetId,
+              ),
+            }
+          : {}),
+        publishedKey: row.objectKey,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        status: row.status,
+        ...(row.contentType === undefined
+          ? {}
+          : { contentType: row.contentType }),
+        ...(row.byteSize === undefined ? {} : { byteSize: row.byteSize }),
+        orphanBefore: input.orphanBefore,
+        ...(reservationId === undefined ? {} : { reservationId }),
+        ...(lastCleanedAt === undefined ? {} : { lastCleanedAt }),
+      };
+    });
   }
 
   async claimCleanupCandidate(

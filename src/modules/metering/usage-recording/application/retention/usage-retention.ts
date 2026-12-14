@@ -155,7 +155,7 @@ export class UsageRetentionService {
     progress: UsageRetentionProgress,
   ): Promise<void> {
     let after: UsageRetentionCursor | undefined;
-    while (true) {
+    for (;;) {
       let batch: UsageRetentionBatch;
       try {
         batch = await this.port.pruneBatch({
@@ -196,7 +196,7 @@ export class UsageRetentionService {
     cutoff: Date,
     progress: UsageRetentionProgress,
   ): Promise<void> {
-    while (true) {
+    for (;;) {
       let deleted: number;
       try {
         deleted = await this.port.pruneDispatchAttempts(cutoff, this.batchSize);

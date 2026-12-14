@@ -78,7 +78,7 @@ async function readLimitedBody(response: FetchResponse): Promise<string> {
   let total = 0;
 
   try {
-    while (true) {
+    for (;;) {
       const next = await reader.read().catch((cause: unknown) => {
         throw sourceUnavailable(true, cause);
       });

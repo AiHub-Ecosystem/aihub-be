@@ -112,6 +112,7 @@
         // Production code returns promises only from async functions, so a
         // caller always sees a rejection instead of a sync throw.
         "typescript/promise-function-async": "error",
+        "typescript/no-unnecessary-condition": "error",
         // #1346: both rules are already written in .claude/rules/typescript.md.
         "typescript/no-non-null-assertion": "error",
         "typescript/explicit-module-boundary-types": "error"
@@ -130,7 +131,8 @@
         "typescript/no-non-null-assertion": "off",
         "typescript/explicit-module-boundary-types": "off",
         // Specs and fakes throw plain-object SDK errors by design.
-        "typescript/only-throw-error": "off"
+        "typescript/only-throw-error": "off",
+        "typescript/no-unnecessary-condition": "off"
       }
     },
     {

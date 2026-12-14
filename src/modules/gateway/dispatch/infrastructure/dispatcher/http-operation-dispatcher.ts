@@ -140,7 +140,7 @@ export class HttpOperationTransport<
         let devAttempt: string | undefined;
         let downstream: DownstreamTarget = adapter.downstream;
         let authorization = standardAuthorization;
-        let requestStarted = false;
+        const requestState = { started: false };
         try {
           if (sandboxPractice) {
             useDev ??= await this.resolveWritingUpstream(
@@ -180,7 +180,7 @@ export class HttpOperationTransport<
                   )
                 : call.deadlineMs;
               if (sandboxPractice) startedAt = performance.now();
-              requestStarted = true;
+              requestState.started = true;
               if (
                 call.onAiServiceAttemptSettled !== undefined &&
                 !call.signal.aborted
@@ -260,7 +260,9 @@ export class HttpOperationTransport<
             status: response?.status ?? responseStatus ?? null,
             elapsedMs: performance.now() - startedAt,
           });
-          throw sandboxPractice && !requestStarted && error instanceof AppError
+          throw sandboxPractice &&
+            !requestState.started &&
+            error instanceof AppError
             ? markNotDispatched(error)
             : error;
         } finally {

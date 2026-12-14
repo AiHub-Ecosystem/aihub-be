@@ -36,9 +36,10 @@ export type CoreLookup = LookupBase<
 export type CoreOwner = OwnerBase<SpeakingAudioEnvironment>;
 
 export function speakingOwner(owner: CoreOwner): SpeakingAudioUploadOwner {
+  const environment: string = owner.environment;
   if (
     owner.organizationId === undefined ||
-    (owner.environment !== 'production' && owner.environment !== 'sandbox')
+    (environment !== 'production' && environment !== 'sandbox')
   ) {
     throw storageUnavailable(
       'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',

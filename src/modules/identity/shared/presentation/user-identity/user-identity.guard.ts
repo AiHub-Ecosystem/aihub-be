@@ -48,7 +48,7 @@ export class UserIdentityGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    if (operationId === undefined || !(operationId in OPERATION_CATALOG)) {
+    if (!(operationId in OPERATION_CATALOG)) {
       throw authenticationConfigurationInvalid();
     }
 
@@ -71,7 +71,10 @@ export class UserIdentityGuard implements CanActivate {
       return true;
     }
 
-    const routePath = request.routeOptions?.url;
+    const routeOptions = request.routeOptions as
+      | { readonly url?: string | undefined }
+      | undefined;
+    const routePath = routeOptions?.url;
     const chartCreate = 'writing.chartUploads.create';
     const gradeStarts =
       routePath === OPERATION_CATALOG[operationId].path &&

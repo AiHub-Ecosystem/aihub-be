@@ -12,10 +12,10 @@ export function withTraceExportSignals(exporter: SpanExporter): SpanExporter {
 
   return {
     export(spans: ReadableSpan[], callback) {
-      let callbackCalled = false;
+      const callbackState = { called: false };
       const finish = (result: Parameters<typeof callback>[0]): void => {
-        if (callbackCalled) return;
-        callbackCalled = true;
+        if (callbackState.called) return;
+        callbackState.called = true;
 
         if (result.code === ExportResultCode.SUCCESS) {
           outageLogged = false;
@@ -35,7 +35,7 @@ export function withTraceExportSignals(exporter: SpanExporter): SpanExporter {
       } catch (cause) {
         // The exporter may call back synchronously and then throw; that second
         // error is dropped because the result was already reported once.
-        if (callbackCalled) return;
+        if (callbackState.called) return;
         finish({
           code: ExportResultCode.FAILED,
           error:

@@ -162,7 +162,7 @@ export class DispatchFairShare {
         leave(this.unadmitted(share, owner));
       };
       const timer = setTimeout(onTimeout, Math.max(0, request.maxWaitMs));
-      timer.unref?.();
+      timer.unref();
       request.signal.addEventListener('abort', onAbort, { once: true });
       queue.push(waiter);
       share.queues.set(owner, queue);

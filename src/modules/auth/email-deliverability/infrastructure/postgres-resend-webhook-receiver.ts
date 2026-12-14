@@ -39,7 +39,7 @@ export class PostgresResendWebhookReceiver
   async receive(input: ResendWebhookEventInput): Promise<void> {
     const classifications: Array<'hard_bounce' | 'complaint' | 'unmatched'> =
       [];
-    let insertedNewEvent = false;
+    const insertState = { insertedNewEvent: false };
     try {
       await authTransaction(this.client, async (transaction) => {
         const inserted = await authQueryRows<{ readonly svix_id: string }>(
@@ -59,7 +59,7 @@ export class PostgresResendWebhookReceiver
           ],
         );
         if (inserted.length === 0) return;
-        insertedNewEvent = true;
+        insertState.insertedNewEvent = true;
 
         const reason = undeliverableReason(input);
         if (reason === undefined || input.recipient === undefined) return;
@@ -157,7 +157,7 @@ export class PostgresResendWebhookReceiver
           ],
         );
       });
-      if (insertedNewEvent) recordResendWebhookValid();
+      if (insertState.insertedNewEvent) recordResendWebhookValid();
       for (const classification of classifications) {
         this.recordClassification(classification);
       }

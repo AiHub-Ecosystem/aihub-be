@@ -111,7 +111,7 @@ export function addMeteringEvidence(
     return;
   }
 
-  for (const [key, value] of Object.entries(evidence)) {
+  for (const [key, value] of Object.entries(evidence) as [string, unknown][]) {
     if (value !== undefined) {
       Object.assign(existing, { [key]: value });
     }

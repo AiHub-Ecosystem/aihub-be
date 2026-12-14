@@ -160,7 +160,7 @@ export class DispatchAttemptPolicy {
         .catch(() => false);
     };
 
-    while (true) {
+    for (;;) {
       const remainingMs = Math.max(1, Math.floor(deadlineAt - this.now()));
       try {
         return await send({
@@ -253,11 +253,17 @@ export class DispatchAttemptPolicy {
       );
       return false;
     }
+    const abortedNow = (): boolean => call.signal.aborted;
     if (
       delayMs + expectedAttemptMs >= deadlineAt - this.now() ||
-      call.signal.aborted ||
-      !(await this.wait(delayMs, call.signal)) ||
-      call.signal.aborted ||
+      abortedNow()
+    ) {
+      return false;
+    }
+    const waited = await this.wait(delayMs, call.signal);
+    if (
+      !waited ||
+      abortedNow() ||
       expectedAttemptMs >= deadlineAt - this.now()
     ) {
       return false;

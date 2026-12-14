@@ -122,7 +122,7 @@ function linkedEmailHtml(input: LinkedEmailHtmlInput): string {
   return AUTH_TRANSACTIONAL_EMAIL_TEMPLATE.replace(
     /\{\{(\w+)\}\}/g,
     (_placeholder, name: string) => {
-      const value = values[name as keyof typeof values];
+      const value = values[name as keyof typeof values] as string | undefined;
       if (value === undefined) {
         throw internalError(`Unknown transactional email placeholder: ${name}`);
       }

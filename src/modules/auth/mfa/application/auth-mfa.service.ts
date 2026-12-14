@@ -287,7 +287,7 @@ export class AuthMfaService implements AuthMfaServicePort {
     const removed = await this.repository.removeFactor({
       factorId: factor?.factorId,
       userId: input.userId,
-      email: email ?? '',
+      email,
       ...(expectedPasswordHash === undefined ? {} : { expectedPasswordHash }),
       ...(totpStep === undefined ? {} : { totpStep }),
       emailDelivery:
@@ -301,7 +301,7 @@ export class AuthMfaService implements AuthMfaServicePort {
       now,
     });
     if (!removed) {
-      if (totpStep !== undefined && email !== undefined) {
+      if (totpStep !== undefined) {
         return rejectCredentials(this.rateLimiter, input.ip, email);
       }
       throw invalidCredentials();

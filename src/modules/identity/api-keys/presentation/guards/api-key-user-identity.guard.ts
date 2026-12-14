@@ -48,7 +48,7 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
     const requiredScope = this.reflector.getAllAndOverride<string>(
       REQUIRED_API_KEY_SCOPE_METADATA,
       [context.getHandler(), context.getClass()],
-    );
+    ) as string | undefined;
     const authenticated = await authenticateApiKey(
       request,
       this.authenticator,
@@ -64,10 +64,12 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
       throw forbidden();
     }
     const audioCreate = 'speaking.audioUploads.create';
+    const routeOptions = request.routeOptions as
+      | { readonly url?: string | undefined }
+      | undefined;
     const starts =
-      compatibleRoutePaths(audioCreate).includes(
-        request.routeOptions?.url ?? '',
-      ) && allowsGeneratedUserIdentity(audioCreate);
+      compatibleRoutePaths(audioCreate).includes(routeOptions?.url ?? '') &&
+      allowsGeneratedUserIdentity(audioCreate);
     request.aihubIdentity = await resolveRequestUserIdentity(
       request,
       () => context.switchToHttp().getResponse<FastifyReply>(),

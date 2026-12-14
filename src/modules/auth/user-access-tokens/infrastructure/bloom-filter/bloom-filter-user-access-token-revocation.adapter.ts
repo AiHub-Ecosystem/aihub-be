@@ -173,7 +173,7 @@ export class BloomFilterUserAccessTokenRevocationAdapter
       this.seedRetryTimer = undefined;
       void this.seed().catch(() => undefined);
     }, delayMs);
-    this.seedRetryTimer.unref?.();
+    this.seedRetryTimer.unref();
   }
 
   private async startSeed(): Promise<number> {
@@ -358,6 +358,6 @@ export class BloomFilterUserAccessTokenRevocationAdapter
       this.subscribeRetryTimer = undefined;
       void this.trySubscribe().catch(() => undefined);
     }, SUBSCRIBE_RETRY_DELAY_MS);
-    this.subscribeRetryTimer.unref?.();
+    this.subscribeRetryTimer.unref();
   }
 }

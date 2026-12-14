@@ -204,7 +204,7 @@ export class AvatarCoreRepositoryAdapter
           if (current?.assetId !== prepared.avatar.assetId)
             throw avatarChanged();
           return {
-            avatar: current ?? prepared.avatar,
+            avatar: current,
             created: false,
           };
         }
@@ -227,7 +227,7 @@ export class AvatarCoreRepositoryAdapter
         const current = await avatars.findByUser(userId);
         if (current?.assetId !== prepared.avatar.assetId) throw avatarChanged();
         return {
-          avatar: current ?? previous,
+          avatar: current,
           created: false,
         };
       }

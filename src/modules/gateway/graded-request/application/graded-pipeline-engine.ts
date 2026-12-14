@@ -164,7 +164,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
 
     try {
       const userId = identity.userId;
-      if (userId === undefined || userId.trim().length === 0) {
+      if (userId.trim().length === 0) {
         throw userIdentityRequired();
       }
       if (!isEndUserId(userId)) {
@@ -220,7 +220,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       };
       metering.setDimensions({
         operation,
-        identityMode: identity.mode ?? 'unknown',
+        identityMode: identity.mode,
         retryBudget: policy.retryBudget,
       });
 
@@ -318,14 +318,13 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         apiKeyId: authenticated.apiKeyId,
         environment: authenticated.environment,
         userId,
-        ...(identity.mode === undefined ? {} : { identityMode: identity.mode }),
+        identityMode: identity.mode,
         scopes: authenticated.scopes,
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
         ...(completedReplay === undefined ? {} : { completedReplay }),
         ...(backgroundLifecycle === undefined ? {} : { backgroundLifecycle }),
       });
       await context.onDispatchResult?.(result);
-      if (permit === undefined) return result;
       const responsePermit = permit;
       releaseTransferred = true;
       return {

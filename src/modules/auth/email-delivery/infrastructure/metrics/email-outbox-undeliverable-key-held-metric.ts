@@ -25,7 +25,7 @@ export function registerEmailOutboxUndeliverableKeyHeldMetric(
     if (source === undefined) return Promise.resolve();
     pending ??= (async () => {
       try {
-        held.set({ check: CHECK }, (await source?.()) ? 1 : 0);
+        held.set({ check: CHECK }, (await source()) ? 1 : 0);
       } catch {
         // Keep the last observed value once read: a failed read must not
         // report "not held" (0) nor restart the alert's for-window.

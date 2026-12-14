@@ -45,7 +45,7 @@ export class WritingChartRevocationAuditRetentionService {
     const cutoff = calculateWritingChartRevocationAuditCutoff(this.now());
     let batches = 0;
     let deleted = 0;
-    while (true) {
+    for (;;) {
       const count = await this.repository.pruneExpired(cutoff, this.batchSize);
       if (!Number.isSafeInteger(count) || count < 0 || count > this.batchSize) {
         throw internalError('Writing chart revocation audit batch is invalid');

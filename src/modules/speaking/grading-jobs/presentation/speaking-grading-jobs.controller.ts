@@ -65,8 +65,7 @@ export class SpeakingGradingJobsController {
       requestId: String(request.id),
       receivedAt: lifecycle?.receivedAt ?? new Date(),
       ...(lifecycle === undefined ? {} : { signal: lifecycle.signal }),
-      deadlineMs:
-        PUBLIC_ROUTES['speaking.gradingJobs.create'].timeoutMs ?? 10_000,
+      deadlineMs: PUBLIC_ROUTES['speaking.gradingJobs.create'].timeoutMs,
       organizationId: authenticated.organizationId,
       apiKeyId: authenticated.apiKeyId,
       environment: authenticated.environment,

@@ -89,7 +89,7 @@ export async function shutdownOpenTelemetry(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        sdk?.shutdown() ?? Promise.resolve(),
+        sdk.shutdown(),
         new Promise<void>((resolve) => {
           timer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS);
         }),

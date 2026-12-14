@@ -79,7 +79,7 @@ export class Argon2PasswordHasher implements PasswordHasherPort {
           reject(this.capacityError());
         }, MAX_ARGON2_QUEUE_WAIT_MS),
       };
-      waiter.timer.unref?.();
+      waiter.timer.unref();
       this.queue.push(waiter);
     });
   }

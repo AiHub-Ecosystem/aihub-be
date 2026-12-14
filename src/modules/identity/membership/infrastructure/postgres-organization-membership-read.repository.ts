@@ -139,6 +139,7 @@ export class PostgresOrganizationMembershipReadRepository
   async listOrganizationMembers(
     input: ListOrganizationMembersInput,
   ): Promise<OrganizationMembershipListResult> {
+    const status: string = input.status;
     if (
       input.context.userId !== input.userId ||
       !isOrganizationContextAllowed(input.context, {
@@ -147,7 +148,7 @@ export class PostgresOrganizationMembershipReadRepository
       }) ||
       input.userId.trim().length === 0 ||
       input.organizationId.trim().length === 0 ||
-      (input.status !== 'active' && input.status !== 'disabled') ||
+      (status !== 'active' && status !== 'disabled') ||
       !Number.isInteger(input.limit) ||
       input.limit < 1 ||
       (input.after !== undefined &&

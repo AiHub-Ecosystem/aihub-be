@@ -119,16 +119,18 @@ export class ApiKeyGuard implements CanActivate {
         [context.getHandler(), context.getClass()],
       );
 
-      if (operationId === undefined || !(operationId in OPERATION_CATALOG)) {
+      if (!(operationId in OPERATION_CATALOG)) {
         throw authenticationConfigurationInvalid();
       }
 
       const operation = OPERATION_CATALOG[operationId];
-      const additionalScopes =
-        this.reflector.getAllAndOverride<readonly string[]>(
-          ADDITIONAL_OPERATION_SCOPES_METADATA,
-          [context.getHandler(), context.getClass()],
-        ) ?? [];
+      const configuredScopes = this.reflector.getAllAndOverride<
+        readonly string[]
+      >(ADDITIONAL_OPERATION_SCOPES_METADATA, [
+        context.getHandler(),
+        context.getClass(),
+      ]) as readonly string[] | undefined;
+      const additionalScopes = configuredScopes ?? [];
       stage = 'runtime_configuration';
       const configuration = this.requireConfiguration();
       stage = 'environment_resolution';
