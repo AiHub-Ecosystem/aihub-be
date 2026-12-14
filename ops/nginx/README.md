@@ -84,10 +84,34 @@ published lists. To update them, replace the lines in both files with
 `https://www.cloudflare.com/ips-v4` and `ips-v6`, then run
 `node scripts/ops/firewall/check-cloudflare-ranges.mjs --remote`.
 
+Both TLS server blocks refuse request floods per client address at the edge
+(#455), before the application process sees them. Each file defines its zones
+at the top level — the files are included from `conf.d` inside the http
+context — and the Sandbox values mirror the API values exactly. The API zone
+allows 600 requests/min sustained per address (burst 120, 20 concurrent
+connections); the `/v1/auth/` prefix, which carries the unauthenticated login,
+registration, verification, and password-recovery routes, takes the stricter
+auth zone (30/min, burst 20, 10 connections). The values sit well above the
+in-application budgets (120/min for one Bearer user; at most 20 login attempts
+per 5 minutes per address) because a customer's whole backend may sit behind
+one address; `aihub-api.conf` records the reasoning next to the zones. A
+refusal answers `429` with `Retry-After: 60` and `X-AIHUB-Edge-Block:
+rate-limited`, and a body in the application error envelope (`RATE_LIMITED`,
+retryable, `retry_after_ms` 60000). Its `request_id` is nginx's, because no
+upstream request exists to take one from. Refusals land in
+`/var/log/aihub-access.log` as the client address, path, and 429 status; the
+log format never carries a body or a credential header. The proxy to each
+application goes through a named upstream with `keepalive 32`, so connections
+are reused instead of opened per request; the blue-green deploy retargets the
+upstream's `server` line per slot.
+
 Run `bash ops/nginx/check-gzip.sh` with nginx, logrotate, and sudo installed to
 prove the access-log fields and query redaction, validate rotation syntax, and
 check the two Speaking grading locations against the captured verdict fixture.
 It also verifies that `/metrics` is served only through the loopback scrape
 listeners and remains unavailable on both public hosts, with the Sandbox block
 exercised alongside the API block, and that a forged `CF-Connecting-IP` from a
-non-edge peer is ignored while an edge peer's header becomes the caller.
+non-edge peer is ignored while an edge peer's header becomes the caller. It
+ends by flooding the edge block's auth zone from one client address until the
+edge refuses with the envelope above, while a second address keeps being
+served and refused requests never reach the stub upstream.

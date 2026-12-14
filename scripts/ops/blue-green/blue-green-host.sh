@@ -280,6 +280,8 @@ active_slot() {
   mapfile -t upstreams < <(sed -nE \
     -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
     -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
     "$config" | sort -u)
   if [[ "${#upstreams[@]}" -ne 1 ]]; then
     printf '%s nginx config must have exactly one active upstream\n' "$tier" >&2
@@ -770,6 +772,8 @@ retarget_config() {
     -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
     -e "s#(proxy_pass[[:space:]]+http://)unix:[^[:space:];:]+:(/[^;[:space:]]*);#\\1${target}${separator}\\2;#g" \
     -e "s#(proxy_pass[[:space:]]+http://)(127\\.0\\.0\\.1:[0-9]+|unix:[^[:space:];:]+);#\\1${target};#g" \
+    -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
+    -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
     "$source" >"$output"
 }
 
@@ -802,7 +806,10 @@ render_config() {
     default_port=3022
     template=ops/nginx/sandbox.conf
   fi
-  mapfile -t ports < <(sed -nE 's#^[[:space:]]*proxy_pass http://127\.0\.0\.1:([0-9]+)(/[^;[:space:]]*)?;.*#\1#p' "$template" | sort -u)
+  mapfile -t ports < <(sed -nE \
+    -e 's#^[[:space:]]*server[[:space:]]+127\.0\.0\.1:([0-9]+);.*#\1#p' \
+    -e 's#^[[:space:]]*proxy_pass http://127\.0\.0\.1:([0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
+    "$template" | sort -u)
   if [[ "${#ports[@]}" -ne 1 || "${ports[0]}" != "$default_port" ]]; then
     printf '%s nginx source must use its slot-A port %s\n' "$tier" "$default_port" >&2
     return 1
@@ -812,9 +819,15 @@ render_config() {
     sed -E \
       -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+(/[^;[:space:]]*);#\\1${target}:\\2;#g" \
       -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
+      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
+      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
       "$template" >"$output"
   else
-    sed -E "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+#\\1${target}#g" "$template" >"$output"
+    sed -E \
+      -e "s#(proxy_pass[[:space:]]+http://)127\\.0\\.0\\.1:[0-9]+#\\1${target}#g" \
+      -e "s#^([[:space:]]*server[[:space:]]+)127\\.0\\.0\\.1:[0-9]+;#\\1${target};#g" \
+      -e "s#^([[:space:]]*server[[:space:]]+)unix:[^[:space:];]+;#\\1${target};#g" \
+      "$template" >"$output"
   fi
 }
 

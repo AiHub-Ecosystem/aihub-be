@@ -29,7 +29,9 @@ function parseBlocks(text: string): Block[] {
   };
   const stack = [root];
   const cleaned = text.replace(/#[^\n]*/g, '');
-  for (const token of cleaned.matchAll(/([^{};]+)([{};])/g)) {
+  // The body group must allow empty segments: adjacent braces (the `}}` of
+  // a JSON return body) still open and close blocks.
+  for (const token of cleaned.matchAll(/([^{};]*)([{};])/g)) {
     const body = (token[1] ?? '').trim();
     const end = token[2];
     const top = stack[stack.length - 1];
