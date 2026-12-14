@@ -1,6 +1,6 @@
 # ADR-0061: One module owns the Metering record and its completion
 
-- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md)
+- Status: Accepted; timing clauses amended by [ADR-0089](0089-ingress-based-request-timing.md); a recovery sweep added as a second writer by [ADR-0257](0257-recover-unmetered-results-from-evidence-stored-with-the-result.md)
 - Related issue: #181
 - Related: [ADR-0016](0016-metering-boundary-and-billing-evidence.md), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0058](0058-concurrency-permit-is-acquired-and-released-by-one-unit.md)
 
