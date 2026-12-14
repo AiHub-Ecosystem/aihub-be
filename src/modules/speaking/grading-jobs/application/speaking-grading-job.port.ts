@@ -1,6 +1,9 @@
 import type { AppError } from '@/common/errors/app-error';
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
-import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
+import type {
+  MeteringStatus,
+  StoredMeteringEvidence,
+} from '@/modules/metering/public/metering-finalizer';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 
 import type {
@@ -146,11 +149,28 @@ export interface SpeakingGradingJobRepositoryPort {
   /** Records that the AI Service call is about to start; only on a `running` job not yet marked. */
   markDispatchStarted(jobId: string, now: Date): Promise<boolean>;
 
-  /** Atomically settles `running` with its result and response/optional Part ownership; otherwise writes nothing. Quota reservation remains active. */
+  /**
+   * Atomically settles `running` with its result, its Metering evidence
+   * (#510: the evidence exists exactly when the result does) and
+   * response/optional Part ownership; otherwise writes nothing. Quota
+   * reservation remains active.
+   */
   succeed(input: {
     readonly jobId: string;
     readonly result: SpeakingV2QuestionResult;
     readonly completedAt: Date;
+    /** Always carried: the evidence exists exactly when the result does (#510). */
+    readonly meteringEvidence: StoredMeteringEvidence;
+  }): Promise<boolean>;
+
+  /**
+   * Stores Metering evidence on a `failed` job whose provider result
+   * arrived after the sweep already ended it (#510). Writes nothing when
+   * the job is not failed or already carries evidence.
+   */
+  recordLateMeteringEvidence(input: {
+    readonly jobId: string;
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean>;
 
   /** Releases successful job's monthly-quota reservation after metering handoff. */

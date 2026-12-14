@@ -419,4 +419,61 @@ describe('GradedPipelineEngine', () => {
     await background?.settled();
     expect(release).toHaveBeenCalledTimes(1);
   });
+
+  it('snapshots stored metering evidence from the request evidence on completion (#510)', async () => {
+    let storeMeteringEvidence:
+      | ((snapshot: {
+          completion: 'foreground' | 'background_completion';
+          completedAt: Date;
+          usage?: { inputTokens?: number };
+          downstreamMs?: number;
+        }) => unknown)
+      | undefined;
+    const orchestrator = {
+      execute: async (command: {
+        storeMeteringEvidence?: typeof storeMeteringEvidence;
+      }) => {
+        storeMeteringEvidence = command.storeMeteringEvidence;
+        return { operation, data: {} as never, downstreamMs: 2 };
+      },
+    } as unknown as GradingOrchestratorPort;
+    const { engine } = engineWith({ orchestrator });
+
+    await engine.execute(pipelineContext());
+
+    expect(storeMeteringEvidence).toBeDefined();
+    const completedAt = new Date('2026-11-03T00:00:05.000Z');
+    expect(
+      storeMeteringEvidence?.({
+        completion: 'foreground',
+        completedAt,
+        usage: { inputTokens: 10 },
+        downstreamMs: 80,
+      }),
+    ).toMatchObject({
+      requestId: 'req_pipeline',
+      organizationId: 'org_acme',
+      apiKeyId: 'ak_acme',
+      operation,
+      environment: 'production',
+      outcome: 'success',
+      httpStatus: 200,
+      usage: { inputTokens: 10 },
+      downstreamMs: 80,
+      totalMs: 5_000,
+      occurredAt: completedAt.toISOString(),
+      billingBasis: 'response',
+      modelCalled: true,
+      billableRequests: 1,
+    });
+    expect(
+      storeMeteringEvidence?.({
+        completion: 'background_completion',
+        completedAt,
+      }),
+    ).toMatchObject({
+      requestId: 'req_pipeline:background',
+      billingBasis: 'background_completion',
+    });
+  });
 });

@@ -36,6 +36,65 @@ describe('IdempotencyService', () => {
     });
   });
 
+  it('stores metering evidence with the completed result in the same call (#510)', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_700);
+    const result = {
+      data: { score: 7 },
+      downstreamMs: 80,
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      models: [{ provider: 'provider-y', name: 'model-x' }],
+      aiProcessingMs: 70,
+    };
+    const snapshots: unknown[] = [];
+
+    await service.execute(
+      {
+        ...input('req_evidence'),
+        deadlineAt: new Date(1_750),
+        storeMeteringEvidence: (stored, completion, completedAt) => {
+          snapshots.push({ stored, completion, completedAt });
+          return { requestId: completion };
+        },
+      },
+      async () => result,
+      () => result,
+    );
+
+    expect(snapshots).toEqual([
+      {
+        stored: result,
+        completion: 'foreground',
+        completedAt: new Date(1_700),
+      },
+    ]);
+    expect(repository.completed[0]?.meteringEvidence).toEqual({
+      requestId: 'foreground',
+    });
+  });
+
+  it('fails completion instead of storing a result when the evidence snapshot throws', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_700);
+    const result = { data: { score: 7 } };
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_evidence_throws'),
+          deadlineAt: new Date(1_750),
+          storeMeteringEvidence: () => {
+            throw new Error('snapshot failed');
+          },
+        },
+        async () => result,
+        () => result,
+      ),
+    ).rejects.toThrow('snapshot failed');
+
+    expect(repository.completed).toHaveLength(0);
+  });
+
   it('checks for an exact completed gateway replay without reserving or changing the record', async () => {
     const repository = new FakeRepository();
     repository.completedMatch = {

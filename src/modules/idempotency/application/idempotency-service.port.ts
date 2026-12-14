@@ -27,7 +27,22 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
   readonly signal: AbortSignal;
   readonly deadlineAt: Date;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
+  /**
+   * Snapshots the Metering evidence stored with the result (#510, ADR-0257).
+   * Called at completion with the result being stored; its return value is
+   * written to the same row by the same statement that completes the
+   * record. Absent for operations that store no metered result.
+   */
+  readonly storeMeteringEvidence?: StoreMeteringEvidence;
 };
+
+export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';
+
+export type StoreMeteringEvidence = (
+  result: unknown,
+  completion: MeteringEvidenceCompletion,
+  completedAt: Date,
+) => unknown;
 
 export type CompletedReplayLookupInput = IdempotencyScopeFields & {
   readonly organizationId: string | null;

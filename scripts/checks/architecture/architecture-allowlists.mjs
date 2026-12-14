@@ -50,6 +50,10 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'src/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-revocation-audit.repository.ts',
     'Operator revocation that discovers the Organization from the asset',
   ],
+  [
+    'src/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository.ts',
+    'fleet-wide recovery sweep across Organizations; the transaction only holds the advisory lock, writes go through organizationTransaction (#510, ADR-0257)',
+  ],
 ]);
 
 /**

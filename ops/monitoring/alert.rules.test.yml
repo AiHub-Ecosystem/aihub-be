@@ -647,6 +647,35 @@ tests:
         alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
         exp_alerts: []
 
+  # #510: unmetered results fire only after the gauge stays above zero for
+  # fifteen minutes, per job and reason.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_unmetered_results{job="aihub-production-app",reason="closed_month"}'
+        values: "0 1x21 0"
+      - series: 'aihub_unmetered_results{job="aihub-sandbox-app",reason="closed_month"}'
+        values: "0x23"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              reason: closed_month
+            exp_annotations:
+              summary: "Unmetered results cannot be recovered automatically"
+              description: "aihub-production-app reports 1 unmetered result(s) for reason=closed_month for over fifteen minutes. The recovery sweep cannot write these rows; resolve each with a billing adjustment per the runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#unmetered-results
+      - eval_time: 23m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts: []
+
   # #902: a terminal email failure fires per job and kind for the 15-minute
   # window, summing the instances of one job. The counter is exposed at 0
   # before any failure, so the first failure of a kind is an increase.

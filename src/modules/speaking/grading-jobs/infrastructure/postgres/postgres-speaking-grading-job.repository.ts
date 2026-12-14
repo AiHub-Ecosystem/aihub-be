@@ -1,4 +1,5 @@
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
+import type { StoredMeteringEvidence } from '@/modules/metering/public/metering-finalizer';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
@@ -176,6 +177,7 @@ export class PostgresSpeakingGradingJobRepository
     readonly jobId: string;
     readonly result: SpeakingGradingJob['result'];
     readonly completedAt: Date;
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean> {
     const result = input.result;
     if (result === undefined) return false;
@@ -185,7 +187,7 @@ export class PostgresSpeakingGradingJobRepository
       >(
         `WITH settled AS (
            UPDATE speaking_grading_jobs
-           SET status = 'succeeded', result = $2::jsonb, completed_at = $3, lease_expires_at = NULL
+           SET status = 'succeeded', result = $2::jsonb, metering_evidence = $5::jsonb, completed_at = $3, lease_expires_at = NULL
            WHERE job_id = $1 AND status = 'running'
            RETURNING job_id, organization_id, environment, end_user_id, part_result_id
          ), ownership AS (
@@ -202,6 +204,28 @@ export class PostgresSpeakingGradingJobRepository
         JSON.stringify(result),
         input.completedAt,
         result.meta.response_id,
+        JSON.stringify(input.meteringEvidence),
+      );
+      return rows.length === 1;
+    });
+  }
+
+  async recordLateMeteringEvidence(input: {
+    readonly jobId: string;
+    readonly meteringEvidence: StoredMeteringEvidence;
+  }): Promise<boolean> {
+    return this.run(async () => {
+      // completed_at moves to the evidence time: recovery eligibility and
+      // the one-hour gauge reason then measure from when the evidence was
+      // stored, not from when the sweep ended the job (#510 review).
+      const rows = await this.client.$queryRawUnsafe<
+        readonly { readonly jobId: string }[]
+      >(
+        `UPDATE speaking_grading_jobs SET metering_evidence = $2::jsonb, completed_at = now()
+         WHERE job_id = $1 AND status = 'failed' AND metering_evidence IS NULL
+         RETURNING job_id AS "jobId"`,
+        input.jobId,
+        JSON.stringify(input.meteringEvidence),
       );
       return rows.length === 1;
     });

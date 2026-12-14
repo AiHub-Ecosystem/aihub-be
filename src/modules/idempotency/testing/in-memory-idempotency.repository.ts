@@ -13,6 +13,7 @@ interface StoredIdempotencyRecord {
   requestId: string;
   state: 'pending' | 'completed' | 'failed';
   responseBody?: unknown;
+  meteringEvidence?: unknown;
   expiresAt: Date;
   responseStatus?: number;
 }
@@ -57,6 +58,7 @@ export class InMemoryIdempotencyRepository
       existing.requestId = input.requestId;
       existing.state = 'pending';
       existing.responseBody = undefined;
+      delete existing.meteringEvidence;
       delete existing.responseStatus;
       existing.expiresAt = input.expiresAt;
       return Promise.resolve({ kind: 'claimed', requestId: input.requestId });
@@ -71,6 +73,7 @@ export class InMemoryIdempotencyRepository
       existing.state = 'pending';
       existing.requestId = input.requestId;
       existing.responseBody = undefined;
+      delete existing.meteringEvidence;
       delete existing.responseStatus;
       existing.expiresAt = input.expiresAt;
       return Promise.resolve({ kind: 'claimed', requestId: input.requestId });
@@ -109,6 +112,7 @@ export class InMemoryIdempotencyRepository
     ) {
       existing.state = 'completed';
       existing.responseBody = input.responseBody;
+      existing.meteringEvidence = input.meteringEvidence;
       existing.responseStatus = input.responseStatus;
     }
     return Promise.resolve();
@@ -122,6 +126,7 @@ export class InMemoryIdempotencyRepository
       existing.requestId === input.requestId
     ) {
       existing.state = 'failed';
+      delete existing.meteringEvidence;
     }
     return Promise.resolve();
   }

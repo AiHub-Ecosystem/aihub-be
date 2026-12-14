@@ -294,7 +294,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "384cff1351f0c30d266079aa1b790cde75ef96c0ae0158d75a7f2c7cc79903e6"
+          rules_sha256: "b9cd167d8246512b122d4276c22d8b711bdf101bdf717f2d8504df31ad69e4c6"
 
   - name: aihub-speaking-grading-jobs
     rules:
@@ -308,6 +308,23 @@ groups:
           summary: "A Production Speaking grading job has waited more than five minutes"
           description: "Check the Speaking grading worker, BullMQ, and PostgreSQL for a stalled queue."
           runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#speaking-grading-job-queue
+
+  - name: aihub-metering
+    rules:
+      # #510 (ADR-0257): the gauge is computed at scrape time from stored
+      # results whose original usage row is missing and unrecoverable, so a
+      # firing alert means real charges need an operator billing adjustment.
+      - alert: AIHUBUnmeteredResultsPresent
+        expr: max by (job, reason) (aihub_unmetered_results{job=~"aihub-(production|sandbox)-app"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "Unmetered results cannot be recovered automatically"
+          description: "{{ $labels.job }} reports {{ $value }} unmetered result(s) for reason={{ $labels.reason }} for over fifteen minutes. The recovery sweep cannot write these rows; resolve each with a billing adjustment per the runbook."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#unmetered-results
 
   - name: aihub-email-outbox
     rules:

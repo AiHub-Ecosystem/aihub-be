@@ -438,6 +438,42 @@ Use the cAdvisor `name` label to identify the affected `aihub...` container, the
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
 
+### Unmetered results
+
+`AIHUBUnmeteredResultsPresent` fires when `aihub_unmetered_results` stays above zero for fifteen minutes. The gauge is computed at scrape time from results AIHUB stored and can serve whose original Metering record is missing and which the recovery sweep (ADR-0257, #510) cannot write. It carries one series per reason:
+
+| Reason                   | Meaning                                                                                                                              | Resolution                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `closed_month`           | The result's billing month is already closed, so the sweep never writes into it.                                                     | Record a billing adjustment in the next open month naming the closed period, with `billing:adjust` (below).                                                                                                                                        |
+| `write_failed_after_1h`  | The result committed over an hour ago and the sweep's write is still failing.                                                        | Check PostgreSQL health and the `unmetered_result_recovery_failed` log event first; once writes succeed the sweep recovers the row on its next tick. If the evidence row is gone or the month closes meanwhile, resolve with a billing adjustment. |
+| `expiring_without_usage` | An idempotency record has under an hour before expiry and still has no usage row; after expiry the result can no longer be replayed. | Act before expiry: confirm the sweep can write (see `write_failed_after_1h`), and if the write cannot land in time, resolve with a billing adjustment naming the request ID.                                                                       |
+
+To list the affected requests for one reason, query the stored evidence whose request ID has no `usage_records` row, for example for idempotency records:
+
+```sql
+SELECT request_id, operation, completed_at, expires_at,
+       metering_evidence->>'organizationId' AS organization_id
+FROM idempotency_records
+WHERE state = 'completed'
+  AND metering_evidence IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM usage_records
+    WHERE request_id = metering_evidence->>'requestId'
+  )
+ORDER BY completed_at;
+```
+
+Speaking grading jobs follow the same shape over `speaking_grading_jobs` (`status IN ('succeeded', 'failed')`, evidenced by `job_id`). Resolve each unrecoverable result with an operator billing adjustment in the next open month (ADR-0097); never edit `usage_records` by hand:
+
+```text
+billing:adjust --id <badj_ULID> --org <organization_id> --month YYYY-MM \
+  --operation <operation> --requests +1 \
+  --reason "unmetered result <request_id>: recovery cannot write to closed month" \
+  --actor <username> --request-ids <request_id>
+```
+
+The adjustment `--id` is the retry identity: reuse the same ID with the same values when the acknowledgement is uncertain. After the adjustment, the gauge series returns to zero once the stored row expires or is cleaned up; a closed-month series stays until the idempotency record or speaking job is retired.
+
 ### PostgreSQL
 
 Compare `connections_total` with `max_connections`; investigate the shared cluster using its approved operator workflow. The exporter function exposes counts and durations only, not SQL text or per-role activity.

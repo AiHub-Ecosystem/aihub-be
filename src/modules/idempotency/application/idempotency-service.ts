@@ -30,6 +30,7 @@ import type {
   IdempotencyServicePort,
   IdempotencyWork,
   IdempotencyWorkContext,
+  MeteringEvidenceCompletion,
 } from './idempotency-service.port';
 
 type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
@@ -299,7 +300,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         clearTimer(responseTimer);
       }
       clearTimer(hardTimer);
-      await this.complete(input, requestId, result);
+      await this.complete(input, requestId, result, 'foreground');
       return { result, replay: false };
     } catch (error) {
       if (error instanceof ResponseDeadlineReached) {
@@ -346,7 +347,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   ): Promise<void> {
     try {
       const result = await Promise.race([workPromise, hardDeadline]);
-      await this.complete(input, requestId, result);
+      await this.complete(input, requestId, result, 'background_completion');
       try {
         await input.backgroundLifecycle?.completed?.();
       } catch {
@@ -371,6 +372,7 @@ export class IdempotencyService implements IdempotencyServicePort {
     input: KeyedIdempotencyExecutionInput,
     requestId: string,
     result: T,
+    completion: MeteringEvidenceCompletion,
   ): Promise<void> {
     let responseBody: unknown = result;
     if (
@@ -388,6 +390,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       requestId,
       responseStatus: input.responseStatus ?? 200,
       responseBody,
+      ...this.meteringEvidenceFor(input, result, completion),
     };
     try {
       await this.repository.complete(completeInput);
@@ -402,6 +405,27 @@ export class IdempotencyService implements IdempotencyServicePort {
       }
       throw storageError(error);
     }
+  }
+
+  /**
+   * The evidence rides with the result (#510, ADR-0257): snapshot it from
+   * the result being stored, in the same call that completes the record,
+   * so the evidence exists exactly when the result does. A snapshot
+   * failure fails the completion rather than storing a result with no
+   * evidence — such a result would be unrecoverable and invisible.
+   */
+  private meteringEvidenceFor<T>(
+    input: KeyedIdempotencyExecutionInput,
+    result: T,
+    completion: MeteringEvidenceCompletion,
+  ): Pick<CompleteIdempotencyInput, 'meteringEvidence'> {
+    if (input.storeMeteringEvidence === undefined) return {};
+    const evidence = input.storeMeteringEvidence(
+      result,
+      completion,
+      new Date(this.now()),
+    );
+    return evidence === undefined ? {} : { meteringEvidence: evidence };
   }
 
   private async releaseAfterFailure(

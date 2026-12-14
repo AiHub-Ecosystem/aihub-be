@@ -2,7 +2,11 @@ import { type AppError, internalError } from '@/common/errors/app-error';
 
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
-import type { MeteringStatus } from '@/modules/metering/public/metering-finalizer';
+import type {
+  MeteringStatus,
+  StoredMeteringEvidence,
+} from '@/modules/metering/public/metering-finalizer';
+import { storedMeteringEvidence } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import type {
   SpeakingAudioUploadLookup,
@@ -52,6 +56,89 @@ export const REQUEST_BODY = {
   question_id: 'p1_hometown',
 };
 
+export function meteringEvidenceForJob(
+  job: NewSpeakingGradingJob,
+): StoredMeteringEvidence {
+  return storedMeteringEvidence({
+    attribution: {
+      organizationId: job.organizationId,
+      apiKeyId: job.apiKeyId,
+      actorId: job.endUserId,
+      operation: 'speaking.v2.question-grading',
+      environment: job.environment,
+    },
+    requestId: job.jobId,
+    billingBasis: 'response',
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    totalMs: 1,
+    occurredAt: job.createdAt,
+    billableRequests: 1,
+  });
+}
+
+export const SPEAKING_QUESTION_RESULT: SpeakingV2QuestionResult = {
+  meta: {
+    schema_version: '2.4',
+    result_type: 'question_result',
+    test_id: null,
+    test_type: 'practice',
+    part: 1,
+    question_id: 'question-1',
+    response_id: 'response-1',
+    part_result_id: null,
+    graded_at: '2026-11-08T12:00:00.000Z',
+  },
+  transcript: {
+    text: '',
+    stats: { word_count: 0, speaking_seconds: 0 },
+    tokens: [],
+  },
+  scores: {
+    overall: 0,
+    fluency_coherence: 0,
+    lexical_resource: 0,
+    grammatical_range_accuracy: 0,
+    pronunciation: 0,
+    is_provisional: true,
+  },
+  overall_feedback: { overview_vi: '', details: [] },
+  error_priority: [],
+  criteria: {
+    fluency_coherence: {
+      summary: {
+        reason_for_band_vi: '',
+        strengths_vi: [],
+        areas_for_improvement_vi: [],
+      },
+      diagnostics: null,
+    },
+    lexical_resource: {
+      summary: {
+        reason_for_band_vi: '',
+        strengths_vi: [],
+        areas_for_improvement_vi: [],
+      },
+      diagnostics: null,
+    },
+    grammatical_range_accuracy: {
+      summary: {
+        reason_for_band_vi: '',
+        strengths_vi: [],
+        areas_for_improvement_vi: [],
+      },
+      diagnostics: null,
+    },
+    pronunciation: {
+      summary: {
+        reason_for_band_vi: '',
+        strengths_vi: [],
+        areas_for_improvement_vi: [],
+      },
+      diagnostics: null,
+    },
+  },
+};
+
 export const BACKLOG_BOUNDS = {
   organizationLimit: 6,
   environmentLimit: 12,
@@ -68,6 +155,7 @@ function ownerKey(owner: SpeakingGradingJobOwner): string {
 
 export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
   readonly jobs = new Map<string, SpeakingGradingJob>();
+  readonly meteringEvidenceByJob = new Map<string, StoredMeteringEvidence>();
   readonly quotaReservations = new Set<string>();
   readonly roomChecks: number[] = [];
   /** Simulates losing the authoritative in-flight re-check under the lock. */
@@ -305,6 +393,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     readonly jobId: string;
     readonly result: NonNullable<SpeakingGradingJob['result']>;
     readonly completedAt: Date;
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean> {
     const job = this.jobs.get(input.jobId);
     if (job?.status !== 'running') return false;
@@ -314,6 +403,22 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
       result: input.result,
       completedAt: input.completedAt,
     });
+    this.meteringEvidenceByJob.set(input.jobId, input.meteringEvidence);
+    return true;
+  }
+
+  async recordLateMeteringEvidence(input: {
+    readonly jobId: string;
+    readonly meteringEvidence: StoredMeteringEvidence;
+  }): Promise<boolean> {
+    const job = this.jobs.get(input.jobId);
+    if (
+      job?.status !== 'failed' ||
+      this.meteringEvidenceByJob.has(input.jobId)
+    ) {
+      return false;
+    }
+    this.meteringEvidenceByJob.set(input.jobId, input.meteringEvidence);
     return true;
   }
 
