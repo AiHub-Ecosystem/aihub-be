@@ -1139,6 +1139,35 @@ the slot automatically.
    messages without a durable terminal outcome. Never manually advance the
    confirmed LSN to clear a backlog.
 
+### After a database restore
+
+A restored dump can hold rows that Resend accepted after the dump, or that
+carry tokens the post-restore reset has invalidated. Before any poller starts,
+run the recovery from the restore checklist (#2436):
+
+```
+bun run cli email:restore-recover --restore-point <ISO-8601> [--apply]
+```
+
+The command is a dry run without `--apply`. It applies the 24-hour rule
+(ADR-0264):
+
+- Within 24 hours of the restore point, a repeat send of a notification row is
+  suppressed by Resend's idempotency key, so it dispatches normally.
+- Beyond 24 hours it is never sent again.
+- Every token-bearing row (`verification_email`, `password_reset_email`,
+  `organization_invite_email`) is cancelled with `restore_token_invalidated`,
+  because #2437 invalidates its token. The user or an admin restarts the flow.
+- A row whose payload key version is missing is cancelled with
+  `restore_key_unavailable` and keeps its ciphertext. Restore the key from
+  Vault before handling it by hand.
+
+Each cancellation is counted in
+`aihub_email_outbox_restore_cancelled_total{reason,kind}` and listed in the
+command output. Suppression state is not reconciled (see ADR-0264). Keep every
+poller stopped until the recovery and the rest of the reopen checklist are
+complete.
+
 ### Inactive, missing, or lost slot
 
 The `EmailOutboxWalHealthReadFailed` alert fires when the app cannot read slot
