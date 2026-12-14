@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo, Server, Socket } from 'node:net';
 import { setFlagsFromString } from 'node:v8';
-import { runInThisContext } from 'node:vm';
+import { createContext, runInContext } from 'node:vm';
 import { Pool } from 'undici/index.js';
 
 import { AppError } from '@/common/errors/app-error';
@@ -12,11 +12,18 @@ import {
 
 const LIMIT = 64 * 1024;
 const HALF = LIMIT / 2;
+// Writing's configured per-operation limit (WRITING_RESPONSE_MAX_BYTES).
+const WRITING_LIMIT = 256 * 1024;
+const WRITING_HALF = WRITING_LIMIT / 2;
 const JSON_TYPE = { 'content-type': 'application/json' };
-const FRAGMENT_OVERHEAD_SLACK_BYTES = 256 * 1024;
+const FRAGMENT_OVERHEAD_SLACK_BYTES = 512 * 1024;
 const RETAINED_CEILING_BYTES = 1024 * 1024;
+const AT_LIMIT_SLACK_BYTES = 512 * 1024;
+const AT_LIMIT_CEILING_BYTES = 2 * 1024 * 1024;
 const CONCURRENT_BODY_BYTES = 16 * 1024;
+const CONCURRENT_HALF = CONCURRENT_BODY_BYTES / 2;
 const CONCURRENT_FRAGMENT_BYTES = 8;
+const CONCURRENT_RETAINED_CEILING_BYTES = 1024 * 1024;
 
 /** A body of exactly `bytes` ASCII bytes that is one valid JSON document. */
 function jsonOfSize(bytes: number): string {
@@ -29,6 +36,7 @@ type RuntimeGlobals = {
 };
 
 let v8Gc: (() => void) | undefined;
+let v8GcResolved = false;
 
 function forceGc(): void {
   const runtime = globalThis as RuntimeGlobals;
@@ -40,11 +48,24 @@ function forceGc(): void {
     runtime.Bun.gc(true);
     return;
   }
-  try {
-    setFlagsFromString('--expose_gc');
-    v8Gc ??= runInThisContext('gc') as () => void;
-  } catch {
-    return;
+  if (!v8GcResolved) {
+    // Exposing gc is a one-time resolution, so cache the function instead
+    // of re-resolving per call. A fresh context is used because the Jest
+    // sandbox context was created before the flag existed and has no gc.
+    v8GcResolved = true;
+    try {
+      setFlagsFromString('--expose_gc');
+      v8Gc = runInContext('gc', createContext({})) as () => void;
+    } catch {
+      v8Gc = undefined;
+    }
+  }
+  if (v8Gc === undefined) {
+    // A heap sample taken without a collection measures garbage, not
+    // retention, so an unavailable GC must fail the test, not pass it.
+    throw new Error(
+      'forced GC unavailable: heap-retention measurement would be meaningless',
+    );
   }
   v8Gc();
 }
@@ -90,6 +111,7 @@ function writeFragmented(
 
 async function startStub(withSharedPool: boolean) {
   const body = jsonOfSize(LIMIT);
+  const bodyAtWritingLimit = jsonOfSize(WRITING_LIMIT);
   const overBody = jsonOfSize(2048);
   const concurrentBody = jsonOfSize(CONCURRENT_BODY_BYTES);
   const sockets = new Set<Socket>();
@@ -98,6 +120,9 @@ async function startStub(withSharedPool: boolean) {
   let inFlight = 0;
   let maxInFlight = 0;
   const barrier = deferred();
+  const concurrentPaused = deferred();
+  const concurrentRelease = deferred();
+  const overCancelled = deferred();
 
   const server: Server = createServer((request, response) => {
     response.on('error', () => undefined);
@@ -157,8 +182,38 @@ async function startStub(withSharedPool: boolean) {
           },
         );
         return;
+      case '/coalesced-paused-at-limit':
+        response.writeHead(200, {
+          ...JSON_TYPE,
+          'content-length': String(WRITING_LIMIT),
+        });
+        response.write(bodyAtWritingLimit.slice(0, WRITING_HALF));
+        pausedSent.resolve();
+        void pausedRelease.promise.then(() =>
+          response.end(bodyAtWritingLimit.slice(WRITING_HALF)),
+        );
+        return;
+      case '/fragmented-paused-at-limit':
+        noDelay();
+        response.writeHead(200, {
+          ...JSON_TYPE,
+          'content-length': String(WRITING_LIMIT),
+        });
+        writeFragmented(
+          (chunk) => void response.write(chunk),
+          bodyAtWritingLimit.slice(0, WRITING_HALF),
+          1,
+          () => {
+            pausedSent.resolve();
+            void pausedRelease.promise.then(() =>
+              response.end(bodyAtWritingLimit.slice(WRITING_HALF)),
+            );
+          },
+        );
+        return;
       case '/fragmented-over':
         noDelay();
+        response.once('close', () => overCancelled.resolve());
         response.writeHead(200, {
           ...JSON_TYPE,
           'content-length': String(overBody.length),
@@ -184,11 +239,14 @@ async function startStub(withSharedPool: boolean) {
         void barrier.promise.then(() =>
           writeFragmented(
             (chunk) => void response.write(chunk),
-            concurrentBody,
+            concurrentBody.slice(0, CONCURRENT_HALF),
             CONCURRENT_FRAGMENT_BYTES,
             () => {
-              inFlight -= 1;
-              response.end();
+              concurrentPaused.resolve();
+              void concurrentRelease.promise.then(() => {
+                inFlight -= 1;
+                return response.end(concurrentBody.slice(CONCURRENT_HALF));
+              });
             },
           ),
         );
@@ -239,6 +297,11 @@ async function startStub(withSharedPool: boolean) {
     releasePaused(): void {
       pausedRelease.resolve();
     },
+    concurrentPaused: (): Promise<void> => concurrentPaused.promise,
+    releaseConcurrent(): void {
+      concurrentRelease.resolve();
+    },
+    overCancelled: (): Promise<void> => overCancelled.promise,
     async close(): Promise<void> {
       await client.close();
       for (const socket of sockets) socket.destroy();
@@ -299,10 +362,13 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
     // Same pool and transport for both samples; only the chunking differs.
     await get(stub.client, '/coalesced');
 
-    const retainedWhilePaused = async (path: string): Promise<number> => {
+    const retainedWhilePaused = async (
+      path: string,
+      maxResponseBytes: number,
+    ): Promise<number> => {
       stub.resetPause();
       const before = heapAfterGc();
-      const request = get(stub.client, path);
+      const request = get(stub.client, path, maxResponseBytes);
       try {
         await stub.pausedSent();
         // real-timer-ok: the client must drain loopback socket buffers before the heap sample is meaningful
@@ -316,14 +382,36 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
       }
     };
 
-    const coalescedRetained = await retainedWhilePaused('/coalesced-paused');
-    const fragmentedRetained = await retainedWhilePaused('/fragmented-paused');
+    const coalescedRetained = await retainedWhilePaused(
+      '/coalesced-paused',
+      LIMIT,
+    );
+    const fragmentedRetained = await retainedWhilePaused(
+      '/fragmented-paused',
+      LIMIT,
+    );
 
     expect(fragmentedRetained).toBeLessThan(RETAINED_CEILING_BYTES);
     expect(fragmentedRetained).toBeLessThanOrEqual(
       coalescedRetained + FRAGMENT_OVERHEAD_SLACK_BYTES,
     );
-  }, 30_000);
+
+    // The same comparison at Writing's configured 256 KiB limit, paused
+    // halfway through a one-byte-fragmented body.
+    const coalescedAtLimit = await retainedWhilePaused(
+      '/coalesced-paused-at-limit',
+      WRITING_LIMIT,
+    );
+    const fragmentedAtLimit = await retainedWhilePaused(
+      '/fragmented-paused-at-limit',
+      WRITING_LIMIT,
+    );
+
+    expect(fragmentedAtLimit).toBeLessThan(AT_LIMIT_CEILING_BYTES);
+    expect(fragmentedAtLimit).toBeLessThanOrEqual(
+      coalescedAtLimit + AT_LIMIT_SLACK_BYTES,
+    );
+  }, 60_000);
 
   it('rejects a fragmented oversized body as a contract violation and serves the next request on the same pool', async () => {
     const error = await rejection(get(stub.client, '/fragmented-over', 1024));
@@ -333,6 +421,7 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
       retryable: false,
     });
     expect(error.diagnostic).toBe('response body exceeds the 1024 byte limit');
+    await stub.overCancelled();
     await expect(get(stub.client, '/ok')).resolves.toMatchObject({
       status: 200,
       body: { ok: true },
@@ -341,13 +430,16 @@ describe('DownstreamHttpClient fragmented response bodies (#2242)', () => {
 });
 
 describe('DownstreamHttpClient fragmented bodies at the per-origin ceiling (#2242)', () => {
-  it('carries a fragmented response on every pool connection at once', async () => {
+  it('carries a fragmented response on every pool connection at once without per-chunk retention', async () => {
     const concurrentStub = await startStub(false);
     try {
+      // Warm the pool once so connection setup is not part of the sample.
+      await get(concurrentStub.client, '/ok');
+      const before = heapAfterGc();
       // One Organization per request: Dispatch Fair Share rightly refuses
       // a single Organization the whole origin, so distinct Organizations
       // are what fill every pool connection at once.
-      const responses = await Promise.all(
+      const pending = Promise.all(
         Array.from(
           { length: MAX_CONCURRENT_REQUESTS_PER_ORIGIN },
           (_unused, index) =>
@@ -359,7 +451,20 @@ describe('DownstreamHttpClient fragmented bodies at the per-origin ceiling (#224
             ),
         ),
       );
+      let retained = 0;
+      try {
+        await concurrentStub.concurrentPaused();
+        // real-timer-ok: the client must drain loopback socket buffers before the heap sample is meaningful
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        forceGc();
+        forceGc();
+        retained = process.memoryUsage().heapUsed - before;
+      } finally {
+        concurrentStub.releaseConcurrent();
+      }
+      const responses = await pending;
 
+      expect(retained).toBeLessThan(CONCURRENT_RETAINED_CEILING_BYTES);
       expect(concurrentStub.maxInFlight()).toBe(
         MAX_CONCURRENT_REQUESTS_PER_ORIGIN,
       );

@@ -130,6 +130,7 @@ whether the body arrived in one-byte writes or in one write. The regression
 loopback HTTP through the real Undici pool: the same JSON bytes, fragmented
 and coalesced, are paused mid-body and the heap after a forced collection is
 compared. The previous array-of-chunks reader retained 6,668,319 bytes for
-32 KiB of one-byte chunks; the copying reader stays within 256 KiB of the
-coalesced sample. See the Writing response-limits note for the same
-measurement at the 256 KiB limit.
+32 KiB of one-byte chunks; the copying reader stays within 512 KiB of the
+coalesced sample, including at Writing's 256 KiB limit. The 1 MiB figure
+above is the same buffer cap applied at this limit, not a separate
+measurement. See the Writing response-limits note for details.

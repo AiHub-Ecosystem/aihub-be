@@ -304,6 +304,10 @@ describe('DownstreamHttpClient response byte limit over HTTP/1.1', () => {
       code: 'AI_SERVICE_UNAVAILABLE',
       retryable: true,
     });
+    await expect(get(stub.client, '/ok')).resolves.toMatchObject({
+      status: 200,
+      body: { ok: true },
+    });
   });
 
   it('serves the next request after cancelling an underreported body', async () => {
