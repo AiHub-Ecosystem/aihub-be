@@ -114,6 +114,15 @@ describe('a held Speaking grading job across SIGTERM', () => {
     await redis.quit();
 
     const pool = new Pool({ connectionString: testDatabaseUrl() });
+    // Leftover jobs from earlier specs would be claimed by this worker first:
+    // a queued one as the target job, an old one as an expiry update, either
+    // way consuming the single Bull job this spec enqueues.
+    await pool.query(
+      `UPDATE speaking_grading_jobs
+       SET status = 'failed', completed_at = now(), lease_expires_at = NULL
+       WHERE status IN ('queued', 'running') AND job_id <> $1`,
+      [JOB_ID],
+    );
     let childOutput = '';
     worker.child.stdout?.on('data', (chunk: Buffer) => {
       childOutput += chunk.toString();
@@ -190,9 +199,14 @@ describe('a held Speaking grading job across SIGTERM', () => {
           'SELECT status, error_code, dispatch_started_at FROM speaking_grading_jobs WHERE job_id = $1',
           [JOB_ID],
         );
+        const others = await pool.query(
+          `SELECT job_id, organization_id, status, created_at FROM speaking_grading_jobs
+           WHERE status IN ('queued', 'running') AND job_id <> $1`,
+          [JOB_ID],
+        );
         const bullJob = await queue.getJob(JOB_ID);
         throw new Error(
-          `The grading call never reached the provider: ${JSON.stringify(stuck.rows)} bull=${JSON.stringify(bullJob === undefined ? 'gone' : await bullJob.getState())} counts=${JSON.stringify(await queue.getJobCounts())} child=${JSON.stringify({ exitCode: worker.child.exitCode, signalCode: worker.child.signalCode })}\nchild output (${childOutput.length} chars): ${JSON.stringify(childOutput.slice(-12_000))}`,
+          `The grading call never reached the provider: ${JSON.stringify(stuck.rows)} others=${JSON.stringify(others.rows)} bull=${JSON.stringify(bullJob === undefined ? 'gone' : await bullJob.getState())} counts=${JSON.stringify(await queue.getJobCounts())} child=${JSON.stringify({ exitCode: worker.child.exitCode, signalCode: worker.child.signalCode })}\nchild output (${childOutput.length} chars): ${JSON.stringify(childOutput.slice(-12_000))}`,
         );
       }
       const child = worker.child;
