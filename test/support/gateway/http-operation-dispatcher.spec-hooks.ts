@@ -30,7 +30,7 @@ export function registerHttpOperationDispatcherHooks(): void {
   });
 
   afterEach(async () => {
-    activeCircuitBreakers?.onModuleDestroy();
+    activeCircuitBreakers?.onApplicationShutdown();
     activeCircuitBreakers = undefined;
     await mockAgent.close();
     loggerError.mockRestore();

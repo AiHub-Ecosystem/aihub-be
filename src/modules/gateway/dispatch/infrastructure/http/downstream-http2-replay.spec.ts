@@ -73,7 +73,7 @@ describe('Undici HTTP/2 protocol replays', () => {
           'aihub_breaker_state{operation="writing.task1.grade"} 0',
         );
       } finally {
-        breakers.onModuleDestroy();
+        breakers.onApplicationShutdown();
         await harness.close();
       }
     });
