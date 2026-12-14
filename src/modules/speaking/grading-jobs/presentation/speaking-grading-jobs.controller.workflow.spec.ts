@@ -94,7 +94,10 @@ describe('Speaking grading jobs HTTP flow', () => {
         }),
       } satisfies ConcurrencyLimiterPort,
       orchestrator: new GradingOrchestrator(dispatcher, harness.idempotency),
-      finalizer: { finalize: async () => undefined },
+      finalizer: {
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      },
       meteringTelemetry: { recordWorkerDispatch },
       recordOutcome: () => undefined,
       sandboxBudget: { release: async () => undefined },

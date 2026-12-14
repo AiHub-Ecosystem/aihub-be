@@ -189,6 +189,7 @@ export class SpeakingGradingJobsHarness {
     this.app.useGlobalFilters(
       new HttpExceptionFilter({
         finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
       } satisfies MeteringFinalizerPort),
     );
     registerBodySizeGuard(this.app.getHttpAdapter().getInstance());

@@ -76,6 +76,11 @@ export interface BillingUsageRow {
   readonly operation: string;
   readonly billableResponses: number;
   readonly billableBackgroundCompletions: number;
+  /**
+   * Of the billable responses, how many were never fully sent (ADR-0258).
+   * Audit only: it changes no amount and is not part of a closed month.
+   */
+  readonly billedUndeliveredRequests: number;
   /** Billed, but the quota counter could not confirm the increment. */
   readonly quotaUnverified: number;
   readonly excludedReplays: number;
@@ -119,6 +124,8 @@ export interface BillingStatementLine {
   readonly backgroundCompletionRequests: number;
   readonly adjustmentRequests: number;
   readonly totalRequests: number;
+  /** Billed, response undelivered (ADR-0258). Audit only, never billed again. */
+  readonly billedUndeliveredRequests: number;
   readonly quotaUnverified: number;
   readonly excludedReplays: number;
   readonly excludedFailures: number;
@@ -214,6 +221,7 @@ export function buildBillingStatement(
     backgroundCompletionRequests: 0,
     adjustmentRequests: 0,
     totalRequests: 0,
+    billedUndeliveredRequests: 0,
     quotaUnverified: 0,
     excludedReplays: 0,
     excludedFailures: 0,
@@ -228,6 +236,7 @@ export function buildBillingStatement(
       billableRequests: billable,
       backgroundCompletionRequests: row.billableBackgroundCompletions,
       totalRequests: billable,
+      billedUndeliveredRequests: row.billedUndeliveredRequests,
       quotaUnverified: row.quotaUnverified,
       excludedReplays: row.excludedReplays,
       excludedFailures: row.excludedFailures,

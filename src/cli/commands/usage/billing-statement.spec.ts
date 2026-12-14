@@ -6,6 +6,7 @@ const usageRow = (organizationId: string) => ({
   operation: 'writing.task2.grade',
   billableResponses: 2,
   billableBackgroundCompletions: 0,
+  billedUndeliveredRequests: 0,
   quotaUnverified: 0,
   excludedReplays: 0,
   excludedFailures: 0,

@@ -85,7 +85,10 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
       },
       idempotency,
     ),
-    { finalize: async () => undefined },
+    {
+      finalize: async () => undefined,
+      recordUndeliveredResponse: async () => undefined,
+    },
     { consume: async () => ({ stage: 'admitted' }) },
     limiter,
     idempotency,

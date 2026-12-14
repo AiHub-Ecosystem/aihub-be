@@ -2235,7 +2235,8 @@ See [Roll back a blue-green release](#roll-back-a-blue-green-release).
 Both AIHUB hosts write to `/var/log/aihub-access.log`; this does not change the
 shared `/var/log/nginx/access.log` or another site's logging. Each JSON record
 contains only the observed IP, upstream `X-Request-Id`, method, path without
-the query string, and status. The path is normally `$uri`; for a request line
+the query string, status, whether the request completed
+(`$request_completion`), and the response bytes sent (`$bytes_sent`, #406). The path is normally `$uri`; for a request line
 nginx rejects before selecting a location, it is the method and path parsed
 from that line. `/etc/logrotate.d/aihub-access` rotates daily
 with numeric archive names, a 10 MiB `maxsize` threshold, `maxage 28`, and up

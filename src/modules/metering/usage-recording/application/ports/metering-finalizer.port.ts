@@ -1,4 +1,5 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
+import type { UndeliveredResponseRecord } from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 
 export type MeteringOutcome =
   | 'success'
@@ -70,10 +71,28 @@ export interface MeteringFinalizeInput {
    * exposing the record, which stays internal (ADR-0016).
    */
   readonly onStatusWritten?: (status: MeteringStatus) => void;
+  /**
+   * Called with whether the record being written bills, alongside
+   * `onStatusWritten`, for the same reason: the abort hook that watches for
+   * an Undelivered response needs the persisted truth, not a recomputation.
+   */
+  readonly onBillableWritten?: (billable: boolean) => void;
+  /**
+   * The connection already closed before the response could be sent
+   * (ADR-0258). Only a record that bills leaves an Undelivered response row.
+   */
+  readonly connectionAbortedBeforeResponse?: boolean;
 }
 
 export interface MeteringFinalizerPort {
   finalize(input: MeteringFinalizeInput): Promise<void>;
+  /**
+   * Records an Undelivered response detected after the Metering record was
+   * already written (the client left while the reply was being sent).
+   * A failed insert counts a metric and is treated as delivered, so this
+   * never rejects into the request path.
+   */
+  recordUndeliveredResponse(input: UndeliveredResponseRecord): Promise<void>;
 }
 
 export const METERING_FINALIZER = Symbol('METERING_FINALIZER');

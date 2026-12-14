@@ -136,6 +136,9 @@ BEGIN
   IF to_regclass('public.usage_records') IS NOT NULL THEN
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.usage_records FROM aihub_production_runtime';
   END IF;
+  IF to_regclass('public.undelivered_responses') IS NOT NULL THEN
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.undelivered_responses FROM aihub_production_runtime';
+  END IF;
 END
 $$;
 
@@ -266,6 +269,9 @@ BEGIN
   END IF;
   IF to_regclass('public.usage_records') IS NOT NULL THEN
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.usage_records FROM aihub_sandbox_runtime';
+  END IF;
+  IF to_regclass('public.undelivered_responses') IS NOT NULL THEN
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.undelivered_responses FROM aihub_sandbox_runtime';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'aihub_email_delivery') THEN
     EXECUTE 'ALTER PUBLICATION aihub_email_delivery OWNER TO aihub_sandbox_owner';

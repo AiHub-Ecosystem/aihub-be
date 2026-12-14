@@ -47,25 +47,31 @@ export function timestamp(value: Date): string {
   return value.toISOString();
 }
 
+export interface UsagePruneFailureProgress {
+  readonly cutoff?: Date | null;
+  readonly batches?: number;
+  readonly deleted?: number;
+  readonly dispatchAttemptsDeleted?: number;
+  readonly undeliveredResponsesDeleted?: number;
+}
+
 export function emitFailure(
   emit: (line: string) => void,
   at: Date,
   errorCode: UsagePruneErrorCode,
-  cutoff: Date | null = null,
-  batches = 0,
-  deleted = 0,
-  dispatchAttemptsDeleted = 0,
+  progress: UsagePruneFailureProgress = {},
 ): void {
   emit(
     formatUsageRetentionEvent({
       type: 'failed',
       startedAt: at,
       failedAt: at,
-      cutoff,
+      cutoff: progress.cutoff ?? null,
       batchSize: USAGE_PRUNE_BATCH_SIZE,
-      batches,
-      deleted,
-      dispatchAttemptsDeleted,
+      batches: progress.batches ?? 0,
+      deleted: progress.deleted ?? 0,
+      dispatchAttemptsDeleted: progress.dispatchAttemptsDeleted ?? 0,
+      undeliveredResponsesDeleted: progress.undeliveredResponsesDeleted ?? 0,
       status: 'failed',
       errorCode,
     }),
@@ -96,6 +102,7 @@ export function formatUsageRetentionEvent(
       batches: event.batches,
       deleted: event.deleted,
       dispatch_attempts_deleted: event.dispatchAttemptsDeleted,
+      undelivered_responses_deleted: event.undeliveredResponsesDeleted,
       status: event.status,
     });
   }
@@ -109,6 +116,7 @@ export function formatUsageRetentionEvent(
     batches: event.batches,
     deleted: event.deleted,
     dispatch_attempts_deleted: event.dispatchAttemptsDeleted,
+    undelivered_responses_deleted: event.undeliveredResponsesDeleted,
     status: event.status,
     error_code: event.errorCode,
   });
@@ -133,9 +141,14 @@ export async function previewUsageRetentionCounts(
 ): Promise<{
   readonly usageRecords: number;
   readonly dispatchAttempts: number;
+  readonly undeliveredResponses: number;
 }> {
   let counts:
-    | { readonly usageRecords: number; readonly dispatchAttempts: number }
+    | {
+        readonly usageRecords: number;
+        readonly dispatchAttempts: number;
+        readonly undeliveredResponses: number;
+      }
     | undefined;
   let failed = false;
   try {
@@ -145,7 +158,8 @@ export async function previewUsageRetentionCounts(
     counts = await repository.previewPrune(cutoff);
     if (
       !safePreviewCount(counts.usageRecords) ||
-      !safePreviewCount(counts.dispatchAttempts)
+      !safePreviewCount(counts.dispatchAttempts) ||
+      !safePreviewCount(counts.undeliveredResponses)
     ) {
       throw internalError('usage retention preview is invalid');
     }

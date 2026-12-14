@@ -134,6 +134,7 @@ it.each([0, 1] as const)(
             finalizing.resolve();
             await settleFinalization.promise;
           },
+          recordUndeliveredResponse: async () => undefined,
         },
         sandboxBudget: { release: async () => undefined },
         now: () => now,

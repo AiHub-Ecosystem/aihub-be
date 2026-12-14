@@ -141,7 +141,10 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
     app.useGlobalFilters(
-      new HttpExceptionFilter({ finalize: async () => undefined }),
+      new HttpExceptionFilter({
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      }),
     );
     registerRequestLifecycle(app.getHttpAdapter().getInstance());
     await app.init();

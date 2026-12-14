@@ -88,7 +88,10 @@ async function answerFor(error: unknown) {
       };
     },
   };
-  await new HttpExceptionFilter({ finalize: async () => undefined }).catch(
+  await new HttpExceptionFilter({
+    finalize: async () => undefined,
+    recordUndeliveredResponse: async () => undefined,
+  }).catch(
     error,
     new ExecutionContextHost([{ id: 'req_fault', headers: {} }, response]),
   );

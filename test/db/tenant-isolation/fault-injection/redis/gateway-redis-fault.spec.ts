@@ -186,7 +186,10 @@ async function runOrganizationGradedRequest(
   };
   const engine = new GradedPipelineEngine(
     new GradingOrchestrator(dispatcher, idempotency),
-    { finalize: async () => undefined },
+    {
+      finalize: async () => undefined,
+      recordUndeliveredResponse: async () => undefined,
+    },
     new RedisGradedAdmission(
       client,
       () => Date.now(),

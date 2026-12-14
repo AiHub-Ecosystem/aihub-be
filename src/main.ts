@@ -30,6 +30,10 @@ import { registerResendWebhookRawBodyHook } from './modules/auth/public/resend-w
 import { recordTierOutcome } from './modules/gateway/public/http-hooks';
 import { writeRequestCompletion } from './modules/metering/public/http-hooks';
 import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from './modules/metering/public/metering-finalizer';
+import {
   PUBLIC_API_MAJOR_USAGE_BUFFER,
   type PublicApiMajorUsageBuffer,
 } from './modules/metering/public/public-api-major-usage';
@@ -113,6 +117,9 @@ export async function bootstrap(): Promise<void> {
     PUBLIC_API_MAJOR_USAGE_BUFFER,
     { strict: false },
   );
+  const meteringFinalizer = app.get<MeteringFinalizerPort>(METERING_FINALIZER, {
+    strict: false,
+  });
   registerRequestHooks(
     fastify,
     requestTracer,
@@ -120,6 +127,9 @@ export async function bootstrap(): Promise<void> {
     {
       level: app.get<SheddingLevelPort>(SHEDDING_LEVEL, { strict: false }),
       record: recordTierOutcome,
+    },
+    async (input) => {
+      await meteringFinalizer.recordUndeliveredResponse(input);
     },
   );
 

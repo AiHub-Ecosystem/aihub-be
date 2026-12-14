@@ -1,37 +1,8 @@
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import { Prisma, type PrismaClient } from '@prisma-client/client';
-import {
-  PostgresUsageRepository,
-  type PrismaMeteringClient,
-} from './postgres-usage.repository';
+import { Prisma } from '@prisma-client/client';
 
-function fakePrisma(
-  options: {
-    createFails?: Error;
-  } = {},
-) {
-  const create = jest.fn(async (_args: unknown) => {
-    if (options.createFails !== undefined) {
-      throw options.createFails;
-    }
-    return {};
-  });
-  const client = {
-    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        $queryRawUnsafe: async (text: string) => {
-          if (text.includes('set_config')) return [];
-          return [];
-        },
-        usageRecord: { create },
-      }),
-    usageRecord: { create },
-  } as unknown as PrismaClient;
-  return {
-    client: client as PrismaMeteringClient,
-    create,
-  };
-}
+import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import { createFakePrismaMeteringClient } from '../../../../../../test/support/metering/metering.service.spec-support';
+import { PostgresUsageRepository } from './postgres-usage.repository';
 
 const record: UsageRecord = {
   requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
@@ -55,7 +26,7 @@ const record: UsageRecord = {
 
 describe('PostgresUsageRepository', () => {
   it('inserts the record directly', async () => {
-    const { client, create } = fakePrisma();
+    const { client, create } = createFakePrismaMeteringClient('usageRecord');
     await new PostgresUsageRepository(client).insert(record);
 
     expect(create).toHaveBeenCalledWith({
@@ -85,7 +56,7 @@ describe('PostgresUsageRepository', () => {
   });
 
   it('stores an absent model list as SQL NULL, not a JSON null', async () => {
-    const { client, create } = fakePrisma();
+    const { client, create } = createFakePrismaMeteringClient('usageRecord');
     const { models: _models, ...withoutModels } = record;
     await new PostgresUsageRepository(client).insert(withoutModels);
 
@@ -96,7 +67,9 @@ describe('PostgresUsageRepository', () => {
 
   it('surfaces a request-id collision instead of silently accepting it', async () => {
     const collision = new Error('Unique constraint failed on request_id');
-    const { client } = fakePrisma({ createFails: collision });
+    const { client } = createFakePrismaMeteringClient('usageRecord', {
+      createFails: collision,
+    });
 
     await expect(
       new PostgresUsageRepository(client).insert(record),

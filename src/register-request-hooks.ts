@@ -14,6 +14,7 @@ import {
 } from './modules/gateway/public/http-hooks';
 import { registerRequestCompletionHooks } from './modules/metering/public/http-hooks';
 import type { PublicApiMajorUsageSample } from './modules/metering/public/public-api-major-usage';
+import type { UndeliveredResponseRecord } from './modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 
 /** Prioritized load shedding, bound to wherever the gateway reports its tiers. */
 export interface SheddingHookOptions {
@@ -34,6 +35,7 @@ export function registerRequestHooks(
   tracer: Tracer | undefined,
   recordPublicApiMajorUsage?: (sample: PublicApiMajorUsageSample) => void,
   shedding?: SheddingHookOptions,
+  recordUndelivered?: (input: UndeliveredResponseRecord) => Promise<void>,
 ): void {
   // Capture ingress before tracing, body-size rejection, parsing, and Nest guards.
   registerRequestTiming(instance);
@@ -59,5 +61,9 @@ export function registerRequestHooks(
   // hook must already have let the `onResponse` chain through to reach it.
   // The major-usage recorder is absent in specs that run the hooks without
   // the Metering module's buffer.
-  registerRequestCompletionHooks(instance, recordPublicApiMajorUsage);
+  registerRequestCompletionHooks(
+    instance,
+    recordPublicApiMajorUsage,
+    recordUndelivered,
+  );
 }

@@ -14,6 +14,7 @@ import { PARAMS_PROVIDER_TOKEN, Logger as PinoNestLogger } from 'nestjs-pino';
 
 import { AppModule } from '@/app.module';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import type { OperationId } from '@/catalog/operations/operation-id';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
@@ -43,7 +44,15 @@ import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import {
+  METERING_FINALIZER,
+  type MeteringFinalizerPort,
+} from '@/modules/metering/public/metering-finalizer';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
+import {
+  UNDELIVERED_RESPONSE_REPOSITORY,
+  type UndeliveredResponseRecord,
+} from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
 import {
   USAGE_REPOSITORY,
   type UsageRecord,
@@ -151,8 +160,11 @@ const testApiKeyAuthenticator: ApiKeyAuthenticatorPort = {
 
 /** A dispatcher whose next answer the test chooses, so one seam covers every outcome. */
 export class ScriptedDispatcher {
-  private behaviour: () => Promise<DispatchResult<unknown>> = () =>
-    Promise.resolve(GRADED_RESPONSE);
+  /** The lifecycle signal of the most recent dispatch, so a test can wait until the server observes a disconnect. */
+  dispatchSignal: AbortSignal | undefined = undefined;
+
+  private behaviour: (signal: AbortSignal) => Promise<DispatchResult<unknown>> =
+    () => Promise.resolve(GRADED_RESPONSE);
 
   failWith(error: unknown, logFailure = false): void {
     this.behaviour = () => {
@@ -179,7 +191,8 @@ export class ScriptedDispatcher {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    this.behaviour = async () => {
+    this.behaviour = async (signal) => {
+      this.dispatchSignal = signal;
       started();
       await gate;
       return GRADED_RESPONSE;
@@ -188,7 +201,39 @@ export class ScriptedDispatcher {
     return { started: startedPromise, release };
   }
 
-  dispatch = (): Promise<DispatchResult<unknown>> => this.behaviour();
+  /**
+   * Holds the next dispatch until the request signal aborts, then fails —
+   * the shape of a synchronous downstream call whose caller left (the
+   * Speaking case): resolution carries the signal so the test can abort it.
+   */
+  stallUntilSignalAborts(error: unknown): {
+    readonly started: Promise<AbortSignal>;
+  } {
+    let started: (signal: AbortSignal) => void = () => undefined;
+    const startedPromise = new Promise<AbortSignal>((resolve) => {
+      started = resolve;
+    });
+    this.behaviour = async (signal) => {
+      this.dispatchSignal = signal;
+      started(signal);
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      throw error;
+    };
+
+    return { started: startedPromise };
+  }
+
+  dispatch = (
+    _operation: OperationId,
+    _input: unknown,
+    context: { readonly signal: AbortSignal },
+  ): Promise<DispatchResult<unknown>> => this.behaviour(context.signal);
 }
 
 /** A metering repository that can be armed to reject, so the real MeteringService runs. */
@@ -212,6 +257,27 @@ export class ScriptedUsageRepository {
 
     if (this.delayMs > 0) {
       await new Promise<void>((resolve) => setTimeout(resolve, this.delayMs)); // real-timer-ok: latency assertions measure wall-clock request time
+    }
+    this.records.push(record);
+  }
+}
+
+/** Undelivered-response counterpart of {@link ScriptedUsageRepository}. */
+export class ScriptedUndeliveredRepository {
+  readonly records: UndeliveredResponseRecord[] = [];
+  private failing = false;
+
+  failInserts(): void {
+    this.failing = true;
+  }
+
+  succeed(): void {
+    this.failing = false;
+  }
+
+  async insert(record: UndeliveredResponseRecord): Promise<void> {
+    if (this.failing) {
+      throw new Error('metering store unavailable');
     }
     this.records.push(record);
   }
@@ -282,6 +348,7 @@ export interface RequestCompletionHarness {
   readonly exporter: InMemorySpanExporter;
   readonly dispatcher: ScriptedDispatcher;
   readonly usageRepository: ScriptedUsageRepository;
+  readonly undeliveredRepository: ScriptedUndeliveredRepository;
   readonly runtimeConfiguration: MutableRuntimeConfiguration;
   reset(): void;
   close(): Promise<void>;
@@ -297,6 +364,7 @@ export let log!: CapturedLog;
 export let exporter!: InMemorySpanExporter;
 export let dispatcher!: ScriptedDispatcher;
 export let usageRepository!: ScriptedUsageRepository;
+export let undeliveredRepository!: ScriptedUndeliveredRepository;
 export let runtimeConfiguration!: RequestCompletionHarness['runtimeConfiguration'];
 
 let activeHarness: RequestCompletionHarness | undefined;
@@ -315,6 +383,7 @@ export function registerCompletionLogHarness(): void {
     exporter = activeHarness.exporter;
     dispatcher = activeHarness.dispatcher;
     usageRepository = activeHarness.usageRepository;
+    undeliveredRepository = activeHarness.undeliveredRepository;
     runtimeConfiguration = activeHarness.runtimeConfiguration;
   });
   afterAll(async () => {
@@ -329,6 +398,7 @@ export async function createRequestCompletionHarness(): Promise<RequestCompletio
   const exporter = sharedExporter;
   const dispatcher = new ScriptedDispatcher();
   const usageRepository = new ScriptedUsageRepository();
+  const undeliveredRepository = new ScriptedUndeliveredRepository();
   const runtimeConfiguration: MutableRuntimeConfiguration = {
     ...appConfig(),
     NODE_ENV: 'test',
@@ -352,6 +422,8 @@ export async function createRequestCompletionHarness(): Promise<RequestCompletio
     .useValue(runtimeConfiguration)
     .overrideProvider(USAGE_REPOSITORY)
     .useValue(usageRepository)
+    .overrideProvider(UNDELIVERED_RESPONSE_REPOSITORY)
+    .useValue(undeliveredRepository)
     // Keeps the real MeteringService — which owns the failure logger this
     // test observes — without any provider reaching for Redis.
     .overrideProvider(QUOTA_COUNTER)
@@ -431,7 +503,20 @@ export async function createRequestCompletionHarness(): Promise<RequestCompletio
 
   // The same hooks, in the same order, as the application bootstrap.
   const fastify = app.getHttpAdapter().getInstance();
-  registerRequestHooks(fastify, trace.getTracer('aihub.request.test'));
+  const meteringFinalizer = app.get<MeteringFinalizerPort>(METERING_FINALIZER, {
+    strict: false,
+  });
+  registerRequestHooks(
+    fastify,
+    trace.getTracer('aihub.request.test'),
+    undefined,
+    undefined,
+    meteringFinalizer === undefined
+      ? undefined
+      : async (input) => {
+          await meteringFinalizer.recordUndeliveredResponse(input);
+        },
+  );
   registerMetricsRoute(fastify);
 
   await app.init();
@@ -444,10 +529,13 @@ export async function createRequestCompletionHarness(): Promise<RequestCompletio
     exporter,
     dispatcher,
     usageRepository,
+    undeliveredRepository,
     runtimeConfiguration,
     reset() {
       dispatcher.succeed();
       usageRepository.succeed();
+      undeliveredRepository.succeed();
+      undeliveredRepository.records.length = 0;
       knobs.idempotencyDelayMs = 0;
       knobs.idempotencyReplay = false;
       knobs.retryBudgetUnavailable = false;

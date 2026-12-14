@@ -70,6 +70,7 @@ export function formatBillingStatement(
         background_completion_requests: line.backgroundCompletionRequests,
         adjustment_requests: line.adjustmentRequests,
         total_requests: line.totalRequests,
+        billed_undelivered_requests: line.billedUndeliveredRequests,
         quota_unverified: line.quotaUnverified,
         excluded: {
           replay: line.excludedReplays,

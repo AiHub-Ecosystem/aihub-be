@@ -17,6 +17,7 @@ const ACTIVE_AT = new Date('2026-10-01T00:00:00.000Z');
 
 const emptyUsageRepository: UsageRetentionPort = {
   pruneBatch: async () => ({ deleted: 0 }),
+  pruneUndeliveredBatch: async () => ({ deleted: 0 }),
   pruneDispatchAttempts: async () => 0,
 };
 

@@ -22,7 +22,11 @@ function parseJsonLine(line: string): Record<string, unknown> {
 
 class FakeUsageRetentionPort implements UsageRetentionPort {
   readonly pruneCalls: string[] = [];
-  readonly previewCounts = { usageRecords: 4, dispatchAttempts: 2 };
+  readonly previewCounts = {
+    usageRecords: 4,
+    dispatchAttempts: 2,
+    undeliveredResponses: 0,
+  };
   constructor(
     private readonly batch: UsageRetentionBatch = { deleted: 0 },
     private readonly closeError?: Error,
@@ -31,6 +35,11 @@ class FakeUsageRetentionPort implements UsageRetentionPort {
   async pruneBatch(): Promise<UsageRetentionBatch> {
     this.pruneCalls.push('usage');
     return this.batch;
+  }
+
+  async pruneUndeliveredBatch(): Promise<UsageRetentionBatch> {
+    this.pruneCalls.push('undelivered');
+    return { deleted: 0 };
   }
 
   async pruneDispatchAttempts(): Promise<number> {
@@ -80,6 +89,10 @@ class ClockAwareUsageRetentionPort implements UsageRetentionPort {
   async pruneDispatchAttempts() {
     return 0;
   }
+
+  async pruneUndeliveredBatch() {
+    return { deleted: 0 };
+  }
 }
 
 describe('formatUsageRetentionEvent', () => {
@@ -94,6 +107,7 @@ describe('formatUsageRetentionEvent', () => {
         batches: 2,
         deleted: 1234,
         dispatchAttemptsDeleted: 567,
+        undeliveredResponsesDeleted: 89,
         status: 'completed',
       }),
     ).toBe(
@@ -105,6 +119,7 @@ describe('formatUsageRetentionEvent', () => {
         batches: 2,
         deleted: 1234,
         dispatch_attempts_deleted: 567,
+        undelivered_responses_deleted: 89,
         status: 'completed',
       }),
     );
@@ -121,6 +136,7 @@ describe('formatUsageRetentionEvent', () => {
         batches: 0,
         deleted: 0,
         dispatchAttemptsDeleted: 0,
+        undeliveredResponsesDeleted: 0,
         status: 'failed',
         errorCode: 'CONFIGURATION_MISSING',
       }),
@@ -133,6 +149,7 @@ describe('formatUsageRetentionEvent', () => {
         batches: 0,
         deleted: 0,
         dispatch_attempts_deleted: 0,
+        undelivered_responses_deleted: 0,
         status: 'failed',
         error_code: 'CONFIGURATION_MISSING',
       }),
@@ -221,7 +238,11 @@ describe('runUsagePruneCommand', () => {
         event: 'usage_prune_preview',
         cutoff: '2025-09-19T02:30:00.000Z',
         cutoff_source: 'database',
-        would_delete: { usage_records: 4, dispatch_attempts: 2 },
+        would_delete: {
+          usage_records: 4,
+          dispatch_attempts: 2,
+          undelivered_responses: 0,
+        },
         status: 'preview',
       },
       {
@@ -267,6 +288,7 @@ describe('runUsagePruneCommand', () => {
         batches: 0,
         deleted: 0,
         dispatch_attempts_deleted: 0,
+        undelivered_responses_deleted: 0,
         status: 'completed',
       },
     ]);
@@ -309,6 +331,7 @@ describe('runUsagePruneCommand', () => {
         batches: 0,
         deleted: 0,
         dispatch_attempts_deleted: 0,
+        undelivered_responses_deleted: 0,
         status: 'failed',
         error_code: 'DATABASE_FAILURE',
       },
@@ -336,6 +359,7 @@ describe('runUsagePruneCommand', () => {
         batches: 0,
         deleted: 0,
         dispatch_attempts_deleted: 0,
+        undelivered_responses_deleted: 0,
         status: 'failed',
         error_code: 'CONFIGURATION_MISSING',
       }),

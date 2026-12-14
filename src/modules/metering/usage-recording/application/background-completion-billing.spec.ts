@@ -15,12 +15,16 @@ function evidence(overrides: Partial<MeteringEvidence> = {}): MeteringEvidence {
   };
 }
 
-function setup(withEvidence = true) {
+function setup(
+  withEvidence = true,
+  completed?: () => Promise<void>,
+  innerCompletedTimeoutMs?: number,
+) {
   const finalized: MeteringFinalizeInput[] = [];
   const inner = {
     started: jest.fn(),
     settled: jest.fn(),
-    completed: jest.fn(),
+    completed: completed ?? jest.fn(),
   };
   const lifecycle = billBackgroundCompletion({
     requestId: 'req_late',
@@ -30,9 +34,13 @@ function setup(withEvidence = true) {
       finalize: async (input) => {
         finalized.push(input);
       },
+      recordUndeliveredResponse: async () => undefined,
     },
     inner,
     now: () => 66_000,
+    ...(innerCompletedTimeoutMs === undefined
+      ? {}
+      : { innerCompletedTimeoutMs }),
   });
   return { finalized, inner, lifecycle };
 }
@@ -79,7 +87,10 @@ describe('billBackgroundCompletion', () => {
       requestId: 'req_late',
       receivedAt: new Date(1_000),
       evidence: evidence(),
-      finalizer: { finalize: async () => undefined },
+      finalizer: {
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      },
       inner: {
         started: () => undefined,
         settled: async () => {
@@ -102,7 +113,10 @@ describe('billBackgroundCompletion', () => {
       requestId: 'req_late',
       receivedAt: new Date(1_000),
       evidence: evidence(),
-      finalizer: { finalize: async () => undefined },
+      finalizer: {
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      },
       inner: {
         started: () => undefined,
         settled: async () => {
@@ -123,23 +137,8 @@ describe('billBackgroundCompletion', () => {
   });
 
   it('bills exactly once when the inner completion throws', async () => {
-    const finalized: MeteringFinalizeInput[] = [];
-    const lifecycle = billBackgroundCompletion({
-      requestId: 'req_late',
-      receivedAt: new Date(0),
-      evidence: evidence(),
-      finalizer: {
-        finalize: async (input) => {
-          finalized.push(input);
-        },
-      },
-      inner: {
-        started: () => undefined,
-        settled: async () => undefined,
-        completed: async () => {
-          throw new Error('inner down');
-        },
-      },
+    const { finalized, lifecycle } = setup(true, async () => {
+      throw new Error('inner down');
     });
 
     await lifecycle?.completed?.();
@@ -149,23 +148,11 @@ describe('billBackgroundCompletion', () => {
   });
 
   it('bills exactly once when the inner completion stalls', async () => {
-    const finalized: MeteringFinalizeInput[] = [];
-    const lifecycle = billBackgroundCompletion({
-      requestId: 'req_late',
-      receivedAt: new Date(0),
-      evidence: evidence(),
-      finalizer: {
-        finalize: async (input) => {
-          finalized.push(input);
-        },
-      },
-      inner: {
-        started: () => undefined,
-        settled: async () => undefined,
-        completed: () => new Promise<void>(() => undefined),
-      },
-      innerCompletedTimeoutMs: 20,
-    });
+    const { finalized, lifecycle } = setup(
+      true,
+      () => new Promise<void>(() => undefined),
+      20,
+    );
 
     await expect(lifecycle?.completed?.()).resolves.toBeUndefined();
     expect(finalized).toHaveLength(1);
@@ -177,7 +164,10 @@ describe('billBackgroundCompletion', () => {
       requestId: 'req_late',
       receivedAt: new Date(0),
       evidence: ev,
-      finalizer: { finalize: () => Promise.reject(new Error('db down')) },
+      finalizer: {
+        finalize: () => Promise.reject(new Error('db down')),
+        recordUndeliveredResponse: async () => undefined,
+      },
     });
 
     await expect(lifecycle?.completed?.()).rejects.toThrow('db down');
@@ -190,7 +180,10 @@ describe('billBackgroundCompletion', () => {
       requestId: 'req_late',
       receivedAt: new Date(0),
       evidence: evidence(),
-      finalizer: { finalize: () => Promise.reject(new Error('db down')) },
+      finalizer: {
+        finalize: () => Promise.reject(new Error('db down')),
+        recordUndeliveredResponse: async () => undefined,
+      },
       inner: {
         started: () => undefined,
         settled: async () => undefined,
@@ -210,7 +203,10 @@ describe('billBackgroundCompletion', () => {
       requestId: 'req_late',
       receivedAt: new Date(0),
       evidence: ev,
-      finalizer: { finalize: async () => undefined },
+      finalizer: {
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      },
     });
 
     await lifecycle?.completed?.();

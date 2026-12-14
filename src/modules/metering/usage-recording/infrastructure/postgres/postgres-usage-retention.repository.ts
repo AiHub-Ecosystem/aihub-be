@@ -19,6 +19,14 @@ export const USAGE_RETENTION_BATCH_SQL = `
   FROM public.prune_expired_usage_records($1, $2, $3)
 `;
 
+// Undelivered responses prune through their own SECURITY DEFINER function
+// (migration 0098): the runtime role holds no DELETE on the append-only
+// table, exactly as for usage_records.
+export const UNDELIVERED_RETENTION_BATCH_SQL = `
+  SELECT created_at, request_id
+  FROM public.prune_expired_undelivered_responses($1, $2, $3)
+`;
+
 export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
   WITH candidates AS (
     SELECT attempt_id
@@ -37,7 +45,8 @@ export const DISPATCH_ATTEMPT_RETENTION_BATCH_SQL = `
 const USAGE_RETENTION_PREVIEW_SQL = `
   SELECT
     (SELECT count(*)::text FROM usage_records WHERE created_at < $1) AS usage_records,
-    (SELECT count(*)::text FROM dispatch_attempts WHERE created_at < $1) AS dispatch_attempts
+    (SELECT count(*)::text FROM dispatch_attempts WHERE created_at < $1) AS dispatch_attempts,
+    (SELECT count(*)::text FROM undelivered_responses WHERE created_at < $1) AS undelivered_responses
 `;
 
 function cursorFromRow(value: unknown): UsageRetentionCursor {
@@ -63,6 +72,7 @@ interface DispatchAttemptRetentionRow {
 interface UsageRetentionPreviewRow {
   readonly usage_records: string;
   readonly dispatch_attempts: string;
+  readonly undelivered_responses: string;
 }
 
 function countValue(value: string): number {
@@ -79,12 +89,25 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
   async pruneBatch(
     request: UsageRetentionBatchRequest,
   ): Promise<UsageRetentionBatch> {
+    return this.pruneBatchWithSql(USAGE_RETENTION_BATCH_SQL, request);
+  }
+
+  async pruneUndeliveredBatch(
+    request: UsageRetentionBatchRequest,
+  ): Promise<UsageRetentionBatch> {
+    return this.pruneBatchWithSql(UNDELIVERED_RETENTION_BATCH_SQL, request);
+  }
+
+  private async pruneBatchWithSql(
+    sql: string,
+    request: UsageRetentionBatchRequest,
+  ): Promise<UsageRetentionBatch> {
     return this.client.$transaction(async (transaction) => {
       // arch-check: fixed query uses bound cursor and batch values
       const rows = await transaction.$queryRawUnsafe<
         readonly UsageRetentionRow[]
       >(
-        USAGE_RETENTION_BATCH_SQL,
+        sql,
         request.batchSize,
         request.after?.createdAt ?? null,
         request.after?.requestId ?? null,
@@ -110,6 +133,7 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
   async previewPrune(cutoff: Date): Promise<{
     readonly usageRecords: number;
     readonly dispatchAttempts: number;
+    readonly undeliveredResponses: number;
   }> {
     const rows = await this.client.$queryRawUnsafe<
       readonly UsageRetentionPreviewRow[]
@@ -120,6 +144,7 @@ export class PostgresUsageRetentionRepository implements UsageRetentionPort {
     return {
       usageRecords: countValue(row.usage_records),
       dispatchAttempts: countValue(row.dispatch_attempts),
+      undeliveredResponses: countValue(row.undelivered_responses),
     };
   }
 

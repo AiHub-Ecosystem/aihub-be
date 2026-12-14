@@ -157,7 +157,10 @@ function runEngine(
   const idempotency = {} as IdempotencyServicePort;
   const engine = new GradedPipelineEngine(
     orchestrator,
-    { finalize: async () => undefined },
+    {
+      finalize: async () => undefined,
+      recordUndeliveredResponse: async () => undefined,
+    },
     admission,
     concurrency,
     idempotency,

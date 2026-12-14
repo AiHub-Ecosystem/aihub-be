@@ -369,7 +369,7 @@ node -e '
   }
   const accessLines = readFileSync(process.argv[2], "utf8").trim().split("\n");
   const access = JSON.parse(accessLines.at(-1));
-  const expectedKeys = ["timestamp", "client_ip", "request_id", "method", "path", "status"];
+  const expectedKeys = ["timestamp", "client_ip", "request_id", "method", "path", "status", "request_completion", "bytes_sent"];
   if (JSON.stringify(Object.keys(access).sort()) !== JSON.stringify(expectedKeys.sort()) ||
       !Number.isFinite(access.timestamp) ||
       access.client_ip !== "127.0.0.1" ||
@@ -377,6 +377,9 @@ node -e '
       access.method !== "GET" ||
       access.path !== "/host-header-check" ||
       access.status !== 200 ||
+      access.request_completion !== true ||
+      !Number.isSafeInteger(access.bytes_sent) ||
+      access.bytes_sent <= 0 ||
       JSON.stringify(access).includes("private-query-marker")) {
     throw new Error(`Unexpected AIHUB access record: ${JSON.stringify(access)}`);
   }

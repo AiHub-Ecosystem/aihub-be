@@ -22,10 +22,18 @@ export interface UsageRetentionBatch {
 
 export interface UsageRetentionPort {
   pruneBatch(request: UsageRetentionBatchRequest): Promise<UsageRetentionBatch>;
+  /**
+   * The same cursor-batched prune for Undelivered responses (ADR-0258),
+   * which follow `usage_records` retention on the same run.
+   */
+  pruneUndeliveredBatch(
+    request: UsageRetentionBatchRequest,
+  ): Promise<UsageRetentionBatch>;
   pruneDispatchAttempts(cutoff: Date, batchSize: number): Promise<number>;
   previewPrune?(cutoff: Date): Promise<{
     readonly usageRecords: number;
     readonly dispatchAttempts: number;
+    readonly undeliveredResponses: number;
   }>;
   close?(): Promise<void>;
 }
@@ -61,6 +69,7 @@ export type UsageRetentionEvent =
       readonly batches: number;
       readonly deleted: number;
       readonly dispatchAttemptsDeleted: number;
+      readonly undeliveredResponsesDeleted: number;
       readonly status: 'completed';
     }
   | {
@@ -72,6 +81,7 @@ export type UsageRetentionEvent =
       readonly batches: number;
       readonly deleted: number;
       readonly dispatchAttemptsDeleted: number;
+      readonly undeliveredResponsesDeleted: number;
       readonly status: 'failed';
       readonly errorCode: UsagePruneErrorCode;
     };
@@ -81,12 +91,14 @@ export interface UsageRetentionSummary {
   readonly batches: number;
   readonly deleted: number;
   readonly dispatchAttemptsDeleted: number;
+  readonly undeliveredResponsesDeleted: number;
 }
 
 interface UsageRetentionProgress {
   batches: number;
   deleted: number;
   dispatchAttemptsDeleted: number;
+  undeliveredResponsesDeleted: number;
 }
 
 function validDate(value: Date): boolean {
@@ -151,14 +163,17 @@ export class UsageRetentionService {
     }
   }
 
-  private async pruneUsageRecords(
-    progress: UsageRetentionProgress,
+  private async pruneCursorBatches(
+    fetchBatch: (
+      request: UsageRetentionBatchRequest,
+    ) => Promise<UsageRetentionBatch>,
+    onBatch: (deleted: number) => void,
   ): Promise<void> {
     let after: UsageRetentionCursor | undefined;
     for (;;) {
       let batch: UsageRetentionBatch;
       try {
-        batch = await this.port.pruneBatch({
+        batch = await fetchBatch({
           batchSize: this.batchSize,
           ...(after === undefined ? {} : { after }),
         });
@@ -186,10 +201,32 @@ export class UsageRetentionService {
         invalidBatch();
       }
 
-      progress.batches += 1;
-      progress.deleted += batch.deleted;
+      onBatch(batch.deleted);
       after = batch.nextCursor;
     }
+  }
+
+  private async pruneUsageRecords(
+    progress: UsageRetentionProgress,
+  ): Promise<void> {
+    await this.pruneCursorBatches(
+      async (request) => this.port.pruneBatch(request),
+      (deleted) => {
+        progress.batches += 1;
+        progress.deleted += deleted;
+      },
+    );
+  }
+
+  private async pruneUndeliveredResponses(
+    progress: UsageRetentionProgress,
+  ): Promise<void> {
+    await this.pruneCursorBatches(
+      async (request) => this.port.pruneUndeliveredBatch(request),
+      (deleted) => {
+        progress.undeliveredResponsesDeleted += deleted;
+      },
+    );
   }
 
   private async pruneDispatchAttempts(
@@ -227,6 +264,7 @@ export class UsageRetentionService {
       batches: 0,
       deleted: 0,
       dispatchAttemptsDeleted: 0,
+      undeliveredResponsesDeleted: 0,
     };
 
     try {
@@ -240,6 +278,7 @@ export class UsageRetentionService {
 
       await this.pruneUsageRecords(progress);
       await this.pruneDispatchAttempts(cutoff, progress);
+      await this.pruneUndeliveredResponses(progress);
 
       const summary = {
         cutoff,

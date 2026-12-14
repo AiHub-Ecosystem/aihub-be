@@ -108,6 +108,7 @@ async function previewUsagePrune(
       would_delete: {
         usage_records: usageCounts.usageRecords,
         dispatch_attempts: usageCounts.dispatchAttempts,
+        undelivered_responses: usageCounts.undeliveredResponses,
       },
       status: 'preview',
     }),
@@ -122,6 +123,7 @@ async function previewUsagePrune(
     batches: 0,
     deleted: 0,
     dispatchAttemptsDeleted: 0,
+    undeliveredResponsesDeleted: 0,
   };
 }
 
@@ -173,7 +175,9 @@ async function runUsagePrunePreview(
       emit,
       clock(),
       error instanceof UsagePruneError ? error.code : 'DATABASE_FAILURE',
-      cutoff,
+      {
+        cutoff,
+      },
     );
     throw error;
   }
@@ -214,15 +218,13 @@ async function runUsageRetention(
         'DATABASE_FAILURE',
         'usage retention database shutdown failed',
       );
-      emitFailure(
-        emit,
-        clock(),
-        error.code,
-        summary?.cutoff ?? null,
-        summary?.batches ?? 0,
-        summary?.deleted ?? 0,
-        summary?.dispatchAttemptsDeleted ?? 0,
-      );
+      emitFailure(emit, clock(), error.code, {
+        cutoff: summary?.cutoff ?? null,
+        batches: summary?.batches ?? 0,
+        deleted: summary?.deleted ?? 0,
+        dispatchAttemptsDeleted: summary?.dispatchAttemptsDeleted ?? 0,
+        undeliveredResponsesDeleted: summary?.undeliveredResponsesDeleted ?? 0,
+      });
       operationFailed = true;
       operationError = error;
     }
@@ -236,7 +238,9 @@ async function runUsageRetention(
       'DATABASE_FAILURE',
       'usage retention did not complete',
     );
-    emitFailure(emit, clock(), error.code, summary?.cutoff ?? null);
+    emitFailure(emit, clock(), error.code, {
+      cutoff: summary?.cutoff ?? null,
+    });
     throw error;
   }
   return { summary, completionLine };

@@ -1,6 +1,8 @@
 import {
   FakeFailureLogger,
   FakeQuotaCounter,
+  FakeTelemetry,
+  FakeUndeliveredResponseRepository,
   FakeUsageRepository,
   input,
 } from '../../../../../test/support/metering/metering.service.spec-support';
@@ -342,5 +344,113 @@ describe('MeteringService', () => {
     });
 
     expect(repository.records[0]?.meteringStatus).toBe('not_applicable');
+  });
+
+  describe('undelivered responses (ADR-0258, #406)', () => {
+    function undeliveredService() {
+      const repository = new FakeUsageRepository();
+      const undelivered = new FakeUndeliveredResponseRepository();
+      const telemetry = new FakeTelemetry();
+      const service = new MeteringService(
+        repository,
+        undefined,
+        undefined,
+        undefined,
+        telemetry,
+        undelivered,
+      );
+      return { repository, undelivered, telemetry, service };
+    }
+
+    it('records beside a billed record whose connection closed first', async () => {
+      const { repository, undelivered, telemetry, service } =
+        undeliveredService();
+      const billed: boolean[] = [];
+
+      await service.finalize({
+        ...input,
+        connectionAbortedBeforeResponse: true,
+        onBillableWritten: (value) => billed.push(value),
+      });
+
+      expect(repository.records[0]?.billableRequests).toBe(1);
+      expect(undelivered.records).toEqual([
+        {
+          requestId: input.requestId,
+          organizationId: input.organizationId,
+          operation: input.operation,
+        },
+      ]);
+      expect(telemetry.billedUndelivered).toEqual([input.operation]);
+      expect(telemetry.undeliveredWriteFailures).toEqual([]);
+      expect(billed).toEqual([true]);
+    });
+
+    it('writes no undelivered row on the happy path', async () => {
+      const { undelivered, telemetry, service } = undeliveredService();
+
+      await service.finalize(input);
+
+      expect(undelivered.records).toEqual([]);
+      expect(telemetry.billedUndelivered).toEqual([]);
+    });
+
+    it('writes no undelivered row when the aborted request never billed', async () => {
+      const { repository, undelivered, service } = undeliveredService();
+      const billed: boolean[] = [];
+
+      await service.finalize({
+        ...input,
+        outcome: 'downstream_error',
+        httpStatus: 502,
+        connectionAbortedBeforeResponse: true,
+        onBillableWritten: (value) => billed.push(value),
+      });
+
+      expect(repository.records[0]?.billableRequests).toBe(0);
+      expect(undelivered.records).toEqual([]);
+      expect(billed).toEqual([false]);
+    });
+
+    it('counts a failed undelivered insert and treats the request as delivered', async () => {
+      const { undelivered, telemetry, service } = undeliveredService();
+      undelivered.shouldFail = true;
+
+      await service.finalize({
+        ...input,
+        connectionAbortedBeforeResponse: true,
+      });
+
+      expect(undelivered.records).toEqual([]);
+      expect(telemetry.billedUndelivered).toEqual([]);
+      expect(telemetry.undeliveredWriteFailures).toEqual([input.operation]);
+    });
+
+    it('writes no undelivered row for a background completion (its 504 was delivered)', async () => {
+      const { repository, undelivered, service } = undeliveredService();
+
+      await service.finalize({
+        ...input,
+        requestId: 'req_late:background',
+        billingBasis: 'background_completion',
+        connectionAbortedBeforeResponse: true,
+      });
+
+      expect(repository.records[0]?.billableRequests).toBe(1);
+      expect(undelivered.records).toEqual([]);
+    });
+
+    it('records an undelivered response detected after billing', async () => {
+      const { undelivered, telemetry, service } = undeliveredService();
+
+      await service.recordUndeliveredResponse({
+        requestId: input.requestId,
+        organizationId: input.organizationId,
+        operation: input.operation,
+      });
+
+      expect(undelivered.records).toHaveLength(1);
+      expect(telemetry.billedUndelivered).toEqual([input.operation]);
+    });
   });
 });
