@@ -2005,6 +2005,30 @@ at 07:00 on 1 October and ends at 06:59:59 on 1 November, local time. Only
 successful Production requests are billed; failures, replays, and Sandbox calls
 are not.
 
+### Monthly request quota
+
+When your Organization has a monthly request quota, AIHUB refuses graded
+requests with `429 QUOTA_EXCEEDED` once the month's usage reaches it. That
+refusal protects you and AIHUB on a best-effort basis. Requests already in
+flight when you reach the quota, and a grading that finishes in the background
+after a `504`, can still complete, so a small number of requests can be served
+past the quota.
+
+What that means for your bill depends on whether your agreement includes a
+**hard stop**:
+
+- **With a hard stop**, you are never billed for more requests in a UTC month
+  than your quota. Anything served past it appears on your statement as served
+  over quota and is not billed. If AIHUB cannot verify your quota, for example
+  during a Redis outage, it refuses graded requests with a retryable
+  `503 REDIS_UNAVAILABLE` instead of serving them unverified.
+- **Without a hard stop**, every successful Production request is billed. If
+  AIHUB briefly cannot verify your quota, it may keep serving your graded
+  requests, and those requests are billed.
+
+Your quota and hard stop are terms of your agreement. Only AIHUB changes them;
+contact AIHUB to change either.
+
 ---
 
 ## 8. Errors
