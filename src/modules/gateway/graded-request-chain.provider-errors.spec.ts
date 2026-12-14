@@ -29,6 +29,7 @@ import {
   providerFailureSample,
   task1Request,
 } from '../../../test/support/gateway/graded-request-chain.spec-support';
+import { responseWithAnswerKey } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 
 describe('graded request chain', () => {
   const harness = new GradedRequestChainHarness();
@@ -61,6 +62,68 @@ describe('graded request chain', () => {
     });
     expect(response.body).not.toContain('Dữ liệu yêu cầu');
     expect(response.body).not.toContain('provider-added-code');
+  });
+
+  it('rejects a standalone answer key outside the options without storing a replay', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v2/create-micro-exercise' })
+        .reply(
+          200,
+          responseWithAnswerKey(
+            'micro-multiple_choice_single.response.json',
+            0,
+            'E',
+          ),
+        );
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/micro-exercises',
+        headers: { 'idempotency-key': 'off-option-standalone' },
+        payload: microExerciseRequest,
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
+  it('rejects a practice answer key outside the options without storing a replay', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, {
+          ...responseWithAnswerKey(
+            'micro-choose_from_list.response.json',
+            9,
+            'not-in-options',
+          ),
+          planned_types: ['choose_from_list', 'gap_filling', 'short_writing'],
+        });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/practice-sessions/33333333-3333-4333-8333-333333333333/micro-exercises',
+        headers: { 'idempotency-key': 'off-option-practice' },
+        payload: {
+          exercise_index: 1,
+          topic: 'Environment',
+          writing_task: 2,
+          criterion: 'coherence_cohesion',
+          error_code: 'CC03',
+        },
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
   });
 
   it.each([

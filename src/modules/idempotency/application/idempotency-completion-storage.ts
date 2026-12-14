@@ -10,6 +10,10 @@ import type {
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
 import type {
+  MeteringEvidenceCompletion,
+  StoreMeteringEvidence,
+} from './idempotency-service.port';
+import type {
   IdempotencyStorageLoggerPort,
   UnstoredResultReason,
 } from './idempotency-storage-logger.port';
@@ -55,6 +59,7 @@ export interface CompletionStorageInput {
   readonly actorId: string;
   readonly responseStatus?: number;
   readonly scope?: 'gateway' | 'management';
+  readonly storeMeteringEvidence?: StoreMeteringEvidence;
 }
 
 /**
@@ -103,7 +108,15 @@ export class CompletionStorage {
       phase,
     } = request;
     phase.storageStarted = true;
-    const completeInput = this.completionInputFor(input, requestId, result);
+    const completion: MeteringEvidenceCompletion = phase.background
+      ? 'background_completion'
+      : 'foreground';
+    const completeInput = this.completionInputFor(
+      input,
+      requestId,
+      result,
+      completion,
+    );
     let lastError: unknown;
     let failures = 0;
     for (;;) {
@@ -171,6 +184,7 @@ export class CompletionStorage {
     input: CompletionStorageInput,
     requestId: string,
     result: T,
+    completion: MeteringEvidenceCompletion,
   ): CompleteIdempotencyInput {
     let responseBody: unknown = result;
     if (
@@ -188,6 +202,27 @@ export class CompletionStorage {
       requestId,
       responseStatus: input.responseStatus ?? 200,
       responseBody,
+      ...this.meteringEvidenceFor(input, result, completion),
     };
+  }
+
+  /**
+   * The evidence rides with the result (#510, ADR-0257): snapshot it once,
+   * before the retry loop, so every attempt writes the same evidence with
+   * the same statement that completes the record. A snapshot failure fails
+   * completion rather than storing a result with no evidence.
+   */
+  private meteringEvidenceFor<T>(
+    input: CompletionStorageInput,
+    result: T,
+    completion: MeteringEvidenceCompletion,
+  ): Pick<CompleteIdempotencyInput, 'meteringEvidence'> {
+    if (input.storeMeteringEvidence === undefined) return {};
+    const evidence = input.storeMeteringEvidence(
+      result,
+      completion,
+      new Date(this.now()),
+    );
+    return evidence === undefined ? {} : { meteringEvidence: evidence };
   }
 }

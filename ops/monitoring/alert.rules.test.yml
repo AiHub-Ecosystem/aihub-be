@@ -647,6 +647,35 @@ tests:
         alertname: AIHUBSpeakingGradingJobQueueAgeAboveBound
         exp_alerts: []
 
+  # #510: unmetered results fire only after the gauge stays above zero for
+  # fifteen minutes, per job and reason.
+  - interval: 1m
+    input_series:
+      - series: 'aihub_unmetered_results{job="aihub-production-app",reason="closed_month"}'
+        values: "0 1x21 0"
+      - series: 'aihub_unmetered_results{job="aihub-sandbox-app",reason="closed_month"}'
+        values: "0x23"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              reason: closed_month
+            exp_annotations:
+              summary: "Unmetered results cannot be recovered automatically"
+              description: "aihub-production-app reports 1 unmetered result(s) for reason=closed_month for over fifteen minutes. The recovery sweep cannot write these rows; resolve each with a billing adjustment per the runbook."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#unmetered-results
+      - eval_time: 23m
+        alertname: AIHUBUnmeteredResultsPresent
+        exp_alerts: []
+
   # #902: a terminal email failure fires per job and kind for the 15-minute
   # window, summing the instances of one job. The counter is exposed at 0
   # before any failure, so the first failure of a kind is an increase.
@@ -1502,7 +1531,47 @@ tests:
               description: "Certificate expiry probe target api-ielts-speaking.aihubproduction.com:443 is within 14 days."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#certificates
 
-  # ADR-0245: each AIHUB Redis warns at 75% of its own maxmemory (spec 04-redis F.6).
+  # ADR-0261 (#1960): a size-triggered deletion fires; a flat counter and a
+  # sample already at 1 with no earlier point stay quiet.
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "0 0 0 1x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              job: aihub-prometheus
+              instance: localhost:9090
+            exp_annotations:
+              summary: "AIHUB Prometheus deleted blocks by size before the time limit"
+              description: "prometheus-aihub deleted TSDB blocks because retention.size was reached, shortening the SLO window below the configured retention time. Check the 30-day coverage query in slo.md and the TSDB disk budget."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#prometheus-retention
+
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+
+  - interval: 5m
+    input_series:
+      - series: 'prometheus_tsdb_size_retentions_total{job="aihub-prometheus",instance="localhost:9090"}'
+        values: "_x5 1x15"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: AIHUBPrometheusRetentionBySize
+        exp_alerts: []
+
   - interval: 1m
     input_series:
       - series: 'redis_memory_used_bytes{job="aihub-redis",instance="production",host="production",redis="production"}'

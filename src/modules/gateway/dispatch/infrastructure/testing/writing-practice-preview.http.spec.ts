@@ -207,7 +207,14 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           [3, 'short_writing', 'micro-short_writing.response.json'],
           [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
           [2, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
+          [4, 'gap_filling', 'micro-session-v3-gap-filling.response.json'],
         ] as const;
+        const extendedPlan = [
+          'choose_from_list',
+          'gap_filling',
+          'short_writing',
+          'gap_filling',
+        ];
         const providerSessions = new Set<string>();
         const data: unknown[] = [];
         const upstream = agent.get(devOrigin);
@@ -215,6 +222,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           const exercise = fixtureJson('ai-writing', file);
           if (!isRecord(exercise))
             throw new Error('Missing Writing exercise fixture');
+          const expectedPlan =
+            index === 4 ? extendedPlan : captured['planned_types'];
 
           upstream
             .intercept({
@@ -235,7 +244,11 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
                 return true;
               },
             })
-            .reply(200, { ...captured, data: exercise['data'] });
+            .reply(200, {
+              ...captured,
+              data: exercise['data'],
+              planned_types: expectedPlan,
+            });
 
           const response = await app.inject({
             ...request,
@@ -251,13 +264,13 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           const result = response.json<{ data: unknown }>().data;
           expect(result).toMatchObject({
             meta: { type },
-            planned_types: captured['planned_types'],
+            planned_types: expectedPlan,
           });
           data.push(result);
         }
         expect(data[3]).toEqual(data[2]);
         expect(providerSessions.size).toBe(1);
-        expect(reserve).toHaveBeenCalledTimes(4);
+        expect(reserve).toHaveBeenCalledTimes(5);
 
         upstream
           .intercept({
@@ -279,6 +292,38 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         expect((await getMetrics()).split('\n')).toContain(
           metricLabel + String(countBefore + 1),
         );
+
+        let incoherentAttempts = 0;
+        while (incoherentAttempts < 2) {
+          upstream
+            .intercept({
+              method: 'POST',
+              path: '/v3/create-micro-exercise',
+              headers: { authorization: 'Bearer ' + devCredential },
+              body: (body) => {
+                const input: unknown = JSON.parse(body);
+                return isRecord(input) && input['exercise_index'] === 1;
+              },
+            })
+            .reply(200, captured);
+          const incoherent = await app.inject({
+            ...request,
+            headers: {
+              ...request.headers,
+              'x-api-key': sandboxKey,
+              'idempotency-key': 'wispace-qa-incoherent',
+            },
+            payload: { ...payload, exercise_index: 1 },
+          });
+          expect(incoherent.statusCode).toBe(502);
+          expect(incoherent.json()).toMatchObject({
+            error: {
+              code: 'AI_SERVICE_CONTRACT_VIOLATION',
+              retryable: false,
+            },
+          });
+          incoherentAttempts += 1;
+        }
 
         routing.paused = true;
         const reopen = {

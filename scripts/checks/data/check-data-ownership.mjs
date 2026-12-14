@@ -144,6 +144,14 @@ const allowlist = new Map([
     'src/modules/speaking/grading-jobs/infrastructure/postgres/speaking-grading-job-row.ts::usage_records',
     'excludes a job the meter already counted from the in-flight quota count (#1950)',
   ],
+  [
+    'src/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository.ts::idempotency_records',
+    'reads evidence stored with completed results to recover missing usage rows (#510, ADR-0257)',
+  ],
+  [
+    'src/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository.ts::speaking_grading_jobs',
+    'reads evidence stored with Speaking jobs to recover missing usage rows (#510, ADR-0257)',
+  ],
 ]);
 
 /** @param {string} s @returns {string} */

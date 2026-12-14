@@ -34,7 +34,8 @@ function validExporterCompose() {
       command: [
         '--config.file=/etc/prometheus/prometheus.yml',
         '--storage.tsdb.path=/prometheus',
-        '--storage.tsdb.retention.size=512MB',
+        '--storage.tsdb.retention.time=35d',
+        '--storage.tsdb.retention.size=2GB',
       ],
       ports: [
         {
@@ -240,6 +241,11 @@ void test('scrapes both application metrics endpoints through private forwards',
   // PgBouncer is not deployed until the database-pooler rollout, which
   // restores this job; until then its target could only be down.
   assert.doesNotMatch(prometheus, /job_name: aihub-pgbouncer/);
+  // #1960: the self-scrape makes a size-triggered deletion alertable.
+  assert.match(
+    prometheus,
+    /job_name: aihub-prometheus\s+static_configs:\s+- targets: \[localhost:9090\]/,
+  );
   const alertRules = readFileSync(
     path.resolve(__dirname, '../../../ops/monitoring/alert.rules.yml'),
     'utf8',
@@ -483,7 +489,21 @@ void test('rejects a public listener, published port, or weakened container boun
     );
   assert.throws(
     () => validateExporterCompose(unboundedPrometheusStorage),
-    /cap TSDB retention/,
+    /cap TSDB retention at 2GB/,
+  );
+
+  const shortSloWindow = validExporterCompose();
+  assert.ok(shortSloWindow.services['prometheus-aihub'].command);
+  shortSloWindow.services['prometheus-aihub'].command = shortSloWindow.services[
+    'prometheus-aihub'
+  ].command.map((argument) =>
+    argument.startsWith('--storage.tsdb.retention.time=')
+      ? '--storage.tsdb.retention.time=14d'
+      : argument,
+  );
+  assert.throws(
+    () => validateExporterCompose(shortSloWindow),
+    /at least 31 days so the 30-day SLO window is measurable/,
   );
 
   const unpinnedPrometheusImage = validExporterCompose();

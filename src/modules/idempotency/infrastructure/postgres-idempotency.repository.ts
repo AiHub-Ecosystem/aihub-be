@@ -64,6 +64,7 @@ const CLAIM_SQL = `
       request_id = $6,
       response_status = NULL,
       response_body = NULL,
+      metering_evidence = NULL,
       created_at = now(),
       completed_at = NULL,
       expires_at = $7
@@ -111,6 +112,7 @@ const COMPLETE_SQL = `
   SET state = 'completed',
       response_status = $6,
       response_body = $7,
+      metering_evidence = $8,
       completed_at = now()
   WHERE ${ORGANIZATION_MATCHES}
     AND operation = $2
@@ -126,6 +128,7 @@ const FAILED_SQL = `
   SET state = 'failed',
       response_status = NULL,
       response_body = NULL,
+      metering_evidence = NULL,
       completed_at = NULL
   WHERE ${ORGANIZATION_MATCHES}
     AND operation = $2
@@ -345,6 +348,7 @@ export class PostgresIdempotencyRepository
         input.requestId,
         input.responseStatus,
         input.responseBody,
+        input.meteringEvidence ?? null,
       ]);
       if (rows.length > 0) {
         requestIdFrom(rows[0]);
