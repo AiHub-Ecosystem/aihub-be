@@ -120,8 +120,16 @@ export async function withBenchmarkCleanup(resources, operation) {
       'The benchmark failed and cleanup was incomplete.',
     );
   }
-  if (operationError !== undefined) throw operationError;
-  if (cleanupError !== undefined) throw cleanupError;
+  if (operationError !== undefined) {
+    throw operationError instanceof Error
+      ? operationError
+      : new Error('Unknown error', { cause: operationError });
+  }
+  if (cleanupError !== undefined) {
+    throw cleanupError instanceof Error
+      ? cleanupError
+      : new Error('Unknown error', { cause: cleanupError });
+  }
   return /** @type {T} */ (result);
 }
 
@@ -192,7 +200,11 @@ async function cleanupBenchmark({ child, workspaceRoot, tempParent }) {
       }
     }
   }
-  if (cleanupError !== undefined) throw cleanupError;
+  if (cleanupError !== undefined) {
+    throw cleanupError instanceof Error
+      ? cleanupError
+      : new Error('Unknown error', { cause: cleanupError });
+  }
 }
 
 /** @param {ChildProcess | undefined} child */

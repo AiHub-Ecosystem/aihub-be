@@ -1,3 +1,4 @@
+import { ValueType } from '@opentelemetry/api';
 import { ExportResultCode } from '@opentelemetry/core';
 import {
   AggregationTemporality,
@@ -58,7 +59,7 @@ function exportMetric(
                 name: 'otel.sdk.processor.span.processed',
                 description: 'processed spans',
                 unit: '{span}',
-                valueType: 1,
+                valueType: ValueType.DOUBLE,
               },
               dataPointType: DataPointType.SUM,
               aggregationTemporality: AggregationTemporality.CUMULATIVE,

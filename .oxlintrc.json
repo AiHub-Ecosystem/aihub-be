@@ -96,7 +96,11 @@
     // Measured repo-wide at zero findings; on so they stay zero.
     "typescript/restrict-plus-operands": "error",
     "typescript/no-redundant-type-constituents": "error",
-    "typescript/no-explicit-any": "error"
+    "typescript/no-explicit-any": "error",
+    // Throw Error objects only; caught unknowns are wrapped at the throw site.
+    "typescript/only-throw-error": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "typescript/no-unsafe-enum-assignment": "error"
   },
   "overrides": [
     {
@@ -123,7 +127,9 @@
         // Specs and testing helpers mock promises by returning them directly.
         "typescript/promise-function-async": "off",
         "typescript/no-non-null-assertion": "off",
-        "typescript/explicit-module-boundary-types": "off"
+        "typescript/explicit-module-boundary-types": "off",
+        // Specs and fakes throw plain-object SDK errors by design.
+        "typescript/only-throw-error": "off"
       }
     },
     {
@@ -132,6 +138,13 @@
       "files": ["test/**"],
       "rules": {
         "typescript/promise-function-async": "error"
+      }
+    },
+    {
+      // Test fakes throw plain-object SDK errors by design.
+      "files": ["test/**"],
+      "rules": {
+        "typescript/only-throw-error": "off"
       }
     },
     {

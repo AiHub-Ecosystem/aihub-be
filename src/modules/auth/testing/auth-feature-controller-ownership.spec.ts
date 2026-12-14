@@ -89,7 +89,7 @@ function routeIdsOf(controller: Controller): string[] {
         publicRouteEntries().find(
           ([routeId, route]) =>
             compatibleRoutePaths(routeId).includes(routePath) &&
-            RequestMethod[route.method] === method,
+            Number(RequestMethod[route.method]) === method,
         ) ?? [];
       if (routeId === undefined) {
         throw new Error(`No catalogue route for ${routePath}`);

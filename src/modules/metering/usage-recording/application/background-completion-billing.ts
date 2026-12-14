@@ -112,7 +112,9 @@ export function billBackgroundCompletion(
       await withTimeout(innerCompleted, innerCompletedTimeoutMs);
 
       if (billingError !== undefined) {
-        throw billingError;
+        throw billingError instanceof Error
+          ? billingError
+          : new Error('Unknown error', { cause: billingError });
       }
     },
   };

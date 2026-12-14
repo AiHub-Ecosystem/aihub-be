@@ -317,7 +317,9 @@ async function runAndCloseAudit(
     operationError ??= new WritingChartRevokeError('DATABASE_FAILURE');
   }
   if (operationError !== undefined) {
-    throw operationError;
+    throw operationError instanceof Error
+      ? operationError
+      : new Error('Unknown error', { cause: operationError });
   }
   if (result === undefined) {
     throw new WritingChartRevokeError('DATABASE_FAILURE');

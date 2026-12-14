@@ -71,7 +71,7 @@ function guardedRouteIds(controller: Controller): string[] {
         publicRouteEntries().find(
           ([routeId, route]) =>
             compatibleRoutePaths(routeId).includes(routePath) &&
-            RequestMethod[route.method] === method,
+            Number(RequestMethod[route.method]) === method,
         ) ?? [];
       if (id === undefined) {
         throw new Error(`No catalogue route for ${routePath}`);

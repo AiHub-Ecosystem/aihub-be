@@ -158,7 +158,9 @@ async function resolveHost(
       }
     }
     if (addresses.length === 0 && lookupError !== undefined) {
-      throw lookupError;
+      throw lookupError instanceof Error
+        ? lookupError
+        : new Error('Unknown error', { cause: lookupError });
     }
     return addresses;
   } catch (error) {

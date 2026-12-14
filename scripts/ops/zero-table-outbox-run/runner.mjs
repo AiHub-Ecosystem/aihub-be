@@ -145,7 +145,11 @@ async function runScenario(
     let produced = 0;
     let productionDurationMs = 0;
     while (produced < events) {
-      if (consumerError !== undefined) throw consumerError;
+      if (consumerError !== undefined) {
+        throw consumerError instanceof Error
+          ? consumerError
+          : new Error('Unknown error', { cause: consumerError });
+      }
       if (pending.size >= concurrency) await Promise.race(pending);
       const due = start + (produced * 1_000) / rate;
       if (due > performance.now()) await delay(due - performance.now());
@@ -173,7 +177,11 @@ async function runScenario(
       Date.now() < drainDeadline
     )
       await delay(50);
-    if (consumerError !== undefined) throw consumerError;
+    if (consumerError !== undefined) {
+      throw consumerError instanceof Error
+        ? consumerError
+        : new Error('Unknown error', { cause: consumerError });
+    }
     if (consumed !== events)
       throw new Error(
         `${mode} consumed ${consumed} of ${events} events before timeout`,

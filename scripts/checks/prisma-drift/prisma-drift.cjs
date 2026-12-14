@@ -235,7 +235,11 @@ async function driftAgainstMigrations({
     }
   }
 
-  if (failure !== undefined) throw failure;
+  if (failure !== undefined) {
+    throw failure instanceof Error
+      ? failure
+      : new Error('Unknown error', { cause: failure });
+  }
   return drifted;
 }
 
