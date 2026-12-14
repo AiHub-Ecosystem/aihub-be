@@ -177,7 +177,7 @@ export class PostgresSpeakingGradingJobRepository
     readonly jobId: string;
     readonly result: SpeakingGradingJob['result'];
     readonly completedAt: Date;
-    readonly meteringEvidence?: StoredMeteringEvidence;
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean> {
     const result = input.result;
     if (result === undefined) return false;
@@ -204,9 +204,7 @@ export class PostgresSpeakingGradingJobRepository
         JSON.stringify(result),
         input.completedAt,
         result.meta.response_id,
-        input.meteringEvidence === undefined
-          ? null
-          : JSON.stringify(input.meteringEvidence),
+        JSON.stringify(input.meteringEvidence),
       );
       return rows.length === 1;
     });
@@ -217,10 +215,13 @@ export class PostgresSpeakingGradingJobRepository
     readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean> {
     return this.run(async () => {
+      // completed_at moves to the evidence time: recovery eligibility and
+      // the one-hour gauge reason then measure from when the evidence was
+      // stored, not from when the sweep ended the job (#510 review).
       const rows = await this.client.$queryRawUnsafe<
         readonly { readonly jobId: string }[]
       >(
-        `UPDATE speaking_grading_jobs SET metering_evidence = $2::jsonb
+        `UPDATE speaking_grading_jobs SET metering_evidence = $2::jsonb, completed_at = now()
          WHERE job_id = $1 AND status = 'failed' AND metering_evidence IS NULL
          RETURNING job_id AS "jobId"`,
         input.jobId,

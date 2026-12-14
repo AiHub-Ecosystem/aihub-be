@@ -159,8 +159,8 @@ export interface SpeakingGradingJobRepositoryPort {
     readonly jobId: string;
     readonly result: SpeakingV2QuestionResult;
     readonly completedAt: Date;
-    /** The production worker always passes it; absent only in older fixtures. */
-    readonly meteringEvidence?: StoredMeteringEvidence;
+    /** Always carried: the evidence exists exactly when the result does (#510). */
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean>;
 
   /**

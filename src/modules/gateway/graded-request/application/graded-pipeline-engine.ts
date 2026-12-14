@@ -29,7 +29,6 @@ import type {
 import type {
   IdempotencyBackgroundLifecycle,
   IdempotencyServicePort,
-  StoreMeteringEvidence,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
@@ -311,7 +310,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       // and the dispatch result, so a lost finalization write or a process
       // death after completion can be recovered without another dispatch.
       const requestEvidence = metering.evidence;
-      const storeMeteringEvidence: StoreMeteringEvidence | undefined =
+      const storeMeteringEvidence =
         OPERATION_CATALOG[operation].idempotency === 'none' ||
         requestEvidence === undefined
           ? undefined

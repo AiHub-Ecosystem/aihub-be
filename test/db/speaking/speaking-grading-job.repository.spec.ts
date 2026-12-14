@@ -6,7 +6,10 @@ import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
-import { SPEAKING_QUESTION_RESULT as RESULT } from '../../support/speaking/speaking-grading-jobs.fixtures';
+import {
+  SPEAKING_QUESTION_RESULT as RESULT,
+  meteringEvidenceForJob,
+} from '../../support/speaking/speaking-grading-jobs.fixtures';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
@@ -84,6 +87,16 @@ async function createOrganization(organizationId: string): Promise<void> {
     organizationId,
     'Speaking settlement test',
   );
+}
+
+async function createAndClaimJob(job: NewSpeakingGradingJob): Promise<void> {
+  await repository.create(job);
+  await repository.claim({
+    jobId: job.jobId,
+    now: NOW,
+    leaseExpiresAt: new Date(NOW.getTime() + 60_000),
+    expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+  });
 }
 
 async function claimJobForWorker(job: NewSpeakingGradingJob): Promise<void> {
@@ -418,6 +431,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(true);
     await expect(
@@ -440,6 +454,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
           meta: { ...RESULT.meta, response_id: 'late-response' },
         },
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(false);
     await expect(
@@ -460,6 +475,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
           jobId: job.jobId,
           result: RESULT,
           completedAt: NOW,
+          meteringEvidence: meteringEvidenceForJob(job),
         });
       const erase = () => repository.eraseByEndUser(owner(job));
       const blocker = await observerPool.connect();
@@ -514,6 +530,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
     await expect(
@@ -543,6 +560,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(false);
     await expect(
@@ -554,6 +572,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(true);
     await expect(
@@ -570,14 +589,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
   ): Promise<NewSpeakingGradingJob> {
     const job = makeJob({ organizationId });
     await createOrganization(organizationId);
-    await repository.create(job);
-    await repository.claim({
+    await createAndClaimJob(job);
+    await repository.succeed({
       jobId: job.jobId,
-      now: NOW,
-      leaseExpiresAt: new Date(NOW.getTime() + 60_000),
-      expireBefore: new Date(NOW.getTime() - 15 * 60_000),
+      result: RESULT,
+      completedAt,
+      meteringEvidence: meteringEvidenceForJob(job),
     });
-    await repository.succeed({ jobId: job.jobId, result: RESULT, completedAt });
     return job;
   }
 
@@ -841,6 +859,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: reclaimedAt,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(true);
   });
@@ -882,6 +901,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: dispatched.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(dispatched),
       }),
     ).resolves.toBe(false);
     await expect(
@@ -1109,17 +1129,12 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       [settled, new Date(NOW.getTime() - 300_000)],
       [recent, NOW],
     ] as const) {
-      await repository.create(job);
-      await repository.claim({
-        jobId: job.jobId,
-        now: NOW,
-        leaseExpiresAt: new Date(NOW.getTime() + 60_000),
-        expireBefore: new Date(NOW.getTime() - 15 * 60_000),
-      });
+      await createAndClaimJob(job);
       await repository.succeed({
         jobId: job.jobId,
         result: RESULT,
         completedAt,
+        meteringEvidence: meteringEvidenceForJob(job),
       });
     }
 
@@ -1616,6 +1631,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(true);
     await expect(
@@ -1719,6 +1735,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(false);
     await expect(
@@ -1789,6 +1806,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         jobId: job.jobId,
         result: RESULT,
         completedAt: NOW,
+        meteringEvidence: meteringEvidenceForJob(job),
       }),
     ).resolves.toBe(false);
     await expect(

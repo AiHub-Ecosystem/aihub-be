@@ -29,34 +29,19 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
   /**
    * Snapshots the Metering evidence stored with the result (#510, ADR-0257).
-   * Called at completion with the dispatch telemetry of the result being
-   * stored; its return value is written to the same row by the same
-   * statement that completes the record. Absent for operations that store
-   * no metered result.
+   * Called at completion with the result being stored; its return value is
+   * written to the same row by the same statement that completes the
+   * record. Absent for operations that store no metered result.
    */
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
 };
 
 export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';
 
-export interface MeteringEvidenceSnapshot {
-  readonly completion: MeteringEvidenceCompletion;
-  readonly completedAt: Date;
-  readonly usage?: {
-    readonly inputTokens?: number;
-    readonly outputTokens?: number;
-    readonly totalTokens?: number;
-  };
-  readonly models?: readonly {
-    readonly provider: string;
-    readonly name: string;
-  }[];
-  readonly downstreamMs?: number;
-  readonly aiProcessingMs?: number;
-}
-
 export type StoreMeteringEvidence = (
-  snapshot: MeteringEvidenceSnapshot,
+  result: unknown,
+  completion: MeteringEvidenceCompletion,
+  completedAt: Date,
 ) => unknown;
 
 export type CompletedReplayLookupInput = IdempotencyScopeFields & {

@@ -346,13 +346,13 @@ export async function dispatchSpeakingGradingJob(
       if (owned?.status === 'failed') {
         // The sweep already ended this job while the provider call ran.
         // The caller cannot read the result, so the evidence is recorded
-        // non-billable for the recovery sweep to write as telemetry.
-        await dependencies.repository
-          .recordLateMeteringEvidence({
-            jobId: job.jobId,
-            meteringEvidence: { ...meteringEvidence, billableRequests: 0 },
-          })
-          .catch(() => undefined);
+        // non-billable for the recovery sweep to write as telemetry. A
+        // failure here throws: silently dropping the evidence would lose
+        // the provider usage without a trace (#510).
+        await dependencies.repository.recordLateMeteringEvidence({
+          jobId: job.jobId,
+          meteringEvidence: { ...meteringEvidence, billableRequests: 0 },
+        });
         return;
       }
       if (owned !== undefined) {

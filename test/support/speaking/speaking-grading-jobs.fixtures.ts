@@ -6,6 +6,7 @@ import type {
   MeteringStatus,
   StoredMeteringEvidence,
 } from '@/modules/metering/public/metering-finalizer';
+import { storedMeteringEvidence } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
 import type {
   SpeakingAudioUploadLookup,
@@ -54,6 +55,26 @@ export const REQUEST_BODY = {
   part: 1,
   question_id: 'p1_hometown',
 };
+
+export function meteringEvidenceForJob(
+  job: NewSpeakingGradingJob,
+): StoredMeteringEvidence {
+  return storedMeteringEvidence({
+    attribution: {
+      organizationId: job.organizationId,
+      apiKeyId: job.apiKeyId,
+      actorId: job.endUserId,
+      operation: 'speaking.v2.question-grading',
+      environment: job.environment,
+    },
+    requestId: job.jobId,
+    billingBasis: 'response',
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    totalMs: 1,
+    occurredAt: job.createdAt,
+    billableRequests: 1,
+  });
+}
 
 export const SPEAKING_QUESTION_RESULT: SpeakingV2QuestionResult = {
   meta: {
@@ -372,7 +393,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     readonly jobId: string;
     readonly result: NonNullable<SpeakingGradingJob['result']>;
     readonly completedAt: Date;
-    readonly meteringEvidence?: StoredMeteringEvidence;
+    readonly meteringEvidence: StoredMeteringEvidence;
   }): Promise<boolean> {
     const job = this.jobs.get(input.jobId);
     if (job?.status !== 'running') return false;
@@ -382,9 +403,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
       result: input.result,
       completedAt: input.completedAt,
     });
-    if (input.meteringEvidence !== undefined) {
-      this.meteringEvidenceByJob.set(input.jobId, input.meteringEvidence);
-    }
+    this.meteringEvidenceByJob.set(input.jobId, input.meteringEvidence);
     return true;
   }
 

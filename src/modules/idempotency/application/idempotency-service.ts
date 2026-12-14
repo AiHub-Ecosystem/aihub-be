@@ -31,7 +31,6 @@ import type {
   IdempotencyWork,
   IdempotencyWorkContext,
   MeteringEvidenceCompletion,
-  MeteringEvidenceSnapshot,
 } from './idempotency-service.port';
 
 type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
@@ -132,57 +131,6 @@ function isClientError(error: unknown): boolean {
 
 function clearTimer(timer: ReturnType<typeof setTimeout>): void {
   clearTimeout(timer);
-}
-
-/**
- * The dispatch telemetry a stored result carries, read structurally: the
- * idempotency module stores results for many operations, and only the
- * graded ones carry these fields. Anything absent or malformed stays out.
- */
-function meteringSnapshot(
-  result: unknown,
-  completion: MeteringEvidenceCompletion,
-  completedAt: Date,
-): MeteringEvidenceSnapshot {
-  if (!isRecord(result)) return { completion, completedAt };
-  const usageValue = result['usage'];
-  const usage = isRecord(usageValue)
-    ? {
-        ...(typeof usageValue['inputTokens'] === 'number'
-          ? { inputTokens: usageValue['inputTokens'] }
-          : {}),
-        ...(typeof usageValue['outputTokens'] === 'number'
-          ? { outputTokens: usageValue['outputTokens'] }
-          : {}),
-        ...(typeof usageValue['totalTokens'] === 'number'
-          ? { totalTokens: usageValue['totalTokens'] }
-          : {}),
-      }
-    : undefined;
-  const modelsValue = result['models'];
-  const models = Array.isArray(modelsValue)
-    ? modelsValue.flatMap((model) => {
-        if (!isRecord(model)) return [];
-        const { provider, name } = model;
-        return typeof provider === 'string' && typeof name === 'string'
-          ? [{ provider, name }]
-          : [];
-      })
-    : undefined;
-  return {
-    completion,
-    completedAt,
-    ...(usage === undefined || Object.keys(usage).length === 0
-      ? {}
-      : { usage }),
-    ...(models === undefined || models.length === 0 ? {} : { models }),
-    ...(typeof result['downstreamMs'] === 'number'
-      ? { downstreamMs: result['downstreamMs'] }
-      : {}),
-    ...(typeof result['aiProcessingMs'] === 'number'
-      ? { aiProcessingMs: result['aiProcessingMs'] }
-      : {}),
-  };
 }
 
 export class IdempotencyService implements IdempotencyServicePort {
@@ -460,11 +408,11 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   /**
-   * The evidence rides with the result (#510): snapshot it from the result
-   * being stored, in the same call that completes the record. A snapshot
-   * failure degrades to the pre-#510 behaviour — the result is still stored,
-   * only its recovery evidence is missing — because losing the result to
-   * an evidence bug would be the worse failure.
+   * The evidence rides with the result (#510, ADR-0257): snapshot it from
+   * the result being stored, in the same call that completes the record,
+   * so the evidence exists exactly when the result does. A snapshot
+   * failure fails the completion rather than storing a result with no
+   * evidence — such a result would be unrecoverable and invisible.
    */
   private meteringEvidenceFor<T>(
     input: KeyedIdempotencyExecutionInput,
@@ -472,14 +420,11 @@ export class IdempotencyService implements IdempotencyServicePort {
     completion: MeteringEvidenceCompletion,
   ): Pick<CompleteIdempotencyInput, 'meteringEvidence'> {
     if (input.storeMeteringEvidence === undefined) return {};
-    let evidence: unknown;
-    try {
-      evidence = input.storeMeteringEvidence(
-        meteringSnapshot(result, completion, new Date(this.now())),
-      );
-    } catch {
-      return {};
-    }
+    const evidence = input.storeMeteringEvidence(
+      result,
+      completion,
+      new Date(this.now()),
+    );
     return evidence === undefined ? {} : { meteringEvidence: evidence };
   }
 

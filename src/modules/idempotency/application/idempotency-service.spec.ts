@@ -52,9 +52,9 @@ describe('IdempotencyService', () => {
       {
         ...input('req_evidence'),
         deadlineAt: new Date(1_750),
-        storeMeteringEvidence: (snapshot) => {
-          snapshots.push(snapshot);
-          return { requestId: snapshot.completion, usage: snapshot.usage };
+        storeMeteringEvidence: (stored, completion, completedAt) => {
+          snapshots.push({ stored, completion, completedAt });
+          return { requestId: completion };
         },
       },
       async () => result,
@@ -63,21 +63,17 @@ describe('IdempotencyService', () => {
 
     expect(snapshots).toEqual([
       {
+        stored: result,
         completion: 'foreground',
         completedAt: new Date(1_700),
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-        models: [{ provider: 'provider-y', name: 'model-x' }],
-        downstreamMs: 80,
-        aiProcessingMs: 70,
       },
     ]);
     expect(repository.completed[0]?.meteringEvidence).toEqual({
       requestId: 'foreground',
-      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     });
   });
 
-  it('still stores the result when the evidence snapshot throws', async () => {
+  it('fails completion instead of storing a result when the evidence snapshot throws', async () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository, () => 1_700);
     const result = { data: { score: 7 } };
@@ -94,10 +90,9 @@ describe('IdempotencyService', () => {
         async () => result,
         () => result,
       ),
-    ).resolves.toEqual({ result, replay: false });
+    ).rejects.toThrow('snapshot failed');
 
-    expect(repository.completed).toHaveLength(1);
-    expect(repository.completed[0]?.meteringEvidence).toBeUndefined();
+    expect(repository.completed).toHaveLength(0);
   });
 
   it('checks for an exact completed gateway replay without reserving or changing the record', async () => {

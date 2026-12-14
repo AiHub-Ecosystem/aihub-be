@@ -1,6 +1,6 @@
 import { Gauge } from '@prometheus-io/client';
 
-import { registry } from './registry';
+import { registry } from '@/common/observability/metrics/metrics';
 
 export type UnmeteredResultReason =
   | 'closed_month'

@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
+import { meteringSnapshotFromResult } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import type { QuotaCounterOverwriteRequest } from '@/modules/metering/quota/application/quota-counter.port';
@@ -10,13 +11,14 @@ import { PostgresMonthlyBillableUsage } from '@/modules/metering/quota/infrastru
 import { PostgresQuotaReconciliationRepository } from '@/modules/metering/quota/infrastructure/postgres-quota-reconciliation.repository';
 import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import {
-  storeMeteringEvidenceForRequest,
-  storedMeteringEvidence,
-} from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
+import { storeMeteringEvidenceForRequest } from '@/modules/metering/usage-recording/application/recovery/stored-metering-evidence';
 import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recording/application/recovery/unmetered-result-recovery';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
+import {
+  ProcessSpeakingGradingJob,
+  type ProcessSpeakingGradingJobDependencies,
+} from '@/modules/speaking/grading-jobs/application/process-speaking-grading-job';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 
@@ -104,7 +106,7 @@ beforeEach(async () => {
 });
 
 function evidenceProvider(requestId: string, receivedAt: Date) {
-  return storeMeteringEvidenceForRequest({
+  const snapshotEvidence = storeMeteringEvidenceForRequest({
     evidence: {
       operation: OPERATION,
       organizationId,
@@ -116,6 +118,14 @@ function evidenceProvider(requestId: string, receivedAt: Date) {
     requestId,
     receivedAt,
   });
+  return (
+    result: unknown,
+    completion: 'foreground' | 'background_completion',
+    completedAt: Date,
+  ) =>
+    snapshotEvidence(
+      meteringSnapshotFromResult(result, completion, completedAt),
+    );
 }
 
 async function executeWriting(input: {
@@ -342,6 +352,29 @@ describe('Unmetered result recovery (#510)', () => {
     ).resolves.toMatchObject({ closedMonth: 1 });
   });
 
+  it('a month closed for another operation is still closed for this Organization', async () => {
+    // ADR-0097/ADR-0151: a close stores per-operation lines but closes the
+    // Organization's month with all of its operations or not at all, so a
+    // closure row for a different operation still blocks the sweep here.
+    const calls = { count: 0 };
+    const requestId = `req_${ulid()}`;
+    await executeWriting({ requestId, calls });
+    await pool.query(
+      `INSERT INTO billing_month_closures
+         (organization_id, billing_month, operation, billable_requests,
+          adjustment_requests, total_requests, closed_by)
+       VALUES ($1, date_trunc('month', now())::date, $2, 0, 0, 0, 'operator')`,
+      [organizationId, SPEAKING_OPERATION],
+    );
+
+    await backdateIdempotency(requestId, '10 minutes');
+    await expect(recovery.recover(new Date())).resolves.toBe(0);
+    expect(await usageRows()).toHaveLength(0);
+    await expect(
+      recoveryRepository.countUnmeteredByReason(new Date()),
+    ).resolves.toMatchObject({ closedMonth: 1 });
+  });
+
   it('counts expiring and stale unmetered results by reason', async () => {
     const calls = { count: 0 };
     const expiringId = `req_${ulid()}`;
@@ -404,72 +437,119 @@ function makeSpeakingJob(): NewSpeakingGradingJob {
   };
 }
 
-function speakingEvidence(
-  jobId: string,
-  dispatchStartedAt: Date,
-  billableRequests: 0 | 1,
-) {
-  return storedMeteringEvidence({
-    attribution: {
-      organizationId,
-      apiKeyId: KEY,
-      actorId: ACTOR,
-      operation: SPEAKING_OPERATION,
-      environment: 'production',
+function speakingWorker(input: {
+  readonly repository?: ProcessSpeakingGradingJobDependencies['repository'];
+  readonly finalizer?: ProcessSpeakingGradingJobDependencies['finalizer'];
+  readonly duringDispatch?: () => Promise<void>;
+  readonly calls: { count: number };
+}): ProcessSpeakingGradingJob {
+  const dependencies = {
+    repository: input.repository ?? speakingRepository,
+    queue: { enqueue: async () => undefined },
+    audioRepository: {
+      findUpload: async () => ({
+        kind: 'asset' as const,
+        asset: {
+          environment: 'production',
+          retentionExpiresAt: new Date(Date.now() + 3_600_000),
+          objectKey: 'audio/test.wav',
+          contentType: 'audio/wav',
+        },
+      }),
     },
-    requestId: jobId,
-    billingBasis: 'response',
-    usage: USAGE,
-    models: [{ provider: 'provider-y', name: 'model-x' }],
-    downstreamMs: 100,
-    totalMs: 1_000,
-    occurredAt: dispatchStartedAt,
-    billableRequests,
-  });
+    audioStorage: {
+      readObject: async () => new Uint8Array([1, 2, 3]),
+    },
+    concurrencyLimiter: {
+      acquire: async () => ({
+        allowed: true as const,
+        lease: { release: async () => undefined },
+      }),
+    },
+    orchestrator: {
+      execute: async (command: {
+        onBeforeDownstreamSend?: () => Promise<void>;
+      }) => {
+        input.calls.count += 1;
+        await command.onBeforeDownstreamSend?.();
+        await input.duringDispatch?.();
+        return {
+          data: RESULT,
+          downstreamMs: 100,
+          usage: USAGE,
+          models: [{ provider: 'provider-y', name: 'model-x' }],
+          aiProcessingMs: 90,
+        };
+      },
+    },
+    finalizer: input.finalizer ?? new MeteringService(usageRepository),
+    meteringTelemetry: { recordWorkerDispatch: () => undefined },
+    recordOutcome: () => undefined,
+    sandboxBudget: { release: async () => undefined },
+  } as unknown as ProcessSpeakingGradingJobDependencies;
+  return new ProcessSpeakingGradingJob(dependencies);
 }
 
-async function runningSpeakingJob() {
-  const job = makeSpeakingJob();
-  await speakingRepository.create(job);
-  const now = new Date();
-  const claimed = await speakingRepository.claim({
-    jobId: job.jobId,
-    now,
-    leaseExpiresAt: new Date(now.getTime() + 60_000),
-    expireBefore: new Date(now.getTime() - 15 * 60_000),
-  });
-  expect(claimed?.status).toBe('running');
-  const dispatchStartedAt = new Date();
-  await expect(
-    speakingRepository.markDispatchStarted(job.jobId, dispatchStartedAt),
-  ).resolves.toBe(true);
-  return { job, dispatchStartedAt };
+function speakingOwner(job: NewSpeakingGradingJob) {
+  return {
+    organizationId: job.organizationId,
+    endUserId: ACTOR,
+    environment: 'production' as const,
+  };
+}
+
+async function storedEvidenceBillable(
+  jobId: string,
+): Promise<string | undefined> {
+  const stored = await pool.query<{ billable: string | null }>(
+    `SELECT metering_evidence->>'billableRequests' AS billable
+     FROM speaking_grading_jobs WHERE job_id = $1`,
+    [jobId],
+  );
+  return stored.rows[0]?.billable ?? undefined;
+}
+
+async function backdateSpeakingJob(jobId: string): Promise<void> {
+  // Past the 11-minute guard: twice the 300s operation timeout plus one minute.
+  await pool.query(
+    `UPDATE speaking_grading_jobs SET completed_at = now() - INTERVAL '15 minutes' WHERE job_id = $1`,
+    [jobId],
+  );
 }
 
 describe('Speaking Unmetered result recovery (#510)', () => {
   it('recovers a succeeded job whose Metering handoff never ran, even after the reservation sweep', async () => {
-    const { job, dispatchStartedAt } = await runningSpeakingJob();
-    await expect(
-      speakingRepository.succeed({
-        jobId: job.jobId,
-        result: RESULT,
-        completedAt: new Date(),
-        meteringEvidence: speakingEvidence(job.jobId, dispatchStartedAt, 1),
-      }),
-    ).resolves.toBe(true);
+    const calls = { count: 0 };
+    const job = makeSpeakingJob();
+    await speakingRepository.create(job);
+    const worker = speakingWorker({
+      calls,
+      finalizer: {
+        finalize: async () => {
+          throw new Error('metering handoff lost');
+        },
+      },
+    });
+
+    await worker.execute({ environment: 'production' });
+
+    expect(calls.count).toBe(1);
+    const owned = await speakingRepository.findOwned(
+      speakingOwner(job),
+      job.jobId,
+    );
+    expect(owned?.status).toBe('succeeded');
+    expect(await storedEvidenceBillable(job.jobId)).toBe('1');
+    expect(await usageRows()).toHaveLength(0);
 
     // The reservation sweep releases the held quota after its grace window.
-    // (Backdated past the 11-minute guard: twice the 300s operation timeout
-    // plus one minute.)
-    await pool.query(
-      `UPDATE speaking_grading_jobs SET completed_at = now() - INTERVAL '15 minutes' WHERE job_id = $1`,
-      [job.jobId],
-    );
+    await backdateSpeakingJob(job.jobId);
     await expect(
       speakingRepository.releaseSettledQuotaReservations(new Date()),
     ).resolves.toBe(1);
 
     await expect(recovery.recover(new Date())).resolves.toBe(1);
+    expect(calls.count).toBe(1);
     const rows = await usageRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -512,81 +592,90 @@ describe('Speaking Unmetered result recovery (#510)', () => {
   });
 
   it('a succeed that committed but lost its acknowledgement still recovers exactly once', async () => {
-    const { job, dispatchStartedAt } = await runningSpeakingJob();
-    await speakingRepository.succeed({
-      jobId: job.jobId,
-      result: RESULT,
-      completedAt: new Date(),
-      meteringEvidence: speakingEvidence(job.jobId, dispatchStartedAt, 1),
-    });
-
-    // The worker saw a rejection and tried to fail the job; the succeeded
-    // row cannot move, and the evidence rode with the commit.
-    await expect(
-      speakingRepository.fail({
-        jobId: job.jobId,
-        error: { code: 'INTERNAL_ERROR', message: 'lost ack', retryable: true },
-        completedAt: new Date(),
-      }),
-    ).resolves.toBe(false);
-    const owned = await speakingRepository.findOwned(
+    const calls = { count: 0 };
+    const job = makeSpeakingJob();
+    await speakingRepository.create(job);
+    const ackLostRepository: ProcessSpeakingGradingJobDependencies['repository'] =
       {
-        organizationId,
-        endUserId: ACTOR,
-        environment: 'production',
-      },
+        claimNext: (input) => speakingRepository.claimNext(input),
+        returnToQueue: (jobId) => speakingRepository.returnToQueue(jobId),
+        markDispatchStarted: (jobId, now) =>
+          speakingRepository.markDispatchStarted(jobId, now),
+        findOwned: (owner, jobId) => speakingRepository.findOwned(owner, jobId),
+        succeed: async (input) => {
+          const settled = await speakingRepository.succeed(input);
+          if (settled) throw new Error('acknowledgement lost');
+          return settled;
+        },
+        recordLateMeteringEvidence: (input) =>
+          speakingRepository.recordLateMeteringEvidence(input),
+        releaseQuotaReservation: (jobId) =>
+          speakingRepository.releaseQuotaReservation(jobId),
+        settleQuotaReservation: (input) =>
+          speakingRepository.settleQuotaReservation(input),
+        fail: (input) => speakingRepository.fail(input),
+      };
+    const worker = speakingWorker({ calls, repository: ackLostRepository });
+
+    await worker.execute({ environment: 'production' });
+
+    expect(calls.count).toBe(1);
+    const owned = await speakingRepository.findOwned(
+      speakingOwner(job),
       job.jobId,
     );
     expect(owned?.status).toBe('succeeded');
     expect(owned?.result).toBeDefined();
+    expect(await storedEvidenceBillable(job.jobId)).toBe('1');
+    expect(await usageRows()).toHaveLength(0);
 
-    await pool.query(
-      `UPDATE speaking_grading_jobs SET completed_at = now() - INTERVAL '15 minutes' WHERE job_id = $1`,
-      [job.jobId],
-    );
+    await backdateSpeakingJob(job.jobId);
     await recovery.recover(new Date());
     await recovery.recover(new Date());
+    expect(calls.count).toBe(1);
     const rows = await usageRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.billable_requests).toBe(1);
   });
 
   it('records a late completion on a sweep-failed job as non-billable telemetry', async () => {
-    const { job, dispatchStartedAt } = await runningSpeakingJob();
-
-    // The worker pauses; the sweep interrupts the stale dispatch as failed.
-    const interrupted = await speakingRepository.interruptStaleDispatches({
-      startedBefore: new Date(Date.now() + 60_000),
-      error: {
-        code: 'DISPATCH_INTERRUPTED',
-        message: 'dispatch interrupted',
-        retryable: true,
+    const calls = { count: 0 };
+    const job = makeSpeakingJob();
+    await speakingRepository.create(job);
+    const worker = speakingWorker({
+      calls,
+      duringDispatch: async () => {
+        // The worker pauses mid-dispatch; the sweep interrupts the stale
+        // dispatch and ends the job as failed.
+        await speakingRepository.interruptStaleDispatches({
+          startedBefore: new Date(Date.now() + 60_000),
+          error: {
+            code: 'DISPATCH_INTERRUPTED',
+            message: 'dispatch interrupted',
+            retryable: true,
+          },
+          completedAt: new Date(),
+        });
       },
-      completedAt: new Date(),
     });
-    expect(interrupted.map((entry) => entry.jobId)).toContain(job.jobId);
 
-    // The resumed worker's succeed writes nothing; it stores evidence on
-    // the failed row instead.
-    await expect(
-      speakingRepository.succeed({
-        jobId: job.jobId,
-        result: RESULT,
-        completedAt: new Date(),
-        meteringEvidence: speakingEvidence(job.jobId, dispatchStartedAt, 1),
-      }),
-    ).resolves.toBe(false);
-    await expect(
-      speakingRepository.recordLateMeteringEvidence({
-        jobId: job.jobId,
-        meteringEvidence: speakingEvidence(job.jobId, dispatchStartedAt, 0),
-      }),
-    ).resolves.toBe(true);
+    await worker.execute({ environment: 'production' });
 
-    await pool.query(
-      `UPDATE speaking_grading_jobs SET completed_at = now() - INTERVAL '15 minutes' WHERE job_id = $1`,
-      [job.jobId],
+    expect(calls.count).toBe(1);
+    const owned = await speakingRepository.findOwned(
+      speakingOwner(job),
+      job.jobId,
     );
+    expect(owned?.status).toBe('failed');
+    expect(await storedEvidenceBillable(job.jobId)).toBe('0');
+    expect(await usageRows()).toHaveLength(0);
+
+    // Fresh late evidence is inside the guard measured from when it was
+    // stored, so the sweep leaves it alone until the guard passes.
+    await expect(recovery.recover(new Date())).resolves.toBe(0);
+    expect(await usageRows()).toHaveLength(0);
+
+    await backdateSpeakingJob(job.jobId);
     await recovery.recover(new Date());
 
     const rows = await usageRows();

@@ -28,12 +28,40 @@ import {
 import type {
   IdempotencyServicePort,
   IdempotencyWorkContext,
+  MeteringEvidenceCompletion,
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { idempotencyEnvironment } from '@/modules/idempotency/public/idempotency-operation';
+import type { MeteringResultSnapshot } from '@/modules/metering/public/stored-metering-evidence';
 import type {
   CommandFor,
   GradingOrchestratorPort,
 } from './grading-orchestrator.port';
+
+/**
+ * The dispatch telemetry of a result being stored, in the snapshot shape
+ * the metering evidence provider consumes (#510). Only graded results
+ * carry telemetry; anything absent stays out.
+ */
+export function meteringSnapshotFromResult(
+  result: unknown,
+  completion: MeteringEvidenceCompletion,
+  completedAt: Date,
+): MeteringResultSnapshot {
+  if (!isRecord(result)) return { completion, completedAt };
+  const telemetry = readDispatchTelemetry(result);
+  return {
+    completion,
+    completedAt,
+    ...(telemetry.usage === undefined ? {} : { usage: telemetry.usage }),
+    ...(telemetry.models === undefined ? {} : { models: telemetry.models }),
+    ...(telemetry.aiProcessingMs === undefined
+      ? {}
+      : { aiProcessingMs: telemetry.aiProcessingMs }),
+    ...(typeof result['downstreamMs'] === 'number'
+      ? { downstreamMs: result['downstreamMs'] }
+      : {}),
+  };
+}
 
 export type CatalogLookup = Readonly<
   Record<
@@ -228,7 +256,16 @@ export class GradingOrchestrator<
           : { backgroundLifecycle: command.backgroundLifecycle }),
         ...(command.storeMeteringEvidence === undefined
           ? {}
-          : { storeMeteringEvidence: command.storeMeteringEvidence }),
+          : {
+              storeMeteringEvidence: (
+                result: unknown,
+                completion: MeteringEvidenceCompletion,
+                completedAt: Date,
+              ) =>
+                command.storeMeteringEvidence?.(
+                  meteringSnapshotFromResult(result, completion, completedAt),
+                ),
+            }),
       },
       dispatch,
       (value) => decodeStoredResult<K, M>(value, command.operation, def),

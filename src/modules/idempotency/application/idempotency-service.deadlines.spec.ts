@@ -102,9 +102,9 @@ describe('IdempotencyService', () => {
           {
             ...input('req_background_evidence', 50),
             backgroundLifecycle: { started: jest.fn(), settled: jest.fn() },
-            storeMeteringEvidence: (snapshot) => {
-              completions.push(snapshot.completion);
-              return { requestId: snapshot.completion };
+            storeMeteringEvidence: (_stored, completion) => {
+              completions.push(completion);
+              return { requestId: completion };
             },
           },
           () => workPromise,

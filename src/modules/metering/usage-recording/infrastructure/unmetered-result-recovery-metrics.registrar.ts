@@ -4,8 +4,8 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 
-import { setUnmeteredResultsSource } from '@/common/observability/metrics/metrics';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
+import { setUnmeteredResultsSource } from '@/modules/metering/usage-recording/infrastructure/unmetered-results-metrics';
 
 @Injectable()
 export class UnmeteredResultRecoveryMetricsRegistrar
