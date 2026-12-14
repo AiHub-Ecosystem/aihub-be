@@ -30,7 +30,7 @@ export class InMemoryVerificationTokenAdapter
     const account = [...this.state.accounts.values()].find(
       (candidate) => candidate.email === input.email,
     );
-    if (account === undefined || account.status !== 'pending_verification') {
+    if (account?.status !== 'pending_verification') {
       return undefined;
     }
     if (this.state.verificationTokens.has(input.tokenHash)) {
@@ -69,8 +69,7 @@ export class InMemoryVerificationTokenAdapter
       token === undefined ? undefined : this.state.accounts.get(token.userId);
     if (
       token === undefined ||
-      account === undefined ||
-      account.status !== 'pending_verification' ||
+      account?.status !== 'pending_verification' ||
       token.consumedAt !== undefined ||
       token.expiresAt.getTime() <= input.now.getTime()
     ) {

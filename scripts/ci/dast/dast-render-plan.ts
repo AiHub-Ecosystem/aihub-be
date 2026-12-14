@@ -76,7 +76,7 @@ export function renderPlan(
   // top-level `env:` is this repository's explanation of the template, not
   // configuration ZAP needs.
   const envStart = rawTemplate.match(/^env:\s*$/m);
-  if (envStart === null || envStart.index === undefined) {
+  if (envStart?.index === undefined) {
     throw new Error('plan template has no top-level env: block');
   }
   const template = rawTemplate.slice(envStart.index);

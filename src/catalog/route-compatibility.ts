@@ -425,10 +425,10 @@ function integrationGuideLocation(route: CatalogRoute): string {
   const family =
     publicRouteFamily(route.id) ??
     ('family' in route ? route.family : undefined);
-  if (family !== undefined && family.startsWith('speaking')) {
+  if (family?.startsWith('speaking') === true) {
     return 'docs/integration-guide.md#moving-speaking-from-v1-to-v2';
   }
-  if (family !== undefined && family.startsWith('writing')) {
+  if (family?.startsWith('writing') === true) {
     return 'docs/integration-guide.md#3d-writing-task-1-chart-uploads';
   }
   if (family === 'auth' || family === 'auth.webSessions') {

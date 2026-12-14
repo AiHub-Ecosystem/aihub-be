@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     stopImage('aihub-compat-candidate');
     stopImage('aihub-compat-previous');
     const writer = stubs;
-    if (writer !== undefined && writer.exitCode === null) {
+    if (writer?.exitCode === null) {
       const exited = new Promise<void>((resolveExit) => {
         writer.once('exit', () => resolveExit());
       });

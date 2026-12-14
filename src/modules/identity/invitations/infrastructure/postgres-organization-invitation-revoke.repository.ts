@@ -159,8 +159,7 @@ export class PostgresOrganizationInvitationRevokeRepository
           const caller = membershipAuthority(callerRows[0]);
 
           const callerAdmitted =
-            caller !== undefined &&
-            caller.status === 'active' &&
+            caller?.status === 'active' &&
             mayRevokeOrganizationInvitation({
               actorRole: caller.role,
               invitedRole: role,
@@ -170,7 +169,7 @@ export class PostgresOrganizationInvitationRevokeRepository
             // A caller who no longer actively belongs is refused without a
             // denial record; an active caller whose role lacks authority earns
             // the recorded denial, as before.
-            if (caller !== undefined && caller.status === 'active') {
+            if (caller?.status === 'active') {
               refused = {
                 action: 'invitation.revoked',
                 invitationId,

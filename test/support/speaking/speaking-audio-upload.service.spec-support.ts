@@ -88,11 +88,7 @@ export class Repository implements SpeakingAudioUploadRepositoryPort {
         return { kind: 'already_completed', asset: this.asset };
       }
       const intent = this.intent;
-      if (
-        intent === undefined ||
-        intent.status !== 'open' ||
-        intent.expiresAt <= input.now()
-      ) {
+      if (intent?.status !== 'open' || intent.expiresAt <= input.now()) {
         return { kind: 'missing' };
       }
       const prepared = await input.prepare(intent);

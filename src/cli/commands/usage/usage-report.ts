@@ -176,9 +176,7 @@ export async function runUsageReportCommand(
   try {
     await repository.close?.();
   } catch (cause) {
-    if (operationError === undefined) {
-      operationError = new UsageReportDatabaseError(cause, 'shutdown');
-    }
+    operationError ??= new UsageReportDatabaseError(cause, 'shutdown');
   }
 
   if (operationError !== undefined) {

@@ -215,8 +215,8 @@ export class PostgresRefreshSessionRepository
       familyId: row.familyId,
       userId: row.userAccountId,
       expiresAt: row.expiresAt,
-      usedAt: row.usedAt === null ? undefined : row.usedAt,
-      revokedAt: row.revokedAt === null ? undefined : row.revokedAt,
+      usedAt: row.usedAt ?? undefined,
+      revokedAt: row.revokedAt ?? undefined,
     };
   }
 }

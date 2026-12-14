@@ -223,8 +223,7 @@ export class PostgresSpeakingAudioUploadRepository
 
         const intent = mapIntent(intentRow);
         if (
-          intent === undefined ||
-          intent.status !== 'open' ||
+          intent?.status !== 'open' ||
           intent.expiresAt.getTime() <= input.now().getTime()
         ) {
           return { kind: 'missing' };

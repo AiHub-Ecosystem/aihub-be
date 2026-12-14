@@ -101,7 +101,9 @@
     "typescript/only-throw-error": "error",
     "typescript/no-unsafe-enum-comparison": "error",
     "typescript/no-unsafe-enum-assignment": "error",
-    "typescript/no-deprecated": "error"
+    "typescript/no-deprecated": "error",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/prefer-nullish-coalescing": "error"
   },
   "overrides": [
     {

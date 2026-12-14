@@ -284,9 +284,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       }
       permit = concurrencyPermit(concurrency.lease);
 
-      if (prepared === undefined) {
-        prepared = await context.prepareInput(context.signal);
-      }
+      prepared ??= await context.prepareInput(context.signal);
       if (OPERATION_CATALOG[operation].idempotency !== 'none') {
         idempotencyKey = resolveIdempotencyKey(
           operation,

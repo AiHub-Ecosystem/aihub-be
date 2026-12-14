@@ -76,9 +76,7 @@ export function markGradedCompletionSettled(request: unknown): void {
   const evidence = getMeteringEvidence(request);
   const timing = evidence?.gradedRequestTiming;
   if (
-    evidence === undefined ||
-    timing === undefined ||
-    timing.completionStartedAt === undefined ||
+    timing?.completionStartedAt === undefined ||
     timing.completionMs !== undefined
   ) {
     return;
@@ -89,7 +87,7 @@ export function markGradedCompletionSettled(request: unknown): void {
   );
   completionDuration.observe(
     {
-      operation: evidence.operation,
+      operation: evidence?.operation ?? '',
       identity_mode: timing.identityMode,
       retry_budget: timing.retryBudget,
     },

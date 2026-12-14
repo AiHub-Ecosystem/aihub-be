@@ -47,7 +47,7 @@ export class PostgresOperationSuspension
         where: { username: input.actorUsername },
         select: { id: true, status: true },
       });
-      if (actor === null || actor.status !== 'active') {
+      if (actor?.status !== 'active') {
         return { kind: 'actor_invalid' };
       }
 

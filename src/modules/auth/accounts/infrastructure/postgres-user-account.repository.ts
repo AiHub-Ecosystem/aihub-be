@@ -53,8 +53,7 @@ export class PostgresUserAccountRepository
           ])
         )[0];
         const pendingId =
-          existing !== undefined &&
-          existing['status'] === 'pending_verification' &&
+          existing?.['status'] === 'pending_verification' &&
           typeof existing['id'] === 'string'
             ? existing['id']
             : undefined;

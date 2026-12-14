@@ -134,8 +134,7 @@ export class PostgresOrganizationInvitationCreateRepository
             inviterMembershipRows[0],
           );
           if (
-            inviterAuthority === undefined ||
-            inviterAuthority.status !== 'active' ||
+            inviterAuthority?.status !== 'active' ||
             !mayGrantInvitationRole({
               callerRole: inviterAuthority.role,
               invitedRole: input.role,

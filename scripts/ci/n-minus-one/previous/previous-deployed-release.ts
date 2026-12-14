@@ -302,8 +302,7 @@ export async function previousDeployedRelease({
           );
         }
 
-        const releaseSha =
-          activeSha === undefined ? await sourceRevisionFor(run) : activeSha;
+        const releaseSha = activeSha ?? (await sourceRevisionFor(run));
         if (releaseSha === null || releaseSha === undefined) continue;
 
         return {

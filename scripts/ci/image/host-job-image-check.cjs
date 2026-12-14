@@ -5,7 +5,7 @@ const path = require('node:path');
 /** @param {string} source @param {string} name @returns {string} */
 function requiredConstant(source, name) {
   const match = new RegExp(`^readonly ${name}='([^']+)'$`, 'm').exec(source);
-  if (!match || match[1] === undefined)
+  if (match?.[1] === undefined)
     throw new Error(`host job wrapper is missing ${name}`);
   return match[1];
 }

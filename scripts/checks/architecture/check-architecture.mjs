@@ -1477,11 +1477,7 @@ export function collectSourceTextFailures(options) {
       value.text,
       declarationsByScope,
     );
-    if (
-      declaration === undefined ||
-      declaration.initializer === undefined ||
-      seen.has(declaration)
-    ) {
+    if (declaration?.initializer === undefined || seen.has(declaration)) {
       return false;
     }
     seen.add(declaration);

@@ -8,9 +8,7 @@ const bunJest = jest as unknown as {
   advanceTimersByTimeAsync?: (milliseconds: number) => Promise<void>;
 };
 
-if (bunJest.mocked === undefined) {
-  bunJest.mocked = <T>(source: T): jest.Mocked<T> => source as jest.Mocked<T>;
-}
+bunJest.mocked ??= <T>(source: T): jest.Mocked<T> => source as jest.Mocked<T>;
 
 bunJest.advanceTimersByTimeAsync ??= async (milliseconds: number) => {
   // shortcut: step gaps up to 1s; bulk-advance longer gaps and flush 20 turns.

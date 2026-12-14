@@ -107,7 +107,7 @@ export class PostgresOrganizationMembershipReadRepository
       input.userId.trim().length === 0 ||
       !Number.isInteger(input.limit) ||
       input.limit < 1 ||
-      (input.after !== undefined && input.after.trim().length === 0)
+      input.after?.trim().length === 0
     ) {
       throw identityStoreError('Identity user id is invalid');
     }

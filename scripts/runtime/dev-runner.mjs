@@ -47,11 +47,7 @@ export function ensureSwcBindingCache(cwd = process.cwd()) {
  * @returns {Promise<{code: number | null, signal: NodeJS.Signals | null}>}
  */
 export async function stopApp(child, timeoutMs = 5000) {
-  if (
-    child === undefined ||
-    child.exitCode !== null ||
-    child.signalCode !== null
-  ) {
+  if (child?.exitCode !== null || child.signalCode !== null) {
     return {
       code: child?.exitCode ?? null,
       signal: child?.signalCode ?? null,
@@ -286,11 +282,7 @@ export function runDev(options = {}) {
     } catch {
       // ignore
     }
-    if (
-      swcWatcher !== undefined &&
-      swcWatcher.exitCode === null &&
-      swcWatcher.signalCode === null
-    ) {
+    if (swcWatcher?.exitCode === null && swcWatcher.signalCode === null) {
       try {
         swcWatcher.kill();
       } catch {

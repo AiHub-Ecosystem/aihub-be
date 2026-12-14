@@ -189,8 +189,7 @@ export class UserAccessJwtGuard implements CanActivate {
     if (
       parts.length !== 2 ||
       (scheme !== 'bearer' && !dpopScheme) ||
-      token === undefined ||
-      token.split('.').length !== 3
+      token?.split('.').length !== 3
     ) {
       challenge(context, failure);
       throw invalidUserAccessToken();

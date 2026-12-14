@@ -209,9 +209,7 @@ async function cleanupBenchmark({ child, workspaceRoot, tempParent }) {
 
 /** @param {ChildProcess | undefined} child */
 function childExited(child) {
-  return (
-    child === undefined || child.exitCode !== null || child.signalCode !== null
-  );
+  return child?.exitCode !== null || child.signalCode !== null;
 }
 
 /**
@@ -269,7 +267,7 @@ function signalProcessGroup(processGroupId, signal) {
 
 /** @param {ChildProcess | undefined} child */
 async function stopProcessTree(child) {
-  if (child === undefined || child.pid === undefined) return;
+  if (child?.pid === undefined) return;
   if (process.platform === 'win32') {
     if (!childExited(child)) {
       if (child.stdin !== null && !child.stdin.destroyed) {

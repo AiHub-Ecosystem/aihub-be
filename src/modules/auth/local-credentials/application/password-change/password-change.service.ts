@@ -48,7 +48,7 @@ export class PasswordChangeService implements PasswordChangePort {
     const identity = await this.accounts.findLoginIdentityByUserId(
       input.userId,
     );
-    if (identity === undefined || identity.status !== 'active') {
+    if (identity?.status !== 'active') {
       throw invalidCredentials();
     }
 

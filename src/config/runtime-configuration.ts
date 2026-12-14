@@ -1111,8 +1111,7 @@ function validateWritingPracticePreview(
       ? undefined
       : URL.parse(config.DOWNSTREAM_AI_WRITING_URL)?.origin;
   if (
-    preview === null ||
-    preview.protocol !== 'https:' ||
+    preview?.protocol !== 'https:' ||
     preview.href !== `${preview.origin}/` ||
     preview.origin === standardOrigin ||
     (useStandardToken &&

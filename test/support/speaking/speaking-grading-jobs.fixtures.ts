@@ -215,7 +215,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
   ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {
     const job = this.jobs.get(input.jobId);
-    if (job === undefined || job.status !== 'queued') return undefined;
+    if (job?.status !== 'queued') return undefined;
     const organizationClass = speakingGradingJobOrganizationClass(
       job.environment,
       false,
@@ -285,11 +285,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async returnToQueue(jobId: string): Promise<boolean> {
     const job = this.jobs.get(jobId);
-    if (
-      job === undefined ||
-      job.status !== 'running' ||
-      job.dispatchStartedAt !== undefined
-    ) {
+    if (job?.status !== 'running' || job.dispatchStartedAt !== undefined) {
       return false;
     }
     this.jobs.set(jobId, { ...job, status: 'queued' });
@@ -298,11 +294,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async markDispatchStarted(jobId: string, now: Date): Promise<boolean> {
     const job = this.jobs.get(jobId);
-    if (
-      job === undefined ||
-      job.status !== 'running' ||
-      job.dispatchStartedAt !== undefined
-    ) {
+    if (job?.status !== 'running' || job.dispatchStartedAt !== undefined) {
       return false;
     }
     this.jobs.set(jobId, { ...job, dispatchStartedAt: now });
@@ -315,7 +307,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     readonly completedAt: Date;
   }): Promise<boolean> {
     const job = this.jobs.get(input.jobId);
-    if (job === undefined || job.status !== 'running') return false;
+    if (job?.status !== 'running') return false;
     this.jobs.set(input.jobId, {
       ...job,
       status: 'succeeded',
@@ -327,7 +319,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
 
   async releaseQuotaReservation(jobId: string): Promise<boolean> {
     const job = this.jobs.get(jobId);
-    if (job === undefined || job.status !== 'succeeded') return false;
+    if (job?.status !== 'succeeded') return false;
     return this.quotaReservations.delete(jobId);
   }
 

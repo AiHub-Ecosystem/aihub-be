@@ -169,7 +169,7 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       }
     }
 
-    if (record === null || record.status !== 'active') {
+    if (record?.status !== 'active') {
       throw await this.invalidCredential(credentials.clientIp);
     }
 

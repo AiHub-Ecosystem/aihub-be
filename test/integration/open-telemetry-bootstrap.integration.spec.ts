@@ -150,7 +150,7 @@ describe('outbound trace context', () => {
       const headers = normalizeHeaders(request.headers);
       if (request.url === '/emails') resendRequests.push(headers);
       if (request.url === '/.well-known/jwks.json') jwksRequests.push(headers);
-      if (request.url !== undefined && request.url.startsWith('/grade'))
+      if (request.url?.startsWith('/grade') === true)
         aiServiceRequests.push(headers);
       request.on('data', () => undefined);
       request.on('end', () => {

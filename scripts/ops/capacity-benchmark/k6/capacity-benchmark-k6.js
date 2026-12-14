@@ -228,7 +228,7 @@ export function load(data) {
   if (user === undefined || organization === undefined) {
     throw new Error('benchmark credential seed is incomplete');
   }
-  if (refreshToken === undefined) refreshToken = user.refreshToken;
+  refreshToken ??= user.refreshToken;
 
   let selected = workload;
   if (workload === 'mixed_grading') {
@@ -466,7 +466,7 @@ function captureRefreshToken(response) {
       value === undefined || value === ''
         ? null
         : value.match(new RegExp(`${refreshCookieName}=([^;]+)`));
-    if (match !== null && match[1] !== undefined) {
+    if (match?.[1] !== undefined) {
       refreshToken = decodeURIComponent(match[1]);
     }
   }

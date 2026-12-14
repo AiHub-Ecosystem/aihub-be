@@ -310,7 +310,7 @@ export class AuthMfaService implements AuthMfaServicePort {
 
   private async emailForUser(userId: string): Promise<string> {
     const identity = await this.userAccounts.findLoginIdentityByUserId(userId);
-    if (identity === undefined || identity.status !== 'active') {
+    if (identity?.status !== 'active') {
       throw invalidCredentials();
     }
     return identity.email;

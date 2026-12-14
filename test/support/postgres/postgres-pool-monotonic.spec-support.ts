@@ -487,7 +487,7 @@ export async function settleHolders(
 ): Promise<void> {
   for (let index = from; index < to; index += 1) {
     const outcome = holders[index];
-    if (outcome === undefined || outcome.current !== 'pending') continue;
+    if (outcome?.current !== 'pending') continue;
     const client = transport.clients[index];
     if (destroy && client !== undefined) client.transactionStatus = 'T';
     client?.succeed();

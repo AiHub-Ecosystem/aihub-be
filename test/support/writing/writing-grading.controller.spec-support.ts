@@ -198,7 +198,7 @@ export class WritingGradingHarness {
       .overrideProvider(USER_IDENTITY_RESOLVER)
       .useValue({
         async resolve({ organizationId, generate, value }) {
-          if (value !== undefined && value.startsWith('signed:')) {
+          if (value?.startsWith('signed:') === true) {
             return {
               userId: value.slice('signed:'.length),
               organizationId,

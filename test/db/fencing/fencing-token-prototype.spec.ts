@@ -133,7 +133,7 @@ describe('PostgreSQL fencing token prototype', () => {
   });
 
   afterAll(async () => {
-    if (worker !== undefined && worker.exitCode === null) {
+    if (worker?.exitCode === null) {
       const exited = once(worker, 'exit');
       worker.kill('SIGKILL');
       await exited.catch(() => undefined);

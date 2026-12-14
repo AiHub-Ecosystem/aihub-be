@@ -320,7 +320,7 @@ void test('counts additions inside a response property named summary as contract
   };
   candidateProperties.summary = structuredClone(baseProperties.summary);
   const summary = candidateProperties.summary;
-  if (summary === undefined || !summary.properties) {
+  if (!summary?.properties) {
     throw new Error('Missing summary response properties');
   }
   summary.properties.confidence = { type: 'number' };

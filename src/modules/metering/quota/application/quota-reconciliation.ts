@@ -135,7 +135,7 @@ export function parseTargetMonth(
   }
 
   const current = quotaPeriod(now);
-  const value = raw === undefined ? current.key : raw;
+  const value = raw ?? current.key;
   const target = typeof value === 'string' ? parseQuotaMonth(value) : undefined;
   if (target === undefined) {
     return invalidMonth();

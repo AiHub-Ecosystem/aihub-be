@@ -245,8 +245,7 @@ export class PostgresOrganizationInvitationAcceptRepository
         );
         const inviter = membershipAuthority(inviterRows[0]);
         if (
-          inviter === undefined ||
-          inviter.status !== 'active' ||
+          inviter?.status !== 'active' ||
           !mayGrantInvitationRole({
             callerRole: inviter.role,
             invitedRole,

@@ -208,7 +208,7 @@ export class DispatchFairShare {
   sheddingDenominator(origin: string, target: number): number {
     if (target <= 0) return target;
     const share = this.origins.get(origin);
-    if (share === undefined || share.held.size !== 1) return target;
+    if (share?.held.size !== 1) return target;
     const first = share.held.entries().next();
     if (first.done === true) return target;
     const [onlyOwner, onlyHeld] = first.value;

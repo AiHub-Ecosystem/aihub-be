@@ -66,7 +66,7 @@ function isIpv6Literal(address: string): boolean {
   // Only the last group may be a dotted-quad, and it then stands for two
   // groups, which is why it is counted as such below.
   const last = groups.at(-1);
-  const tailGroups = last !== undefined && last.includes('.') ? 2 : 1;
+  const tailGroups = last?.includes('.') === true ? 2 : 1;
   if (last !== undefined && last.includes('.') && !isIpv4Literal(last))
     return false;
   for (const group of groups) {

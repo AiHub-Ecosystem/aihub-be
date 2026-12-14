@@ -38,11 +38,7 @@ export const record: ApiKeyRecord = {
 export const TEST_HMAC_KEY = Buffer.alloc(32, 7);
 
 export function createStore(redis: RedisIdentityClient, hmacKey?: Buffer) {
-  return new RedisIdentityStore(
-    '',
-    redis,
-    hmacKey === undefined ? TEST_HMAC_KEY : hmacKey,
-  );
+  return new RedisIdentityStore('', redis, hmacKey ?? TEST_HMAC_KEY);
 }
 
 export function createKeylessStore(redis: RedisIdentityClient) {

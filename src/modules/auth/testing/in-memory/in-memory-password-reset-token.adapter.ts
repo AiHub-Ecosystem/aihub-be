@@ -26,7 +26,7 @@ export class InMemoryPasswordResetTokenAdapter
     const account = [...this.state.accounts.values()].find(
       (candidate) => candidate.email === input.email,
     );
-    if (account === undefined || account.status !== 'active') {
+    if (account?.status !== 'active') {
       return undefined;
     }
 
@@ -116,7 +116,7 @@ export class InMemoryPasswordResetTokenAdapter
       return { kind: 'invalid', reason: 'missing' };
     }
     const account = this.state.accounts.get(token.userId);
-    if (account === undefined || account.status !== 'active') {
+    if (account?.status !== 'active') {
       return { kind: 'invalid', reason: 'inactive' };
     }
     if (token.consumedAt !== undefined) {

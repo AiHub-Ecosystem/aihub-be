@@ -417,7 +417,7 @@ export class EmailDeliveryPollerMaintenance {
   private async isSettled(id: string): Promise<boolean> {
     try {
       const state = await this.store.readDispatchState(id);
-      return state === null || state.status !== 'queued';
+      return state?.status !== 'queued';
     } catch {
       return false;
     }
