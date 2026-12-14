@@ -1,6 +1,6 @@
 # ADR-0165: Production availability and single-host risk
 
-- Status: Accepted; accepted loss window recovery amended by [ADR-0265](0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)
+- Status: Accepted; accepted loss window recovery amended by [ADR-0265](0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md); backup storage duplication amended by [ADR-0266](0266-postgres-backups-are-copied-to-a-second-off-host-location.md)
 - Date: 2026-11-14
 - Amends: ADR-0011
 - Related: #657, #281, #298, #327, #362, #364, #372, #386, #400, #454, #560, #588, #642, #740, #875
