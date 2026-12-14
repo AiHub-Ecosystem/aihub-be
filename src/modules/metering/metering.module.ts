@@ -62,11 +62,15 @@ import {
   USAGE_REPOSITORY,
   type UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recording/application/recovery/unmetered-result-recovery';
 import { DispatchAttemptMetricsRegistrar } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics.registrar';
 import { NestMeteringFailureLogger } from '@/modules/metering/usage-recording/infrastructure/nest-metering-failure.logger';
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
+import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
+import { UnmeteredResultRecoveryMetricsRegistrar } from '@/modules/metering/usage-recording/infrastructure/unmetered-result-recovery-metrics.registrar';
+import { UnmeteredResultRecoveryScheduler } from '@/modules/metering/usage-recording/infrastructure/unmetered-result-recovery.scheduler';
 import {
   PersistenceModule,
   type PrismaClientHolder,
@@ -240,6 +244,36 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
       useExisting: PostgresDispatchAttemptRepository,
     },
     DispatchAttemptMetricsRegistrar,
+    {
+      provide: PostgresUnmeteredResultRecoveryRepository,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): PostgresUnmeteredResultRecoveryRepository =>
+        new PostgresUnmeteredResultRecoveryRepository(runtime.prisma),
+    },
+    {
+      provide: UnmeteredResultRecoveryService,
+      inject: [PostgresUnmeteredResultRecoveryRepository, USAGE_REPOSITORY],
+      useFactory: (
+        recoveryRepository: PostgresUnmeteredResultRecoveryRepository,
+        usageRepository: UsageRepositoryPort,
+      ): UnmeteredResultRecoveryService =>
+        new UnmeteredResultRecoveryService(recoveryRepository, usageRepository),
+    },
+    {
+      provide: UnmeteredResultRecoveryScheduler,
+      inject: [UnmeteredResultRecoveryService, appConfig.KEY],
+      useFactory: (
+        recovery: UnmeteredResultRecoveryService,
+        configuration: ConfigType<typeof appConfig>,
+      ): UnmeteredResultRecoveryScheduler =>
+        new UnmeteredResultRecoveryScheduler(
+          recovery,
+          configuration.NODE_ENV !== 'test',
+        ),
+    },
+    UnmeteredResultRecoveryMetricsRegistrar,
     {
       provide: UNEXPECTED_FAULT_CAPTURE,
       useFactory: (): UnexpectedFaultCapturePort =>

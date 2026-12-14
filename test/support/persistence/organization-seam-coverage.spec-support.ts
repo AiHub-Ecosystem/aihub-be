@@ -392,6 +392,7 @@ export const groups: readonly Group[] = [
       returnToQueue: SWEEP,
       markDispatchStarted: SWEEP,
       succeed: SWEEP,
+      recordLateMeteringEvidence: SWEEP,
       releaseQuotaReservation: SWEEP,
       fail: SWEEP,
       oldestQueuedCreatedAt:

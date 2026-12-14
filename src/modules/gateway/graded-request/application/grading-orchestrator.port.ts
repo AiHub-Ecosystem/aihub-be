@@ -7,7 +7,10 @@ import {
   type DispatchResult,
   type ObserveAiServiceAttempt,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
-import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
+import type {
+  IdempotencyBackgroundLifecycle,
+  StoreMeteringEvidence,
+} from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
 
 export interface GradingRequestMetadata {
@@ -41,6 +44,12 @@ export type CommandFor<
   readonly input: M[K]['input'];
   readonly idempotencyKey?: string;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
+  /**
+   * Snapshots the Metering evidence stored with a completed result (#510).
+   * Forwarded to the idempotency execution so the evidence is written by
+   * the same statement that stores the result.
+   */
+  readonly storeMeteringEvidence?: StoreMeteringEvidence;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

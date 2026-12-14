@@ -13,6 +13,7 @@ import type {
   MeteringFinalizeInput,
   MeteringStatus,
 } from '@/modules/metering/public/metering-finalizer';
+import { storedMeteringEvidence } from '@/modules/metering/public/stored-metering-evidence';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { MeteringTelemetryPort } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import type {
@@ -62,6 +63,7 @@ export interface ProcessSpeakingGradingJobDependencies {
     | 'markDispatchStarted'
     | 'findOwned'
     | 'succeed'
+    | 'recordLateMeteringEvidence'
     | 'releaseQuotaReservation'
     | 'settleQuotaReservation'
     | 'fail'
@@ -298,10 +300,38 @@ export async function dispatchSpeakingGradingJob(
   };
   try {
     const completedAt = now();
+    // The evidence rides with the result (#510, ADR-0257): succeed stores
+    // it in the same statement, so a commit whose acknowledgement is lost
+    // still leaves durable evidence for the recovery sweep.
+    const meteringEvidence = storedMeteringEvidence({
+      attribution: {
+        organizationId: job.organizationId,
+        apiKeyId: job.apiKeyId,
+        actorId: job.endUserId,
+        operation: QUESTION_GRADING,
+        environment: job.environment,
+      },
+      requestId: job.jobId,
+      billingBasis: 'response',
+      ...(result.usage === undefined ? {} : { usage: result.usage }),
+      ...(result.models === undefined ? {} : { models: result.models }),
+      downstreamMs: result.downstreamMs,
+      ...(result.aiProcessingMs === undefined
+        ? {}
+        : { aiProcessingMs: result.aiProcessingMs }),
+      totalMs: Math.max(
+        0,
+        completedAt.getTime() - dispatchStartedAtForSettlement.getTime(),
+      ),
+      occurredAt: dispatchStartedAtForSettlement,
+      ...(job.quotaUnverified ? { quotaUnverified: true } : {}),
+      billableRequests: 1,
+    });
     const succeeded = await dependencies.repository.succeed({
       jobId: job.jobId,
       result: result.data,
       completedAt,
+      meteringEvidence,
     });
     if (succeeded) {
       observeSpeakingGradingJobOutcome(dependencies.recordOutcome, 'succeeded');
@@ -311,12 +341,30 @@ export async function dispatchSpeakingGradingJob(
         claimedAt,
         now(),
       );
-    } else if (
-      (await dependencies.repository.findOwned(owner, job.jobId)) !== undefined
-    ) {
-      return;
+    } else {
+      const owned = await dependencies.repository.findOwned(owner, job.jobId);
+      if (owned?.status === 'failed') {
+        // The sweep already ended this job while the provider call ran.
+        // The caller cannot read the result, so the evidence is recorded
+        // non-billable for the recovery sweep to write as telemetry.
+        await dependencies.repository
+          .recordLateMeteringEvidence({
+            jobId: job.jobId,
+            meteringEvidence: { ...meteringEvidence, billableRequests: 0 },
+          })
+          .catch(() => undefined);
+        return;
+      }
+      if (owned !== undefined) {
+        return;
+      }
     }
   } catch (error) {
+    // A succeed that committed but whose acknowledgement was lost lands
+    // here: the conditional fail below cannot move a succeeded row, and
+    // the evidence stored in the same statement lets the recovery sweep
+    // write the original record (#510). A rolled-back succeed stored
+    // neither result nor evidence, so the fail stands as before.
     await failSpeakingGradingJob(
       dependencies,
       now,

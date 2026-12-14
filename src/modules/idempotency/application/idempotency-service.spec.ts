@@ -36,6 +36,70 @@ describe('IdempotencyService', () => {
     });
   });
 
+  it('stores metering evidence with the completed result in the same call (#510)', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_700);
+    const result = {
+      data: { score: 7 },
+      downstreamMs: 80,
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      models: [{ provider: 'provider-y', name: 'model-x' }],
+      aiProcessingMs: 70,
+    };
+    const snapshots: unknown[] = [];
+
+    await service.execute(
+      {
+        ...input('req_evidence'),
+        deadlineAt: new Date(1_750),
+        storeMeteringEvidence: (snapshot) => {
+          snapshots.push(snapshot);
+          return { requestId: snapshot.completion, usage: snapshot.usage };
+        },
+      },
+      async () => result,
+      () => result,
+    );
+
+    expect(snapshots).toEqual([
+      {
+        completion: 'foreground',
+        completedAt: new Date(1_700),
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        models: [{ provider: 'provider-y', name: 'model-x' }],
+        downstreamMs: 80,
+        aiProcessingMs: 70,
+      },
+    ]);
+    expect(repository.completed[0]?.meteringEvidence).toEqual({
+      requestId: 'foreground',
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    });
+  });
+
+  it('still stores the result when the evidence snapshot throws', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_700);
+    const result = { data: { score: 7 } };
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_evidence_throws'),
+          deadlineAt: new Date(1_750),
+          storeMeteringEvidence: () => {
+            throw new Error('snapshot failed');
+          },
+        },
+        async () => result,
+        () => result,
+      ),
+    ).resolves.toEqual({ result, replay: false });
+
+    expect(repository.completed).toHaveLength(1);
+    expect(repository.completed[0]?.meteringEvidence).toBeUndefined();
+  });
+
   it('checks for an exact completed gateway replay without reserving or changing the record', async () => {
     const repository = new FakeRepository();
     repository.completedMatch = {

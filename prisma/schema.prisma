@@ -295,7 +295,9 @@ model EmailVerificationToken {
 /// `CHECK` constraints are owned by migrations 0004 (idempotency key,
 /// fingerprint, state) and the primary key added by 0013; the scope key unique
 /// constraint is added by 0014. Migrations 0090 and 0091 own the check that an
-/// invitation replay snapshot carries no recipient email (#2217).
+/// invitation replay snapshot carries no recipient email (#2217). Migration
+/// 0098 owns `metering_evidence`, the Metering evidence stored with a result
+/// so a missing usage record can be recovered (#510, ADR-0257).
 /// @owner idempotency
 model IdempotencyRecord {
   organizationId     String? @map("organization_id")
@@ -306,6 +308,7 @@ model IdempotencyRecord {
   requestId          String  @map("request_id")
   responseStatus     Int?    @map("response_status")
   responseBody       Json?   @map("response_body")
+  meteringEvidence   Json?   @map("metering_evidence")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
   expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
@@ -795,6 +798,8 @@ model SpeakingAudioPublicationReservation {
 
 /// A durable Speaking grading job; PostgreSQL remains its source of truth.
 /// Status, id and identity-mode checks plus sweep indexes are owned by migration 0063.
+/// Migration 0098 owns `metering_evidence`, the Metering evidence stored with
+/// the result (or on a late completion of a failed job) for recovery (#510).
 /// @owner speaking
 model SpeakingGradingJob {
   jobId             String    @id @map("job_id")
@@ -819,6 +824,7 @@ model SpeakingGradingJob {
   leaseExpiresAt    DateTime? @map("lease_expires_at") @db.Timestamptz(6)
   dispatchStartedAt DateTime? @map("dispatch_started_at") @db.Timestamptz(6)
   result            Json?     @db.JsonB
+  meteringEvidence  Json?     @db.JsonB @map("metering_evidence")
   errorCode         String?   @map("error_code")
   errorMessage      String?   @map("error_message")
   errorRetryable    Boolean?  @map("error_retryable")
@@ -992,6 +998,9 @@ model UsageRecord {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   /// What the record bills; its `CHECK` is owned by migration 0039.
   billingBasis     String   @default("response") @map("billing_basis")
+  /// When the recovery sweep wrote this row (migration 0098, ADR-0257); NULL
+  /// on rows the normal finalization path wrote.
+  recoveredAt      DateTime? @map("recovered_at") @db.Timestamptz(6)
 
   @@index([createdAt], map: "usage_created_brin", type: Brin)
   @@index([organizationId, createdAt(sort: Desc)], map: "usage_org_time_idx")

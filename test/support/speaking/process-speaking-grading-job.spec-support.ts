@@ -136,6 +136,7 @@ export function harness(
       );
       return options.succeed ?? true;
     }),
+    recordLateMeteringEvidence: jest.fn(async () => true),
     releaseQuotaReservation: jest.fn(async () => true),
     settleQuotaReservation: jest.fn(
       async (
@@ -159,6 +160,7 @@ export function harness(
     | 'markDispatchStarted'
     | 'findOwned'
     | 'succeed'
+    | 'recordLateMeteringEvidence'
     | 'releaseQuotaReservation'
     | 'settleQuotaReservation'
     | 'fail'

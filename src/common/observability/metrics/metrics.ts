@@ -9,6 +9,7 @@ export * from './http-request-metrics';
 export * from './identity-cache-metrics';
 export * from './object-storage-metrics';
 export * from './postgres-pool-metrics';
+export * from './unmetered-results-metrics';
 
 export const METRICS_ROUTE_PATH = '/metrics';
 

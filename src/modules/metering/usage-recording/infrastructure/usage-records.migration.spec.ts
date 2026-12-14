@@ -19,4 +19,24 @@ describe('usage records migration', () => {
     expect(migration).toContain('usage_org_time_idx');
     expect(migration).toContain('usage_created_brin');
   });
+
+  it('adds the recovery evidence columns and recovered_at stamp (#510)', async () => {
+    const migration = await readFile(
+      join(
+        __dirname,
+        '../../../../../prisma/migrations/0098_unmetered_result_recovery/migration.sql',
+      ),
+      'utf8',
+    );
+
+    expect(migration).toContain(
+      'ALTER TABLE idempotency_records\n  ADD COLUMN metering_evidence jsonb',
+    );
+    expect(migration).toContain(
+      'ALTER TABLE speaking_grading_jobs\n  ADD COLUMN metering_evidence jsonb',
+    );
+    expect(migration).toContain(
+      'ALTER TABLE usage_records\n  ADD COLUMN recovered_at timestamptz',
+    );
+  });
 });

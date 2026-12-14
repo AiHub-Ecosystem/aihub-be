@@ -29,6 +29,8 @@ export interface CompleteIdempotencyInput {
   readonly requestId: string;
   readonly responseStatus: number;
   readonly responseBody: unknown;
+  /** Metering evidence stored with the result in the same statement (#510). */
+  readonly meteringEvidence?: unknown;
 }
 
 export interface IdempotencyAttemptInput {

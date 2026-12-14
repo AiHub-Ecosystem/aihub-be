@@ -78,6 +78,51 @@ describe('IdempotencyService', () => {
     }
   });
 
+  it('marks metering evidence as background_completion when work finishes in background (#510)', () =>
+    withFakeTimers(async () => {
+      const repository = new FakeRepository();
+      repository.nextReservations.push({
+        kind: 'claimed',
+        requestId: 'req_background_evidence',
+      });
+      const service = new IdempotencyService(repository);
+      const result = {
+        data: { score: 7 },
+        downstreamMs: 90,
+        usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+      };
+      let resolveWork: ((value: typeof result) => void) | undefined;
+      const workPromise = new Promise<typeof result>((resolve) => {
+        resolveWork = resolve;
+      });
+      const completions: string[] = [];
+
+      const timedOut = service
+        .execute(
+          {
+            ...input('req_background_evidence', 50),
+            backgroundLifecycle: { started: jest.fn(), settled: jest.fn() },
+            storeMeteringEvidence: (snapshot) => {
+              completions.push(snapshot.completion);
+              return { requestId: snapshot.completion };
+            },
+          },
+          () => workPromise,
+          () => result,
+        )
+        .catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(50);
+      expect(await timedOut).toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+
+      resolveWork?.(result);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(completions).toEqual(['background_completion']);
+      expect(repository.completed[0]?.meteringEvidence).toEqual({
+        requestId: 'background_completion',
+      });
+    }));
+
   it('signals background lifecycle around work that outlives the response deadline', () =>
     withFakeTimers(async () => {
       const repository = new FakeRepository();

@@ -226,6 +226,9 @@ export class GradingOrchestrator<
         ...(command.backgroundLifecycle === undefined
           ? {}
           : { backgroundLifecycle: command.backgroundLifecycle }),
+        ...(command.storeMeteringEvidence === undefined
+          ? {}
+          : { storeMeteringEvidence: command.storeMeteringEvidence }),
       },
       dispatch,
       (value) => decodeStoredResult<K, M>(value, command.operation, def),

@@ -2,11 +2,11 @@ import { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { AppError } from '@/common/errors/app-error';
-import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { releaseSandboxDispatchReservations } from '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget';
 import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/speaking-grading-job';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/grading/infrastructure/postgres-speaking-v2-result-ownership.repository';
+import { SPEAKING_QUESTION_RESULT as RESULT } from '../../support/speaking/speaking-grading-jobs.fixtures';
 import { testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
@@ -96,69 +96,6 @@ async function claimJobForWorker(job: NewSpeakingGradingJob): Promise<void> {
     }),
   ).resolves.toMatchObject({ status: 'running' });
 }
-
-const RESULT: SpeakingV2QuestionResult = {
-  meta: {
-    schema_version: '2.4',
-    result_type: 'question_result',
-    test_id: null,
-    test_type: 'practice',
-    part: 1,
-    question_id: 'question-1',
-    response_id: 'response-1',
-    part_result_id: null,
-    graded_at: '2026-11-08T12:00:00.000Z',
-  },
-  transcript: {
-    text: '',
-    stats: { word_count: 0, speaking_seconds: 0 },
-    tokens: [],
-  },
-  scores: {
-    overall: 0,
-    fluency_coherence: 0,
-    lexical_resource: 0,
-    grammatical_range_accuracy: 0,
-    pronunciation: 0,
-    is_provisional: true,
-  },
-  overall_feedback: { overview_vi: '', details: [] },
-  error_priority: [],
-  criteria: {
-    fluency_coherence: {
-      summary: {
-        reason_for_band_vi: '',
-        strengths_vi: [],
-        areas_for_improvement_vi: [],
-      },
-      diagnostics: null,
-    },
-    lexical_resource: {
-      summary: {
-        reason_for_band_vi: '',
-        strengths_vi: [],
-        areas_for_improvement_vi: [],
-      },
-      diagnostics: null,
-    },
-    grammatical_range_accuracy: {
-      summary: {
-        reason_for_band_vi: '',
-        strengths_vi: [],
-        areas_for_improvement_vi: [],
-      },
-      diagnostics: null,
-    },
-    pronunciation: {
-      summary: {
-        reason_for_band_vi: '',
-        strengths_vi: [],
-        areas_for_improvement_vi: [],
-      },
-      diagnostics: null,
-    },
-  },
-};
 
 function deferred(): {
   readonly promise: Promise<void>;
