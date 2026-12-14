@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Related issues: #54, #56, #57
+- Amended 2026-12-14 ([#1971](https://github.com/AiHub-Ecosystem/aihub-be/issues/1971)): the separate `quota_unverified` signal is observed through the scrape-time gauge `aihub_quota_unverified_records{operation,hard_stop}`, which counts the deployment database's `quota_unverified` records from the last 15 minutes. That gauge feeds the `AIHUBQuotaUnverifiedSustained` alert, which fires only for Organizations without hard stop ([ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)). The alert states that a counted record may also have lost its usage. This report's numerator, denominator and output are unchanged.
 
 AIHUB needs an operator-facing view of missing provider usage without making
 the customer request path, the public API, or durable metering evidence
