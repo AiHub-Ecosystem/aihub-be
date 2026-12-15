@@ -176,6 +176,8 @@ describe('PracticeAttemptResponseEnvelopeSchema', () => {
           answers: { '1': 'increases' },
           reported_score: { correct_count: 3, total: 4 },
           verified_score: { correct_count: 4, total: 4 },
+          aggregate_tenths: null,
+          grade_verification: null,
           duration_ms: 42_000,
           completed_at: '2026-12-15T06:00:00.000Z',
           server_receipt_time: '2026-12-15T06:00:01.000Z',

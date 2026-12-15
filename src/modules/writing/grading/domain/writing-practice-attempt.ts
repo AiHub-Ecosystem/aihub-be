@@ -50,6 +50,18 @@ export type ObjectiveAttemptOutcome =
   /** The retained answer key cannot grade; a server-side data failure. */
   | { readonly kind: 'invalid_key'; readonly reason: string };
 
+export interface ShortWritingQuestion {
+  readonly questions_no: number;
+  readonly question_text: string;
+  readonly question_image: string | null;
+  readonly hint: readonly string[];
+  readonly correct: {
+    readonly sample_answer: string;
+    readonly ai_grading_rubric: string;
+    readonly note: string | null;
+  };
+}
+
 /**
  * The gap-filling comparison form (ADR-0254 decision 11): NFC, trim,
  * internal whitespace collapsed to one space, Unicode lowercasing. A
@@ -575,4 +587,22 @@ export function scoreObjectiveAttempt(
       questions,
     },
   };
+}
+
+export const SHORT_WRITING_ANSWER_MAX_LENGTH = 1_500;
+
+export function shortWritingAnswerError(
+  questions: readonly ShortWritingQuestion[],
+  answers: SubmittedAnswers,
+): string | undefined {
+  const known = new Set(questions.map((question) => question.questions_no));
+  for (const key of sortedKeys(answers)) {
+    if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {
+      return `answers.${key}`;
+    }
+    if ((answers[key] ?? '').length > SHORT_WRITING_ANSWER_MAX_LENGTH) {
+      return `answers.${key}`;
+    }
+  }
+  return undefined;
 }

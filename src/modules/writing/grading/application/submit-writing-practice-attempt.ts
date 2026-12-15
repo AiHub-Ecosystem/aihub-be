@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
@@ -18,11 +18,22 @@ import type {
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
+  type GapFillingQuestion,
+  type ShortWritingQuestion,
+  gapFillingAnswerError,
   isObjectiveExerciseType,
   scoreObjectiveAttempt,
+  scoreGapFillingAttempt,
+  shortWritingAnswerError,
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import { verifyShortWritingAttempt } from '@/modules/writing/grading/domain/writing-practice-verification';
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
 
 export interface SubmitPracticeAttemptInput {
   readonly owner: WritingPracticeExerciseOwner;
@@ -52,10 +63,21 @@ function storedFrom(
             correctCount: result.reported_score.correct_count,
             total: result.reported_score.total,
           },
-    verifiedScore: {
-      correctCount: result.verified_score.correct_count,
-      total: result.verified_score.total,
-    },
+    verifiedScore:
+      result.verified_score === null
+        ? null
+        : {
+            correctCount: result.verified_score.correct_count,
+            total: result.verified_score.total,
+          },
+    aggregateTenths: result.aggregate_tenths,
+    gradeVerification:
+      result.grade_verification === null
+        ? null
+        : {
+            selectedGradeIds: result.grade_verification.selected_grade_ids,
+            reasons: result.grade_verification.reasons,
+          },
     durationMs: result.duration_ms,
     completedAt: result.completed_at,
     serverReceiptTime: result.server_receipt_time,
@@ -77,6 +99,7 @@ export class SubmitWritingPracticeAttempt {
     private readonly idempotency: IdempotencyServicePort,
     private readonly snapshots: WritingPracticeExerciseSnapshots,
     private readonly attempts: WritingPracticeAttemptRepositoryPort,
+    private readonly grades: WritingPracticeGradeRepositoryPort,
     private readonly clock: () => Date,
   ) {}
 
@@ -88,6 +111,8 @@ export class SubmitWritingPracticeAttempt {
       PRACTICE_ATTEMPT_CREATE_OPERATION,
       input.idempotencyKey,
     );
+    const grades = this.grades;
+    const clock = this.clock;
     const execution = await this.idempotency.execute(
       {
         organizationId: owner.organizationId,
@@ -114,6 +139,76 @@ export class SubmitWritingPracticeAttempt {
         const snapshot = await this.snapshots.get(owner, exerciseId);
         const type = snapshot.meta['type'];
         if (type === 'short_writing') {
+          const questions =
+            snapshot.exercise as unknown as ShortWritingQuestion[];
+          const errorPath = shortWritingAnswerError(questions, body.answers);
+          if (errorPath !== undefined) {
+            throw invalidRequest(
+              undefined,
+              { [errorPath]: 'invalid submitted answer' },
+              errorPath,
+            );
+          }
+          if (
+            body.completed_at !== undefined &&
+            Number.isNaN(Date.parse(body.completed_at))
+          ) {
+            throw invalidRequest(
+              undefined,
+              { completed_at: 'must be a valid timestamp' },
+              'completed_at',
+            );
+          }
+          const serverReceiptTime = clock();
+          const answerHashes = Object.fromEntries(
+            Object.entries(body.answers).map(([key, answer]) => [
+              key,
+              sha256(answer),
+            ]),
+          );
+          const candidates = await grades.findCandidatesForAttempt(
+            owner,
+            exerciseId,
+            serverReceiptTime,
+          );
+          const verification = verifyShortWritingAttempt(
+            questions.map((question) => question.questions_no),
+            answerHashes,
+            serverReceiptTime,
+            candidates,
+          );
+          const common = {
+            attempt_id: randomUUID(),
+            exercise_id: exerciseId,
+            answers: body.answers,
+            reported_score: body.reported_score ?? null,
+            duration_ms: body.duration_ms ?? null,
+            completed_at: body.completed_at ?? null,
+            server_receipt_time: serverReceiptTime.toISOString(),
+            grade_verification: {
+              selected_grade_ids:
+                verification.gradeVerification.selectedGradeIds,
+              reasons: verification.gradeVerification.reasons,
+            },
+          };
+          return verification.status === 'verified'
+            ? {
+                ...common,
+                verified_score: {
+                  correct_count: verification.aggregateTenths,
+                  total: 10,
+                },
+                aggregate_tenths: verification.aggregateTenths,
+                status: 'verified',
+              }
+            : {
+                ...common,
+                verified_score: null,
+                aggregate_tenths: null,
+                status: 'unverified',
+              };
+        }
+        if (snapshot.meta.type !== 'gap_filling') {
           throw invalidRequest(
             undefined,
             { exercise_type: type },
@@ -162,9 +257,11 @@ export class SubmitWritingPracticeAttempt {
             correct_count: outcome.score.correctCount,
             total: outcome.score.total,
           },
+          aggregate_tenths: null,
+          grade_verification: null,
           duration_ms: body.duration_ms ?? null,
           completed_at: body.completed_at ?? null,
-          server_receipt_time: this.clock().toISOString(),
+          server_receipt_time: clock().toISOString(),
           status: 'verified',
         };
         return attempt;

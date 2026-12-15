@@ -1,0 +1,44 @@
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+
+export interface StoredPracticeGrade extends WritingPracticeExerciseOwner {
+  readonly gradeId: string;
+  readonly exerciseId: string;
+  readonly questionNo: number;
+  readonly answerSha256: string;
+  readonly outcome: 'succeeded' | 'failed';
+  readonly score: number | null;
+  readonly feedback: string | null;
+  readonly errorCode: string | null;
+  readonly errorRetryable: boolean | null;
+  readonly createdAt: string;
+}
+
+export interface GradeCandidate {
+  readonly gradeId: string;
+  readonly questionNo: number;
+  readonly answerSha256: string;
+  readonly outcome: 'succeeded' | 'failed';
+  readonly score: number | null;
+  readonly createdAt: Date;
+}
+
+export interface WritingPracticeGradeRepositoryPort {
+  insertGrade(transaction: unknown, grade: StoredPracticeGrade): Promise<void>;
+  findCandidatesForAttempt(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+    boundary: Date,
+  ): Promise<readonly GradeCandidate[]>;
+  eraseByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
+}
+
+export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(
+  'WRITING_PRACTICE_GRADE_REPOSITORY',
+);
+
+export const WRITING_PRACTICE_GRADE_CLOCK = Symbol(
+  'WRITING_PRACTICE_GRADE_CLOCK',
+);

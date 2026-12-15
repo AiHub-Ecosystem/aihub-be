@@ -1,5 +1,6 @@
 import type { SubmittedAnswers } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import type { GradeVerificationReason } from '@/modules/writing/grading/domain/writing-practice-verification';
 
 export interface PracticeAttemptScore {
   readonly correctCount: number;
@@ -12,11 +13,16 @@ export interface StoredPracticeAttempt extends WritingPracticeExerciseOwner {
   readonly answersFormat: 'by-question-number';
   readonly answers: SubmittedAnswers;
   readonly reportedScore: PracticeAttemptScore | null;
-  readonly verifiedScore: PracticeAttemptScore;
+  readonly verifiedScore: PracticeAttemptScore | null;
+  readonly aggregateTenths: number | null;
+  readonly gradeVerification: {
+    readonly selectedGradeIds: Readonly<Record<string, string>>;
+    readonly reasons: Readonly<Record<string, GradeVerificationReason>>;
+  } | null;
   readonly durationMs: number | null;
   readonly completedAt: string | null;
   readonly serverReceiptTime: string;
-  readonly status: 'verified';
+  readonly status: 'verified' | 'unverified';
 }
 
 export interface WritingPracticeAttemptRepositoryPort {

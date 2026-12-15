@@ -40,8 +40,10 @@ describe('verifyShortWritingAttempt', () => {
     expect(result).toEqual({
       status: 'verified',
       aggregateTenths: 90,
-      selectedGradeIds: { '1': 'c' },
-      reasons: {},
+      gradeVerification: {
+        selectedGradeIds: { '1': 'c' },
+        reasons: {},
+      },
     });
   });
 
@@ -64,7 +66,10 @@ describe('verifyShortWritingAttempt', () => {
     expect(result).toMatchObject({
       status: 'verified',
       aggregateTenths: 70,
-      selectedGradeIds: { '1': 'selected' },
+      gradeVerification: {
+        selectedGradeIds: { '1': 'selected' },
+        reasons: {},
+      },
     });
   });
 
@@ -79,7 +84,9 @@ describe('verifyShortWritingAttempt', () => {
       ],
     );
 
-    expect(result.selectedGradeIds).toEqual({ '1': 'grade-b' });
+    expect(result.gradeVerification.selectedGradeIds).toEqual({
+      '1': 'grade-b',
+    });
   });
 
   it('leaves no aggregate when any question is unanswered', () => {
@@ -93,8 +100,10 @@ describe('verifyShortWritingAttempt', () => {
     expect(result).toEqual({
       status: 'unverified',
       aggregateTenths: null,
-      selectedGradeIds: { '1': 'a' },
-      reasons: { '2': 'missing_grade' },
+      gradeVerification: {
+        selectedGradeIds: { '1': 'a' },
+        reasons: { '2': 'missing_grade' },
+      },
     });
   });
 
@@ -122,8 +131,10 @@ describe('verifyShortWritingAttempt', () => {
     expect(result).toEqual({
       status: 'unverified',
       aggregateTenths: null,
-      selectedGradeIds: { '2': 'ok' },
-      reasons: { '1': 'grade_failed' },
+      gradeVerification: {
+        selectedGradeIds: { '2': 'ok' },
+        reasons: { '1': 'grade_failed' },
+      },
     });
   });
 

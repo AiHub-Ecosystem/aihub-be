@@ -18,12 +18,14 @@ const INSERT_ATTEMPT_SQL = `
     answers,
     reported_score,
     verified_score,
+    aggregate_tenths,
+    grade_verification,
     duration_ms,
     completed_at,
     server_receipt_time,
     status
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12::timestamptz, $13)
+  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::jsonb, $12, $13, $14::timestamptz, $15)
   ON CONFLICT (attempt_id) DO NOTHING
   RETURNING attempt_id
 `;
@@ -58,6 +60,10 @@ export class PostgresWritingPracticeAttemptRepository
       JSON.stringify(attempt.answers),
       scoreJson(attempt.reportedScore),
       scoreJson(attempt.verifiedScore),
+      attempt.aggregateTenths,
+      attempt.gradeVerification === null
+        ? null
+        : JSON.stringify(attempt.gradeVerification),
       attempt.durationMs,
       attempt.completedAt,
       attempt.serverReceiptTime,
@@ -75,10 +81,17 @@ export class PostgresWritingPracticeAttemptRepository
       existing.endUserId !== attempt.endUserId ||
       canonicalJson(existing.answers) !== canonicalJson(attempt.answers) ||
       canonicalJson(existing.verifiedScore) !==
-        canonicalJson({
-          correct_count: attempt.verifiedScore.correctCount,
-          total: attempt.verifiedScore.total,
-        })
+        canonicalJson(
+          attempt.verifiedScore === null
+            ? null
+            : {
+                correct_count: attempt.verifiedScore.correctCount,
+                total: attempt.verifiedScore.total,
+              },
+        ) ||
+      existing.aggregateTenths !== attempt.aggregateTenths ||
+      canonicalJson(existing.gradeVerification) !==
+        canonicalJson(attempt.gradeVerification)
     ) {
       throw internalError('stored practice attempt differs from the result');
     }

@@ -82,9 +82,15 @@ import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from './grading/application/writing-practice-exercise.service';
+import {
+  WRITING_PRACTICE_GRADE_CLOCK,
+  WRITING_PRACTICE_GRADE_REPOSITORY,
+  type WritingPracticeGradeRepositoryPort,
+} from './grading/application/writing-practice-grade.port';
 import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
 import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
@@ -143,6 +149,18 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       useValue: () => new Date(),
     },
     {
+      provide: WRITING_PRACTICE_GRADE_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingPracticeGradeRepositoryPort =>
+        new PostgresWritingPracticeGradeRepository(runtime.prisma),
+    },
+    {
+      provide: WRITING_PRACTICE_GRADE_CLOCK,
+      useValue: () => new Date(),
+    },
+    {
       provide: WRITING_EMBED_CONFIG_REPOSITORY,
       inject: [
         CONTROL_PLANE_PRISMA_CLIENT,
@@ -179,18 +197,21 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         IDEMPOTENCY_SERVICE,
         WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
         WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+        WRITING_PRACTICE_GRADE_REPOSITORY,
         WRITING_PRACTICE_ATTEMPT_CLOCK,
       ],
       useFactory: (
         idempotency: IdempotencyServicePort,
         snapshots: WritingPracticeExerciseSnapshots,
         attempts: WritingPracticeAttemptRepositoryPort,
+        grades: WritingPracticeGradeRepositoryPort,
         clock: () => Date,
       ) =>
         new SubmitWritingPracticeAttempt(
           idempotency,
           snapshots,
           attempts,
+          grades,
           clock,
         ),
     },

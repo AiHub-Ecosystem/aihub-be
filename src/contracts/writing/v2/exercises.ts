@@ -445,23 +445,69 @@ export type SubmitPracticeAttemptRequest = Static<
   typeof SubmitPracticeAttemptRequestSchema
 >;
 
-export const PracticeAttemptResponseDataSchema = Type.Object(
+const PracticeAttemptResponseBase = {
+  attempt_id: Type.String({ minLength: 1 }),
+  exercise_id: Type.String({ minLength: 1 }),
+  answers: PracticeAttemptAnswersSchema,
+  reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
+  duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+  completed_at: Type.Union([
+    Type.String({ minLength: 1, maxLength: 64 }),
+    Type.Null(),
+  ]),
+  server_receipt_time: Type.String({ minLength: 1 }),
+} as const;
+
+const PracticeAttemptVerifiedScoreSchema = Type.Object(
   {
-    attempt_id: Type.String({ minLength: 1 }),
-    exercise_id: Type.String({ minLength: 1 }),
-    answers: PracticeAttemptAnswersSchema,
-    reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
+    ...PracticeAttemptResponseBase,
     verified_score: PracticeAttemptScoreSchema,
-    duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
-    completed_at: Type.Union([
-      Type.String({ minLength: 1, maxLength: 64 }),
+    aggregate_tenths: Type.Union([
+      Type.Integer({ minimum: 10, maximum: 100 }),
       Type.Null(),
     ]),
-    server_receipt_time: Type.String({ minLength: 1 }),
+    grade_verification: Type.Union([
+      Type.Object(
+        {
+          selected_grade_ids: Type.Record(Type.String(), Type.String()),
+          reasons: Type.Record(Type.String(), Type.String()),
+        },
+        { additionalProperties: false },
+      ),
+      Type.Null(),
+    ]),
     status: Type.Literal('verified'),
   },
   { additionalProperties: false },
 );
+
+const PracticeAttemptUnverifiedScoreSchema = Type.Object(
+  {
+    ...PracticeAttemptResponseBase,
+    verified_score: Type.Null(),
+    aggregate_tenths: Type.Null(),
+    grade_verification: Type.Object(
+      {
+        selected_grade_ids: Type.Record(Type.String(), Type.String()),
+        reasons: Type.Record(
+          Type.String(),
+          Type.Union([
+            Type.Literal('missing_grade'),
+            Type.Literal('grade_failed'),
+          ]),
+        ),
+      },
+      { additionalProperties: false },
+    ),
+    status: Type.Literal('unverified'),
+  },
+  { additionalProperties: false },
+);
+
+export const PracticeAttemptResponseDataSchema = Type.Union([
+  PracticeAttemptVerifiedScoreSchema,
+  PracticeAttemptUnverifiedScoreSchema,
+]);
 
 export type PracticeAttemptResponseData = Static<
   typeof PracticeAttemptResponseDataSchema

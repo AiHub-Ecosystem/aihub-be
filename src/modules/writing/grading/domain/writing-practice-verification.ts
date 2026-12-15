@@ -9,12 +9,22 @@ export interface CandidateGrade {
 
 export type GradeVerificationReason = 'missing_grade' | 'grade_failed';
 
-export interface AttemptVerification {
-  readonly status: 'verified' | 'unverified';
-  readonly aggregateTenths: number | null;
+export interface GradeVerificationEvidence {
   readonly selectedGradeIds: Readonly<Record<string, string>>;
   readonly reasons: Readonly<Record<string, GradeVerificationReason>>;
 }
+
+export type AttemptVerification =
+  | {
+      readonly status: 'verified';
+      readonly aggregateTenths: number;
+      readonly gradeVerification: GradeVerificationEvidence;
+    }
+  | {
+      readonly status: 'unverified';
+      readonly aggregateTenths: null;
+      readonly gradeVerification: GradeVerificationEvidence;
+    };
 
 function newest(left: CandidateGrade, right: CandidateGrade): CandidateGrade {
   const byTime = right.createdAt.getTime() - left.createdAt.getTime();
@@ -66,8 +76,7 @@ export function verifyShortWritingAttempt(
     return {
       status: 'unverified',
       aggregateTenths: null,
-      selectedGradeIds,
-      reasons,
+      gradeVerification: { selectedGradeIds, reasons },
     };
   }
   const sum = scores.reduce((total, score) => total + score, 0);
@@ -76,7 +85,6 @@ export function verifyShortWritingAttempt(
     aggregateTenths: Math.floor(
       (sum * 20 + scores.length) / (2 * scores.length),
     ),
-    selectedGradeIds,
-    reasons,
+    gradeVerification: { selectedGradeIds, reasons },
   };
 }

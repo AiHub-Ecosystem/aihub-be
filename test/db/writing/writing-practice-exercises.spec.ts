@@ -10,6 +10,7 @@ import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/appli
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/public/grading';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
@@ -51,6 +52,7 @@ beforeAll(() => {
     new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
     new PostgresWritingPracticeAttemptRepository(),
+    new PostgresWritingPracticeGradeRepository(client),
     () => new Date('2026-12-15T06:00:01.000Z'),
   );
 });

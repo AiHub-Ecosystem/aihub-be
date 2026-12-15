@@ -4,6 +4,7 @@ import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
 import { deriveWritingPracticeExerciseId } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
@@ -39,13 +40,15 @@ function setup(
     plannedTypes: ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
+  const grades = new InMemoryWritingPracticeGradeRepository();
   const service = new SubmitWritingPracticeAttempt(
     new IdempotencyService(new InMemoryIdempotencyRepository()),
     new WritingPracticeExerciseSnapshots(exercises),
     attempts,
+    grades,
     () => NOW,
   );
-  return { attempts, service };
+  return { attempts, grades, service };
 }
 
 function submission(overrides: Record<string, unknown> = {}) {
