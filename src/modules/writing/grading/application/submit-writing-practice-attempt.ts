@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto';
+
+import { internalError } from '@/common/errors/app-error';
+import { invalidRequest } from '@/common/errors/invalid-request';
+import { isRecord } from '@/common/is-record';
+import type {
+  PracticeAttemptResponseData,
+  SubmitPracticeAttemptRequest,
+} from '@/contracts/writing/v2/exercises';
+import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
+import {
+  PRACTICE_ATTEMPT_CREATE_OPERATION,
+  idempotencyEnvironment,
+  resolveIdempotencyKey,
+} from '@/modules/idempotency/public/idempotency-operation';
+import type {
+  StoredPracticeAttempt,
+  WritingPracticeAttemptRepositoryPort,
+} from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import {
+  type GapFillingQuestion,
+  gapFillingAnswerError,
+  scoreGapFillingAttempt,
+} from '@/modules/writing/grading/domain/writing-practice-attempt';
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+
+export interface SubmitPracticeAttemptInput {
+  readonly owner: WritingPracticeExerciseOwner;
+  readonly exerciseId: string;
+  readonly idempotencyKey: string | undefined;
+  readonly requestId: string;
+  readonly signal: AbortSignal;
+  readonly deadlineAt: Date;
+  readonly timeoutMs: number;
+  readonly body: SubmitPracticeAttemptRequest;
+}
+
+function storedFrom(
+  result: PracticeAttemptResponseData,
+  owner: WritingPracticeExerciseOwner,
+): StoredPracticeAttempt {
+  return {
+    ...owner,
+    attemptId: result.attempt_id,
+    exerciseId: result.exercise_id,
+    answersFormat: result.answers_format,
+    answers: result.answers,
+    reportedScore:
+      result.reported_score === null
+        ? null
+        : {
+            correctCount: result.reported_score.correct_count,
+            total: result.reported_score.total,
+          },
+    verifiedScore: {
+      correctCount: result.verified_score.correct_count,
+      total: result.verified_score.total,
+    },
+    durationMs: result.duration_ms,
+    completedAt: result.completed_at,
+    serverReceiptTime: result.server_receipt_time,
+    status: result.status,
+  };
+}
+
+/**
+ * One immutable gap-filling attempt (#2412): verified server-side from the
+ * retained answer key, reported evidence kept separate, and persisted in
+ * the same transaction as its completed idempotency record. A replay of
+ * the same key and body returns the original attempt without re-dispatch
+ * or a second row; the same key with another body conflicts in the
+ * idempotency service before any work runs.
+ */
+export class SubmitWritingPracticeAttempt {
+  constructor(
+    private readonly idempotency: IdempotencyServicePort,
+    private readonly snapshots: WritingPracticeExerciseSnapshots,
+    private readonly attempts: WritingPracticeAttemptRepositoryPort,
+    private readonly clock: () => Date,
+  ) {}
+
+  async execute(
+    input: SubmitPracticeAttemptInput,
+  ): Promise<PracticeAttemptResponseData> {
+    const { owner, exerciseId, body } = input;
+    const idempotencyKey = resolveIdempotencyKey(
+      PRACTICE_ATTEMPT_CREATE_OPERATION,
+      input.idempotencyKey,
+    );
+    const execution = await this.idempotency.execute(
+      {
+        organizationId: owner.organizationId,
+        operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+        environment: idempotencyEnvironment(owner.environment),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        actorId: owner.endUserId,
+        requestBody: { exercise_id: exerciseId, ...body },
+        requestId: input.requestId,
+        timeoutMs: input.timeoutMs,
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
+        completionWrite: (result) => async (transaction: unknown) => {
+          if (!isRecord(result)) {
+            throw internalError('practice attempt result is malformed');
+          }
+          await this.attempts.insertAttempt(
+            transaction,
+            storedFrom(result as PracticeAttemptResponseData, owner),
+          );
+        },
+      },
+      async () => {
+        const snapshot = await this.snapshots.get(owner, exerciseId);
+        if (snapshot.meta.type !== 'gap_filling') {
+          throw invalidRequest(
+            undefined,
+            { exercise_type: snapshot.meta.type },
+            'attempts are supported only for gap_filling exercises in this release',
+          );
+        }
+        // The creation adapter validated the gap_filling shape before the
+        // snapshot was stored; the union above does not narrow row types.
+        const questions = snapshot.exercise as unknown as GapFillingQuestion[];
+        const errorPath = gapFillingAnswerError(questions, body.answers);
+        if (errorPath !== undefined) {
+          throw invalidRequest(
+            undefined,
+            { [errorPath]: 'invalid submitted answer' },
+            errorPath,
+          );
+        }
+        if (
+          body.completed_at !== undefined &&
+          Number.isNaN(Date.parse(body.completed_at))
+        ) {
+          throw invalidRequest(
+            undefined,
+            { completed_at: 'must be a valid timestamp' },
+            'completed_at',
+          );
+        }
+        const verified = scoreGapFillingAttempt(questions, body.answers);
+        const attempt: PracticeAttemptResponseData = {
+          attempt_id: randomUUID(),
+          exercise_id: exerciseId,
+          answers_format: body.answers_format,
+          answers: body.answers,
+          reported_score: body.reported_score ?? null,
+          verified_score: {
+            correct_count: verified.correctCount,
+            total: verified.total,
+          },
+          duration_ms: body.duration_ms ?? null,
+          completed_at: body.completed_at ?? null,
+          server_receipt_time: this.clock().toISOString(),
+          status: 'verified',
+        };
+        return attempt;
+      },
+      (value) => {
+        if (!isRecord(value) || typeof value['attempt_id'] !== 'string') {
+          throw internalError('stored practice attempt is malformed');
+        }
+        return value as PracticeAttemptResponseData;
+      },
+    );
+    return execution.result;
+  }
+}

@@ -3,7 +3,11 @@ import {
   WritingChartAssetResponseSchema,
   WritingChartUploadGrantResponseSchema,
 } from '@/contracts/writing/chart-upload';
-import { PracticeExerciseResponseEnvelopeSchema } from '@/contracts/writing/v2/exercises';
+import {
+  PracticeAttemptResponseEnvelopeSchema,
+  PracticeExerciseResponseEnvelopeSchema,
+  SubmitPracticeAttemptRequestSchema,
+} from '@/contracts/writing/v2/exercises';
 
 export const WRITING_PUBLIC_ROUTES = {
   'writing.chartUploads.create': {
@@ -153,5 +157,44 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
     requestSchema: null,
     responseSchema: PracticeExerciseResponseEnvelopeSchema,
     errorStatuses: [400, 401, 403, 404, 429, 500, 503],
+  },
+  'writing.practiceExercises.attempts.create': {
+    cacheControl: {
+      value: 'no-store',
+      description:
+        'Attempt submissions contain learner answers and must not be cached.',
+    },
+    openApi: {
+      summary: 'Submit a Writing practice-session attempt',
+      description:
+        'Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained answer key and returns the verified score beside the separately stored reported score. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.',
+      parameters: [
+        {
+          name: 'exercise_id',
+          in: 'path',
+          required: true,
+          description:
+            'The AIHUB exercise_id returned when the exercise was created.',
+          schema: {
+            type: 'string',
+            pattern:
+              '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          },
+        },
+      ],
+      successDescription: 'The stored attempt with its verified score.',
+    },
+    method: 'POST',
+    timeoutMs: 10_000,
+    path: '/v2/ielts/writing/practice-exercises/:exerciseId/attempts',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 200,
+    publishedIdentityScope: 'user',
+    idempotency: 'required',
+    requestSchema: SubmitPracticeAttemptRequestSchema,
+    responseSchema: PracticeAttemptResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 409, 413, 429, 500, 503],
   },
 } as const;

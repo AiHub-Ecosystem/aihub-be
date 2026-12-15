@@ -44,7 +44,13 @@ import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempo
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
+import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
+import { WRITING_PRACTICE_ATTEMPT_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { WRITING_PRACTICE_EXERCISE_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { InMemoryWritingEmbedBundleStorage } from '@/modules/writing/grading/testing/in-memory-writing-embed-bundle.storage';
+import { InMemoryWritingEmbedConfigRepository } from '@/modules/writing/grading/testing/in-memory-writing-embed-config.repository';
+import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
@@ -218,6 +224,9 @@ export class GradedRequestChainHarness {
     { readonly firstAttempts: number; repeats: number }
   >();
   readonly practiceExercises = new InMemoryWritingPracticeExerciseRepository();
+  readonly practiceAttempts = new InMemoryWritingPracticeAttemptRepository();
+  readonly embedConfigs = new InMemoryWritingEmbedConfigRepository();
+  readonly embedBundle = new InMemoryWritingEmbedBundleStorage();
   readonly idempotencyRepository = new InMemoryIdempotencyRepository();
 
   async init(): Promise<void> {
@@ -284,6 +293,12 @@ export class GradedRequestChainHarness {
       .useValue(this.idempotencyRepository)
       .overrideProvider(WRITING_PRACTICE_EXERCISE_REPOSITORY)
       .useValue(this.practiceExercises)
+      .overrideProvider(WRITING_PRACTICE_ATTEMPT_REPOSITORY)
+      .useValue(this.practiceAttempts)
+      .overrideProvider(WRITING_EMBED_CONFIG_REPOSITORY)
+      .useValue(this.embedConfigs)
+      .overrideProvider(WRITING_EMBED_BUNDLE_STORAGE)
+      .useValue(this.embedBundle)
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue(noOpDispatchAttemptRecord)
       .overrideProvider(OPERATION_SUSPENSION)
@@ -344,5 +359,8 @@ export class GradedRequestChainHarness {
     this.retryBudgetCounts.clear();
     this.authState.reset();
     this.practiceExercises.clear();
+    this.practiceAttempts.clear();
+    this.embedConfigs.clear();
+    this.embedBundle.clear();
   }
 }

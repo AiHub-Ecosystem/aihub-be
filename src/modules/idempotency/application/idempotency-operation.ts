@@ -17,11 +17,16 @@ export const ORGANIZATION_CREATE_OPERATION = 'organizations.create' as const;
 export const SPEAKING_GRADING_JOB_CREATE_OPERATION =
   'speaking.grading-jobs.create' as const;
 
+/** Non-dispatch public route (#2412): attempts carry their own required key. */
+export const PRACTICE_ATTEMPT_CREATE_OPERATION =
+  'writing.practiceExercises.attempts.create' as const;
+
 export type IdempotencyOperation =
   | OperationId
   | typeof ORGANIZATION_INVITATION_CREATE_OPERATION
   | typeof ORGANIZATION_CREATE_OPERATION
-  | typeof SPEAKING_GRADING_JOB_CREATE_OPERATION;
+  | typeof SPEAKING_GRADING_JOB_CREATE_OPERATION
+  | typeof PRACTICE_ATTEMPT_CREATE_OPERATION;
 
 export function idempotencyMode(
   operation: string,
@@ -39,6 +44,9 @@ export function idempotencyMode(
     );
   }
 
+  if (operation === PRACTICE_ATTEMPT_CREATE_OPERATION) {
+    return 'required';
+  }
   if (
     operation === ORGANIZATION_INVITATION_CREATE_OPERATION ||
     operation === ORGANIZATION_CREATE_OPERATION ||

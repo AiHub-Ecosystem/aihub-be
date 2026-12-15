@@ -988,6 +988,49 @@ model WritingPracticeExercise {
   @@unique([environment, organizationId, endUserId, sessionId, exerciseIndex], map: "writing_practice_exercises_owner_session_idx")
   @@index([organizationId, endUserId], map: "writing_practice_exercises_subject_idx")
   @@map("writing_practice_exercises")
+
+  attempts WritingPracticeAttempt[]
+}
+
+/// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
+/// to 13 and 18). Deleted with its exercise by cascade at erasure; value
+/// constraints are owned by migration 0100.
+/// @owner writing
+model WritingPracticeAttempt {
+  attemptId         String                   @id @map("attempt_id")
+  exerciseId        String                   @map("exercise_id")
+  exercise          WritingPracticeExercise  @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  environment       String
+  organizationId    String                   @map("organization_id")
+  endUserId         String                   @map("end_user_id")
+  answersFormat     String                   @map("answers_format")
+  answers           Json
+  reportedScore     Json?                    @map("reported_score")
+  verifiedScore     Json                     @map("verified_score")
+  durationMs        Int?                     @map("duration_ms")
+  completedAt       String?                  @map("completed_at")
+  serverReceiptTime DateTime                 @map("server_receipt_time") @db.Timestamptz(6)
+  status            String
+
+  @@index([organizationId, endUserId, exerciseId, serverReceiptTime], map: "writing_practice_attempts_subject_idx")
+  @@index([exerciseId, serverReceiptTime], map: "writing_practice_attempts_exercise_idx")
+  @@map("writing_practice_attempts")
+}
+
+/// Writing embed origin configuration (#2412, ADR-0254 decisions 27 and 28):
+/// one control-plane row per Organization and Environment, named publicly by
+/// its embed_id. Shape constraints are owned by migration 0101.
+/// @owner writing
+model WritingEmbedConfig {
+  embedId        String   @id @map("embed_id")
+  organizationId String   @map("organization_id")
+  environment    String
+  origins        String[]
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([organizationId, environment], map: "writing_embed_configs_org_env_key")
+  @@map("writing_embed_configs")
 }
 
 /// The durable per-request usage record.

@@ -97,6 +97,19 @@ function shape(draft: OrganizationAuditDraft): Shape {
         detail: { issuer: draft.issuer },
         outcome: 'applied',
       };
+    case 'organization.writing_embed_origin_added':
+    case 'organization.writing_embed_origin_removed':
+      return {
+        targetType: 'organization',
+        targetId: draft.organizationId,
+        targetLabel: 'Writing embed origins',
+        detail: {
+          embedId: draft.embedId,
+          environment: draft.environment,
+          origin: draft.origin,
+        },
+        outcome: 'applied',
+      };
     case 'organization.entitlement_granted':
       return {
         targetType: 'organization',

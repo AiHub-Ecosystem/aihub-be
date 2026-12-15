@@ -633,6 +633,8 @@ describe('operator CLI safety', () => {
         'user:restore',
         'writing:chart-revoke',
         'writing:chart-upload-sweep',
+        'writing:embed-origin-add',
+        'writing:embed-origin-remove',
         'writing:practice-dev-pause',
         'writing:practice-dev-resume',
       ].sort(),

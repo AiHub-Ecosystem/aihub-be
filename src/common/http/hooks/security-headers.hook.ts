@@ -119,7 +119,12 @@ export function registerSecurityHeaders(
     if (!reply.hasHeader('content-security-policy')) {
       reply.header('Content-Security-Policy', BASELINE_CONTENT_SECURITY_POLICY);
     }
-    if (!reply.hasHeader('x-frame-options')) {
+    // The embed entry is framed by allowlisted parents by design (ADR-0254
+    // decisions 27-29): its CSP frame-ancestors is the control, and an
+    // X-Frame-Options header would only fight it in legacy browsers.
+    const isEmbedRoute =
+      request.routeOptions.url?.startsWith('/embed/writing-micro/') === true;
+    if (!isEmbedRoute && !reply.hasHeader('x-frame-options')) {
       reply.header('X-Frame-Options', 'DENY');
     }
 

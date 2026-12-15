@@ -7,10 +7,20 @@ import { appConfig } from '@/config/runtime-configuration';
 import { RuntimeConfigurationModule } from '@/config/runtime-configuration.module';
 import { GatewayModule } from '@/modules/gateway/gateway.module';
 import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
+import {
+  IDEMPOTENCY_SERVICE,
+  type IdempotencyServicePort,
+} from '@/modules/idempotency/application/idempotency-service.port';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
+import {
+  ORGANIZATION_AUDIT_RECORDER,
+  type OrganizationAuditRecorderPort,
+} from '@/modules/identity/public/organization-audit';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
+  CONTROL_PLANE_PRISMA_CLIENT,
+  CONTROL_PLANE_READ_PRISMA_CLIENT,
   PersistenceModule,
   type PrismaClientHolder,
   RUNTIME_PRISMA_CLIENT,
@@ -50,6 +60,20 @@ import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastruc
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
+import { SubmitWritingPracticeAttempt } from './grading/application/submit-writing-practice-attempt';
+import {
+  WRITING_EMBED_BUNDLE_STORAGE,
+  type WritingEmbedBundleStoragePort,
+} from './grading/application/writing-embed-bundle.port';
+import {
+  WRITING_EMBED_CONFIG_REPOSITORY,
+  type WritingEmbedConfigRepositoryPort,
+} from './grading/application/writing-embed-config.port';
+import {
+  WRITING_PRACTICE_ATTEMPT_CLOCK,
+  WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+  type WritingPracticeAttemptRepositoryPort,
+} from './grading/application/writing-practice-attempt.port';
 import {
   WRITING_PRACTICE_EXERCISE_REPOSITORY,
   type WritingPracticeExerciseRepositoryPort,
@@ -58,7 +82,11 @@ import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from './grading/application/writing-practice-exercise.service';
+import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
+import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
+import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
 import { WritingPracticeExerciseController } from './grading/presentation/writing-practice-exercise.controller';
@@ -80,6 +108,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingV2GradingController,
     WritingExerciseController,
     WritingPracticeExerciseController,
+    WritingEmbedController,
     WritingChartUploadController,
   ],
   providers: [
@@ -103,6 +132,67 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
       inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],
       useFactory: (repository: WritingPracticeExerciseRepositoryPort) =>
         new EraseWritingPracticeExercises(repository),
+    },
+    {
+      provide: WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+      useFactory: (): WritingPracticeAttemptRepositoryPort =>
+        new PostgresWritingPracticeAttemptRepository(),
+    },
+    {
+      provide: WRITING_PRACTICE_ATTEMPT_CLOCK,
+      useValue: () => new Date(),
+    },
+    {
+      provide: WRITING_EMBED_CONFIG_REPOSITORY,
+      inject: [
+        CONTROL_PLANE_PRISMA_CLIENT,
+        CONTROL_PLANE_READ_PRISMA_CLIENT,
+        ORGANIZATION_AUDIT_RECORDER,
+      ],
+      useFactory: (
+        controlPlane: PrismaClientHolder,
+        controlPlaneRead: PrismaClientHolder,
+        auditRecorder: OrganizationAuditRecorderPort,
+      ): WritingEmbedConfigRepositoryPort =>
+        new PostgresWritingEmbedConfigRepository(
+          controlPlane.prisma,
+          controlPlaneRead.prisma,
+          auditRecorder,
+        ),
+    },
+    {
+      provide: WRITING_EMBED_BUNDLE_STORAGE,
+      inject: [SEAWEEDFS_S3_CLIENT, appConfig.KEY],
+      useFactory: (
+        client: S3Client | undefined,
+        configuration: ConfigType<typeof appConfig>,
+      ): WritingEmbedBundleStoragePort =>
+        new S3WritingEmbedBundleStorage(
+          client,
+          configuration.SEAWEEDFS_WRITING_EMBED_BUCKET,
+          configuration.AIHUB_WRITING_EMBED_BUNDLE_VERSION,
+        ),
+    },
+    {
+      provide: SubmitWritingPracticeAttempt,
+      inject: [
+        IDEMPOTENCY_SERVICE,
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+        WRITING_PRACTICE_ATTEMPT_CLOCK,
+      ],
+      useFactory: (
+        idempotency: IdempotencyServicePort,
+        snapshots: WritingPracticeExerciseSnapshots,
+        attempts: WritingPracticeAttemptRepositoryPort,
+        clock: () => Date,
+      ) =>
+        new SubmitWritingPracticeAttempt(
+          idempotency,
+          snapshots,
+          attempts,
+          clock,
+        ),
     },
     {
       provide: WRITING_CHART_UPLOAD_REPOSITORY,

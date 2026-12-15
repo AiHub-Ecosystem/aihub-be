@@ -1,8 +1,11 @@
 import type { Pool } from 'pg';
 
+import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
 import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/public/grading';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
@@ -34,12 +37,19 @@ let pool: Pool;
 let client: ReturnType<typeof createFixturePrismaClient>;
 let exercises: PostgresWritingPracticeExerciseRepository;
 let idempotency: PostgresIdempotencyRepository;
+let submitAttempt: SubmitWritingPracticeAttempt;
 
 beforeAll(() => {
   client = createFixturePrismaClient(testDatabaseUrl());
   pool = createTestPool();
   exercises = new PostgresWritingPracticeExerciseRepository(client);
   idempotency = new PostgresIdempotencyRepository(client);
+  submitAttempt = new SubmitWritingPracticeAttempt(
+    new IdempotencyService(idempotency),
+    new WritingPracticeExerciseSnapshots(exercises),
+    new PostgresWritingPracticeAttemptRepository(),
+    () => new Date('2026-12-15T06:00:01.000Z'),
+  );
 });
 
 afterAll(async () => {
@@ -269,5 +279,56 @@ describe('writing practice exercises (real Postgres)', () => {
     await expect(
       exercises.findByIdForOwner(owner, first.exerciseId),
     ).resolves.toBeUndefined();
+  });
+
+  it('submits a gap-filling attempt atomically with its idempotency completion (#2412)', async () => {
+    const prepared = await completionFor(SESSION_ID, 1, providerResult());
+    await completeWith('attempt-first', 'req-attempt-1', prepared);
+    const input = {
+      owner,
+      exerciseId: prepared.exerciseId,
+      idempotencyKey: 'db-attempt-key',
+      requestId: 'req-attempt-2',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: {
+        answers_format: 'by-question-number' as const,
+        answers: [{ question_no: 1, answer: 'increasing' }],
+        reported_score: { correct_count: 0, total: 1 },
+        duration_ms: 500,
+      },
+    };
+
+    const first = await submitAttempt.execute(input);
+    expect(first.verified_score).toEqual({ correct_count: 1, total: 1 });
+    const replay = await submitAttempt.execute({
+      ...input,
+      requestId: 'req-attempt-3',
+    });
+    expect(replay.attempt_id).toBe(first.attempt_id);
+
+    const rows = await pool.query(
+      'SELECT attempt_id, exercise_id, verified_score FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([
+      {
+        attempt_id: first.attempt_id,
+        exercise_id: prepared.exerciseId,
+        verified_score: { correct_count: 1, total: 1 },
+      },
+    ]);
+
+    // Erasing the exercise cascades to its attempts.
+    await exercises.eraseByEndUser({
+      organizationId: ORGANIZATION_ID,
+      endUserId: END_USER_ID,
+    });
+    const afterErase = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(afterErase.rows).toEqual([]);
   });
 });

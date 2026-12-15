@@ -152,6 +152,10 @@ const allowlist = new Map([
     'src/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository.ts::speaking_grading_jobs',
     'reads evidence stored with Speaking jobs to recover missing usage rows (#510, ADR-0257)',
   ],
+  [
+    'src/modules/writing/grading/infrastructure/postgres-writing-embed-config.repository.ts::organizations',
+    'locks the organization row while an operator changes embed origins (#2412)',
+  ],
 ]);
 
 /** @param {string} s @returns {string} */

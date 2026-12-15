@@ -9,6 +9,31 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.23.0] - 2026-12-15
+
+### Added
+
+- `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` stores
+  one immutable gap-filling attempt against a retained exercise (ADR-0254,
+  #2412). The server computes the verified score from the retained answer
+  key and returns it beside the separately stored reported score; repeating
+  the same `Idempotency-Key` and body replays the original attempt, while
+  reusing the key with a changed body is a `409 IDEMPOTENCY_CONFLICT`.
+  Submission spends no provider quota. Attempts for the other objective
+  types and stored-exercise grading follow in later releases.
+- Organization audit events can now name `organization.writing_embed_origin_added`
+  and `organization.writing_embed_origin_removed` for embed origin changes.
+  The matching `/v1` change ships as 1.29.0.
+
+## [1.29.0] - 2026-12-15
+
+### Added
+
+- Organization audit events can now name `organization.writing_embed_origin_added`
+  and `organization.writing_embed_origin_removed` when an operator registers
+  or revokes a Writing embed origin (ADR-0254, #2412). The matching `/v2`
+  change ships as 2.23.0.
+
 ## [2.22.0] - 2026-12-15
 
 ### Added

@@ -1,0 +1,86 @@
+import { internalError } from '@/common/errors/app-error';
+import { canonicalJson } from '@/common/serialization/canonical-json';
+import type { Prisma } from '@prisma-client/client';
+
+import type {
+  StoredPracticeAttempt,
+  WritingPracticeAttemptRepositoryPort,
+} from '@/modules/writing/grading/application/writing-practice-attempt.port';
+
+const INSERT_ATTEMPT_SQL = `
+  INSERT INTO writing_practice_attempts (
+    attempt_id,
+    exercise_id,
+    environment,
+    organization_id,
+    end_user_id,
+    answers_format,
+    answers,
+    reported_score,
+    verified_score,
+    duration_ms,
+    completed_at,
+    server_receipt_time,
+    status
+  )
+  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12::timestamptz, $13)
+  ON CONFLICT (attempt_id) DO NOTHING
+  RETURNING attempt_id
+`;
+
+function scoreJson(
+  score: StoredPracticeAttempt['reportedScore'],
+): string | null {
+  return score === null
+    ? null
+    : JSON.stringify({
+        correct_count: score.correctCount,
+        total: score.total,
+      });
+}
+
+export class PostgresWritingPracticeAttemptRepository
+  implements WritingPracticeAttemptRepositoryPort
+{
+  async insertAttempt(
+    transaction: unknown,
+    attempt: StoredPracticeAttempt,
+  ): Promise<void> {
+    const client = transaction as Prisma.TransactionClient;
+    const inserted = await client.$queryRawUnsafe<{ attempt_id: string }[]>(
+      INSERT_ATTEMPT_SQL,
+      attempt.attemptId,
+      attempt.exerciseId,
+      attempt.environment,
+      attempt.organizationId,
+      attempt.endUserId,
+      attempt.answersFormat,
+      JSON.stringify(attempt.answers),
+      scoreJson(attempt.reportedScore),
+      scoreJson(attempt.verifiedScore),
+      attempt.durationMs,
+      attempt.completedAt,
+      attempt.serverReceiptTime,
+      attempt.status,
+    );
+    if (inserted.length > 0) return;
+    const existing = await client.writingPracticeAttempt.findUnique({
+      where: { attemptId: attempt.attemptId },
+    });
+    if (
+      existing === null ||
+      existing.exerciseId !== attempt.exerciseId ||
+      existing.environment !== attempt.environment ||
+      existing.organizationId !== attempt.organizationId ||
+      existing.endUserId !== attempt.endUserId ||
+      canonicalJson(existing.answers) !== canonicalJson(attempt.answers) ||
+      canonicalJson(existing.verifiedScore) !==
+        canonicalJson({
+          correct_count: attempt.verifiedScore.correctCount,
+          total: attempt.verifiedScore.total,
+        })
+    ) {
+      throw internalError('stored practice attempt differs from the result');
+    }
+  }
+}

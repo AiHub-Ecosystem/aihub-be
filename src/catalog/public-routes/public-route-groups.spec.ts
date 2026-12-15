@@ -73,6 +73,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'writing.chartUploads.refresh',
   'writing.chartUploads.complete',
   'writing.practiceExercises.get',
+  'writing.practiceExercises.attempts.create',
   'me.avatar.uploads.create',
   'me.avatar.uploads.complete',
   'me.avatar.read',

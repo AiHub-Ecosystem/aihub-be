@@ -412,6 +412,8 @@ const fields = {
   SEAWEEDFS_AUDIO_ASSET_BUCKET: { kind: 'string' },
   SEAWEEDFS_CHART_STAGING_BUCKET: { kind: 'string', allowEmpty: true },
   SEAWEEDFS_CHART_PUBLIC_BUCKET: { kind: 'string', allowEmpty: true },
+  SEAWEEDFS_WRITING_EMBED_BUCKET: { kind: 'string', allowEmpty: true },
+  AIHUB_WRITING_EMBED_BUNDLE_VERSION: { kind: 'string', allowEmpty: true },
   AIHUB_CHART_PUBLIC_BASE_URL: {
     kind: 'string',
     allowEmpty: true,
@@ -567,6 +569,8 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'SEAWEEDFS_AUDIO_ASSET_BUCKET',
     'SEAWEEDFS_CHART_STAGING_BUCKET',
     'SEAWEEDFS_CHART_PUBLIC_BUCKET',
+    'SEAWEEDFS_WRITING_EMBED_BUCKET',
+    'AIHUB_WRITING_EMBED_BUNDLE_VERSION',
     'AIHUB_CHART_PUBLIC_BASE_URL',
     'SEAWEEDFS_ACCESS_KEY_ID',
     'SEAWEEDFS_SECRET_ACCESS_KEY',

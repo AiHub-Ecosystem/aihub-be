@@ -1747,6 +1747,29 @@ no quota. A completed replay recorded before `exercise_id` existed carries
 none and cannot be read this way; repeat the create with a new key to obtain
 one. `data.meta.id` remains the provider identifier and grants no access.
 
+Submit one immutable attempt per learner completion with
+`POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
+required `Idempotency-Key`. The body carries `answers_format` (currently
+`by-question-number`), `answers` keyed by `question_no`, and optional
+`reported_score`, `duration_ms`, and `completed_at`. For `gap_filling`
+exercises the server verifies the score from the retained answer key and
+returns `verified_score` beside the separately stored `reported_score` and
+the server `server_receipt_time`; an answer for a question that is not in
+the exercise, or a duplicated `question_no`, is `400 INVALID_REQUEST`.
+Repeating the same key and body replays the original attempt; reusing the
+key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
+resubmission uses a new key. Submission spends no provider quota. Attempts
+against exercises of other types are not accepted yet.
+
+For the hosted iframe, register the parent page origins per Organization
+and Environment with your operator (origin registration is an audited
+operator command, at most 20 origins). Learners open
+`GET /embed/writing-micro/v1/?e=<embed_id>&parent=<origin>` in an iframe;
+the entry is served only when `parent` exactly matches a registered origin
+for that configuration, and any other case returns `404`. The browser never
+calls AIHUB directly: messages relay through your backend, which holds the
+API key and calls the routes above.
+
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that
 upstream returns `409 WRITING_SESSION_RESTART_REQUIRED` with

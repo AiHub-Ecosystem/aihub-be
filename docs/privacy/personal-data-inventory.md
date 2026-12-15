@@ -194,6 +194,13 @@ database, scope replay erasure to `idempotency_records` matching the authorized
 operation `writing.v2.practice-sessions.micro-exercises.create`. In Sandbox,
 delete assignments for the same `organization_id` and `end_user_id` after
 confirming deletion at each provider that stored the subject's exercises.
+Since #2412, submitted practice attempts (answers and scores) are retained in
+`writing_practice_attempts` beside their exercise in the same runtime
+database until erasure; deleting the subject's exercises cascades to their
+attempts. Embed origin configurations (`writing_embed_configs`) hold
+Organization and Environment public configuration only, no learner data; the
+operator changes that create them are preserved in `organization_audit_events`
+for 24 months like other tenant audit history.
 Record completion for AIHUB and the affected providers. This is an operator
 procedure.
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.22.0"
+    "version": "2.23.0"
   },
   "servers": [
     {
@@ -16790,6 +16790,291 @@
         "x-internal": true
       }
     },
+    "/v2/ielts/writing/practice-exercises/{exercise_id}/attempts": {
+      "post": {
+        "operationId": "writing.practiceExercises.attempts.create",
+        "summary": "Submit a Writing practice-session attempt",
+        "description": "Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained answer key and returns the verified score beside the separately stored reported score. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "x-idempotency": "required",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Required. Trimmed and limited to 1–255 UTF-8 bytes. Scoped to (organization, operation, key); replays the stored result for a repeat call."
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "description": "The AIHUB exercise_id returned when the exercise was created.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["answers_format", "answers"],
+                "properties": {
+                  "answers_format": {
+                    "const": "by-question-number",
+                    "type": "string"
+                  },
+                  "answers": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": ["question_no", "answer"],
+                      "properties": {
+                        "question_no": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "answer": {
+                          "maxLength": 2000,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "reported_score": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": ["correct_count", "total"],
+                    "properties": {
+                      "correct_count": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "total": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "duration_ms": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "completed_at": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored attempt with its verified score.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Attempt submissions contain learner answers and must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "attempt_id",
+                        "exercise_id",
+                        "answers_format",
+                        "answers",
+                        "reported_score",
+                        "verified_score",
+                        "duration_ms",
+                        "completed_at",
+                        "server_receipt_time",
+                        "status"
+                      ],
+                      "properties": {
+                        "attempt_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "exercise_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "answers_format": {
+                          "const": "by-question-number",
+                          "type": "string"
+                        },
+                        "answers": {
+                          "maxItems": 200,
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": ["question_no", "answer"],
+                            "properties": {
+                              "question_no": {
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "answer": {
+                                "maxLength": 2000,
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "reported_score": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": ["correct_count", "total"],
+                              "properties": {
+                                "correct_count": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "verified_score": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["correct_count", "total"],
+                          "properties": {
+                            "correct_count": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "total": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "duration_ms": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "completed_at": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "server_receipt_time": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "status": {
+                          "const": "verified",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/v2/ielts/speaking/questions": {
       "get": {
         "operationId": "speaking.questions",
@@ -22175,6 +22460,8 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",
@@ -22289,6 +22576,8 @@
                                   "organization.identity_config_set",
                                   "organization.identity_issuer_released",
                                   "organization.entitlement_granted",
+                                  "organization.writing_embed_origin_added",
+                                  "organization.writing_embed_origin_removed",
                                   "invitation.sent",
                                   "invitation.resent",
                                   "invitation.accepted",
@@ -22467,6 +22756,8 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",

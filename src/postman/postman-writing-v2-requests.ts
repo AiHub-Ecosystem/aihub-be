@@ -214,6 +214,51 @@ export function writingV2Folder(): Record<string, unknown> {
 });`,
       ),
       {
+        name: 'Submit a practice-session attempt',
+        request: {
+          method: 'POST',
+          header: [
+            { key: 'Content-Type', value: 'application/json' },
+            { key: 'X-API-Key', value: '{{apiKey}}' },
+            { key: 'X-User-Identity', value: '{{declaredUserId}}' },
+            { key: 'Idempotency-Key', value: '{{$guid}}' },
+          ],
+          body: {
+            mode: 'raw',
+            raw: JSON.stringify(
+              {
+                answers_format: 'by-question-number',
+                answers: [{ question_no: 1, answer: 'increases' }],
+                reported_score: { correct_count: 1, total: 10 },
+                duration_ms: 42000,
+              },
+              null,
+              2,
+            ),
+            options: { raw: { language: 'json' } },
+          },
+          url: '{{baseUrl}}/v2/ielts/writing/practice-exercises/{{$guid}}/attempts',
+          description:
+            'Submits one immutable gap-filling attempt against a retained exercise. The server returns the verified score beside the reported one; repeating the same Idempotency-Key and body replays the original attempt.',
+        },
+        event: [
+          {
+            listen: 'test',
+            script: {
+              type: 'text/javascript',
+              exec: [
+                assertStatus(200),
+                "pm.test('response carries the verified score', function () {",
+                '  const data = pm.response.json().data;',
+                "  pm.expect(data.verified_score).to.have.property('correct_count');",
+                "  pm.expect(data.status).to.eql('verified');",
+                '});',
+              ],
+            },
+          },
+        ],
+      },
+      {
         name: 'Read a retained practice-session exercise',
         request: {
           method: 'GET',

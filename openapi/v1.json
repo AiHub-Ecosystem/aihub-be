@@ -8,7 +8,7 @@
   },
   "info": {
     "title": "AIHUB API",
-    "version": "1.28.0"
+    "version": "1.29.0"
   },
   "servers": [
     {
@@ -8856,6 +8856,8 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",
@@ -8970,6 +8972,8 @@
                                   "organization.identity_config_set",
                                   "organization.identity_issuer_released",
                                   "organization.entitlement_granted",
+                                  "organization.writing_embed_origin_added",
+                                  "organization.writing_embed_origin_removed",
                                   "invitation.sent",
                                   "invitation.resent",
                                   "invitation.accepted",
@@ -9148,6 +9152,8 @@
                   "organization.identity_config_set",
                   "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",

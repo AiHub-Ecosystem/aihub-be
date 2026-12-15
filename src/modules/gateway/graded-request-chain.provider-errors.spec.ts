@@ -380,6 +380,167 @@ describe('graded request chain', () => {
     });
   });
 
+  it('stores a verified gap-filling attempt, replays it, and conflicts on a changed body', async () => {
+    const sessionId = '88888888-8888-4888-8888-888888888888';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const created = await harness.app.inject(
+      practiceCreate(sessionId, 'attempt-http-create'),
+    );
+    expect(created.statusCode).toBe(200);
+    const exerciseId = created.json<PracticeCreateBody>().data.meta.exercise_id;
+    const total = (
+      fixture('micro-gap_filling.response.json')['data'] as {
+        exercise: unknown[];
+      }
+    ).exercise.length;
+
+    const submit = (key: string, answer: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: {
+          answers_format: 'by-question-number',
+          answers: [
+            { question_no: 1, answer },
+            { question_no: 2, answer: 'organise' },
+          ],
+          reported_score: { correct_count: 0, total },
+          duration_ms: 1000,
+        },
+      });
+
+    const first = await submit('attempt-http-first', 'increases');
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json<{
+      data: {
+        attempt_id: string;
+        verified_score: { correct_count: number; total: number };
+        reported_score: { correct_count: number; total: number };
+      };
+    }>();
+    expect(firstBody.data.verified_score).toEqual({
+      correct_count: 2,
+      total,
+    });
+    expect(firstBody.data.reported_score).toEqual({
+      correct_count: 0,
+      total,
+    });
+    expect(
+      harness.practiceAttempts.attemptById(firstBody.data.attempt_id),
+    ).toMatchObject({ exerciseId, verifiedScore: { correctCount: 2, total } });
+
+    const replay = await submit('attempt-http-first', 'increases');
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<{ data: unknown }>().data).toEqual(
+      first.json<{ data: unknown }>().data,
+    );
+    expect(harness.practiceAttempts.attemptCount).toBe(1);
+
+    const conflict = await submit('attempt-http-first', 'decrease');
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT' },
+    });
+    expect(harness.practiceAttempts.attemptCount).toBe(1);
+  });
+
+  it('rejects attempts for an unknown exercise, a malformed id, and an unknown question', async () => {
+    for (const exerciseId of [
+      '123e4567-e89b-52d3-a456-426614174000',
+      'not-a-uuid',
+    ]) {
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'idempotency-key': `attempt-missing-${exerciseId}` },
+        payload: {
+          answers_format: 'by-question-number',
+          answers: [{ question_no: 1, answer: 'increases' }],
+        },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    expect(harness.practiceAttempts.attemptCount).toBe(0);
+  });
+
+  const EMBED_ID = 'emb_01J8QK3M7XW2P5NRTVA9BCDEFG';
+  const EMBED_PARENT = 'https://school.example.com';
+  const embedHost = { host: 'api.aihubproduction.com' };
+
+  function seedEmbed() {
+    harness.embedConfigs.seed({
+      embedId: EMBED_ID,
+      organizationId: 'org_acme',
+      environment: 'production',
+      origins: [EMBED_PARENT],
+    });
+    harness.embedBundle.put('index.html', '<html><body>entry</body></html>');
+    harness.embedBundle.put('main.js', 'console.log(1);');
+  }
+
+  it('serves the embed entry only to an allowlisted parent, without X-Frame-Options', async () => {
+    seedEmbed();
+
+    const allowed = await harness.app.inject({
+      method: 'GET',
+      url: `/embed/writing-micro/v1?e=${EMBED_ID}&parent=${EMBED_PARENT}`,
+      headers: embedHost,
+    });
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.body).toContain('<body>entry</body>');
+    expect(allowed.headers['content-security-policy']).toContain(
+      `frame-ancestors ${EMBED_PARENT}`,
+    );
+    expect(allowed.headers['x-frame-options']).toBeUndefined();
+    expect(allowed.headers['cache-control']).toBe('no-store');
+
+    for (const query of [
+      `e=${EMBED_ID}&parent=https://evil.example.com`,
+      `e=${EMBED_ID}`,
+      `e=emb_unknown&parent=${EMBED_PARENT}`,
+      `parent=${EMBED_PARENT}`,
+    ]) {
+      const denied = await harness.app.inject({
+        method: 'GET',
+        url: `/embed/writing-micro/v1?${query}`,
+        headers: embedHost,
+      });
+      expect(denied.statusCode).toBe(404);
+      expect(denied.headers['content-security-policy']).toBe(
+        "frame-ancestors 'none'",
+      );
+      expect(denied.headers['x-frame-options']).toBeUndefined();
+    }
+  });
+
+  it('streams bundle assets immutably and refuses traversal or missing files', async () => {
+    seedEmbed();
+
+    const asset = await harness.app.inject({
+      method: 'GET',
+      url: '/embed/writing-micro/v1/main.js',
+      headers: embedHost,
+    });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.body).toBe('console.log(1);');
+    expect(asset.headers['content-type']).toContain('text/javascript');
+    expect(asset.headers['cache-control']).toContain('immutable');
+
+    for (const path of ['missing.js', '%2e%2e/secret.txt', '..%2fsecret.txt']) {
+      const missing = await harness.app.inject({
+        method: 'GET',
+        url: `/embed/writing-micro/v1/${path}`,
+        headers: embedHost,
+      });
+      expect(missing.statusCode).toBe(404);
+    }
+  });
+
   it.each([
     [403, 'forbidden', 404, 'NOT_FOUND'],
     [409, 'conflict', 409, 'WRITING_SESSION_CONFLICT'],

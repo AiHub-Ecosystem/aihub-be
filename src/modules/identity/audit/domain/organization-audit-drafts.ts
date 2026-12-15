@@ -61,6 +61,16 @@ interface OrganizationIdentityIssuerReleasedDraft {
   readonly issuer: string;
 }
 
+interface OrganizationWritingEmbedOriginDraft {
+  readonly action:
+    | 'organization.writing_embed_origin_added'
+    | 'organization.writing_embed_origin_removed';
+  readonly organizationId: string;
+  readonly embedId: string;
+  readonly environment: string;
+  readonly origin: string;
+}
+
 interface OrganizationEntitlementGrantedDraft {
   readonly action: 'organization.entitlement_granted';
   readonly organizationId: string;
@@ -163,6 +173,7 @@ export type OrganizationAuditDraft =
   | OrganizationStatusDraft
   | OrganizationIdentityConfigSetDraft
   | OrganizationIdentityIssuerReleasedDraft
+  | OrganizationWritingEmbedOriginDraft
   | OrganizationEntitlementGrantedDraft
   | InvitationDraft
   | InvitationRevokedDraft

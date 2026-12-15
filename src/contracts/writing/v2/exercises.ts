@@ -388,6 +388,92 @@ export type PracticeExerciseResponseEnvelope = Static<
   typeof PracticeExerciseResponseEnvelopeSchema
 >;
 
+const PracticeAttemptScoreSchema = Type.Object(
+  {
+    correct_count: Type.Integer({ minimum: 0 }),
+    total: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+const PracticeAttemptAnswerSchema = Type.Object(
+  {
+    question_no: Type.Integer({ minimum: 1 }),
+    answer: Type.String({ maxLength: 2_000 }),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * One immutable attempt submission (#2412). `answers_format` names how the
+ * submitted answers are keyed; `by-question-number` is the only format this
+ * release accepts, and later objective types widen the answer shape under a
+ * new contract version rather than overloading this one silently.
+ */
+export const SubmitPracticeAttemptRequestSchema = Type.Object(
+  {
+    answers_format: Type.Literal('by-question-number'),
+    answers: Type.Array(PracticeAttemptAnswerSchema, { maxItems: 200 }),
+    reported_score: Type.Optional(PracticeAttemptScoreSchema),
+    duration_ms: Type.Optional(Type.Integer({ minimum: 0 })),
+    completed_at: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  },
+  { additionalProperties: false },
+);
+
+export type SubmitPracticeAttemptRequest = Static<
+  typeof SubmitPracticeAttemptRequestSchema
+>;
+
+export const PracticeAttemptResponseDataSchema = Type.Object(
+  {
+    attempt_id: Type.String({ minLength: 1 }),
+    exercise_id: Type.String({ minLength: 1 }),
+    answers_format: Type.Literal('by-question-number'),
+    answers: Type.Array(PracticeAttemptAnswerSchema, { maxItems: 200 }),
+    reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
+    verified_score: PracticeAttemptScoreSchema,
+    duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+    completed_at: Type.Union([
+      Type.String({ minLength: 1, maxLength: 64 }),
+      Type.Null(),
+    ]),
+    server_receipt_time: Type.String({ minLength: 1 }),
+    status: Type.Literal('verified'),
+  },
+  { additionalProperties: false },
+);
+
+export type PracticeAttemptResponseData = Static<
+  typeof PracticeAttemptResponseDataSchema
+>;
+
+/** The submitted-attempt response in the standard success envelope. */
+export const PracticeAttemptResponseEnvelopeSchema = Type.Object(
+  {
+    data: PracticeAttemptResponseDataSchema,
+    meta: Type.Object(
+      { request_id: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export type PracticeAttemptResponseEnvelope = Static<
+  typeof PracticeAttemptResponseEnvelopeSchema
+>;
+
+/** The embed entry's own query contract (#2412): both values are optional
+ * at the schema level because every malformed combination is the same 404. */
+export const WritingEmbedEntryQuerySchema = Type.Object(
+  {
+    e: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    parent: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  },
+  { additionalProperties: true },
+);
+
 const LongWritingExerciseResponse = Type.Object(
   {
     meta: Type.Object(

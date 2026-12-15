@@ -78,6 +78,7 @@ import {
   RevokeOrganizationApiKeyHandler,
   RotateOrganizationApiKeyHandler,
 } from './api-keys/presentation/organization-api-key/organization-api-key.cqrs';
+import { ORGANIZATION_AUDIT_RECORDER } from './application/organization-audit-recorder.port';
 import {
   ORGANIZATION_AUDIT_EVENT_READ,
   type OrganizationAuditEventReadPort,
@@ -166,6 +167,7 @@ import {
 import { PostgresSandboxTrialRepository } from './sandbox-trial/infrastructure/postgres-sandbox-trial.repository';
 import { SandboxTrialController } from './sandbox-trial/presentation/sandbox-trial.controller';
 import { SandboxTrialDispatchModule } from './sandbox-trial/sandbox-trial-dispatch.module';
+import { PostgresOrganizationAuditRecorder } from './shared/infrastructure/postgres-organization-audit-recorder';
 import { createIdentityTransactionRunner } from './shared/infrastructure/postgres/postgres-identity.client';
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';
 import { RedisIdentityStore } from './shared/infrastructure/redis/redis-identity.store';
@@ -705,6 +707,10 @@ type IdentityTransactionClient = ReturnType<
     SandboxApiKeyGuard,
     SandboxDemoKeyValidationGuard,
     UserIdentityGuard,
+    {
+      provide: ORGANIZATION_AUDIT_RECORDER,
+      useClass: PostgresOrganizationAuditRecorder,
+    },
   ],
   exports: [
     AuthModule,
@@ -715,6 +721,7 @@ type IdentityTransactionClient = ReturnType<
     ApiKeyUserIdentityGuard,
     UserIdentityGuard,
     ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
+    ORGANIZATION_AUDIT_RECORDER,
     ORGANIZATION_MEMBERSHIP,
     USER_IDENTITY_RESOLVER,
   ],

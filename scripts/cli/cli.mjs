@@ -326,6 +326,24 @@ const undeliverableRecipientRekeyDescriptor = cliRunnerDescriptor(
   'runUndeliverableRecipientRekeyCommand',
   'Undeliverable Recipient rekey command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginListCommand>} */
+const writingEmbedOriginListDescriptor = cliRunnerDescriptor(
+  'commands/writing-embed-config',
+  'runWritingEmbedOriginListCommand',
+  'Writing embed origin list command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginAddCommand>} */
+const writingEmbedOriginAddDescriptor = cliRunnerDescriptor(
+  'commands/writing-embed-config',
+  'runWritingEmbedOriginAddCommand',
+  'Writing embed origin add command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginRemoveCommand>} */
+const writingEmbedOriginRemoveDescriptor = cliRunnerDescriptor(
+  'commands/writing-embed-config',
+  'runWritingEmbedOriginRemoveCommand',
+  'Writing embed origin remove command is unavailable',
+);
 
 /** @template {CliRunner} T @param {CliRunnerDescriptor<T>} descriptor @param {Parameters<T>} args */
 async function runCliCommand(descriptor, ...args) {
@@ -381,6 +399,21 @@ async function runMfaKeyStatus(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientRekeyCommand>[0]} input */
 async function runUndeliverableRecipientRekey(input) {
   return runCliCommand(undeliverableRecipientRekeyDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginListCommand>[0]} input */
+async function runWritingEmbedOriginList(input) {
+  return runCliCommand(writingEmbedOriginListDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginAddCommand>[0]} input */
+async function runWritingEmbedOriginAdd(input) {
+  return runCliCommand(writingEmbedOriginAddDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/writing-embed-config').runWritingEmbedOriginRemoveCommand>[0]} input */
+async function runWritingEmbedOriginRemove(input) {
+  return runCliCommand(writingEmbedOriginRemoveDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/organization/organization-status').runOrganizationStatusCommand>[0]} input */
@@ -1510,6 +1543,73 @@ async function undeliverableRecipientRekeyCommand(options) {
   void safety;
 }
 
+/** @param {CliOptions} options */
+async function writingEmbedOriginListCommand(options) {
+  const requestedTarget = requiredOption(options, 'target');
+  const organizationId = requiredOption(options, 'org');
+  const environment = requiredOption(options, 'environment');
+  if (environment !== 'production' && environment !== 'sandbox') {
+    usageError();
+  }
+  const databaseUrl = controlPlaneDatabaseUrl();
+  const target = await inspectOperatorDatabase(databaseUrl, 'control-plane');
+  requireTargetConfirmation(target.deployment, requestedTarget);
+  console.error(formatOperatorTarget(target));
+  await runWritingEmbedOriginList({
+    databaseUrl,
+    organizationId,
+    environment,
+  });
+}
+
+/** @param {CliOptions} options */
+async function writingEmbedOriginAddCommand(options) {
+  const organizationId = requiredOption(options, 'org');
+  const environment = requiredOption(options, 'environment');
+  const origin = requiredOption(options, 'origin');
+  const actorUsername = requiredOption(options, 'actor');
+  requiredOption(options, 'target');
+  if (environment !== 'production' && environment !== 'sandbox') {
+    usageError();
+  }
+  const safety = await prepareOperatorMutation(
+    'writing:embed-origin-add',
+    options,
+  );
+  if (safety?.previewed === true) return;
+  await runWritingEmbedOriginAdd({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    organizationId,
+    environment,
+    origin,
+    actorUsername,
+  });
+}
+
+/** @param {CliOptions} options */
+async function writingEmbedOriginRemoveCommand(options) {
+  const organizationId = requiredOption(options, 'org');
+  const environment = requiredOption(options, 'environment');
+  const origin = requiredOption(options, 'origin');
+  const actorUsername = requiredOption(options, 'actor');
+  requiredOption(options, 'target');
+  if (environment !== 'production' && environment !== 'sandbox') {
+    usageError();
+  }
+  const safety = await prepareOperatorMutation(
+    'writing:embed-origin-remove',
+    options,
+  );
+  if (safety?.previewed === true) return;
+  await runWritingEmbedOriginRemove({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    organizationId,
+    environment,
+    origin,
+    actorUsername,
+  });
+}
+
 // Revokes all active refresh sessions across all accounts (ADR-0158, #293).
 /** @param {CliOptions} options */
 async function revokeAllRefreshSessionsCommand(options) {
@@ -1858,6 +1958,7 @@ async function main() {
   if (
     !isMutatingCommand(command, options) &&
     command !== 'email:undeliverable:list' &&
+    command !== 'writing:embed-origin-list' &&
     command !== 'user:erasure-status' &&
     (options.has('target') || options.has('dry-run'))
   ) {
@@ -1963,6 +2064,18 @@ async function main() {
   }
   if (command === 'email:undeliverable:rekey') {
     await undeliverableRecipientRekeyCommand(options);
+    return;
+  }
+  if (command === 'writing:embed-origin-list') {
+    await writingEmbedOriginListCommand(options);
+    return;
+  }
+  if (command === 'writing:embed-origin-add') {
+    await writingEmbedOriginAddCommand(options);
+    return;
+  }
+  if (command === 'writing:embed-origin-remove') {
+    await writingEmbedOriginRemoveCommand(options);
     return;
   }
   if (command === 'session:revoke-all-refresh') {

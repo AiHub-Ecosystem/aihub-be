@@ -1,0 +1,50 @@
+import type { Prisma } from '@prisma-client/client';
+
+import type {
+  OrganizationAuditRecorderPort,
+  OrganizationAuditStampInput,
+} from '@/modules/identity/application/organization-audit-recorder.port';
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
+import { findActiveAccountId } from './active-account';
+import {
+  auditStamp,
+  recordOrganizationAuditEvent,
+} from './organization-audit-event.store';
+
+export class PostgresOrganizationAuditRecorder
+  implements OrganizationAuditRecorderPort
+{
+  stamp(
+    input: {
+      readonly context: { readonly requestId: string };
+      readonly organizationId: string;
+    },
+    actorUserAccountId: string,
+    occurredAt: Date,
+    actorSource?: OrganizationAuditStampInput['actorSource'],
+  ): OrganizationAuditStampInput {
+    return auditStamp(input, actorUserAccountId, occurredAt, actorSource);
+  }
+
+  async record(
+    transaction: unknown,
+    stamp: OrganizationAuditStampInput,
+    draft: OrganizationAuditDraft,
+  ): Promise<void> {
+    await recordOrganizationAuditEvent(
+      transaction as Prisma.TransactionClient,
+      stamp,
+      draft,
+    );
+  }
+
+  async findActiveAccountId(
+    transaction: unknown,
+    username: string,
+  ): Promise<string | undefined> {
+    return findActiveAccountId(
+      transaction as Parameters<typeof findActiveAccountId>[0],
+      username,
+    );
+  }
+}
