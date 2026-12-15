@@ -5,6 +5,7 @@ import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-u
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 
+import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 import { SHARED_OPERATION } from './fixtures';
@@ -74,30 +75,22 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     await record('req_a', SUBJECT);
     await record('req_b', OTHER_SUBJECT);
     await record('req_other_org', SAME_ID_OTHER_ORG);
-    const steps = endUserErasureStepExecutors({
-      idempotency: {
-        countPending: async () => 0,
-        eraseBatch: async (subject, limit) => {
-          const rows = await control.query(
-            `DELETE FROM idempotency_records WHERE end_user_id = $1
+    const steps = endUserErasureStepExecutors(
+      erasureStepFixture({
+        idempotency: {
+          countPending: async () => 0,
+          eraseBatch: async (subject, limit) => {
+            const rows = await control.query(
+              `DELETE FROM idempotency_records WHERE end_user_id = $1
              AND organization_id = $2 RETURNING request_id`,
-            [subject.endUserId, subject.organizationId],
-          );
-          return Math.min(rows.rowCount ?? 0, limit);
+              [subject.endUserId, subject.organizationId],
+            );
+            return Math.min(rows.rowCount ?? 0, limit);
+          },
         },
-      },
-      chartUploads: { execute: async () => ({ erased: 0, pending: 0 }) },
-      speakingAudio: { execute: async () => ({ erased: 0, pending: 0 }) },
-      speakingJobs: { execute: async () => 0 },
-      speakingOwnership: { execute: async () => 0 },
-      usage: { anonymizeActorBatch: async () => 0 },
-      practice: {
-        listSubjectUpstreams: async () => [],
-        eraseSubjectAssignments: async () => 0,
-      },
-      writingProvider: async () => ({ kind: 'completed', evidence: {} }),
-      now: () => new Date(Date.now() + 120_000),
-    });
+        now: () => new Date(Date.now() + 120_000),
+      }),
+    );
     for (let round = 0; round < 12; round += 1) {
       for (const environment of [
         'sandbox',
