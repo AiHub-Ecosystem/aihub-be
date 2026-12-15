@@ -1,6 +1,5 @@
-import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
-
 import type {
+  EndUserErasureStore,
   ErasureSubject,
   StepClaim,
   StepOutcome,
@@ -15,17 +14,8 @@ export type EndUserErasureStepExecutors = Readonly<
 >;
 
 export interface EndUserErasureSweepStore {
-  claim(
-    environment: ErasureEnvironment,
-    worker: string,
-    limit: number,
-  ): ReturnType<import('./end-user-erasure.port').EndUserErasureStore['claim']>;
-  record(
-    claim: StepClaim,
-    outcome: StepOutcome,
-  ): ReturnType<
-    import('./end-user-erasure.port').EndUserErasureStore['record']
-  >;
+  claim: EndUserErasureStore['claim'];
+  record: EndUserErasureStore['record'];
 }
 
 export interface EndUserErasureStoreSteps {

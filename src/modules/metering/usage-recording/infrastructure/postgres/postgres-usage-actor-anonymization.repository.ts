@@ -1,8 +1,6 @@
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
-import type { ErasureSubject as UsageActorAnonymizationSubject } from '@/modules/idempotency/application/subject-erasure.port';
-
-export type { UsageActorAnonymizationSubject };
+import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
 
 // The runtime role holds no UPDATE on usage_records (ops/postgres/provision-roles.sql).
 // This SECURITY DEFINER function is the single append-only exception (ADR-0231 D7).
@@ -14,7 +12,7 @@ export class PostgresUsageActorAnonymizationRepository {
   constructor(private readonly client: PrismaMeteringClient) {}
 
   async anonymizeActorBatch(
-    subject: UsageActorAnonymizationSubject,
+    subject: ErasureSubject,
     limit: number,
   ): Promise<number> {
     // The function is the owner-role boundary, like the retention prune (#393).
