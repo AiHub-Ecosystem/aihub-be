@@ -10,7 +10,10 @@ CREATE TABLE end_user_erasure_workflows (
   fence_started_at timestamptz(6) NOT NULL DEFAULT now(),
   created_at       timestamptz(6) NOT NULL DEFAULT now(),
   updated_at       timestamptz(6) NOT NULL DEFAULT now(),
-  completed_at     timestamptz(6)
+  completed_at     timestamptz(6),
+  -- The audited early release (ADR-0231): who stopped automatic retries, and why.
+  abandon_actor    text,
+  abandon_reason   text
 );
 CREATE UNIQUE INDEX end_user_erasure_workflows_active_subject_key
   ON end_user_erasure_workflows (organization_id, end_user_id)
