@@ -45,3 +45,41 @@ ALTER TABLE idempotency_records ADD COLUMN end_user_id text;
 CREATE INDEX idempotency_records_subject_idx
   ON idempotency_records (organization_id, end_user_id)
   WHERE end_user_id IS NOT NULL;
+
+-- usage_records is append-only for the runtime role (#393). This one function
+-- removes the End-User association while preserving the billing row (ADR-0231 D7).
+CREATE OR REPLACE FUNCTION public.anonymize_usage_actor(
+  p_organization_id text,
+  p_end_user_id text,
+  p_batch_size integer
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  anonymized integer;
+BEGIN
+  WITH candidates AS (
+    SELECT candidate.request_id
+    FROM public.usage_records AS candidate
+    WHERE candidate.organization_id = p_organization_id
+      AND candidate.actor_id = p_end_user_id
+    ORDER BY candidate.created_at, candidate.request_id
+    LIMIT p_batch_size
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE public.usage_records AS usage_record
+  SET actor_id = NULL
+  FROM candidates
+  WHERE usage_record.request_id = candidates.request_id
+    AND usage_record.organization_id = p_organization_id
+    AND usage_record.actor_id = p_end_user_id;
+
+  GET DIAGNOSTICS anonymized = ROW_COUNT;
+  RETURN anonymized;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.anonymize_usage_actor(text, text, integer) FROM PUBLIC;
