@@ -14,6 +14,7 @@ import {
   microInput,
   providerResponse,
   responseWithAnswerKey,
+  responseWithGradeCriticalField,
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import {
   createLongWritingExerciseAdapter,
@@ -97,6 +98,34 @@ describe('createMicroExerciseAdapter', () => {
       }),
     ).toThrow('AI service returned an unexpected response shape');
   });
+
+  it.each([
+    ['instruction', 0, ''],
+    ['instruction', 0, '\u0007\u200e'],
+    ['question_text', 0, ''],
+    ['question_text', 2, ''],
+    ['sample_answer', 0, ''],
+    ['sample_answer', 2, ''],
+    ['ai_grading_rubric', 0, ''],
+    ['ai_grading_rubric', 2, ''],
+    ['ai_grading_rubric', 0, '\u0007\u200e'],
+  ] as const)(
+    'rejects an empty grade-critical %s in row %i of a short-writing response',
+    (field, rowIndex, value) => {
+      expect(() =>
+        createMicroExerciseAdapter.parseResponse({
+          status: 200,
+          headers: {},
+          body: responseWithGradeCriticalField(
+            'micro-short_writing.response.json',
+            rowIndex,
+            field,
+            value,
+          ),
+        }),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
 
   it('rejects a declared question count that does not match the rows', () => {
     const response = responseWithAnswerKey(
@@ -206,4 +235,28 @@ describe('createLongWritingExerciseAdapter', () => {
     expect(result.meta.type).toBe('long_writing');
     expect(JSON.stringify(result)).not.toMatch(/"(usage|metrics|message)"/);
   });
+
+  it.each([
+    ['instruction', 0, ''],
+    ['question_text', 0, ''],
+    ['sample_answer', 0, ''],
+    ['ai_grading_rubric', 0, ''],
+    ['ai_grading_rubric', 0, '\u0007\u200e'],
+  ] as const)(
+    'rejects an empty grade-critical %s in a long-writing response',
+    (field, rowIndex, value) => {
+      expect(() =>
+        createLongWritingExerciseAdapter.parseResponse({
+          status: 200,
+          headers: {},
+          body: responseWithGradeCriticalField(
+            'longwriting.response.json',
+            rowIndex,
+            field,
+            value,
+          ),
+        }),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
 });
