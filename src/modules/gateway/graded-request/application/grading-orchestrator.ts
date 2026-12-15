@@ -206,7 +206,7 @@ export class GradingOrchestrator<
             : { ...context, signal: work.signal, deadlineAt: work.deadlineAt },
           command.onAiServiceAttemptSettled,
         );
-        command.onAiServiceResultAvailable?.();
+        command.onAiServiceResultAvailable?.(result);
         return result;
       })();
     };

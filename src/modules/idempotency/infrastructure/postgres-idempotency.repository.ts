@@ -339,8 +339,8 @@ export class PostgresIdempotencyRepository
   }
 
   async complete(input: CompleteIdempotencyInput): Promise<void> {
-    const rows = await this.scoped(input.organizationId, async (query) =>
-      query(COMPLETE_SQL, [
+    await this.scoped(input.organizationId, async (query) => {
+      const rows = await query(COMPLETE_SQL, [
         input.organizationId,
         input.operation,
         input.actorScope ?? '',
@@ -349,9 +349,29 @@ export class PostgresIdempotencyRepository
         input.responseStatus,
         input.responseBody,
         input.meteringEvidence ?? null,
-      ]),
-    );
-    requireMutationResult(rows, 'Idempotency record was not completed');
+      ]);
+      if (rows.length > 0) {
+        requestIdFrom(rows[0]);
+        return;
+      }
+      // Zero rows updated: an earlier attempt may have committed before its
+      // response was lost (ADR-0256). Read the row back in this transaction:
+      // completed by this request means success; anything else is not ours.
+      const existing = await query(IDEMPOTENCY_RESERVATION_READ_SQL, [
+        input.organizationId,
+        input.operation,
+        input.actorScope ?? '',
+        input.idempotencyKey,
+      ]);
+      const row = existing[0];
+      if (
+        row?.['state'] === 'completed' &&
+        row['request_id'] === input.requestId
+      ) {
+        return;
+      }
+      throw repositoryError('Idempotency record was not completed');
+    });
   }
 
   async markFailed(input: IdempotencyAttemptInput): Promise<void> {

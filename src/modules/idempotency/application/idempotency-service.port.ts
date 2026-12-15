@@ -1,3 +1,4 @@
+import type { AppError } from '@/common/errors/app-error';
 import type { IdempotencyEnvironment } from './idempotency-fingerprint';
 import type { IdempotencyOperation } from './idempotency-operation';
 import type { CompletedIdempotencyReplay } from './idempotency-repository.port';
@@ -61,6 +62,14 @@ export interface IdempotencyBackgroundLifecycle {
    * `settled`, so a shutdown drain also waits for what it does.
    */
   completed?(): void | Promise<void>;
+  /**
+   * The work outlived its response and produced a result, but storing that
+   * result failed for good (ADR-0256). Called at most once, before
+   * `settled`, with the error the foreground caller would have received.
+   * The result stays unstored and unbillable; the hook only records that
+   * the provider ran.
+   */
+  failed?(error: AppError): void | Promise<void>;
 }
 
 export interface IdempotencyWorkContext {

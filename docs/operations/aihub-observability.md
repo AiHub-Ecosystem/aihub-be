@@ -294,6 +294,15 @@ Speaking `grading-json` audio URL policy refusals. Its bounded reasons are
 no Organization ID, URL, or object-key label and is separate from the
 admission-only `aihub_rejected_total`.
 
+`/metrics` also exposes `aihub_idempotency_unstored_results_total{reason}` for
+results the AI Service returned that completion storage gave up on
+(ADR-0256, #498). Its bounded reasons are `foreground_retries_exhausted`,
+`background_retries_exhausted`, and `mark_failed_failed`; the last means the
+row was also left `pending`, which needs investigation rather than waiting
+for expiry. Each increment logs `idempotency_result_unstored` with the
+reason, request ID, and operation only — never a result body or an
+idempotency key.
+
 `aihub_auth_web_session_client_secret_failures_total` has no labels and counts
 every Web Session client-secret refusal (#437 TM-04); see
 [Web Session client-secret rejections](#web-session-client-secret-rejections).

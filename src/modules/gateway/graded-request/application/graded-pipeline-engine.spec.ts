@@ -1,14 +1,24 @@
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
+import type { OperationDispatcherPort } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type { IdempotencyAttemptInput } from '@/modules/idempotency/application/idempotency-repository.port';
+import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
+import { completeRequestMetering } from '@/modules/metering/public/metering-completion';
+import { addMeteringEvidence } from '@/modules/metering/public/metering-evidence';
+import { MeteringService } from '@/modules/metering/usage-recording/application/metering.service';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import { FakeRepository } from '../../../../../test/support/idempotency/idempotency-service.spec-support';
+import { FakeUsageRepository } from '../../../../../test/support/metering/metering.service.spec-support';
 import { GradedPipelineEngine } from './graded-pipeline-engine';
 import {
   type GradedPipelineContext,
   completeGradedPipelineResponse,
 } from './graded-pipeline.port';
+import { GradingOrchestrator } from './grading-orchestrator';
 import type { GradingOrchestratorPort } from './grading-orchestrator.port';
 import type { OutstandingQuotaReservationsPort } from './outstanding-quota-reservations';
 
@@ -78,6 +88,7 @@ function engineWith(
     };
     readonly recordSuspensionRefusal?: jest.Mock;
     readonly now?: () => Date;
+    readonly finalizer?: MeteringFinalizerPort;
   } = {},
 ) {
   const release = jest.fn(async () => undefined);
@@ -91,10 +102,11 @@ function engineWith(
           downstreamMs: 2,
         }),
       } as unknown as GradingOrchestratorPort),
-    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial finalizer fixture
-    {
-      finalize: jest.fn(async () => undefined),
-    } as unknown as MeteringFinalizerPort,
+    options.finalizer ??
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial finalizer fixture
+      ({
+        finalize: jest.fn(async () => undefined),
+      } as unknown as MeteringFinalizerPort),
     options.admission ?? { consume: async () => ({ stage: 'admitted' }) },
     options.concurrency ?? {
       acquire: async () => ({ allowed: true, lease: { release } }),
@@ -237,6 +249,52 @@ describe('GradedPipelineEngine', () => {
     );
     expect(addEvidence).toHaveBeenCalledWith({
       quotaUnverified: true,
+    });
+  });
+
+  it('records model evidence when the result is available, before storage can fail (#498)', async () => {
+    const usage = { inputTokens: 3, outputTokens: 2, totalTokens: 5 };
+    const execute = jest.fn(
+      async (command: {
+        onAiServiceResultAvailable?: (result: unknown) => void;
+      }) => {
+        command.onAiServiceResultAvailable?.({
+          operation,
+          data: {},
+          downstreamMs: 7,
+          usage,
+          models: [{ provider: 'provider', name: 'model' }],
+          aiProcessingMs: 4,
+        });
+        throw new AppError({
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'Idempotency storage is unavailable',
+          retryable: true,
+        });
+      },
+    );
+    const { engine } = engineWith({
+      orchestrator: { execute } as unknown as GradingOrchestratorPort,
+    });
+    const addEvidence = jest.fn();
+    const markCompletionStarted = jest.fn();
+    const base = pipelineContext();
+    const context = {
+      ...base,
+      metering: { ...base.metering, addEvidence, markCompletionStarted },
+    };
+
+    await expect(engine.execute(context)).rejects.toMatchObject({
+      code: 'DATABASE_UNAVAILABLE',
+    });
+
+    expect(markCompletionStarted).toHaveBeenCalledTimes(1);
+    expect(addEvidence).toHaveBeenCalledWith({
+      modelCalled: true,
+      downstreamMs: 7,
+      usage,
+      models: [{ provider: 'provider', name: 'model' }],
+      aiProcessingMs: 4,
     });
   });
 
@@ -475,5 +533,168 @@ describe('GradedPipelineEngine', () => {
       requestId: 'req_pipeline:background',
       billingBasis: 'background_completion',
     });
+  });
+});
+
+describe('GradedPipelineEngine with unstored completion (#498)', () => {
+  const usage = { inputTokens: 3, outputTokens: 2, totalTokens: 5 };
+
+  class TransientStorageRepository extends FakeRepository {
+    completeAttempts = 0;
+    markFailedCount = 0;
+
+    override complete(): Promise<void> {
+      this.completeAttempts += 1;
+      return Promise.reject(
+        Object.assign(new Error('Connection terminated unexpectedly'), {
+          name: 'PrismaClientInitializationError',
+          code: 'P1001',
+        }),
+      );
+    }
+
+    override async markFailed(
+      markFailedInput: IdempotencyAttemptInput,
+    ): Promise<void> {
+      this.markFailedCount += 1;
+      return super.markFailed(markFailedInput);
+    }
+  }
+
+  function dispatchResult() {
+    return {
+      operation,
+      data: {},
+      downstreamMs: 7,
+      usage,
+      models: [{ provider: 'provider', name: 'model' }],
+      aiProcessingMs: 4,
+    };
+  }
+
+  function setup(dispatch: () => Promise<unknown>) {
+    const repository = new TransientStorageRepository();
+    const usageRepository = new FakeUsageRepository();
+    const metering = new MeteringService(usageRepository);
+    const dispatcher = {
+      dispatch: jest.fn(dispatch),
+    } as unknown as OperationDispatcherPort;
+    const orchestrator = new GradingOrchestrator(
+      dispatcher,
+      new IdempotencyService(repository),
+      { [operation]: { ...OPERATION_CATALOG[operation], timeoutMs: 100 } },
+    );
+    const { engine } = engineWith({ orchestrator, finalizer: metering });
+    const base = pipelineContext();
+    const evidence = base.metering.evidence;
+    if (evidence === undefined) throw new Error('metering evidence missing');
+    const request = { aihubMetering: evidence };
+    const context = {
+      ...base,
+      metering: {
+        ...base.metering,
+        addEvidence: (evidence: Parameters<typeof addMeteringEvidence>[1]) =>
+          addMeteringEvidence(request, evidence),
+      },
+    };
+    return {
+      repository,
+      usageRepository,
+      metering,
+      engine,
+      context,
+      evidence,
+    };
+  }
+
+  it('records modelCalled with usage when foreground storage is exhausted', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-03T00:00:00.000Z'));
+    try {
+      const dispatch = jest.fn(async () => dispatchResult());
+      const {
+        repository,
+        usageRepository,
+        metering,
+        engine,
+        context,
+        evidence,
+      } = setup(dispatch);
+
+      const outcome = engine.execute(context).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(100);
+
+      expect(await outcome).toMatchObject({
+        code: 'DATABASE_UNAVAILABLE',
+        httpStatus: 503,
+      });
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(repository.completeAttempts).toBeGreaterThan(1);
+      expect(repository.markFailedCount).toBe(1);
+      expect(evidence.modelCalled).toBe(true);
+      expect(evidence.usage).toEqual(usage);
+
+      await completeRequestMetering(evidence, metering, {
+        requestId: context.requestId,
+        outcome: 'internal_error',
+        httpStatus: 503,
+        errorCode: 'DATABASE_UNAVAILABLE',
+        totalMs: 100,
+      });
+
+      expect(usageRepository.records).toEqual([
+        expect.objectContaining({
+          requestId: 'req_pipeline',
+          outcome: 'internal_error',
+          httpStatus: 503,
+          errorCode: 'DATABASE_UNAVAILABLE',
+          billableRequests: 0,
+          usage,
+          meteringStatus: 'complete',
+        }),
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('writes a non-billable background record when background storage is exhausted', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-03T00:00:00.000Z'));
+    try {
+      let resolveDispatch:
+        | ((value: ReturnType<typeof dispatchResult>) => void)
+        | undefined;
+      const dispatch = jest.fn(
+        () =>
+          new Promise<ReturnType<typeof dispatchResult>>((resolve) => {
+            resolveDispatch = resolve;
+          }),
+      );
+      const { usageRepository, engine, context } = setup(dispatch);
+
+      const outcome = engine.execute(context).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(100);
+      expect(await outcome).toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+
+      resolveDispatch?.(dispatchResult());
+      await jest.advanceTimersByTimeAsync(200);
+
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(usageRepository.records).toEqual([
+        expect.objectContaining({
+          requestId: 'req_pipeline:background',
+          outcome: 'internal_error',
+          httpStatus: 503,
+          errorCode: 'DATABASE_UNAVAILABLE',
+          billableRequests: 0,
+          billingBasis: 'background_completion',
+          usage,
+          meteringStatus: 'complete',
+        }),
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

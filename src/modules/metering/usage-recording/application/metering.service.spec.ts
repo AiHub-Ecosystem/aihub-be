@@ -22,6 +22,28 @@ describe('MeteringService', () => {
     ).toBe('not_applicable');
   });
 
+  it('records an unstored result as model-called, unbilled, with its usage (#498)', async () => {
+    const repository = new FakeUsageRepository();
+    const service = new MeteringService(repository);
+
+    await service.finalize({
+      ...input,
+      outcome: 'internal_error',
+      httpStatus: 503,
+      errorCode: 'DATABASE_UNAVAILABLE',
+      modelCalled: true,
+    });
+
+    expect(repository.records).toEqual([
+      expect.objectContaining({
+        outcome: 'internal_error',
+        billableRequests: 0,
+        usage: { inputTokens: 12, outputTokens: 8, totalTokens: 20 },
+        meteringStatus: 'complete',
+      }),
+    ]);
+  });
+
   it('does not bill or count quota for an injected non-metered operation', async () => {
     const repository = new FakeUsageRepository();
     const quota = new FakeQuotaCounter();

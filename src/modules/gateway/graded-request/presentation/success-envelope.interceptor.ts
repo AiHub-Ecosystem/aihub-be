@@ -17,6 +17,7 @@ import {
   buildSuccessEnvelope,
 } from '@/common/http/success-envelope';
 import { isRequestId } from '@/common/request-context/request-id';
+import { dispatchResultEvidence } from '@/modules/gateway/graded-request/application/dispatch-result-evidence';
 import { completeGradedPipelineResponse } from '@/modules/gateway/public/graded-pipeline';
 import { completeRequestMetering } from '@/modules/metering/public/metering-completion';
 import {
@@ -78,23 +79,13 @@ export class SuccessEnvelopeInterceptor implements NestInterceptor {
             );
           }
 
-          const downstreamMs = Math.max(0, Math.round(value.downstreamMs));
+          const evidence = dispatchResultEvidence(value);
+          const downstreamMs = evidence.downstreamMs;
           if (
             getMeteringEvidence(request) !== undefined &&
             isOperationId(value.operation)
           ) {
-            addMeteringEvidence(request, {
-              downstreamMs,
-              ...(value.usage === undefined ? {} : { usage: value.usage }),
-              ...(value.models === undefined ? {} : { models: value.models }),
-              ...(value.aiProcessingMs === undefined
-                ? {}
-                : { aiProcessingMs: value.aiProcessingMs }),
-              ...(value.idempotentReplay === undefined
-                ? {}
-                : { idempotentReplay: value.idempotentReplay }),
-              modelCalled: true,
-            });
+            addMeteringEvidence(request, evidence);
           }
 
           const totalMs = requestDurationMs(
