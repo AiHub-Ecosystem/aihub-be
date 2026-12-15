@@ -33,9 +33,11 @@ export const BILLING_USAGE_SQL = `
       u.environment,
       u.metering_status,
       u.billing_basis,
-      COALESCE(k.internal, false) AS internal
+      COALESCE(k.internal, false) AS internal,
+      d.request_id AS undelivered_request_id
     FROM usage_records AS u
     LEFT JOIN api_keys AS k ON k.id = u.api_key_id
+    LEFT JOIN undelivered_responses AS d ON d.request_id = u.request_id
     WHERE u.created_at >= $1
       AND u.created_at < $2
       AND ($3::text IS NULL OR u.organization_id = $3)
@@ -52,6 +54,10 @@ export const BILLING_USAGE_SQL = `
     COUNT(*) FILTER (WHERE ${billableRequestSql()}
       AND environment = 'production' AND NOT internal
       AND metering_status = 'quota_unverified')::bigint AS quota_unverified,
+    COUNT(*) FILTER (WHERE ${billableRequestSql()}
+      AND environment = 'production' AND NOT internal
+      AND billing_basis = 'response'
+      AND undelivered_request_id IS NOT NULL)::bigint AS billed_undelivered_requests,
     COUNT(*) FILTER (WHERE outcome = 'success'
       AND billable_requests = 0)::bigint AS excluded_replays,
     COUNT(*) FILTER (WHERE outcome <> 'success')::bigint AS excluded_failures,
@@ -232,6 +238,10 @@ async function readUsage(
     billableBackgroundCompletions: count(
       row['billable_background'],
       'billable_background',
+    ),
+    billedUndeliveredRequests: count(
+      row['billed_undelivered_requests'],
+      'billed_undelivered_requests',
     ),
     quotaUnverified: count(row['quota_unverified'], 'quota_unverified'),
     excludedReplays: count(row['excluded_replays'], 'excluded_replays'),

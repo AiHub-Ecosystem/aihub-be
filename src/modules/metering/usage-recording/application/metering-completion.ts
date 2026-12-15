@@ -43,7 +43,29 @@ export async function completeRequestMetering(
 
   evidence.settled = true;
   evidence.totalMs = completion.totalMs;
+  // Claimed before the finalize awaits anything, so an abort hook firing
+  // during the write cannot also record the Undelivered response (ADR-0258).
+  if (evidence.connectionAborted === true) {
+    evidence.undeliveredRecorded = true;
+  }
   await finalizer.finalize(record(evidence, completion)).catch(() => undefined);
+  // An abort that landed during the write itself: the finalize-time trigger
+  // saw no flag yet, so record now that billing is stamped post-write. The
+  // background-completion paths never pass through here with a live reply.
+  if (
+    evidence.connectionAborted === true &&
+    evidence.billed === true &&
+    evidence.undeliveredRecorded !== true
+  ) {
+    evidence.undeliveredRecorded = true;
+    await finalizer
+      .recordUndeliveredResponse({
+        requestId: completion.requestId,
+        organizationId: evidence.organizationId,
+        operation: evidence.operation,
+      })
+      .catch(() => undefined);
+  }
 }
 
 function record(
@@ -74,5 +96,11 @@ function record(
     onStatusWritten: (status) => {
       evidence.meteringStatus = status;
     },
+    onBillableWritten: (billable) => {
+      evidence.billed = billable;
+    },
+    ...(evidence.connectionAborted === undefined
+      ? {}
+      : { connectionAbortedBeforeResponse: evidence.connectionAborted }),
   };
 }

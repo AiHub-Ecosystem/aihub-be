@@ -48,7 +48,10 @@ describe('Resend webhook HTTP boundary', () => {
       { logger: false },
     );
     app.useGlobalFilters(
-      new HttpExceptionFilter({ finalize: async () => undefined }),
+      new HttpExceptionFilter({
+        finalize: async () => undefined,
+        recordUndeliveredResponse: async () => undefined,
+      }),
     );
     registerResendWebhookRawBodyHook(
       app.getHttpAdapter().getInstance(),

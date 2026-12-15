@@ -156,7 +156,7 @@ beforeEach(async () => {
       }),
     },
     orchestrator: new GradingOrchestrator(dispatcher, idempotency),
-    finalizer: { finalize },
+    finalizer: { finalize, recordUndeliveredResponse: async () => undefined },
     meteringTelemetry: { recordWorkerDispatch },
     recordOutcome: () => undefined,
     sandboxBudget: budget,

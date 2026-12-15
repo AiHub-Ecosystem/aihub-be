@@ -51,6 +51,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | UsageRecord                         | metering    | 22      |
+| UndeliveredResponse                 | metering    | 4       |
 | UserAccount                         | auth        | 26      |
 | UserAvatar                          | avatar      | 7       |
 | AvatarPendingPublication            | avatar      | 2       |
@@ -804,6 +805,17 @@ Owner: `metering`
 | createdAt        | DateTime  | @default(now()) @map("created_at") @db.Timestamptz(6) |
 | billingBasis     | String    | @default("response") @map("billing_basis")            |
 | recoveredAt      | DateTime? | @map("recovered_at") @db.Timestamptz(6)               |
+
+## UndeliveredResponse
+
+Owner: `metering`
+
+| Column         | Type     | Attributes                                            |
+| -------------- | -------- | ----------------------------------------------------- |
+| requestId      | String   | @id @map("request_id")                                |
+| organizationId | String   | @map("organization_id")                               |
+| operation      | String   |                                                       |
+| createdAt      | DateTime | @default(now()) @map("created_at") @db.Timestamptz(6) |
 
 ## UserAccount
 

@@ -528,6 +528,7 @@ describe('Speaking Unmetered result recovery (#510)', () => {
         finalize: async () => {
           throw new Error('metering handoff lost');
         },
+        recordUndeliveredResponse: async () => undefined,
       },
     });
 

@@ -89,9 +89,44 @@ describe('PostgresUsageRetentionRepository', () => {
     expect(query).toHaveBeenCalledWith(expect.any(String), cutoff, 1000);
   });
 
+  it('prunes undelivered responses through their append-only function with the cursor', async () => {
+    const { client, query, runTransaction } = fakePrisma([
+      {
+        created_at: new Date('2025-02-28T00:00:00.000Z'),
+        request_id: 'req_undelivered',
+      },
+    ]);
+    const repository = new PostgresUsageRetentionRepository(client);
+    const after = {
+      createdAt: new Date('2025-01-31T00:00:00.000Z'),
+      requestId: 'req_previous',
+    };
+
+    await expect(
+      repository.pruneUndeliveredBatch({ batchSize: 1000, after }),
+    ).resolves.toEqual({
+      deleted: 1,
+      nextCursor: {
+        createdAt: new Date('2025-02-28T00:00:00.000Z'),
+        requestId: 'req_undelivered',
+      },
+    });
+    expect(runTransaction.mock.calls).toHaveLength(1);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('prune_expired_undelivered_responses'),
+      1000,
+      after.createdAt,
+      after.requestId,
+    );
+  });
+
   it('counts both retention tables without deleting rows', async () => {
     const { client, query } = fakePrisma([
-      { usage_records: '4', dispatch_attempts: '2' },
+      {
+        usage_records: '4',
+        dispatch_attempts: '2',
+        undelivered_responses: '3',
+      },
     ]);
     const repository = new PostgresUsageRetentionRepository(client);
     const cutoff = new Date('2025-03-01T00:00:00.000Z');
@@ -99,6 +134,7 @@ describe('PostgresUsageRetentionRepository', () => {
     await expect(repository.previewPrune(cutoff)).resolves.toEqual({
       usageRecords: 4,
       dispatchAttempts: 2,
+      undeliveredResponses: 3,
     });
 
     expect(query).toHaveBeenCalledWith(expect.any(String), cutoff);

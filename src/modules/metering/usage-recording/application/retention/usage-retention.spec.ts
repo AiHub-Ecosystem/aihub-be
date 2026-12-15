@@ -9,7 +9,9 @@ import {
 
 class FakeUsageRetentionPort implements UsageRetentionPort {
   readonly requests: UsageRetentionBatchRequest[] = [];
+  readonly undeliveredRequests: UsageRetentionBatchRequest[] = [];
   batches: UsageRetentionBatch[] = [];
+  undeliveredBatches: UsageRetentionBatch[] = [];
   dispatchAttemptBatches: number[] = [];
 
   async pruneBatch(
@@ -17,6 +19,13 @@ class FakeUsageRetentionPort implements UsageRetentionPort {
   ): Promise<UsageRetentionBatch> {
     this.requests.push(request);
     return this.batches.shift() ?? { deleted: 0 };
+  }
+
+  async pruneUndeliveredBatch(
+    request: UsageRetentionBatchRequest,
+  ): Promise<UsageRetentionBatch> {
+    this.undeliveredRequests.push(request);
+    return this.undeliveredBatches.shift() ?? { deleted: 0 };
   }
 
   async pruneDispatchAttempts(): Promise<number> {
@@ -69,6 +78,10 @@ class InMemoryUsageRetentionPort implements UsageRetentionPort {
   async pruneDispatchAttempts(): Promise<number> {
     return 0;
   }
+
+  async pruneUndeliveredBatch(): Promise<UsageRetentionBatch> {
+    return { deleted: 0 };
+  }
 }
 
 describe('UsageRetentionService', () => {
@@ -103,6 +116,7 @@ describe('UsageRetentionService', () => {
         batches: 2,
         deleted: 3,
         dispatchAttemptsDeleted: 0,
+        undeliveredResponsesDeleted: 0,
       },
     );
     expect(port.requests).toEqual([
@@ -179,6 +193,37 @@ describe('UsageRetentionService', () => {
       deleted: 0,
       dispatchAttemptsDeleted: 1002,
     });
+  });
+
+  it('prunes undelivered responses on the same run, in cursor batches', async () => {
+    const port = new FakeUsageRetentionPort();
+    port.undeliveredBatches = [
+      {
+        deleted: 2,
+        nextCursor: {
+          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          requestId: 'req_undelivered_oldest',
+        },
+      },
+      { deleted: 0 },
+    ];
+
+    await expect(
+      new UsageRetentionService(
+        port,
+        () => new Date('2026-03-31T02:30:00.000Z'),
+      ).prune(),
+    ).resolves.toMatchObject({ deleted: 0, undeliveredResponsesDeleted: 2 });
+    expect(port.undeliveredRequests).toEqual([
+      { batchSize: 1000 },
+      {
+        batchSize: 1000,
+        after: {
+          createdAt: new Date('2025-02-28T02:29:59.000Z'),
+          requestId: 'req_undelivered_oldest',
+        },
+      },
+    ]);
   });
 
   it('retains cutoff and future rows and makes reruns idempotent', async () => {

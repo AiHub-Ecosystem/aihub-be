@@ -1,37 +1,8 @@
-import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import { Prisma, type PrismaClient } from '@prisma-client/client';
-import {
-  PostgresUsageRepository,
-  type PrismaMeteringClient,
-} from './postgres-usage.repository';
+import { Prisma } from '@prisma-client/client';
 
-function fakePrisma(
-  options: {
-    createFails?: Error;
-  } = {},
-) {
-  const createMany = jest.fn(async (_args: unknown) => {
-    if (options.createFails !== undefined) {
-      throw options.createFails;
-    }
-    return { count: 1 };
-  });
-  const client = {
-    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        $queryRawUnsafe: async (text: string) => {
-          if (text.includes('set_config')) return [];
-          return [];
-        },
-        usageRecord: { createMany },
-      }),
-    usageRecord: { createMany },
-  } as unknown as PrismaClient;
-  return {
-    client: client as PrismaMeteringClient,
-    createMany,
-  };
-}
+import type { UsageRecord } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import { createFakePrismaMeteringClient } from '../../../../../../test/support/metering/metering.service.spec-support';
+import { PostgresUsageRepository } from './postgres-usage.repository';
 
 const record: UsageRecord = {
   requestId: 'req_01J8QK3M7XW2P5NRTVA9BCDEFG',
@@ -55,7 +26,8 @@ const record: UsageRecord = {
 
 describe('PostgresUsageRepository', () => {
   it('inserts the record directly, skipping duplicates', async () => {
-    const { client, createMany } = fakePrisma();
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
     await new PostgresUsageRepository(client).insert(record);
 
     expect(createMany).toHaveBeenCalledWith({
@@ -89,7 +61,8 @@ describe('PostgresUsageRepository', () => {
   });
 
   it('stores an absent model list as SQL NULL, not a JSON null', async () => {
-    const { client, createMany } = fakePrisma();
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
     const { models: _models, ...withoutModels } = record;
     await new PostgresUsageRepository(client).insert(withoutModels);
 
@@ -99,7 +72,8 @@ describe('PostgresUsageRepository', () => {
   });
 
   it('stamps recovered_at only on a recovered record', async () => {
-    const { client, createMany } = fakePrisma();
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
     const recoveredAt = new Date('2026-12-14T00:05:00.000Z');
     await new PostgresUsageRepository(client).insert({
       ...record,
@@ -113,7 +87,9 @@ describe('PostgresUsageRepository', () => {
 
   it('surfaces a database failure instead of silently accepting it', async () => {
     const failure = new Error('connection terminated');
-    const { client } = fakePrisma({ createFails: failure });
+    const { client } = createFakePrismaMeteringClient('usageRecord', {
+      createFails: failure,
+    });
 
     await expect(
       new PostgresUsageRepository(client).insert(record),

@@ -1,6 +1,10 @@
 import { Counter, Histogram } from '@prometheus-io/client';
 
 import {
+  OPERATION_IDS,
+  type OperationId,
+} from '@/catalog/operations/operation-id';
+import {
   initializeWorkerDownstreamDuration,
   recordDownstreamDuration,
   registry,
@@ -39,6 +43,26 @@ for (const outcome of ['success', 'downstream_error'] as const) {
 }
 initializeWorkerDownstreamDuration(workerOperation);
 
+const billedUndelivered = new Counter({
+  name: 'aihub_billed_undelivered_total',
+  help: 'Billed requests whose response was never fully sent, by operation (ADR-0258).',
+  labelNames: ['operation'],
+  registers: [registry],
+});
+
+const billedUndeliveredWriteFailures = new Counter({
+  name: 'aihub_billed_undelivered_write_failed_total',
+  help: 'Undelivered-response writes that did not complete; those requests count as delivered.',
+  labelNames: ['operation'],
+  registers: [registry],
+});
+
+// Bounded catalog labels, present at zero from boot so the family is on
+// /metrics even before the first undelivered response.
+for (const operation of OPERATION_IDS) {
+  billedUndelivered.inc({ operation }, 0);
+}
+
 export class PrometheusMeteringTelemetryAdapter
   implements MeteringTelemetryPort
 {
@@ -63,6 +87,22 @@ export class PrometheusMeteringTelemetryAdapter
   writeFailed(reason: Exclude<MeteringWriteOutcome, 'success'>): void {
     try {
       writeFailures.inc({ reason });
+    } catch {
+      // Metrics must never affect a completed customer response.
+    }
+  }
+
+  recordBilledUndelivered(operation: OperationId): void {
+    try {
+      billedUndelivered.inc({ operation });
+    } catch {
+      // Metrics must never affect a completed customer response.
+    }
+  }
+
+  recordUndeliveredWriteFailed(operation: OperationId): void {
+    try {
+      billedUndeliveredWriteFailures.inc({ operation });
     } catch {
       // Metrics must never affect a completed customer response.
     }

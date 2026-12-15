@@ -59,6 +59,10 @@ import {
   type MeteringTelemetryPort,
 } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import {
+  UNDELIVERED_RESPONSE_REPOSITORY,
+  type UndeliveredResponseRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
+import {
   USAGE_REPOSITORY,
   type UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
@@ -66,6 +70,7 @@ import { UnmeteredResultRecoveryService } from '@/modules/metering/usage-recordi
 import { DispatchAttemptMetricsRegistrar } from '@/modules/metering/usage-recording/infrastructure/dispatch-attempt-metrics.registrar';
 import { NestMeteringFailureLogger } from '@/modules/metering/usage-recording/infrastructure/nest-metering-failure.logger';
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
+import { PostgresUndeliveredResponseRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-undelivered-response.repository';
 import { PostgresUnmeteredResultRecoveryRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { PrometheusMeteringTelemetryAdapter } from '@/modules/metering/usage-recording/infrastructure/prometheus-metering-telemetry.adapter';
@@ -136,6 +141,14 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
         new PostgresUsageRepository(runtime.prisma),
     },
     {
+      provide: UNDELIVERED_RESPONSE_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): UndeliveredResponseRepositoryPort =>
+        new PostgresUndeliveredResponseRepository(runtime.prisma),
+    },
+    {
       provide: METERING_FAILURE_LOGGER,
       useClass: NestMeteringFailureLogger,
     },
@@ -150,6 +163,7 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
         logger: MeteringFailureLoggerPort,
         quotaCounter: QuotaCounterPort,
         telemetry: MeteringTelemetryPort,
+        undeliveredRepository: UndeliveredResponseRepositoryPort,
       ): MeteringFinalizerPort =>
         new MeteringService(
           repository,
@@ -157,12 +171,14 @@ import { SecretsModule } from '@/modules/secrets/secrets.module';
           quotaCounter,
           undefined,
           telemetry,
+          undeliveredRepository,
         ),
       inject: [
         USAGE_REPOSITORY,
         METERING_FAILURE_LOGGER,
         QUOTA_COUNTER,
         METERING_TELEMETRY,
+        UNDELIVERED_RESPONSE_REPOSITORY,
       ],
     },
     {

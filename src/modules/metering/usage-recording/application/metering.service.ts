@@ -17,6 +17,10 @@ import type {
   MeteringWriteOutcome,
 } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import type {
+  UndeliveredResponseRecord,
+  UndeliveredResponseRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
+import type {
   UsageRecord,
   UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
@@ -45,6 +49,11 @@ const NOOP_TELEMETRY: MeteringTelemetryPort = {
   recordWorkerDispatch: () => undefined,
   writeDurationSeconds: () => undefined,
   writeFailed: () => undefined,
+  recordBilledUndelivered: () => undefined,
+  recordUndeliveredWriteFailed: () => undefined,
+};
+const NOOP_UNDELIVERED_REPOSITORY: UndeliveredResponseRepositoryPort = {
+  insert: async () => undefined,
 };
 
 function nonNegativeInteger(value: number | undefined): number | undefined {
@@ -173,6 +182,7 @@ export class MeteringService implements MeteringFinalizerPort {
       Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
     > = OPERATION_CATALOG,
     private readonly telemetry: MeteringTelemetryPort = NOOP_TELEMETRY,
+    private readonly undeliveredRepository: UndeliveredResponseRepositoryPort = NOOP_UNDELIVERED_REPOSITORY,
   ) {}
 
   async finalize(input: MeteringFinalizeInput): Promise<void> {
@@ -194,11 +204,91 @@ export class MeteringService implements MeteringFinalizerPort {
     // would report `missing_usage` for a record persisted as
     // `quota_unverified`.
     input.onStatusWritten?.(record.meteringStatus);
-    await this.writeBounded(record);
+    const outcome = await this.writeBounded(record);
+    // Stamped only once the write outcome is known: an abort landing during
+    // the write must not record an Undelivered response beside a record that
+    // definitively failed to land (ADR-0258). A timed-out write may still
+    // land, so timeout counts as billed here, as below.
+    input.onBillableWritten?.(
+      record.billableRequests === 1 && outcome !== 'failed',
+    );
+    // The client already left (ADR-0258): a billed record whose connection
+    // closed before the reply was sent leaves its Undelivered response row
+    // beside the usage record, still inside the finalize that precedes the
+    // send. Background completions are excluded: their caller already
+    // received the 504 this record completes, so no reply was in flight.
+    if (
+      outcome !== 'failed' &&
+      record.billableRequests === 1 &&
+      record.billingBasis === 'response' &&
+      input.connectionAbortedBeforeResponse === true
+    ) {
+      await this.recordUndeliveredBounded({
+        requestId: record.requestId,
+        organizationId: record.organizationId,
+        operation: input.operation,
+      });
+    }
   }
 
-  private async writeBounded(record: UsageRecord): Promise<void> {
+  async recordUndeliveredResponse(
+    record: UndeliveredResponseRecord,
+  ): Promise<void> {
+    await this.recordUndeliveredBounded(record);
+  }
+
+  // No time bound here, unlike the usage write: this insert is only
+  // attempted once the client has already gone, database statement timeouts
+  // backstop it, and racing it against a timer could count a failure for a
+  // row that then lands — the metric and the statement must agree (ADR-0258).
+  private async recordUndeliveredBounded(
+    record: UndeliveredResponseRecord,
+  ): Promise<void> {
+    let landed = true;
+    try {
+      await this.undeliveredRepository.insert(record);
+    } catch {
+      landed = false;
+    }
+    try {
+      if (landed) {
+        this.telemetry.recordBilledUndelivered(record.operation);
+      } else {
+        // Treated as delivered (ADR-0258): no row, and the billed-undelivered
+        // counter does not move — only the failure counter does.
+        this.telemetry.recordUndeliveredWriteFailed(record.operation);
+      }
+    } catch {
+      // Metrics must never affect a completed customer response.
+    }
+  }
+
+  private async writeBounded(
+    record: UsageRecord,
+  ): Promise<'landed' | 'failed' | 'timeout'> {
     const startedAt = performance.now();
+    const outcome = await this.runBounded(async () =>
+      this.repository.insert(record),
+    );
+    this.telemetry.writeDurationSeconds(
+      outcome === 'landed'
+        ? 'success'
+        : outcome === 'failed'
+          ? 'error'
+          : 'timeout',
+      (performance.now() - startedAt) / 1000,
+    );
+    if (outcome === 'landed') {
+      return outcome;
+    }
+    this.telemetry.writeFailed(outcome === 'failed' ? 'error' : 'timeout');
+    this.logLost(record, outcome === 'failed' ? 'error' : 'timeout');
+    return outcome;
+  }
+
+  private async runBounded(
+    run: () => Promise<void>,
+  ): Promise<'landed' | 'failed' | 'timeout'> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = Symbol('timedOut');
     const timeout = new Promise<typeof timedOut>((resolve) => {
@@ -206,30 +296,13 @@ export class MeteringService implements MeteringFinalizerPort {
     });
     // The insert that outlives the race still lands when it lands; nothing
     // retries it, so it cannot duplicate a record another attempt wrote.
-    const landed = this.repository
-      .insert(record)
+    const landed = Promise.resolve()
+      .then(run)
       .then(() => ({ kind: 'landed' as const }))
       .catch((_error: unknown) => ({ kind: 'failed' as const }));
     try {
       const outcome = await Promise.race([landed, timeout]);
-      if (outcome === timedOut) {
-        this.telemetry.writeDurationSeconds(
-          'timeout',
-          (performance.now() - startedAt) / 1000,
-        );
-        this.telemetry.writeFailed('timeout');
-        this.logLost(record, 'timeout');
-        return;
-      }
-      this.telemetry.writeDurationSeconds(
-        outcome.kind === 'landed' ? 'success' : 'error',
-        (performance.now() - startedAt) / 1000,
-      );
-      if (outcome.kind === 'landed') {
-        return;
-      }
-      this.telemetry.writeFailed('error');
-      this.logLost(record, 'error');
+      return outcome === timedOut ? 'timeout' : outcome.kind;
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer);

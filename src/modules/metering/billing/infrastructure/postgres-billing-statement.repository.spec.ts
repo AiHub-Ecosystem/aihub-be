@@ -12,6 +12,7 @@ const line = {
   backgroundCompletionRequests: 0,
   adjustmentRequests: 0,
   totalRequests: 3,
+  billedUndeliveredRequests: 0,
   quotaUnverified: 0,
   excludedReplays: 0,
   excludedFailures: 0,

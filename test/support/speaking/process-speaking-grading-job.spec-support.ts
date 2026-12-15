@@ -216,7 +216,11 @@ export function harness(
   });
   const orchestrator = { execute } as unknown as GradingOrchestratorPort;
   const finalize = jest.fn(async (_input: MeteringFinalizeInput) => undefined);
-  const finalizer = { finalize } satisfies MeteringFinalizerPort;
+  const recordUndeliveredResponse = jest.fn(async () => undefined);
+  const finalizer = {
+    finalize,
+    recordUndeliveredResponse,
+  } satisfies MeteringFinalizerPort;
   const sandboxRelease = jest.fn(async () => undefined);
   const sandboxBudget = { release: sandboxRelease } satisfies Pick<
     SandboxDispatchBudgetPort,

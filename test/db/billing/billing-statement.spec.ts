@@ -44,7 +44,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetIdentityTables(pool);
-  await pool.query('TRUNCATE usage_records');
+  await pool.query('TRUNCATE usage_records, undelivered_responses');
   for (const id of [ORG, OTHER]) {
     await pool.query(
       `INSERT INTO organizations (id, name, status, entitlements)
@@ -78,6 +78,7 @@ async function usage(row: {
   readonly status?: string;
 }) {
   sequence += 1;
+  const requestId = `req_billing_${sequence}`;
   await pool.query(
     `INSERT INTO usage_records (
        request_id, organization_id, api_key_id, actor_id, service, operation, environment,
@@ -85,7 +86,7 @@ async function usage(row: {
        billing_basis, created_at)
      VALUES ($1, $2, $3, $4, 'writing', 'writing.task2.grade', $5, $6, $7, $8, $9, 10, $10, $11)`,
     [
-      `req_billing_${sequence}`,
+      requestId,
       row.organizationId ?? ORG,
       row.apiKeyId ?? 'ak_customer',
       row.actorId ?? null,
@@ -98,6 +99,7 @@ async function usage(row: {
       row.at,
     ],
   );
+  return requestId;
 }
 
 function lineFor(statement: Awaited<ReturnType<typeof service.statement>>) {
@@ -170,7 +172,7 @@ describe('billing statement', () => {
 
   it('bills one UTC month of successful, non-replayed Production customer requests', async () => {
     await usage({ at: '2026-09-30T23:59:59Z' }); // the month before
-    await usage({ at: '2026-10-01T00:00:00Z' }); // first instant: billed
+    const undeliveredId = await usage({ at: '2026-10-01T00:00:00Z' }); // first instant: billed
     await usage({ at: '2026-10-15T08:00:00Z', status: 'quota_unverified' });
     await usage({ at: '2026-10-15T08:00:01Z', billable: 0 }); // replay
     await usage({
@@ -187,6 +189,13 @@ describe('billing statement', () => {
       apiKeyId: 'ak_other',
     });
     await usage({ at: '2026-11-01T00:00:00Z' }); // first instant of the next month
+    // One billed response never arrived (ADR-0258); an orphan row with no
+    // billed usage record beside it must not inflate the audit count.
+    await pool.query(
+      `INSERT INTO undelivered_responses (request_id, organization_id, operation)
+       VALUES ($1, $2, 'writing.task2.grade'), ('req_billing_orphan', $2, 'writing.task2.grade')`,
+      [undeliveredId, ORG],
+    );
 
     const statement = await service.statement({
       month: OCTOBER,
@@ -202,6 +211,7 @@ describe('billing statement', () => {
         backgroundCompletionRequests: 1,
         adjustmentRequests: 0,
         totalRequests: 3,
+        billedUndeliveredRequests: 1,
         quotaUnverified: 1,
         excludedReplays: 1,
         excludedFailures: 1,

@@ -51,6 +51,7 @@ describe('buildBillingStatement', () => {
           operation: 'writing.task2.grade',
           billableResponses: 4,
           billableBackgroundCompletions: 1,
+          billedUndeliveredRequests: 1,
           quotaUnverified: 0,
           excludedReplays: 0,
           excludedFailures: 0,
@@ -83,6 +84,16 @@ describe('buildBillingStatement', () => {
       ],
     );
 
+    // The undelivered count rides beside the billable total; it changes no
+    // amount, so the closed month still matches on totalRequests (ADR-0258).
+    expect(statement.lines).toMatchObject([
+      {
+        operation: 'writing.task2.grade',
+        billableRequests: 5,
+        totalRequests: 5,
+        billedUndeliveredRequests: 1,
+      },
+    ]);
     expect(statement.differences).toEqual([
       {
         organizationId: 'org_a',
@@ -100,6 +111,7 @@ describe('BillingStatementService.statement close', () => {
     operation: 'writing.task2.grade',
     billableResponses: 2,
     billableBackgroundCompletions: 0,
+    billedUndeliveredRequests: 0,
     quotaUnverified: 0,
     excludedReplays: 0,
     excludedFailures: 0,

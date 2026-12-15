@@ -1,3 +1,6 @@
+import type { PrismaClient } from '@prisma-client/client';
+
+import type { OperationId } from '@/catalog/operations/operation-id';
 import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
 import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import type { MeteringFailureLoggerPort } from '@/modules/metering/usage-recording/application/ports/metering-logger.port';
@@ -6,9 +9,49 @@ import type {
   MeteringWriteOutcome,
 } from '@/modules/metering/usage-recording/application/ports/metering-telemetry.port';
 import type {
+  UndeliveredResponseRecord,
+  UndeliveredResponseRepositoryPort,
+} from '@/modules/metering/usage-recording/application/ports/undelivered-response-repository.port';
+import type {
   UsageRecord,
   UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
+import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+
+/**
+ * A Prisma client fake for the metering repositories: transactions run the
+ * callback against a stub transaction whose `set_config` probe is a no-op,
+ * and the named delegate records its `create` calls.
+ */
+export function createFakePrismaMeteringClient(
+  delegate: 'usageRecord' | 'undeliveredResponse',
+  options: { createFails?: Error } = {},
+) {
+  const create = jest.fn(async (_args: unknown) => {
+    if (options.createFails !== undefined) {
+      throw options.createFails;
+    }
+    return {};
+  });
+  const createMany = jest.fn(async (_args: unknown) => {
+    if (options.createFails !== undefined) {
+      throw options.createFails;
+    }
+    return { count: 1 };
+  });
+  const client = {
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        $queryRawUnsafe: async (text: string) => {
+          if (text.includes('set_config')) return [];
+          return [];
+        },
+        [delegate]: { create, createMany },
+      }),
+    [delegate]: { create, createMany },
+  } as unknown as PrismaClient;
+  return { client: client as PrismaMeteringClient, create, createMany };
+}
 
 export class FakeUsageRepository implements UsageRepositoryPort {
   readonly records: UsageRecord[] = [];
@@ -65,6 +108,8 @@ export class FakeTelemetry implements MeteringTelemetryPort {
     seconds: number;
   }> = [];
   readonly failures: Array<Exclude<MeteringWriteOutcome, 'success'>> = [];
+  readonly billedUndelivered: OperationId[] = [];
+  readonly undeliveredWriteFailures: OperationId[] = [];
 
   writeDurationSeconds(outcome: MeteringWriteOutcome, seconds: number): void {
     this.durations.push({ outcome, seconds });
@@ -72,6 +117,28 @@ export class FakeTelemetry implements MeteringTelemetryPort {
 
   writeFailed(reason: Exclude<MeteringWriteOutcome, 'success'>): void {
     this.failures.push(reason);
+  }
+
+  recordBilledUndelivered(operation: OperationId): void {
+    this.billedUndelivered.push(operation);
+  }
+
+  recordUndeliveredWriteFailed(operation: OperationId): void {
+    this.undeliveredWriteFailures.push(operation);
+  }
+}
+
+export class FakeUndeliveredResponseRepository
+  implements UndeliveredResponseRepositoryPort
+{
+  readonly records: UndeliveredResponseRecord[] = [];
+  shouldFail = false;
+
+  async insert(record: UndeliveredResponseRecord): Promise<void> {
+    if (this.shouldFail) {
+      throw new Error('database unavailable');
+    }
+    this.records.push({ ...record });
   }
 }
 

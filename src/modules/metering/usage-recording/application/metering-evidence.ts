@@ -54,6 +54,25 @@ export interface MeteringEvidence {
   quotaTracked?: boolean;
   quotaUnverified?: boolean;
   gradedRequestTiming?: GradedRequestTiming;
+  /**
+   * The client connection closed before the reply finished sending, as
+   * observed by the abort hook (ADR-0258). Set whenever the hook fires, even
+   * before billing, because the main Writing case disconnects mid-grading
+   * and is only billed afterwards.
+   */
+  connectionAborted?: boolean;
+  /**
+   * Whether the Metering record was written billable, stamped by the
+   * finalizer beside `meteringStatus`: the record's billable count is
+   * decided in the finalizer (mode, outcome, replay), so a later reader
+   * cannot recompute it from the evidence alone.
+   */
+  billed?: boolean;
+  /**
+   * An Undelivered response insert was already attempted for this request,
+   * so the finalize-time and post-finalize triggers cannot write two rows.
+   */
+  undeliveredRecorded?: boolean;
   settled: boolean;
 }
 
@@ -71,6 +90,10 @@ export type MeteringGatheredEvidence = Omit<
   // The finalizer alone decides the record's status, so no gathered writer can
   // claim to know it. The finalizer stamps it directly on the evidence.
   | 'meteringStatus'
+  // Same for whether the record bills and whether an Undelivered response was
+  // already recorded: both are stamped by the recording paths directly.
+  | 'billed'
+  | 'undeliveredRecorded'
 >;
 
 export function getMeteringEvidence(

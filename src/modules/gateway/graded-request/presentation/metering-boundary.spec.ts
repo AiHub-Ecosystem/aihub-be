@@ -47,6 +47,10 @@ class FakeFinalizer implements MeteringFinalizerPort {
   async finalize(input: MeteringFinalizeInput): Promise<void> {
     this.inputs.push(input);
   }
+
+  async recordUndeliveredResponse(): Promise<void> {
+    return undefined;
+  }
 }
 
 function authenticatedRequest(

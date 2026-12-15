@@ -1007,6 +1007,25 @@ model UsageRecord {
   @@map("usage_records")
 }
 
+/// A billed response whose connection closed before AIHUB finished sending
+/// it (ADR-0258, #406). Append-only: written once beside the usage record,
+/// never updated, and pruned on the same 13-month retention as
+/// `usage_records`. The absence of a row means the response was sent.
+///
+/// `CHECK` constraints, indexes, and the prune function are owned by
+/// migration 0099.
+/// @owner metering
+model UndeliveredResponse {
+  requestId       String   @id @map("request_id")
+  organizationId  String   @map("organization_id")
+  operation       String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt], map: "undelivered_created_brin", type: Brin)
+  @@index([organizationId, createdAt(sort: Desc)], map: "undelivered_org_time_idx")
+  @@map("undelivered_responses")
+}
+
 /// A person. Every identity record is scoped by its id.
 ///
 /// `CHECK` constraints on id, username, and status are owned by migration 0006.

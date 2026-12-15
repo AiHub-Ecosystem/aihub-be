@@ -221,6 +221,9 @@ export async function createApp(scope: 'production' | 'sandbox') {
       async finalize(input) {
         state.usage.push(input);
       },
+      async recordUndeliveredResponse() {
+        return undefined;
+      },
     }),
   );
   const fastify: FastifyInstance = app.getHttpAdapter().getInstance();

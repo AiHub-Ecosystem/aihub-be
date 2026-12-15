@@ -136,7 +136,10 @@ describe.each(POOLER_URL === undefined ? [false] : [false, true])(
             new FastifyAdapter(),
           );
           app.useGlobalFilters(
-            new HttpExceptionFilter({ finalize: async () => undefined }),
+            new HttpExceptionFilter({
+              finalize: async () => undefined,
+              recordUndeliveredResponse: async () => undefined,
+            }),
           );
           await app.init();
           await app.getHttpAdapter().getInstance().ready();

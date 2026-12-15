@@ -77,6 +77,7 @@ async function catchException(
   const filter = new HttpExceptionFilter(
     {
       finalize,
+      recordUndeliveredResponse: async () => undefined,
     },
     retiredMajor,
     faultCapture,
