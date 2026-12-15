@@ -6,8 +6,11 @@ import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import {
   BACKGROUND_PAST_RESPONSE_TIMEOUTS,
   BACKGROUND_SLACK_MS,
+  SHUTDOWN_MARGIN_MS,
+  TELEMETRY_FLUSH_MS,
   backgroundDrainMs,
   backgroundHardDeadlineMs,
+  gradingJobTermMs,
   largestRequestTimeoutMs,
   requiredStopGraceMs,
 } from './shutdown-budget';
@@ -36,9 +39,27 @@ describe('shutdown budget', () => {
   });
 
   it('covers the 60-second baseline, Writing /v2, and Speaking /v2 shutdown budgets', () => {
-    expect(requiredStopGraceMs(60_000)).toBe(150_000);
-    expect(requiredStopGraceMs(125_000)).toBe(280_000);
+    expect(requiredStopGraceMs(60_000)).toBe(390_000);
+    expect(requiredStopGraceMs(125_000)).toBe(455_000);
     expect(requiredStopGraceMs(300_000)).toBe(630_000);
+  });
+
+  it('runs the grading-job term alongside the HTTP drain, not after it', () => {
+    for (const timeoutMs of [60_000, 125_000, 300_000]) {
+      expect(requiredStopGraceMs(timeoutMs)).toBe(
+        Math.max(timeoutMs, gradingJobTermMs()) +
+          backgroundDrainMs(timeoutMs) +
+          TELEMETRY_FLUSH_MS +
+          SHUTDOWN_MARGIN_MS,
+      );
+    }
+  });
+
+  it('names the grading-job term after the Speaking question-grading timeout', () => {
+    expect(gradingJobTermMs()).toBe(
+      OPERATION_CATALOG['speaking.v2.question-grading'].timeoutMs,
+    );
+    expect(gradingJobTermMs()).toBe(300_000);
   });
 
   it('reaches every operation and timed public route timeout', () => {

@@ -1,4 +1,4 @@
-import type { OnModuleDestroy } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import CircuitBreaker from 'opossum';
 
 import {
@@ -49,7 +49,7 @@ function isOpenBreakerError(error: unknown): boolean {
   );
 }
 
-export class DownstreamCircuitBreakers implements OnModuleDestroy {
+export class DownstreamCircuitBreakers implements OnApplicationShutdown {
   private readonly breakers: Map<string, OperationBreaker>;
   private readonly openedAt = new Map<string, number>();
 
@@ -96,7 +96,7 @@ export class DownstreamCircuitBreakers implements OnModuleDestroy {
     }
   }
 
-  onModuleDestroy(): void {
+  onApplicationShutdown(): void {
     for (const [operation, breaker] of this.breakers) {
       breaker.shutdown();
       setDownstreamBreakerState(operation, 0);

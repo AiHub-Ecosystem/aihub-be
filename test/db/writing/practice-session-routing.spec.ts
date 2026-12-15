@@ -136,7 +136,7 @@ function slot(
       );
     },
     async close() {
-      breakers.onModuleDestroy();
+      breakers.onApplicationShutdown();
       await Promise.all([client.close(), agent.close()]);
     },
   };

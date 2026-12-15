@@ -119,7 +119,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await counter.onModuleDestroy();
+  await counter.onApplicationShutdown();
   await proxy.close();
   await holder.close();
   await raw.quit();

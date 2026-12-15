@@ -110,7 +110,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   answer = undefined;
-  breakers.onModuleDestroy();
+  breakers.onApplicationShutdown();
   await httpClient.close();
 });
 

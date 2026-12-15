@@ -1,6 +1,7 @@
 import { lookup as systemDnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { type Dispatcher, Pool } from 'undici/index.js';
 
 import { AppError } from '@/common/errors/app-error';
@@ -105,7 +106,7 @@ setDownstreamPoolQueuedSource(() => {
   }
   return samples;
 });
-export class DownstreamHttpClient {
+export class DownstreamHttpClient implements OnApplicationShutdown {
   private readonly dispatchers = new Map<string, Dispatcher>();
   private readonly inFlightByOrigin = new Map<string, number>();
   private readonly concurrencyLimiter: Gradient2ConcurrencyLimiter;
@@ -314,7 +315,7 @@ export class DownstreamHttpClient {
     );
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     await this.close();
   }
 
