@@ -313,9 +313,11 @@ model IdempotencyRecord {
   completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
   expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
   actorScope         String   @default("") @map("actor_scope")
+  endUserId          String?  @map("end_user_id")
 
   @@unique([organizationId, operation, actorScope, idempotencyKey], map: "idempotency_records_scope_key")
   @@index([expiresAt], map: "idempotency_records_expires_idx")
+  @@index([organizationId, endUserId], map: "idempotency_records_subject_idx", where: raw("(end_user_id IS NOT NULL)"))
   @@ignore
   @@map("idempotency_records")
 }
@@ -561,6 +563,51 @@ model UserAccountErasureWorkflowStep {
   @@id([operationId, stepName])
   @@index([status, leaseExpiresAt], map: "user_account_erasure_steps_recovery_idx")
   @@map("user_account_erasure_steps")
+}
+
+/// Durable parent progress for Customer End-User erasure (ADR-0231, #2259).
+/// The partial unique index keeps one active workflow per subject; the
+/// `CHECK` constraints are owned by migration 0099.
+/// @owner privacy
+model EndUserErasureWorkflow {
+  operationId     String                  @id @map("operation_id")
+  organizationId  String                  @map("organization_id")
+  endUserId       String                  @map("end_user_id")
+  status          String                  @default("in_progress")
+  reason          String
+  requestedBy     String                  @map("requested_by")
+  fenceStartedAt  DateTime                @default(now()) @map("fence_started_at") @db.Timestamptz(6)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt     DateTime?               @map("completed_at") @db.Timestamptz(6)
+  steps           EndUserErasureStep[]
+
+  @@unique([organizationId, endUserId], map: "end_user_erasure_workflows_active_subject_key", where: raw("(status = ANY (ARRAY['in_progress'::text, 'action_required'::text]))"))
+  @@map("end_user_erasure_workflows")
+}
+
+/// Durable per-store progress for Customer End-User erasure (ADR-0231, #2259).
+/// @owner privacy
+model EndUserErasureStep {
+  operationId        String                 @map("operation_id")
+  environment        String
+  stepName           String                 @map("step_name")
+  status             String                 @default("pending")
+  attempts           Int                    @default(0)
+  lastErrorCode      String?                @map("last_error_code")
+  completionEvidence Json?                  @map("completion_evidence")
+  cursor             Json?
+  claimToken         BigInt                 @default(0) @map("claim_token")
+  claimedBy          String?                @map("claimed_by")
+  leaseExpiresAt     DateTime?              @map("lease_expires_at") @db.Timestamptz(6)
+  notBefore          DateTime?              @map("not_before") @db.Timestamptz(6)
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  workflow           EndUserErasureWorkflow @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction, map: "end_user_erasure_steps_workflow_fk")
+
+  @@id([operationId, environment, stepName])
+  @@index([environment, status, leaseExpiresAt], map: "end_user_erasure_steps_runnable_idx")
+  @@map("end_user_erasure_steps")
 }
 
 /// One Sandbox dispatch reservation; the advisory lock on this table's month
