@@ -40,6 +40,43 @@ describe('stripControlCharacters', () => {
     expect(stripControlCharacters(text)).toBe(text);
   });
 
+  it('drops invisible zero-width, format, filler and tag characters in values and keys', () => {
+    const codePoints = [
+      0x200b, 0x200c, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x206a, 0x206f,
+      0xfeff, 0x00ad, 0x180e, 0xfff9, 0xfffb, 0x115f, 0x1160, 0x3164, 0xffa0,
+      0xe0001, 0xe0067, 0xe007f,
+    ];
+    for (const codePoint of codePoints) {
+      const ch = String.fromCodePoint(codePoint);
+      expect(stripControlCharacters(`a${ch}b`)).toBe('ab');
+      expect(stripControlCharacters({ [`a${ch}b`]: 1 })).toEqual({ ab: 1 });
+    }
+  });
+
+  it('keeps a ZWJ that joins emoji, including past a skin-tone modifier, and drops it in plain text', () => {
+    const family = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
+    const astronaut = '\u{1f469}\u{1f3fd}\u200d\u{1f680}';
+
+    expect(stripControlCharacters(family)).toBe(family);
+    expect(stripControlCharacters(astronaut)).toBe(astronaut);
+    expect(stripControlCharacters({ [family]: 1 })).toEqual({ [family]: 1 });
+    expect(stripControlCharacters('a\u200db')).toBe('ab');
+    expect(stripControlCharacters('\u200dab\u200d')).toBe('ab');
+  });
+
+  it('drops tag characters, degrading a subdivision flag to the bare flag', () => {
+    const england =
+      '\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}';
+
+    expect(stripControlCharacters(england)).toBe('\u{1f3f4}');
+  });
+
+  it('keeps variation selectors and skin-tone modifiers', () => {
+    const text = '\u263a\ufe0f \u{1f44d}\u{1f3fd}';
+
+    expect(stripControlCharacters(text)).toBe(text);
+  });
+
   it('cleans every string and every key in a nested body and keeps other values', () => {
     const cleaned = stripControlCharacters({
       'k\u0007ey': ['x\u0007', { ['in' + RLO + 'ner']: 'y\u0000' }],

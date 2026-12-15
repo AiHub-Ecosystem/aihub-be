@@ -1,6 +1,6 @@
 # ADR-0177: Sanitize and bound AI Service grading responses
 
-- Status: Accepted by the AIHUB owner on 2026-11-20
+- Status: Accepted by the AIHUB owner on 2026-11-20; extended by #2058 (invisible zero-width, tag, format and filler characters are also removed; ZWJ is kept only where it joins two emoji)
 - Date: 2026-11-20
 - Amends: [ADR-0143](0143-public-v2-serves-ai-writing-v3-grading.md) decisions 1 and 2; [ADR-0172](0172-writing-priority-errors-in-v2-grading.md)
 - Related: [#377](https://github.com/AiHub-Ecosystem/aihub-be/issues/377)

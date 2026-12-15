@@ -16,7 +16,7 @@ export const MODEL_TEXT_MAX_LENGTH = 4_000;
 export const MODEL_QUOTE_MAX_LENGTH = 20_000;
 
 const UNTRUSTED_NOTE =
-  'Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control characters are removed. The limit counts UTF-16 code units.';
+  'Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.';
 
 function modelText(maxLength: number, options: StringOptions): TString {
   return Type.String({
