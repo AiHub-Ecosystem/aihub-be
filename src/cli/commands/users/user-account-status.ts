@@ -4,6 +4,7 @@ import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
 import { createOperatorUserAccountStatusRepository } from '@/modules/auth/public/user-account-status';
 import type {
   DisableUserAccountResult,
+  InvalidateAllOneTimeTokensResult,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsResult,
   UserAccountStatusPort,
@@ -191,7 +192,47 @@ export async function runRevokeAllRefreshSessionsCommand(
   }
 
   emit(
-    `Revoked ${result.revokedCount} refresh sessions across all accounts; recorded as ${requestId}.`,
+    `Revoked ${result.revokedCount} refresh sessions and ${result.webSessionCount} web sessions across all accounts; recorded as ${requestId}.`,
+  );
+  return result.kind;
+}
+
+export interface InvalidateAllOneTimeTokensCliInput {
+  readonly databaseUrl: string;
+  readonly actorUsername: string;
+  readonly repository?: UserAccountStatusPort;
+  readonly emit?: (line: string) => void;
+  readonly now?: () => Date;
+}
+
+export type InvalidateAllOneTimeTokensCliOutcome =
+  InvalidateAllOneTimeTokensResult['kind'];
+
+/** ADR-0263 decision 5 blanket reset of every outstanding one-time token. */
+export async function runInvalidateAllOneTimeTokensCommand(
+  input: InvalidateAllOneTimeTokensCliInput,
+): Promise<InvalidateAllOneTimeTokensCliOutcome> {
+  const { repository, emit } = await prepareStatusCommand(input);
+  const execution = await runOperatorCommand(
+    repository,
+    input.now,
+    async ({ requestId, occurredAt }) =>
+      repository.invalidateAllOneTimeTokens({
+        actorUsername: input.actorUsername,
+        requestId,
+        occurredAt,
+      }),
+  );
+  const { result, context } = execution;
+  const requestId = context.requestId;
+
+  if (result.kind === 'actor_invalid') {
+    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
+    return result.kind;
+  }
+
+  emit(
+    `Invalidated ${result.passwordResetTokens} password reset tokens, ${result.verificationTokens} verification tokens, and ${result.invitations} invitations; recorded as ${requestId}.`,
   );
   return result.kind;
 }

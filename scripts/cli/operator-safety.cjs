@@ -49,7 +49,13 @@ const MUTATION_ACTIONS = {
   ],
   'user:erase': ['erase personal data from a closed user account', 'user'],
   'session:revoke-all-refresh': [
-    'revoke all refresh sessions for all accounts',
+    'revoke all refresh and web sessions for all accounts',
+  ],
+  'token:invalidate-all': [
+    'invalidate every outstanding password-reset, verification and invitation token',
+  ],
+  'identity:cache-purge': [
+    'purge Redis identity caches (API-key, miss, tombstone and JWKS entries)',
   ],
   'email:undeliverable:remove': [
     'remove an Undeliverable Recipient listing',
@@ -121,6 +127,8 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user', 'reviewed'],
   'session:revoke-all-refresh': ['actor'],
+  'token:invalidate-all': ['actor'],
+  'identity:cache-purge': ['actor'],
   'email:undeliverable:remove': ['id', 'reason'],
   'mfa:reseal': ['deployment', 'batch-size'],
   'email:undeliverable:rekey': ['to-key'],
@@ -197,6 +205,8 @@ const COMMAND_OPTIONS = {
   'user:erase': ['user', 'reviewed'],
   'user:erasure-status': ['user'],
   'session:revoke-all-refresh': ['actor'],
+  'token:invalidate-all': ['actor'],
+  'identity:cache-purge': ['actor'],
   'email:undeliverable:list': ['status', 'limit', 'cursor'],
   'email:undeliverable:remove': ['id', 'reason'],
   'mfa:reseal': ['deployment', 'batch-size'],
@@ -222,6 +232,7 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'user:restore',
   'user:close',
   'session:revoke-all-refresh',
+  'token:invalidate-all',
 ]);
 const NATIVE_DRY_RUN_COMMANDS = new Set([
   'avatar:sweep',

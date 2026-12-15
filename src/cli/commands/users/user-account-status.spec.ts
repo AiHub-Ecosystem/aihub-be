@@ -1,6 +1,8 @@
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
+  InvalidateAllOneTimeTokensInput,
+  InvalidateAllOneTimeTokensResult,
   RestoreUserAccountInput,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
@@ -9,6 +11,7 @@ import type {
 } from '@/modules/auth/shared/application/user-account-status.port';
 import {
   runDisableUserAccountCommand,
+  runInvalidateAllOneTimeTokensCommand,
   runRestoreUserAccountCommand,
   runRevokeAllRefreshSessionsCommand,
 } from './user-account-status';
@@ -17,6 +20,7 @@ class UserAccountStatusFake implements UserAccountStatusPort {
   disableCalls: DisableUserAccountInput[] = [];
   restoreCalls: RestoreUserAccountInput[] = [];
   revokeAllCalls: RevokeAllRefreshSessionsInput[] = [];
+  invalidateAllCalls: InvalidateAllOneTimeTokensInput[] = [];
   closed = false;
 
   constructor(
@@ -41,6 +45,13 @@ class UserAccountStatusFake implements UserAccountStatusPort {
     private readonly revokeAllResult: RevokeAllRefreshSessionsResult = {
       kind: 'revoked',
       revokedCount: 15,
+      webSessionCount: 4,
+    },
+    private readonly invalidateAllResult: InvalidateAllOneTimeTokensResult = {
+      kind: 'invalidated',
+      passwordResetTokens: 3,
+      verificationTokens: 5,
+      invitations: 2,
     },
   ) {}
 
@@ -63,6 +74,13 @@ class UserAccountStatusFake implements UserAccountStatusPort {
   ): Promise<RevokeAllRefreshSessionsResult> {
     this.revokeAllCalls.push(input);
     return this.revokeAllResult;
+  }
+
+  async invalidateAllOneTimeTokens(
+    input: InvalidateAllOneTimeTokensInput,
+  ): Promise<InvalidateAllOneTimeTokensResult> {
+    this.invalidateAllCalls.push(input);
+    return this.invalidateAllResult;
   }
 
   async close(): Promise<void> {
@@ -264,7 +282,7 @@ describe('runRevokeAllRefreshSessionsCommand', () => {
     expect(repository.revokeAllCalls).toHaveLength(1);
     expect(repository.closed).toBe(true);
     expect(lines[0]).toMatch(
-      /Revoked 15 refresh sessions across all accounts; recorded as req_/,
+      /Revoked 15 refresh sessions and 4 web sessions across all accounts; recorded as req_/,
     );
   });
 
@@ -332,5 +350,46 @@ describe('runRevokeAllRefreshSessionsCommand', () => {
         emit: () => undefined,
       }),
     ).rejects.toBe(failure);
+  });
+});
+
+describe('runInvalidateAllOneTimeTokensCommand', () => {
+  it('invalidates all outstanding one-time tokens across accounts', async () => {
+    const repository = new UserAccountStatusFake();
+    const lines: string[] = [];
+    const outcome = await runInvalidateAllOneTimeTokensCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'operator_alice',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('invalidated');
+    expect(repository.invalidateAllCalls).toHaveLength(1);
+    expect(repository.closed).toBe(true);
+    expect(lines[0]).toMatch(
+      /Invalidated 3 password reset tokens, 5 verification tokens, and 2 invitations; recorded as req_/,
+    );
+  });
+
+  it('handles actor_invalid', async () => {
+    const repository = new UserAccountStatusFake(
+      undefined,
+      undefined,
+      undefined,
+      {
+        kind: 'actor_invalid',
+      },
+    );
+    const lines: string[] = [];
+    const outcome = await runInvalidateAllOneTimeTokensCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'bad_operator',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('actor_invalid');
+    expect(lines[0]).toBe('bad_operator is not an active AIHUB User Account.');
   });
 });

@@ -5,6 +5,8 @@ import {
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
+  InvalidateAllOneTimeTokensInput,
+  InvalidateAllOneTimeTokensResult,
   RestoreUserAccountInput,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
@@ -165,6 +167,12 @@ export class PostgresUserAccountStatusRepository
           where: { revokedAt: null },
           data: { revokedAt: input.occurredAt },
         });
+        // ADR-0263 decision 5: the blanket post-restore reset ends Web
+        // Sessions too, so the extended command revokes both session kinds.
+        const webSessionResult = await transaction.webSession.updateMany({
+          where: { revokedAt: null },
+          data: { revokedAt: input.occurredAt },
+        });
 
         await recordStatusAudit(transaction, {
           userAccountId: null,
@@ -177,6 +185,66 @@ export class PostgresUserAccountStatusRepository
         return {
           kind: 'revoked',
           revokedCount: refreshResult.count,
+          webSessionCount: webSessionResult.count,
+        };
+      });
+    } catch (error) {
+      rethrowDatabaseFailure(error);
+    }
+  }
+
+  /**
+   * ADR-0263 decision 5 blanket reset: every token still open in the restored
+   * database may have been consumed in the lost window, so consume them all.
+   * Invitations live in the Identity-owned table; this operator act is the
+   * one cross-module write, mirroring the single-invitation revoke's
+   * `consumedAt` close.
+   */
+  async invalidateAllOneTimeTokens(
+    input: InvalidateAllOneTimeTokensInput,
+  ): Promise<InvalidateAllOneTimeTokensResult> {
+    try {
+      return await authTransaction(this.client, async (transaction) => {
+        const actorId = await findActiveActorId(
+          transaction,
+          input.actorUsername,
+        );
+        if (actorId === undefined) {
+          return { kind: 'actor_invalid' };
+        }
+
+        const passwordResetResult =
+          await transaction.passwordResetToken.updateMany({
+            where: { consumedAt: null },
+            data: { consumedAt: input.occurredAt },
+          });
+        const verificationResult =
+          await transaction.emailVerificationToken.updateMany({
+            where: { consumedAt: null },
+            data: {
+              consumedAt: input.occurredAt,
+              consumedReason: 'superseded',
+            },
+          });
+        const invitationResult =
+          await transaction.organizationInvitation.updateMany({
+            where: { consumedAt: null },
+            data: { consumedAt: input.occurredAt },
+          });
+
+        await recordStatusAudit(transaction, {
+          userAccountId: null,
+          actorUserAccountId: actorId,
+          action: 'one_time_token.invalidated_all',
+          requestId: input.requestId,
+          occurredAt: input.occurredAt,
+        });
+
+        return {
+          kind: 'invalidated',
+          passwordResetTokens: passwordResetResult.count,
+          verificationTokens: verificationResult.count,
+          invitations: invitationResult.count,
         };
       });
     } catch (error) {

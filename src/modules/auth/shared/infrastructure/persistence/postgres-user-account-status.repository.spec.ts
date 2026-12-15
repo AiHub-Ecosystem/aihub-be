@@ -346,13 +346,14 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(result).toEqual({ kind: 'actor_invalid' });
     });
 
-    it('revokes all open refresh sessions across all accounts and creates global audit record', async () => {
+    it('revokes all open refresh and web sessions across all accounts and creates global audit record', async () => {
       const script = new ScriptedPrisma();
       script.inside = [
         [{ id: ACTOR_ID }],
         [], // SET LOCAL lock_timeout
         [], // LOCK TABLE refresh_tokens
         { count: 42 }, // refreshToken.updateMany
+        { count: 7 }, // webSession.updateMany
         { id: 'uasa_789' }, // userAccountStatusAudit.create
       ];
       const repository = new PostgresUserAccountStatusRepository(
@@ -368,6 +369,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(result).toEqual({
         kind: 'revoked',
         revokedCount: 42,
+        webSessionCount: 7,
       });
 
       expect(script.opened).toBe(1);
@@ -381,6 +383,64 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['userAccountId']).toBeNull();
       expect(auditData['actorUserAccountId']).toBe(ACTOR_ID);
       expect(auditData['action']).toBe('refresh_session.revoked_all');
+    });
+  });
+
+  describe('invalidateAllOneTimeTokens', () => {
+    it('refuses when actor is not an active account', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [[]];
+      const repository = new PostgresUserAccountStatusRepository(
+        script.client(),
+      );
+
+      const result = await repository.invalidateAllOneTimeTokens({
+        actorUsername: ACTOR_USERNAME,
+        requestId: REQUEST_ID,
+        occurredAt: NOW,
+      });
+
+      expect(result).toEqual({ kind: 'actor_invalid' });
+      expect(script.statements).toHaveLength(1);
+    });
+
+    it('consumes every outstanding password-reset, verification and invitation token', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        { count: 3 }, // passwordResetToken.updateMany
+        { count: 5 }, // emailVerificationToken.updateMany
+        { count: 2 }, // organizationInvitation.updateMany
+        { id: 'uasa_790' }, // userAccountStatusAudit.create
+      ];
+      const repository = new PostgresUserAccountStatusRepository(
+        script.client(),
+      );
+
+      const result = await repository.invalidateAllOneTimeTokens({
+        actorUsername: ACTOR_USERNAME,
+        requestId: REQUEST_ID,
+        occurredAt: NOW,
+      });
+
+      expect(result).toEqual({
+        kind: 'invalidated',
+        passwordResetTokens: 3,
+        verificationTokens: 5,
+        invitations: 2,
+      });
+      expect(script.statements.at(-1)).toMatchObject({
+        name: 'userAccountStatusAudit.create',
+        args: [
+          {
+            data: {
+              userAccountId: null,
+              actorUserAccountId: ACTOR_ID,
+              action: 'one_time_token.invalidated_all',
+            },
+          },
+        ],
+      });
     });
   });
 });

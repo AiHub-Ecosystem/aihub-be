@@ -87,6 +87,8 @@ describe('COMMAND_OPTIONS', () => {
       'user:disable',
       'user:restore',
       'session:revoke-all-refresh',
+      'token:invalidate-all',
+      'identity:cache-purge',
     ];
     for (const command of routed) {
       expect(COMMAND_OPTIONS[command]).toBeDefined();
@@ -609,6 +611,7 @@ describe('operator CLI safety', () => {
         'email:undeliverable:remove',
         'email:undeliverable:rekey',
         'idempotency:cleanup',
+        'identity:cache-purge',
         'identity:release',
         'identity:set',
         'key:create',
@@ -626,6 +629,7 @@ describe('operator CLI safety', () => {
         'registrations:sweep',
         'session:revoke-all-refresh',
         'speaking:audio-upload-sweep',
+        'token:invalidate-all',
         'usage:prune',
         'user:close',
         'user:disable',

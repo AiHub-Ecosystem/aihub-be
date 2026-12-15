@@ -73,6 +73,22 @@ export type RevokeAllRefreshSessionsResult =
   | {
       readonly kind: 'revoked';
       readonly revokedCount: number;
+      readonly webSessionCount: number;
+    }
+  | { readonly kind: 'actor_invalid' };
+
+export interface InvalidateAllOneTimeTokensInput {
+  readonly actorUsername: string;
+  readonly requestId: string;
+  readonly occurredAt: Date;
+}
+
+export type InvalidateAllOneTimeTokensResult =
+  | {
+      readonly kind: 'invalidated';
+      readonly passwordResetTokens: number;
+      readonly verificationTokens: number;
+      readonly invitations: number;
     }
   | { readonly kind: 'actor_invalid' };
 
@@ -86,5 +102,8 @@ export interface UserAccountStatusPort {
   revokeAllRefreshSessions(
     input: RevokeAllRefreshSessionsInput,
   ): Promise<RevokeAllRefreshSessionsResult>;
+  invalidateAllOneTimeTokens(
+    input: InvalidateAllOneTimeTokensInput,
+  ): Promise<InvalidateAllOneTimeTokensResult>;
   close(): Promise<void>;
 }

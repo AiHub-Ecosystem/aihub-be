@@ -148,7 +148,8 @@ export async function recordStatusAudit(
       | 'user_account.disabled'
       | 'user_account.restored'
       | 'user_account.closed'
-      | 'refresh_session.revoked_all';
+      | 'refresh_session.revoked_all'
+      | 'one_time_token.invalidated_all';
     readonly reason?: UserAccountClosureReason;
     readonly requestId: string;
     readonly occurredAt: Date;

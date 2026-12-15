@@ -6,6 +6,7 @@ import { ulid } from 'ulid';
 
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-reset/infrastructure/postgres-password-reset-token.repository';
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
@@ -15,6 +16,7 @@ import type {
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
+import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
 import {
   createTestPool,
@@ -355,13 +357,29 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
     expect(restoreAuditRows[0]?.request_id).toBe('req_restore_01');
   });
 
-  it('revokes all refresh sessions across all accounts for incident key rotation', async () => {
+  it('revokes all refresh and web sessions across all accounts for incident key rotation', async () => {
     const operatorId = await seedAccount('operator_alice', 'active');
     const user1 = await seedAccount('user_1', 'active');
     const user2 = await seedAccount('user_2', 'active');
 
     const token1 = newRefreshToken();
     const token2 = newRefreshToken();
+    const webSessionHashes = [user1, user2].map(() =>
+      createHash('sha256').update(randomBytes(32)).digest('hex'),
+    );
+    for (const [index, userId] of [user1, user2].entries()) {
+      await pool.query(
+        `INSERT INTO web_sessions (id, user_account_id, token_hash, created_at, expires_at, last_renewed_at)
+         VALUES ($1, $2, $3, $4, $5, $4)`,
+        [
+          `wbs_${ulid()}`,
+          userId,
+          webSessionHashes[index],
+          NOW,
+          new Date(NOW.getTime() + 30 * DAY),
+        ],
+      );
+    }
     await pool.query(
       `INSERT INTO refresh_tokens (id, family_id, user_account_id, token_hash, issued_at, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $5, $6)`,
@@ -388,7 +406,25 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
     expect(result).toEqual({
       kind: 'revoked',
       revokedCount: 2,
+      webSessionCount: 2,
     });
+
+    // Refresh rotation and Web Session exchange are both refused afterwards
+    // (ADR-0263 decision 5 blanket reset).
+    await expect(
+      refreshSessionRepository.rotateRefreshToken({
+        tokenId: token1.id,
+        tokenHash: token1.hash,
+        successor: newRefreshToken(token1.familyId),
+        now: NOW,
+      }),
+    ).resolves.toEqual({ kind: 'invalid', reason: 'revoked' });
+    const webSessions = new PostgresWebSessionRepository(client);
+    for (const tokenHash of webSessionHashes) {
+      await expect(
+        webSessions.findExchangeableWebSession({ tokenHash, now: NOW }),
+      ).resolves.toBeUndefined();
+    }
 
     // Check all refresh tokens revoked
     const unrevokedCount = (
@@ -411,5 +447,107 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
     expect(audit).toBeDefined();
     expect(audit?.user_account_id).toBeNull();
     expect(audit?.actor_user_account_id).toBe(operatorId);
+  });
+
+  it('invalidates every outstanding one-time token, including one consumed after the restore point', async () => {
+    const operatorId = await seedAccount('operator_alice', 'active');
+    const userId = await seedAccount('user_1', 'active');
+    const organizationId = `org_${ulid()}`;
+    await pool.query(
+      "INSERT INTO organizations (id, name, status) VALUES ($1, 'Acme', 'active')",
+      [organizationId],
+    );
+
+    // Rows exactly as a restore leaves them: created before the restore
+    // point, consumed in the lost window, open again here.
+    const passwordResetHash = createHash('sha256')
+      .update(randomBytes(32))
+      .digest('hex');
+    await pool.query(
+      `INSERT INTO password_reset_tokens (id, user_account_id, token_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        `prt_${ulid()}`,
+        userId,
+        passwordResetHash,
+        new Date(NOW.getTime() + DAY),
+        NOW,
+      ],
+    );
+    await pool.query(
+      `INSERT INTO email_verification_tokens (id, user_account_id, token_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        `evt_${ulid()}`,
+        userId,
+        createHash('sha256').update(randomBytes(32)).digest('hex'),
+        new Date(NOW.getTime() + DAY),
+        NOW,
+      ],
+    );
+    await pool.query(
+      `INSERT INTO organization_invitations (id, organization_id, email, role, invited_by, token_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, 'member', $4, $5, $6, $7)`,
+      [
+        `oiv_${ulid()}`,
+        organizationId,
+        'invitee@example.com',
+        operatorId,
+        createHash('sha256').update(randomBytes(32)).digest('hex'),
+        new Date(NOW.getTime() + DAY),
+        NOW,
+      ],
+    );
+
+    const passwordResets = new PostgresPasswordResetTokenRepository(
+      client,
+      stubEmailOutbox(),
+    );
+    await expect(
+      passwordResets.checkPasswordResetToken({
+        tokenHash: passwordResetHash,
+        now: NOW,
+      }),
+    ).resolves.toMatchObject({ kind: 'valid' });
+
+    const result = await statusRepository.invalidateAllOneTimeTokens({
+      actorUsername: 'operator_alice',
+      requestId: 'req_token_reset_01',
+      occurredAt: NOW,
+    });
+
+    expect(result).toEqual({
+      kind: 'invalidated',
+      passwordResetTokens: 1,
+      verificationTokens: 1,
+      invitations: 1,
+    });
+    await expect(
+      passwordResets.checkPasswordResetToken({
+        tokenHash: passwordResetHash,
+        now: NOW,
+      }),
+    ).resolves.toEqual({ kind: 'invalid', reason: 'consumed' });
+
+    for (const table of [
+      'password_reset_tokens',
+      'email_verification_tokens',
+      'organization_invitations',
+    ]) {
+      const open = (
+        await pool.query<{ count: string }>(
+          `SELECT count(*) FROM ${table} WHERE consumed_at IS NULL`,
+        )
+      ).rows[0]?.count;
+      expect(Number(open)).toBe(0);
+    }
+
+    const audit = (
+      await pool.query<{ user_account_id: string | null; actor: string }>(
+        "SELECT user_account_id, actor_user_account_id AS actor FROM user_account_status_audits WHERE action = 'one_time_token.invalidated_all'",
+      )
+    ).rows[0];
+    expect(audit?.user_account_id).toBeNull();
+    expect(audit?.actor).toBe(operatorId);
   });
 });

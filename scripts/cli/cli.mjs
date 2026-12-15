@@ -296,6 +296,18 @@ const revokeAllRefreshSessionsDescriptor = cliRunnerDescriptor(
   'runRevokeAllRefreshSessionsCommand',
   'revoke all refresh sessions command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runInvalidateAllOneTimeTokensCommand>} */
+const invalidateAllOneTimeTokensDescriptor = cliRunnerDescriptor(
+  'commands/users/user-account-status',
+  'runInvalidateAllOneTimeTokensCommand',
+  'invalidate all one-time tokens command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/identity-cache-purge').runIdentityCachePurgeCommand>} */
+const identityCachePurgeDescriptor = cliRunnerDescriptor(
+  'commands/identity-cache-purge',
+  'runIdentityCachePurgeCommand',
+  'identity cache purge command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientListCommand>} */
 const undeliverableRecipientListDescriptor = cliRunnerDescriptor(
   'commands/undeliverable-recipient',
@@ -374,6 +386,16 @@ async function runRestoreUserAccount(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
 async function runRevokeAllRefreshSessions(input) {
   return runCliCommand(revokeAllRefreshSessionsDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runInvalidateAllOneTimeTokensCommand>[0]} input */
+async function runInvalidateAllOneTimeTokens(input) {
+  return runCliCommand(invalidateAllOneTimeTokensDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/identity-cache-purge').runIdentityCachePurgeCommand>[0]} input */
+async function runIdentityCachePurge(input) {
+  return runCliCommand(identityCachePurgeDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/undeliverable-recipient').runUndeliverableRecipientListCommand>[0]} input */
@@ -1610,7 +1632,8 @@ async function writingEmbedOriginRemoveCommand(options) {
   });
 }
 
-// Revokes all active refresh sessions across all accounts (ADR-0158, #293).
+// Revokes all active refresh and web sessions across all accounts
+// (ADR-0158, ADR-0263 decision 5).
 /** @param {CliOptions} options */
 async function revokeAllRefreshSessionsCommand(options) {
   const actorUsername = requiredOption(options, 'actor');
@@ -1627,6 +1650,37 @@ async function revokeAllRefreshSessionsCommand(options) {
   if (outcome === 'actor_invalid') {
     usageError();
   }
+}
+
+// Blanket post-restore reset of outstanding one-time tokens (ADR-0263
+// decision 5): rows consumed in the lost window are open again here.
+/** @param {CliOptions} options */
+async function invalidateAllOneTimeTokensCommand(options) {
+  const actorUsername = requiredOption(options, 'actor');
+  const safety = await prepareOperatorMutation('token:invalidate-all', options);
+  if (safety?.previewed === true) return;
+
+  const outcome = await runInvalidateAllOneTimeTokens({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    actorUsername,
+  });
+  if (outcome === 'actor_invalid') {
+    usageError();
+  }
+}
+
+// Drops Redis identity caches after a restore (ADR-0263 decision 5). Run it
+// only once surviving quota counters are captured; quota, rate and BullMQ
+// keys are outside the purged prefixes.
+/** @param {CliOptions} options */
+async function purgeIdentityCacheCommand(options) {
+  requiredOption(options, 'actor');
+  const safety = await prepareOperatorMutation('identity:cache-purge', options);
+  if (safety?.previewed === true) return;
+
+  await runIdentityCachePurge({
+    redisUrl: process.env.REDIS_URL ?? '',
+  });
 }
 
 // Deletes Avatar objects that no record names once they are old enough
@@ -2080,6 +2134,14 @@ async function main() {
   }
   if (command === 'session:revoke-all-refresh') {
     await revokeAllRefreshSessionsCommand(options);
+    return;
+  }
+  if (command === 'token:invalidate-all') {
+    await invalidateAllOneTimeTokensCommand(options);
+    return;
+  }
+  if (command === 'identity:cache-purge') {
+    await purgeIdentityCacheCommand(options);
     return;
   }
   if (command === 'avatar:sweep') {

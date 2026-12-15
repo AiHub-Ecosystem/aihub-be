@@ -184,7 +184,11 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
 
       expect(rotation).toEqual({ kind: 'rotated', userId: rotating.userId });
       // The used predecessor, its successor, and the other family's token.
-      expect(revocation).toEqual({ kind: 'revoked', revokedCount: 3 });
+      expect(revocation).toEqual({
+        kind: 'revoked',
+        revokedCount: 3,
+        webSessionCount: 0,
+      });
       expect(await openTokens()).toBe(0);
       for (const token of [successor, other.token]) {
         await expect(rotate(refreshSessions, token)).resolves.toEqual({
@@ -206,7 +210,11 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
       () => rotate(refreshSessions, rotating.token),
     );
 
-    expect(revocation).toEqual({ kind: 'revoked', revokedCount: 1 });
+    expect(revocation).toEqual({
+      kind: 'revoked',
+      revokedCount: 1,
+      webSessionCount: 0,
+    });
     expect(rotation).toEqual({ kind: 'invalid', reason: 'revoked' });
     expect(await openTokens()).toBe(0);
   });
@@ -228,7 +236,11 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
     );
 
     expect(signedIn).toBe(true);
-    expect(revocation).toEqual({ kind: 'revoked', revokedCount: 1 });
+    expect(revocation).toEqual({
+      kind: 'revoked',
+      revokedCount: 1,
+      webSessionCount: 0,
+    });
     await expect(rotate(refreshSessions, token)).resolves.toEqual({
       kind: 'invalid',
       reason: 'revoked',
@@ -247,7 +259,11 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
       () => login(refreshSessions, userId, token),
     );
 
-    expect(revocation).toEqual({ kind: 'revoked', revokedCount: 0 });
+    expect(revocation).toEqual({
+      kind: 'revoked',
+      revokedCount: 0,
+      webSessionCount: 0,
+    });
     expect(signedIn).toBe(true);
     await expect(rotate(refreshSessions, token)).resolves.toEqual({
       kind: 'rotated',
@@ -286,7 +302,7 @@ describe('global Refresh Session revocation and concurrent rotation (#2163)', ()
 
       await expect(Promise.all([rotating, revoking])).resolves.toEqual([
         { kind: 'rotated', userId: operatorId },
-        { kind: 'revoked', revokedCount: 2 },
+        { kind: 'revoked', revokedCount: 2, webSessionCount: 0 },
       ]);
       expect(await openTokens()).toBe(0);
     } finally {
