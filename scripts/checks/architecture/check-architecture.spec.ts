@@ -1859,11 +1859,17 @@ describe('cross-module table access', () => {
       'api_keys: identity + metering',
       // Identity resolves the invitation a request was minted for.
       'auth_identities: auth + identity',
+      // #510 (ADR-0257): Metering recovers missing usage from evidence
+      // stored with completed idempotency results.
+      'idempotency_records: idempotency + metering',
       // ADR-0074: Auth asks whether the credential is still actionable.
       'organization_invitations: auth + identity',
       // Metering and Gateway read Organization policy for durable admission.
       // ADR-0222 keeps creator and grant state in the control plane.
       'organizations: gateway + identity + metering + speaking',
+      // #510 (ADR-0257): Metering recovers missing usage from evidence
+      // stored with Speaking grading jobs.
+      'speaking_grading_jobs: metering + speaking',
       // #1950: Speaking's in-flight quota count skips a job the meter charged.
       'usage_records: metering + speaking',
       // Gateway records the active operator account for operation suspension.

@@ -25,54 +25,74 @@ const record: UsageRecord = {
 };
 
 describe('PostgresUsageRepository', () => {
-  it('inserts the record directly', async () => {
-    const { client, create } = createFakePrismaMeteringClient('usageRecord');
+  it('inserts the record directly, skipping duplicates', async () => {
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
     await new PostgresUsageRepository(client).insert(record);
 
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        requestId: record.requestId,
-        organizationId: record.organizationId,
-        apiKeyId: record.apiKeyId,
-        actorId: record.actorId,
-        service: record.service,
-        operation: record.operation,
-        environment: record.environment,
-        outcome: record.outcome,
-        httpStatus: record.httpStatus,
-        errorCode: null,
-        billableRequests: record.billableRequests,
-        inputTokens: 10,
-        outputTokens: 5,
-        totalTokens: 15,
-        models: [{ provider: 'provider-y', name: 'model-x' }],
-        meteringStatus: record.meteringStatus,
-        totalMs: record.totalMs,
-        downstreamMs: record.downstreamMs,
-        aiProcessingMs: record.aiProcessingMs,
-        billingBasis: record.billingBasis,
-      },
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          requestId: record.requestId,
+          organizationId: record.organizationId,
+          apiKeyId: record.apiKeyId,
+          actorId: record.actorId,
+          service: record.service,
+          operation: record.operation,
+          environment: record.environment,
+          outcome: record.outcome,
+          httpStatus: record.httpStatus,
+          errorCode: null,
+          billableRequests: record.billableRequests,
+          inputTokens: 10,
+          outputTokens: 5,
+          totalTokens: 15,
+          models: [{ provider: 'provider-y', name: 'model-x' }],
+          meteringStatus: record.meteringStatus,
+          totalMs: record.totalMs,
+          downstreamMs: record.downstreamMs,
+          aiProcessingMs: record.aiProcessingMs,
+          billingBasis: record.billingBasis,
+          recoveredAt: null,
+        },
+      ],
+      skipDuplicates: true,
     });
   });
 
   it('stores an absent model list as SQL NULL, not a JSON null', async () => {
-    const { client, create } = createFakePrismaMeteringClient('usageRecord');
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
     const { models: _models, ...withoutModels } = record;
     await new PostgresUsageRepository(client).insert(withoutModels);
 
-    expect(create.mock.calls[0]?.[0]).toMatchObject({
-      data: { models: Prisma.DbNull },
+    expect(createMany.mock.calls[0]?.[0]).toMatchObject({
+      data: [{ models: Prisma.DbNull }],
     });
   });
 
-  it('surfaces a request-id collision instead of silently accepting it', async () => {
-    const collision = new Error('Unique constraint failed on request_id');
+  it('stamps recovered_at only on a recovered record', async () => {
+    const { client, createMany } =
+      createFakePrismaMeteringClient('usageRecord');
+    const recoveredAt = new Date('2026-12-14T00:05:00.000Z');
+    await new PostgresUsageRepository(client).insert({
+      ...record,
+      recoveredAt,
+    });
+
+    expect(createMany.mock.calls[0]?.[0]).toMatchObject({
+      data: [{ recoveredAt }],
+    });
+  });
+
+  it('surfaces a database failure instead of silently accepting it', async () => {
+    const failure = new Error('connection terminated');
     const { client } = createFakePrismaMeteringClient('usageRecord', {
-      createFails: collision,
+      createFails: failure,
     });
 
     await expect(
       new PostgresUsageRepository(client).insert(record),
-    ).rejects.toBe(collision);
+    ).rejects.toBe(failure);
   });
 });

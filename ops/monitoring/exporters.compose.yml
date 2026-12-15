@@ -9,8 +9,8 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-remote-write-receiver
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=14d
-      - --storage.tsdb.retention.size=512MB
+      - --storage.tsdb.retention.time=35d
+      - --storage.tsdb.retention.size=2GB
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./alert.rules.yml:/etc/prometheus/alert.rules.yml:ro

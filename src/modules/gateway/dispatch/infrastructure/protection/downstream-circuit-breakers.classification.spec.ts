@@ -18,7 +18,7 @@ describe('DownstreamCircuitBreakers', () => {
   let breakers: DownstreamCircuitBreakers | undefined;
 
   afterEach(() => {
-    breakers?.onModuleDestroy();
+    breakers?.onApplicationShutdown();
     breakers = undefined;
     jest.useRealTimers();
   });

@@ -136,7 +136,8 @@ assert_blocked() {
 assert_open() {
   practice_location "$1" >"$test_root/location"
   assert_lacks "$test_root/location" "$marker" "$2: practice-session route open"
-  assert_contains "$test_root/location" "proxy_pass http://127.0.0.1:$3;" "$2: route proxies to its slot"
+  assert_contains "$test_root/location" "proxy_pass http://aihub_" "$2: route proxies to its slot"
+  grep -Fq "server 127.0.0.1:$3;" "$1" || fail "$2: upstream server line carries its slot port"
 }
 
 # Production on slot A, Sandbox's assignment-aware candidate on slot B, and the
@@ -160,8 +161,8 @@ rollback_current_tier sandbox a b "$sha_old" >/dev/null 2>"$test_root/stderr" ||
 assert_equals "$(active_slot sandbox "$SANDBOX_CONFIG")" a "sandbox returned to slot A"
 assert_blocked "$SANDBOX_CONFIG" "automatic rollback"
 assert_contains "$SANDBOX_CONFIG" 'location = /v2/ielts/writing/micro-exercises {' "other Sandbox routes stay"
-assert_equals "$(grep -c 'proxy_pass http://127.0.0.1:3022' "$SANDBOX_CONFIG")" \
-  "$(($(grep -c 'proxy_pass http://127.0.0.1:3022' "$test_root/pre-assignment.conf") - 1))" \
+assert_equals "$(grep -c 'proxy_pass http://aihub_sandbox_app' "$SANDBOX_CONFIG")" \
+  "$(($(grep -c 'proxy_pass http://aihub_sandbox_app' "$test_root/pre-assignment.conf") - 1))" \
   "only the practice-session upstream is removed"
 cmp -s "$API_CONFIG" "$test_root/production.before" || fail "Production keeps its live policy"
 assert_open "$API_CONFIG" "Production practice-session route" 3021

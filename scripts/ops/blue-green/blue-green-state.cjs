@@ -12,12 +12,18 @@ const TEMPLATE_PORTS = Object.freeze({ production: 3021, sandbox: 3022 });
 
 /** @param {string} config @returns {number[]} */
 function portsInConfig(config) {
-  return Array.from(
-    config.matchAll(
-      /proxy_pass\s+http:\/\/127\.0\.0\.1:(\d+)(?:\/[^\s;]*)?\s*;/g,
+  return [
+    ...Array.from(
+      config.matchAll(
+        /proxy_pass\s+http:\/\/127\.0\.0\.1:(\d+)(?:\/[^\s;]*)?\s*;/g,
+      ),
+      (match) => Number(match[1]),
     ),
-    (match) => Number(match[1]),
-  );
+    ...Array.from(
+      config.matchAll(/^\s*server\s+127\.0\.0\.1:(\d+)\s*;/gm),
+      (match) => Number(match[1]),
+    ),
+  ];
 }
 
 /** @param {Tier} tier @param {number} port @returns {Slot} */
@@ -51,10 +57,15 @@ function renderNginxConfig(template, tier, slot) {
     throw new Error(`${tier} nginx template does not match its slot-A port`);
   }
 
-  return template.replace(
-    /proxy_pass(\s+)http:\/\/127\.0\.0\.1:\d+/g,
-    `proxy_pass$1http://127.0.0.1:${targetPort}`,
-  );
+  return template
+    .replace(
+      /proxy_pass(\s+)http:\/\/127\.0\.0\.1:\d+/g,
+      `proxy_pass$1http://127.0.0.1:${targetPort}`,
+    )
+    .replace(
+      /^(\s*server\s+)127\.0\.0\.1:\d+(\s*;)/gm,
+      `$1127.0.0.1:${targetPort}$2`,
+    );
 }
 
 /** @param {{apiTemplate: string, sandboxTemplate: string, currentApi: string, currentSandbox: string, tier: Tier, nextSlot: Slot, sandboxEnabled: boolean}} options */

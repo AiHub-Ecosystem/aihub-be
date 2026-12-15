@@ -33,6 +33,12 @@ export function createFakePrismaMeteringClient(
     }
     return {};
   });
+  const createMany = jest.fn(async (_args: unknown) => {
+    if (options.createFails !== undefined) {
+      throw options.createFails;
+    }
+    return { count: 1 };
+  });
   const client = {
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
@@ -40,11 +46,11 @@ export function createFakePrismaMeteringClient(
           if (text.includes('set_config')) return [];
           return [];
         },
-        [delegate]: { create },
+        [delegate]: { create, createMany },
       }),
-    [delegate]: { create },
+    [delegate]: { create, createMany },
   } as unknown as PrismaClient;
-  return { client: client as PrismaMeteringClient, create };
+  return { client: client as PrismaMeteringClient, create, createMany };
 }
 
 export class FakeUsageRepository implements UsageRepositoryPort {

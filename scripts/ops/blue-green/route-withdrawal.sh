@@ -17,6 +17,8 @@ route_config_slot() {
   mapfile -t upstreams < <(sed -nE \
     -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
     -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
     "$config" | sort -u)
   [[ "${#upstreams[@]}" == 1 ]] || return 1
   upstream="${upstreams[0]}"
@@ -90,6 +92,8 @@ probe_slot_health() {
   mapfile -t upstreams < <(sed -nE \
     -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
     -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
     "$config" | sort -u)
   if [[ "${#upstreams[@]}" != 1 ]]; then
     printf 'unknown\n'

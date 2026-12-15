@@ -6,7 +6,7 @@ This runbook covers the host, container, shared PostgreSQL, Redis, and TLS signa
 
 The shared stack's non-secret source of truth is the private [aihub-monitoring-config repository](https://github.com/AiHub-Ecosystem/aihub-monitoring-config). The host's environment and mounted secret files are restored from Vault and stay outside that checkout. The clean-host runbook is below. On 2026-11-05 the owner confirmed that its rehearsal met the four-hour objective; that rehearsal predates Loki/Alloy and is not evidence for the expanded objective. Attach a new dated start/finish log and measured RTO to #237.
 
-The monitoring data volumes are local. A lost monitoring host means complete loss of retained Prometheus, Tempo, and Loki history; this recovery plan does not restore history. Loki has no off-host backup. The tracked settings and 2026-10-27 deployment evidence show 30 days for the shared Prometheus, 14 days/512 MB for AIHUB Prometheus, and 48 hours for Tempo. These are retention limits, not backups.
+The monitoring data volumes are local. A lost monitoring host means complete loss of retained Prometheus, Tempo, and Loki history; this recovery plan does not restore history. Loki has no off-host backup. The tracked settings and 2026-10-27 deployment evidence show 30 days for the shared Prometheus, 35 days/2 GB for AIHUB Prometheus (ADR-0261; measured 2026-12-14), and 48 hours for Tempo. These are retention limits, not backups.
 
 The clean-host recovery objective is four hours from declaring the monitoring host lost. Complete recovery means expected targets are healthy, rules are loaded and evaluating, Grafana and OTLP HTTPS are ready, Grafana login works, Tempo and Loki are ready, a healthy Alloy log path ships Production and Sandbox logs, and a controlled Sandbox alert reaches its configured route. A controlled post-recovery log record must be searchable and correlate by request ID to its Tempo trace and usage record. The objective excludes history restoration. The owner confirmed on 2026-11-05 that the earlier rehearsal met the old objective; it predates Loki/Alloy and does not establish this expanded RTO. #826 separately owns the monitoring-host reboot drill. The monitoring-host owner register is tracked in [#362](https://github.com/AiHub-Ecosystem/aihub-be/issues/362); the linked joint-host-loss recovery work is tracked in [#454](https://github.com/AiHub-Ecosystem/aihub-be/issues/454).
 
@@ -294,6 +294,15 @@ Speaking `grading-json` audio URL policy refusals. Its bounded reasons are
 no Organization ID, URL, or object-key label and is separate from the
 admission-only `aihub_rejected_total`.
 
+`/metrics` also exposes `aihub_idempotency_unstored_results_total{reason}` for
+results the AI Service returned that completion storage gave up on
+(ADR-0256, #498). Its bounded reasons are `foreground_retries_exhausted`,
+`background_retries_exhausted`, and `mark_failed_failed`; the last means the
+row was also left `pending`, which needs investigation rather than waiting
+for expiry. Each increment logs `idempotency_result_unstored` with the
+reason, request ID, and operation only — never a result body or an
+idempotency key.
+
 `aihub_auth_web_session_client_secret_failures_total` has no labels and counts
 every Web Session client-secret refusal (#437 TM-04); see
 [Web Session client-secret rejections](#web-session-client-secret-rejections).
@@ -336,13 +345,19 @@ The SSH tunnel image creates a passwd entry for that monitoring UID/GID because 
 
 ## Resource ceilings
 
-| Host       | Services                                                                 | Memory ceiling | CPU ceiling |                             Persistent metrics |
-| ---------- | ------------------------------------------------------------------------ | -------------: | ----------: | ---------------------------------------------: |
-| Production | AIHUB app container                                                      |        768 MiB |    1.50 CPU |                                           None |
-| Production | node_exporter, cAdvisor, postgres_exporter                               |        384 MiB |    0.45 CPU |                                           None |
-| Monitoring | Prometheus, node_exporter, Redis exporter, blackbox exporter, SSH tunnel |        512 MiB |    0.70 CPU | 512 MiB TSDB retention-size target and 14 days |
+| Host       | Services                                                                 | Memory ceiling | CPU ceiling |                          Persistent metrics |
+| ---------- | ------------------------------------------------------------------------ | -------------: | ----------: | ------------------------------------------: |
+| Production | AIHUB app container                                                      |        768 MiB |    1.50 CPU |                                        None |
+| Production | node_exporter, cAdvisor, postgres_exporter                               |        384 MiB |    0.45 CPU |                                        None |
+| Monitoring | Prometheus, node_exporter, Redis exporter, blackbox exporter, SSH tunnel |        512 MiB |    0.70 CPU | 2 GB TSDB retention-size budget and 35 days |
 
-Memory/CPU are hard container ceilings approved for this rollout. The app exports `aihub_process_cpu_seconds_total`, a label-free counter of Node process user and system CPU seconds; its five-minute rate is CPU cores. `AIHUBProcessCpuNearLimit` warns when one Production or Sandbox process sustains 1.2 CPU (80% of the 1.5 CPU ceiling) for five minutes, matching the capacity benchmark's headroom threshold. It measures the Node process, not aggregate host CPU. TSDB retention size bounds stored blocks but is not a filesystem quota; WAL can add disk usage. Record observed `docker stats` and host memory/disk before considering the budget satisfied.
+Memory/CPU are hard container ceilings approved for this rollout. The app exports `aihub_process_cpu_seconds_total`, a label-free counter of Node process user and system CPU seconds; its five-minute rate is CPU cores. `AIHUBProcessCpuNearLimit` warns when one Production or Sandbox process sustains 1.2 CPU (80% of the 1.5 CPU ceiling) for five minutes, matching the capacity benchmark's headroom threshold. It measures the Node process, not aggregate host CPU. TSDB retention size bounds stored blocks but is not a filesystem quota; WAL can add disk usage. The disk budget for AIHUB Prometheus is 2 GB plus its WAL (ADR-0261); `AIHUBHostDiskAbove80Percent` remains the filesystem guard. On 2026-12-14 the TSDB held 424 MB for about 14 days (about 30 MB per day) against a 512 MB cap, and the root filesystem was 96 GB with 36 GB free. Record observed `docker stats` and host memory/disk before considering the budget satisfied.
+
+<a id="prometheus-retention"></a>
+
+### Prometheus retention
+
+`prometheus-aihub` runs with `--storage.tsdb.retention.time=35d` and `--storage.tsdb.retention.size=2GB` (ADR-0261, #1960). The time limit is the 30-day SLO window plus five days of margin. The size budget is about twice the projected 35-day size and is a guard, not a target: if it is reached, Prometheus deletes the oldest blocks early, which shortens the measured window and makes an objective read "at target" on partial data. That event is therefore alerted, not silent: `prometheus-aihub` scrapes itself as job `aihub-prometheus`, and `AIHUBPrometheusRetentionBySize` (warning) fires when `increase(prometheus_tsdb_size_retentions_total[1h]) > 0`. Until the raised retention fills the full window (about 16 days after deployment), objectives report unknown — see the coverage query in [the SLO document](slo.md#coverage).
 
 ## Secrets and data boundaries
 
@@ -431,6 +446,42 @@ Use the cAdvisor `name` label to identify the affected `aihub...` container, the
 ### Process CPU
 
 `AIHUBProcessCpuNearLimit` fires per Production or Sandbox target when the rate of `aihub_process_cpu_seconds_total` is at least 1.2 cores for five minutes. Check the `job` and `instance` labels, compare with event-loop lag and request load, and inspect recent workload or deployment changes. The signal measures Node process CPU; use `docker stats` to inspect the whole container.
+
+### Unmetered results
+
+`AIHUBUnmeteredResultsPresent` fires when `aihub_unmetered_results` stays above zero for fifteen minutes. The gauge is computed at scrape time from results AIHUB stored and can serve whose original Metering record is missing and which the recovery sweep (ADR-0257, #510) cannot write. It carries one series per reason:
+
+| Reason                   | Meaning                                                                                                                              | Resolution                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `closed_month`           | The result's billing month is already closed, so the sweep never writes into it.                                                     | Record a billing adjustment in the next open month naming the closed period, with `billing:adjust` (below).                                                                                                                                        |
+| `write_failed_after_1h`  | The result committed over an hour ago and the sweep's write is still failing.                                                        | Check PostgreSQL health and the `unmetered_result_recovery_failed` log event first; once writes succeed the sweep recovers the row on its next tick. If the evidence row is gone or the month closes meanwhile, resolve with a billing adjustment. |
+| `expiring_without_usage` | An idempotency record has under an hour before expiry and still has no usage row; after expiry the result can no longer be replayed. | Act before expiry: confirm the sweep can write (see `write_failed_after_1h`), and if the write cannot land in time, resolve with a billing adjustment naming the request ID.                                                                       |
+
+To list the affected requests for one reason, query the stored evidence whose request ID has no `usage_records` row, for example for idempotency records:
+
+```sql
+SELECT request_id, operation, completed_at, expires_at,
+       metering_evidence->>'organizationId' AS organization_id
+FROM idempotency_records
+WHERE state = 'completed'
+  AND metering_evidence IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM usage_records
+    WHERE request_id = metering_evidence->>'requestId'
+  )
+ORDER BY completed_at;
+```
+
+Speaking grading jobs follow the same shape over `speaking_grading_jobs` (`status IN ('succeeded', 'failed')`, evidenced by `job_id`). Resolve each unrecoverable result with an operator billing adjustment in the next open month (ADR-0097); never edit `usage_records` by hand:
+
+```text
+billing:adjust --id <badj_ULID> --org <organization_id> --month YYYY-MM \
+  --operation <operation> --requests +1 \
+  --reason "unmetered result <request_id>: recovery cannot write to closed month" \
+  --actor <username> --request-ids <request_id>
+```
+
+The adjustment `--id` is the retry identity: reuse the same ID with the same values when the acknowledgement is uncertain. After the adjustment, the gauge series returns to zero once the stored row expires or is cleaned up; a closed-month series stays until the idempotency record or speaking job is retired.
 
 ### PostgreSQL
 

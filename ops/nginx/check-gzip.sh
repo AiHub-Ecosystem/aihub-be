@@ -24,6 +24,24 @@ for config in aihub-api.conf sandbox.conf; do
     printf '%s must route both server blocks to the AIHUB access log.\n' "$config" >&2
     exit 1
   fi
+  # Edge flood limits and upstream keepalive (#455): a limit zone and a
+  # keepalive upstream must be defined once per file, every refusal must
+  # answer 429 through the internal location, and Connection must be
+  # cleared so HTTP/1.1 keepalive to the application is not defeated.
+  for directive in 'limit_req_status 429;' 'limit_conn_status 429;' \
+    'error_page 429 = /__aihub/rate-limited;' 'proxy_set_header Connection "";' \
+    'keepalive 32;'; do
+    if ! grep -Fq "$directive" "$repo_root/ops/nginx/$config"; then
+      printf '%s must carry %s (#455).\n' "$config" "$directive" >&2
+      exit 1
+    fi
+  done
+  for zone in 'rate=600r/m;' 'rate=30r/m;'; do
+    if ! grep -Fq "$zone" "$repo_root/ops/nginx/$config"; then
+      printf '%s must define its %s edge zone (#455).\n' "$config" "$zone" >&2
+      exit 1
+    fi
+  done
 done
 
 sed "s#/var/log/aihub-access.log#$tmp/aihub-access.log#g" \
@@ -179,7 +197,10 @@ sed \
 # The same Sandbox block, trusting the loopback peer in place of Cloudflare's
 # ranges, stands in for an edge peer (#2416). The real blocks above keep the
 # committed ranges, so a loopback request to them is a direct, non-edge caller.
+# Its zones and upstream are renamed so this copy can share one http context
+# with the real Sandbox block (#455).
 sed \
+  -e 's/aihub_sandbox/aihub_sandbox_edge/g' \
   -e '/ssl_certificate/d' \
   -e '/include \/etc\/letsencrypt\/options-ssl-nginx.conf/d' \
   -e '/ssl_dhparam/d' \
@@ -458,5 +479,78 @@ node -e '
     if (forwarded?.realIp !== caller || forwarded?.forwardedFor !== forwardedFor || logged?.client_ip !== caller) {
       throw new Error(`${path}: expected caller ${caller}, got ${JSON.stringify({ forwarded, logged })}`);
     }
+  }
+' "$tmp/upstream-headers.jsonl" "$tmp/aihub-access.log"
+
+# Edge flood limits (#455), exercised last because they spend the edge
+# block's auth-zone budget. The edge block trusts the loopback peer, so
+# CF-Connecting-IP picks the limited address: one address floods the
+# unauthenticated login route past burst 20 at 30/min and is refused at
+# the edge with the application envelope, while a second address keeps
+# being served. Refused requests never reach the stub upstream.
+: > "$tmp/rate-limited.codes"
+for _ in $(seq 1 60); do
+  code="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+    -H 'CF-Connecting-IP: 198.51.100.21' -X POST \
+    http://127.0.0.1:18086/v1/auth/login)"
+  printf '%s\n' "$code" >> "$tmp/rate-limited.codes"
+done
+grep -Fxq '429' "$tmp/rate-limited.codes" || {
+  printf 'edge flood produced no 429; codes follow\n' >&2
+  cat "$tmp/rate-limited.codes" >&2
+  exit 1
+}
+curl --silent --show-error -D "$tmp/rate-limited.headers" -o "$tmp/rate-limited.json" \
+  -H 'CF-Connecting-IP: 198.51.100.21' -X POST \
+  http://127.0.0.1:18086/v1/auth/login
+for pattern in '^HTTP/1\.1 429 ' '^Retry-After: 60' '^X-AIHUB-Edge-Block: rate-limited' \
+  '^Content-Type: application/json'; do
+  grep -Eiq "$pattern" "$tmp/rate-limited.headers" || {
+    printf 'edge refusal headers missing %s; headers follow\n' "$pattern" >&2
+    cat "$tmp/rate-limited.headers" >&2
+    exit 1
+  }
+done
+node -e '
+  const { readFileSync } = require("node:fs");
+  const payload = JSON.parse(readFileSync(process.argv[1], "utf8"));
+  const error = payload.error ?? {};
+  if (error.code !== "RATE_LIMITED" ||
+      error.message !== "Too many requests" ||
+      error.retryable !== true ||
+      error.retry_after_ms !== 60000 ||
+      !/^[0-9a-f]{32}$/.test(error.request_id ?? "")) {
+    throw new Error(`Unexpected edge rate-limit envelope: ${JSON.stringify(payload)}`);
+  }
+' "$tmp/rate-limited.json"
+second_code="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+  -H 'CF-Connecting-IP: 198.51.100.22' -X POST \
+  http://127.0.0.1:18086/v1/auth/login)"
+test "$second_code" = 200 || {
+  printf 'second address got %s, expected 200\n' "$second_code" >&2
+  exit 1
+}
+direct_code="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+  -H 'Host: sandbox.aihubproduction.com' \
+  http://127.0.0.1:18086/__aihub/rate-limited)"
+test "$direct_code" = 404 || {
+  printf 'direct rate-limited location got %s, expected 404\n' "$direct_code" >&2
+  exit 1
+}
+node -e '
+  const { readFileSync } = require("node:fs");
+  const read = (path) => readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const upstream = read(process.argv[1]);
+  const access = read(process.argv[2]);
+  const refused = access.filter((record) =>
+    record.path === "/v1/auth/login" && record.status === 429 &&
+    record.client_ip === "198.51.100.21");
+  if (refused.length === 0) {
+    throw new Error("edge refusals missing from the AIHUB access log");
+  }
+  const reachedUpstream = upstream.filter((record) => record.url === "/v1/auth/login");
+  if (reachedUpstream.length >= 60 ||
+      !reachedUpstream.some((record) => record.realIp === "198.51.100.22")) {
+    throw new Error(`flood reached the upstream ${reachedUpstream.length} times; the second address was not served`);
   }
 ' "$tmp/upstream-headers.jsonl" "$tmp/aihub-access.log"

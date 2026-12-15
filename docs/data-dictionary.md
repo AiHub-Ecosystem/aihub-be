@@ -17,7 +17,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | AuthRegistrationAttemptCounter      | auth        | 5       |
 | EmailDailySendBudget                | auth        | 7       |
 | EmailVerificationToken              | auth        | 12      |
-| IdempotencyRecord                   | idempotency | 12      |
+| IdempotencyRecord                   | idempotency | 13      |
 | OrganizationAuditEvent              | identity    | 14      |
 | OrganizationIdentityConfig          | identity    | 13      |
 | OrganizationInvitation              | identity    | 11      |
@@ -42,7 +42,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | SpeakingAudioAsset                  | speaking    | 9       |
 | SpeakingAudioPublicationProtocol    | speaking    | 2       |
 | SpeakingAudioPublicationReservation | speaking    | 12      |
-| SpeakingGradingJob                  | speaking    | 27      |
+| SpeakingGradingJob                  | speaking    | 28      |
 | SpeakingV2ResultOwnership           | speaking    | 7       |
 | SpeakingAudioUploadIntent           | speaking    | 12      |
 | WritingPracticeSessionAssignment    | gateway     | 4       |
@@ -50,7 +50,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
-| UsageRecord                         | metering    | 21      |
+| UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
 | UserAccount                         | auth        | 26      |
 | UserAvatar                          | avatar      | 7       |
@@ -264,6 +264,7 @@ Owner: `idempotency`
 | requestId          | String    | @map("request_id")                                    |
 | responseStatus     | Int?      | @map("response_status")                               |
 | responseBody       | Json?     | @map("response_body")                                 |
+| meteringEvidence   | Json?     | @map("metering_evidence")                             |
 | createdAt          | DateTime  | @default(now()) @map("created_at") @db.Timestamptz(6) |
 | completedAt        | DateTime? | @map("completed_at") @db.Timestamptz(6)               |
 | expiresAt          | DateTime  | @map("expires_at") @db.Timestamptz(6)                 |
@@ -668,6 +669,7 @@ Owner: `speaking`
 | leaseExpiresAt         | DateTime? | @map("lease_expires_at") @db.Timestamptz(6)           |
 | dispatchStartedAt      | DateTime? | @map("dispatch_started_at") @db.Timestamptz(6)        |
 | result                 | Json?     | @db.JsonB                                             |
+| meteringEvidence       | Json?     | @db.JsonB @map("metering_evidence")                   |
 | errorCode              | String?   | @map("error_code")                                    |
 | errorMessage           | String?   | @map("error_message")                                 |
 | errorRetryable         | Boolean?  | @map("error_retryable")                               |
@@ -779,29 +781,30 @@ Owner: `writing`
 
 Owner: `metering`
 
-| Column           | Type     | Attributes                                            |
-| ---------------- | -------- | ----------------------------------------------------- |
-| requestId        | String   | @id @map("request_id")                                |
-| organizationId   | String   | @map("organization_id")                               |
-| apiKeyId         | String   | @map("api_key_id")                                    |
-| actorId          | String?  | @map("actor_id")                                      |
-| service          | String   |                                                       |
-| operation        | String   |                                                       |
-| environment      | String   |                                                       |
-| outcome          | String   |                                                       |
-| httpStatus       | Int      | @map("http_status")                                   |
-| errorCode        | String?  | @map("error_code")                                    |
-| billableRequests | Int      | @default(0) @map("billable_requests")                 |
-| inputTokens      | Int?     | @map("input_tokens")                                  |
-| outputTokens     | Int?     | @map("output_tokens")                                 |
-| totalTokens      | Int?     | @map("total_tokens")                                  |
-| models           | Json?    |                                                       |
-| meteringStatus   | String   | @map("metering_status")                               |
-| totalMs          | Int      | @map("total_ms")                                      |
-| downstreamMs     | Int?     | @map("downstream_ms")                                 |
-| aiProcessingMs   | Int?     | @map("ai_processing_ms")                              |
-| createdAt        | DateTime | @default(now()) @map("created_at") @db.Timestamptz(6) |
-| billingBasis     | String   | @default("response") @map("billing_basis")            |
+| Column           | Type      | Attributes                                            |
+| ---------------- | --------- | ----------------------------------------------------- |
+| requestId        | String    | @id @map("request_id")                                |
+| organizationId   | String    | @map("organization_id")                               |
+| apiKeyId         | String    | @map("api_key_id")                                    |
+| actorId          | String?   | @map("actor_id")                                      |
+| service          | String    |                                                       |
+| operation        | String    |                                                       |
+| environment      | String    |                                                       |
+| outcome          | String    |                                                       |
+| httpStatus       | Int       | @map("http_status")                                   |
+| errorCode        | String?   | @map("error_code")                                    |
+| billableRequests | Int       | @default(0) @map("billable_requests")                 |
+| inputTokens      | Int?      | @map("input_tokens")                                  |
+| outputTokens     | Int?      | @map("output_tokens")                                 |
+| totalTokens      | Int?      | @map("total_tokens")                                  |
+| models           | Json?     |                                                       |
+| meteringStatus   | String    | @map("metering_status")                               |
+| totalMs          | Int       | @map("total_ms")                                      |
+| downstreamMs     | Int?      | @map("downstream_ms")                                 |
+| aiProcessingMs   | Int?      | @map("ai_processing_ms")                              |
+| createdAt        | DateTime  | @default(now()) @map("created_at") @db.Timestamptz(6) |
+| billingBasis     | String    | @default("response") @map("billing_basis")            |
+| recoveredAt      | DateTime? | @map("recovered_at") @db.Timestamptz(6)               |
 
 ## UndeliveredResponse
 

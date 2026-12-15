@@ -28,7 +28,9 @@ const response = readFileSync(
 function exerciseInput(sessionId: string) {
   return {
     session_id: sessionId,
-    exercise_index: 1,
+    // The captured fixture is a gap_filling exercise; its plan places
+    // gap_filling at index 2 (#2203 plan-index coherence).
+    exercise_index: 2,
     topic: 'Environment',
     writing_task: 2,
     criterion: 'coherence_cohesion',
@@ -134,7 +136,7 @@ function slot(
       );
     },
     async close() {
-      breakers.onModuleDestroy();
+      breakers.onApplicationShutdown();
       await Promise.all([client.close(), agent.close()]);
     },
   };

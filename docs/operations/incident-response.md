@@ -52,8 +52,8 @@ public repository. The sheet there must hold one reachable route for each row.
 
 ## What counts as an incident
 
-Declare an incident for any of these. No SLOs are defined yet (#292); when they
-are, a fast burn-rate alert is added here.
+Declare an incident for any of these. A fast burn-rate alert from the
+[SLO document](slo.md) is one of them.
 
 - A critical alert from the catalog, or `AIHUBEdgeProbeFailed`.
 - Grading or authentication fails for customers: repeated 5xx on one operation,

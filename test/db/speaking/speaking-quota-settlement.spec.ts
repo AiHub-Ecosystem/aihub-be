@@ -24,7 +24,10 @@ import type { NewSpeakingGradingJob } from '@/modules/speaking/grading-jobs/appl
 import { hasSpeakingQuotaRoom } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.policy';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 
-import { speakingResult } from '../../support/speaking/speaking-grading-jobs.fixtures';
+import {
+  meteringEvidenceForJob,
+  speakingResult,
+} from '../../support/speaking/speaking-grading-jobs.fixtures';
 import {
   sandboxTestRedisUrl,
   testDatabaseUrl,
@@ -135,6 +138,7 @@ async function createSucceededJob(
     jobId: job.jobId,
     result: speakingResult(),
     completedAt: NOW,
+    meteringEvidence: meteringEvidenceForJob(job),
   });
   return job;
 }

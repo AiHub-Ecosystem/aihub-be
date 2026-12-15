@@ -16,8 +16,10 @@ export type MeteringStatus =
 /**
  * Which event a Metering record bills (ADR-0097). `response` is the request
  * the caller received an answer to. `background_completion` is the one charge
- * for a grading AIHUB finished after it had already answered `504`; the
- * `504` record itself stays a `response` and stays non-billable.
+ * for a grading AIHUB finished after it had already answered `504` — and,
+ * since ADR-0256, also the non-billable settlement (`billable_requests = 0`)
+ * for a background result whose storage gave up; the `504` record itself
+ * stays a `response` and stays non-billable.
  */
 export type BillingBasis = 'response' | 'background_completion';
 
@@ -93,6 +95,35 @@ export interface MeteringFinalizerPort {
    * never rejects into the request path.
    */
   recordUndeliveredResponse(input: UndeliveredResponseRecord): Promise<void>;
+}
+
+/**
+ * The Metering evidence stored with a result (ADR-0257, #510): everything
+ * the recovery sweep needs to rebuild the original `usage_records` row when
+ * the normal finalization write was lost or the process died before it. It
+ * is the finalizer input in its JSON form (`occurredAt` is an ISO string),
+ * plus the billable flag the sweep must write: 1 only when the caller can
+ * read the result, 0 for a late completion on a job already ended `failed`.
+ */
+export interface StoredMeteringEvidence {
+  readonly requestId: string;
+  readonly organizationId: string;
+  readonly apiKeyId: string;
+  readonly actorId?: string;
+  readonly operation: OperationId;
+  readonly environment: string;
+  readonly outcome: MeteringOutcome;
+  readonly httpStatus: number;
+  readonly usage?: MeteringUsage;
+  readonly models?: readonly MeteringModel[];
+  readonly downstreamMs?: number;
+  readonly aiProcessingMs?: number;
+  readonly totalMs: number;
+  readonly occurredAt: string;
+  readonly billingBasis: BillingBasis;
+  readonly modelCalled: boolean;
+  readonly quotaUnverified?: boolean;
+  readonly billableRequests: 0 | 1;
 }
 
 export const METERING_FINALIZER = Symbol('METERING_FINALIZER');

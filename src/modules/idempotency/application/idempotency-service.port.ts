@@ -1,3 +1,4 @@
+import type { AppError } from '@/common/errors/app-error';
 import type { IdempotencyEnvironment } from './idempotency-fingerprint';
 import type { IdempotencyOperation } from './idempotency-operation';
 import type { CompletedIdempotencyReplay } from './idempotency-repository.port';
@@ -27,7 +28,22 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
   readonly signal: AbortSignal;
   readonly deadlineAt: Date;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
+  /**
+   * Snapshots the Metering evidence stored with the result (#510, ADR-0257).
+   * Called at completion with the result being stored; its return value is
+   * written to the same row by the same statement that completes the
+   * record. Absent for operations that store no metered result.
+   */
+  readonly storeMeteringEvidence?: StoreMeteringEvidence;
 };
+
+export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';
+
+export type StoreMeteringEvidence = (
+  result: unknown,
+  completion: MeteringEvidenceCompletion,
+  completedAt: Date,
+) => unknown;
 
 export type CompletedReplayLookupInput = IdempotencyScopeFields & {
   readonly organizationId: string | null;
@@ -46,6 +62,14 @@ export interface IdempotencyBackgroundLifecycle {
    * `settled`, so a shutdown drain also waits for what it does.
    */
   completed?(): void | Promise<void>;
+  /**
+   * The work outlived its response and produced a result, but storing that
+   * result failed for good (ADR-0256). Called at most once, before
+   * `settled`, with the error the foreground caller would have received.
+   * The result stays unstored and unbillable; the hook only records that
+   * the provider ran.
+   */
+  failed?(error: AppError): void | Promise<void>;
 }
 
 export interface IdempotencyWorkContext {

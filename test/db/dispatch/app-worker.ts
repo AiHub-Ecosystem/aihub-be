@@ -52,6 +52,10 @@ export async function startWorker(configuration: {
   /** Replaces every production-scope PostgreSQL URL, e.g. with a fault proxy. */
   readonly databaseUrl?: string;
   readonly runtimeDatabaseScope?: 'production' | 'sandbox';
+  /** Extra child environment, e.g. to shape the downstream contract. */
+  readonly env?: Readonly<Record<string, string>>;
+  /** The worker body the child runs; defaults to the crash worker. */
+  readonly workerSpec?: string;
 }): Promise<TestWorker> {
   const controlPlaneUrl = configuration.databaseUrl ?? testDatabaseUrl();
   const worker = spawn(
@@ -62,7 +66,10 @@ export async function startWorker(configuration: {
       'jest.config.db-worker.cjs',
       '--runInBand',
       '--runTestsByPath',
-      join(__dirname, 'dispatch-attempt-crash.worker.spec.ts'),
+      join(
+        __dirname,
+        configuration.workerSpec ?? 'dispatch-attempt-crash.worker.spec.ts',
+      ),
     ],
     {
       cwd: process.cwd(),
@@ -85,6 +92,7 @@ export async function startWorker(configuration: {
         AIHUB_STAGING_HOST: 'api.staging.test',
         AIHUB_DEVELOPMENT_HOST: 'api.development.test',
         AIHUB_SANDBOX_HOST: 'api.sandbox.test',
+        ...configuration.env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -135,8 +143,13 @@ export async function startWorker(configuration: {
     child: worker,
     url: `http://127.0.0.1:${port}`,
     async stop() {
-      if (worker.exitCode !== null || worker.signalCode !== null) return;
-      const exited = once(worker, 'exit');
+      const exited = new Promise<void>((resolve) => {
+        if (worker.exitCode !== null || worker.signalCode !== null) {
+          resolve();
+          return;
+        }
+        worker.once('exit', () => resolve());
+      });
       worker.kill('SIGTERM');
       await exited;
     },

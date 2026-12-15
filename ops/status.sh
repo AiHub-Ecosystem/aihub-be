@@ -31,6 +31,8 @@ active_upstream() {
   mapfile -t upstreams < <(sed -nE \
     -e 's#^[[:space:]]*proxy_pass http://(127\.0\.0\.1:[0-9]+)(/[^;[:space:]]*)?;.*#\1#p' \
     -e 's#^[[:space:]]*proxy_pass http://(unix:[^[:space:];:]+)(:/[^;[:space:]]*)?;.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(127\.0\.0\.1:[0-9]+);.*#\1#p' \
+    -e 's#^[[:space:]]*server[[:space:]]+(unix:[^[:space:];]+);.*#\1#p' \
     "$config" | sort -u)
   [ "${#upstreams[@]}" -eq 1 ] || return 1
   printf '%s\n' "${upstreams[0]}"

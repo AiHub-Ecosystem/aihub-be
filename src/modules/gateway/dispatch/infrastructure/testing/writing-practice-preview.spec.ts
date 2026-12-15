@@ -157,7 +157,7 @@ describe('Writing practice session preview upstream', () => {
         expect(result.operation).toBe(operation);
         agent.assertNoPendingInterceptors();
       } finally {
-        breakers.onModuleDestroy();
+        breakers.onApplicationShutdown();
         await agent.close();
       }
     },

@@ -32,6 +32,7 @@ import type {
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
+import { storeMeteringEvidenceForRequest } from '@/modules/metering/public/stored-metering-evidence';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import {
   type AdmitGradedRequestInput,
@@ -40,6 +41,7 @@ import {
   gradedAdmissionRefusal,
 } from './admit-graded-request';
 import { findCompletedWritingReplay } from './completed-writing-replay';
+import { dispatchResultEvidence } from './dispatch-result-evidence';
 import {
   GRADED_PIPELINE_COMPLETION,
   type GradedPipelineContext,
@@ -304,6 +306,21 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
               inner: permit,
             });
 
+      // The evidence rides with the stored result (#510, ADR-0257): the
+      // idempotency completion snapshots it from this request's evidence
+      // and the dispatch result, so a lost finalization write or a process
+      // death after completion can be recovered without another dispatch.
+      const requestEvidence = metering.evidence;
+      const storeMeteringEvidence =
+        OPERATION_CATALOG[operation].idempotency === 'none' ||
+        requestEvidence === undefined
+          ? undefined
+          : storeMeteringEvidenceForRequest({
+              evidence: requestEvidence,
+              requestId: context.requestId,
+              receivedAt: context.receivedAt,
+            });
+
       const result = await this.orchestrator.execute({
         operation,
         input: prepared.input,
@@ -311,7 +328,13 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         receivedAt: context.receivedAt,
         signal: context.signal,
         onDispatchStart: () => context.markAdmission(),
-        onAiServiceResultAvailable: () => metering.markCompletionStarted(),
+        onAiServiceResultAvailable: (result) => {
+          metering.markCompletionStarted();
+          // Evidence now, before idempotency persistence: if storing the
+          // result fails for good, the metering record must still say the
+          // model ran and carry any reported usage (ADR-0256, #498).
+          metering.addEvidence(dispatchResultEvidence(result));
+        },
         organizationId: authenticated.organizationId,
         apiKeyId: authenticated.apiKeyId,
         environment: authenticated.environment,
@@ -321,6 +344,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
         ...(completedReplay === undefined ? {} : { completedReplay }),
         ...(backgroundLifecycle === undefined ? {} : { backgroundLifecycle }),
+        ...(storeMeteringEvidence === undefined
+          ? {}
+          : { storeMeteringEvidence }),
       });
       await context.onDispatchResult?.(result);
       const responsePermit = permit;

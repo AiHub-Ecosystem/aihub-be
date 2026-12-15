@@ -1,5 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
-import { Logger } from '@nestjs/common';
+import { Logger, type OnApplicationShutdown } from '@nestjs/common';
 
 import { isUsableCount } from '@/common/counts/is-usable-count';
 import { safeNonNegativeCount } from '@/common/counts/safe-non-negative-count';
@@ -48,7 +48,9 @@ if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 return redis.call('INCR', KEYS[1])
 `;
 
-export class RedisQuotaCounter implements QuotaCounterPort {
+export class RedisQuotaCounter
+  implements QuotaCounterPort, OnApplicationShutdown
+{
   private readonly client: RedisQuotaCounterClient | undefined;
   private readonly now: () => Date;
   private readonly health: RedisHealthReporter;
@@ -123,7 +125,7 @@ export class RedisQuotaCounter implements QuotaCounterPort {
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     await this.client?.quit().catch(() => undefined);
   }
 }

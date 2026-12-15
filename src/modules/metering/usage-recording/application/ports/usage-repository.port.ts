@@ -26,6 +26,8 @@ export interface UsageRecord {
   readonly aiProcessingMs?: number;
   readonly billingBasis: BillingBasis;
   readonly occurredAt?: Date;
+  /** Set only by the recovery sweep (ADR-0257); absent on the normal path. */
+  readonly recoveredAt?: Date;
 }
 
 export interface UsageRepositoryPort {

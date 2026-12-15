@@ -166,7 +166,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
-  breakers.onModuleDestroy();
+  breakers.onApplicationShutdown();
   await httpClient.close();
 });
 

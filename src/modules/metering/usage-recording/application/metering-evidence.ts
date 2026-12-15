@@ -141,6 +141,25 @@ export function addMeteringEvidence(
   }
 }
 
+/** The reported telemetry a Metering record takes from request evidence. */
+export function telemetryFromEvidence(
+  evidence: MeteringEvidence,
+): Pick<
+  MeteringFinalizeInput,
+  'usage' | 'models' | 'downstreamMs' | 'aiProcessingMs'
+> {
+  return {
+    ...(evidence.usage === undefined ? {} : { usage: evidence.usage }),
+    ...(evidence.models === undefined ? {} : { models: evidence.models }),
+    ...(evidence.downstreamMs === undefined
+      ? {}
+      : { downstreamMs: evidence.downstreamMs }),
+    ...(evidence.aiProcessingMs === undefined
+      ? {}
+      : { aiProcessingMs: evidence.aiProcessingMs }),
+  };
+}
+
 /** The finalizer input fields a Metering record takes from request evidence. */
 export type MeteringEvidenceAttribution = Pick<
   MeteringFinalizeInput,

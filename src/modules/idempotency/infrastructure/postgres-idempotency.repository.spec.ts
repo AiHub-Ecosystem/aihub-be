@@ -202,6 +202,45 @@ describe('PostgresIdempotencyRepository', () => {
     });
   });
 
+  it('reads the row back when completion updates zero rows and accepts its own completed row (#498)', async () => {
+    const client = new QueueClient([
+      [],
+      [
+        {
+          request_id: baseInput.requestId,
+          state: 'completed',
+          response_status: 200,
+          response_body: { stored: true },
+        },
+      ],
+    ]);
+    const repository = repositoryOver(client);
+
+    await expect(repository.complete(completeInput)).resolves.toBeUndefined();
+    expect(client.queries).toHaveLength(2);
+  });
+
+  it('reads the row back when completion updates zero rows and rejects another request row (#498)', async () => {
+    const client = new QueueClient([
+      [],
+      [
+        {
+          request_id: 'req_other',
+          state: 'completed',
+          response_status: 200,
+          response_body: { stored: true },
+        },
+      ],
+    ]);
+    const repository = repositoryOver(client);
+
+    await expect(repository.complete(completeInput)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      httpStatus: 500,
+    });
+    expect(client.queries).toHaveLength(2);
+  });
+
   it('accepts each state transition only when Postgres returns the claimed row', async () => {
     const client = new QueueClient([
       [{ request_id: baseInput.requestId }],

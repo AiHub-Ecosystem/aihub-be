@@ -94,6 +94,40 @@ function requireQuestionCount(data: {
   }
 }
 
+function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
+  for (const item of data.exercise) {
+    if (!('options' in item)) continue;
+    const { options, correct } = item;
+    if (Array.isArray(options)) {
+      if (
+        data.meta.type === 'choose_from_list' &&
+        typeof correct === 'string' &&
+        !options.includes(correct)
+      ) {
+        throw contractViolation(
+          'choose-from-list answer key is not one of the returned options',
+        );
+      }
+      continue;
+    }
+    if (typeof correct === 'string') {
+      if (!Object.hasOwn(options, correct)) {
+        throw contractViolation(
+          'single-choice answer key is not one of the returned option letters',
+        );
+      }
+    } else {
+      for (const key of correct) {
+        if (!Object.hasOwn(options, key)) {
+          throw contractViolation(
+            'multiple-choice answer key contains a letter that is not one of the returned options',
+          );
+        }
+      }
+    }
+  }
+}
+
 function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
   const rawData = isRecord(body) ? body['data'] : undefined;
   const rawMeta = isRecord(rawData) ? rawData['meta'] : undefined;
@@ -110,6 +144,7 @@ function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
     ];
   const data = parseData(schema, body);
   requireQuestionCount(data);
+  requireFiniteChoiceAnswerKeys(data);
   return data;
 }
 
@@ -214,11 +249,21 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
       );
     },
 
-    parseResponse({ body }) {
+    parseResponse({ body }, input) {
       const data = parseMicroExerciseResponse(body);
       const plan = isRecord(body) ? body['planned_types'] : undefined;
       if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
         throw contractViolation('response has an invalid micro-exercise plan');
+      }
+      if (input === undefined) {
+        throw internalError(
+          'Writing practice session adapter requires the requested exercise_index to parse a response',
+        );
+      }
+      if (plan[input.exercise_index - 1] !== data.meta.type) {
+        throw contractViolation(
+          'response exercise type does not match the planned type at the requested exercise_index',
+        );
       }
       return { ...data, planned_types: plan };
     },

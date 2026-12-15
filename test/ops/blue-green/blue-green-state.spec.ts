@@ -65,13 +65,12 @@ describe('blue-green nginx slot state', () => {
     ).toThrow('production nginx config must have one active upstream port');
   });
 
-  it('retargets an upstream that carries the framework-error URI', () => {
+  it('retargets the upstream server line, keeping the framework-error URI', () => {
     const productionB = renderNginxConfig(apiTemplate, 'production', 'b');
+    expect(productionB).toContain('server 127.0.0.1:3023;');
+    expect(productionB).not.toContain('server 127.0.0.1:3021;');
     expect(productionB).toContain(
-      'proxy_pass http://127.0.0.1:3023/v1/%E0%A4%A;',
-    );
-    expect(productionB).not.toContain(
-      'proxy_pass http://127.0.0.1:3021/v1/%E0%A4%A;',
+      'proxy_pass http://aihub_api_app/v1/%E0%A4%A;',
     );
     expect(activeSlot(productionB, 'production')).toBe('b');
   });

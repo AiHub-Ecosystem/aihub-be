@@ -9,6 +9,7 @@ import {
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
+import type { MeteringResultSnapshot } from '@/modules/metering/public/stored-metering-evidence';
 
 export interface GradingRequestMetadata {
   readonly requestId: string;
@@ -16,8 +17,14 @@ export interface GradingRequestMetadata {
   readonly signal: AbortSignal;
   /** Called only when work crosses the idempotency gate into dispatch. */
   readonly onDispatchStart?: () => void;
-  /** Called when the AI Service result is available, before persistence and metering. */
-  readonly onAiServiceResultAvailable?: () => void;
+  /**
+   * Called when the AI Service result is available, before persistence and
+   * metering, with the dispatch result (#498). A later persistence failure
+   * must still be metered as work the provider ran.
+   */
+  readonly onAiServiceResultAvailable?: (
+    result: DispatchResult<unknown>,
+  ) => void;
   readonly onAiServiceAttemptSettled?: ObserveAiServiceAttempt;
   readonly onBeforeDownstreamSend?: () => Promise<void>;
   readonly organizationId: string;
@@ -41,6 +48,14 @@ export type CommandFor<
   readonly input: M[K]['input'];
   readonly idempotencyKey?: string;
   readonly backgroundLifecycle?: IdempotencyBackgroundLifecycle;
+  /**
+   * Snapshots the Metering evidence stored with a completed result (#510).
+   * Forwarded to the idempotency execution so the evidence is written by
+   * the same statement that stores the result.
+   */
+  readonly storeMeteringEvidence?: (
+    snapshot: MeteringResultSnapshot,
+  ) => unknown;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

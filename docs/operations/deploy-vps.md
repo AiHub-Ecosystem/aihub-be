@@ -86,6 +86,45 @@ Automated deployment via CD (`.github/workflows/cd.yml`) enforces cryptographic 
 
 If any verification check fails, CD aborts immediately without establishing an SSH connection or modifying host containers.
 
+## Release approval (#2063)
+
+The `production` GitHub environment requires one approval from
+`@lengocanh2005it` before the `deploy` job starts
+([ADR-0267](../adr/0267-a-production-release-waits-for-one-named-human-approval-in-github.md)).
+A push to `main` that passes CI leaves the deployment in "Waiting for review"
+on the run page; nothing contacts the host until someone approves it. The
+`resolve` job no longer references the environment, so there is exactly one
+approval per run, and it covers both the Production and Sandbox tiers of
+that run. Self-approval is allowed; there is no wait timer.
+
+An operator approves with the run page button or
+`gh api repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments` to
+list the pending deployment, then the same endpoint with
+`-f environment_ids[]=<id> -f state=approved -f comment='<reason>'`.
+Rejecting uses `state=rejected`.
+
+**Incident path.** Rollback never waits for an approval: it runs inside an
+already-approved job or directly on the host with
+`./scripts/ops/blue-green/blue-green-host.sh rollback <production|sandbox>`.
+A deployment waiting for approval still holds the `production-deploy`
+concurrency group (`cancel-in-progress: false`), so cancel it
+(`gh run cancel <run-id>`) or approve it before re-running. In an emergency,
+roll back on the host and ignore the queued run.
+
+**Old pending runs.** Approving a run whose revision is no longer current
+`main` is safe: `deploy-target-guard.cjs` refuses a superseded target, so the
+run skips instead of deploying an old revision.
+
+**Administrator bypass.** Administrators can still bypass the environment's
+rules. GitHub records the actor and revision in the environment's deployment
+history; whoever bypasses must record the reason on the incident issue
+before closing it. There is no automated record of the reason.
+
+**Rehearsal.** On the first planned release after the approval was enabled:
+confirm the deployment is pending before any host step, cancel it with
+`gh run cancel`, run a no-op rollback on the host to the running revision,
+and record the run id and deployment id on #2063.
+
 ## Shared PostgreSQL connection budget (#560, #1589)
 
 The last full PostgreSQL/host measurement recorded here was read-only on 2026-10-15 over SSH with `nproc`, `free -h`, `swapon --show`, and `sudo docker exec aihub-db psql`: PostgreSQL 16.15; `max_connections = 100`; `superuser_reserved_connections = 3`; `reserved_connections = 0`; `shared_buffers = 128MB`; `effective_cache_size = 4GB`; and `work_mem = 4MB`. The host reported 2 vCPUs, 7.7 GiB RAM, no swap, and 3.3 GiB available. A 2026-10-28 connection-setting check in #560 still reported 100 maximum connections, 3 superuser-reserved slots, and 0 additional reserved slots. Remeasure all server and host values before rollout; do not treat these snapshots as current capacity evidence.
@@ -2280,6 +2319,16 @@ multipart audio request passes unchanged, and request buffering is disabled
 only for raw multipart grading. CI checks the actual nginx locations with the
 captured verdict fixture and no provider call. The app sets
 `Cache-Control: no-store` on both grading routes for privacy.
+
+Each AIHUB server block also refuses per-address request floods at the edge
+(#455): a general zone well above the in-application per-user budgets, a
+stricter zone for the `/v1/auth/` prefix, 429 refusals in the application
+error envelope, and upstream keepalive to the app. The zones, values, and
+reasoning live in `ops/nginx/aihub-api.conf` (mirrored in `sandbox.conf`) and
+are summarized in `ops/nginx/README.md`; refusals are visible as 429s in
+`/var/log/aihub-access.log`. A deploy renders the named upstream's `server`
+line for the slot it routes to and reads the active slot back from that line,
+so a retained pre-#455 config (direct `proxy_pass` ports) still parses.
 
 The workflow step is gated by the repository Actions variable
 `AIHUB_MANAGED_NGINX`. Leave it unset during initial rollout; set it to the

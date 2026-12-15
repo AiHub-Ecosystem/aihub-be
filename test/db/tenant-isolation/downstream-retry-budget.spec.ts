@@ -510,7 +510,7 @@ describe('RedisDownstreamRetryBudget service bucket Lua', () => {
         ).toEqual([1, 1, 1, 1, 1, 1, 2, 2]);
       }
     } finally {
-      for (const circuit of breakers) circuit.onModuleDestroy();
+      for (const circuit of breakers) circuit.onApplicationShutdown();
       await Promise.all(httpClients.map((client) => client.close()));
       const closed = once(origin, 'close');
       origin.close();

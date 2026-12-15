@@ -6,11 +6,11 @@ import {
 import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
-import { isRecord } from '@/common/is-record';
 import {
-  databaseUnavailableError,
-  isPostgresUnavailable,
-} from '@/common/postgres/postgres-unavailable-error';
+  CompletionStorage,
+  CompletionStorageError,
+  storageError,
+} from './idempotency-completion-storage';
 import {
   type IdempotencyEnvironment,
   type IdempotencyFingerprintInput,
@@ -18,7 +18,6 @@ import {
 } from './idempotency-fingerprint';
 import { idempotencyMode } from './idempotency-operation';
 import type {
-  CompleteIdempotencyInput,
   IdempotencyAttemptInput,
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
@@ -31,6 +30,8 @@ import type {
   IdempotencyWork,
   IdempotencyWorkContext,
 } from './idempotency-service.port';
+import type { IdempotencyStorageLoggerPort } from './idempotency-storage-logger.port';
+import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
 type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
   readonly idempotencyKey: string;
@@ -41,11 +42,6 @@ export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1_000;
 
 class ResponseDeadlineReached extends Error {}
 class HardDeadlineReached extends Error {}
-class CompletionStorageError extends Error {
-  constructor(readonly publicError: AppError) {
-    super(publicError.message);
-  }
-}
 
 function isOptionalIdempotency(
   mode: ReturnType<typeof idempotencyMode>,
@@ -86,23 +82,6 @@ function missingKeyError(): AppError {
   });
 }
 
-function storageError(cause: unknown): AppError {
-  // The store is Postgres: an outage answers the shared retryable 503 (#373)
-  // instead of a code the client reads as a fault on our side.
-  if (isPostgresUnavailable(cause)) {
-    return databaseUnavailableError(
-      cause,
-      'Idempotency storage is unavailable',
-    );
-  }
-  return new AppError({
-    code: 'INTERNAL_ERROR',
-    message: 'Idempotency storage is unavailable',
-    retryable: false,
-    cause,
-  });
-}
-
 function malformedReplayError(cause: unknown): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
@@ -132,12 +111,31 @@ function clearTimer(timer: ReturnType<typeof setTimeout>): void {
   clearTimeout(timer);
 }
 
+const NOOP_STORAGE_LOGGER: IdempotencyStorageLoggerPort = {
+  unstoredResult: () => undefined,
+};
+
+const NOOP_UNSTORED_RECORDER: UnstoredResultRecorderPort = {
+  recordUnstoredResult: () => undefined,
+};
+
 export class IdempotencyService implements IdempotencyServicePort {
+  private readonly completionStorage: CompletionStorage;
+
   constructor(
     private readonly repository: IdempotencyRepositoryPort,
     private readonly now: () => number = Date.now,
     private readonly random: () => number = Math.random,
-  ) {}
+    storageLogger: IdempotencyStorageLoggerPort = NOOP_STORAGE_LOGGER,
+    unstoredRecorder: UnstoredResultRecorderPort = NOOP_UNSTORED_RECORDER,
+  ) {
+    this.completionStorage = new CompletionStorage(
+      repository,
+      this.now,
+      storageLogger,
+      unstoredRecorder,
+    );
+  }
 
   async findCompletedReplay(
     input: CompletedReplayLookupInput,
@@ -273,6 +271,9 @@ export class IdempotencyService implements IdempotencyServicePort {
     const hardDeadline = new Promise<never>((_, reject) => {
       rejectHardDeadline = reject;
     });
+    // Completion storage bounds itself by hardDeadlineAt, so the timer may
+    // reject with no racer left; keep that rejection handled.
+    hardDeadline.catch(() => undefined);
     const hardTimer = setTimeout(() => {
       controller.abort(
         new DOMException('AIHUB work deadline exceeded', 'TimeoutError'),
@@ -286,22 +287,65 @@ export class IdempotencyService implements IdempotencyServicePort {
     const workPromise = Promise.resolve().then(async () => work(workContext));
     let responseTimer: ReturnType<typeof setTimeout> | undefined;
     let background = false;
+    const phase = {
+      background: false,
+      attemptInFlight: false,
+      storageStarted: false,
+    };
 
     try {
       const responseDeadline = new Promise<never>((_, reject) => {
-        responseTimer = setTimeout(
-          () => reject(new ResponseDeadlineReached()),
-          remainingResponseMs,
-        );
+        responseTimer = setTimeout(() => {
+          // Once storage starts, only a write still running at the deadline
+          // moves to the background. A loop between attempts exhausts in
+          // the foreground and answers the storage error instead (#498).
+          if (!phase.storageStarted || phase.attemptInFlight) {
+            reject(new ResponseDeadlineReached());
+          }
+        }, remainingResponseMs);
       });
       const result = await Promise.race([workPromise, responseDeadline]);
+      const stored = this.completionStorage.store({
+        input,
+        requestId,
+        result,
+        responseDeadlineAt: input.deadlineAt,
+        hardDeadlineAt,
+        phase,
+      });
+      const storedOutcome = stored.then(
+        () => ({ kind: 'stored' }) as const,
+        (error: unknown) => ({ kind: 'failed', error }) as const,
+      );
+      try {
+        const outcome = await Promise.race([storedOutcome, responseDeadline]);
+        if (outcome.kind === 'failed') {
+          throw outcome.error;
+        }
+      } catch (error) {
+        if (!(error instanceof ResponseDeadlineReached)) {
+          throw error;
+        }
+        phase.background = true;
+        background = true;
+        input.backgroundLifecycle?.started();
+        void this.finishStorageInBackground(
+          input,
+          stored,
+          controller,
+          hardTimer,
+        );
+        throw timeoutError();
+      }
       if (responseTimer !== undefined) {
         clearTimer(responseTimer);
       }
       clearTimer(hardTimer);
-      await this.complete(input, requestId, result);
       return { result, replay: false };
     } catch (error) {
+      if (phase.background) {
+        throw error;
+      }
       if (error instanceof ResponseDeadlineReached) {
         background = true;
         input.backgroundLifecycle?.started();
@@ -310,6 +354,7 @@ export class IdempotencyService implements IdempotencyServicePort {
           requestId,
           workPromise,
           hardDeadline,
+          hardDeadlineAt,
           controller,
           hardTimer,
         );
@@ -341,67 +386,97 @@ export class IdempotencyService implements IdempotencyServicePort {
     requestId: string,
     workPromise: Promise<T>,
     hardDeadline: Promise<never>,
+    hardDeadlineAt: Date,
     controller: AbortController,
     hardTimer: ReturnType<typeof setTimeout>,
   ): Promise<void> {
+    let succeeded = false;
+    let storageError: CompletionStorageError | undefined;
     try {
       const result = await Promise.race([workPromise, hardDeadline]);
-      await this.complete(input, requestId, result);
+      await this.completionStorage.store({
+        input,
+        requestId,
+        result,
+        responseDeadlineAt: input.deadlineAt,
+        hardDeadlineAt,
+        phase: {
+          background: true,
+          attemptInFlight: false,
+          storageStarted: false,
+        },
+      });
+      succeeded = true;
+    } catch (error) {
+      if (error instanceof CompletionStorageError) {
+        storageError = error;
+      } else {
+        await this.releaseAfterFailure(input, requestId, error);
+      }
+    }
+    await this.settleBackground(
+      input,
+      succeeded,
+      storageError,
+      controller,
+      hardTimer,
+    );
+  }
+
+  private async finishStorageInBackground(
+    input: KeyedIdempotencyExecutionInput,
+    stored: Promise<void>,
+    controller: AbortController,
+    hardTimer: ReturnType<typeof setTimeout>,
+  ): Promise<void> {
+    let succeeded = false;
+    let storageError: CompletionStorageError | undefined;
+    try {
+      await stored;
+      succeeded = true;
+    } catch (error) {
+      // Counting, logging, and markFailed already happened in the retry loop.
+      if (error instanceof CompletionStorageError) {
+        storageError = error;
+      }
+    }
+    await this.settleBackground(
+      input,
+      succeeded,
+      storageError,
+      controller,
+      hardTimer,
+    );
+  }
+
+  private async settleBackground(
+    input: KeyedIdempotencyExecutionInput,
+    succeeded: boolean,
+    storageError: CompletionStorageError | undefined,
+    controller: AbortController,
+    hardTimer: ReturnType<typeof setTimeout>,
+  ): Promise<void> {
+    if (succeeded) {
       try {
         await input.backgroundLifecycle?.completed?.();
       } catch {
         // A listener failing must not turn a stored result into a failed one.
       }
-    } catch (error) {
-      if (!(error instanceof CompletionStorageError)) {
-        await this.releaseAfterFailure(input, requestId, error);
-      }
-    } finally {
+    } else if (storageError !== undefined) {
       try {
-        await input.backgroundLifecycle?.settled();
+        await input.backgroundLifecycle?.failed?.(storageError.publicError);
       } catch {
-        // The request outcome is already stored; permit cleanup cannot rewrite it.
+        // The unstored result is already counted and logged; a listener
+        // failing cannot rewrite that, only lose its own record.
       }
-      clearTimer(hardTimer);
-      controller.abort();
     }
-  }
-
-  private async complete<T>(
-    input: KeyedIdempotencyExecutionInput,
-    requestId: string,
-    result: T,
-  ): Promise<void> {
-    let responseBody: unknown = result;
-    if (
-      input.operation === 'writing.v2.practice-sessions.micro-exercises.create'
-    ) {
-      if (!isRecord(result))
-        throw internalError('Invalid practice-session replay');
-      responseBody = { ...result, end_user_id: input.actorId };
-    }
-    const completeInput: CompleteIdempotencyInput = {
-      organizationId: input.organizationId,
-      operation: input.operation,
-      actorScope: input.actorScope,
-      idempotencyKey: input.idempotencyKey,
-      requestId,
-      responseStatus: input.responseStatus ?? 200,
-      responseBody,
-    };
     try {
-      await this.repository.complete(completeInput);
-    } catch (error) {
-      if (input.scope === 'management') {
-        throw new CompletionStorageError(storageError(error));
-      }
-      try {
-        await this.repository.markFailed(completeInput);
-      } catch {
-        // The expiry window still allows a later attempt to reclaim the row.
-      }
-      throw storageError(error);
+      await input.backgroundLifecycle?.settled();
+    } catch {
+      // The request outcome is already stored; permit cleanup cannot rewrite it.
     }
+    clearTimer(hardTimer);
+    controller.abort();
   }
 
   private async releaseAfterFailure(

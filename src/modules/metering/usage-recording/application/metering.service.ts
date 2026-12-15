@@ -104,11 +104,17 @@ export function resolveMeteringStatus(input: {
   return input.usageReportingExpected ? 'missing_usage' : 'not_applicable';
 }
 
-function usageRecord(
+/**
+ * The one builder of a Metering record from finalizer input. Exported for
+ * the recovery sweep (ADR-0257), the second writer of the original record:
+ * it rebuilds the row from stored evidence through this same builder, then
+ * stamps `recoveredAt` and its billable flag on the result.
+ */
+export function buildUsageRecord(
   input: MeteringFinalizeInput,
   catalog: Readonly<
     Record<string, Pick<OperationDef, 'meteringMode' | 'downstream'>>
-  >,
+  > = OPERATION_CATALOG,
 ): UsageRecord {
   const telemetry = normalizeMeteringTelemetry(input);
   const operation =
@@ -180,7 +186,7 @@ export class MeteringService implements MeteringFinalizerPort {
   ) {}
 
   async finalize(input: MeteringFinalizeInput): Promise<void> {
-    let record = usageRecord(input, this.catalog);
+    let record = buildUsageRecord(input, this.catalog);
     if (input.quotaTracked === true && record.billableRequests === 1) {
       try {
         await this.quotaCounter.increment({
