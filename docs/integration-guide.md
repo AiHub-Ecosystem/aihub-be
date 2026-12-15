@@ -1789,10 +1789,12 @@ All four routes allow a 256 KB request body and return the common `{ "data",
 "meta" }` envelope. Creation responses identify their variant with
 `data.meta.type`; each exercise row contains its question and answer key. Keep
 answer keys from learners until appropriate. Grading returns `data.score` and
-`data.comment`; the score is a 1–10 practice score, not an IELTS band. AIHUB
-does not return provider cost, usage, or processing-time fields. A provider may
-refuse an unsupported error-code and exercise-type combination with
-`400 INVALID_REQUEST`.
+`data.comment` (a non-empty string); the score is a 1–10 practice score, not
+an IELTS band. A provider response with a score outside 1–10 or an empty
+comment is a soft fail that returns `502 AI_SERVICE_CONTRACT_VIOLATION` and
+spends no quota. AIHUB does not return provider cost, usage, or
+processing-time fields. A provider may refuse an unsupported error-code and
+exercise-type combination with `400 INVALID_REQUEST`.
 
 Compared with `/v1`, `/v2` does not return `language`, `summary` as one string,
 `suggestions` and `next_steps` as lists of strings, or `annotations`; `errors` and
