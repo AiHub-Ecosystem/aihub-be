@@ -116,7 +116,12 @@ export class InMemoryIdempotencyRepository
       // transaction here, so the feature receives no client.
       await input.inCompletionTransaction?.(undefined);
       existing.state = 'completed';
-      existing.responseBody = input.responseBody;
+      // Mirror the Postgres jsonb round-trip: stored Dates read back as
+      // ISO strings, exactly as a durable replay delivers them.
+      existing.responseBody =
+        input.responseBody === undefined
+          ? undefined
+          : JSON.parse(JSON.stringify(input.responseBody));
       existing.meteringEvidence = input.meteringEvidence;
       existing.responseStatus = input.responseStatus;
     }

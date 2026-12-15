@@ -86,7 +86,11 @@ export type OrganizationApiKey = Static<typeof OrganizationApiKeySchema>;
  * The response of every operation that mints a credential: creation and
  * rotation both return it, which is why the name says neither.
  *
- * `api_key` carries the raw credential, returned here and nowhere else, ever.
+ * `api_key` carries the raw credential on the first response only. Both
+ * operations accept an optional `Idempotency-Key` (#303): a replay of the
+ * completed request returns the same metadata with `api_key: null` and an
+ * `Idempotent-Replay: true` header, because the raw credential is never
+ * stored for replay — a caller that lost it rotates the returned key id.
  * The field name matches the centralized redaction key set on purpose, so a
  * record that reaches a logger is redacted by the mechanism rather than by
  * remembering to.
@@ -98,12 +102,16 @@ export const OrganizationApiKeySecretResponseSchema = Type.Object(
     data: Type.Composite(
       [
         Type.Object({
-          api_key: Type.String({
-            // Every prefix a key may be issued under: the shared one carried by
-            // every credential issued before ADR-0095 plus the per-environment
-            // pair. Recognition only — the durable environment binding authorizes.
-            pattern: '^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$',
-          }),
+          api_key: Type.Union([
+            Type.String({
+              // Every prefix a key may be issued under: the shared one carried by
+              // every credential issued before ADR-0095 plus the per-environment
+              // pair. Recognition only — the durable environment binding authorizes.
+              pattern:
+                '^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$',
+            }),
+            Type.Null(),
+          ]),
         }),
         OrganizationApiKeySchema,
       ],

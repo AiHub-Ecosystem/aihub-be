@@ -5,6 +5,9 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppModule } from '@/app.module';
 import { OrganizationApiKeySecretResponseSchema } from '@/contracts/organization/api-key';
+import { createIdempotencyFingerprint } from '@/modules/idempotency/application/idempotency-fingerprint';
+import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
+import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   type CreateOrganizationApiKeyRecordInput,
   ORGANIZATION_API_KEY,
@@ -12,6 +15,7 @@ import {
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { CreateOrganizationApiKeyCommand } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
 import {
+  DEFAULT_USER_ID,
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,
   createMockOrganizationApiKeyPort,
@@ -36,6 +40,7 @@ describe('Organization API key creation HTTP flow', () => {
   let app: NestFastifyApplication;
   let apiKeys: jest.Mocked<OrganizationApiKeyPort>;
   const admission = new OrganizationAdmissionHarness();
+  const idempotencyRepository = new InMemoryIdempotencyRepository();
 
   beforeAll(async () => {
     apiKeys = createMockOrganizationApiKeyPort({
@@ -50,7 +55,9 @@ describe('Organization API key creation HTTP flow', () => {
         imports: [AppModule],
       })
         .overrideProvider(ORGANIZATION_API_KEY)
-        .useValue(apiKeys),
+        .useValue(apiKeys)
+        .overrideProvider(IDEMPOTENCY_REPOSITORY)
+        .useValue(idempotencyRepository),
       admission,
     ).compile();
 
@@ -151,7 +158,7 @@ describe('Organization API key creation HTTP flow', () => {
     const response = await create();
 
     const { api_key: rawKey, key_prefix: prefix } = secretBody(response).data;
-    expect(prefix).toBe(rawKey.slice(0, 17));
+    expect(prefix).toBe((rawKey as string).slice(0, 17));
   });
 
   it('marks the credential response uncacheable', async () => {
@@ -169,7 +176,7 @@ describe('Organization API key creation HTTP flow', () => {
     expect(persisted.keyHash).not.toContain(rawKey);
     expect(JSON.stringify(persisted)).not.toContain(rawKey);
     expect(persisted.organizationId).toBe(ORGANIZATION_ID);
-    expect(persisted.keyPrefix).toBe(rawKey.slice(0, 17));
+    expect(persisted.keyPrefix).toBe((rawKey as string).slice(0, 17));
   });
 
   it('creates a key for an organization admin', async () => {
@@ -396,5 +403,136 @@ describe('Organization API key creation HTTP flow', () => {
       secretBody(second).data.api_key,
     );
     expect(secretBody(first).data.id).not.toBe(secretBody(second).data.id);
+  });
+
+  it('replays a completed creation without minting a second key or re-disclosing the raw credential', async () => {
+    const payload = {
+      name: 'Prod backend',
+      scopes: ['writing.grade'],
+      allowed_environments: ['production'],
+    };
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'create-replay-303-1',
+    };
+
+    const first = await create(payload, headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(201);
+    expect(first.headers['idempotent-replay']).toBeUndefined();
+
+    const second = await create(payload, headers);
+    const secondBody = secretBody(second);
+
+    expect(second.statusCode).toBe(201);
+    expect(second.headers['idempotent-replay']).toBe('true');
+    expect(second.headers['cache-control']).toBe('no-store');
+    expect(secondBody.data.api_key).toBeNull();
+    expect(secondBody.data.id).toBe(firstBody.data.id);
+    expect(secondBody.data.key_prefix).toBe(firstBody.data.key_prefix);
+    expect(secondBody.data.created_at).toBe(firstBody.data.created_at);
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(apiKeys.createApiKey.mock.calls).toHaveLength(1);
+
+    const stored = await idempotencyRepository.findCompletedMatch({
+      organizationId: ORGANIZATION_ID,
+      operation: 'organizations.apiKeys.create',
+      actorScope: DEFAULT_USER_ID,
+      idempotencyKey: 'create-replay-303-1',
+      fingerprintHex: createIdempotencyFingerprint({
+        organizationId: ORGANIZATION_ID,
+        operation: 'organizations.apiKeys.create',
+        environment: null,
+        actorId: DEFAULT_USER_ID,
+        requestBody: payload,
+      }),
+    });
+    expect(stored).toBeDefined();
+    expect(JSON.stringify(stored?.responseBody)).not.toContain(
+      firstBody.data.api_key as string,
+    );
+  });
+
+  it('refuses the same idempotency key with a different body as a conflict', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'create-conflict-303-1',
+    };
+    const first = await create(undefined, headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(201);
+
+    const second = await create(
+      {
+        name: 'Other backend',
+        scopes: ['writing.grade'],
+        allowed_environments: ['production'],
+      },
+      headers,
+    );
+
+    expect(second.statusCode).toBe(409);
+    expectErrorCode(second, 'IDEMPOTENCY_CONFLICT');
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(apiKeys.createApiKey.mock.calls).toHaveLength(1);
+  });
+
+  it('refuses a replay to a caller demoted below creation admission, disclosing nothing', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'create-replay-demoted-303-1',
+    };
+    const first = await create(undefined, headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(201);
+
+    admission.callerRole = 'member';
+    const second = await create(undefined, headers);
+
+    expectAuthorizationDenial(second, {
+      message: 'Organization API key creation is forbidden',
+      requestId: REQUEST_ID,
+    });
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(second.body).not.toContain(firstBody.data.id);
+    expect(apiKeys.createApiKey.mock.calls).toHaveLength(1);
+  });
+
+  it('refuses a replay while the organization is suspended', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'create-replay-suspended-303-1',
+    };
+    const first = await create(undefined, headers);
+    expect(first.statusCode).toBe(201);
+
+    admission.organizationStatus = 'suspended';
+    const second = await create(undefined, headers);
+
+    expectAuthorizationDenial(second, {
+      message: 'Organization API key creation is forbidden',
+      requestId: REQUEST_ID,
+    });
+    expect(apiKeys.createApiKey.mock.calls).toHaveLength(1);
+  });
+
+  it('still replays for an owner demoted to admin, whom creation admission admits', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'create-replay-admin-303-1',
+    };
+    const first = await create(undefined, headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(201);
+
+    admission.callerRole = 'admin';
+    const second = await create(undefined, headers);
+    const secondBody = secretBody(second);
+
+    expect(second.statusCode).toBe(201);
+    expect(second.headers['idempotent-replay']).toBe('true');
+    expect(secondBody.data.api_key).toBeNull();
+    expect(secondBody.data.id).toBe(firstBody.data.id);
+    expect(apiKeys.createApiKey.mock.calls).toHaveLength(1);
   });
 });

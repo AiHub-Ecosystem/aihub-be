@@ -73,6 +73,8 @@ import { SandboxApiKeyGuard } from './api-keys/presentation/guards/sandbox-api-k
 import { SandboxDemoKeyValidationGuard } from './api-keys/presentation/guards/sandbox-demo-key-validation.guard';
 import { OrganizationApiKeyController } from './api-keys/presentation/organization-api-key/organization-api-key.controller';
 import {
+  AuthorizeCreateOrganizationApiKeyHandler,
+  AuthorizeRotateOrganizationApiKeyHandler,
   CreateOrganizationApiKeyHandler,
   ListOrganizationApiKeysHandler,
   RevokeOrganizationApiKeyHandler,
@@ -241,9 +243,11 @@ type IdentityTransactionClient = ReturnType<
   providers: [
     SandboxManagementGuard,
     IdentityConfigSaveGuard,
+    AuthorizeCreateOrganizationApiKeyHandler,
     CreateOrganizationApiKeyHandler,
     ListOrganizationApiKeysHandler,
     RevokeOrganizationApiKeyHandler,
+    AuthorizeRotateOrganizationApiKeyHandler,
     RotateOrganizationApiKeyHandler,
     {
       provide: IDENTITY_TRANSACTION_CLIENT,

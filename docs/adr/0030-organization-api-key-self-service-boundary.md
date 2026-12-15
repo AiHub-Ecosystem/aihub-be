@@ -1,6 +1,10 @@
 # Organization API-key self-service creation boundary
 
-- Status: accepted; customer Environment set amended by ADR-0056
+- Status: accepted; customer Environment set amended by ADR-0056; optional idempotent creation amended by ADR-0038 (#303)
+
+## Amendment for #303 (ADR-0038)
+
+Creation accepts an optional `Idempotency-Key` in the bearer management scope. The stored result is the minted key's metadata snapshot without the raw credential: the first response still discloses the raw credential once, a replay returns the snapshot with `api_key: null`, and current admission settles before any replay is disclosed. The no-idempotency paragraph below is superseded for keyed requests; an unkeyed request keeps the behavior recorded there.
 
 ## Amendment for #182 (ADR-0056)
 

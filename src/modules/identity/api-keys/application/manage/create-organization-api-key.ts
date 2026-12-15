@@ -144,9 +144,11 @@ export class CreateOrganizationApiKey {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async create(
-    input: CreateOrganizationApiKeyInput,
-  ): Promise<CreatedOrganizationApiKey> {
+  async authorize(input: CreateOrganizationApiKeyInput): Promise<void> {
+    await this.admit(input);
+  }
+
+  private async admit(input: CreateOrganizationApiKeyInput) {
     const admission = await admitOrganizationApiKey(this.membership, {
       context: input.context,
       userId: input.userId,
@@ -156,6 +158,13 @@ export class CreateOrganizationApiKey {
     if (!admission.admitted) {
       throw admission.refusal;
     }
+    return admission.caller;
+  }
+
+  async create(
+    input: CreateOrganizationApiKeyInput,
+  ): Promise<CreatedOrganizationApiKey> {
+    const caller = await this.admit(input);
 
     const now = this.now();
     const name = validatedName(input.name);
@@ -210,7 +219,7 @@ export class CreateOrganizationApiKey {
     }
 
     return {
-      createdByUsername: admission.caller.username ?? null,
+      createdByUsername: caller.username ?? null,
       lastRotatedByUsername: null,
       apiKey: generated.raw,
       id: generated.id,

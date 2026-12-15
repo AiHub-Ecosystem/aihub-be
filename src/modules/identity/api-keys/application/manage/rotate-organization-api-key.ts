@@ -52,9 +52,11 @@ export class RotateOrganizationApiKey {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async rotate(
-    input: RotateOrganizationApiKeyInput,
-  ): Promise<RotatedOrganizationApiKey> {
+  async authorize(input: RotateOrganizationApiKeyInput): Promise<void> {
+    await this.admit(input);
+  }
+
+  private async admit(input: RotateOrganizationApiKeyInput) {
     const admission = await admitOrganizationApiKey(this.membership, {
       context: input.context,
       userId: input.userId,
@@ -64,9 +66,16 @@ export class RotateOrganizationApiKey {
     if (!admission.admitted) {
       throw admission.refusal;
     }
+    return admission.caller;
+  }
+
+  async rotate(
+    input: RotateOrganizationApiKeyInput,
+  ): Promise<RotatedOrganizationApiKey> {
+    const caller = await this.admit(input);
 
     const now = this.now();
-    const rotatedByUsername = admission.caller.username ?? null;
+    const rotatedByUsername = caller.username ?? null;
     // Look the retired key up by id to pick the one environment the
     // replacement keeps; the transaction refuses if the stored allowlist
     // changed since.

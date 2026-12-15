@@ -5,6 +5,8 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppModule } from '@/app.module';
 import { OrganizationApiKeySecretResponseSchema } from '@/contracts/organization/api-key';
+import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
+import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   API_KEY_CACHE,
   type ApiKeyCachePort,
@@ -51,6 +53,7 @@ describe('Organization API key rotation HTTP flow', () => {
   let apiKeys: jest.Mocked<OrganizationApiKeyPort>;
   let cache: jest.Mocked<ApiKeyCachePort>;
   const admission = new OrganizationAdmissionHarness();
+  const idempotencyRepository = new InMemoryIdempotencyRepository();
 
   beforeAll(async () => {
     apiKeys = createMockOrganizationApiKeyPort({
@@ -65,7 +68,9 @@ describe('Organization API key rotation HTTP flow', () => {
         .overrideProvider(ORGANIZATION_API_KEY)
         .useValue(apiKeys)
         .overrideProvider(API_KEY_CACHE)
-        .useValue(cache),
+        .useValue(cache)
+        .overrideProvider(IDEMPOTENCY_REPOSITORY)
+        .useValue(idempotencyRepository),
       admission,
     ).compile();
 
@@ -190,7 +195,7 @@ describe('Organization API key rotation HTTP flow', () => {
     const rawKey = secretBody(response).data.api_key;
     expect(persisted.keyHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(persisted)).not.toContain(rawKey);
-    expect(persisted.keyPrefix).toBe(rawKey.slice(0, 15));
+    expect(persisted.keyPrefix).toBe((rawKey as string).slice(0, 15));
     expect(persisted.organizationId).toBe(ORGANIZATION_ID);
   });
 
@@ -263,5 +268,77 @@ describe('Organization API key rotation HTTP flow', () => {
       secretBody(second).data.api_key,
     );
     expect(secretBody(first).data.id).not.toBe(secretBody(second).data.id);
+  });
+
+  it('replays a completed rotation instead of failing on the revoked source key', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'rotate-replay-303-1',
+    };
+
+    const first = await rotate(headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['idempotent-replay']).toBeUndefined();
+    // The lost-response case: the source key is revoked by the first
+    // rotation, so a plain retry would be refused as not rotatable.
+    apiKeys.rotateApiKey.mockResolvedValue({ kind: 'key_not_rotatable' });
+
+    const second = await rotate(headers);
+    expect(second.statusCode).toBe(200);
+    expect(second.headers['idempotent-replay']).toBe('true');
+    expect(second.headers['cache-control']).toBe('no-store');
+    const secondBody = secretBody(second);
+
+    expect(secondBody.data.api_key).toBeNull();
+    expect(secondBody.data.id).toBe(firstBody.data.id);
+    expect(secondBody.data.key_prefix).toBe(firstBody.data.key_prefix);
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(apiKeys.rotateApiKey.mock.calls).toHaveLength(1);
+    expect(cache.delete.mock.calls).toHaveLength(1);
+  });
+
+  it('refuses the same idempotency key for a different source key as a conflict', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'rotate-conflict-303-1',
+    };
+    const first = await rotate(headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(200);
+
+    const second = await rotate(
+      headers,
+      `/v1/organizations/${ORGANIZATION_ID}/api-keys/ak_01J00000000000000000000002/rotate`,
+    );
+
+    expect(second.statusCode).toBe(409);
+    expect(second.json<unknown>()).toMatchObject({
+      error: { code: 'IDEMPOTENCY_CONFLICT' },
+    });
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(apiKeys.rotateApiKey.mock.calls).toHaveLength(1);
+  });
+
+  it('refuses a rotation replay to a caller demoted below rotation admission, disclosing nothing', async () => {
+    const headers = {
+      authorization: 'Bearer valid.token.value',
+      'idempotency-key': 'rotate-replay-demoted-303-1',
+    };
+    const first = await rotate(headers);
+    const firstBody = secretBody(first);
+    expect(first.statusCode).toBe(200);
+
+    admission.callerRole = 'member';
+    const second = await rotate(headers);
+
+    expectAuthorizationDenial(second, {
+      message: 'Organization API key rotation is forbidden',
+      requestId: REQUEST_ID,
+    });
+    expect(second.body).not.toContain(firstBody.data.api_key as string);
+    expect(second.body).not.toContain(firstBody.data.id);
+    expect(apiKeys.rotateApiKey.mock.calls).toHaveLength(1);
+    expect(cache.delete.mock.calls).toHaveLength(1);
   });
 });

@@ -14,6 +14,12 @@ export const ORGANIZATION_INVITATION_CREATE_OPERATION =
 
 export const ORGANIZATION_CREATE_OPERATION = 'organizations.create' as const;
 
+export const ORGANIZATION_API_KEY_CREATE_OPERATION =
+  'organizations.apiKeys.create' as const;
+
+export const ORGANIZATION_API_KEY_ROTATE_OPERATION =
+  'organizations.apiKeys.rotate' as const;
+
 export const SPEAKING_GRADING_JOB_CREATE_OPERATION =
   'speaking.grading-jobs.create' as const;
 
@@ -25,6 +31,8 @@ export type IdempotencyOperation =
   | OperationId
   | typeof ORGANIZATION_INVITATION_CREATE_OPERATION
   | typeof ORGANIZATION_CREATE_OPERATION
+  | typeof ORGANIZATION_API_KEY_CREATE_OPERATION
+  | typeof ORGANIZATION_API_KEY_ROTATE_OPERATION
   | typeof SPEAKING_GRADING_JOB_CREATE_OPERATION
   | typeof PRACTICE_ATTEMPT_CREATE_OPERATION;
 
@@ -50,6 +58,8 @@ export function idempotencyMode(
   if (
     operation === ORGANIZATION_INVITATION_CREATE_OPERATION ||
     operation === ORGANIZATION_CREATE_OPERATION ||
+    operation === ORGANIZATION_API_KEY_CREATE_OPERATION ||
+    operation === ORGANIZATION_API_KEY_ROTATE_OPERATION ||
     operation === SPEAKING_GRADING_JOB_CREATE_OPERATION
   ) {
     return 'optional';

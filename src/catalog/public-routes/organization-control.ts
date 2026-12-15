@@ -84,7 +84,9 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
         },
       ],
       successDescription:
-        'API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`.',
+        'API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`. With an `Idempotency-Key`, repeating the completed request with the same body replays the minted key metadata with `api_key: null` and `Idempotent-Replay: true` instead of minting a second key; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned key id. Reusing the key with a different body is a `409` conflict.',
+      replayHeaderDescription:
+        'Present with value true when the completed creation result was replayed for this key; that response carries `api_key: null`.',
     },
     method: 'POST',
     path: '/v1/organizations/:organizationId/api-keys',
@@ -92,10 +94,10 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     organizationResolution: 'path',
     successStatus: 201,
     publishedIdentityScope: 'organization',
-    idempotency: 'none',
+    idempotency: 'optional',
     requestSchema: CreateOrganizationApiKeyRequestSchema,
     responseSchema: OrganizationApiKeySecretResponseSchema,
-    errorStatuses: [400, 401, 403, 429, 500, 503],
+    errorStatuses: [400, 401, 403, 409, 429, 500, 503],
   },
   'organizations.apiKeys.revoke': {
     openApi: {
@@ -136,7 +138,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     openApi: {
       summary: 'Rotate an organization API key',
       description:
-        'Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated.',
+        'Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated. With an `Idempotency-Key`, repeating the completed request replays the replacement metadata with `api_key: null` and `Idempotent-Replay: true` instead of failing on the now-revoked source or minting another replacement; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned replacement id. Reusing the key for a different rotation is a `409` conflict.',
       parameters: [
         {
           name: 'organization_id',
@@ -154,7 +156,9 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
         },
       ],
       successDescription:
-        'API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active`.',
+        'API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active`. On an idempotent replay `api_key` is null and the named source key is not rotated again.',
+      replayHeaderDescription:
+        'Present with value true when the completed rotation result was replayed for this key; that response carries `api_key: null`.',
     },
     method: 'POST',
     path: '/v1/organizations/:organizationId/api-keys/:apiKeyId/rotate',
@@ -162,10 +166,10 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
     organizationResolution: 'path',
     successStatus: 200,
     publishedIdentityScope: 'organization',
-    idempotency: 'none',
+    idempotency: 'optional',
     requestSchema: null,
     responseSchema: OrganizationApiKeySecretResponseSchema,
-    errorStatuses: [401, 403, 404, 429, 500, 503],
+    errorStatuses: [401, 403, 404, 409, 429, 500, 503],
   },
   'organizations.identityConfig.set': {
     openApi: {
