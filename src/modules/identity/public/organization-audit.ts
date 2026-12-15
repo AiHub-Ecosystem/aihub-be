@@ -7,4 +7,4 @@ export {
   ORGANIZATION_AUDIT_RECORDER,
   type OrganizationAuditRecorderPort,
   type OrganizationAuditStampInput,
-} from '@/modules/identity/application/organization-audit-recorder.port';
+} from '@/modules/identity/shared/application/organization-audit-recorder.port';

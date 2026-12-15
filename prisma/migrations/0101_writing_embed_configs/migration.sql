@@ -10,7 +10,7 @@ CREATE TABLE writing_embed_configs (
   embed_id TEXT PRIMARY KEY CHECK (embed_id ~ '^emb_[0-9A-HJKMNP-TV-Z]{26}$'),
   organization_id TEXT NOT NULL,
   environment TEXT NOT NULL CHECK (environment IN ('production', 'sandbox')),
-  origins TEXT[] NOT NULL DEFAULT '{}' CHECK (cardinality(origins) <= 20),
+  origins TEXT[] NOT NULL CHECK (cardinality(origins) <= 20),
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT writing_embed_configs_org_env_key UNIQUE (organization_id, environment)

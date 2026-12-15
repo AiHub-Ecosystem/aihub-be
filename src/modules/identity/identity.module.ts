@@ -78,7 +78,6 @@ import {
   RevokeOrganizationApiKeyHandler,
   RotateOrganizationApiKeyHandler,
 } from './api-keys/presentation/organization-api-key/organization-api-key.cqrs';
-import { ORGANIZATION_AUDIT_RECORDER } from './application/organization-audit-recorder.port';
 import {
   ORGANIZATION_AUDIT_EVENT_READ,
   type OrganizationAuditEventReadPort,
@@ -167,6 +166,7 @@ import {
 import { PostgresSandboxTrialRepository } from './sandbox-trial/infrastructure/postgres-sandbox-trial.repository';
 import { SandboxTrialController } from './sandbox-trial/presentation/sandbox-trial.controller';
 import { SandboxTrialDispatchModule } from './sandbox-trial/sandbox-trial-dispatch.module';
+import { ORGANIZATION_AUDIT_RECORDER } from './shared/application/organization-audit-recorder.port';
 import { PostgresOrganizationAuditRecorder } from './shared/infrastructure/postgres-organization-audit-recorder';
 import { createIdentityTransactionRunner } from './shared/infrastructure/postgres/postgres-identity.client';
 import { RedisAuthFailureCounter } from './shared/infrastructure/redis/redis-auth-failure-counter';

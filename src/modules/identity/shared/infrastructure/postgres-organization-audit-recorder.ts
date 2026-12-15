@@ -1,10 +1,10 @@
 import type { Prisma } from '@prisma-client/client';
 
+import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
 import type {
   OrganizationAuditRecorderPort,
   OrganizationAuditStampInput,
-} from '@/modules/identity/application/organization-audit-recorder.port';
-import type { OrganizationAuditDraft } from '@/modules/identity/audit/public/organization-audit-event';
+} from '@/modules/identity/shared/application/organization-audit-recorder.port';
 import { findActiveAccountId } from './active-account';
 import {
   auditStamp,
