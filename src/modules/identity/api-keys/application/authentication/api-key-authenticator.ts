@@ -135,8 +135,12 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       // else's failed attempts â€” never pays this round trip and is never
       // gated by it, matching the "a legitimate request never touches this
       // counter" contract in the auth design.
-      // Sandbox uses its per-key lookup budget so unrelated NAT failures do not block valid keys.
-      if (credentials.environment !== 'sandbox') {
+      // Forced-fresh reads skip the gate for the same reason (#660): before
+      // the lookup nothing distinguishes a valid grading key from a guess,
+      // so Postgres confirmation decides below and the deployment-wide
+      // lookup budget bounds the guesses. Sandbox additionally spends its
+      // per-key budget so unrelated NAT failures do not block valid keys.
+      if (!forceFresh && credentials.environment !== 'sandbox') {
         const currentFailures = await this.getFailureCount(
           credentials.clientIp,
         );

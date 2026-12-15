@@ -223,4 +223,73 @@ describe('ApiKeyAuthenticator', () => {
       }),
     ).resolves.toMatchObject({ organizationId: 'org_acme' });
   });
+
+  it('still accepts a valid active key on the forced-fresh path even when its IP is over the brute-force threshold', async () => {
+    const { authenticator, repository, failures } = createAuthenticator();
+    failures.failures = AUTH_FAILURE_LIMIT;
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'production',
+        clientIp: '203.0.113.10',
+        forceFresh: true,
+      }),
+    ).resolves.toMatchObject({ organizationId: 'org_acme' });
+    expect(repository.calls).toBe(1);
+  });
+
+  it('refuses an unknown key on the forced-fresh path over the threshold with one budgeted lookup', async () => {
+    const { authenticator, repository, failures } = createAuthenticator(null);
+    failures.failures = AUTH_FAILURE_LIMIT;
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'production',
+        clientIp: '203.0.113.10',
+        forceFresh: true,
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+    expect(repository.calls).toBe(1);
+    expect(failures.uncachedLookups).toBe(1);
+  });
+
+  it('refuses revoked and expired keys on the forced-fresh path over the threshold', async () => {
+    for (const record of [
+      { ...activeRecord, status: 'revoked' as const },
+      { ...activeRecord, expiresAt: new Date(0) },
+    ]) {
+      const { authenticator, repository, failures } =
+        createAuthenticator(record);
+      failures.failures = AUTH_FAILURE_LIMIT;
+
+      await expect(
+        authenticator.authenticate({
+          value: VALID_KEY,
+          environment: 'production',
+          clientIp: '203.0.113.10',
+          forceFresh: true,
+        }),
+      ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+      expect(repository.calls).toBe(1);
+    }
+  });
+
+  it('refuses a forced-fresh key over the threshold before Postgres when the lookup budget is spent', async () => {
+    const { authenticator, repository, failures } = createAuthenticator();
+    failures.failures = AUTH_FAILURE_LIMIT;
+    failures.uncachedLookupAllowed = false;
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'production',
+        clientIp: '203.0.113.10',
+        forceFresh: true,
+      }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+    expect(repository.calls).toBe(0);
+    expect(failures.uncachedLookups).toBe(1);
+  });
 });
