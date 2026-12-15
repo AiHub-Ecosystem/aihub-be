@@ -44,7 +44,7 @@ function storedFrom(
     ...owner,
     attemptId: result.attempt_id,
     exerciseId: result.exercise_id,
-    answersFormat: result.answers_format,
+    answersFormat: 'by-question-number',
     answers: result.answers,
     reportedScore:
       result.reported_score === null
@@ -144,7 +144,6 @@ export class SubmitWritingPracticeAttempt {
         const attempt: PracticeAttemptResponseData = {
           attempt_id: randomUUID(),
           exercise_id: exerciseId,
-          answers_format: body.answers_format,
           answers: body.answers,
           reported_score: body.reported_score ?? null,
           verified_score: {

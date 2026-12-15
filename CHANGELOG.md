@@ -9,6 +9,17 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.24.0] - 2026-12-15
+
+### Changed
+
+- Practice attempt submissions now carry `answers` as an object keyed by
+  `question_no` (`{ "1": "increases" }`), matching ADR-0254 decision 11, the
+  shared practice grading vectors, and the wispace-micro iframe bundle. The
+  array form and the `answers_format` field shipped in 2.23.0 are removed;
+  no client integrated against them. Accepted under ADR-0254 (#2412
+  alignment).
+
 ## [2.23.0] - 2026-12-15
 
 ### Added

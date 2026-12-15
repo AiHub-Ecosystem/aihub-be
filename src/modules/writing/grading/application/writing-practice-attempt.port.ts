@@ -1,7 +1,5 @@
-import type { SubmittedAnswer } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import type { SubmittedAnswers } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
-
-export type { SubmittedAnswer };
 
 export interface PracticeAttemptScore {
   readonly correctCount: number;
@@ -12,7 +10,7 @@ export interface StoredPracticeAttempt extends WritingPracticeExerciseOwner {
   readonly attemptId: string;
   readonly exerciseId: string;
   readonly answersFormat: 'by-question-number';
-  readonly answers: readonly SubmittedAnswer[];
+  readonly answers: SubmittedAnswers;
   readonly reportedScore: PracticeAttemptScore | null;
   readonly verifiedScore: PracticeAttemptScore;
   readonly durationMs: number | null;

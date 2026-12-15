@@ -54,11 +54,7 @@ function submission(overrides: Record<string, unknown> = {}) {
     deadlineAt: new Date(Date.now() + 10_000),
     timeoutMs: 10_000,
     body: {
-      answers_format: 'by-question-number' as const,
-      answers: [
-        { question_no: 1, answer: 'increases' },
-        { question_no: 2, answer: 'organize' },
-      ],
+      answers: { '1': 'increases', '2': 'organize' },
       reported_score: { correct_count: 1, total: 2 },
       duration_ms: 42_000,
       completed_at: '2026-12-15T06:00:00.000Z',
@@ -111,7 +107,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     await expect(
       service.execute(
         submission({
-          answers: [{ question_no: 1, answer: 'decrease' }],
+          answers: { '1': 'decrease' },
         }),
       ),
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
@@ -138,9 +134,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     const { attempts, service } = setup();
 
     await expect(
-      service.execute(
-        submission({ answers: [{ question_no: 9, answer: 'x' }] }),
-      ),
+      service.execute(submission({ answers: { '9': 'x' } })),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(attempts.attemptCount).toBe(0);
   });

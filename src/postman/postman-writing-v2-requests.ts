@@ -227,8 +227,7 @@ export function writingV2Folder(): Record<string, unknown> {
             mode: 'raw',
             raw: JSON.stringify(
               {
-                answers_format: 'by-question-number',
-                answers: [{ question_no: 1, answer: 'increases' }],
+                answers: { '1': 'increases' },
                 reported_score: { correct_count: 1, total: 10 },
                 duration_ms: 42000,
               },

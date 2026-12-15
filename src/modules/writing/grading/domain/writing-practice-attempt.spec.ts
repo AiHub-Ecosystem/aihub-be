@@ -25,25 +25,25 @@ describe('normalizeGapFillingAnswer', () => {
 describe('scoreGapFillingAttempt', () => {
   it('scores matching alternatives and keeps unanswered questions in the denominator', () => {
     expect(
-      scoreGapFillingAttempt(questions, [
-        { question_no: 1, answer: ' INCREASES ' },
-        { question_no: 2, answer: 'organize' },
-        { question_no: 3, answer: 'new   york' },
-      ]),
+      scoreGapFillingAttempt(questions, {
+        '1': ' INCREASES ',
+        '2': 'organize',
+        '3': 'new   york',
+      }),
     ).toEqual({ correctCount: 3, total: 4 });
   });
 
   it('counts wrong and missing answers as incorrect', () => {
     expect(
-      scoreGapFillingAttempt(questions, [
-        { question_no: 1, answer: 'decrease' },
-        { question_no: 4, answer: 'café' },
-      ]),
+      scoreGapFillingAttempt(questions, {
+        '1': 'decrease',
+        '4': 'café',
+      }),
     ).toEqual({ correctCount: 1, total: 4 });
   });
 
   it('scores an empty submission zero of the full denominator', () => {
-    expect(scoreGapFillingAttempt(questions, [])).toEqual({
+    expect(scoreGapFillingAttempt(questions, {})).toEqual({
       correctCount: 0,
       total: 4,
     });
@@ -53,25 +53,16 @@ describe('scoreGapFillingAttempt', () => {
 describe('gapFillingAnswerError', () => {
   it('accepts a well-formed submission', () => {
     expect(
-      gapFillingAnswerError(questions, [
-        { question_no: 1, answer: 'increases' },
-        { question_no: 4, answer: '' },
-      ]),
+      gapFillingAnswerError(questions, { '1': 'increases', '4': '' }),
     ).toBeUndefined();
   });
 
-  it('names the path of a duplicate question_no', () => {
-    expect(
-      gapFillingAnswerError(questions, [
-        { question_no: 1, answer: 'increases' },
-        { question_no: 1, answer: 'increases' },
-      ]),
-    ).toBe('answers[1].question_no');
+  it('names the path of an unknown question number', () => {
+    expect(gapFillingAnswerError(questions, { '9': 'x' })).toBe('answers.9');
   });
 
-  it('names the path of an unknown question_no', () => {
-    expect(
-      gapFillingAnswerError(questions, [{ question_no: 9, answer: 'x' }]),
-    ).toBe('answers[0].question_no');
+  it('names the path of a non-canonical question key', () => {
+    expect(gapFillingAnswerError(questions, { '01': 'x' })).toBe('answers.01');
+    expect(gapFillingAnswerError(questions, { x: 'y' })).toBe('answers.x');
   });
 });

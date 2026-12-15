@@ -84,5 +84,20 @@
     "changes": [
       "added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7` to the `data` response property `anyOf` list for the response status `200`"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.23.0",
+    "candidateVersion": "2.24.0",
+    "decision": "docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md",
+    "changes": [
+      "the `answers` request property's maxProperties was set to `200`",
+      "added the pattern property `^[1-9][0-9]*$` to the `answers` request property",
+      "the `answers` request property `type` changed from `array<object>` to `object`",
+      "the `data/answers` response property's maxItems was unset from `200` for the response status `200`",
+      "the `data/answers` response's property `type` changed from `array<object>` to `object` for status `200`",
+      "removed the required property `data/answers_format` from the response with the `200` status",
+      "removed the request property `answers_format`"
+    ]
   }
 ]

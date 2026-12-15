@@ -403,11 +403,7 @@ describe('graded request chain', () => {
         url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
         headers: { 'idempotency-key': key },
         payload: {
-          answers_format: 'by-question-number',
-          answers: [
-            { question_no: 1, answer },
-            { question_no: 2, answer: 'organise' },
-          ],
+          answers: { '1': answer, '2': 'organise' },
           reported_score: { correct_count: 0, total },
           duration_ms: 1000,
         },
@@ -459,8 +455,7 @@ describe('graded request chain', () => {
         url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
         headers: { 'idempotency-key': `attempt-missing-${exerciseId}` },
         payload: {
-          answers_format: 'by-question-number',
-          answers: [{ question_no: 1, answer: 'increases' }],
+          answers: { '1': 'increases' },
         },
       });
       expect(response.statusCode).toBe(404);

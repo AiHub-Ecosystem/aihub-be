@@ -3,10 +3,8 @@ export interface GapFillingQuestion {
   readonly correct: readonly string[];
 }
 
-export interface SubmittedAnswer {
-  readonly question_no: number;
-  readonly answer: string;
-}
+/** Submitted answers keyed by `questions_no` as a decimal string. */
+export type SubmittedAnswers = Readonly<Record<string, string>>;
 
 /**
  * The gap-filling comparison form (ADR-0254 decision 11): NFC, trim,
@@ -17,32 +15,36 @@ export function normalizeGapFillingAnswer(value: string): string {
   return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 }
 
+function sortedKeys(answers: SubmittedAnswers): string[] {
+  return Object.keys(answers).sort((left, right) => {
+    const leftNumber = Number(left);
+    const rightNumber = Number(right);
+    if (Number.isNaN(leftNumber) || Number.isNaN(rightNumber)) return 0;
+    return leftNumber - rightNumber;
+  });
+}
+
 /** Returns the field path of the first invalid entry, or `undefined`. */
 export function gapFillingAnswerError(
   questions: readonly { readonly questions_no: number }[],
-  submitted: readonly SubmittedAnswer[],
+  answers: SubmittedAnswers,
 ): string | undefined {
   const known = new Set(questions.map((question) => question.questions_no));
-  const seen = new Set<number>();
-  for (const [index, entry] of submitted.entries()) {
-    if (seen.has(entry.question_no) || !known.has(entry.question_no)) {
-      return `answers[${index}].question_no`;
+  for (const key of sortedKeys(answers)) {
+    if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {
+      return `answers.${key}`;
     }
-    seen.add(entry.question_no);
   }
   return undefined;
 }
 
 export function scoreGapFillingAttempt(
   questions: readonly GapFillingQuestion[],
-  submitted: readonly SubmittedAnswer[],
+  answers: SubmittedAnswers,
 ): { readonly correctCount: number; readonly total: number } {
-  const byQuestionNo = new Map(
-    submitted.map((entry) => [entry.question_no, entry.answer]),
-  );
   let correctCount = 0;
   for (const question of questions) {
-    const answer = byQuestionNo.get(question.questions_no);
+    const answer = answers[String(question.questions_no)];
     if (answer === undefined) continue;
     const normalized = normalizeGapFillingAnswer(answer);
     if (

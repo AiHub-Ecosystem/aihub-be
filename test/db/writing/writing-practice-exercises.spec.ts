@@ -293,8 +293,7 @@ describe('writing practice exercises (real Postgres)', () => {
       deadlineAt: new Date(Date.now() + 10_000),
       timeoutMs: 10_000,
       body: {
-        answers_format: 'by-question-number' as const,
-        answers: [{ question_no: 1, answer: 'increasing' }],
+        answers: { '1': 'increasing' },
         reported_score: { correct_count: 0, total: 1 },
         duration_ms: 500,
       },

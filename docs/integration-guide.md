@@ -1749,9 +1749,9 @@ one. `data.meta.id` remains the provider identifier and grants no access.
 
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
-required `Idempotency-Key`. The body carries `answers_format` (currently
-`by-question-number`), `answers` keyed by `question_no`, and optional
-`reported_score`, `duration_ms`, and `completed_at`. For `gap_filling`
+required `Idempotency-Key`. The body carries `answers` keyed by
+`question_no` as a decimal string (for example `{ "1": "increases" }`), and
+optional `reported_score`, `duration_ms`, and `completed_at`. For `gap_filling`
 exercises the server verifies the score from the retained answer key and
 returns `verified_score` beside the separately stored `reported_score` and
 the server `server_receipt_time`; an answer for a question that is not in

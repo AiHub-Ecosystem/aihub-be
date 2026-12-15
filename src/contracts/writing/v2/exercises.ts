@@ -396,24 +396,27 @@ const PracticeAttemptScoreSchema = Type.Object(
   { additionalProperties: false },
 );
 
-const PracticeAttemptAnswerSchema = Type.Object(
-  {
-    question_no: Type.Integer({ minimum: 1 }),
-    answer: Type.String({ maxLength: 2_000 }),
-  },
-  { additionalProperties: false },
+/**
+ * Submitted answers keyed by `questions_no` as a decimal string (ADR-0254
+ * decision 11 and the practice grading vectors). Gap-filling values are the
+ * learner's strings; later objective types widen the value shape under a
+ * new contract version rather than overloading this one silently.
+ */
+const PracticeAttemptAnswersSchema = Type.Record(
+  Type.String({ pattern: '^[1-9][0-9]*$' }),
+  Type.String({ maxLength: 2_000 }),
+  { maxProperties: 200 },
 );
 
 /**
- * One immutable attempt submission (#2412). `answers_format` names how the
- * submitted answers are keyed; `by-question-number` is the only format this
- * release accepts, and later objective types widen the answer shape under a
- * new contract version rather than overloading this one silently.
+ * One immutable attempt submission (#2412). The bundle and direct API
+ * clients both send `answers` in this keyed form; the earlier array form
+ * shipped in 2.23.0 was replaced before any client integrated (#2412
+ * alignment, accepted under ADR-0254 decision 11).
  */
 export const SubmitPracticeAttemptRequestSchema = Type.Object(
   {
-    answers_format: Type.Literal('by-question-number'),
-    answers: Type.Array(PracticeAttemptAnswerSchema, { maxItems: 200 }),
+    answers: PracticeAttemptAnswersSchema,
     reported_score: Type.Optional(PracticeAttemptScoreSchema),
     duration_ms: Type.Optional(Type.Integer({ minimum: 0 })),
     completed_at: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
@@ -429,8 +432,7 @@ export const PracticeAttemptResponseDataSchema = Type.Object(
   {
     attempt_id: Type.String({ minLength: 1 }),
     exercise_id: Type.String({ minLength: 1 }),
-    answers_format: Type.Literal('by-question-number'),
-    answers: Type.Array(PracticeAttemptAnswerSchema, { maxItems: 200 }),
+    answers: PracticeAttemptAnswersSchema,
     reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
     verified_score: PracticeAttemptScoreSchema,
     duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),

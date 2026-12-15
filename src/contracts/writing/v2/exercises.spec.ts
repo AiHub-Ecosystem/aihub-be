@@ -75,8 +75,7 @@ describe('WritingPracticeExercisePathSchema', () => {
 
 describe('SubmitPracticeAttemptRequestSchema', () => {
   const valid = {
-    answers_format: 'by-question-number',
-    answers: [{ question_no: 1, answer: 'increases' }],
+    answers: { '1': 'increases' },
     reported_score: { correct_count: 1, total: 4 },
     duration_ms: 42_000,
     completed_at: '2026-12-15T06:00:00.000Z',
@@ -88,19 +87,16 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
 
   it('accepts a minimal submission', () => {
     expect(
-      Value.Check(SubmitPracticeAttemptRequestSchema, {
-        answers_format: 'by-question-number',
-        answers: [],
-      }),
+      Value.Check(SubmitPracticeAttemptRequestSchema, { answers: {} }),
     ).toBe(true);
   });
 
   it.each([
-    ['unknown answers_format', { ...valid, answers_format: 'v9' }],
     [
-      'wrong answer type',
-      { ...valid, answers: [{ question_no: 1, answer: 42 }] },
+      'array answers',
+      { ...valid, answers: [{ question_no: 1, answer: 'increases' }] },
     ],
+    ['wrong answer type', { ...valid, answers: { '1': 42 } }],
     ['negative duration', { ...valid, duration_ms: -1 }],
     [
       'negative reported count',
@@ -119,8 +115,7 @@ describe('PracticeAttemptResponseEnvelopeSchema', () => {
         data: {
           attempt_id: '123e4567-e89b-52d3-a456-426614174001',
           exercise_id: '123e4567-e89b-52d3-a456-426614174000',
-          answers_format: 'by-question-number',
-          answers: [{ question_no: 1, answer: 'increases' }],
+          answers: { '1': 'increases' },
           reported_score: { correct_count: 3, total: 4 },
           verified_score: { correct_count: 4, total: 4 },
           duration_ms: 42_000,

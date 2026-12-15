@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.23.0"
+    "version": "2.24.0"
   },
   "servers": [
     {
@@ -16839,28 +16839,15 @@
               "schema": {
                 "additionalProperties": false,
                 "type": "object",
-                "required": ["answers_format", "answers"],
+                "required": ["answers"],
                 "properties": {
-                  "answers_format": {
-                    "const": "by-question-number",
-                    "type": "string"
-                  },
                   "answers": {
-                    "maxItems": 200,
-                    "type": "array",
-                    "items": {
-                      "additionalProperties": false,
-                      "type": "object",
-                      "required": ["question_no", "answer"],
-                      "properties": {
-                        "question_no": {
-                          "minimum": 1,
-                          "type": "integer"
-                        },
-                        "answer": {
-                          "maxLength": 2000,
-                          "type": "string"
-                        }
+                    "maxProperties": 200,
+                    "type": "object",
+                    "patternProperties": {
+                      "^[1-9][0-9]*$": {
+                        "maxLength": 2000,
+                        "type": "string"
                       }
                     }
                   },
@@ -16918,7 +16905,6 @@
                       "required": [
                         "attempt_id",
                         "exercise_id",
-                        "answers_format",
                         "answers",
                         "reported_score",
                         "verified_score",
@@ -16936,28 +16922,16 @@
                           "minLength": 1,
                           "type": "string"
                         },
-                        "answers_format": {
-                          "const": "by-question-number",
-                          "type": "string"
-                        },
                         "answers": {
-                          "maxItems": 200,
-                          "type": "array",
-                          "items": {
-                            "additionalProperties": true,
-                            "type": "object",
-                            "required": ["question_no", "answer"],
-                            "properties": {
-                              "question_no": {
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "answer": {
-                                "maxLength": 2000,
-                                "type": "string"
-                              }
+                          "maxProperties": 200,
+                          "type": "object",
+                          "patternProperties": {
+                            "^[1-9][0-9]*$": {
+                              "maxLength": 2000,
+                              "type": "string"
                             }
-                          }
+                          },
+                          "additionalProperties": true
                         },
                         "reported_score": {
                           "anyOf": [
