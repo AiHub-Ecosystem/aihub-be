@@ -80,6 +80,7 @@ export interface WritingChartErasureRepositoryPort {
   /** Every upload of the pair, whatever its `environment` value. */
   erasureCandidates(
     subject: WritingChartErasureSubject,
+    limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]>;
   /**
    * Deletes the row once its objects are gone. Under the publication lock it

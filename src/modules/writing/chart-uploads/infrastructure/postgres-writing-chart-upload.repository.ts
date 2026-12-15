@@ -361,10 +361,8 @@ export class PostgresWritingChartUploadRepository
 
   async erasureCandidates(
     subject: WritingChartErasureSubject,
+    limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]> {
-    // ponytail: one read per pair; uploads are capped at 5 an hour per
-    // Organization and live about 48 hours. Page on (created_at, id) if
-    // either limit grows.
     const rows = await writingChartErasureTransaction(
       this.client,
       subject.organizationId,
@@ -375,6 +373,7 @@ export class PostgresWritingChartUploadRepository
             endUserId: subject.endUserId,
           },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: limit,
         }),
     );
     return rows.map(mapErasureCandidate);

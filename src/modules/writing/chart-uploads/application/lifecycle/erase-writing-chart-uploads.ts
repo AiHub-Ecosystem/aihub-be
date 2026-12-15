@@ -30,11 +30,15 @@ export class EraseWritingChartUploads {
 
   async execute(
     subject: WritingChartErasureSubject,
+    limit: number,
   ): Promise<WritingChartErasureResult> {
     const now = this.clock();
     let erased = 0;
     let pending = 0;
-    for (const upload of await this.repository.erasureCandidates(subject)) {
+    for (const upload of await this.repository.erasureCandidates(
+      subject,
+      limit,
+    )) {
       if (
         isWritingChartErasurePending(upload, now) ||
         !(await this.deleteObjects(upload))

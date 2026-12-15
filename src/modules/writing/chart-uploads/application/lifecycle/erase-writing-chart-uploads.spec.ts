@@ -52,10 +52,13 @@ function erase(
   );
   return {
     deletedKeys,
-    result: useCase.execute({
-      organizationId: 'org_a',
-      endUserId: 'learner-a',
-    }),
+    result: useCase.execute(
+      {
+        organizationId: 'org_a',
+        endUserId: 'learner-a',
+      },
+      2,
+    ),
   };
 }
 
@@ -71,6 +74,31 @@ describe('EraseWritingChartUploads', () => {
 
     await expect(result).resolves.toEqual({ erased: 2, pending: 0 });
     expect(deletedKeys).toHaveLength(4);
+  });
+
+  it('reads at most the requested batch size', async () => {
+    const seenLimits: number[] = [];
+    const repository: WritingChartErasureRepositoryPort = {
+      erasureCandidates: async (_subject, limit) => {
+        seenLimits.push(limit);
+        return [];
+      },
+      removeErasedUpload: async () => 'deleted',
+    };
+    const useCase = new EraseWritingChartUploads(
+      repository,
+      {
+        deleteStagingObject: async () => undefined,
+        deletePublishedObject: async () => undefined,
+      },
+      () => NOW,
+    );
+
+    await useCase.execute(
+      { organizationId: 'org_a', endUserId: 'learner-a' },
+      7,
+    );
+    expect(seenLimits).toEqual([7]);
   });
 
   it('touches no object while a publisher or an upload URL may still write one', async () => {
