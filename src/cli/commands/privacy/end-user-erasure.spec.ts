@@ -16,6 +16,7 @@ function store(
     start: async () => ({ operationId: 'eue_1', created: true }),
     isFenced: async () => true,
     activeOrganizationExists: async () => true,
+    now: async () => new Date('2026-12-15T12:00:00Z'),
     claim: async () => [],
     record: async () => true,
     finalize: async () => 'in_progress',

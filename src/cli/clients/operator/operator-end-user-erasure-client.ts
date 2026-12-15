@@ -60,12 +60,7 @@ export async function createOperatorEndUserErasureClient(
   const store = new repositoryModule.PostgresEndUserErasureRepository(
     controlPlane.prisma,
   );
-  const databaseNow = async (): Promise<Date> => {
-    const rows = await controlPlane.prisma.$queryRawUnsafe<
-      readonly { now: Date }[]
-    >('SELECT now() AS now');
-    return rows[0]?.now ?? new Date();
-  };
+  const databaseNow = async (): Promise<Date> => await store.now();
   const { releaseSandboxDispatchReservations } = await import(
     '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget'
   );

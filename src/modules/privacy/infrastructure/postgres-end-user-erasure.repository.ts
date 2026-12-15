@@ -163,6 +163,15 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return rows[0]?.active ?? false;
   }
 
+  async now(): Promise<Date> {
+    const rows = await queryRows<{ now: Date }>(
+      this.client,
+      'SELECT now() AS now',
+      [],
+    );
+    return rows[0]?.now ?? new Date();
+  }
+
   async claim(
     environment: ErasureEnvironment,
     worker: string,
@@ -179,6 +188,17 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       const claims: StepClaim[] = [];
       for (const { operation_id: operationId } of operations) {
         if (claims.length >= limit) break;
+        const candidates = await this.candidates(
+          transaction,
+          environment,
+          operationId,
+        );
+        await this.markHeldBlockedSteps(
+          transaction,
+          environment,
+          operationId,
+          candidates,
+        );
         const runnable = runnableSteps(
           await this.candidates(transaction, environment, operationId),
           environment,
@@ -409,6 +429,35 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return rows[0]?.operation_id;
   }
 
+  private async markHeldBlockedSteps(
+    client: ErasureSqlClient,
+    environment: ErasureEnvironment,
+    operationId: string,
+    candidates: readonly { name: string; status: ErasureStepStatus }[],
+  ): Promise<void> {
+    const completed = new Set(
+      candidates
+        .filter((step) => step.status === 'completed')
+        .map((step) => step.name),
+    );
+    const blocked = END_USER_ERASURE_STEPS.filter(
+      (definition) =>
+        definition.environment === environment &&
+        definition.heldBy !== undefined &&
+        !completed.has(definition.heldBy) &&
+        candidates.some(
+          (step) => step.name === definition.name && step.status === 'pending',
+        ),
+    ).map((definition) => definition.name);
+    if (blocked.length === 0) return;
+    await queryRows(
+      client,
+      `UPDATE end_user_erasure_steps SET status = 'held', updated_at = now()
+        WHERE operation_id = $1 AND environment = $2
+          AND step_name = ANY($3::text[]) AND status = 'pending'`,
+      [operationId, environment, blocked],
+    );
+  }
   private async candidates(
     client: ErasureSqlClient,
     environment: ErasureEnvironment,

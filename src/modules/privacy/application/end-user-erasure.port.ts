@@ -70,6 +70,8 @@ export interface EndUserErasureStore {
     readonly requestedBy: string;
   }): Promise<{ readonly operationId: string; readonly created: boolean }>;
   isFenced(subject: ErasureSubject): Promise<boolean>;
+  /** Postgres clock shared by leases, drain age and retry deadlines (D3). */
+  now(): Promise<Date>;
   /** An active Organization must exist before a workflow can start (D1). */
   activeOrganizationExists(organizationId: string): Promise<boolean>;
   claim(

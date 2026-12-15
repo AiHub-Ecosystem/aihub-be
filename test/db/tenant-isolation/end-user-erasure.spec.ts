@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 
+import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
@@ -24,6 +25,9 @@ describe('end-user erasure across Production and Sandbox databases', () => {
   const controlClient = createFixturePrismaClient(testDatabaseUrl());
   const store = new PostgresEndUserErasureRepository(controlClient);
   const idempotency = new PostgresIdempotencyRepository(controlClient);
+  const idempotencyErasure = new PostgresIdempotencySubjectErasure(
+    controlClient,
+  );
 
   beforeAll(async () => {
     await control.query(
@@ -77,18 +81,9 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     await record('req_other_org', SAME_ID_OTHER_ORG);
     const steps = endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: {
-          countPending: async () => 0,
-          eraseBatch: async (subject, limit) => {
-            const rows = await control.query(
-              `DELETE FROM idempotency_records WHERE end_user_id = $1
-             AND organization_id = $2 RETURNING request_id`,
-              [subject.endUserId, subject.organizationId],
-            );
-            return Math.min(rows.rowCount ?? 0, limit);
-          },
-        },
+        idempotency: idempotencyErasure,
         now: () => new Date(Date.now() + 120_000),
+        databaseNow: async () => new Date(Date.now() + 120_000),
       }),
     );
     for (let round = 0; round < 12; round += 1) {
@@ -123,5 +118,103 @@ describe('end-user erasure across Production and Sandbox databases', () => {
       'req_b',
       'req_other_org',
     ]);
+  });
+
+  it('records an unavailable store as unresolved and reclaims it after the lease expires', async () => {
+    const subject = {
+      organizationId: 'org_e2e_recovery',
+      endUserId: 'learner-recovery',
+    };
+    const started = await store.start({
+      ...subject,
+      reason: 'recovery-proof',
+      requestedBy: 'operator',
+    });
+    const unavailable = endUserErasureStepExecutors(
+      erasureStepFixture({
+        idempotency: {
+          countPending: async () => {
+            throw new Error('connection refused');
+          },
+          eraseBatch: async () => 0,
+        },
+        databaseNow: async () => new Date(Date.now() + 120_000),
+      }),
+    );
+    await new RunEndUserErasureSweep(store, unavailable).run(
+      'production',
+      'worker-a',
+      20,
+    );
+    const first = await store.status(subject);
+    expect(
+      first?.steps.find(
+        (step) =>
+          step.stepName === 'drain' && step.environment === 'production',
+      )?.lastErrorCode,
+    ).toBe('database_unavailable');
+
+    await control.query(
+      `UPDATE end_user_erasure_steps SET lease_expires_at = now() - interval '1 second'
+       WHERE operation_id = $1 AND step_name = 'drain'`,
+      [started.operationId],
+    );
+    const reclaimed = await store.claim('production', 'worker-b', 20);
+    expect(reclaimed.map((claim) => claim.stepName)).toContain('drain');
+  });
+
+  it('ignores a late worker result after the lease was reclaimed', async () => {
+    const subject = {
+      organizationId: 'org_e2e_late',
+      endUserId: 'learner-late',
+    };
+    await store.start({
+      ...subject,
+      reason: 'late-proof',
+      requestedBy: 'operator',
+    });
+    const [stale] = await store.claim('production', 'worker-a', 1);
+    if (stale === undefined) throw new Error('expected a claim');
+    await control.query(
+      `UPDATE end_user_erasure_steps SET lease_expires_at = now() - interval '1 second'
+       WHERE operation_id = $1 AND step_name = 'drain'`,
+      [stale.operationId],
+    );
+    const [fresh] = await store.claim('production', 'worker-b', 1);
+    if (fresh === undefined) throw new Error('expected a reclaim');
+    await expect(
+      store.record(stale, { kind: 'completed', evidence: { late: 1 } }),
+    ).resolves.toBe(false);
+    await expect(
+      store.record(fresh, { kind: 'progress', evidence: { current: 1 } }),
+    ).resolves.toBe(true);
+  });
+
+  it('keeps Sandbox usage last after practice assignments', async () => {
+    const subject = {
+      organizationId: 'org_e2e_order',
+      endUserId: 'learner-order',
+    };
+    const started = await store.start({
+      ...subject,
+      reason: 'order-proof',
+      requestedBy: 'operator',
+    });
+    await control.query(
+      `UPDATE end_user_erasure_steps SET status = 'completed'
+       WHERE operation_id = $1 AND environment = 'sandbox'
+         AND step_name NOT IN ('writing_practice_assignments', 'usage_records')`,
+      [started.operationId],
+    );
+    await control.query(
+      `UPDATE end_user_erasure_steps SET status = 'held'
+       WHERE operation_id = $1 AND environment = 'sandbox'
+         AND step_name = 'writing_practice_assignments'`,
+      [started.operationId],
+    );
+    const claims = await store.claim('sandbox', 'worker-order', 20);
+    expect(claims.map((claim) => claim.stepName)).not.toContain(
+      'usage_records',
+    );
   });
 });
