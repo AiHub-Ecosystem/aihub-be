@@ -2,10 +2,12 @@ import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/appl
 
 export function fakeWritingPracticeRouting(): WritingPracticeRoutingPort & {
   paused: boolean;
+  readonly assignments: Map<string, boolean>;
 } {
   const assignments = new Map<string, boolean>();
   return {
     paused: false,
+    assignments,
     resolve({ sessionKey }, selectDev) {
       const useDev = assignments.get(sessionKey) ?? selectDev(this.paused);
       assignments.set(sessionKey, useDev);
@@ -16,6 +18,16 @@ export function fakeWritingPracticeRouting(): WritingPracticeRoutingPort & {
     },
     finishDevAttempt() {
       return Promise.resolve();
+    },
+    listSubjectUpstreams() {
+      return Promise.resolve([...assignments.values()]);
+    },
+    eraseSubjectAssignments(_key, limit) {
+      const erased = Math.min(limit, assignments.size);
+      for (const key of [...assignments.keys()].slice(0, limit)) {
+        assignments.delete(key);
+      }
+      return Promise.resolve(erased);
     },
   };
 }

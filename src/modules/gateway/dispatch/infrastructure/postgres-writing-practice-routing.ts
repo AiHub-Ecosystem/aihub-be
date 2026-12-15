@@ -84,4 +84,49 @@ export class PostgresWritingPracticeRouting
       where: { id: attemptId },
     });
   }
+
+  async listSubjectUpstreams(key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<readonly boolean[]> {
+    const rows = await this.prisma.writingPracticeSessionAssignment.findMany({
+      where: {
+        organizationId: key.organizationId,
+        endUserId: key.endUserId,
+      },
+      select: { useDev: true },
+      orderBy: { sessionKey: 'asc' },
+    });
+    return rows.map(({ useDev }) => useDev);
+  }
+
+  async eraseSubjectAssignments(
+    key: { readonly organizationId: string; readonly endUserId: string },
+    limit: number,
+  ): Promise<number> {
+    return organizationTransaction(
+      this.prisma,
+      key.organizationId,
+      async (transaction) => {
+        const rows = await transaction.$queryRawUnsafe<
+          readonly { session_key: string }[]
+        >(
+          `WITH candidates AS (
+             SELECT session_key FROM writing_practice_session_assignments
+             WHERE organization_id = $1 AND end_user_id = $2
+             ORDER BY session_key
+             LIMIT $3
+           )
+           DELETE FROM writing_practice_session_assignments AS assignment
+           USING candidates
+           WHERE assignment.session_key = candidates.session_key
+           RETURNING assignment.session_key`,
+          key.organizationId,
+          key.endUserId,
+          limit,
+        );
+        return rows.length;
+      },
+    );
+  }
 }

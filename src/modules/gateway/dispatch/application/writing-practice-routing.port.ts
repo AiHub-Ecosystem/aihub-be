@@ -13,4 +13,14 @@ export interface WritingPracticeRoutingPort {
   ): Promise<boolean>;
   admitDevAttempt(): Promise<string | null>;
   finishDevAttempt(attemptId: string): Promise<void>;
+  /** Upstreams used by the subject, one value per recorded assignment. */
+  listSubjectUpstreams(key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<readonly boolean[]>;
+  /** Removes at most `limit` assignments of the subject. */
+  eraseSubjectAssignments(
+    key: { readonly organizationId: string; readonly endUserId: string },
+    limit: number,
+  ): Promise<number>;
 }
