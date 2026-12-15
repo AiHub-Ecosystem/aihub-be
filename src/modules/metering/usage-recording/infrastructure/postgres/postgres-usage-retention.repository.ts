@@ -20,7 +20,7 @@ export const USAGE_RETENTION_BATCH_SQL = `
 `;
 
 // Undelivered responses prune through their own SECURITY DEFINER function
-// (migration 0098): the runtime role holds no DELETE on the append-only
+// (migration 0099): the runtime role holds no DELETE on the append-only
 // table, exactly as for usage_records.
 export const UNDELIVERED_RETENTION_BATCH_SQL = `
   SELECT created_at, request_id

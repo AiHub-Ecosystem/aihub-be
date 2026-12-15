@@ -10,7 +10,7 @@ async function read(relative: string): Promise<string> {
 describe('undelivered responses durable shape (#406)', () => {
   it('creates the append-only table keyed by request id with retention indexes', async () => {
     const migration = await read(
-      'prisma/migrations/0098_undelivered_responses/migration.sql',
+      'prisma/migrations/0099_undelivered_responses/migration.sql',
     );
 
     expect(migration).toContain('CREATE TABLE public.undelivered_responses');

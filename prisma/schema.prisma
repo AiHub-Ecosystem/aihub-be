@@ -1004,7 +1004,7 @@ model UsageRecord {
 /// `usage_records`. The absence of a row means the response was sent.
 ///
 /// `CHECK` constraints, indexes, and the prune function are owned by
-/// migration 0098.
+/// migration 0099.
 /// @owner metering
 model UndeliveredResponse {
   requestId       String   @id @map("request_id")
