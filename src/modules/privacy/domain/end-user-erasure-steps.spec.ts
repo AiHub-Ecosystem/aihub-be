@@ -1,0 +1,120 @@
+import {
+  END_USER_ERASURE_STEPS,
+  type ErasureEnvironment,
+  type ErasureStepStatus,
+  runnableSteps,
+  workflowStatusFor,
+} from './end-user-erasure-steps';
+
+interface StepState {
+  readonly environment: ErasureEnvironment;
+  readonly name: string;
+  readonly status: ErasureStepStatus;
+}
+
+/** Every step completed except the names given, which stay pending. */
+function withPending(open: readonly string[]): StepState[] {
+  return END_USER_ERASURE_STEPS.map((step) => ({
+    environment: step.environment,
+    name: step.name,
+    status: open.includes(step.name) ? 'pending' : 'completed',
+  }));
+}
+
+describe('end-user erasure step graph', () => {
+  it('starts each runtime environment with the drain', () => {
+    const allPending = END_USER_ERASURE_STEPS.map((step) => ({
+      ...step,
+      status: 'pending' as const,
+    }));
+
+    expect(runnableSteps(allPending, 'production')).toEqual(['drain']);
+    expect(runnableSteps(allPending, 'sandbox')).toEqual(['drain']);
+  });
+
+  it('runs result ownership only after the grading jobs', () => {
+    const ready = withPending(['speaking_grading_jobs']);
+
+    expect(runnableSteps(ready, 'production')).toEqual([
+      'speaking_grading_jobs',
+    ]);
+  });
+
+  it('holds jobs and ownership until the Speaking provider step completes', () => {
+    const held = withPending(['speaking_grading_jobs']).map((step) =>
+      step.name === 'speaking_provider'
+        ? { ...step, status: 'action_required' as const }
+        : step,
+    );
+
+    expect(runnableSteps(held, 'production')).toEqual([]);
+
+    const released = held.map((step) =>
+      step.name === 'speaking_provider'
+        ? { ...step, status: 'completed' as const }
+        : step,
+    );
+    expect(runnableSteps(released, 'production')).toEqual([
+      'speaking_grading_jobs',
+    ]);
+  });
+
+  it('runs usage last in each runtime environment', () => {
+    const ready = withPending(['usage_records']);
+
+    expect(runnableSteps(ready, 'production')).toEqual(['usage_records']);
+    expect(runnableSteps(ready, 'sandbox')).toEqual(['usage_records']);
+  });
+
+  it('holds the Sandbox assignment erasure until the Writing provider confirms', () => {
+    const sandbox = withPending([
+      'writing_practice_assignments',
+      'writing_provider',
+    ]);
+
+    expect(runnableSteps(sandbox, 'sandbox')).toEqual([]);
+    const released = sandbox.map((step) =>
+      step.name === 'writing_provider'
+        ? { ...step, status: 'completed' as const }
+        : step,
+    );
+    expect(runnableSteps(released, 'sandbox')).toEqual([
+      'writing_practice_assignments',
+    ]);
+  });
+
+  it('reports completed only when every step completed', () => {
+    expect(
+      workflowStatusFor(END_USER_ERASURE_STEPS.map(() => 'completed')),
+    ).toBe('completed');
+    expect(
+      workflowStatusFor([
+        'completed',
+        'running',
+        ...END_USER_ERASURE_STEPS.slice(2).map(() => 'completed' as const),
+      ]),
+    ).toBe('in_progress');
+  });
+
+  it('reports action_required when a held step leaves nothing runnable', () => {
+    const onlyHoldLeft = withPending([]).map((step) =>
+      step.name === 'usage_records'
+        ? { ...step, status: 'held' as const }
+        : step,
+    );
+
+    expect(runnableSteps(onlyHoldLeft, 'production')).toEqual([]);
+    expect(workflowStatusFor(onlyHoldLeft.map((step) => step.status))).toBe(
+      'action_required',
+    );
+  });
+
+  it('never reports completed while a held step remains', () => {
+    const statuses = END_USER_ERASURE_STEPS.map(
+      (step) =>
+        (step.name === 'backups' ? 'held' : 'completed') as ErasureStepStatus,
+    );
+
+    expect(workflowStatusFor(statuses)).toBe('action_required');
+  });
+});
