@@ -135,7 +135,9 @@ fallbacks after parsing or schema validation fails. The micro annotation empty
 response is a Production capture; long-writing and grading examples were
 supplied in the provider's written answer. AIHUB rejects them at its response
 schema boundary: exercises require at least one question, and a micro grade
-requires a score from 1 through 10. These failures become
+requires a score from 1 through 10 and a non-empty `comment` ([ADR-0254
+decision 15](../../adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md)).
+These failures become
 `AI_SERVICE_CONTRACT_VIOLATION`, are not customer-billable, and do not increment
 customer quota. The provider says it absorbs the upstream model cost for these
 fallbacks.
