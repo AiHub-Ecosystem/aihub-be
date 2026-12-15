@@ -31,6 +31,12 @@ export interface CompleteIdempotencyInput {
   readonly responseBody: unknown;
   /** Metering evidence stored with the result in the same statement (#510). */
   readonly meteringEvidence?: unknown;
+  /**
+   * A feature-owned write (#2411) run inside this completion's transaction,
+   * or the whole completion rolls back. The repository passes its
+   * transaction client opaquely; the feature owns what it writes with it.
+   */
+  readonly inCompletionTransaction?: (transaction: unknown) => Promise<void>;
 }
 
 export interface IdempotencyAttemptInput {

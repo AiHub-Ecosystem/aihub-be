@@ -155,7 +155,6 @@ export const IDEMPOTENCY_RETENTION_CLEANUP_SQL = `
   WHERE expires_at <= COALESCE($1::timestamptz, now())
   RETURNING request_id
 `;
-
 function repositoryError(message: string, cause?: unknown): AppError {
   return new AppError({
     code: 'INTERNAL_ERROR',
@@ -240,7 +239,7 @@ export class PostgresIdempotencyRepository
    */
   private async scoped<T>(
     organizationId: string | null,
-    run: (query: IdempotencyQuery) => Promise<T>,
+    run: (query: IdempotencyQuery, transaction: unknown) => Promise<T>,
   ): Promise<T> {
     const bind =
       (client: IdempotencyQueryClient): IdempotencyQuery =>
@@ -248,12 +247,12 @@ export class PostgresIdempotencyRepository
         // arch-check: shared wrapper separates reviewed SQL statements from bound values
         client.$queryRawUnsafe<readonly IdempotencyQueryRow[]>(text, ...values);
     if (organizationId === null) {
-      return run(bind(this.client));
+      return run(bind(this.client), this.client);
     }
     return organizationTransaction(
       this.client,
       organizationId,
-      async (transaction) => run(bind(transaction)),
+      async (transaction) => run(bind(transaction), transaction),
     );
   }
 
@@ -339,7 +338,7 @@ export class PostgresIdempotencyRepository
   }
 
   async complete(input: CompleteIdempotencyInput): Promise<void> {
-    await this.scoped(input.organizationId, async (query) => {
+    await this.scoped(input.organizationId, async (query, transaction) => {
       const rows = await query(COMPLETE_SQL, [
         input.organizationId,
         input.operation,
@@ -352,6 +351,9 @@ export class PostgresIdempotencyRepository
       ]);
       if (rows.length > 0) {
         requestIdFrom(rows[0]);
+        // Same transaction (#2411, ADR-0254 decision 18): when the feature
+        // write throws, the completion above rolls back with it.
+        await input.inCompletionTransaction?.(transaction);
         return;
       }
       // Zero rows updated: an earlier attempt may have committed before its

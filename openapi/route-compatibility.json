@@ -379,6 +379,20 @@
     "flowDependencies": []
   },
   {
+    "major": 2,
+    "routeId": "writing.practiceExercises.get",
+    "method": "GET",
+    "path": "/v2/ielts/writing/practice-exercises/:exerciseId",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "api-key",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#3d-writing-task-1-chart-uploads",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": null,
+    "flowDependencies": []
+  },
+  {
     "major": 1,
     "routeId": "me.avatar.uploads.create",
     "method": "POST",

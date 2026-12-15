@@ -969,6 +969,27 @@ model WritingChartRevocationAudit {
   @@map("writing_chart_revocation_audits")
 }
 
+/// Immutable Writing practice-session exercise snapshot, retained until
+/// authorized erasure (ADR-0254 #2411). Value-shape and index constraints are
+/// owned by migration 0099.
+/// @owner writing
+model WritingPracticeExercise {
+  exerciseId     String   @id @map("exercise_id")
+  environment    String
+  organizationId String   @map("organization_id")
+  endUserId      String   @map("end_user_id")
+  sessionId      String   @map("session_id")
+  exerciseIndex  Int      @map("exercise_index")
+  meta           Json
+  exercise       Json
+  plannedTypes   Json     @map("planned_types")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([environment, organizationId, endUserId, sessionId, exerciseIndex], map: "writing_practice_exercises_owner_session_idx")
+  @@index([organizationId, endUserId], map: "writing_practice_exercises_subject_idx")
+  @@map("writing_practice_exercises")
+}
+
 /// The durable per-request usage record.
 ///
 /// `CHECK` constraints are owned by migration 0005. The BRIN index

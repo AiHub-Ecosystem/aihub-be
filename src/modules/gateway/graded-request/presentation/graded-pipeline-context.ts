@@ -28,6 +28,7 @@ export function createGradedPipelineContext<K extends OperationId>(
   operation: K,
   prepareInput: GradedPipelineContext<K>['prepareInput'],
   onDispatchResult?: GradedPipelineContext<K>['onDispatchResult'],
+  resultHooksFor?: GradedPipelineContext<K>['resultHooksFor'],
 ): GradedPipelineContext<K> {
   if (
     !matchesPathTemplate(
@@ -79,6 +80,7 @@ export function createGradedPipelineContext<K extends OperationId>(
     onRateLimitStanding: (standing) => reportStanding(reply, standing),
     markAdmission: () => markRequestAdmission(request.raw),
     ...(onDispatchResult === undefined ? {} : { onDispatchResult }),
+    ...(resultHooksFor === undefined ? {} : { resultHooksFor }),
     prepareInput,
   };
 }

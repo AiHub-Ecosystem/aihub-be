@@ -336,10 +336,33 @@ export const PlannedMicroExerciseTypesSchema = Type.Array(
   { minItems: 3 },
 );
 
+export const WritingPracticeExercisePathSchema = Type.Object(
+  {
+    exercise_id: Type.String({
+      pattern:
+        '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    }),
+  },
+  { additionalProperties: false },
+);
+
+// `exercise_id` is optional here only so a completed replay recorded before
+// this release — which carries none — still validates for the rest of its
+// window (ADR-0254 decision 9). New practice responses always carry it.
 export const PracticeSessionExerciseResponseSchema = Type.Union(
   MicroExerciseResponseSchema.anyOf.map((variant) =>
     Type.Object(
-      { ...variant.properties, planned_types: PlannedMicroExerciseTypesSchema },
+      {
+        ...variant.properties,
+        meta: Type.Object(
+          {
+            ...variant.properties.meta.properties,
+            exercise_id: Type.Optional(Type.String({ minLength: 1 })),
+          },
+          { additionalProperties: false },
+        ),
+        planned_types: PlannedMicroExerciseTypesSchema,
+      },
       { additionalProperties: false },
     ),
   ),
@@ -347,6 +370,22 @@ export const PracticeSessionExerciseResponseSchema = Type.Union(
 
 export type PracticeSessionExerciseResponse = Static<
   typeof PracticeSessionExerciseResponseSchema
+>;
+
+/** The retained-snapshot read (#2411) in the standard success envelope. */
+export const PracticeExerciseResponseEnvelopeSchema = Type.Object(
+  {
+    data: PracticeSessionExerciseResponseSchema,
+    meta: Type.Object(
+      { request_id: Type.String({ minLength: 1 }) },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export type PracticeExerciseResponseEnvelope = Static<
+  typeof PracticeExerciseResponseEnvelopeSchema
 >;
 
 const LongWritingExerciseResponse = Type.Object(

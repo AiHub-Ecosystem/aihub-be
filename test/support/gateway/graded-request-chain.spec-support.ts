@@ -38,11 +38,14 @@ import {
   type GradedAdmissionRequest,
 } from '@/modules/gateway/admission/application/graded-admission.port';
 import { OPERATION_SUSPENSION } from '@/modules/gateway/admission/application/operation-suspension.port';
+import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import { WRITING_PRACTICE_EXERCISE_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import {
@@ -214,6 +217,8 @@ export class GradedRequestChainHarness {
     string,
     { readonly firstAttempts: number; repeats: number }
   >();
+  readonly practiceExercises = new InMemoryWritingPracticeExerciseRepository();
+  readonly idempotencyRepository = new InMemoryIdempotencyRepository();
 
   async init(): Promise<void> {
     useTestRuntimeConfiguration({
@@ -276,11 +281,15 @@ export class GradedRequestChainHarness {
         ),
       )
       .overrideProvider(IDEMPOTENCY_REPOSITORY)
-      .useValue(new InMemoryIdempotencyRepository())
+      .useValue(this.idempotencyRepository)
+      .overrideProvider(WRITING_PRACTICE_EXERCISE_REPOSITORY)
+      .useValue(this.practiceExercises)
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
       .useValue(noOpDispatchAttemptRecord)
       .overrideProvider(OPERATION_SUSPENSION)
       .useValue({ isSuspended: async () => false })
+      .overrideProvider(RATE_LIMITER)
+      .useValue({ consume: async () => ({ allowed: true }) })
       .overrideProvider(WEB_SESSION_CLIENT_SECRET)
       .useValue({ resolve: () => 'test-bff-client-secret' })
       .overrideProvider(GRADED_ADMISSION)
@@ -334,5 +343,6 @@ export class GradedRequestChainHarness {
     this.executed.length = 0;
     this.retryBudgetCounts.clear();
     this.authState.reset();
+    this.practiceExercises.clear();
   }
 }

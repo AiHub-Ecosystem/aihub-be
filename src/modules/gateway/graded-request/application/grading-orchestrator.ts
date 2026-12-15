@@ -207,6 +207,7 @@ export class GradingOrchestrator<
           command.onAiServiceAttemptSettled,
         );
         command.onAiServiceResultAvailable?.(result);
+        await command.beforeResultStored?.(result);
         return result;
       })();
     };
@@ -266,6 +267,9 @@ export class GradingOrchestrator<
                   meteringSnapshotFromResult(result, completion, completedAt),
                 ),
             }),
+        ...(command.completionWrite === undefined
+          ? {}
+          : { completionWrite: command.completionWrite }),
       },
       dispatch,
       (value) => decodeStoredResult<K, M>(value, command.operation, def),

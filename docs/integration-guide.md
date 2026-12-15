@@ -1144,6 +1144,7 @@ active identity verification. See
 | `/v2/ielts/writing/task2/grade`                                    | Optional at start                              | Required          |   256 KB |          125s |
 | `/v2/ielts/writing/micro-exercises`                                | Optional at start                              | Required          |   256 KB |           45s |
 | `/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises` | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           45s |
+| `/v2/ielts/writing/practice-exercises/{exercise_id}`               | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/writing/long-writing-exercises`                         | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                          | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/speaking/grading-jobs`                                  | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
@@ -1733,6 +1734,18 @@ from the original response and consumes no additional quota. A new successful
 Production dispatch counts once even if Writing returns an already-generated
 exercise. The existing exercise grading route also accepts short-writing
 exercises from a practice session.
+
+A successful practice-session creation also returns `data.meta.exercise_id`,
+the AIHUB identifier of the retained exercise snapshot. Creating the same
+session and `exercise_index` again — with a new key, or after the 24-hour
+replay window expires — returns the same `exercise_id` and the same exercise
+content. Read the retained snapshot any time with
+`GET /v2/ielts/writing/practice-exercises/{exercise_id}` (same Organization,
+Environment, and End-User ID; any other owner receives `404`); the read
+returns the `planned_types` recorded when the exercise was stored and spends
+no quota. A completed replay recorded before `exercise_id` existed carries
+none and cannot be read this way; repeat the create with a new key to obtain
+one. `data.meta.id` remains the provider identifier and grants no access.
 
 In Sandbox, a practice session keeps the Writing upstream selected for its
 first dispatch. If Writing Dev dispatch is paused, a request that needs that

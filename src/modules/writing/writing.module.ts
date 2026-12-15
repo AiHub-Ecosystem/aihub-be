@@ -49,8 +49,19 @@ import {
 import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
+import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
+import {
+  WRITING_PRACTICE_EXERCISE_REPOSITORY,
+  type WritingPracticeExerciseRepositoryPort,
+} from './grading/application/writing-practice-exercise.port';
+import {
+  WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+  WritingPracticeExerciseSnapshots,
+} from './grading/application/writing-practice-exercise.service';
+import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
 import { WritingGradingController } from './grading/presentation/writing-grading.controller';
+import { WritingPracticeExerciseController } from './grading/presentation/writing-practice-exercise.controller';
 import { WritingV2GradingController } from './grading/presentation/writing-v2-grading.controller';
 
 @Module({
@@ -68,10 +79,31 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingGradingController,
     WritingV2GradingController,
     WritingExerciseController,
+    WritingPracticeExerciseController,
     WritingChartUploadController,
   ],
   providers: [
     SuccessEnvelopeInterceptor,
+    {
+      provide: WRITING_PRACTICE_EXERCISE_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingPracticeExerciseRepositoryPort =>
+        new PostgresWritingPracticeExerciseRepository(runtime.prisma),
+    },
+    {
+      provide: WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+      inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],
+      useFactory: (repository: WritingPracticeExerciseRepositoryPort) =>
+        new WritingPracticeExerciseSnapshots(repository),
+    },
+    {
+      provide: EraseWritingPracticeExercises,
+      inject: [WRITING_PRACTICE_EXERCISE_REPOSITORY],
+      useFactory: (repository: WritingPracticeExerciseRepositoryPort) =>
+        new EraseWritingPracticeExercises(repository),
+    },
     {
       provide: WRITING_CHART_UPLOAD_REPOSITORY,
       inject: [RUNTIME_PRISMA_CLIENT],
@@ -175,6 +207,10 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         ),
     },
   ],
-  exports: [WritingChartUploadSweep, EraseWritingChartUploads],
+  exports: [
+    WritingChartUploadSweep,
+    EraseWritingChartUploads,
+    EraseWritingPracticeExercises,
+  ],
 })
 export class WritingModule {}

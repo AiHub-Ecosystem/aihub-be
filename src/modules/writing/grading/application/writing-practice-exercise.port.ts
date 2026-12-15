@@ -1,0 +1,44 @@
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+
+export type { WritingPracticeExerciseOwner };
+
+export interface WritingPracticeExerciseSnapshot
+  extends WritingPracticeExerciseOwner {
+  readonly exerciseId: string;
+  readonly sessionId: string;
+  readonly exerciseIndex: number;
+  readonly meta: Readonly<Record<string, unknown>>;
+  readonly exercise: readonly unknown[];
+  readonly plannedTypes: readonly unknown[];
+}
+
+export interface WritingPracticeExerciseRepositoryPort {
+  /**
+   * Writes the immutable snapshot inside the caller's completion
+   * transaction. `transaction` is opaque here: the Postgres adapter receives
+   * the idempotency completion's transaction client, the in-memory adapter
+   * ignores it. An already-stored identical snapshot is success; different
+   * content for the same exercise refuses the write.
+   */
+  insertSnapshot(
+    transaction: unknown,
+    snapshot: WritingPracticeExerciseSnapshot,
+  ): Promise<void>;
+  findByOwnerAndSessionIndex(
+    owner: WritingPracticeExerciseOwner,
+    sessionId: string,
+    exerciseIndex: number,
+  ): Promise<WritingPracticeExerciseSnapshot | undefined>;
+  findByIdForOwner(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+  ): Promise<WritingPracticeExerciseSnapshot | undefined>;
+  eraseByEndUser(subject: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
+}
+
+export const WRITING_PRACTICE_EXERCISE_REPOSITORY = Symbol(
+  'WRITING_PRACTICE_EXERCISE_REPOSITORY',
+);

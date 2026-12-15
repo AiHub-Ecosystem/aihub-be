@@ -56,6 +56,20 @@ export type CommandFor<
   readonly storeMeteringEvidence?: (
     snapshot: MeteringResultSnapshot,
   ) => unknown;
+  /**
+   * Runs after dispatch and before the result is stored (#2411): a throw
+   * fails the attempt with that error instead of storing the result.
+   */
+  readonly beforeResultStored?: (
+    result: DispatchResult<unknown>,
+  ) => Promise<void>;
+  /**
+   * Builds the write of a side record in the same transaction as the
+   * idempotency completion (#2411), or `undefined` for none.
+   */
+  readonly completionWrite?: (
+    result: unknown,
+  ) => (transaction: unknown) => Promise<void>;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

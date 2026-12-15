@@ -3299,6 +3299,10 @@
                                 },
                                 "error_code": {
                                   "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
                                 }
                               }
                             },
@@ -3456,6 +3460,10 @@
                                   "type": "string"
                                 },
                                 "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
                                   "type": "string"
                                 }
                               }
@@ -3620,6 +3628,10 @@
                                 },
                                 "error_code": {
                                   "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
                                 }
                               }
                             },
@@ -3766,6 +3778,10 @@
                                 },
                                 "error_code": {
                                   "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
                                 }
                               }
                             },
@@ -3906,6 +3922,10 @@
                                   "type": "string"
                                 },
                                 "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
                                   "type": "string"
                                 }
                               }
@@ -4052,6 +4072,10 @@
                                 },
                                 "error_code": {
                                   "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
                                 }
                               }
                             },
@@ -4197,6 +4221,10 @@
                                   "type": "string"
                                 },
                                 "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
                                   "type": "string"
                                 }
                               }
@@ -15475,6 +15503,1261 @@
             "headers": {
               "Cache-Control": {
                 "description": "Speaking grading job responses must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "404": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "x-internal": true
+      }
+    },
+    "/v2/ielts/writing/practice-exercises/{exercise_id}": {
+      "get": {
+        "operationId": "writing.practiceExercises.get",
+        "summary": "Read a retained Writing practice-session exercise",
+        "description": "Returns the immutable exercise snapshot stored when the exercise was created, in the practice-session create response shape. Only the same Organization, Environment and End-User ID that created the exercise can read it; any other owner receives 404. Reading spends no provider quota.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "description": "The AIHUB exercise_id returned when the exercise was created.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The retained exercise snapshot.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Retained practice exercises contain answer keys and must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "multiple_choice_single",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "options",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "options": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": ["A", "B", "C", "D"],
+                                    "properties": {
+                                      "A": {
+                                        "type": "string"
+                                      },
+                                      "B": {
+                                        "type": "string"
+                                      },
+                                      "C": {
+                                        "type": "string"
+                                      },
+                                      "D": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "correct": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "multiple_choice_multiple",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "options",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "options": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": ["A", "B", "C", "D"],
+                                    "properties": {
+                                      "A": {
+                                        "type": "string"
+                                      },
+                                      "B": {
+                                        "type": "string"
+                                      },
+                                      "C": {
+                                        "type": "string"
+                                      },
+                                      "D": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "correct": {
+                                    "minItems": 1,
+                                    "maxItems": 4,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "choose_from_list",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "options",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "options": {
+                                    "minItems": 2,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "correct": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "gap_filling",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "correct": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "annotation",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "text_for_annotation",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "text_for_annotation": {
+                                    "type": "string"
+                                  },
+                                  "correct": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "reorder",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "options",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "options": {
+                                    "minItems": 2,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "correct": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["meta", "exercise", "planned_types"],
+                          "properties": {
+                            "meta": {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "ai_grading",
+                                "difficulty",
+                                "topic",
+                                "instruction",
+                                "number_of_questions",
+                                "rationale_for_exercise",
+                                "type",
+                                "error_code"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "ai_grading": {
+                                  "type": "string"
+                                },
+                                "difficulty": {
+                                  "type": "string"
+                                },
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "instruction": {
+                                  "type": "string"
+                                },
+                                "number_of_questions": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "rationale_for_exercise": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "type": {
+                                  "const": "short_writing",
+                                  "type": "string"
+                                },
+                                "error_code": {
+                                  "type": "string"
+                                },
+                                "exercise_id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "exercise": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": true,
+                                "type": "object",
+                                "required": [
+                                  "questions_no",
+                                  "question_text",
+                                  "question_image",
+                                  "explanation",
+                                  "hint",
+                                  "correct"
+                                ],
+                                "properties": {
+                                  "questions_no": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "question_text": {
+                                    "type": "string"
+                                  },
+                                  "question_image": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2048,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "explanation": {
+                                    "type": "string"
+                                  },
+                                  "hint": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "correct": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "sample_answer",
+                                      "ai_grading_rubric",
+                                      "note"
+                                    ],
+                                    "properties": {
+                                      "sample_answer": {
+                                        "type": "string"
+                                      },
+                                      "ai_grading_rubric": {
+                                        "type": "string"
+                                      },
+                                      "note": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "planned_types": {
+                              "minItems": 3,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "multiple_choice_single",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "multiple_choice_multiple",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "choose_from_list",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "gap_filling",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "annotation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reorder",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "short_writing",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "head": {
+        "operationId": "writing.practiceExercises.get.head",
+        "summary": "Retrieve response headers",
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "description": "The AIHUB exercise_id returned when the exercise was created.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Retained practice exercises contain answer keys and must not be cached.",
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]

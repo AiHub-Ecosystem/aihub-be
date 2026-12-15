@@ -321,6 +321,7 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
               receivedAt: context.receivedAt,
             });
 
+      const resultHooks = context.resultHooksFor?.(prepared.input);
       const result = await this.orchestrator.execute({
         operation,
         input: prepared.input,
@@ -347,6 +348,12 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         ...(storeMeteringEvidence === undefined
           ? {}
           : { storeMeteringEvidence }),
+        ...(resultHooks?.beforeResultStored === undefined
+          ? {}
+          : { beforeResultStored: resultHooks.beforeResultStored }),
+        ...(resultHooks?.completionWrite === undefined
+          ? {}
+          : { completionWrite: resultHooks.completionWrite }),
       });
       await context.onDispatchResult?.(result);
       const responsePermit = permit;

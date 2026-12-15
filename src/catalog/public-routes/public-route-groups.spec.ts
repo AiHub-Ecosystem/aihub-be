@@ -34,13 +34,17 @@ import {
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
 } from './speaking';
-import { WRITING_PUBLIC_ROUTES } from './writing';
+import {
+  WRITING_PRACTICE_PUBLIC_ROUTES,
+  WRITING_PUBLIC_ROUTES,
+} from './writing';
 
 const GROUP_ROUTES = [
   REFERENCE_PUBLIC_ROUTES,
   SPEAKING_GRADING_JOB_PUBLIC_ROUTES,
   SPEAKING_AUDIO_UPLOAD_PUBLIC_ROUTES,
   WRITING_PUBLIC_ROUTES,
+  WRITING_PRACTICE_PUBLIC_ROUTES,
   AVATAR_PUBLIC_ROUTES,
   ORGANIZATION_MEMBERS_PUBLIC_ROUTES,
   ORGANIZATION_CONTROL_PUBLIC_ROUTES,
@@ -68,6 +72,7 @@ const EXPECTED_PUBLIC_ROUTE_IDS = [
   'writing.chartUploads.create',
   'writing.chartUploads.refresh',
   'writing.chartUploads.complete',
+  'writing.practiceExercises.get',
   'me.avatar.uploads.create',
   'me.avatar.uploads.complete',
   'me.avatar.read',

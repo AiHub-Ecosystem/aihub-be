@@ -5,6 +5,8 @@ import {
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import {
   longWritingExerciseRequest,
   microGradeRequest,
@@ -30,7 +32,15 @@ function controllerWithDispatch() {
     };
   };
   const engine = { execute } as unknown as GradedPipelineEnginePort;
-  return { controller: new WritingExerciseController(engine), calls };
+  return {
+    controller: new WritingExerciseController(
+      engine,
+      new WritingPracticeExerciseSnapshots(
+        new InMemoryWritingPracticeExerciseRepository(),
+      ),
+    ),
+    calls,
+  };
 }
 
 const request = {} as AuthenticatedRequest;

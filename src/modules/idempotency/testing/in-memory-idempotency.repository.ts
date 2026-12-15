@@ -103,19 +103,23 @@ export class InMemoryIdempotencyRepository
     );
   }
 
-  complete(input: CompleteIdempotencyInput): Promise<void> {
+  async complete(input: CompleteIdempotencyInput): Promise<void> {
     const key = this.recordKey(input);
     const existing = this.records.get(key);
     if (
       existing?.state === 'pending' &&
       existing.requestId === input.requestId
     ) {
+      // Mirrors the Postgres completion (#2411): the feature write runs
+      // before the record completes, and its failure leaves the record
+      // pending for the storage layer to mark failed. There is no
+      // transaction here, so the feature receives no client.
+      await input.inCompletionTransaction?.(undefined);
       existing.state = 'completed';
       existing.responseBody = input.responseBody;
       existing.meteringEvidence = input.meteringEvidence;
       existing.responseStatus = input.responseStatus;
     }
-    return Promise.resolve();
   }
 
   markFailed(input: IdempotencyAttemptInput): Promise<void> {

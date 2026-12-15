@@ -47,6 +47,24 @@ export interface GradedPipelineMetering {
   markCompletionSettled(): void;
 }
 
+/**
+ * Per-request result hooks supplied by the feature presentation layer and
+ * bound to the prepared input by the engine. `beforeResultStored` runs after
+ * dispatch and before idempotency storage, so a feature can refuse or amend
+ * the provider result while it is still the request's work; a throw fails the
+ * attempt (and its idempotency claim) with that error. `completionSnapshot`
+ * describes, at storage time, a side record the completion must write in the
+ * same transaction as the idempotency completion.
+ */
+export interface GradedResultHooks {
+  readonly beforeResultStored?: (
+    result: DispatchResult<unknown>,
+  ) => Promise<void>;
+  readonly completionWrite?: (
+    result: unknown,
+  ) => (transaction: unknown) => Promise<void>;
+}
+
 export interface GradedPipelineContext<K extends OperationId> {
   readonly requestId: string;
   readonly receivedAt: Date;
@@ -65,6 +83,7 @@ export interface GradedPipelineContext<K extends OperationId> {
   readonly onDispatchResult?: (
     result: DispatchResult<ResponseFor<K>>,
   ) => void | Promise<void>;
+  readonly resultHooksFor?: (input: RequestFor<K>) => GradedResultHooks;
   readonly prepareInput: (
     signal: AbortSignal,
   ) =>

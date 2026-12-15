@@ -3,6 +3,7 @@ import {
   WritingChartAssetResponseSchema,
   WritingChartUploadGrantResponseSchema,
 } from '@/contracts/writing/chart-upload';
+import { PracticeExerciseResponseEnvelopeSchema } from '@/contracts/writing/v2/exercises';
 
 export const WRITING_PUBLIC_ROUTES = {
   'writing.chartUploads.create': {
@@ -110,5 +111,47 @@ export const WRITING_PUBLIC_ROUTES = {
     requestSchema: null,
     responseSchema: WritingChartAssetResponseSchema,
     errorStatuses: [400, 401, 403, 404, 413, 429, 500, 503],
+  },
+} as const;
+
+export const WRITING_PRACTICE_PUBLIC_ROUTES = {
+  'writing.practiceExercises.get': {
+    cacheControl: {
+      value: 'no-store',
+      description:
+        'Retained practice exercises contain answer keys and must not be cached.',
+    },
+    openApi: {
+      summary: 'Read a retained Writing practice-session exercise',
+      description:
+        'Returns the immutable exercise snapshot stored when the exercise was created, in the practice-session create response shape. Only the same Organization, Environment and End-User ID that created the exercise can read it; any other owner receives 404. Reading spends no provider quota.',
+      parameters: [
+        {
+          name: 'exercise_id',
+          in: 'path',
+          required: true,
+          description:
+            'The AIHUB exercise_id returned when the exercise was created.',
+          schema: {
+            type: 'string',
+            pattern:
+              '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          },
+        },
+      ],
+      successDescription: 'The retained exercise snapshot.',
+    },
+    method: 'GET',
+    timeoutMs: 30_000,
+    path: '/v2/ielts/writing/practice-exercises/:exerciseId',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 200,
+    publishedIdentityScope: 'user',
+    idempotency: 'none',
+    requestSchema: null,
+    responseSchema: PracticeExerciseResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 503],
   },
 } as const;

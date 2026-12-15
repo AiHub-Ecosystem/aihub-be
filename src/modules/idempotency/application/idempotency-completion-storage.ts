@@ -60,6 +60,9 @@ export interface CompletionStorageInput {
   readonly responseStatus?: number;
   readonly scope?: 'gateway' | 'management';
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
+  readonly completionWrite?: (
+    result: unknown,
+  ) => (transaction: unknown) => Promise<void>;
 }
 
 /**
@@ -203,6 +206,7 @@ export class CompletionStorage {
       responseStatus: input.responseStatus ?? 200,
       responseBody,
       ...this.meteringEvidenceFor(input, result, completion),
+      ...this.completionWriteFor(input, result),
     };
   }
 
@@ -212,6 +216,20 @@ export class CompletionStorage {
    * the same statement that completes the record. A snapshot failure fails
    * completion rather than storing a result with no evidence.
    */
+  /**
+   * The completion write is built once, before the retry loop, like the
+   * metering evidence, so every completion attempt runs the same write. A
+   * builder failure fails completion rather than storing a result whose
+   * side record is missing.
+   */
+  private completionWriteFor<T>(
+    input: CompletionStorageInput,
+    result: T,
+  ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
+    if (input.completionWrite === undefined) return {};
+    return { inCompletionTransaction: input.completionWrite(result) };
+  }
+
   private meteringEvidenceFor<T>(
     input: CompletionStorageInput,
     result: T,

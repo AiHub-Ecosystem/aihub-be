@@ -11,6 +11,7 @@ import {
 import type { FastifyReply } from 'fastify';
 
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
@@ -33,7 +34,14 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
-import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import {
+  type AuthenticatedRequest,
+  getAuthenticatedApiKey,
+} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import {
+  WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+  WritingPracticeExerciseSnapshots,
+} from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import {
   isValidWritingExerciseError,
   isValidWritingExerciseImage,
@@ -51,6 +59,8 @@ export class WritingExerciseController {
   constructor(
     @Inject(GRADED_PIPELINE_ENGINE)
     private readonly gradedRequest: GradedPipelineEnginePort,
+    @Inject(WRITING_PRACTICE_EXERCISE_SNAPSHOTS)
+    private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
   ) {}
 
   @Post(OPERATION_CATALOG[MICRO_CREATE].path)
@@ -114,6 +124,24 @@ export class WritingExerciseController {
             throw invalidRequest();
           }
           return { input: { ...input, session_id: session_id.toLowerCase() } };
+        },
+        undefined,
+        (input) => {
+          const authenticated = getAuthenticatedApiKey(request);
+          const identity = request.aihubIdentity;
+          if (identity === undefined) {
+            throw internalError(
+              'writing practice exercise identity is missing',
+            );
+          }
+          return this.practiceSnapshots.hooksFor(
+            {
+              environment: authenticated.environment,
+              organizationId: authenticated.organizationId,
+              endUserId: identity.userId,
+            },
+            input,
+          );
         },
       ),
     );

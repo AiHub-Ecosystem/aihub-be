@@ -173,12 +173,19 @@ For the operation in [ADR-0202](../adr/0202-writing-practice-sessions.md),
 Writing stores the Organization and End-User IDs, provider session identifier,
 exercise plan, and generated exercises including answer keys without a TTL.
 AIHUB stores the completed response for idempotency replay. The 24-hour replay
-window limits retrieval. In Sandbox, AIHUB also stores the scoped provider
+window limits retrieval. Since #2411 (ADR-0254), AIHUB also retains an
+immutable copy of each practice-session exercise — including answer keys —
+in `writing_practice_exercises` in the request Environment's runtime
+database, keyed by the AIHUB `exercise_id` and scoped by Environment,
+Organization, and End-User ID, until an authorized erasure request deletes
+it. In Sandbox, AIHUB also stores the scoped provider
 session identifier, Organization and resolved End-User ID, and upstream
 assignment in `writing_practice_session_assignments` for the life of the
 session. Physical erasure is handled separately.
 
-For subject erasure, coordinate with the Writing team to delete sessions by
+For subject erasure, delete the subject's `writing_practice_exercises` rows
+by `organization_id` and `end_user_id` in each applicable runtime database,
+then coordinate with the Writing team to delete sessions by
 Organization and End-User ID and confirm deletion of their exercise items.
 Stop new requests for the subject and let outstanding generation and replay
 writes settle before completing erasure. In each applicable AIHUB environment

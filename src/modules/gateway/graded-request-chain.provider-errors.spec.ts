@@ -5,6 +5,7 @@ import type { InternalAIServiceResponse } from '@/downstream/downstream.types';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import { SpeakingGradingController } from '@/modules/speaking/grading/presentation/speaking-grading.controller';
 import { SpeakingV2Controller } from '@/modules/speaking/grading/presentation/speaking-v2.controller';
+import type { WritingPracticeExerciseSnapshot } from '@/modules/writing/grading/application/writing-practice-exercise.port';
 import {
   WritingExerciseController,
   WritingGradingController,
@@ -220,6 +221,163 @@ describe('graded request chain', () => {
         error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
       });
     }
+  });
+
+  interface PracticeCreateBody {
+    readonly data: {
+      readonly meta: { readonly exercise_id: string };
+      readonly exercise: unknown;
+    };
+  }
+
+  const practiceCreate = (sessionId: string, idempotencyKey: string) => ({
+    method: 'POST' as const,
+    url: `/v2/ielts/writing/practice-sessions/${sessionId}/micro-exercises`,
+    headers: { 'idempotency-key': idempotencyKey },
+    payload: {
+      exercise_index: 1,
+      topic: 'Environment',
+      writing_task: 2,
+      criterion: 'coherence_cohesion',
+      error_code: 'CC03',
+    },
+  });
+
+  const gapFillingReply = () => ({
+    ...fixture('micro-gap_filling.response.json'),
+    planned_types: ['gap_filling', 'short_writing', 'reorder'],
+  });
+
+  it('assigns a stable exercise_id, stores its snapshot descriptor, and reopens it under a new key', async () => {
+    const sessionId = '44444444-4444-4444-8444-444444444444';
+    const exerciseIds: string[] = [];
+    for (const key of ['snapshot-create-first', 'snapshot-create-reopen']) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, gapFillingReply());
+      const response = await harness.app.inject(practiceCreate(sessionId, key));
+      expect(response.statusCode).toBe(200);
+      exerciseIds.push(
+        response.json<PracticeCreateBody>().data.meta.exercise_id,
+      );
+    }
+
+    expect(exerciseIds[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(exerciseIds[1]).toBe(exerciseIds[0]);
+    expect(
+      harness.practiceExercises.snapshotById(exerciseIds[0] ?? ''),
+    ).toMatchObject({
+      exerciseId: exerciseIds[0],
+      sessionId,
+      exerciseIndex: 1,
+      plannedTypes: ['gap_filling', 'short_writing', 'reorder'],
+    });
+  });
+
+  it('rejects a divergent provider response for a stored exercise without storing a replay', async () => {
+    const sessionId = '55555555-5555-4555-8555-555555555555';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const first = await harness.app.inject(
+      practiceCreate(sessionId, 'snapshot-divergent-first'),
+    );
+    expect(first.statusCode).toBe(200);
+    const exerciseId = first.json<PracticeCreateBody>().data.meta.exercise_id;
+    const descriptor = harness.practiceExercises.snapshotById(
+      exerciseId,
+    ) as WritingPracticeExerciseSnapshot;
+    const firstRow = descriptor.exercise[0] as Record<string, unknown>;
+    harness.practiceExercises.insert({
+      ...descriptor,
+      exercise: [
+        { ...firstRow, question_text: 'A different stored question.' },
+      ],
+    });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, gapFillingReply());
+      const response = await harness.app.inject(
+        practiceCreate(sessionId, 'snapshot-divergent-retry'),
+      );
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
+  it('reads a retained exercise back for its owner and answers 404 otherwise', async () => {
+    const sessionId = '66666666-6666-4666-8666-666666666666';
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const first = await harness.app.inject(
+      practiceCreate(sessionId, 'snapshot-read-first'),
+    );
+    expect(first.statusCode).toBe(200);
+    const exerciseId = first.json<PracticeCreateBody>().data.meta.exercise_id;
+    const descriptor = harness.practiceExercises.snapshotById(
+      exerciseId,
+    ) as WritingPracticeExerciseSnapshot;
+
+    const read = await harness.app.inject({
+      method: 'GET',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}`,
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({
+      data: {
+        meta: { exercise_id: exerciseId },
+        planned_types: ['gap_filling', 'short_writing', 'reorder'],
+      },
+    });
+    expect(read.json<PracticeCreateBody>().data.exercise).toEqual(
+      descriptor.exercise,
+    );
+
+    for (const id of ['123e4567-e89b-52d3-a456-426614174000', 'not-a-uuid']) {
+      const missing = await harness.app.inject({
+        method: 'GET',
+        url: `/v2/ielts/writing/practice-exercises/${id}`,
+      });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toMatchObject({
+        error: { code: 'NOT_FOUND', retryable: false },
+      });
+    }
+  });
+
+  it('answers 404 when a retained exercise belongs to another organization', async () => {
+    harness.practiceExercises.insert({
+      exerciseId: '77777777-7777-4777-8777-777777777777',
+      environment: 'sandbox',
+      organizationId: 'org_other',
+      endUserId: 'learner_42',
+      sessionId: '77777777-7777-4777-8777-777777777777',
+      exerciseIndex: 1,
+      meta: { id: 'provider-1', type: 'gap_filling' },
+      exercise: [{ questions_no: 1 }],
+      plannedTypes: ['gap_filling'],
+    });
+
+    const response = await harness.app.inject({
+      method: 'GET',
+      url: '/v2/ielts/writing/practice-exercises/77777777-7777-4777-8777-777777777777',
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      error: { code: 'NOT_FOUND', retryable: false },
+    });
   });
 
   it.each([

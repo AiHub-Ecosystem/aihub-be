@@ -50,6 +50,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
+| WritingPracticeExercise             | writing     | 10      |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
 | UserAccount                         | auth        | 26      |
@@ -776,6 +777,23 @@ Owner: `writing`
 | edgeOutcome        | String?     | @map("edge_outcome")                                                                              |
 | edgeStatus         | Int?        | @map("edge_status")                                                                               |
 | actor              | UserAccount | @relation(fields: [actorUserAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction) |
+
+## WritingPracticeExercise
+
+Owner: `writing`
+
+| Column         | Type     | Attributes                                            |
+| -------------- | -------- | ----------------------------------------------------- |
+| exerciseId     | String   | @id @map("exercise_id")                               |
+| environment    | String   |                                                       |
+| organizationId | String   | @map("organization_id")                               |
+| endUserId      | String   | @map("end_user_id")                                   |
+| sessionId      | String   | @map("session_id")                                    |
+| exerciseIndex  | Int      | @map("exercise_index")                                |
+| meta           | Json     |                                                       |
+| exercise       | Json     |                                                       |
+| plannedTypes   | Json     | @map("planned_types")                                 |
+| createdAt      | DateTime | @default(now()) @map("created_at") @db.Timestamptz(6) |
 
 ## UsageRecord
 

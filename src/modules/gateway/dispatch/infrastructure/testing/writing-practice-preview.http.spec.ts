@@ -29,6 +29,8 @@ import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempo
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import { WRITING_PRACTICE_EXERCISE_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { fixtureJson } from '../../../../../../test/support/fixtures/json-fixtures';
 import {
   API_KEY_AUTHENTICATOR,
@@ -151,6 +153,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
           .useValue(noOpDispatchAttemptRecord)
           .overrideProvider(IDEMPOTENCY_REPOSITORY)
           .useValue(new InMemoryIdempotencyRepository())
+          .overrideProvider(WRITING_PRACTICE_EXERCISE_REPOSITORY)
+          .useValue(new InMemoryWritingPracticeExerciseRepository())
           .overrideProvider(WRITING_PRACTICE_ROUTING)
           .useValue(routing)
           .overrideProvider(DownstreamHttpClient)

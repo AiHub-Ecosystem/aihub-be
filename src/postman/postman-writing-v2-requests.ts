@@ -214,6 +214,36 @@ export function writingV2Folder(): Record<string, unknown> {
 });`,
       ),
       {
+        name: 'Read a retained practice-session exercise',
+        request: {
+          method: 'GET',
+          header: [
+            { key: 'Accept', value: 'application/json' },
+            { key: 'X-API-Key', value: '{{apiKey}}' },
+            { key: 'X-User-Identity', value: '{{declaredUserId}}' },
+          ],
+          url: '{{baseUrl}}/v2/ielts/writing/practice-exercises/{{$guid}}',
+          description:
+            'Reads the retained exercise snapshot by the `data.meta.exercise_id` returned when it was created. Only the same Organization, Environment and End-User ID can read it.',
+        },
+        event: [
+          {
+            listen: 'test',
+            script: {
+              type: 'text/javascript',
+              exec: [
+                assertStatus(200),
+                "pm.test('response is the retained exercise', function () {",
+                '  const data = pm.response.json().data;',
+                "  pm.expect(data.meta.exercise_id).to.be.a('string');",
+                '  pm.expect(data.exercise.length).to.be.above(0);',
+                '});',
+              ],
+            },
+          },
+        ],
+      },
+      {
         name: '4. List Writing Task 1 templates',
         request: {
           method: 'GET',

@@ -35,6 +35,14 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
    * record. Absent for operations that store no metered result.
    */
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
+  /**
+   * Builds the write of a side record in the same transaction as the
+   * idempotency completion (#2411). Called once, at completion, with the
+   * result being stored; `undefined` means no side record.
+   */
+  readonly completionWrite?: (
+    result: unknown,
+  ) => (transaction: unknown) => Promise<void>;
 };
 
 export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';
