@@ -42,6 +42,7 @@ import {
 } from '@/modules/identity/user-assertions/application/user-assertion-failure-budget.port';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { bootTestHttpApplication } from '../http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export const RequestIdEnvelopeSchema = Type.Object({
@@ -199,9 +200,11 @@ export class WritingUserIdentityHarness {
       status: 'active',
     };
 
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({
+        imports: [AppModule],
+      }),
+    )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue(this.authenticator)
       .overrideProvider(OPERATION_DISPATCHER)

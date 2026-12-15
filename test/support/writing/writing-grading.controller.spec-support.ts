@@ -30,6 +30,7 @@ import {
 } from '@/modules/metering/public/quota-counter';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { interceptWritingTask1 } from '../gateway/graded-request-chain.spec-support';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
@@ -162,9 +163,11 @@ export class WritingGradingHarness {
       })
       .persist();
 
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({
+        imports: [AppModule],
+      }),
+    )
       .overrideProvider(DownstreamHttpClient)
       .useValue(
         new DownstreamHttpClient('https://ai-writing.test', this.mockAgent),

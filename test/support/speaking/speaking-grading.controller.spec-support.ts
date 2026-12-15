@@ -29,6 +29,7 @@ import {
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import { FakeAudioRepository } from './speaking-grading-jobs.fixtures';
@@ -227,9 +228,11 @@ export class SpeakingGradingHarness {
       })
       .persist();
 
-    const builder = Test.createTestingModule({
-      imports: [AppModule],
-    })
+    const builder = overrideOpenEndUserErasureFence(
+      Test.createTestingModule({
+        imports: [AppModule],
+      }),
+    )
       .overrideProvider(SPEAKING_AUDIO_UPLOAD_REPOSITORY)
       .useValue(this.audioRepository)
       .overrideProvider(SPEAKING_AUDIO_ASSET_STORAGE)

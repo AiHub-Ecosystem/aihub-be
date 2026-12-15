@@ -16,6 +16,7 @@ import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-atte
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';
 import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../../../../../test/support/privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 import { allowAllConcurrencyAndAdmission } from '../../../../../test/support/speaking/speaking-grading.controller.spec-support';
 
@@ -167,7 +168,9 @@ describe('Speaking user identity HTTP flow', () => {
       })
       .persist();
 
-    const builder = Test.createTestingModule({ imports: [AppModule] })
+    const builder = overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue(authenticator)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)

@@ -38,6 +38,7 @@ import {
   type UserIdentityResolverPort,
 } from '../../../../../../test/support/gateway/cross-module-identity';
 import { registerTestHttpApplication } from '../../../../../../test/support/http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../../../../../../test/support/privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../../../../../../test/support/runtime/test-runtime-configuration';
 import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
@@ -131,9 +132,11 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         );
         const reserve = jest.fn(async () => true);
         const routing = fakeWritingPracticeRouting();
-        const moduleRef = await Test.createTestingModule({
-          imports: [AppModule],
-        })
+        const moduleRef = await overrideOpenEndUserErasureFence(
+          Test.createTestingModule({
+            imports: [AppModule],
+          }),
+        )
           .overrideProvider(API_KEY_AUTHENTICATOR)
           .useValue(authenticator)
           .overrideProvider(USER_IDENTITY_RESOLVER)

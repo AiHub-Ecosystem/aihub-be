@@ -35,6 +35,7 @@ import {
   type SpeakingAudioAsset,
   type SpeakingAudioUploadIntent,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
@@ -365,7 +366,9 @@ export class SpeakingAudioUploadHarness {
     this.repository = new FakeAudioUploadRepository();
     this.storage = new FakeAudioAssetStorage();
     this.storage.clock = () => new Date(this.currentTime);
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue(apiKeys)
       .overrideProvider(USER_IDENTITY_RESOLVER)

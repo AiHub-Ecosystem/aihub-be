@@ -26,6 +26,7 @@ import {
   type SpeakingV2ResultOwnershipPort,
 } from '@/modules/speaking/grading/application/speaking-v2-result-ownership.port';
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export const PROVIDER = 'https://ai-speaking.test';
@@ -230,7 +231,9 @@ export class SpeakingV2Harness {
       aiSpeakingFixture('grading-v2-not-found.404.json'),
     );
 
-    const builder = Test.createTestingModule({ imports: [AppModule] })
+    const builder = overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
         authenticate: async ({ environment }) => ({
