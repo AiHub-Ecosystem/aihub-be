@@ -50,9 +50,10 @@ export const IDEMPOTENCY_INSERT_SQL = `
     request_fingerprint,
     state,
     request_id,
-    expires_at
+    expires_at,
+    end_user_id
   )
-  VALUES ($1, $2, $3, $4, decode($5, 'hex'), 'pending', $6, $7)
+  VALUES ($1, $2, $3, $4, decode($5, 'hex'), 'pending', $6, $7, $8)
   ON CONFLICT (organization_id, operation, actor_scope, idempotency_key) DO NOTHING
   RETURNING request_id
 `;
@@ -278,6 +279,7 @@ export class PostgresIdempotencyRepository
         input.fingerprintHex,
         input.requestId,
         input.expiresAt,
+        input.endUserId ?? null,
       ]);
       const insertedRow = inserted[0];
       if (insertedRow !== undefined) {

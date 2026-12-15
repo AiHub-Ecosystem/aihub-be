@@ -220,6 +220,9 @@ export class IdempotencyService implements IdempotencyServicePort {
       fingerprintHex: createIdempotencyFingerprint(fingerprintInput),
       requestId: keyedInput.requestId,
       expiresAt: new Date(this.now() + IDEMPOTENCY_RETENTION_MS),
+      ...(keyedInput.scope === 'management'
+        ? {}
+        : { endUserId: keyedInput.actorId }),
     });
 
     if (reservation.kind === 'conflict') {
