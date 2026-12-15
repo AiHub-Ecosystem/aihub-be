@@ -115,3 +115,32 @@ describe('provider-confirmed soft-failure fallbacks', () => {
     },
   );
 });
+
+describe('gradeMicroExerciseAdapter soft-fail fields', () => {
+  const captured = fixtureRecord('micro-grade-short-writing.response.json');
+  const data = captured['data'] as Record<string, unknown>;
+
+  it.each([
+    ['an empty comment', { ...data, comment: '' }],
+    ['a score of 0', { ...data, score: 0 }],
+    ['a score of 11', { ...data, score: 11 }],
+  ])('rejects %s as a contract violation', (_kind, gradeData) => {
+    expect(() =>
+      gradeMicroExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body: { success: true, data: gradeData },
+      }),
+    ).toThrow('AI service returned an unexpected response shape');
+  });
+
+  it('accepts the captured grade unchanged', () => {
+    expect(
+      gradeMicroExerciseAdapter.parseResponse({
+        status: 200,
+        headers: {},
+        body: captured,
+      }),
+    ).toEqual(data);
+  });
+});

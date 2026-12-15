@@ -130,6 +130,32 @@ describe('graded request chain', () => {
     }
   });
 
+  it('rejects a micro grade with an empty comment without storing a replay', async () => {
+    const captured = fixture('micro-grade-short-writing.response.json');
+    const data = captured['data'] as Record<string, unknown>;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+        .reply(200, {
+          ...captured,
+          data: { ...data, comment: '' },
+        });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/micro-exercises/grade',
+        headers: { 'idempotency-key': 'empty-comment-micro-grade' },
+        payload: microGradeRequest,
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
   it('rejects a standalone short-writing exercise with an empty rubric without storing a replay', async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       harness.mockAgent

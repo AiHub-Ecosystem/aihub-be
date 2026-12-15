@@ -520,7 +520,7 @@ export type LongWritingExerciseResponse = Static<
 export const MicroExerciseGradeResponseSchema = Type.Object(
   {
     score: Type.Integer({ minimum: 1, maximum: 10 }),
-    comment: Type.String(),
+    comment: Type.String({ minLength: 1 }),
   },
   { additionalProperties: false },
 );
