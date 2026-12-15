@@ -9,6 +9,32 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.25.0] - 2026-12-15
+
+### Added
+
+- Organization API key creation and rotation accept an optional
+  `Idempotency-Key` (ADR-0038 as amended, #303). Repeating a completed
+  request with the same key and body replays the minted key metadata with
+  `api_key: null` and `Idempotent-Replay: true` instead of minting a second
+  key or failing on the revoked source key; the raw credential is disclosed
+  on the first response only and never stored. Reusing the key with a
+  different body is a `409 IDEMPOTENCY_CONFLICT`. The matching `/v1` change
+  ships as 1.30.0.
+
+## [1.30.0] - 2026-12-15
+
+### Added
+
+- Organization API key creation and rotation accept an optional
+  `Idempotency-Key` (ADR-0038 as amended, #303). Repeating a completed
+  request with the same key and body replays the minted key metadata with
+  `api_key: null` and `Idempotent-Replay: true` instead of minting a second
+  key or failing on the revoked source key; the raw credential is disclosed
+  on the first response only and never stored. Reusing the key with a
+  different body is a `409 IDEMPOTENCY_CONFLICT`. The matching `/v2` change
+  ships as 2.25.0.
+
 ## [2.24.0] - 2026-12-15
 
 ### Changed
