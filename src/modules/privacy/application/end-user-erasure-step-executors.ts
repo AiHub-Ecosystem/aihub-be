@@ -1,0 +1,178 @@
+import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
+
+import type {
+  ErasureSubject,
+  StepClaim,
+  StepOutcome,
+} from './end-user-erasure.port';
+
+export type EndUserErasureStepExecutor = (
+  claim: StepClaim,
+) => Promise<StepOutcome>;
+
+export type EndUserErasureStepExecutors = Readonly<
+  Record<string, EndUserErasureStepExecutor>
+>;
+
+export interface EndUserErasureSweepStore {
+  claim(
+    environment: ErasureEnvironment,
+    worker: string,
+    limit: number,
+  ): ReturnType<import('./end-user-erasure.port').EndUserErasureStore['claim']>;
+  record(
+    claim: StepClaim,
+    outcome: StepOutcome,
+  ): ReturnType<
+    import('./end-user-erasure.port').EndUserErasureStore['record']
+  >;
+}
+
+export interface EndUserErasureStoreSteps {
+  readonly idempotency: {
+    countPending(subject: ErasureSubject): Promise<number>;
+    eraseBatch(subject: ErasureSubject, limit: number): Promise<number>;
+  };
+  readonly chartUploads: {
+    execute(
+      subject: ErasureSubject,
+      limit: number,
+    ): Promise<{ readonly erased: number; readonly pending: number }>;
+  };
+  readonly speakingAudio: {
+    execute(
+      subject: ErasureSubject,
+      limit: number,
+    ): Promise<{ readonly erased: number; readonly pending: number }>;
+  };
+  readonly speakingJobs: {
+    execute(subject: ErasureSubject, limit: number): Promise<number>;
+  };
+  readonly speakingOwnership: {
+    execute(subject: ErasureSubject, limit: number): Promise<number>;
+  };
+  readonly usage: {
+    anonymizeActorBatch(
+      subject: ErasureSubject,
+      limit: number,
+    ): Promise<number>;
+  };
+  readonly practice: {
+    listSubjectUpstreams(subject: ErasureSubject): Promise<readonly boolean[]>;
+    eraseSubjectAssignments(
+      subject: ErasureSubject,
+      limit: number,
+    ): Promise<number>;
+  };
+  readonly writingProvider: (input: {
+    readonly useDev: boolean;
+    readonly subject: ErasureSubject;
+  }) => Promise<StepOutcome>;
+  readonly now: () => Date;
+  readonly batchSize?: number;
+}
+
+const DRAIN_DEADLINE_MS = 60_000;
+const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+async function batched(
+  batchSize: number,
+  erase: (limit: number) => Promise<number>,
+): Promise<StepOutcome> {
+  const erased = await erase(batchSize);
+  return erased < batchSize
+    ? { kind: 'completed', evidence: { erased } }
+    : { kind: 'progress', evidence: { erased } };
+}
+
+/** Binds the workflow's step names to existing store-owned primitives. */
+export function endUserErasureStepExecutors(
+  steps: EndUserErasureStoreSteps,
+): EndUserErasureStepExecutors {
+  const batchSize = steps.batchSize ?? 500;
+  const subjectOf = (claim: StepClaim): ErasureSubject => claim.subject;
+  return {
+    drain: async (claim) => {
+      if (
+        claim.fenceStartedAt.getTime() + DRAIN_DEADLINE_MS >
+        steps.now().getTime()
+      ) {
+        return {
+          kind: 'unresolved',
+          errorCode: 'request_deadline_not_elapsed',
+          notBefore: new Date(
+            claim.fenceStartedAt.getTime() + DRAIN_DEADLINE_MS,
+          ),
+        };
+      }
+      const pending = await steps.idempotency.countPending(subjectOf(claim));
+      return pending === 0
+        ? {
+            kind: 'completed',
+            evidence: { pending: 0, checked_at: steps.now().toISOString() },
+          }
+        : { kind: 'progress', evidence: { pending } };
+    },
+    writing_chart_uploads: async (claim) => {
+      const result = await steps.chartUploads.execute(
+        subjectOf(claim),
+        batchSize,
+      );
+      return result.pending === 0
+        ? { kind: 'completed', evidence: result }
+        : { kind: 'progress', evidence: result };
+    },
+    speaking_audio: async (claim) => {
+      const result = await steps.speakingAudio.execute(
+        subjectOf(claim),
+        batchSize,
+      );
+      return result.pending === 0
+        ? { kind: 'completed', evidence: result }
+        : { kind: 'progress', evidence: result };
+    },
+    speaking_grading_jobs: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.speakingJobs.execute(subjectOf(claim), limit),
+      ),
+    speaking_result_ownership: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.speakingOwnership.execute(subjectOf(claim), limit),
+      ),
+    idempotency_records: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.idempotency.eraseBatch(subjectOf(claim), limit),
+      ),
+    usage_records: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.usage.anonymizeActorBatch(subjectOf(claim), limit),
+      ),
+    writing_dev_provider: async (claim) => {
+      const upstreams = await steps.practice.listSubjectUpstreams(
+        subjectOf(claim),
+      );
+      if (!upstreams.includes(true)) {
+        return { kind: 'completed', evidence: { used_dev: false } };
+      }
+      return steps.writingProvider({ useDev: true, subject: subjectOf(claim) });
+    },
+    writing_provider: async (claim) =>
+      steps.writingProvider({ useDev: false, subject: subjectOf(claim) }),
+    writing_practice_assignments: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.practice.eraseSubjectAssignments(subjectOf(claim), limit),
+      ),
+    speaking_provider: async () => ({
+      kind: 'action_required',
+      errorCode: 'no_provider_contract',
+    }),
+    logs: async (claim) =>
+      steps.now().getTime() - claim.fenceStartedAt.getTime() >= LOG_RETENTION_MS
+        ? { kind: 'completed', evidence: { retention_days: 30 } }
+        : { kind: 'held' },
+    backups: async () => ({
+      kind: 'completed',
+      evidence: { restore_replay: true, dump_retention_days: 365 },
+    }),
+  };
+}

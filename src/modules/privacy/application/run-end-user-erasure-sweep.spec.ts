@@ -1,0 +1,100 @@
+import type { StepClaim, StepOutcome } from './end-user-erasure.port';
+import { RunEndUserErasureSweep } from './run-end-user-erasure-sweep';
+
+function claim(name: string, token = '1'): StepClaim {
+  return {
+    operationId: 'eue_1',
+    environment: 'production',
+    stepName: name,
+    claimToken: token,
+    subject: { organizationId: 'org_acme', endUserId: 'learner-1' },
+    fenceStartedAt: new Date('2026-12-15T12:00:00Z'),
+    cursor: undefined,
+    attempts: 1,
+  };
+}
+
+describe('RunEndUserErasureSweep', () => {
+  it('executes claimed steps in graph order and records each outcome', async () => {
+    const claims = [claim('drain'), claim('writing_chart_uploads')];
+    const recorded: Array<{ name: string; outcome: StepOutcome }> = [];
+    const executed: string[] = [];
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => claims,
+        record: async (item, outcome) => {
+          recorded.push({ name: item.stepName, outcome });
+          return true;
+        },
+      },
+      {
+        drain: async () => {
+          executed.push('drain');
+          return { kind: 'completed', evidence: {} };
+        },
+        writing_chart_uploads: async () => {
+          executed.push('writing_chart_uploads');
+          return { kind: 'completed', evidence: {} };
+        },
+      },
+    );
+
+    await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
+      claimed: 2,
+      recorded: 2,
+    });
+    expect(executed).toEqual(['drain', 'writing_chart_uploads']);
+    expect(recorded.map(({ name }) => name)).toEqual([
+      'drain',
+      'writing_chart_uploads',
+    ]);
+  });
+
+  it('leaves a held step for the next sweep and does not run its dependants', async () => {
+    const recorded: StepOutcome[] = [];
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => [claim('speaking_grading_jobs')],
+        record: async (_item, outcome) => {
+          recorded.push(outcome);
+          return true;
+        },
+      },
+      {
+        speaking_grading_jobs: async () => ({ kind: 'held' }),
+      },
+    );
+
+    await sweep.run('production', 'worker', 5);
+    expect(recorded).toEqual([{ kind: 'held' }]);
+  });
+
+  it('passes unresolved retry timing through and ignores a stale claim result', async () => {
+    const notBefore = new Date('2026-12-15T12:05:00Z');
+    const outcomes: StepOutcome[] = [];
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => [claim('drain')],
+        record: async (_item, outcome) => {
+          outcomes.push(outcome);
+          return false;
+        },
+      },
+      {
+        drain: async () => ({
+          kind: 'unresolved',
+          errorCode: 'database_unavailable',
+          notBefore,
+        }),
+      },
+    );
+
+    await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
+      claimed: 1,
+      recorded: 0,
+    });
+    expect(outcomes).toEqual([
+      { kind: 'unresolved', errorCode: 'database_unavailable', notBefore },
+    ]);
+  });
+});

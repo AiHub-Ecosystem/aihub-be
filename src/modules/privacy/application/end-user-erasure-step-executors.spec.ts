@@ -1,0 +1,68 @@
+import { erasureStepFixture } from '../../../../test/support/privacy/end-user-erasure-step-fixture';
+
+import { endUserErasureStepExecutors } from './end-user-erasure-step-executors';
+import type { StepClaim } from './end-user-erasure.port';
+
+const claim = (name: string): StepClaim => ({
+  operationId: 'eue_1',
+  environment: 'production',
+  stepName: name,
+  claimToken: '1',
+  subject: { organizationId: 'org_acme', endUserId: 'learner-1' },
+  fenceStartedAt: new Date('2026-12-15T12:00:00Z'),
+  cursor: undefined,
+  attempts: 1,
+});
+
+describe('endUserErasureStepExecutors', () => {
+  it('keeps drain pending while an idempotency row remains', async () => {
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        idempotency: { countPending: async () => 1, eraseBatch: async () => 0 },
+      }),
+    );
+
+    await expect(executors['drain']?.(claim('drain'))).resolves.toMatchObject({
+      kind: 'progress',
+      evidence: { pending: 1 },
+    });
+  });
+
+  it('holds logs until the 30-day retention bound has passed', async () => {
+    const executors = endUserErasureStepExecutors(erasureStepFixture());
+
+    await expect(executors['logs']?.(claim('logs'))).resolves.toEqual({
+      kind: 'held',
+    });
+  });
+
+  it('calls the Dev provider only for a subject with Sandbox Dev assignments', async () => {
+    const calls: boolean[] = [];
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        practice: {
+          listSubjectUpstreams: async () => [true],
+          eraseSubjectAssignments: async () => 0,
+        },
+        writingProvider: async ({ useDev }) => {
+          calls.push(useDev);
+          return { kind: 'completed', evidence: {} };
+        },
+      }),
+    );
+
+    await executors['writing_dev_provider']?.(claim('writing_dev_provider'));
+    expect(calls).toEqual([true]);
+  });
+
+  it('records the Speaking provider boundary as action required', async () => {
+    const executors = endUserErasureStepExecutors(erasureStepFixture());
+
+    await expect(
+      executors['speaking_provider']?.(claim('speaking_provider')),
+    ).resolves.toEqual({
+      kind: 'action_required',
+      errorCode: 'no_provider_contract',
+    });
+  });
+});

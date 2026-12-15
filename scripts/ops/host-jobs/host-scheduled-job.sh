@@ -72,10 +72,11 @@ case "$JOB" in
   ttl-audit) commands=(redis:ttl-audit); timeout_seconds=900; max_age_seconds=90000 ;;
   avatar-sweep) commands=(avatar:sweep); timeout_seconds=1800; max_age_seconds=90000 ;;
   chart-upload-sweep) commands=(writing:chart-upload-sweep); timeout_seconds=1800; max_age_seconds=3000 ;;
+  end-user-erase-sweep) commands=(end-user:erase-sweep); timeout_seconds=1800; max_age_seconds=3000 ;;
   speaking-upload-sweep) commands=(speaking:audio-upload-sweep); timeout_seconds=1800; max_age_seconds=90000 ;;
   notification-sweep) commands=(notifications:sweep); timeout_seconds=900; max_age_seconds=90000 ;;
   registration-sweep) commands=(registrations:sweep); timeout_seconds=900; max_age_seconds=90000 ;;
-  *) printf 'usage: %s quota [--month YYYY-MM] [--dry-run true]|prune [--dry-run true]|report [--from UTC --to UTC]|ttl-audit|avatar-sweep [--dry-run true]|chart-upload-sweep [--dry-run true]|speaking-upload-sweep [--dry-run true]|notification-sweep\n' "$0" >&2; exit 2 ;;
+  *) printf 'usage: %s quota [--month YYYY-MM] [--dry-run true]|prune [--dry-run true]|report [--from UTC --to UTC]|ttl-audit|avatar-sweep [--dry-run true]|chart-upload-sweep [--dry-run true]|speaking-upload-sweep [--dry-run true]|end-user-erase-sweep|notification-sweep\n' "$0" >&2; exit 2 ;;
 esac
 
 # Only the bare scheduled form reports to Prometheus; a manual rerun of an
@@ -261,7 +262,7 @@ for tier in production sandbox; do
   for command in "${commands[@]}"; do
     args=("$command")
     case "$command" in
-      quota:reconcile|usage:prune|avatar:sweep|speaking:audio-upload-sweep|registrations:sweep|notifications:sweep|writing:chart-upload-sweep)
+      quota:reconcile|usage:prune|avatar:sweep|speaking:audio-upload-sweep|registrations:sweep|notifications:sweep|writing:chart-upload-sweep|end-user:erase-sweep)
         args+=(--target "$tier")
         ;;
     esac
