@@ -3,7 +3,7 @@ import {
   type ErasureEnvironment,
   RunEndUserErasureSweep,
   endUserErasureStepExecutors,
-} from '@/modules/privacy/public/end-user-erasure-fence';
+} from '@/modules/privacy/public/end-user-erasure';
 
 export interface EndUserErasureSweepCliInput {
   readonly environment: ErasureEnvironment;

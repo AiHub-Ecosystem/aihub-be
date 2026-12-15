@@ -8,6 +8,7 @@ import type {
   SpeakingAudioErasureRepositoryPort,
   SpeakingAudioUploadRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import {
   S3SpeakingAudioAssetStorage,
@@ -21,7 +22,7 @@ import { PostgresSpeakingV2ResultOwnershipRepository } from '@/modules/speaking/
 /** Binds Speaking audio persistence for Operator commands. */
 export function createOperatorSpeakingAudioUploadRepository(
   prisma: PrismaClientHolder['prisma'],
-): SpeakingAudioUploadRepositoryPort & SpeakingAudioErasureRepositoryPort {
+): SpeakingAudioUploadRepositoryPort {
   return new PostgresSpeakingAudioUploadRepository(prisma);
 }
 
@@ -53,4 +54,11 @@ export function createOperatorSpeakingSubjectErasure(
       new PostgresSpeakingV2ResultOwnershipRepository(prisma),
     ),
   };
+}
+
+/** Binds the subject-scoped Speaking audio erasure repository for Operator sweeps. */
+export function createOperatorSpeakingAudioErasureRepository(
+  prisma: PrismaClientHolder['prisma'],
+): SpeakingAudioErasureRepositoryPort {
+  return new PostgresSpeakingAudioErasureRepository(prisma);
 }

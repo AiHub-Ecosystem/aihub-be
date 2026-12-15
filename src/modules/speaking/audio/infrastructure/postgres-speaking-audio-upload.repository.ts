@@ -10,7 +10,6 @@ import type {
   CompleteSpeakingAudioUploadIntentInput,
   CompleteSpeakingAudioUploadIntentResult,
   SpeakingAudioCleanupCandidate,
-  SpeakingAudioErasureCandidate,
   SpeakingAudioUploadLookup,
   SpeakingAudioUploadOwner,
   SpeakingAudioUploadRepositoryPort,
@@ -21,7 +20,7 @@ import type {
   PrismaClient,
 } from '@prisma-client/client';
 import { PostgresSpeakingAudioCleanupRepository } from './postgres-speaking-audio-cleanup.repository';
-import { PostgresSpeakingAudioErasureRepository } from './postgres-speaking-audio-erasure.repository';
+
 import { PostgresSpeakingAudioPublicationRepository } from './postgres-speaking-audio-publication.repository';
 import {
   LOCK_INTENT_SQL,
@@ -93,27 +92,11 @@ export class PostgresSpeakingAudioUploadRepository
 {
   private readonly publication: PostgresSpeakingAudioPublicationRepository;
   private readonly cleanup: PostgresSpeakingAudioCleanupRepository;
-  private readonly erasure: PostgresSpeakingAudioErasureRepository;
 
   constructor(client: PrismaClient) {
     super(client);
     this.publication = new PostgresSpeakingAudioPublicationRepository(client);
     this.cleanup = new PostgresSpeakingAudioCleanupRepository(client);
-    this.erasure = new PostgresSpeakingAudioErasureRepository(client);
-  }
-
-  async erasureCandidates(
-    subject: { readonly organizationId: string; readonly endUserId: string },
-    limit: number,
-  ): Promise<readonly SpeakingAudioErasureCandidate[]> {
-    return this.erasure.erasureCandidates(subject, limit);
-  }
-
-  async removeErasedAudio(
-    candidate: SpeakingAudioErasureCandidate,
-    now: Date,
-  ): Promise<boolean> {
-    return this.erasure.removeErasedAudio(candidate, now);
   }
 
   async createIntent(intent: SpeakingAudioUploadIntent): Promise<void> {

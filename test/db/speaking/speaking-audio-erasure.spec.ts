@@ -6,6 +6,7 @@ import {
   type SpeakingAudioUploadIntent,
   speakingAudioObjectKey,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import {
   createTestPool,
@@ -23,7 +24,8 @@ const LATER = new Date(NOW.getTime() + 24 * 60 * 60_000);
 describe('Speaking audio erasure', () => {
   const pool = createTestPool();
   const client = createFixturePrismaClient(testDatabaseUrl());
-  const repository = new PostgresSpeakingAudioUploadRepository(client);
+  const uploads = new PostgresSpeakingAudioUploadRepository(client);
+  const repository = new PostgresSpeakingAudioErasureRepository(client);
   const deleted: string[] = [];
   const storage = {
     deleteObject: async ({ objectKey }: { objectKey: string }) => {
@@ -68,7 +70,7 @@ describe('Speaking audio erasure', () => {
           : new Date(createdAt.getTime() + 60 * 60_000),
       status: 'open',
     };
-    await repository.createIntent(upload);
+    await uploads.createIntent(upload);
     return id;
   }
 
@@ -81,7 +83,7 @@ describe('Speaking audio erasure', () => {
       endUserId,
       new Date(NOW.getTime() + 3_600_000),
     );
-    await repository.completeIntent({
+    await uploads.completeIntent({
       owner: {
         assetId: id,
         organizationId,

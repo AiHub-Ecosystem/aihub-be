@@ -16,5 +16,6 @@ export type {
 export {
   createOperatorSpeakingSubjectErasure,
   createOperatorSpeakingAudioAssetStorage,
+  createOperatorSpeakingAudioErasureRepository,
   createOperatorSpeakingAudioUploadRepository,
 } from '@/modules/speaking/speaking-operator.module';

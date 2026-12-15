@@ -1,6 +1,7 @@
 import {
   type SpeakingAudioErasureRepositoryPort,
   type SpeakingAudioUploadRepositoryPort,
+  createOperatorSpeakingAudioErasureRepository,
   createOperatorSpeakingAudioUploadRepository,
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 
@@ -22,6 +23,7 @@ export async function createOperatorSpeakingAudioClient(
   );
   return Object.assign(
     createOperatorSpeakingAudioUploadRepository(holder.prisma),
+    createOperatorSpeakingAudioErasureRepository(holder.prisma),
     { close: async () => holder.close() },
   );
 }

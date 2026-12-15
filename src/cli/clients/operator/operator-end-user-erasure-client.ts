@@ -11,7 +11,7 @@ import {
   type EndUserErasureStore,
   type EndUserErasureStoreSteps,
   endUserErasureStepExecutors,
-} from '@/modules/privacy/public/end-user-erasure-fence';
+} from '@/modules/privacy/public/end-user-erasure';
 import {
   EraseSpeakingAudio,
   createOperatorSpeakingSubjectErasure,

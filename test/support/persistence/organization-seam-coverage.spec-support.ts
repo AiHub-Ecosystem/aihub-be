@@ -15,6 +15,7 @@ import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
@@ -284,7 +285,7 @@ export const groups: readonly Group[] = [
           claimId: 'claim_1',
         }),
       removeErasedAudio: (client) =>
-        new PostgresSpeakingAudioUploadRepository(client).removeErasedAudio(
+        new PostgresSpeakingAudioErasureRepository(client).removeErasedAudio(
           {
             kind: 'intent',
             assetId: speakingIntent.assetId,
