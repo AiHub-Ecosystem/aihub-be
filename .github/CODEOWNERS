@@ -21,6 +21,7 @@ src/modules/idempotency/ @lengocanh2005it
 src/modules/identity/ @lengocanh2005it
 src/modules/metering/ @lengocanh2005it
 src/modules/persistence/ @lengocanh2005it
+src/modules/privacy/ @lengocanh2005it
 src/modules/secrets/ @lengocanh2005it
 src/modules/speaking/ @lengocanh2005it
 src/modules/uploads/ @lengocanh2005it
