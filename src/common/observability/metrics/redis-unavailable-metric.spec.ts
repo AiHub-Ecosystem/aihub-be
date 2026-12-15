@@ -6,7 +6,7 @@ describe('aihub_redis_unavailable_total', () => {
     const samples = (await metrics.getMetrics())
       .split('\n')
       .filter((line) => line.startsWith('aihub_redis_unavailable_total{'));
-    expect(samples).toHaveLength(17);
+    expect(samples).toHaveLength(18);
     for (const seam of [
       'graded_admission',
       'concurrency',
@@ -19,6 +19,7 @@ describe('aihub_redis_unavailable_total', () => {
       'api_key_cache_invalidation_suspension',
       'auth_failure_counter',
       'auth_rate_limit',
+      'user_assertion_failure_budget',
       'jwks_cache',
       'email_send_rate',
       'content_rate_limit',
@@ -66,6 +67,6 @@ describe('aihub_redis_unavailable_total', () => {
         `aihub_redis_unavailable_total{seam="${seam}"} 1`,
       );
     }
-    expect(samples).toHaveLength(17);
+    expect(samples).toHaveLength(18);
   });
 });

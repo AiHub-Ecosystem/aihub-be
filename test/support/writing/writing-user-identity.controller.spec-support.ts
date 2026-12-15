@@ -39,6 +39,12 @@ import {
   JWKS_KEY_PROVIDER,
   type JwksKeyProviderPort,
 } from '@/modules/identity/user-assertions/application/jwks-key-provider.port';
+import {
+  USER_ASSERTION_FAILURE_BUDGET,
+  type UserAssertionFailureBudgetDecision,
+  type UserAssertionFailureBudgetPort,
+  type UserAssertionFailureBudgetRequest,
+} from '@/modules/identity/user-assertions/application/user-assertion-failure-budget.port';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
@@ -68,8 +74,45 @@ export const gradePayload = {
 export class WritingUserIdentityHarness {
   readonly replayMarker = {
     currentTimeSeconds: async () => Math.floor(Date.now() / 1_000),
-    reserve: async () => true,
+    reserve: jest.fn(async () => true),
   };
+  /** One shared window per API key, as Redis would hold it. */
+  readonly failureBudgetState = new Map<string, number>();
+  readonly failureBudgetReserves: UserAssertionFailureBudgetRequest[] = [];
+  readonly failureBudget: UserAssertionFailureBudgetPort = {
+    reserve: async (request): Promise<UserAssertionFailureBudgetDecision> => {
+      this.failureBudgetReserves.push(request);
+      if (this.failureBudgetUnavailable) {
+        throw new AppError({
+          code: 'IDENTITY_PROVIDER_UNAVAILABLE',
+          message: 'Identity provider is unavailable',
+          retryable: true,
+        });
+      }
+      const used = this.failureBudgetState.get(request.keyId) ?? 0;
+      if (used >= request.limit) {
+        return { allowed: false, retryAfterMs: 30_000 };
+      }
+      this.failureBudgetState.set(request.keyId, used + 1);
+      return {
+        allowed: true,
+        reservation: {
+          release: async () => {
+            const current = this.failureBudgetState.get(request.keyId) ?? 0;
+            this.failureBudgetState.set(
+              request.keyId,
+              Math.max(0, current - 1),
+            );
+          },
+        },
+      };
+    },
+  };
+  failureBudgetUnavailable = false;
+  rateLimitRpm = authenticatedApiKey.rateLimitRpm;
+  jwksResolutions = 0;
+  admissions = 0;
+  concurrencyPermits = 0;
   app!: NestFastifyApplication;
   privateKey!: unknown;
   publicJwk!: Record<string, unknown>;
@@ -91,6 +134,7 @@ export class WritingUserIdentityHarness {
   readonly keyProvider: JwksKeyProviderPort = {
     validateRemote: async () => ({ keys: [] }),
     resolve: async () => {
+      this.jwksResolutions += 1;
       if (this.providerUnavailable) {
         throw new AppError({
           code: 'IDENTITY_PROVIDER_UNAVAILABLE',
@@ -106,6 +150,7 @@ export class WritingUserIdentityHarness {
     authenticate: async () => ({
       ...authenticatedApiKey,
       environment: this.environment,
+      rateLimitRpm: this.rateLimitRpm,
     }),
   };
   readonly dispatcher: OperationDispatcherPort = {
@@ -166,13 +211,21 @@ export class WritingUserIdentityHarness {
       .overrideProvider(IDEMPOTENCY_SERVICE)
       .useValue(this.idempotencyService)
       .overrideProvider(GRADED_ADMISSION)
-      .useValue({ consume: async () => ({ stage: 'admitted' }) })
+      .useValue({
+        consume: async () => {
+          this.admissions += 1;
+          return { stage: 'admitted' };
+        },
+      })
       .overrideProvider(CONCURRENCY_LIMITER)
       .useValue({
-        acquire: async () => ({
-          allowed: true,
-          lease: { release: async () => undefined },
-        }),
+        acquire: async () => {
+          this.concurrencyPermits += 1;
+          return {
+            allowed: true,
+            lease: { release: async () => undefined },
+          };
+        },
       })
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue(this.configRepository)
@@ -180,6 +233,8 @@ export class WritingUserIdentityHarness {
       .useValue(this.keyProvider)
       .overrideProvider(USER_ASSERTION_REPLAY_MARKER)
       .useValue(this.replayMarker)
+      .overrideProvider(USER_ASSERTION_FAILURE_BUDGET)
+      .useValue(this.failureBudget)
       .compile();
 
     this.app = moduleRef.createNestApplication<NestFastifyApplication>(
@@ -197,10 +252,18 @@ export class WritingUserIdentityHarness {
 
   reset(): void {
     this.environment = authenticatedApiKey.environment;
+    this.rateLimitRpm = authenticatedApiKey.rateLimitRpm;
     this.capturedContext = undefined;
     this.identityConfigMissing = false;
     this.providerUnavailable = false;
     this.configStoreDown = false;
+    this.failureBudgetUnavailable = false;
+    this.failureBudgetState.clear();
+    this.failureBudgetReserves.length = 0;
+    this.jwksResolutions = 0;
+    this.admissions = 0;
+    this.concurrencyPermits = 0;
+    this.replayMarker.reserve.mockClear();
     this.identityConfig = {
       ...this.identityConfig,
       jwksUrl: null,
@@ -212,17 +275,19 @@ export class WritingUserIdentityHarness {
     options: {
       readonly issuer?: string;
       readonly expiration?: number;
+      readonly kid?: string;
+      readonly jti?: string;
     } = {},
   ): Promise<string> {
     const now = Math.floor(Date.now() / 1_000);
     return new SignJWT({})
-      .setProtectedHeader({ alg: 'RS256', kid: 'rsa-1' })
+      .setProtectedHeader({ alg: 'RS256', kid: options.kid ?? 'rsa-1' })
       .setIssuer(options.issuer ?? this.identityConfig.issuer)
       .setAudience('aihub')
       .setSubject('user_123')
       .setIssuedAt(now - 10)
       .setExpirationTime(options.expiration ?? now + 100)
-      .setJti('jti-http-1')
+      .setJti(options.jti ?? 'jti-http-1')
       .sign(this.privateKey as never);
   }
 

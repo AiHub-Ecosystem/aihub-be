@@ -194,6 +194,10 @@ import {
   type UserAssertionCryptoPort,
 } from './user-assertions/application/user-assertion-crypto.port';
 import {
+  USER_ASSERTION_FAILURE_BUDGET,
+  type UserAssertionFailureBudgetPort,
+} from './user-assertions/application/user-assertion-failure-budget.port';
+import {
   USER_ASSERTION_REPLAY_MARKER,
   type UserAssertionReplayMarkerPort,
 } from './user-assertions/application/user-assertion-replay-marker.port';
@@ -204,6 +208,7 @@ import { EnvSandboxAssertionPolicy } from './user-assertions/infrastructure/env-
 import { JoseSandboxAssertionSigner } from './user-assertions/infrastructure/jose-sandbox-assertion-signer';
 import { JoseUserAssertionCrypto } from './user-assertions/infrastructure/jose-user-assertion-crypto';
 import { JwksKeyProvider } from './user-assertions/infrastructure/jwks/jwks-key-provider';
+import { RedisUserAssertionFailureBudget } from './user-assertions/infrastructure/redis-user-assertion-failure-budget';
 import { readSandboxSigningMaterial } from './user-assertions/infrastructure/sandbox-assertion.config';
 import { SandboxAssertionController } from './user-assertions/presentation/sandbox-assertion.controller';
 import { SandboxDemoKeyValidationController } from './user-assertions/presentation/sandbox-demo-key-validation.controller';
@@ -612,12 +617,21 @@ type IdentityTransactionClient = ReturnType<
       inject: [JWKS_CACHE],
     },
     {
+      provide: USER_ASSERTION_FAILURE_BUDGET,
+      inject: [RUNTIME_CONNECTION_CONFIGURATION],
+      useFactory: (
+        configuration: RuntimeConnectionConfigurationPort,
+      ): UserAssertionFailureBudgetPort =>
+        new RedisUserAssertionFailureBudget(configuration.redisUrl ?? ''),
+    },
+    {
       provide: USER_IDENTITY_RESOLVER,
       useFactory: (
         repository: OrganizationIdentityConfigRepositoryPort,
         keyProvider: JwksKeyProviderPort,
         crypto: UserAssertionCryptoPort,
         replayMarker: UserAssertionReplayMarkerPort,
+        failureBudget: UserAssertionFailureBudgetPort,
         configuration: ConfigType<typeof appConfig>,
       ) =>
         new UserIdentityResolver(
@@ -629,12 +643,14 @@ type IdentityTransactionClient = ReturnType<
             undefined,
             configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
           ),
+          failureBudget,
         ),
       inject: [
         ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
         JWKS_KEY_PROVIDER,
         USER_ASSERTION_CRYPTO,
         USER_ASSERTION_REPLAY_MARKER,
+        USER_ASSERTION_FAILURE_BUDGET,
         appConfig.KEY,
       ],
     },

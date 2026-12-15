@@ -1,5 +1,12 @@
 export type UserIdentityInput = { readonly organizationId: string } & (
-  | { readonly value: string; readonly generate?: never }
+  | {
+      readonly value: string;
+      readonly generate?: never;
+      /** The authenticated API key; enables the pre-admission failure budget. */
+      readonly apiKeyId?: string;
+      /** The Organization's `rate_limit_rpm`, the budget's window allowance. */
+      readonly failureBudgetLimit?: number;
+    }
   | { readonly value?: never; readonly generate: () => string }
 );
 

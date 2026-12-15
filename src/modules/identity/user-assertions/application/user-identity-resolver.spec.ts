@@ -1,4 +1,8 @@
-import { invalidSignedUserAssertion } from '@/modules/identity/shared/application/user-identity-errors';
+import {
+  identityProviderUnavailable,
+  invalidSignedUserAssertion,
+} from '@/modules/identity/shared/application/user-identity-errors';
+import type { UserAssertionFailureBudgetPort } from './user-assertion-failure-budget.port';
 import { UserIdentityResolver } from './user-identity-resolver';
 
 describe('AIHUB-generated User Identity', () => {
@@ -93,5 +97,163 @@ describe('AIHUB-generated User Identity', () => {
     await expect(result).rejects.toMatchObject({
       code: 'INVALID_USER_IDENTITY',
     });
+  });
+});
+
+describe('signed assertion failure budget', () => {
+  const activeConfig = {
+    organizationId: 'org_test',
+    issuer: 'https://issuer.test',
+    jwksUrl: null,
+    publicKeysJwks: { keys: [] },
+    allowedAlgorithms: ['RS256'] as const,
+    maxAssertionTtlSeconds: 300,
+    status: 'active' as const,
+  };
+
+  function budget(options: { readonly allowed?: boolean } = {}) {
+    const releases: number[] = [];
+    const reserves: { keyId: string; limit: number }[] = [];
+    const port: UserAssertionFailureBudgetPort = {
+      reserve: async (request) => {
+        reserves.push(request);
+        if (options.allowed === false) {
+          return { allowed: false, retryAfterMs: 42_000 };
+        }
+        return {
+          allowed: true,
+          reservation: {
+            release: async () => {
+              releases.push(1);
+            },
+          },
+        };
+      },
+    };
+    return { port, releases, reserves };
+  }
+
+  function resolver(
+    verify: () => Promise<never>,
+    failureBudget: UserAssertionFailureBudgetPort,
+  ) {
+    return new UserIdentityResolver(
+      {
+        findActiveByOrganizationId: async () => activeConfig,
+      },
+      { verify },
+      failureBudget,
+    );
+  }
+
+  it('keeps the unit when verification fails, so a bad assertion counts once', async () => {
+    let verifications = 0;
+    const failureBudget = budget();
+    const subject = resolver(async () => {
+      verifications += 1;
+      throw invalidSignedUserAssertion();
+    }, failureBudget.port);
+
+    await expect(
+      subject.resolve({
+        value: 'bad-assertion',
+        organizationId: 'org_test',
+        apiKeyId: 'ak_backend',
+        failureBudgetLimit: 10,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_USER_IDENTITY' });
+
+    expect(failureBudget.reserves).toEqual([
+      { keyId: 'ak_backend', limit: 10 },
+    ]);
+    expect(failureBudget.releases).toHaveLength(0);
+    expect(verifications).toBe(1);
+  });
+
+  it('releases the unit when verification succeeds', async () => {
+    const failureBudget = budget();
+    const subject = new UserIdentityResolver(
+      { findActiveByOrganizationId: async () => activeConfig },
+      {
+        verify: async (input) => ({
+          userId: 'user_test',
+          organizationId: input.organizationId,
+          scopes: [],
+          mode: 'signed_assertion' as const,
+        }),
+      },
+      failureBudget.port,
+    );
+
+    await expect(
+      subject.resolve({
+        value: 'good-assertion',
+        organizationId: 'org_test',
+        apiKeyId: 'ak_backend',
+        failureBudgetLimit: 10,
+      }),
+    ).resolves.toMatchObject({ mode: 'signed_assertion' });
+    expect(failureBudget.releases).toHaveLength(1);
+  });
+
+  it('releases the unit on an outage that is not the caller’s failure', async () => {
+    const failureBudget = budget();
+    const subject = resolver(async () => {
+      throw identityProviderUnavailable(new Error('jwks down'));
+    }, failureBudget.port);
+
+    await expect(
+      subject.resolve({
+        value: 'assertion',
+        organizationId: 'org_test',
+        apiKeyId: 'ak_backend',
+        failureBudgetLimit: 10,
+      }),
+    ).rejects.toMatchObject({ code: 'IDENTITY_PROVIDER_UNAVAILABLE' });
+    expect(failureBudget.releases).toHaveLength(1);
+  });
+
+  it('refuses before verification once the budget is spent', async () => {
+    const failureBudget = budget({ allowed: false });
+    let verifications = 0;
+    const subject = resolver(async () => {
+      verifications += 1;
+      throw invalidSignedUserAssertion();
+    }, failureBudget.port);
+
+    await expect(
+      subject.resolve({
+        value: 'assertion',
+        organizationId: 'org_test',
+        apiKeyId: 'ak_backend',
+        failureBudgetLimit: 10,
+      }),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      retryable: true,
+      retryAfterMs: 42_000,
+    });
+    expect(verifications).toBe(0);
+  });
+
+  it('does not consult the budget for a declared ID', async () => {
+    const failureBudget = budget({ allowed: false });
+    const subject = new UserIdentityResolver(
+      { findActiveByOrganizationId: async () => null },
+      {
+        verify: async () => {
+          throw new Error('Unexpected assertion verification');
+        },
+      },
+      failureBudget.port,
+    );
+
+    await expect(
+      subject.resolve({
+        organizationId: 'org_test',
+        generate: () => 'guest_1',
+      }),
+    ).resolves.toMatchObject({ mode: 'declared_id' });
+    expect(failureBudget.reserves).toHaveLength(0);
   });
 });

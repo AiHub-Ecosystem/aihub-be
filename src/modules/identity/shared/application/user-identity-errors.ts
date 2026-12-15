@@ -52,3 +52,16 @@ export function identityProviderUnavailable(
     ...(cause === undefined ? {} : { cause }),
   });
 }
+
+/**
+ * Signed mode: the API key's pre-admission failure budget is spent, so no
+ * further assertion verification runs until its 60-second window resets.
+ */
+export function assertionFailureBudgetExceeded(retryAfterMs: number): AppError {
+  return new AppError({
+    code: 'RATE_LIMITED',
+    message: 'Too many failed Signed User Assertion verifications',
+    retryable: true,
+    retryAfterMs,
+  });
+}

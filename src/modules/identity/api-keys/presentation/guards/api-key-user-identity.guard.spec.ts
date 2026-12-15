@@ -145,7 +145,12 @@ describe('ApiKeyUserIdentityGuard', () => {
     }).canActivate(context(value));
 
     expect(inputs).toEqual([
-      { value: 'student-123', organizationId: 'org_acme' },
+      {
+        value: 'student-123',
+        organizationId: 'org_acme',
+        apiKeyId: 'ak_backend',
+        failureBudgetLimit: 60,
+      },
     ]);
   });
 
