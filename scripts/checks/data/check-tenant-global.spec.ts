@@ -53,6 +53,14 @@ describe('tenant-global check', () => {
       'set_config(..., false)',
       "await db.execute(\"SELECT set_config('aihub.organization_id', $1, false)\", ['org_a']);\n",
     ],
+    [
+      'set_config with a comma in the value',
+      "await db.execute(\"SELECT set_config('aihub.organization_id', COALESCE($1, $2), false)\", ['org_a', 'org_b']);\n",
+    ],
+    [
+      'set_config with a boolean cast',
+      "await db.execute(\"SELECT set_config('aihub.organization_id', $1, false::boolean)\", ['org_a']);\n",
+    ],
   ])('rejects session-scoped tenant setting via %s', (_name, source) => {
     const result = runCheckOnFile(
       'src/modules/leaky/infrastructure/tenant.ts',
@@ -74,6 +82,10 @@ describe('tenant-global check', () => {
     [
       'set_config(..., true)',
       "await db.execute(\"SELECT set_config('aihub.organization_id', $1, true)\", ['org_a']);\n",
+    ],
+    [
+      'set_config with a comma in the value',
+      "await db.execute(\"SELECT set_config('aihub.organization_id', COALESCE($1, $2), true)\", ['org_a', 'org_b']);\n",
     ],
     [
       'another GUC',

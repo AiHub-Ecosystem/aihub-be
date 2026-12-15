@@ -26,15 +26,17 @@ const SESSION_SET = new RegExp(
 );
 
 // `set_config('aihub.organization_id', <value>, false)` is session-scoped.
-const SESSION_SET_CONFIG = new RegExp(
-  `\\bset_config\\s*\\(\\s*(['"])${TENANT_SETTING}\\1\\s*,\\s*[^,]+,\\s*false\\s*\\)`,
+const TENANT_SET_CONFIG = new RegExp(
+  `\\bset_config\\s*\\(\\s*(['"])${TENANT_SETTING}\\1`,
   'gi',
 );
+const SESSION_SCOPE = /^(?:false|'false'|"false")(?:\s*::\s*[a-z_][\w.]*)?$/i;
 
 const OUTLIVES_REQUEST =
   'Organization identity must not outlive the request that carried it, whether in a JavaScript module or a reused PostgreSQL connection (ADR-0109).';
 
-// Allowlist: file path (relative, posix) -> reason
+// Allowlist: file path (relative, posix) -> reason; skips only the module-state
+// rule, never the session-setting rule.
 /** @type {Set<string>} */
 const allowlist = new Set();
 
@@ -58,6 +60,96 @@ function sessionSettingViolations(source, pattern, label) {
     line: lineNumberAt(source, match.index ?? 0),
     detail: `session-scoped Organization setting (${label}) is forbidden; use SET LOCAL or set_config(..., true) inside the transaction. ${OUTLIVES_REQUEST}`,
   }));
+}
+
+/**
+ * The index of the `)` closing the `(` at `openIndex`, or undefined.
+ * Tracks nested parentheses and quoted SQL/JS strings.
+ *
+ * @param {string} source
+ * @param {number} openIndex
+ * @returns {number | undefined}
+ */
+function matchingParenthesis(source, openIndex) {
+  let depth = 0;
+  /** @type {string | undefined} */
+  let quote;
+  for (let index = openIndex; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote !== undefined) {
+      if (character === '\\') index += 1;
+      else if (character === quote) quote = undefined;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === '`') {
+      quote = character;
+    } else if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The top-level arguments of a call, split on commas outside nested calls and
+ * quoted strings.
+ *
+ * @param {string} call
+ * @returns {string[]}
+ */
+function callArguments(call) {
+  const openIndex = call.indexOf('(');
+  /** @type {string[]} */
+  const args = [];
+  let start = openIndex + 1;
+  let depth = 0;
+  /** @type {string | undefined} */
+  let quote;
+  for (let index = openIndex + 1; index < call.length - 1; index += 1) {
+    const character = call[index];
+    if (quote !== undefined) {
+      if (character === '\\') index += 1;
+      else if (character === quote) quote = undefined;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === '`') {
+      quote = character;
+    } else if (character === '(') {
+      depth += 1;
+    } else if (character === ')') {
+      depth -= 1;
+    } else if (character === ',' && depth === 0) {
+      args.push(call.slice(start, index));
+      start = index + 1;
+    }
+  }
+  args.push(call.slice(start, call.length - 1));
+  return args;
+}
+
+/**
+ * @param {string} source
+ * @returns {Array<{line: number, detail: string}>}
+ */
+function setConfigViolations(source) {
+  /** @type {Array<{line: number, detail: string}>} */
+  const violations = [];
+  for (const match of source.matchAll(TENANT_SET_CONFIG)) {
+    const start = match.index ?? 0;
+    const openIndex = source.indexOf('(', start);
+    const closeIndex = matchingParenthesis(source, openIndex);
+    if (closeIndex === undefined) continue;
+    const scope = callArguments(source.slice(start, closeIndex + 1))[2]?.trim();
+    if (scope === undefined || !SESSION_SCOPE.test(scope)) continue;
+    violations.push({
+      line: lineNumberAt(source, start),
+      detail: `session-scoped Organization setting (set_config('aihub.organization_id', ..., false)) is forbidden; use SET LOCAL or set_config(..., true) inside the transaction. ${OUTLIVES_REQUEST}`,
+    });
+  }
+  return violations;
 }
 
 const run = defineFileVisitorCheck({
@@ -89,11 +181,7 @@ const run = defineFileVisitorCheck({
         SESSION_SET,
         'SET / SET SESSION aihub.organization_id',
       ),
-      ...sessionSettingViolations(
-        source,
-        SESSION_SET_CONFIG,
-        "set_config('aihub.organization_id', ..., false)",
-      ),
+      ...setConfigViolations(source),
     );
     return violations;
   },
