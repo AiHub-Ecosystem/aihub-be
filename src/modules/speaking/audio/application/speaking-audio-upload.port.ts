@@ -199,6 +199,32 @@ export interface SpeakingAudioAssetStoragePort {
   ): Promise<void>;
 }
 
+/** One stored audio row a subject erasure may remove (#2259). */
+export interface SpeakingAudioErasureCandidate {
+  readonly kind: 'intent' | 'asset';
+  readonly assetId: string;
+  readonly organizationId: string;
+  readonly endUserId: string;
+  readonly environment: SpeakingAudioEnvironment;
+  readonly objectKey: string;
+  readonly status: 'open' | 'rejected' | 'accepted';
+  readonly expiresAt: Date;
+  readonly publicationLeaseExpiresAt: Date | null;
+}
+
+/** Subject-scoped audio erasure over one connected runtime database. */
+export interface SpeakingAudioErasureRepositoryPort {
+  erasureCandidates(
+    subject: { readonly organizationId: string; readonly endUserId: string },
+    limit: number,
+  ): Promise<readonly SpeakingAudioErasureCandidate[]>;
+  /** Removes the row only if it is still the candidate the caller erased. */
+  removeErasedAudio(
+    candidate: SpeakingAudioErasureCandidate,
+    now: Date,
+  ): Promise<boolean>;
+}
+
 /**
  * What a caller is granted for one upload: the object to send bytes to, and
  * the two separate deadlines that bound it. `uploadUrlExpiresAt` is the
