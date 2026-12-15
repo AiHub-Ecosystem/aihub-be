@@ -67,20 +67,21 @@ Evidence JSON never holds request bodies, essays, audio, credentials or raw down
 
 Order is per environment; a step starts only after its predecessors in the same environment completed (or, for D5 holds, the step stays `held`).
 
-| Environment         | Step                           | Effect / evidence                                                                                                                                            |
-| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| production, sandbox | `drain`                        | Fence age ≥ 60 s and no `pending` idempotency row for the subject. Evidence: checked-at.                                                                     |
-| production, sandbox | `writing_chart_uploads`        | Existing `EraseWritingChartUploads`; repeats until `pending = 0`.                                                                                            |
-| production, sandbox | `speaking_audio`               | New primitive: open/expired intents and accepted assets with their private objects; objects first, pending while an upload URL or publication lease is live. |
-| production, sandbox | `speaking_grading_jobs`        | Existing primitive, batched. `held` until the Speaking provider step has a contract.                                                                         |
-| production, sandbox | `speaking_result_ownership`    | Existing primitive, batched, after jobs. `held` like jobs.                                                                                                   |
-| sandbox             | `writing_practice_assignments` | Batched delete, after `writing_provider` confirms for every upstream the subject used.                                                                       |
-| production, sandbox | `idempotency_records`          | Batched delete by `end_user_id`, by `metering_evidence->>'actorId'`, and practice replays by `response_body->>'end_user_id'`.                                |
-| production, sandbox | `usage_records`                | Batched `actor_id = NULL`; runs last in its environment.                                                                                                     |
-| control_plane       | `writing_provider`             | D8 call for Writing Production and, when the subject had Sandbox Dev assignments, Writing Dev.                                                               |
-| control_plane       | `speaking_provider`            | `action_required` with `no_provider_contract`.                                                                                                               |
-| control_plane       | `logs`                         | Completes 30 days after `fence_started_at` with the retention evidence from the personal data inventory (A8).                                                |
-| control_plane       | `backups`                      | Completes when the erasure record is present for restore replay (the workflow row itself, #876); records the 365-day dump bound.                             |
+| Environment         | Step                           | Effect / evidence                                                                                                                                                          |
+| ------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| production, sandbox | `drain`                        | Fence age ≥ 60 s and no `pending` idempotency row for the subject. Evidence: checked-at.                                                                                   |
+| production, sandbox | `writing_chart_uploads`        | Existing `EraseWritingChartUploads`; repeats until `pending = 0`.                                                                                                          |
+| production, sandbox | `speaking_audio`               | New primitive: open/expired intents and accepted assets with their private objects; objects first, pending while an upload URL or publication lease is live.               |
+| production, sandbox | `speaking_grading_jobs`        | Existing primitive, batched. `held` until the Speaking provider step has a contract.                                                                                       |
+| production, sandbox | `speaking_result_ownership`    | Existing primitive, batched, after jobs. `held` like jobs.                                                                                                                 |
+| sandbox             | `writing_practice_assignments` | Batched delete, after `writing_provider` confirms for every upstream the subject used.                                                                                     |
+| sandbox             | `writing_dev_provider`         | D8 call for Writing Dev when the subject has Sandbox Dev assignments; a Sandbox step because only that tier reads its assignments and holds the Dev credential (ADR-0244). |
+| production, sandbox | `idempotency_records`          | Batched delete by `end_user_id`, by `metering_evidence->>'actorId'`, and practice replays by `response_body->>'end_user_id'`.                                              |
+| production, sandbox | `usage_records`                | Batched `actor_id = NULL`; runs last in its environment.                                                                                                                   |
+| control_plane       | `writing_provider`             | D8 call for Writing Production.                                                                                                                                            |
+| control_plane       | `speaking_provider`            | `action_required` with `no_provider_contract`.                                                                                                                             |
+| control_plane       | `logs`                         | Completes 30 days after `fence_started_at` with the retention evidence from the personal data inventory (A8).                                                              |
+| control_plane       | `backups`                      | Completes when the erasure record is present for restore replay (the workflow row itself, #876); records the 365-day dump bound.                                           |
 
 The workflow is `completed` only when every step is `completed`; any `unresolved`, `action_required` or `held` step makes it `action_required`. Completion and abandonment release the fence; `action_required` keeps it.
 
