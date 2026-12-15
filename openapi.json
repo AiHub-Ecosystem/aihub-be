@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.24.0"
+    "version": "2.25.0"
   },
   "servers": [
     {
@@ -20900,6 +20900,7 @@
         "operationId": "organizations.apiKeys.create",
         "summary": "Create an organization API key",
         "x-identity-scope": "organization",
+        "x-idempotency": "optional",
         "security": [
           {
             "BearerAuth": []
@@ -20908,6 +20909,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
           },
           {
             "name": "organization_id",
@@ -20968,12 +20980,19 @@
         },
         "responses": {
           "201": {
-            "description": "API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`.",
+            "description": "API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`. With an `Idempotency-Key`, repeating the completed request with the same body replays the minted key metadata with `api_key: null` and `Idempotent-Replay: true` instead of minting a second key; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned key id. Reusing the key with a different body is a `409` conflict. On a replay, `status` and `last_used_at` describe the key as minted, not its current state — read the live inventory for current status.",
             "headers": {
               "Cache-Control": {
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "Idempotent-Replay": {
+                "description": "Present with value true when the completed creation result was replayed for this key; that response carries `api_key: null`.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["true"]
                 }
               }
             },
@@ -21001,8 +21020,15 @@
                       ],
                       "properties": {
                         "api_key": {
-                          "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "id": {
                           "pattern": "^ak_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -21120,6 +21146,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -21397,8 +21426,9 @@
       "post": {
         "operationId": "organizations.apiKeys.rotate",
         "summary": "Rotate an organization API key",
-        "description": "Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated.",
+        "description": "Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated. With an `Idempotency-Key`, repeating the completed request replays the replacement metadata with `api_key: null` and `Idempotent-Replay: true` instead of failing on the now-revoked source or minting another replacement; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned replacement id. Reusing the key for a different rotation is a `409` conflict.",
         "x-identity-scope": "organization",
+        "x-idempotency": "optional",
         "security": [
           {
             "BearerAuth": []
@@ -21407,6 +21437,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
           },
           {
             "name": "organization_id",
@@ -21430,12 +21471,19 @@
         ],
         "responses": {
           "200": {
-            "description": "API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active`.",
+            "description": "API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active` on the first response. On an idempotent replay `api_key` is null, the named source key is not rotated again, and `status` and `last_used_at` describe the replacement as minted, not its current state — read the live inventory for current status.",
             "headers": {
               "Cache-Control": {
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "Idempotent-Replay": {
+                "description": "Present with value true when the completed rotation result was replayed for this key; that response carries `api_key: null`.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["true"]
                 }
               }
             },
@@ -21463,8 +21511,15 @@
                       ],
                       "properties": {
                         "api_key": {
-                          "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "id": {
                           "pattern": "^ak_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -21582,6 +21637,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"

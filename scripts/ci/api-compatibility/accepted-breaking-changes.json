@@ -99,5 +99,29 @@
       "removed the required property `data/answers_format` from the response with the `200` status",
       "removed the request property `answers_format`"
     ]
+  },
+  {
+    "major": 1,
+    "baseVersion": "1.29.0",
+    "candidateVersion": "1.30.0",
+    "decision": "docs/adr/0038-bearer-management-idempotency-scope.md",
+    "changes": [
+      "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `201`",
+      "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `201`",
+      "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `200`",
+      "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `200`"
+    ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.24.0",
+    "candidateVersion": "2.25.0",
+    "decision": "docs/adr/0038-bearer-management-idempotency-scope.md",
+    "changes": [
+      "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `201`",
+      "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `201`",
+      "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `200`",
+      "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `200`"
+    ]
   }
 ]

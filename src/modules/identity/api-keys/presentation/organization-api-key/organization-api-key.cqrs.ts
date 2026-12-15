@@ -39,6 +39,28 @@ import {
 } from '@/modules/identity/api-keys/application/manage/rotate-organization-api-key.port';
 import { type OrganizationApiKeyView } from '@/modules/identity/api-keys/application/organization-api-key-view';
 
+export class AuthorizeCreateOrganizationApiKeyCommand extends Command<void> {
+  constructor(readonly input: CreateOrganizationApiKeyInput) {
+    super();
+  }
+}
+
+@CommandHandler(AuthorizeCreateOrganizationApiKeyCommand)
+export class AuthorizeCreateOrganizationApiKeyHandler
+  implements ICommandHandler<AuthorizeCreateOrganizationApiKeyCommand>
+{
+  constructor(
+    @Inject(CREATE_ORGANIZATION_API_KEY)
+    private readonly useCase: CreateOrganizationApiKeyPort,
+  ) {}
+
+  async execute(
+    command: AuthorizeCreateOrganizationApiKeyCommand,
+  ): Promise<void> {
+    await this.useCase.authorize(command.input);
+  }
+}
+
 export class CreateOrganizationApiKeyCommand extends Command<CreatedOrganizationApiKey> {
   constructor(readonly input: CreateOrganizationApiKeyInput) {
     super();
@@ -58,6 +80,28 @@ export class CreateOrganizationApiKeyHandler
     command: CreateOrganizationApiKeyCommand,
   ): Promise<CreatedOrganizationApiKey> {
     return this.useCase.create(command.input);
+  }
+}
+
+export class AuthorizeRotateOrganizationApiKeyCommand extends Command<void> {
+  constructor(readonly input: RotateOrganizationApiKeyInput) {
+    super();
+  }
+}
+
+@CommandHandler(AuthorizeRotateOrganizationApiKeyCommand)
+export class AuthorizeRotateOrganizationApiKeyHandler
+  implements ICommandHandler<AuthorizeRotateOrganizationApiKeyCommand>
+{
+  constructor(
+    @Inject(ROTATE_ORGANIZATION_API_KEY)
+    private readonly useCase: RotateOrganizationApiKeyPort,
+  ) {}
+
+  async execute(
+    command: AuthorizeRotateOrganizationApiKeyCommand,
+  ): Promise<void> {
+    await this.useCase.authorize(command.input);
   }
 }
 

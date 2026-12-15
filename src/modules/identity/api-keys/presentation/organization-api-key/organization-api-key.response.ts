@@ -34,13 +34,17 @@ export function apiKeyResponse(key: PublishedApiKey): OrganizationApiKey {
 }
 
 export interface MintedApiKeyResponse extends OrganizationApiKey {
-  readonly api_key: string;
+  readonly api_key: string | null;
 }
 
-/** A key just minted: active, never used, and carrying its one-time secret. */
+/**
+ * A key just minted: active, never used, and carrying its one-time secret.
+ * A replay of the completed mint passes `apiKey: null`: the raw credential
+ * is disclosed on the first response only and never stored for replay (#303).
+ */
 export function mintedApiKeyResponse(
   minted: Omit<PublishedApiKey, 'status' | 'lastUsedAt'> & {
-    readonly apiKey: string;
+    readonly apiKey: string | null;
   },
 ): MintedApiKeyResponse {
   return {
