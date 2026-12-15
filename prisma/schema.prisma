@@ -990,6 +990,7 @@ model WritingPracticeExercise {
   @@map("writing_practice_exercises")
 
   attempts WritingPracticeAttempt[]
+  grades   WritingPracticeGrade[]
 }
 
 /// Immutable Writing practice-session attempt (#2412, ADR-0254 decisions 11
@@ -1007,6 +1008,8 @@ model WritingPracticeAttempt {
   answers           Json
   reportedScore     Json?                    @map("reported_score")
   verifiedScore     Json                     @map("verified_score")
+  aggregateTenths   Int?                     @map("aggregate_tenths")
+  gradeVerification Json?                    @map("grade_verification")
   durationMs        Int?                     @map("duration_ms")
   completedAt       String?                  @map("completed_at")
   serverReceiptTime DateTime                 @map("server_receipt_time") @db.Timestamptz(6)
@@ -1015,6 +1018,30 @@ model WritingPracticeAttempt {
   @@index([organizationId, endUserId, exerciseId, serverReceiptTime], map: "writing_practice_attempts_subject_idx")
   @@index([exerciseId, serverReceiptTime], map: "writing_practice_attempts_exercise_idx")
   @@map("writing_practice_attempts")
+}
+
+/// Immutable Writing practice grade (#2414, ADR-0254 decisions 14 to 18).
+/// Written with its idempotency completion and deleted with its exercise at
+/// erasure. Outcome constraints are owned by migration 0104.
+/// @owner writing
+model WritingPracticeGrade {
+  gradeId        String                 @id @map("grade_id")
+  exerciseId     String                 @map("exercise_id")
+  exercise       WritingPracticeExercise @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction)
+  environment    String
+  organizationId String                 @map("organization_id")
+  endUserId      String                 @map("end_user_id")
+  questionNo     Int                    @map("question_no")
+  answerSha256   String                 @map("answer_sha256")
+  outcome        String
+  score          Int?
+  feedback       String?
+  errorCode      String?                @map("error_code")
+  errorRetryable Boolean?               @map("error_retryable")
+  createdAt      DateTime               @map("created_at") @db.Timestamptz(6)
+
+  @@index([organizationId, endUserId], map: "writing_practice_grades_subject_idx")
+  @@map("writing_practice_grades")
 }
 
 /// Writing embed origin configuration (#2412, ADR-0254 decisions 27 and 28):
