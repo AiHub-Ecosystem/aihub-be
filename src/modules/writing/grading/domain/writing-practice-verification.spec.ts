@@ -1,0 +1,154 @@
+import {
+  type CandidateGrade,
+  verifyShortWritingAttempt,
+} from './writing-practice-verification';
+
+const BOUNDARY = new Date('2026-12-16T00:00:00.000Z');
+
+function grade(
+  overrides: Partial<CandidateGrade> & Pick<CandidateGrade, 'gradeId'>,
+): CandidateGrade {
+  return {
+    questionNo: 1,
+    answerSha256: 'answer-1',
+    outcome: 'succeeded',
+    score: 7,
+    createdAt: BOUNDARY,
+    ...overrides,
+  };
+}
+
+describe('verifyShortWritingAttempt', () => {
+  it('selects the newest matching grade and retains its ID', () => {
+    const result = verifyShortWritingAttempt(
+      [1],
+      {
+        '1': 'answer-1',
+      },
+      BOUNDARY,
+      [
+        grade({ gradeId: 'b', createdAt: new Date(BOUNDARY.getTime() - 2) }),
+        grade({
+          gradeId: 'c',
+          score: 9,
+          createdAt: new Date(BOUNDARY.getTime() - 1),
+        }),
+        grade({ gradeId: 'a', createdAt: new Date(BOUNDARY.getTime() - 1) }),
+      ],
+    );
+
+    expect(result).toEqual({
+      status: 'verified',
+      aggregateTenths: 90,
+      selectedGradeIds: { '1': 'c' },
+      reasons: {},
+    });
+  });
+
+  it('excludes a later grade and a grade with another answer hash', () => {
+    const result = verifyShortWritingAttempt(
+      [1],
+      { '1': 'answer-1' },
+      BOUNDARY,
+      [
+        grade({ gradeId: 'selected' }),
+        grade({
+          gradeId: 'later',
+          score: 10,
+          createdAt: new Date(BOUNDARY.getTime() + 1),
+        }),
+        grade({ gradeId: 'other-answer', answerSha256: 'answer-2' }),
+      ],
+    );
+
+    expect(result).toMatchObject({
+      status: 'verified',
+      aggregateTenths: 70,
+      selectedGradeIds: { '1': 'selected' },
+    });
+  });
+
+  it('breaks a timestamp tie by the greatest grade ID', () => {
+    const result = verifyShortWritingAttempt(
+      [1],
+      { '1': 'answer-1' },
+      BOUNDARY,
+      [
+        grade({ gradeId: 'grade-a', score: 8 }),
+        grade({ gradeId: 'grade-b', score: 9 }),
+      ],
+    );
+
+    expect(result.selectedGradeIds).toEqual({ '1': 'grade-b' });
+  });
+
+  it('leaves no aggregate when any question is unanswered', () => {
+    const result = verifyShortWritingAttempt(
+      [1, 2],
+      { '1': 'answer-1' },
+      BOUNDARY,
+      [grade({ gradeId: 'a' })],
+    );
+
+    expect(result).toEqual({
+      status: 'unverified',
+      aggregateTenths: null,
+      selectedGradeIds: { '1': 'a' },
+      reasons: { '2': 'missing_grade' },
+    });
+  });
+
+  it('reports a failed newest matching grade and keeps no aggregate', () => {
+    const result = verifyShortWritingAttempt(
+      [1, 2],
+      { '1': 'answer-1', '2': 'answer-2' },
+      BOUNDARY,
+      [
+        grade({
+          gradeId: 'ok',
+          questionNo: 2,
+          answerSha256: 'answer-2',
+          score: 9,
+        }),
+        grade({
+          gradeId: 'failed',
+          outcome: 'failed',
+          score: null,
+          createdAt: BOUNDARY,
+        }),
+      ],
+    );
+
+    expect(result).toEqual({
+      status: 'unverified',
+      aggregateTenths: null,
+      selectedGradeIds: { '2': 'ok' },
+      reasons: { '1': 'grade_failed' },
+    });
+  });
+
+  it.each([
+    [[7, 8, 8], 77],
+    [[8, 8, 8, 9], 83],
+    [[6, 7, 7, 7], 68],
+    [[10], 100],
+  ])('rounds the mean of %j half-up to one decimal', (scores, tenths) => {
+    const result = verifyShortWritingAttempt(
+      scores.map((_, index) => index + 1),
+      Object.fromEntries(
+        scores.map((_, index) => [String(index + 1), 'answer-1']),
+      ),
+      BOUNDARY,
+      scores.map((score, index) =>
+        grade({
+          gradeId: String(index),
+          questionNo: index + 1,
+          answerSha256: 'answer-1',
+          score,
+        }),
+      ),
+    );
+
+    expect(result.aggregateTenths).toBe(tenths);
+  });
+});
