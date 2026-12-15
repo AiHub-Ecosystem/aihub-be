@@ -84,7 +84,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
         },
       ],
       successDescription:
-        'API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`. With an `Idempotency-Key`, repeating the completed request with the same body replays the minted key metadata with `api_key: null` and `Idempotent-Replay: true` instead of minting a second key; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned key id. Reusing the key with a different body is a `409` conflict.',
+        'API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`. With an `Idempotency-Key`, repeating the completed request with the same body replays the minted key metadata with `api_key: null` and `Idempotent-Replay: true` instead of minting a second key; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned key id. Reusing the key with a different body is a `409` conflict. On a replay, `status` and `last_used_at` describe the key as minted, not its current state — read the live inventory for current status.',
       replayHeaderDescription:
         'Present with value true when the completed creation result was replayed for this key; that response carries `api_key: null`.',
     },
@@ -156,7 +156,7 @@ export const ORGANIZATION_CONTROL_PUBLIC_ROUTES = {
         },
       ],
       successDescription:
-        'API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active`. On an idempotent replay `api_key` is null and the named source key is not rotated again.',
+        'API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active` on the first response. On an idempotent replay `api_key` is null, the named source key is not rotated again, and `status` and `last_used_at` describe the replacement as minted, not its current state — read the live inventory for current status.',
       replayHeaderDescription:
         'Present with value true when the completed rotation result was replayed for this key; that response carries `api_key: null`.',
     },

@@ -20,6 +20,7 @@ import { internalError } from '@/common/errors/app-error';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { isRecord } from '@/common/is-record';
+import type { RequestContext } from '@/common/request-context/request-context';
 import {
   type CreateOrganizationApiKeyRequest,
   CreateOrganizationApiKeyRequestSchema,
@@ -35,9 +36,11 @@ import {
 } from '@/modules/idempotency/application/idempotency-service.port';
 import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-key';
 import {
+  type IdempotencyOperation,
   ORGANIZATION_API_KEY_CREATE_OPERATION,
   ORGANIZATION_API_KEY_ROTATE_OPERATION,
 } from '@/modules/idempotency/public/idempotency-operation';
+import type { MintedOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
 import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
@@ -52,6 +55,7 @@ import {
   RotateOrganizationApiKeyCommand,
 } from './organization-api-key.cqrs';
 import {
+  type MintedApiKeyResponse,
   apiKeyResponse,
   mintedApiKeyResponse,
 } from './organization-api-key.response';
@@ -63,18 +67,9 @@ import {
  * metadata with `api_key: null`. The snapshot describes the key as minted;
  * current state stays readable from the live inventory and rotation.
  */
-interface MintedApiKeySnapshot {
-  readonly id: string;
-  readonly organizationId: string;
-  readonly name: string;
-  readonly keyPrefix: string;
-  readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
-  readonly expiresAt: Date | null;
-  readonly createdAt: Date;
-  readonly createdByUsername: string | null;
+type MintedApiKeySnapshot = Omit<MintedOrganizationApiKey, 'apiKey'> & {
   readonly lastRotatedByUsername: string | null;
-}
+};
 
 type MintedApiKey = MintedApiKeySnapshot & { readonly apiKey: string };
 
@@ -195,61 +190,32 @@ export class OrganizationApiKeyController {
     );
 
     const input = { context, userId, organizationId, apiKeyId };
-    // Current admission settles before the idempotency seam, so a replay
-    // cannot disclose the stored snapshot to a caller admission now refuses.
-    await this.commandBus.execute(
-      new AuthorizeRotateOrganizationApiKeyCommand(input),
-    );
-
-    const idempotencyKey = resolveIdempotencyKey(
-      ORGANIZATION_API_KEY_ROTATE_OPERATION,
-      request.headers['idempotency-key'],
-    );
-    let minted: MintedApiKey | undefined;
-    const execution = await this.idempotency.execute(
-      {
-        organizationId,
-        operation: ORGANIZATION_API_KEY_ROTATE_OPERATION,
-        scope: 'management',
-        actorId: userId,
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        requestBody: { apiKeyId },
-        requestId,
-        timeoutMs: 5_000,
-        responseStatus:
-          PUBLIC_ROUTES['organizations.apiKeys.rotate'].successStatus,
-        signal: context.signal,
-        deadlineAt: context.deadlineAt,
-      },
-      async (workContext): Promise<MintedApiKeySnapshot> => {
-        const rotated = await this.commandBus.execute(
-          new RotateOrganizationApiKeyCommand({
-            ...input,
-            context: {
-              ...context,
-              signal: workContext.signal,
-              deadlineAt: workContext.deadlineAt,
-            },
-          }),
-        );
-        minted = rotated;
-        const { apiKey: _rawCredential, ...snapshot } = rotated;
-        return snapshot;
-      },
-      decodeMintedApiKeyReplay,
-    );
-
-    if (execution.replay) {
-      reply.header('Idempotent-Replay', 'true');
-    }
-    if (!execution.replay && minted === undefined) {
-      throw internalError('rotated api key result is unavailable');
-    }
 
     return {
-      data: mintedApiKeyResponse(
-        minted ?? { ...execution.result, apiKey: null },
-      ),
+      data: await this.executeMintedKey({
+        operation: ORGANIZATION_API_KEY_ROTATE_OPERATION,
+        organizationId,
+        userId,
+        context,
+        requestId,
+        idempotencyKeyHeader: request.headers['idempotency-key'],
+        requestBody: { apiKeyId },
+        responseStatus:
+          PUBLIC_ROUTES['organizations.apiKeys.rotate'].successStatus,
+        reply,
+        authorize: async () => {
+          await this.commandBus.execute(
+            new AuthorizeRotateOrganizationApiKeyCommand(input),
+          );
+        },
+        mint: async (mintContext) =>
+          this.commandBus.execute(
+            new RotateOrganizationApiKeyCommand({
+              ...input,
+              context: mintContext,
+            }),
+          ),
+      }),
       meta: { request_id: requestId },
     };
   }
@@ -330,24 +296,14 @@ export class OrganizationApiKeyController {
         ? {}
         : { expiresAt: requested.expires_at }),
     };
-    // Current admission settles before the idempotency seam, so a replay
-    // cannot disclose the stored snapshot to a caller admission now refuses.
-    await this.commandBus.execute(
-      new AuthorizeCreateOrganizationApiKeyCommand(input),
-    );
-
-    const idempotencyKey = resolveIdempotencyKey(
-      ORGANIZATION_API_KEY_CREATE_OPERATION,
-      request.headers['idempotency-key'],
-    );
-    let minted: MintedApiKey | undefined;
-    const execution = await this.idempotency.execute(
-      {
-        organizationId,
+    return {
+      data: await this.executeMintedKey({
         operation: ORGANIZATION_API_KEY_CREATE_OPERATION,
-        scope: 'management',
-        actorId: userId,
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        organizationId,
+        userId,
+        context,
+        requestId,
+        idempotencyKeyHeader: request.headers['idempotency-key'],
         requestBody: {
           name: requested.name,
           scopes: requested.scopes,
@@ -356,43 +312,90 @@ export class OrganizationApiKeyController {
             ? {}
             : { expires_at: requested.expires_at }),
         },
-        requestId,
-        timeoutMs: 5_000,
         responseStatus:
           PUBLIC_ROUTES['organizations.apiKeys.create'].successStatus,
-        signal: context.signal,
-        deadlineAt: context.deadlineAt,
+        reply,
+        authorize: async () => {
+          await this.commandBus.execute(
+            new AuthorizeCreateOrganizationApiKeyCommand(input),
+          );
+        },
+        mint: async (mintContext) =>
+          this.commandBus.execute(
+            new CreateOrganizationApiKeyCommand({
+              ...input,
+              context: mintContext,
+            }),
+          ),
+      }),
+      meta: { request_id: requestId },
+    };
+  }
+
+  /**
+   * Runs one mint (creation or rotation) through the bearer management
+   * idempotency scope (#303). Current admission settles before the seam, so
+   * a replay cannot disclose the stored snapshot to a caller admission now
+   * refuses. The stored result is the minted key's metadata snapshot without
+   * the raw credential; the first response returns it, a replay answers the
+   * snapshot with `api_key: null`.
+   */
+  private async executeMintedKey(args: {
+    readonly operation: IdempotencyOperation;
+    readonly organizationId: string;
+    readonly userId: string;
+    readonly context: RequestContext;
+    readonly requestId: string;
+    readonly idempotencyKeyHeader: string | readonly string[] | undefined;
+    readonly requestBody: unknown;
+    readonly responseStatus: number;
+    readonly reply: FastifyReply;
+    readonly authorize: () => Promise<void>;
+    readonly mint: (context: RequestContext) => Promise<MintedApiKey>;
+  }): Promise<MintedApiKeyResponse> {
+    await args.authorize();
+
+    const idempotencyKey = resolveIdempotencyKey(
+      args.operation,
+      args.idempotencyKeyHeader,
+    );
+    let minted: MintedApiKey | undefined;
+    const execution = await this.idempotency.execute(
+      {
+        organizationId: args.organizationId,
+        operation: args.operation,
+        scope: 'management',
+        actorId: args.userId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        requestBody: args.requestBody,
+        requestId: args.requestId,
+        timeoutMs: 5_000,
+        responseStatus: args.responseStatus,
+        signal: args.context.signal,
+        deadlineAt: args.context.deadlineAt,
       },
       async (workContext): Promise<MintedApiKeySnapshot> => {
-        const created = await this.commandBus.execute(
-          new CreateOrganizationApiKeyCommand({
-            ...input,
-            context: {
-              ...context,
-              signal: workContext.signal,
-              deadlineAt: workContext.deadlineAt,
-            },
-          }),
-        );
-        minted = created;
-        const { apiKey: _rawCredential, ...snapshot } = created;
+        const result = await args.mint({
+          ...args.context,
+          signal: workContext.signal,
+          deadlineAt: workContext.deadlineAt,
+        });
+        minted = result;
+        const { apiKey: _rawCredential, ...snapshot } = result;
         return snapshot;
       },
       decodeMintedApiKeyReplay,
     );
 
     if (execution.replay) {
-      reply.header('Idempotent-Replay', 'true');
+      args.reply.header('Idempotent-Replay', 'true');
     }
     if (!execution.replay && minted === undefined) {
-      throw internalError('created api key result is unavailable');
+      throw internalError('minted api key result is unavailable');
     }
 
-    return {
-      data: mintedApiKeyResponse(
-        minted ?? { ...execution.result, apiKey: null },
-      ),
-      meta: { request_id: requestId },
-    };
+    return mintedApiKeyResponse(
+      minted ?? { ...execution.result, apiKey: null },
+    );
   }
 }

@@ -1,10 +1,12 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
+import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 import {
   FakeRepository,
   input,
   withFakeTimers,
 } from '../../../../test/support/idempotency/idempotency-service.spec-support';
+import { createIdempotencyFingerprint } from './idempotency-fingerprint';
 import type {
   CompleteIdempotencyInput,
   IdempotencyReservation,
@@ -129,6 +131,61 @@ describe('IdempotencyService', () => {
       responseStatus: 201,
     });
     expect(repository.reserved[0]?.actorScope).toBe('user_1');
+  });
+
+  it('never replays a completed management result to a different actor (#303)', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const service = new IdempotencyService(repository);
+    const decode = (value: unknown) => value as { apiKeyId: string };
+    const execution = (actorId: string, requestId: string) => ({
+      ...managementInput(),
+      operation: 'organizations.apiKeys.create' as const,
+      scope: 'management' as const,
+      actorId,
+      idempotencyKey: 'mint-1',
+      requestBody: { name: 'Backend' },
+      requestId,
+      responseStatus: 201,
+    });
+
+    const first = await service.execute(
+      execution('user_1', 'req_first'),
+      async () => ({ apiKeyId: 'ak_first' }),
+      decode,
+    );
+    expect(first).toEqual({ result: { apiKeyId: 'ak_first' }, replay: false });
+
+    // Same Organization, operation, client key, and body — but a different
+    // acting account (including a new owner) runs its own work instead of
+    // receiving the first actor's completed result.
+    const secondWork = jest.fn(async () => ({ apiKeyId: 'ak_second' }));
+    const second = await service.execute(
+      execution('user_2', 'req_second'),
+      secondWork,
+      decode,
+    );
+    expect(second).toEqual({
+      result: { apiKeyId: 'ak_second' },
+      replay: false,
+    });
+    expect(secondWork).toHaveBeenCalledTimes(1);
+
+    const firstActorRecord = await repository.findCompletedMatch({
+      organizationId: 'org_acme',
+      operation: 'organizations.apiKeys.create',
+      actorScope: 'user_1',
+      idempotencyKey: 'mint-1',
+      fingerprintHex: createIdempotencyFingerprint({
+        organizationId: 'org_acme',
+        operation: 'organizations.apiKeys.create',
+        environment: null,
+        actorId: 'user_1',
+        requestBody: { name: 'Backend' },
+      }),
+    });
+    expect(firstActorRecord?.responseBody).toEqual({
+      apiKeyId: 'ak_first',
+    });
   });
 
   it('runs current management authorization before replaying a completed result', async () => {
