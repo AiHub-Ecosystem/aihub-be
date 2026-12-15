@@ -30,7 +30,11 @@ export async function eraseWritingSubject(
   subject: ErasureSubject,
   fetchImpl: typeof fetch = fetch,
 ): Promise<WritingErasureOutcome> {
-  if (target.token === undefined || target.token.trim().length === 0) {
+  if (
+    target.url.trim().length === 0 ||
+    target.token === undefined ||
+    target.token.trim().length === 0
+  ) {
     return { kind: 'action_required', errorCode: 'not_configured' };
   }
 

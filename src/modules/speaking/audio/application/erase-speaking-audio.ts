@@ -1,3 +1,4 @@
+import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '../domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureCandidate,
@@ -58,12 +59,13 @@ export class EraseSpeakingAudio {
 
 // The last upload URL lives five minutes past the intent; the publication
 // lease has its own deadline. An accepted asset has no writer left.
-export function isPending(
+function isPending(
   candidate: SpeakingAudioErasureCandidate,
   now: Date,
 ): boolean {
   if (candidate.kind === 'asset') return false;
-  const uploadUrlCloses = candidate.expiresAt.getTime() + 5 * 60_000;
+  const uploadUrlCloses =
+    candidate.expiresAt.getTime() + SPEAKING_AUDIO_UPLOAD_URL_TTL_MS;
   return (
     (candidate.status === 'open' && uploadUrlCloses > now.getTime()) ||
     (candidate.publicationLeaseExpiresAt?.getTime() ?? 0) > now.getTime()

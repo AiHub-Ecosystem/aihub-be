@@ -3,7 +3,7 @@ import { Module } from '@nestjs/common';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
   type PrismaClientHolder,
-} from '@/modules/persistence/infrastructure/persistence-client';
+} from '@/modules/persistence/persistence.module';
 import {
   END_USER_ERASURE_FENCE,
   type EndUserErasureFencePort,

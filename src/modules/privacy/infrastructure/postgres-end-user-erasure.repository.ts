@@ -152,26 +152,49 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return rows[0]?.fenced ?? false;
   }
 
+  async activeOrganizationExists(organizationId: string): Promise<boolean> {
+    const rows = await queryRows<{ active: boolean }>(
+      this.client,
+      `SELECT EXISTS (
+         SELECT 1 FROM organizations WHERE id = $1 AND status = 'active'
+       ) AS active`,
+      [organizationId],
+    );
+    return rows[0]?.active ?? false;
+  }
+
   async claim(
     environment: ErasureEnvironment,
     worker: string,
     limit: number,
   ): Promise<readonly StepClaim[]> {
     return erasureTransaction(this.client, async (transaction) => {
-      const candidates = await this.candidates(transaction, environment);
-      const runnable = runnableSteps(candidates, environment);
+      const operations = await queryRows<{ operation_id: string }>(
+        transaction,
+        `SELECT operation_id FROM end_user_erasure_workflows
+         WHERE status IN ${FENCED_STATUSES}
+         ORDER BY created_at, operation_id`,
+        [],
+      );
       const claims: StepClaim[] = [];
-      for (const stepName of runnable) {
+      for (const { operation_id: operationId } of operations) {
         if (claims.length >= limit) break;
-        const rows = await queryRows<ClaimRow>(
-          transaction,
-          `UPDATE end_user_erasure_steps AS step
+        const runnable = runnableSteps(
+          await this.candidates(transaction, environment, operationId),
+          environment,
+        );
+        for (const stepName of runnable) {
+          if (claims.length >= limit) break;
+          const rows = await queryRows<ClaimRow>(
+            transaction,
+            `UPDATE end_user_erasure_steps AS step
            SET status = 'running', attempts = step.attempts + 1,
                claim_token = step.claim_token + 1, claimed_by = $1,
                lease_expires_at = now() + interval '${LEASE_SECONDS} seconds',
                updated_at = now()
            FROM end_user_erasure_workflows AS workflow
            WHERE step.operation_id = workflow.operation_id
+             AND step.operation_id = $4
              AND step.environment = $2 AND step.step_name = $3
              AND workflow.status IN ${FENCED_STATUSES}
              AND step.status IN ('pending', 'running', 'unresolved', 'held')
@@ -181,23 +204,24 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
                      step.claim_token::text, step.cursor, step.attempts,
                      workflow.organization_id, workflow.end_user_id,
                      workflow.fence_started_at`,
-          [worker, environment, stepName],
-        );
-        const claimed = rows[0];
-        if (claimed === undefined) continue;
-        claims.push({
-          operationId: claimed.operation_id,
-          environment: claimed.environment,
-          stepName: claimed.step_name,
-          claimToken: claimed.claim_token,
-          subject: {
-            organizationId: claimed.organization_id,
-            endUserId: claimed.end_user_id,
-          },
-          fenceStartedAt: claimed.fence_started_at,
-          cursor: claimed.cursor,
-          attempts: claimed.attempts,
-        });
+            [worker, environment, stepName, operationId],
+          );
+          const claimed = rows[0];
+          if (claimed === undefined) continue;
+          claims.push({
+            operationId: claimed.operation_id,
+            environment: claimed.environment,
+            stepName: claimed.step_name,
+            claimToken: claimed.claim_token,
+            subject: {
+              organizationId: claimed.organization_id,
+              endUserId: claimed.end_user_id,
+            },
+            fenceStartedAt: claimed.fence_started_at,
+            cursor: claimed.cursor,
+            attempts: claimed.attempts,
+          });
+        }
       }
       return claims;
     });
@@ -205,6 +229,24 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
 
   async record(claim: StepClaim, outcome: StepOutcome): Promise<boolean> {
     return erasureTransaction(this.client, async (transaction) => {
+      const [current] = await queryRows<{ completion_evidence: unknown }>(
+        transaction,
+        `SELECT completion_evidence FROM end_user_erasure_steps
+         WHERE operation_id = $1 AND environment = $2 AND step_name = $3
+           AND claim_token::text = $4 AND status = 'running'
+         FOR UPDATE`,
+        [
+          claim.operationId,
+          claim.environment,
+          claim.stepName,
+          claim.claimToken,
+        ],
+      );
+      if (current === undefined) return false;
+      const evidence = mergeEvidence(
+        current.completion_evidence,
+        outcomeEvidence(outcome),
+      );
       const rows = await queryRows<{ step_name: string }>(
         transaction,
         `UPDATE end_user_erasure_steps
@@ -223,7 +265,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           claim.claimToken,
           outcomeStatus(outcome),
           outcomeErrorCode(outcome),
-          JSON.stringify(outcomeEvidence(outcome)),
+          JSON.stringify(evidence),
           outcome.kind === 'progress' && outcome.cursor !== undefined
             ? JSON.stringify(outcome.cursor)
             : null,
@@ -269,11 +311,12 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       status: ErasureStepStatus;
       attempts: number;
       last_error_code: string | null;
+      completion_evidence: unknown;
       updated_at: Date;
     }>(
       this.client,
       `SELECT environment, step_name, status, attempts, last_error_code,
-              updated_at
+              completion_evidence, updated_at
        FROM end_user_erasure_steps WHERE operation_id = $1
        ORDER BY environment, step_name`,
       [workflow.operation_id],
@@ -292,35 +335,43 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
         status: step.status,
         attempts: step.attempts,
         lastErrorCode: step.last_error_code,
+        evidence: step.completion_evidence,
         updatedAt: step.updated_at,
       })),
     };
   }
 
-  async resume(subject: ErasureSubject): Promise<boolean> {
-    const rows = await queryRows<{ step_name: string }>(
-      this.client,
-      `UPDATE end_user_erasure_steps AS step
-       SET status = 'pending', last_error_code = NULL, not_before = NULL,
-           claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
-       FROM end_user_erasure_workflows AS workflow
-       WHERE step.operation_id = workflow.operation_id
-         AND workflow.organization_id = $1 AND workflow.end_user_id = $2
-         AND workflow.status IN ${FENCED_STATUSES}
-         AND step.status IN ('unresolved', 'action_required')
-       RETURNING step.step_name`,
-      [subject.organizationId, subject.endUserId],
-    );
-    if (rows.length === 0) return false;
-    await queryRows(
-      this.client,
-      `UPDATE end_user_erasure_workflows
-       SET status = 'in_progress', updated_at = now()
-       WHERE organization_id = $1 AND end_user_id = $2
-         AND status = 'action_required'`,
-      [subject.organizationId, subject.endUserId],
-    );
-    return true;
+  async resume(
+    subject: ErasureSubject,
+    actor: string,
+    reason: string,
+  ): Promise<boolean> {
+    return erasureTransaction(this.client, async (transaction) => {
+      const rows = await queryRows<{ step_name: string }>(
+        transaction,
+        `UPDATE end_user_erasure_steps AS step
+         SET status = 'pending', last_error_code = NULL, not_before = NULL,
+             claimed_by = NULL, lease_expires_at = NULL, updated_at = now()
+         FROM end_user_erasure_workflows AS workflow
+         WHERE step.operation_id = workflow.operation_id
+           AND workflow.organization_id = $1 AND workflow.end_user_id = $2
+           AND workflow.status IN ${FENCED_STATUSES}
+           AND step.status IN ('unresolved', 'action_required')
+         RETURNING step.step_name`,
+        [subject.organizationId, subject.endUserId],
+      );
+      if (rows.length === 0) return false;
+      await queryRows(
+        transaction,
+        `UPDATE end_user_erasure_workflows
+         SET status = 'in_progress', resume_actor = $3, resume_reason = $4,
+             updated_at = now()
+         WHERE organization_id = $1 AND end_user_id = $2
+           AND status IN ${FENCED_STATUSES}`,
+        [subject.organizationId, subject.endUserId, actor, reason],
+      );
+      return true;
+    });
   }
 
   async abandon(
@@ -361,6 +412,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   private async candidates(
     client: ErasureSqlClient,
     environment: ErasureEnvironment,
+    operationId: string,
   ): Promise<
     readonly {
       environment: ErasureEnvironment;
@@ -378,10 +430,12 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
        FROM end_user_erasure_steps AS step
        JOIN end_user_erasure_workflows AS workflow
          ON workflow.operation_id = step.operation_id
-       WHERE step.environment = $1 AND workflow.status IN ${FENCED_STATUSES}
+       WHERE step.operation_id = $2
+         AND (step.environment = $1 OR step.environment = 'control_plane')
+         AND workflow.status IN ${FENCED_STATUSES}
          AND (step.lease_expires_at IS NULL OR step.lease_expires_at <= now())
          AND (step.not_before IS NULL OR step.not_before <= now())`,
-      [environment],
+      [environment, operationId],
     );
     return rows.map((row) => ({
       environment: row.environment,
@@ -443,4 +497,25 @@ function outcomeEvidence(outcome: StepOutcome): Record<string, unknown> {
   return outcome.kind === 'completed' || outcome.kind === 'progress'
     ? outcome.evidence
     : {};
+}
+
+/** Keeps per-batch counts and the latest non-count reason across claims (D6). */
+function mergeEvidence(
+  previous: unknown,
+  next: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> =
+    typeof previous === 'object' &&
+    previous !== null &&
+    !Array.isArray(previous)
+      ? { ...(previous as Record<string, unknown>) }
+      : {};
+  for (const [key, value] of Object.entries(next)) {
+    const prior = merged[key];
+    merged[key] =
+      typeof value === 'number' && typeof prior === 'number'
+        ? prior + value
+        : value;
+  }
+  return merged;
 }

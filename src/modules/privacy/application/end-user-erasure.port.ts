@@ -4,11 +4,10 @@ import type {
   WorkflowStatus,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 
+import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+
 /** One Organization and End-User ID pair under erasure. */
-export interface ErasureSubject {
-  readonly organizationId: string;
-  readonly endUserId: string;
-}
+export type { ErasureSubject };
 
 export interface StepClaim {
   readonly operationId: string;
@@ -47,6 +46,7 @@ export interface ErasureStepStatusView {
   readonly status: ErasureStepStatus;
   readonly attempts: number;
   readonly lastErrorCode: string | null;
+  readonly evidence: unknown;
   readonly updatedAt: Date;
 }
 
@@ -70,6 +70,8 @@ export interface EndUserErasureStore {
     readonly requestedBy: string;
   }): Promise<{ readonly operationId: string; readonly created: boolean }>;
   isFenced(subject: ErasureSubject): Promise<boolean>;
+  /** An active Organization must exist before a workflow can start (D1). */
+  activeOrganizationExists(organizationId: string): Promise<boolean>;
   claim(
     environment: ErasureEnvironment,
     worker: string,
@@ -79,7 +81,11 @@ export interface EndUserErasureStore {
   finalize(operationId: string): Promise<WorkflowStatus>;
   status(subject: ErasureSubject): Promise<EndUserErasureStatus | undefined>;
   /** Re-arms unresolved and action_required steps; true when any moved. */
-  resume(subject: ErasureSubject): Promise<boolean>;
+  resume(
+    subject: ErasureSubject,
+    actor: string,
+    reason: string,
+  ): Promise<boolean>;
   abandon(
     subject: ErasureSubject,
     actor: string,

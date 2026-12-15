@@ -25,7 +25,6 @@ import {
 import { MeteringModule } from './modules/metering/metering.module';
 import { HttpExceptionFilter } from './modules/metering/public/http-exception-filter';
 import { PersistenceModule } from './modules/persistence/persistence.module';
-import { PrivacyModule } from './modules/privacy/privacy.module';
 import { SpeakingModule } from './modules/speaking/speaking.module';
 import { WritingModule } from './modules/writing/writing.module';
 import { OpenApiModule } from './openapi/openapi.module';
@@ -60,7 +59,6 @@ import { OpenApiModule } from './openapi/openapi.module';
     SpeakingModule,
     ContentProxyModule,
     MeteringModule,
-    PrivacyModule,
     OpenApiModule,
   ],
   providers: [

@@ -4,6 +4,7 @@ import type {
   EndUserErasureStepExecutors,
   EndUserErasureSweepStore,
 } from './end-user-erasure-step-executors';
+import type { StepOutcome } from './end-user-erasure.port';
 
 export interface EndUserErasureSweepResult {
   readonly claimed: number;
@@ -27,7 +28,12 @@ export class RunEndUserErasureSweep {
     for (const claim of claims) {
       const execute = this.executors[claim.stepName];
       if (execute === undefined) continue;
-      const outcome = await execute(claim);
+      const outcome = await execute(claim).catch(
+        (): StepOutcome => ({
+          kind: 'unresolved',
+          errorCode: 'database_unavailable',
+        }),
+      );
       if (await this.store.record(claim, outcome)) recorded += 1;
     }
     return { claimed: claims.length, recorded };

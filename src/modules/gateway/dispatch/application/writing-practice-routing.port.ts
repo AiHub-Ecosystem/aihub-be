@@ -6,6 +6,12 @@ export interface WritingPracticeAssignmentKey {
   readonly endUserId: string;
 }
 
+export interface WritingPracticeSubjectUpstreams {
+  /** One entry per bounded assignment row the subject still owns. */
+  readonly upstreams: readonly boolean[];
+  readonly truncated: boolean;
+}
+
 export interface WritingPracticeRoutingPort {
   resolve(
     key: WritingPracticeAssignmentKey,
@@ -17,7 +23,8 @@ export interface WritingPracticeRoutingPort {
   listSubjectUpstreams(key: {
     readonly organizationId: string;
     readonly endUserId: string;
-  }): Promise<readonly boolean[]>;
+    readonly limit: number;
+  }): Promise<WritingPracticeSubjectUpstreams>;
   /** Removes at most `limit` assignments of the subject. */
   eraseSubjectAssignments(
     key: { readonly organizationId: string; readonly endUserId: string },

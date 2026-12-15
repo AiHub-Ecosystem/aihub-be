@@ -15,6 +15,7 @@ function store(
   return {
     start: async () => ({ operationId: 'eue_1', created: true }),
     isFenced: async () => true,
+    activeOrganizationExists: async () => true,
     claim: async () => [],
     record: async () => true,
     finalize: async () => 'in_progress',
@@ -33,6 +34,7 @@ function store(
           status: 'pending',
           attempts: 0,
           lastErrorCode: null,
+          evidence: {},
           updatedAt: new Date('2026-12-15T12:00:00Z'),
         },
       ],

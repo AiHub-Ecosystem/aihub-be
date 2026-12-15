@@ -19,8 +19,12 @@ export function fakeWritingPracticeRouting(): WritingPracticeRoutingPort & {
     finishDevAttempt() {
       return Promise.resolve();
     },
-    listSubjectUpstreams() {
-      return Promise.resolve([...assignments.values()]);
+    listSubjectUpstreams({ limit }) {
+      const values = [...assignments.values()];
+      return Promise.resolve({
+        upstreams: values.slice(0, limit),
+        truncated: values.length > limit,
+      });
     },
     eraseSubjectAssignments(_key, limit) {
       const erased = Math.min(limit, assignments.size);

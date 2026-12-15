@@ -100,6 +100,51 @@ describe('end-user erasure workflow', () => {
     );
   });
 
+  it('scopes each claim to one workflow so B cannot skip its own drain', async () => {
+    const b = await start({ ...SUBJECT, endUserId: 'end-user-b' });
+    const a = await start();
+
+    const claims = await store.claim('production', 'worker_1', 10);
+    expect(claims.map((claim) => claim.operationId).sort()).toEqual(
+      [a.operationId, b.operationId].sort(),
+    );
+    expect(claims.map((claim) => claim.stepName)).toEqual(['drain', 'drain']);
+    const leaked = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM end_user_erasure_steps
+       WHERE operation_id = $1 AND environment = 'production'
+         AND step_name = 'writing_chart_uploads' AND status = 'running'`,
+      [b.operationId],
+    );
+    expect(leaked.rows[0]?.count).toBe('0');
+  });
+
+  it('sees a control-plane hold release when claiming the runtime environment', async () => {
+    const { operationId } = await start();
+    for (const name of [
+      'drain',
+      'writing_chart_uploads',
+      'speaking_audio',
+      'idempotency_records',
+    ]) {
+      await pool.query(
+        `UPDATE end_user_erasure_steps SET status = 'completed'
+         WHERE operation_id = $1 AND environment = 'production' AND step_name = $2`,
+        [operationId, name],
+      );
+    }
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'completed'
+       WHERE operation_id = $1 AND environment = 'control_plane'
+         AND step_name = 'speaking_provider'`,
+      [operationId],
+    );
+
+    const claims = await store.claim('production', 'worker_1', 10);
+    expect(claims.map((claim) => claim.stepName)).toContain(
+      'speaking_grading_jobs',
+    );
+  });
+
   it('refuses a late result from a stale claim token', async () => {
     await start();
     const [claimed] = await store.claim('production', 'worker_1', 10);
@@ -154,6 +199,36 @@ describe('end-user erasure workflow', () => {
     await expect(store.isFenced(SUBJECT)).resolves.toBe(false);
   });
 
+  it('re-evaluates a time-held logs step and completes the workflow once due', async () => {
+    const { operationId } = await start();
+    await completeAllSteps(operationId);
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'held'
+       WHERE operation_id = $1 AND step_name = 'logs'`,
+      [operationId],
+    );
+    await pool.query(
+      `UPDATE end_user_erasure_workflows
+       SET fence_started_at = now() - interval '31 days'
+       WHERE operation_id = $1`,
+      [operationId],
+    );
+
+    const claims = await store.claim('control_plane', 'worker_1', 10);
+    expect(claims.map((claim) => claim.stepName)).toContain('logs');
+    const logs = claims.find((claim) => claim.stepName === 'logs');
+    if (logs === undefined) throw new Error('expected a logs claim');
+    await expect(
+      store.record(logs, {
+        kind: 'completed',
+        evidence: { retention_days: 30 },
+      }),
+    ).resolves.toBe(true);
+    await expect(store.status(SUBJECT)).resolves.toMatchObject({
+      status: 'completed',
+    });
+  });
+
   it('reports the status and releases the fence on abandon', async () => {
     const { operationId } = await start();
     await expect(store.status(SUBJECT)).resolves.toMatchObject({
@@ -180,12 +255,77 @@ describe('end-user erasure workflow', () => {
       [operationId],
     );
 
-    await expect(store.resume(SUBJECT)).resolves.toBe(true);
+    await expect(
+      store.resume(SUBJECT, 'operator_3', 'provider fixed'),
+    ).resolves.toBe(true);
     const rows = await pool.query<{ status: string }>(
       `SELECT status FROM end_user_erasure_steps
        WHERE operation_id = $1 AND step_name = 'writing_provider'`,
       [operationId],
     );
     expect(rows.rows[0]).toEqual({ status: 'pending' });
+  });
+
+  it('resumes and records the audit actor and reason in one transaction', async () => {
+    const { operationId } = await start();
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'action_required'
+       WHERE operation_id = $1 AND step_name = 'writing_provider'`,
+      [operationId],
+    );
+
+    await expect(
+      store.resume(SUBJECT, 'operator_3', 'provider fixed'),
+    ).resolves.toBe(true);
+    const rows = await pool.query<{
+      status: string;
+      resume_actor: string | null;
+      resume_reason: string | null;
+    }>(
+      `SELECT status, resume_actor, resume_reason
+       FROM end_user_erasure_workflows WHERE operation_id = $1`,
+      [operationId],
+    );
+    expect(rows.rows[0]).toEqual({
+      status: 'in_progress',
+      resume_actor: 'operator_3',
+      resume_reason: 'provider fixed',
+    });
+  });
+
+  it('accumulates batch evidence and keeps the last outcome reason', async () => {
+    await start();
+    const [first] = await store.claim('production', 'worker_1', 10);
+    if (first === undefined) throw new Error('expected a claim');
+    await expect(
+      store.record(first, { kind: 'progress', evidence: { erased: 2 } }),
+    ).resolves.toBe(true);
+    const [second] = await store.claim('production', 'worker_2', 10);
+    if (second === undefined) throw new Error('expected a claim');
+    await expect(
+      store.record(second, {
+        kind: 'unresolved',
+        errorCode: 'database_unavailable',
+      }),
+    ).resolves.toBe(true);
+
+    const rows = await pool.query<{
+      completion_evidence: { erased?: number };
+      last_error_code: string | null;
+    }>(
+      `SELECT completion_evidence, last_error_code
+       FROM end_user_erasure_steps WHERE operation_id = $1 AND step_name = 'drain'`,
+      [first.operationId],
+    );
+    expect(rows.rows[0]).toEqual({
+      completion_evidence: { erased: 2 },
+      last_error_code: 'database_unavailable',
+    });
+    const status = await store.status(SUBJECT);
+    expect(
+      status?.steps.find((step) => step.stepName === 'drain'),
+    ).toMatchObject({
+      lastErrorCode: 'database_unavailable',
+    });
   });
 });

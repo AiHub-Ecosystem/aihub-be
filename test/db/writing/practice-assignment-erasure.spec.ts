@@ -52,9 +52,12 @@ describe('Writing practice assignment erasure', () => {
   });
 
   it('lists only the subject upstreams and erases its assignments in bounded batches', async () => {
-    const upstreams = await repository.listSubjectUpstreams(subject);
-    expect(upstreams).toHaveLength(3);
-    expect(upstreams).toEqual(expect.arrayContaining([false, true]));
+    const upstreams = await repository.listSubjectUpstreams({
+      ...subject,
+      limit: 2,
+    });
+    expect(upstreams.truncated).toBe(true);
+    expect(upstreams.upstreams).toHaveLength(2);
     await expect(repository.eraseSubjectAssignments(subject, 2)).resolves.toBe(
       2,
     );
@@ -64,7 +67,9 @@ describe('Writing practice assignment erasure', () => {
     await expect(repository.eraseSubjectAssignments(subject, 2)).resolves.toBe(
       0,
     );
-    await expect(repository.listSubjectUpstreams(subject)).resolves.toEqual([]);
+    await expect(
+      repository.listSubjectUpstreams({ ...subject, limit: 10 }),
+    ).resolves.toEqual({ upstreams: [], truncated: false });
 
     const survivors = await pool.query<{
       organization_id: string;

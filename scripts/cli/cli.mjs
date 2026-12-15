@@ -355,6 +355,7 @@ const writingEmbedOriginRemoveDescriptor = cliRunnerDescriptor(
   'commands/writing-embed-config',
   'runWritingEmbedOriginRemoveCommand',
   'Writing embed origin remove command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/sweeps/end-user-erasure-sweep').runEndUserErasureSweepCommand>} */
 const endUserErasureSweepDescriptor = cliRunnerDescriptor(
   'sweeps/end-user-erasure-sweep',
@@ -1887,8 +1888,6 @@ async function revokeWritingChartCommand(options) {
 
 /** @param {string} command @param {CliOptions} options */
 async function endUserErasureCommand(command, options) {
-  const organizationId = requiredOption(options, 'organization');
-  const endUserId = requiredOption(options, 'end-user');
   const openClient = async () => {
     /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClientInput} */
     const input = {
@@ -1906,6 +1905,54 @@ async function endUserErasureCommand(command, options) {
       );
     return module.createOperatorEndUserErasureClient(input);
   };
+
+  if (command === 'end-user:erase-sweep') {
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('end-user:erase-sweep', options),
+    );
+    if (safety.previewed) return;
+    const client = await openClient();
+    try {
+      const deployment = safety.target.deployment;
+      const environment =
+        /** @type {import('../../src/modules/privacy/domain/end-user-erasure-steps').ErasureEnvironment} */ (
+          deployment === 'test' ? runtimeDatabaseScope() : deployment
+        );
+      const sweep = await loadCliRunner(endUserErasureSweepDescriptor);
+      await sweep({
+        environment,
+        worker: `cli:${process.pid}`,
+        store:
+          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
+            client.store
+          ),
+        steps:
+          /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
+            client.steps
+          ),
+      });
+      if (deployment === 'production') {
+        await sweep({
+          environment: 'control_plane',
+          worker: `cli:${process.pid}`,
+          store:
+            /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
+              client.store
+            ),
+          steps:
+            /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
+              client.steps
+            ),
+        });
+      }
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+
+  const organizationId = requiredOption(options, 'organization');
+  const endUserId = requiredOption(options, 'end-user');
 
   if (command === 'end-user:erase') {
     if (!booleanOption(options, 'reviewed')) usageError();
@@ -1931,7 +1978,10 @@ async function endUserErasureCommand(command, options) {
         reason,
         actor,
         reviewed: true,
-        organizationExists: async () => true,
+        organizationExists: async (organizationId) =>
+          await /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
+            client.store
+          ).activeOrganizationExists(organizationId),
       });
     } finally {
       await client.close();
@@ -1972,50 +2022,6 @@ async function endUserErasureCommand(command, options) {
         organizationId,
         endUserId,
       });
-    } finally {
-      await client.close();
-    }
-    return;
-  }
-  if (command === 'end-user:erase-sweep') {
-    const safety = requireOperatorSafety(
-      await prepareOperatorMutation('end-user:erase-sweep', options),
-    );
-    if (safety.previewed) return;
-    const client = await openClient();
-    try {
-      const deployment = safety.target.deployment;
-      const environment =
-        /** @type {import('../../src/modules/privacy/domain/end-user-erasure-steps').ErasureEnvironment} */ (
-          deployment === 'test' ? runtimeDatabaseScope() : deployment
-        );
-      const sweep = await loadCliRunner(endUserErasureSweepDescriptor);
-      await sweep({
-        environment,
-        worker: `cli:${process.pid}`,
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
-        steps:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
-            client.steps
-          ),
-      });
-      if (deployment === 'production') {
-        await sweep({
-          environment: 'control_plane',
-          worker: `cli:${process.pid}`,
-          store:
-            /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-              client.store
-            ),
-          steps:
-            /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
-              client.steps
-            ),
-        });
-      }
     } finally {
       await client.close();
     }

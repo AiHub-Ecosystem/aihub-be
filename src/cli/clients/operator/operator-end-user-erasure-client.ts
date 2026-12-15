@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { createCliSpeakingAudioAssetStorage } from '@/cli/clients/storage/speaking-audio-storage';
 import { createCliWritingChartStorage } from '@/cli/clients/storage/writing-chart-storage';
 import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
@@ -58,6 +60,12 @@ export async function createOperatorEndUserErasureClient(
   const store = new repositoryModule.PostgresEndUserErasureRepository(
     controlPlane.prisma,
   );
+  const databaseNow = async (): Promise<Date> => {
+    const rows = await controlPlane.prisma.$queryRawUnsafe<
+      readonly { now: Date }[]
+    >('SELECT now() AS now');
+    return rows[0]?.now ?? new Date();
+  };
   const { releaseSandboxDispatchReservations } = await import(
     '@/modules/gateway/admission/infrastructure/sandbox-budget/postgres-sandbox-dispatch-budget'
   );
@@ -88,7 +96,15 @@ export async function createOperatorEndUserErasureClient(
       const outcome = await eraseWritingSubject(
         {
           url: process.env[`${setting}_URL`] ?? '',
-          token: process.env[`${setting}_TOKEN`],
+          token: (() => {
+            const file = process.env[`${setting}_TOKEN_FILE`];
+            if (file === undefined) return undefined;
+            try {
+              return readFileSync(file, 'utf8').trim();
+            } catch {
+              return undefined;
+            }
+          })(),
         },
         subject,
       );
@@ -99,13 +115,16 @@ export async function createOperatorEndUserErasureClient(
           return {
             kind: 'unresolved',
             errorCode: 'writing_provider_unavailable',
-            notBefore: new Date(Date.now() + outcome.retryAfterMs),
+            notBefore: new Date(
+              (await databaseNow()).getTime() + outcome.retryAfterMs,
+            ),
           };
         case 'action_required':
           return { kind: 'action_required', errorCode: outcome.errorCode };
       }
     },
     now: () => new Date(),
+    databaseNow,
   };
   return {
     store,

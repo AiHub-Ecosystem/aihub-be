@@ -96,15 +96,15 @@ describe('end-user erasure step graph', () => {
     ).toBe('in_progress');
   });
 
-  it('reports action_required when a held step leaves nothing runnable', () => {
-    const onlyHoldLeft = withPending([]).map((step) =>
+  it('re-evaluates a held step while its predecessors remain unmet', () => {
+    const held = withPending(['usage_records']).map((step) =>
       step.name === 'usage_records'
         ? { ...step, status: 'held' as const }
         : step,
     );
 
-    expect(runnableSteps(onlyHoldLeft, 'production')).toEqual([]);
-    expect(workflowStatusFor(onlyHoldLeft.map((step) => step.status))).toBe(
+    expect(runnableSteps(held, 'production')).toEqual(['usage_records']);
+    expect(workflowStatusFor(held.map((step) => step.status))).toBe(
       'action_required',
     );
   });

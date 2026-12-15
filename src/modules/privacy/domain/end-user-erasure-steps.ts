@@ -46,7 +46,14 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
     {
       environment,
       name: 'usage_records',
-      after: ['writing_chart_uploads', 'speaking_audio', 'idempotency_records'],
+      after: [
+        'writing_chart_uploads',
+        'speaking_audio',
+        'idempotency_records',
+        ...(environment === 'sandbox'
+          ? ['writing_dev_provider', 'writing_practice_assignments']
+          : []),
+      ],
     },
   ]),
   // The Sandbox tier alone can read its assignments and holds the Writing Dev
@@ -74,6 +81,7 @@ const RUNNABLE_STATUSES: readonly ErasureStepStatus[] = [
   'pending',
   'running',
   'unresolved',
+  'held',
 ];
 
 function isCompleted(steps: readonly StepState[], name: string): boolean {

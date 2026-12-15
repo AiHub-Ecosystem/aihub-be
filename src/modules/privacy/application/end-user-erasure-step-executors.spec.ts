@@ -36,12 +36,41 @@ describe('endUserErasureStepExecutors', () => {
     });
   });
 
+  it('keeps a chart batch runnable after a full batch even with nothing pending', async () => {
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        batchSize: 2,
+        chartUploads: { execute: async () => ({ erased: 2, pending: 0 }) },
+      }),
+    );
+
+    await expect(
+      executors['writing_chart_uploads']?.(claim('writing_chart_uploads')),
+    ).resolves.toMatchObject({ kind: 'progress' });
+  });
+
+  it('completes a chart step once a short batch has nothing pending', async () => {
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        batchSize: 2,
+        chartUploads: { execute: async () => ({ erased: 1, pending: 0 }) },
+      }),
+    );
+
+    await expect(
+      executors['writing_chart_uploads']?.(claim('writing_chart_uploads')),
+    ).resolves.toMatchObject({ kind: 'completed' });
+  });
+
   it('calls the Dev provider only for a subject with Sandbox Dev assignments', async () => {
     const calls: boolean[] = [];
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
         practice: {
-          listSubjectUpstreams: async () => [true],
+          listSubjectUpstreams: async () => ({
+            upstreams: [true],
+            truncated: false,
+          }),
           eraseSubjectAssignments: async () => 0,
         },
         writingProvider: async ({ useDev }) => {

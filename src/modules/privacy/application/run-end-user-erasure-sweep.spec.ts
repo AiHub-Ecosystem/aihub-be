@@ -97,4 +97,38 @@ describe('RunEndUserErasureSweep', () => {
       { kind: 'unresolved', errorCode: 'database_unavailable', notBefore },
     ]);
   });
+
+  it('records a thrown step as unresolved and continues with the next', async () => {
+    const outcomes: StepOutcome[] = [];
+    const executed: string[] = [];
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => [claim('drain'), claim('writing_chart_uploads')],
+        record: async (_item, outcome) => {
+          outcomes.push(outcome);
+          return true;
+        },
+      },
+      {
+        drain: async () => {
+          executed.push('drain');
+          throw new Error('database down');
+        },
+        writing_chart_uploads: async () => {
+          executed.push('writing_chart_uploads');
+          return { kind: 'completed', evidence: {} };
+        },
+      },
+    );
+
+    await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
+      claimed: 2,
+      recorded: 2,
+    });
+    expect(executed).toEqual(['drain', 'writing_chart_uploads']);
+    expect(outcomes).toEqual([
+      { kind: 'unresolved', errorCode: 'database_unavailable' },
+      { kind: 'completed', evidence: {} },
+    ]);
+  });
 });

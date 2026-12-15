@@ -13,7 +13,9 @@ CREATE TABLE end_user_erasure_workflows (
   completed_at     timestamptz(6),
   -- The audited early release (ADR-0231): who stopped automatic retries, and why.
   abandon_actor    text,
-  abandon_reason   text
+  abandon_reason   text,
+  resume_actor     text,
+  resume_reason    text
 );
 CREATE UNIQUE INDEX end_user_erasure_workflows_active_subject_key
   ON end_user_erasure_workflows (organization_id, end_user_id)

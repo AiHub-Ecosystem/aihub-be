@@ -1,9 +1,8 @@
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
-export interface UsageActorAnonymizationSubject {
-  readonly organizationId: string;
-  readonly endUserId: string;
-}
+import type { ErasureSubject as UsageActorAnonymizationSubject } from '@/modules/idempotency/application/subject-erasure.port';
+
+export type { UsageActorAnonymizationSubject };
 
 // The runtime role holds no UPDATE on usage_records (ops/postgres/provision-roles.sql).
 // This SECURITY DEFINER function is the single append-only exception (ADR-0231 D7).

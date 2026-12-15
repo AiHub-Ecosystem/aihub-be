@@ -8,6 +8,8 @@ export interface EndUserErasureCliInput {
   readonly store: EndUserErasureStore;
   readonly organizationId: string;
   readonly endUserId: string;
+  readonly actor?: string;
+  readonly reason?: string;
   readonly emit?: (line: string) => void;
 }
 
@@ -27,7 +29,7 @@ function emitStatus(
   );
   for (const step of status.steps) {
     emit(
-      `environment=${step.environment} step_name=${step.stepName} status=${step.status} attempts=${step.attempts} last_error_code=${step.lastErrorCode ?? '-'} updated_at=${step.updatedAt.toISOString()}`,
+      `environment=${step.environment} step_name=${step.stepName} status=${step.status} attempts=${step.attempts} last_error_code=${step.lastErrorCode ?? '-'} updated_at=${step.updatedAt.toISOString()} evidence=${JSON.stringify(step.evidence ?? {})}`,
     );
   }
 }
@@ -83,10 +85,14 @@ export async function runResumeEndUserErasureCommand(
   input: EndUserErasureCliInput,
 ): Promise<boolean> {
   const emit = input.emit ?? console.log;
-  const moved = await input.store.resume({
-    organizationId: input.organizationId,
-    endUserId: input.endUserId,
-  });
+  const moved = await input.store.resume(
+    {
+      organizationId: input.organizationId,
+      endUserId: input.endUserId,
+    },
+    input.actor ?? 'operator',
+    input.reason ?? 'operator resume',
+  );
   emit(`resumed=${String(moved)}`);
   return moved;
 }

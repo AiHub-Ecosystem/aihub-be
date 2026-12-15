@@ -12,11 +12,12 @@ export function erasureStepFixture(
     speakingOwnership: { execute: async () => 0 },
     usage: { anonymizeActorBatch: async () => 0 },
     practice: {
-      listSubjectUpstreams: async () => [],
+      listSubjectUpstreams: async () => ({ upstreams: [], truncated: false }),
       eraseSubjectAssignments: async () => 0,
     },
     writingProvider: async () => ({ kind: 'completed', evidence: {} }),
     now: () => new Date('2026-12-15T12:02:00Z'),
+    databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
     ...overrides,
   };
 }

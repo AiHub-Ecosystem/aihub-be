@@ -6,6 +6,7 @@ import { runEndUserErasureSweepCommand } from './end-user-erasure-sweep';
 const store: EndUserErasureStore = {
   start: async () => ({ operationId: 'eue_1', created: true }),
   isFenced: async () => true,
+  activeOrganizationExists: async () => true,
   claim: async () => [],
   record: async () => true,
   finalize: async () => 'in_progress',

@@ -109,7 +109,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     expect(
       status?.steps.find((step) => step.stepName === 'speaking_grading_jobs')
         ?.status,
-    ).toBe('pending');
+    ).toBe('held');
     expect(
       status?.steps.find((step) => step.stepName === 'speaking_provider')
         ?.lastErrorCode,

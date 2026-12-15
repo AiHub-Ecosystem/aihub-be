@@ -5,6 +5,7 @@ import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable
 import type {
   WritingPracticeAssignmentKey,
   WritingPracticeRoutingPort,
+  WritingPracticeSubjectUpstreams,
 } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
@@ -88,16 +89,28 @@ export class PostgresWritingPracticeRouting
   async listSubjectUpstreams(key: {
     readonly organizationId: string;
     readonly endUserId: string;
-  }): Promise<readonly boolean[]> {
-    const rows = await this.prisma.writingPracticeSessionAssignment.findMany({
-      where: {
-        organizationId: key.organizationId,
-        endUserId: key.endUserId,
+    readonly limit: number;
+  }): Promise<WritingPracticeSubjectUpstreams> {
+    return organizationTransaction(
+      this.prisma,
+      key.organizationId,
+      async (transaction) => {
+        const rows =
+          await transaction.writingPracticeSessionAssignment.findMany({
+            where: {
+              organizationId: key.organizationId,
+              endUserId: key.endUserId,
+            },
+            select: { useDev: true },
+            orderBy: { sessionKey: 'asc' },
+            take: key.limit + 1,
+          });
+        return {
+          upstreams: rows.slice(0, key.limit).map(({ useDev }) => useDev),
+          truncated: rows.length > key.limit,
+        };
       },
-      select: { useDev: true },
-      orderBy: { sessionKey: 'asc' },
-    });
-    return rows.map(({ useDev }) => useDev);
+    );
   }
 
   async eraseSubjectAssignments(

@@ -58,7 +58,13 @@ export interface EndUserErasureStoreSteps {
     ): Promise<number>;
   };
   readonly practice: {
-    listSubjectUpstreams(subject: ErasureSubject): Promise<readonly boolean[]>;
+    listSubjectUpstreams(
+      subject: ErasureSubject,
+      limit: number,
+    ): Promise<{
+      readonly upstreams: readonly boolean[];
+      readonly truncated: boolean;
+    }>;
     eraseSubjectAssignments(
       subject: ErasureSubject,
       limit: number,
@@ -69,6 +75,8 @@ export interface EndUserErasureStoreSteps {
     readonly subject: ErasureSubject;
   }) => Promise<StepOutcome>;
   readonly now: () => Date;
+  /** Postgres clock for fence age and retry deadlines (D3). */
+  readonly databaseNow: () => Promise<Date>;
   readonly batchSize?: number;
 }
 
@@ -93,9 +101,10 @@ export function endUserErasureStepExecutors(
   const subjectOf = (claim: StepClaim): ErasureSubject => claim.subject;
   return {
     drain: async (claim) => {
+      const databaseNow = await steps.databaseNow();
       if (
         claim.fenceStartedAt.getTime() + DRAIN_DEADLINE_MS >
-        steps.now().getTime()
+        databaseNow.getTime()
       ) {
         return {
           kind: 'unresolved',
@@ -109,7 +118,7 @@ export function endUserErasureStepExecutors(
       return pending === 0
         ? {
             kind: 'completed',
-            evidence: { pending: 0, checked_at: steps.now().toISOString() },
+            evidence: { pending: 0, checked_at: databaseNow.toISOString() },
           }
         : { kind: 'progress', evidence: { pending } };
     },
@@ -118,7 +127,7 @@ export function endUserErasureStepExecutors(
         subjectOf(claim),
         batchSize,
       );
-      return result.pending === 0
+      return result.pending === 0 && result.erased < batchSize
         ? { kind: 'completed', evidence: result }
         : { kind: 'progress', evidence: result };
     },
@@ -127,7 +136,7 @@ export function endUserErasureStepExecutors(
         subjectOf(claim),
         batchSize,
       );
-      return result.pending === 0
+      return result.pending === 0 && result.erased < batchSize
         ? { kind: 'completed', evidence: result }
         : { kind: 'progress', evidence: result };
     },
@@ -148,8 +157,9 @@ export function endUserErasureStepExecutors(
         steps.usage.anonymizeActorBatch(subjectOf(claim), limit),
       ),
     writing_dev_provider: async (claim) => {
-      const upstreams = await steps.practice.listSubjectUpstreams(
+      const { upstreams } = await steps.practice.listSubjectUpstreams(
         subjectOf(claim),
+        batchSize,
       );
       if (!upstreams.includes(true)) {
         return { kind: 'completed', evidence: { used_dev: false } };
@@ -167,7 +177,8 @@ export function endUserErasureStepExecutors(
       errorCode: 'no_provider_contract',
     }),
     logs: async (claim) =>
-      steps.now().getTime() - claim.fenceStartedAt.getTime() >= LOG_RETENTION_MS
+      (await steps.databaseNow()).getTime() - claim.fenceStartedAt.getTime() >=
+      LOG_RETENTION_MS
         ? { kind: 'completed', evidence: { retention_days: 30 } }
         : { kind: 'held' },
     backups: async () => ({

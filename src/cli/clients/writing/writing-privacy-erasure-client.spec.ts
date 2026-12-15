@@ -95,6 +95,22 @@ describe('eraseWritingSubject', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('reports a missing URL as not configured without calling the provider', async () => {
+    const fetchImpl = fetcher(new Response(null, { status: 204 }));
+
+    await expect(
+      eraseWritingSubject(
+        { url: '', token: 'secret-token' },
+        SUBJECT,
+        fetchImpl as typeof fetch,
+      ),
+    ).resolves.toEqual({
+      kind: 'action_required',
+      errorCode: 'not_configured',
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('reports another status as unexpected', async () => {
     const fetchImpl = fetcher(new Response(null, { status: 500 }));
 
