@@ -4,6 +4,7 @@ import {
   context,
   fixtureRecord,
   responseWithAnswerKey,
+  responseWithGradeCriticalField,
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 import { createPracticeSessionExerciseAdapter } from './writing-micro-exercises.adapters';
 
@@ -213,6 +214,37 @@ describe('createPracticeSessionExerciseAdapter', () => {
             },
           },
           practiceInput(exerciseIndex),
+        ),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
+
+  it.each([
+    ['instruction', 0, ''],
+    ['question_text', 0, ''],
+    ['question_text', 2, ''],
+    ['sample_answer', 0, ''],
+    ['ai_grading_rubric', 2, ''],
+    ['ai_grading_rubric', 0, '\u0007\u200e'],
+  ] as const)(
+    'rejects a practice short-writing exercise with an empty grade-critical %s',
+    (field, rowIndex, value) => {
+      expect(() =>
+        createPracticeSessionExerciseAdapter.parseResponse(
+          {
+            status: 200,
+            headers: {},
+            body: {
+              ...responseWithGradeCriticalField(
+                'micro-short_writing.response.json',
+                rowIndex,
+                field,
+                value,
+              ),
+              planned_types: ['short_writing', 'gap_filling', 'reorder'],
+            },
+          },
+          practiceInput(1),
         ),
       ).toThrow('AI service returned an unexpected response shape');
     },

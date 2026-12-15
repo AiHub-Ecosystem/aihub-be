@@ -128,6 +128,46 @@ function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
   }
 }
 
+function requireOpenWritingGradeText(data: {
+  readonly meta: { readonly type: string; readonly instruction: string };
+  readonly exercise: readonly {
+    readonly question_text: string;
+    readonly correct: unknown;
+  }[];
+}): void {
+  if (data.meta.type !== 'short_writing' && data.meta.type !== 'long_writing')
+    return;
+  if (data.meta.instruction.length === 0) {
+    throw contractViolation(
+      'open-writing instruction is empty after sanitization',
+    );
+  }
+  for (const item of data.exercise) {
+    if (item.question_text.length === 0) {
+      throw contractViolation(
+        'open-writing question text is empty after sanitization',
+      );
+    }
+    const correct = isRecord(item.correct) ? item.correct : undefined;
+    if (
+      typeof correct?.['sample_answer'] !== 'string' ||
+      correct['sample_answer'].length === 0
+    ) {
+      throw contractViolation(
+        'open-writing sample answer is empty after sanitization',
+      );
+    }
+    if (
+      typeof correct['ai_grading_rubric'] !== 'string' ||
+      correct['ai_grading_rubric'].length === 0
+    ) {
+      throw contractViolation(
+        'open-writing grading rubric is empty after sanitization',
+      );
+    }
+  }
+}
+
 function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
   const rawData = isRecord(body) ? body['data'] : undefined;
   const rawMeta = isRecord(rawData) ? rawData['meta'] : undefined;
@@ -145,6 +185,7 @@ function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
   const data = parseData(schema, body);
   requireQuestionCount(data);
   requireFiniteChoiceAnswerKeys(data);
+  requireOpenWritingGradeText(data);
   return data;
 }
 
@@ -153,6 +194,7 @@ function parseLongWritingExerciseResponse(
 ): LongWritingExerciseResponse {
   const data = parseData(LongWritingExerciseResponseSchema, body);
   requireQuestionCount(data);
+  requireOpenWritingGradeText(data);
   return data;
 }
 

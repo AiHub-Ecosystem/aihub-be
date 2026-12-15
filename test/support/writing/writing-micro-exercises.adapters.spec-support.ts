@@ -41,6 +41,43 @@ export function responseWithAnswerKey(
   return response;
 }
 
+export type GradeCriticalField =
+  | 'instruction'
+  | 'question_text'
+  | 'sample_answer'
+  | 'ai_grading_rubric';
+
+export function responseWithGradeCriticalField(
+  name: string,
+  rowIndex: number,
+  field: GradeCriticalField,
+  value: unknown,
+): Record<string, unknown> {
+  const response = fixtureRecord(name);
+  const data = response['data'] as Record<string, unknown>;
+  if (field === 'instruction') {
+    data['meta'] = {
+      ...(data['meta'] as Record<string, unknown>),
+      instruction: value,
+    };
+    return response;
+  }
+  const rows = data['exercise'] as Record<string, unknown>[];
+  const row = rows[rowIndex];
+  if (row === undefined) throw new Error('fixture row is missing');
+  rows[rowIndex] =
+    field === 'question_text'
+      ? { ...row, question_text: value }
+      : {
+          ...row,
+          correct: {
+            ...(row['correct'] as Record<string, unknown>),
+            [field]: value,
+          },
+        };
+  return response;
+}
+
 export interface CapturedReference {
   readonly question: {
     readonly prompt: string;

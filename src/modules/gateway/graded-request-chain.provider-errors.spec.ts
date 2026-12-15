@@ -29,7 +29,10 @@ import {
   providerFailureSample,
   task1Request,
 } from '../../../test/support/gateway/graded-request-chain.spec-support';
-import { responseWithAnswerKey } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
+import {
+  responseWithAnswerKey,
+  responseWithGradeCriticalField,
+} from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
 
 describe('graded request chain', () => {
   const harness = new GradedRequestChainHarness();
@@ -117,6 +120,99 @@ describe('graded request chain', () => {
           criterion: 'coherence_cohesion',
           error_code: 'CC03',
         },
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
+  it('rejects a standalone short-writing exercise with an empty rubric without storing a replay', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v2/create-micro-exercise' })
+        .reply(
+          200,
+          responseWithGradeCriticalField(
+            'micro-short_writing.response.json',
+            0,
+            'ai_grading_rubric',
+            '',
+          ),
+        );
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/micro-exercises',
+        headers: { 'idempotency-key': 'empty-rubric-standalone' },
+        payload: microExerciseRequest,
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
+  it('rejects a practice short-writing exercise with an empty rubric without storing a replay', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, {
+          ...responseWithGradeCriticalField(
+            'micro-short_writing.response.json',
+            0,
+            'ai_grading_rubric',
+            '',
+          ),
+          planned_types: ['short_writing', 'gap_filling', 'reorder'],
+        });
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/practice-sessions/33333333-3333-4333-8333-333333333333/micro-exercises',
+        headers: { 'idempotency-key': 'empty-rubric-practice' },
+        payload: {
+          exercise_index: 1,
+          topic: 'Environment',
+          writing_task: 2,
+          criterion: 'coherence_cohesion',
+          error_code: 'CC03',
+        },
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toMatchObject({
+        error: { code: 'AI_SERVICE_CONTRACT_VIOLATION', retryable: false },
+      });
+    }
+  });
+
+  it('rejects a long-writing exercise with an empty rubric without storing a replay', async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v2/create-longwriting-exercise' })
+        .reply(
+          200,
+          responseWithGradeCriticalField(
+            'longwriting.response.json',
+            0,
+            'ai_grading_rubric',
+            '',
+          ),
+        );
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: '/v2/ielts/writing/long-writing-exercises',
+        headers: { 'idempotency-key': 'empty-rubric-long-writing' },
+        payload: longWritingExerciseRequest,
       });
 
       expect(response.statusCode).toBe(502);

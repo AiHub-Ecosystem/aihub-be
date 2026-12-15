@@ -1,6 +1,6 @@
 # ADR-0202: Add Writing practice sessions to Public API v2
 
-- Status: Accepted (Production rollout pending). Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md). Retention, session parameter binding, conflict mapping and exercise identity amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
+- Status: Accepted (Production rollout pending). The open Production risk is accepted by the owner until 2027-01-15; see [Open Production risk](#open-production-risk). Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md). Retention, session parameter binding, conflict mapping and exercise identity amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
 - Date: 2026-11-28
 - Related: [ADR-0007](0007-postgres-idempotency-no-distributed-locks.md), [ADR-0129](0129-public-route-and-response-convention.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0146](0146-ai-writing-micro-exercises-public-contract.md)
 
@@ -35,3 +35,22 @@ Wispace QA uses an Organization created for synthetic-data testing and a Sandbox
 - Keep the budget hierarchy at 35 seconds in Writing, 45 seconds in AIHUB, and 55 seconds at nginx. Verify the provider timeout through AIHUB in the rollout environment.
 - Require Writing to coalesce concurrent requests for the same session and exercise index. Verify that a second request arriving after the first disconnects while generation is still running gets the same exercise on success and does not cause a second generation or overwrite the result. Verify the response to a waiting request when generation fails and confirm when retry is safe.
 - Record the provider's session and exercise storage without TTL in the [personal data inventory](../privacy/personal-data-inventory.md). Coordinate initial deletion requests with the Writing team by Organization and End-User ID. The deletion procedure also covers stored AIHUB replays for the affected subject. The 24-hour replay window is a retrieval limit.
+
+### Gate evidence
+
+Recorded by the owner on 2026-12-15 in [#2119](https://github.com/AiHub-Ecosystem/aihub-be/issues/2119).
+
+- **Coalescing:** a captured run on Writing Dev for one session and exercise index, covering concurrent first requests, a request after the first caller disconnects, and a failed generation followed by a retry; plus the dated deployed revision and the applied `20261201_micro_generation_lease` migration on both Dev and Production. A concurrency run in Production is not required.
+- **Timeout budget:** a request through AIHUB against Writing Dev, with a test-only forced delay, whose provider timeout surfaces as `AI_SERVICE_TIMEOUT` within AIHUB's 45-second budget; plus Writing's effective Production timeout values. If Writing cannot force a delay, a captured provider `504` with its elapsed time replaces the through-AIHUB run. Dev replaces the "rollout environment" named in the first bullet above because forcing a timeout in Production is not practical.
+- The grading timeout hierarchy is tracked by [#1489](https://github.com/AiHub-Ecosystem/aihub-be/issues/1489), and the remaining practice-history gates by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md#before-production).
+
+### Open Production risk
+
+The route stays available in Production while the coalescing and timeout gates lack evidence. Until 2026-12-15, Production traffic on it came only from internal test Organizations. The accepted risk is that, if the lease migration is missing in Production, two concurrent requests for one exercise could produce two answer keys, so a learner could be graded against a key they never saw.
+
+The acceptance ends, and Production refuses the operation before dispatch and quota reservation, at whichever comes first:
+
+- 2027-01-15 without evidence for both gates;
+- the first external customer Organization using the route in Production.
+
+The refusal's design is deferred until one of these triggers fires. The Integration Guide and CHANGELOG change only when the gates close or the refusal ships.
