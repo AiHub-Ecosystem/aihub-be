@@ -117,10 +117,13 @@ export interface SpeakingGradingJobRepositoryPort {
   ): Promise<SpeakingGradingJob | undefined>;
 
   /** Deletes every job for one Organization and End-User in this database. */
-  eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number>;
+  eraseByEndUser(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number>;
 
   /**
    * `queued` -> `running` with a lease; `undefined` when another worker owns it

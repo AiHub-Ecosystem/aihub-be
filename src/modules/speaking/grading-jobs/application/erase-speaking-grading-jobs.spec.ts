@@ -9,7 +9,7 @@ describe('EraseSpeakingGradingJobs', () => {
     const useCase = new EraseSpeakingGradingJobs(repository);
     const subject = { organizationId: 'org_acme', endUserId: 'learner-1' };
 
-    await expect(useCase.execute(subject)).resolves.toBe(3);
-    expect(repository.eraseByEndUser).toHaveBeenCalledWith(subject);
+    await expect(useCase.execute(subject, 2)).resolves.toBe(3);
+    expect(repository.eraseByEndUser).toHaveBeenCalledWith(subject, 2);
   });
 });

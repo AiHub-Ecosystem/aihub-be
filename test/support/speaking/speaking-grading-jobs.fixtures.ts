@@ -604,15 +604,19 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return deleted;
   }
 
-  async eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async eraseByEndUser(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
     let deleted = 0;
     for (const [jobId, job] of this.jobs) {
       if (
         job.organizationId === input.organizationId &&
-        job.endUserId === input.endUserId
+        job.endUserId === input.endUserId &&
+        deleted < limit
       ) {
         this.jobs.delete(jobId);
         deleted += 1;

@@ -95,21 +95,32 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async eraseByEndUser(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       // DELETE and the dispatch mark lock the same row, so this sees which won.
       const erased = await transaction.$queryRawUnsafe<
         readonly { readonly refundableJobId: string | null }[]
       >(
-        `DELETE FROM speaking_grading_jobs
-         WHERE organization_id = $1 AND end_user_id = $2
-         RETURNING CASE WHEN environment = 'sandbox' AND dispatch_started_at IS NULL
-           THEN job_id END AS "refundableJobId"`,
+        `WITH candidates AS (
+           SELECT job_id FROM speaking_grading_jobs
+           WHERE organization_id = $1 AND end_user_id = $2
+           ORDER BY created_at, job_id
+           LIMIT $3
+         )
+         DELETE FROM speaking_grading_jobs AS target
+         USING candidates
+         WHERE target.job_id = candidates.job_id
+         RETURNING CASE WHEN target.environment = 'sandbox' AND target.dispatch_started_at IS NULL
+           THEN target.job_id END AS "refundableJobId"`,
         input.organizationId,
         input.endUserId,
+        limit,
       );
       const refundableIds = erased
         .map((job) => job.refundableJobId)

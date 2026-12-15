@@ -8,10 +8,13 @@ export class EraseSpeakingResultOwnership {
     >,
   ) {}
 
-  async execute(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
-    return this.repository.eraseByEndUser(input);
+  async execute(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    return this.repository.eraseByEndUser(input, limit);
   }
 }

@@ -12,7 +12,7 @@ const owner: SpeakingV2ResultOwner = {
 
 function ownershipOf(...owned: string[]): SpeakingV2ResultOwnershipPort {
   return {
-    eraseByEndUser: async () => 0,
+    eraseByEndUser: async (_input, _limit) => 0,
     record: async () => undefined,
     findOwnedIds: async (_owner, _kind, ids) =>
       ids.filter((id) => owned.includes(id)),

@@ -12,10 +12,13 @@ export class PostgresSpeakingV2ResultOwnershipRepository
 {
   constructor(private readonly client: PrismaClient) {}
 
-  async eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async eraseByEndUser(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
     try {
       return await organizationTransaction(
         this.client,
@@ -23,9 +26,16 @@ export class PostgresSpeakingV2ResultOwnershipRepository
         async (transaction) =>
           transaction.$executeRawUnsafe(
             `DELETE FROM speaking_v2_result_ownership
-         WHERE organization_id = $1 AND end_user_id = $2`,
+         WHERE organization_id = $1 AND end_user_id = $2
+           AND ctid IN (
+             SELECT ctid FROM speaking_v2_result_ownership
+             WHERE organization_id = $1 AND end_user_id = $2
+             ORDER BY kind, id, environment
+             LIMIT $3
+           )`,
             input.organizationId,
             input.endUserId,
+            limit,
           ),
       );
     } catch (error) {
