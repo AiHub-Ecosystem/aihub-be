@@ -9,6 +9,22 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.22.0] - 2026-12-15
+
+### Added
+
+- Writing practice-session creation now returns `data.meta.exercise_id`, the
+  AIHUB identifier of the retained exercise snapshot (ADR-0254, #2411).
+  Creating the same session and `exercise_index` again — with a new key, or
+  after the 24-hour replay window expires — returns the same `exercise_id`
+  and exercise content. The field is additive for clients that ignore it;
+  completed replays recorded before this release carry no `exercise_id` and
+  replay unchanged for the rest of their window.
+- `GET /v2/ielts/writing/practice-exercises/{exercise_id}` reads the retained
+  snapshot in the create response shape for the same Organization,
+  Environment, and End-User ID that created it; any other owner receives
+  `404 NOT_FOUND`. The read spends no quota.
+
 ## [2.21.0] - 2026-12-13
 
 ### Added

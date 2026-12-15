@@ -75,5 +75,14 @@
       "removed the required property `data/templates/items/source_id` from the response with the `200` status",
       "removed the required property `data/templates/items/type_id` from the response with the `200` status"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.21.0",
+    "candidateVersion": "2.22.0",
+    "decision": "docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md",
+    "changes": [
+      "added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7` to the `data` response property `anyOf` list for the response status `200`"
+    ]
   }
 ]
