@@ -103,6 +103,14 @@ export class WritingEmbedController {
       this.deny(reply);
       return;
     }
+    await this.serveEntry(request, reply, parsed);
+  }
+
+  private async serveEntry(
+    request: AuthenticatedRequest,
+    reply: FastifyReply,
+    parsed: { e?: string; parent?: string },
+  ): Promise<void> {
     const embedId = parsed.e;
     const parent = parsed.parent;
     const environment = this.environmentOf(request);
@@ -148,7 +156,16 @@ export class WritingEmbedController {
     const rawPath = request.raw.url?.split('?')[0] ?? '';
     const key = bundleKey(rawPath.replace('/embed/writing-micro/v1/', ''));
     if (key === undefined) {
-      this.deny(reply);
+      // The documented entry URL ends in a slash; that path lands here with
+      // an empty key, so serve the entry instead of denying it.
+      let parsed: { e?: string; parent?: string };
+      try {
+        parsed = parseRequestQuery(WritingEmbedEntryQuerySchema, request.query);
+      } catch {
+        this.deny(reply);
+        return;
+      }
+      await this.serveEntry(request, reply, parsed);
       return;
     }
     const signal = getRequestLifecycle(request.raw)?.signal;

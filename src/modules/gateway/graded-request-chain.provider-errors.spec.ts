@@ -494,6 +494,16 @@ describe('graded request chain', () => {
     expect(allowed.headers['x-frame-options']).toBeUndefined();
     expect(allowed.headers['cache-control']).toBe('no-store');
 
+    // The documented embed URL carries the trailing slash (ADR-0254
+    // decision 27); it must serve the entry, not fall into the asset route.
+    const allowedSlash = await harness.app.inject({
+      method: 'GET',
+      url: `/embed/writing-micro/v1/?e=${EMBED_ID}&parent=${EMBED_PARENT}`,
+      headers: embedHost,
+    });
+    expect(allowedSlash.statusCode).toBe(200);
+    expect(allowedSlash.body).toContain('<body>entry</body>');
+
     for (const query of [
       `e=${EMBED_ID}&parent=https://evil.example.com`,
       `e=${EMBED_ID}`,
