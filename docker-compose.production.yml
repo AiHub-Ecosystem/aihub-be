@@ -119,6 +119,10 @@ x-app-environment: &app-environment
   SEAWEEDFS_CHART_STAGING_BUCKET: ${SEAWEEDFS_CHART_STAGING_BUCKET:-}
   SEAWEEDFS_CHART_PUBLIC_BUCKET: ${SEAWEEDFS_CHART_PUBLIC_BUCKET:-}
   AIHUB_CHART_PUBLIC_BASE_URL: ${AIHUB_CHART_PUBLIC_BASE_URL:-}
+  # Writing embed bundle pin (ADR-0254 decision 26): unset leaves the embed
+  # entry answering 404 until the bucket and version are set on the host.
+  SEAWEEDFS_WRITING_EMBED_BUCKET: ${SEAWEEDFS_WRITING_EMBED_BUCKET:-}
+  AIHUB_WRITING_EMBED_BUNDLE_VERSION: ${AIHUB_WRITING_EMBED_BUNDLE_VERSION:-}
 
 x-app-service: &app-service
   <<: *app-common
