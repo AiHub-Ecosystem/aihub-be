@@ -32,9 +32,15 @@ function newest(left: CandidateGrade, right: CandidateGrade): CandidateGrade {
   return right.gradeId > left.gradeId ? right : left;
 }
 
+function succeeded(grade: CandidateGrade): boolean {
+  return grade.outcome === 'succeeded' && grade.score !== null;
+}
+
 /**
  * Verifies a short-writing attempt from immutable grade rows. The caller
  * supplies only grades committed by the server-side attempt boundary.
+ * The newest successful grade is selected (ADR-0254 decision 16), so a
+ * later failed regrade cannot hide an earlier success.
  */
 export function verifyShortWritingAttempt(
   questionNumbers: readonly number[],
@@ -49,7 +55,8 @@ export function verifyShortWritingAttempt(
   for (const questionNo of questionNumbers) {
     const key = String(questionNo);
     const answerHash = answerHashes[key];
-    let candidate: CandidateGrade | undefined;
+    let newestMatch: CandidateGrade | undefined;
+    let newestSuccess: CandidateGrade | undefined;
     if (answerHash !== undefined) {
       for (const grade of grades) {
         if (
@@ -59,16 +66,21 @@ export function verifyShortWritingAttempt(
         ) {
           continue;
         }
-        candidate = candidate === undefined ? grade : newest(candidate, grade);
+        newestMatch =
+          newestMatch === undefined ? grade : newest(newestMatch, grade);
+        if (succeeded(grade)) {
+          newestSuccess =
+            newestSuccess === undefined ? grade : newest(newestSuccess, grade);
+        }
       }
     }
-    if (candidate === undefined) {
+    if (newestSuccess !== undefined && newestSuccess.score !== null) {
+      selectedGradeIds[key] = newestSuccess.gradeId;
+      scores.push(newestSuccess.score);
+    } else if (newestMatch === undefined) {
       reasons[key] = 'missing_grade';
-    } else if (candidate.outcome === 'failed' || candidate.score === null) {
-      reasons[key] = 'grade_failed';
     } else {
-      selectedGradeIds[key] = candidate.gradeId;
-      scores.push(candidate.score);
+      reasons[key] = 'grade_failed';
     }
   }
 

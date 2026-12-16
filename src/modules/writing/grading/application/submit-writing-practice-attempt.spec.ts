@@ -95,6 +95,24 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(attempts.attemptCount).toBe(1);
   });
 
+  it('keeps the gap_filling response to the 2.26.0 key set', async () => {
+    const { service } = setup();
+
+    const result = await service.execute(submission());
+
+    expect(Object.keys(result).sort()).toEqual([
+      'answers',
+      'attempt_id',
+      'completed_at',
+      'duration_ms',
+      'exercise_id',
+      'reported_score',
+      'server_receipt_time',
+      'status',
+      'verified_score',
+    ]);
+  });
+
   it('reports a missing grade for an answered short-writing question', async () => {
     const { service } = setup('short_writing');
 

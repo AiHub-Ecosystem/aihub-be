@@ -135,6 +135,32 @@ describe('verifyShortWritingAttempt', () => {
     });
   });
 
+  it('selects an older success over a newer failure', () => {
+    const result = verifyShortWritingAttempt(
+      [1],
+      { '1': 'answer-1' },
+      BOUNDARY,
+      [
+        grade({ gradeId: 'older-success', score: 8 }),
+        grade({
+          gradeId: 'newer-failure',
+          outcome: 'failed',
+          score: null,
+          createdAt: new Date(BOUNDARY.getTime() + 1),
+        }),
+      ],
+    );
+
+    expect(result).toEqual({
+      status: 'verified',
+      aggregateTenths: 80,
+      gradeVerification: {
+        selectedGradeIds: { '1': 'older-success' },
+        reasons: {},
+      },
+    });
+  });
+
   it('reports a failed newest matching grade and keeps no aggregate', () => {
     const result = verifyShortWritingAttempt(
       [1, 2],

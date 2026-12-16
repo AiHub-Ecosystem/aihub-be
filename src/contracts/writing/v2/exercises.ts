@@ -450,8 +450,10 @@ const GradeVerificationReasons = Type.Record(
   Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
 );
 
+// No multipleOf: TypeBox and Ajv reject exact tenths like 6.5 on float
+// precision, and aggregate_tenths already carries the exact integer value.
 const AggregateScore = Type.Object(
-  { aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }) },
+  { aggregate: Type.Number({ minimum: 1, maximum: 10 }) },
   { additionalProperties: false },
 );
 
@@ -499,6 +501,10 @@ export const PracticeAttemptResponseDataSchema = Type.Object(
 
 export type PracticeAttemptResponseData = Static<
   typeof PracticeAttemptResponseDataSchema
+>;
+
+export type PracticeAttemptResponseEnvelope = Static<
+  typeof PracticeAttemptResponseEnvelopeSchema
 >;
 
 /** The submitted-attempt response in the standard success envelope. */

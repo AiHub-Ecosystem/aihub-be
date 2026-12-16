@@ -167,6 +167,51 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
 });
 
 describe('PracticeAttemptResponseEnvelopeSchema', () => {
+  it.each([6.5, 7.7, 1, 10])('accepts the aggregate %d', (aggregate) => {
+    expect(
+      Value.Check(PracticeAttemptResponseEnvelopeSchema, {
+        data: {
+          attempt_id: '123e4567-e89b-52d3-a456-426614174001',
+          exercise_id: '123e4567-e89b-52d3-a456-426614174000',
+          answers: { '1': 'increases' },
+          reported_score: null,
+          verified_score: { aggregate },
+          aggregate_tenths: Math.round(aggregate * 10),
+          grade_verification: { selected_grade_ids: {}, reasons: {} },
+          duration_ms: null,
+          completed_at: null,
+          server_receipt_time: '2026-12-15T06:00:01.000Z',
+          status: 'verified',
+        },
+        meta: { request_id: 'req_1' },
+      }),
+    ).toBe(true);
+  });
+
+  it('accepts an unverified attempt with no verified score', () => {
+    expect(
+      Value.Check(PracticeAttemptResponseEnvelopeSchema, {
+        data: {
+          attempt_id: '123e4567-e89b-52d3-a456-426614174001',
+          exercise_id: '123e4567-e89b-52d3-a456-426614174000',
+          answers: { '1': 'increases' },
+          reported_score: null,
+          verified_score: null,
+          aggregate_tenths: null,
+          grade_verification: {
+            selected_grade_ids: {},
+            reasons: { '1': 'missing_grade' },
+          },
+          duration_ms: null,
+          completed_at: null,
+          server_receipt_time: '2026-12-15T06:00:01.000Z',
+          status: 'unverified',
+        },
+        meta: { request_id: 'req_1' },
+      }),
+    ).toBe(true);
+  });
+
   it('accepts the stored attempt response', () => {
     expect(
       Value.Check(PracticeAttemptResponseEnvelopeSchema, {

@@ -67,8 +67,9 @@ export class PostgresWritingPracticeAttemptRepository
       JSON.stringify(attempt.answers),
       scoreJson(attempt.reportedScore),
       scoreJson(attempt.verifiedScore),
-      attempt.aggregateTenths,
-      attempt.gradeVerification === null
+      attempt.aggregateTenths ?? null,
+      attempt.gradeVerification === null ||
+        attempt.gradeVerification === undefined
         ? null
         : JSON.stringify({
             selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
@@ -102,7 +103,8 @@ export class PostgresWritingPracticeAttemptRepository
       existing.aggregateTenths !== attempt.aggregateTenths ||
       canonicalJson(existing.gradeVerification) !==
         canonicalJson(
-          attempt.gradeVerification === null
+          attempt.gradeVerification === null ||
+            attempt.gradeVerification === undefined
             ? null
             : {
                 selected_grade_ids: attempt.gradeVerification.selectedGradeIds,

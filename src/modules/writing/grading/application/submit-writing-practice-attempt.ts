@@ -74,19 +74,23 @@ function storedFrom(
               correctCount: result.verified_score.correct_count,
               total: result.verified_score.total,
             }
-          : {
-              correctCount: Math.round(result.verified_score.aggregate * 10),
-              total: 10,
-            },
-    aggregateTenths: result.aggregate_tenths ?? null,
-    gradeVerification:
-      result.grade_verification === null ||
-      result.grade_verification === undefined
-        ? null
-        : {
-            selectedGradeIds: result.grade_verification.selected_grade_ids,
-            reasons: result.grade_verification.reasons,
-          },
+          : // An aggregate attempt keeps its mean in aggregateTenths only.
+            null,
+    ...(result.aggregate_tenths === undefined
+      ? {}
+      : { aggregateTenths: result.aggregate_tenths }),
+    ...(result.grade_verification === undefined
+      ? {}
+      : {
+          gradeVerification:
+            result.grade_verification === null
+              ? null
+              : {
+                  selectedGradeIds:
+                    result.grade_verification.selected_grade_ids,
+                  reasons: result.grade_verification.reasons,
+                },
+        }),
     durationMs: result.duration_ms,
     completedAt: result.completed_at,
     serverReceiptTime: result.server_receipt_time,
@@ -216,8 +220,6 @@ export class SubmitWritingPracticeAttempt {
               correct_count: verified.correctCount,
               total: verified.total,
             },
-            aggregate_tenths: null,
-            grade_verification: null,
             duration_ms: body.duration_ms ?? null,
             completed_at: body.completed_at ?? null,
             server_receipt_time: serverReceiptTime.toISOString(),

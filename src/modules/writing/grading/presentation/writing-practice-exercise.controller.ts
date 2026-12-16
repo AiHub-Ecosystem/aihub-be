@@ -16,7 +16,7 @@ import { internalError } from '@/common/errors/app-error';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import {
-  PracticeAttemptResponseEnvelopeSchema,
+  type PracticeAttemptResponseEnvelope,
   type PracticeExerciseResponseEnvelope,
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
@@ -34,7 +34,6 @@ import {
   WritingPracticeExerciseSnapshots,
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
-import type { Static } from '@sinclair/typebox';
 
 function ownerOf(request: AuthenticatedRequest): WritingPracticeExerciseOwner {
   const authenticated = getAuthenticatedApiKey(request);
@@ -86,7 +85,7 @@ export class WritingPracticeExerciseController {
     @Req() request: AuthenticatedRequest,
     @Param('exerciseId') exerciseId: string,
     @Body() body: unknown,
-  ): Promise<Static<typeof PracticeAttemptResponseEnvelopeSchema>> {
+  ): Promise<PracticeAttemptResponseEnvelope> {
     const lifecycle = getRequestLifecycle(request.raw);
     if (lifecycle === undefined) {
       throw internalError('writing practice attempt lifecycle is missing');
