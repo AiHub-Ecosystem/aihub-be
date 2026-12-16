@@ -65,6 +65,13 @@ describe('end-user erasure sweep with real stores', () => {
     await pool.end();
   });
 
+  afterEach(async () => {
+    await pool.query(
+      `DELETE FROM usage_records WHERE organization_id = ANY($1)`,
+      [[ORG, OTHER_ORG]],
+    );
+  });
+
   async function record(
     requestId: string,
     subject: typeof SUBJECT,
