@@ -10,6 +10,14 @@ if [[ ! "$APP_DIR" =~ ^/[A-Za-z0-9_./\ -]+$ ]]; then
 fi
 
 command=${1:-install}
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# While a restore fence holds, install/restore refuse so a CD release cannot
+# re-enable the schedule mid-restore; suspend stays allowed (#2436).
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/restore-fence-guard.sh"
+if [[ "$command" == install || "$command" == restore ]]; then
+  aihub_refuse_if_restore_fenced || exit 1
+fi
 candidate_dir="$APP_DIR/.aihub-host-jobs-candidate"
 candidate_wrapper="$candidate_dir/host-scheduled-job.sh"
 candidate_template="$candidate_dir/aihub.crontab"

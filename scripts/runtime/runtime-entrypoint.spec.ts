@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -31,6 +32,75 @@ describe('runtime entrypoint failure reporting', () => {
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('runtime configuration failed:');
+  });
+
+  // #2436: restore recovery runs operator commands in one-off containers
+  // with every app slot fenced. The CLI target must run there without the
+  // HTTP bootstrap ever loading, because only the bootstrap creates the
+  // Nest application whose module init starts pollers and schedulers.
+  it('runs the CLI target without loading the HTTP bootstrap', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'aihub-entrypoint-cli-'));
+    try {
+      const entrypointDirectory = join(directory, 'scripts', 'runtime');
+      const cliDirectory = join(directory, 'scripts', 'cli');
+      const loaderDirectory = join(
+        directory,
+        'dist',
+        'modules',
+        'secrets',
+        'infrastructure',
+      );
+      mkdirSync(entrypointDirectory, { recursive: true });
+      mkdirSync(cliDirectory, { recursive: true });
+      mkdirSync(loaderDirectory, { recursive: true });
+      writeFileSync(join(directory, 'package.json'), '{"type":"module"}');
+
+      const entrypoint = join(entrypointDirectory, 'runtime-entrypoint.mjs');
+      const loaderLog = join(directory, 'loader-target.txt');
+      const bootstrapMarker = join(directory, 'bootstrap-loaded.txt');
+      copyFileSync(ENTRYPOINT, entrypoint);
+      writeFileSync(
+        join(loaderDirectory, 'runtime-connection.environment.js'),
+        [
+          "import { appendFileSync } from 'node:fs';",
+          'export function loadRuntimeConnectionEnvironment(options) {',
+          '  appendFileSync(process.env.AIHUB_FAKE_LOADER_LOG, options.target);',
+          '}',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(loaderDirectory, 'runtime-tier.verification.js'),
+        'export async function verifyRuntimeTier() {}',
+      );
+      writeFileSync(
+        join(directory, 'dist', 'main.js'),
+        [
+          "import { writeFileSync } from 'node:fs';",
+          `writeFileSync(${JSON.stringify(bootstrapMarker)}, 'loaded');`,
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(cliDirectory, 'cli.mjs'),
+        "console.log('cli-target-ran');",
+      );
+
+      const result = spawnSync(
+        process.execPath,
+        [entrypoint, 'scripts/cli/cli.mjs', 'identity:cache-purge'],
+        {
+          cwd: directory,
+          encoding: 'utf8',
+          env: { ...process.env, AIHUB_FAKE_LOADER_LOG: loaderLog },
+        },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('cli-target-ran');
+      expect(existsSync(bootstrapMarker)).toBe(false);
+      expect(readFileSync(loaderLog, 'utf8')).toBe('operator');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('kills a scheduled command when its injected deadline expires', () => {

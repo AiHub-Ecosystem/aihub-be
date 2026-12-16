@@ -34,6 +34,12 @@ readonly MAX_AGE_SECONDS=8400
 readonly TOOLS_DIR=${AIHUB_BACKUP_TOOLS_DIR:-$HOME/.aihub-backup-tools}
 # Tests pin the clock; production uses the current time.
 readonly NOW=${AIHUB_BACKUP_NOW:-now}
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly APP_DIR="${APP_DIR:-$(cd -- "$SCRIPT_DIR/../../.." && pwd -P)}"
+# While a restore fence holds, no dump of a half-restored database (#2436).
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/../host-jobs/restore-fence-guard.sh"
+aihub_refuse_if_restore_fenced || exit 1
 
 # Last stderr line of a failed step, printable characters only. pg_dump, age,
 # and rclone do not print credentials, and the rclone secret travels in a file.

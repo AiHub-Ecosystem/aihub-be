@@ -159,4 +159,21 @@ assert_contains "$test_root/dump-containers" 'aihub-production-aihub-postgres-1 
 assert_contains "$test_root/dump-containers" 'aihub-production-aihub-postgres-1 aihub_sandbox aihub-be:sandbox:backup'
 assert_not_contains "$test_root/dump-containers" 'aihub-db'
 
-printf 'postgres backup test passed: prefixes, per-database logging, dump failure, config checks, job metrics, container selection\n'
+# While the restore fence holds, no dump is taken and nothing reaches R2 (#2436).
+: >"$test_root/rclone.calls"
+: >"$test_root/dump-containers"
+: >"$test_root/restore-fence"
+set +e
+run_backup env AIHUB_RESTORE_FENCE_MARKER="$test_root/restore-fence" \
+  AIHUB_BACKUP_NOW=2026-10-18T17:47:00Z \
+  >"$test_root/fence.out" 2>"$test_root/fence.err"
+code=$?
+set -e
+[[ "$code" == 1 ]]
+assert_contains "$test_root/fence.err" 'restore fence'
+[[ ! -s "$test_root/rclone.calls" && ! -s "$test_root/dump-containers" ]] || {
+  echo 'backup ran while the restore fence held' >&2; exit 1;
+}
+rm "$test_root/restore-fence"
+
+printf 'postgres backup test passed: prefixes, per-database logging, dump failure, config checks, job metrics, container selection, restore fence\n'

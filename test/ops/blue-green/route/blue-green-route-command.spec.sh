@@ -18,8 +18,9 @@ fi
 
 app="$test_root/app"
 export APP_DIR="$app" AIHUB_HOST_JOB_METRICS_DIR="$test_root/metrics"
-mkdir -p "$app/scripts/ops/blue-green" "$app/ops/nginx" "$app/ops/logs" "$test_root/bin" "$test_root/staging"
+mkdir -p "$app/scripts/ops/blue-green" "$app/scripts/ops/host-jobs" "$app/ops/nginx" "$app/ops/logs" "$test_root/bin" "$test_root/staging"
 cp scripts/ops/blue-green/*.sh "$app/scripts/ops/blue-green/"
+cp scripts/ops/host-jobs/restore-fence-guard.sh "$app/scripts/ops/host-jobs/"
 cp ops/nginx/aihub-api.conf ops/nginx/00-aihub-log-format.conf ops/nginx/aihub-access-logrotate "$app/ops/nginx/"
 cp ops/logs/30-aihub-app-logs.conf ops/logs/aihub-app-logrotate "$app/ops/logs/"
 cp ops/nginx/aihub-api.conf "$test_root/api.conf"
@@ -57,6 +58,16 @@ export PATH="$test_root/bin:$PATH" FIXTURE="$test_root"
 unset AIHUB_IMAGE AIHUB_REVISION AIHUB_RATE_FORMAT_MAINTENANCE
 export -n APP_DIR
 readonly APP_DIR
+# While the restore fence holds, the host script refuses before any state (#2436).
+: >"$app/.aihub-restore-fence"
+if env APP_DIR="$app" bash "$app/scripts/ops/blue-green/blue-green-host.sh" status \
+  >"$test_root/fence.out" 2>&1; then
+  fail 'blue-green host ran while the restore fence held'
+fi
+assert_contains "$test_root/fence.out" 'restore fence' 'blue-green fence refusal'
+[[ ! -e "$app/.aihub-deploy-state" ]] || fail 'blue-green host created state while fenced'
+rm "$app/.aihub-restore-fence"
+
 route_command withdraw production
 assert_contains "$test_root/lock-options" '-w 180 8' 'blue-green waits a bounded time for watchdog routing'
 assert_contains "$test_root/api.conf" 'X-AIHUB-Route-Withdrawn true' 'cron withdrawal without deployment env'

@@ -84,6 +84,10 @@ cp "$repository_root/scripts/ops/host-jobs/host-scheduled-job.sh" \
   "$app_dir/.aihub-host-jobs-candidate/host-scheduled-job.sh"
 cp "$repository_root/scripts/ops/host-jobs/host-scheduled-job.sh" \
   "$app_dir/scripts/ops/host-jobs/"
+cp "$repository_root/scripts/ops/host-jobs/restore-fence-guard.sh" \
+  "$app_dir/scripts/ops/host-jobs/"
+cp "$repository_root/scripts/ops/host-jobs/restore-fence-guard.sh" \
+  "$app_dir/.aihub-host-jobs-candidate/"
 cp "$repository_root/scripts/ops/logs/prune-deploy-log-snapshots.sh" \
   "$app_dir/scripts/ops/logs/"
 cp "$repository_root/scripts/ops/host-jobs/install-host-jobs.sh" \
@@ -679,4 +683,30 @@ AIHUB_HOST_JOB_METRICS_DIR="$test_root/metrics" APP_DIR="$app_dir" \
 assert_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB MANAGED JOBS'
 [[ ! -e "$test_root/metrics/host-jobs-suspended.prom" ]]
 
-printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore\n'
+# While the restore fence holds, the wrapper and the installer
+# install/restore refuse before any side effect; suspend stays allowed (#2436).
+: >"$app_dir/.aihub-restore-fence"
+: >"$FAKE_DOCKER_CALLS"
+set +e
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" report \
+  >"$test_root/fence-wrapper.out" 2>&1
+fence_status=$?
+set -e
+[[ "$fence_status" == 1 ]]
+assert_contains "$test_root/fence-wrapper.out" 'restore fence'
+[[ ! -s "$FAKE_DOCKER_CALLS" ]] || { echo 'wrapper dispatched while the restore fence held' >&2; exit 1; }
+for fenced_command in install restore; do
+  set +e
+  APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" "$fenced_command" \
+    >"$test_root/fence-installer.out" 2>&1
+  fence_status=$?
+  set -e
+  [[ "$fence_status" == 1 ]]
+  assert_contains "$test_root/fence-installer.out" 'restore fence'
+done
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend \
+  >"$test_root/fence-suspend.out" 2>&1
+assert_contains "$test_root/fence-suspend.out" 'suspended and drained'
+rm "$app_dir/.aihub-restore-fence"
+
+printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore, restore fence\n'

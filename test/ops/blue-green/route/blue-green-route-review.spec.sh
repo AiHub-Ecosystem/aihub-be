@@ -53,6 +53,7 @@ setup_watchdog() {
   export APP_DIR="$test_root/app" HOME="$test_root/home" FIXTURE="$test_root"
   mkdir -p "$APP_DIR/scripts/ops/blue-green" "$HOME" "$test_root/bin"
   cp scripts/ops/blue-green/route-withdrawal.sh "$APP_DIR/scripts/ops/blue-green/"
+  cp scripts/ops/host-jobs/restore-fence-guard.sh "$test_root/restore-fence-guard.sh"
   sed "s|/etc/nginx/conf.d/aihub-api.conf|$API_CONFIG|g" scripts/ops/host-jobs/container-watchdog.sh >"$test_root/watchdog.sh"
   cat >"$test_root/bin/sudo" <<'STUB'
 #!/usr/bin/env bash

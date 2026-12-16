@@ -9,6 +9,10 @@ readonly DOCKER_EXEC_GRACE_SECONDS=15
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly APP_DIR="${APP_DIR:-$(cd -- "$SCRIPT_DIR/../../.." && pwd -P)}"
 export APP_DIR
+# While a restore fence holds, no scheduled job writes (#2436).
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/restore-fence-guard.sh"
+aihub_refuse_if_restore_fenced || exit 1
 if [[ ${1:-} == avatar-sweep ]]; then
   default_log="$HOME/aihub-avatar-sweep.log"
 elif [[ ${1:-} == chart-upload-sweep ]]; then

@@ -9,8 +9,9 @@
 # passed to age through a file descriptor and never written to the host's disk.
 # The newest hourly backup of the named database is fetched from R2, decrypted,
 # restored into a throwaway Postgres container with no network, and its
-# per-table row counts are compared with the live database. The result and the
-# elapsed time (the measured RTO for this database) are appended to the log.
+# per-table row counts are compared with the live database. The result, the
+# dump's Restore point with its measured loss window (#2436), and the elapsed
+# time (the measured RTO for this database) are appended to the log.
 set -uo pipefail
 umask 077
 
@@ -22,6 +23,10 @@ readonly CONFIG_FILE=${AIHUB_BACKUP_CONFIG:-$HOME/.aihub-backup.env}
 readonly LOG_FILE=${AIHUB_REHEARSAL_LOG:-$HOME/aihub-postgres-restore-rehearsal.log}
 readonly TOOLS_DIR=${AIHUB_BACKUP_TOOLS_DIR:-$HOME/.aihub-backup-tools}
 readonly DB=${1:-}
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# The shared Restore point helper parses the dump object stamp (#2436).
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/restore-point.sh"
 
 log_line() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$1" | tee -a "$LOG_FILE"; }
 fail() { log_line "rehearsal $DB failed reason=$1"; exit 1; }
@@ -30,6 +35,8 @@ case "$DB" in
   aihub | aihub_sandbox) ;;
   *) printf 'usage: %s aihub|aihub_sandbox  (age identity on stdin)\n' "$0" >&2; exit 2 ;;
 esac
+# The rehearsal does not fence; its loss window ends when it starts (#2436).
+started_epoch="$(date +%s)"
 [[ ! -t 0 ]] || fail identity_not_on_stdin
 identity="$(cat)"
 [[ "$identity" == *AGE-SECRET-KEY-* ]] || fail identity_invalid
@@ -59,6 +66,9 @@ rclone() { sudo -n docker run --rm --env-file "$tmp_dir/rclone.env" -v "$tmp_dir
 started=$SECONDS
 object="$(rclone lsf "r2:$R2_BUCKET/hourly/$DB/" 2>/dev/null | sort | tail -n 1)"
 [[ -n "$object" ]] || fail no_backup_found
+restore_point_epoch="$(aihub_restore_point_epoch "$object")" || fail restore_point_unparseable
+loss_window_seconds=$((started_epoch - restore_point_epoch))
+(( loss_window_seconds >= 0 )) || fail negative_loss_window
 rclone copyto "r2:$R2_BUCKET/hourly/$DB/$object" "/data/backup.age" 2>/dev/null || fail download
 "$age_bin" -d -i <(printf '%s\n' "$identity") -o "$tmp_dir/backup.dump" "$tmp_dir/backup.age" ||
   fail decrypt
@@ -103,5 +113,5 @@ ahead="$(join "$tmp_dir/restored.txt" "$tmp_dir/live.txt" | awk '$2 > $3' | wc -
 behind="$(join "$tmp_dir/restored.txt" "$tmp_dir/live.txt" | awk '$2 < $3 { printf "%s:%d ", $1, $3 - $2 }')"
 result=ok
 (( missing == 0 && ahead == 0 && tables > 0 )) || result=mismatch
-log_line "rehearsal $DB result=$result object=$object tables=$tables missing_tables=$missing tables_ahead_of_live=$ahead seconds=$((SECONDS - started)) rows_behind_live=${behind:-none}"
+log_line "rehearsal $DB result=$result object=$object restore_point=$(aihub_restore_point_iso "$restore_point_epoch") loss_window_seconds=$loss_window_seconds tables=$tables missing_tables=$missing tables_ahead_of_live=$ahead seconds=$((SECONDS - started)) rows_behind_live=${behind:-none}"
 [[ "$result" == ok ]]

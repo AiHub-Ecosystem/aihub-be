@@ -1696,34 +1696,251 @@ ssh <user>@<host> '~/aihub-be/scripts/ops/backups/restore-postgres-rehearsal.sh 
   < AIHUB-BACKUP-AGE-KEY.txt
 ```
 
-It appends `result=ok|mismatch`, the table count, the rows each table is behind
-the live database (the backup is up to an hour old), and the elapsed seconds
-to `~/aihub-postgres-restore-rehearsal.log`. The elapsed time is the measured
+It appends `result=ok|mismatch`, the selected dump's Restore point (the
+timestamp in its object name) with the measured loss window in seconds, the
+table count, the rows each table is behind the live database (the backup is
+up to an hour old), and the elapsed seconds to
+`~/aihub-postgres-restore-rehearsal.log`. The elapsed time is the measured
 restore time for that database. Run it for both databases at least monthly and
 after any change to the backup job.
 
-A real restore follows the same steps by hand: download the chosen object with
-`rclone`, decrypt it with `age -d -i <key>`, and `pg_restore` it into the target
-database during a maintenance window. Restore over a live database only after
-taking a fresh dump of it, and run `quota:reconcile` afterwards so Redis
-counters match the restored `usage_records`.
+##### Real restore: fence, replace, validate, lift (#2436)
 
-A restore must not make a closed User Account identifiable again
-([ADR-0209](../adr/0209-user-account-closure.md)). Restoring the newest hourly
-dump loses at most the last hour's closures. Before restoring any older dump,
-list the `closed` account IDs in the newest dump you can still read. Before
-admitting traffic, the restore operator runs `user:erase --user <account-id>`
-for each ID that is closed in the restored database. If the restored account
-predates its closure, replay `user:close` by ID with the recorded reason, then
-confirm erasure. Use the [Production operator commands](#closing-a-user-account)
-with an environment configured for the restored database and its retained
-outbox keys. Resolve sole-owner refusals and incomplete erasure before
-admitting traffic.
+A real restore never runs against a live writer. One command fences every
+writer of both tiers, the restored database is built beside the live one and
+swapped in by rename, and traffic reopens only through `lift`, which refuses
+until every checklist step is recorded or waived with a reason, 960 s have
+passed since the last writer stopped, and the replication slots are correct
+([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)
+decision 6). There is no maintenance mode; nginx answers 502 while the fence
+holds. Recovery commands run as one-off containers, never through
+`docker compose exec` into a stopped app container:
 
-When an account to be closed is the only owner of a suspended Organization,
-closure is refused because ownership transfer is refused while suspended.
-Restore the Organization, have the owner transfer ownership, suspend it again,
-then close the account.
+```sh
+cd ~/aihub-be
+sudo -n docker compose --env-file .env.production --profile blue-green --profile sandbox \
+  -f docker-compose.production.yml run --rm --no-deps -T app \
+  scripts/cli/cli.mjs <command> <args>
+```
+
+The image ENTRYPOINT is already `runtime-entrypoint.mjs`, so the command
+names only the CLI target and its arguments.
+
+Use `app-sandbox` instead of `app` for the Sandbox tier. Only the HTTP
+bootstrap starts the email poller and schedulers, and the CLI dispatcher
+never loads it, so a one-off container cannot send email or mutate state
+behind the fence. The database container below is `AIHUB_POSTGRES_CONTAINER`
+from `~/.aihub-backup.env` (default `aihub-db`).
+
+1. **Fence.** Stop every writer before touching the database:
+
+   ```sh
+   ./scripts/ops/backups/restore-fence.sh fence
+   ./scripts/ops/backups/restore-fence.sh status
+   ```
+
+   `fence` writes the marker `.aihub-restore-fence` in the deployment
+   directory, suspends the managed host schedule (draining running jobs),
+   stops every running app slot of both tiers with `docker compose stop`,
+   and records the running services and the writers-stopped time.
+   Postgres, Redis, the Vault agents, PgBouncer and nginx keep running;
+   the app services use `restart: unless-stopped`, so a stopped slot stays
+   down across a host reboot. While the marker exists, the backup job, the
+   host-scheduled wrapper, the container watchdog, the host-job installer
+   (`install`/`restore`) and `blue-green-host.sh` refuse to run, so neither
+   a hand-started backup nor a CD release can write or restart apps
+   mid-restore. `status` shows the fence state, recorded steps, waivers
+   and elapsed time, so a second operator can resume a long restore. The
+   fence covers both tiers even when only one tier's database is restored;
+   the replacement below runs per selected database.
+
+2. **Baseline capture.** Before the restore, capture the usage, quota,
+   Sandbox, idempotency and billing evidence the restore will lose
+   ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)),
+   with the one-off container from the preamble:
+
+   ```sh
+   # restore:evidence ships in #2440; until it exists, waive this step.
+   ./scripts/ops/backups/restore-fence.sh waive baseline-capture --reason '<why>'
+   ```
+
+   When #2440 ships, run its `--capture` mode instead and record the step.
+   The capture reads the live database and Redis while they are still
+   readable; when they are not, #2440 falls back to the latest dump.
+
+3. **Build the restored database beside the live one.** Check free disk
+   first — the cluster temporarily holds a second copy of the database:
+
+   ```sh
+   df -h .
+   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" psql -U postgres -d postgres -Atc \
+     "SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname IN ('aihub', 'aihub_sandbox');"
+   ```
+
+   Download the chosen hourly object with the same pinned `rclone` image and
+   env file `backup-postgres.sh` uses to upload it, then decrypt with `age`:
+   the age identity is read from stdin and never written to the host. Set
+   `DUMP_OBJECT` to the selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name;
+   its timestamp is the Restore point, taken before `pg_dump` started.
+
+   ```sh
+   set -a; source ~/.aihub-backup.env; set +a
+   mkdir -p ~/aihub-restore-work && cd ~/aihub-restore-work
+   printf 'RCLONE_CONFIG_R2_TYPE=s3\nRCLONE_CONFIG_R2_PROVIDER=Cloudflare\n' >rclone.env
+   printf 'RCLONE_CONFIG_R2_ACCESS_KEY_ID=%s\n' "$R2_ACCESS_KEY_ID" >>rclone.env
+   printf 'RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=%s\n' "$R2_SECRET_ACCESS_KEY" >>rclone.env
+   printf 'RCLONE_CONFIG_R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "$R2_ACCOUNT_ID" >>rclone.env
+   sudo -n docker run --rm --env-file rclone.env -v "$PWD:/data" \
+     rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 \
+     copyto "r2:$R2_BUCKET/hourly/aihub/$DUMP_OBJECT" "/data/backup.dump.age"
+   age -d -i <key-file> -o backup.dump backup.dump.age
+   ```
+
+   Create the restore database owned by
+   the tier owner, copy the dump in, filter the table of contents with the
+   proven cutover recipe from step 3 of the cluster cutover above (drop
+   the `pg_stat_statements` extension entries and every
+   `aihub_monitoring` entry), and restore as the tier owner:
+
+   ```sh
+   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" psql -U postgres -d postgres -c \
+     "CREATE DATABASE aihub_restore OWNER aihub_production_owner;"
+   sudo -n docker cp backup.dump "$AIHUB_POSTGRES_CONTAINER:/tmp/backup.dump"
+   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore -l /tmp/backup.dump > toc.txt
+   grep -v 'EXTENSION pg_stat_statements' toc.txt | grep -v 'aihub_monitoring' > toc.filtered
+   sudo -n docker cp toc.filtered "$AIHUB_POSTGRES_CONTAINER:/tmp/toc.filtered"
+   sudo -n docker exec "$AIHUB_POSTGRES_CONTAINER" pg_restore --no-owner --no-acl \
+     --role=aihub_production_owner -L /tmp/toc.filtered -d aihub_restore /tmp/backup.dump
+   ```
+
+   For Sandbox use `aihub_sandbox`, `aihub_sandbox_restore` and
+   `aihub_sandbox_owner`. A clean `pg_restore` exit is part of validation;
+   the live database stays untouched until the swap.
+
+4. **Swap by rename.** On the still-live database, drop its replication
+   slot so WAL cannot accumulate against an orphaned slot, then create the
+   empty publication and a fresh `pgoutput` slot on the restored database
+   (slots do not transfer with a dump; naming follows
+   [email-outbox](email-outbox.md#postgresql-and-vault-setup)):
+
+   ```sql
+   -- on aihub (production), then aihub_sandbox with slot aihub_sandbox_email_delivery
+   SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots
+   WHERE slot_name = 'aihub_email_delivery';
+   -- on aihub_restore:
+   CREATE PUBLICATION aihub_email_delivery;
+   SELECT pg_create_logical_replication_slot('aihub_email_delivery', 'pgoutput');
+   ```
+
+   Terminate connections to both databases, then rename — the swap is
+   fast and reversible until the kept database is dropped:
+
+   ```sql
+   SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+   WHERE datname IN ('aihub', 'aihub_restore') AND pid <> pg_backend_pid();
+   ALTER DATABASE aihub RENAME TO aihub_pre_restore;
+   ALTER DATABASE aihub_restore RENAME TO aihub;
+   ```
+
+   Afterwards reinstall the monitoring SQL as the `postgres` superuser
+   (`ops/monitoring/postgres-snapshot.sql` in `aihub` only and
+   `ops/monitoring/postgres-statements.sql` in each database, as in cutover
+   step 4), re-run provisioning from cutover step 1 so ownership and
+   grants cover the restored objects (it fails closed on ownership), and
+   run the one-off migration for each swapped tier:
+
+   ```sh
+   sudo -n docker compose --env-file .env.production --profile blue-green --profile sandbox \
+     -f docker-compose.production.yml run --rm --no-deps -T migrate
+   sudo -n docker compose --env-file .env.production --profile blue-green --profile sandbox \
+     -f docker-compose.production.yml run --rm --no-deps -T migrate-sandbox
+   ```
+
+   When the `database-pooler` profile is active, restart `pgbouncer`
+   (`docker compose ... restart pgbouncer`) so pooled server connections
+   cannot keep using the pre-restore database.
+
+5. **Validate and record the swap.** Validation is the clean `pg_restore`
+   exit from step 3, successful provisioning and a successful `migrate`.
+   Record per-table row counts in the restore log as evidence (the same
+   count query the rehearsal uses), compared with the kept pre-restore
+   database only when it is readable; the comparison does not block:
+
+   ```sh
+   ./scripts/ops/backups/restore-fence.sh record restore-validate-swap \
+     --restore-point <YYYYMMDDTHHMMSSZ from the dump object name>
+   ```
+
+6. **Reopen checklist, in order.** Run each command with the one-off
+   container from the preamble, then record it; steps whose command does
+   not exist yet can only be waived with a reason, which stays visible in
+   the restore log and is repeated by `lift`:
+
+   - `restore-reapply` — `restore:reapply --since <Restore point ISO>`
+     re-applies restrictive security acts journaled after the Restore
+     point ([ADR-0263](../adr/0263-restores-re-apply-restrictive-security-acts-from-an-off-database-journal.md)).
+     Ships in #2438; waive with a reason until then.
+   - `session-token-reset` — `token:invalidate-all --actor <you>` revokes
+     every Refresh Token and Web Session and invalidates every outstanding
+     password-reset, verification and invitation token (#2437).
+   - `closed-account-reerase` — a restore must not make a closed User
+     Account identifiable again
+     ([ADR-0209](../adr/0209-user-account-closure.md)). List the `closed`
+     account IDs in the restored database (before restoring any older
+     dump, also list them in the newest dump you can still read) and run
+     `user:erase --target <tier> --user <account-id> --reviewed true` for
+     each. If the restored account predates its closure, replay
+     `user:close` by ID with the recorded reason, then confirm erasure.
+     Resolve sole-owner refusals and incomplete erasure before lift. When
+     an account to be closed is the only owner of a suspended
+     Organization, closure is refused because ownership transfer is
+     refused while suspended: restore the Organization, have the owner
+     transfer ownership, suspend it again, then close the account.
+   - `identity-cache-purge` — `identity:cache-purge --actor <you>` (#2437),
+     after the baseline capture so surviving quota counters are captured
+     first ([ADR-0265](../adr/0265-a-restore-accounts-for-lost-usage-quota-sandbox-idempotency-and-billing-evidence.md)).
+   - `email-restore-recover` — runs `email:restore-recover` with
+     `--restore-point <ISO>` and `--apply`, so the restored outbox is
+     resolved before dispatch resumes
+     ([ADR-0264](../adr/0264-a-restored-email-outbox-is-resolved-before-dispatch-resumes.md)).
+     Ships in #2439; waive with a reason until then.
+   - `restore-evidence` — `restore:evidence --apply` plus
+     `quota:reconcile --target <tier> --never-lower true`, so the restored
+     database never lowers a surviving quota counter (#2440). Waive with
+     a reason until #2440 ships.
+
+   Record each step as it completes, for example
+   `./scripts/ops/backups/restore-fence.sh record session-token-reset`.
+
+7. **Lift.** Reopen traffic in one step:
+
+   ```sh
+   ./scripts/ops/backups/restore-fence.sh lift
+   ```
+
+   `lift` refuses until every mandatory step is recorded or waived, at
+   least 960 s (the 900 s User Access JWT lifetime plus 60 s skew) have
+   passed since the last writer stopped — with no waiver — and each kept
+   pre-restore database holds no replication slot while each live database
+   holds exactly one. It then starts exactly the services recorded at
+   fence time, waits for `/health`, removes the marker, restores the host
+   schedule, runs one backup immediately, and appends the Restore point,
+   writers-stopped time, lift time, measured data-loss window, downtime
+   and waivers to `~/aihub-restore.log`, so the achieved RPO and RTO are
+   recorded evidence. Run the usual post-deploy smoke checks after lift
+   (`blue-green-host.sh status` refuses while fenced).
+
+8. **Drop the kept database.** The rename keeps `aihub_pre_restore` (and
+   `aihub_sandbox_pre_restore`) for investigation. Drop each within 7
+   days so unbacked personal data and disk usage do not linger:
+
+   ```sql
+   DROP DATABASE aihub_pre_restore;        -- when aihub was restored
+   DROP DATABASE aihub_sandbox_pre_restore; -- when aihub_sandbox was restored
+   ```
+
+Restoring onto a new cluster instead: role and grant recreation belongs
+to #838 (see the cutover steps above); do not improvise it here.
 
 ## SSH access (#570)
 
