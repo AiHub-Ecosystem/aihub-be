@@ -107,6 +107,10 @@ export class PostgresWritingPracticeGradeRepository
     }));
   }
 
+  async recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
+    await this.insertGrade(this.client, grade);
+  }
+
   async eraseByEndUser(subject: {
     readonly organizationId: string;
     readonly endUserId: string;

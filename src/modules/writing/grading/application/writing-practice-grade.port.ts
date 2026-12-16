@@ -24,6 +24,8 @@ export interface GradeCandidate {
 
 export interface WritingPracticeGradeRepositoryPort {
   insertGrade(transaction: unknown, grade: StoredPracticeGrade): Promise<void>;
+  /** Records a failed provider grade outside a successful completion. */
+  recordFailedGrade(grade: StoredPracticeGrade): Promise<void>;
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
@@ -34,6 +36,36 @@ export interface WritingPracticeGradeRepositoryPort {
     readonly organizationId: string;
     readonly endUserId: string;
   }): Promise<number>;
+}
+
+export function successfulPracticeGrade(
+  grade: StoredPracticeGrade,
+  score: number,
+  feedback: string,
+): StoredPracticeGrade {
+  return {
+    ...grade,
+    outcome: 'succeeded',
+    score,
+    feedback,
+    errorCode: null,
+    errorRetryable: null,
+  };
+}
+
+export function failedPracticeGrade(
+  grade: StoredPracticeGrade,
+  errorCode: string,
+  errorRetryable: boolean,
+): StoredPracticeGrade {
+  return {
+    ...grade,
+    outcome: 'failed',
+    score: null,
+    feedback: null,
+    errorCode,
+    errorRetryable,
+  };
 }
 
 export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(

@@ -149,10 +149,17 @@ describe('SubmitWritingPracticeAttempt', () => {
   it('rejects attempts against a short-writing exercise, which uses the grade route', async () => {
     const { attempts, service } = setup('short_writing');
 
-    await expect(service.execute(submission())).rejects.toMatchObject({
-      code: 'INVALID_REQUEST',
+    const result = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: { reasons: { '1': 'missing_grade' } },
     });
-    expect(attempts.attemptCount).toBe(0);
+    expect(attempts.attemptCount).toBe(1);
   });
 
   it.each([

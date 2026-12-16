@@ -51,8 +51,10 @@ import {
   WritingPracticeExerciseSnapshots,
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import {
+  type StoredPracticeGrade,
   WRITING_PRACTICE_GRADE_REPOSITORY,
   type WritingPracticeGradeRepositoryPort,
+  successfulPracticeGrade,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
   isValidWritingExerciseError,
@@ -303,7 +305,7 @@ export class WritingExerciseController {
             if (identity === undefined) {
               throw internalError('writing practice grade identity is missing');
             }
-            await this.practiceGrades.insertGrade(transaction, {
+            const grade: StoredPracticeGrade = {
               environment: authenticated.environment,
               organizationId: authenticated.organizationId,
               endUserId: identity.userId,
@@ -317,7 +319,15 @@ export class WritingExerciseController {
               errorCode: null,
               errorRetryable: null,
               createdAt: input.created_at,
-            });
+            };
+            await this.practiceGrades.insertGrade(
+              transaction,
+              successfulPracticeGrade(
+                grade,
+                result['score'],
+                result['feedback'],
+              ),
+            );
           },
         }),
       ),

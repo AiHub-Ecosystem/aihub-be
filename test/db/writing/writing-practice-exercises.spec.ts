@@ -74,19 +74,33 @@ beforeEach(async () => {
 });
 
 function providerResult(questionText = 'It is ____.') {
+  const shortWriting = questionText === 'short_writing';
   return {
     data: {
       meta: {
         id: 'provider-1',
-        type: 'gap_filling',
-        instruction: 'Fill the gaps.',
+        type: shortWriting ? 'short_writing' : 'gap_filling',
+        instruction: shortWriting ? 'Rewrite the sentence.' : 'Fill the gaps.',
       },
       exercise: [
-        {
-          questions_no: 1,
-          question_text: questionText,
-          correct: ['increasing'],
-        },
+        shortWriting
+          ? {
+              questions_no: 1,
+              question_text: 'Forests are important.',
+              question_image: null,
+              explanation: 'Use the target collocation.',
+              hint: ['play a vital role'],
+              correct: {
+                sample_answer: 'Forests play a vital role.',
+                ai_grading_rubric: 'Reward accurate collocation.',
+                note: null,
+              },
+            }
+          : {
+              questions_no: 1,
+              question_text: questionText,
+              correct: ['increasing'],
+            },
       ],
       planned_types: ['gap_filling', 'short_writing', 'reorder'],
     },

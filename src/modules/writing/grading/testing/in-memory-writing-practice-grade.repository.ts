@@ -75,6 +75,11 @@ export class InMemoryWritingPracticeGradeRepository
     return Promise.resolve(candidates);
   }
 
+  recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
+    this.insert(grade);
+    return Promise.resolve();
+  }
+
   eraseByEndUser(subject: {
     readonly organizationId: string;
     readonly endUserId: string;

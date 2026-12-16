@@ -475,11 +475,24 @@ const PracticeAttemptVerifiedScoreSchema = Type.Object(
   {
     ...PracticeAttemptResponseBase,
     verified_score: PracticeAttemptScoreSchema,
-    aggregate_tenths: Type.Union([
-      Type.Integer({ minimum: 10, maximum: 100 }),
-      Type.Null(),
-    ]),
-    grade_verification: Type.Union([GradeVerification, Type.Null()]),
+    aggregate_tenths: Type.Null(),
+    grade_verification: Type.Null(),
+    status: Type.Literal('verified'),
+  },
+  { additionalProperties: false },
+);
+
+const PracticeAttemptVerifiedAggregateSchema = Type.Object(
+  {
+    ...PracticeAttemptResponseBase,
+    verified_score: Type.Object(
+      {
+        aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }),
+      },
+      { additionalProperties: false },
+    ),
+    aggregate_tenths: Type.Integer({ minimum: 10, maximum: 100 }),
+    grade_verification: GradeVerification,
     status: Type.Literal('verified'),
   },
   { additionalProperties: false },
@@ -498,6 +511,7 @@ const PracticeAttemptUnverifiedScoreSchema = Type.Object(
 
 export const PracticeAttemptResponseDataSchema = Type.Union([
   PracticeAttemptVerifiedScoreSchema,
+  PracticeAttemptVerifiedAggregateSchema,
   PracticeAttemptUnverifiedScoreSchema,
 ]);
 

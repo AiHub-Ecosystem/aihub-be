@@ -66,10 +66,15 @@ function storedFrom(
     verifiedScore:
       result.verified_score === null
         ? null
-        : {
-            correctCount: result.verified_score.correct_count,
-            total: result.verified_score.total,
-          },
+        : 'correct_count' in result.verified_score
+          ? {
+              correctCount: result.verified_score.correct_count,
+              total: result.verified_score.total,
+            }
+          : {
+              correctCount: Math.round(result.verified_score.aggregate * 10),
+              total: 10,
+            },
     aggregateTenths: result.aggregate_tenths,
     gradeVerification:
       result.grade_verification === null
@@ -113,6 +118,14 @@ export class SubmitWritingPracticeAttempt {
     );
     const grades = this.grades;
     const clock = this.clock;
+    let attempt: PracticeAttemptResponseData | undefined;
+    let shortWriting:
+      | {
+          readonly questionNumbers: readonly number[];
+          readonly answerHashes: Readonly<Record<string, string>>;
+          readonly boundary: Date;
+        }
+      | undefined;
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseData>(
         {
@@ -130,9 +143,52 @@ export class SubmitWritingPracticeAttempt {
             if (!isRecord(result)) {
               throw internalError('practice attempt result is malformed');
             }
+            if (shortWriting !== undefined) {
+              const candidates = await grades.findCandidatesForAttempt(
+                owner,
+                exerciseId,
+                shortWriting.boundary,
+                transaction,
+              );
+              const verification = verifyShortWritingAttempt(
+                shortWriting.questionNumbers,
+                shortWriting.answerHashes,
+                shortWriting.boundary,
+                candidates,
+              );
+              attempt =
+                verification.status === 'verified'
+                  ? {
+                      ...(result as PracticeAttemptResponseData),
+                      verified_score: {
+                        aggregate: verification.aggregateTenths / 10,
+                      },
+                      aggregate_tenths: verification.aggregateTenths,
+                      grade_verification: {
+                        selected_grade_ids:
+                          verification.gradeVerification.selectedGradeIds,
+                        reasons: verification.gradeVerification.reasons,
+                      },
+                      status: 'verified',
+                    }
+                  : {
+                      ...(result as PracticeAttemptResponseData),
+                      verified_score: null,
+                      aggregate_tenths: null,
+                      grade_verification: {
+                        selected_grade_ids:
+                          verification.gradeVerification.selectedGradeIds,
+                        reasons: verification.gradeVerification.reasons,
+                      },
+                      status: 'unverified',
+                    };
+            }
+            if (attempt === undefined) {
+              throw internalError('practice attempt result is missing');
+            }
             await this.attempts.insertAttempt(
               transaction,
-              storedFrom(result as PracticeAttemptResponseData, owner),
+              storedFrom(attempt, owner),
             );
           },
         },
@@ -162,7 +218,7 @@ export class SubmitWritingPracticeAttempt {
             );
           }
           const verified = scoreGapFillingAttempt(questions, body.answers);
-          const attempt = {
+          attempt = {
             attempt_id: randomUUID(),
             exercise_id: exerciseId,
             answers: body.answers,
