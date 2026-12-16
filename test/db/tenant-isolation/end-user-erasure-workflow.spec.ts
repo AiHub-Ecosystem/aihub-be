@@ -328,4 +328,29 @@ describe('end-user erasure workflow', () => {
       lastErrorCode: 'database_unavailable',
     });
   });
+
+  it('sums batch counters but keeps the latest snapshot values', async () => {
+    await start();
+    const [first] = await store.claim('production', 'worker_1', 10);
+    if (first === undefined) throw new Error('expected a claim');
+    await store.record(first, {
+      kind: 'progress',
+      evidence: { erased: 2, pending: 10, checked_at: 'first' },
+    });
+    const [second] = await store.claim('production', 'worker_2', 10);
+    if (second === undefined) throw new Error('expected a claim');
+    await store.record(second, {
+      kind: 'completed',
+      evidence: { erased: 1, pending: 0, checked_at: 'second' },
+    });
+
+    const rows = await pool.query<{ completion_evidence: unknown }>(
+      `SELECT completion_evidence
+       FROM end_user_erasure_steps WHERE operation_id = $1 AND step_name = 'drain'`,
+      [first.operationId],
+    );
+    expect(rows.rows[0]).toEqual({
+      completion_evidence: { erased: 3, pending: 0, checked_at: 'second' },
+    });
+  });
 });

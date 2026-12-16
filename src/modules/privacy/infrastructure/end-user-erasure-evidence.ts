@@ -14,7 +14,9 @@ export function outcomeEvidence(outcome: StepOutcome): Record<string, unknown> {
     : {};
 }
 
-/** Keeps per-batch counts and the latest non-count reason across claims (D6). */
+/** Per-batch counters sum; snapshot fields keep the latest value (D6). */
+const COUNTER_KEYS = new Set(['erased', 'deleted', 'anonymized']);
+
 export function mergeEvidence(
   previous: unknown,
   next: Record<string, unknown>,
@@ -28,7 +30,9 @@ export function mergeEvidence(
   for (const [key, value] of Object.entries(next)) {
     const prior = merged[key];
     merged[key] =
-      typeof value === 'number' && typeof prior === 'number'
+      COUNTER_KEYS.has(key) &&
+      typeof value === 'number' &&
+      typeof prior === 'number'
         ? prior + value
         : value;
   }
