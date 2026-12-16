@@ -199,8 +199,9 @@ function spansOverlap(spans: readonly Span[]): boolean {
  * names a returned option letter, a multiple-choice key contains only
  * returned option letters, and a choose-from-list key equals one returned
  * option. Serves only the general micro-exercise creation path
- * (`requireFiniteChoiceAnswerKeys`); practice creation and attempt scoring
- * both go through `objectiveExerciseKeyError`, which covers these cases.
+ * (`requireFiniteChoiceAnswerKeys`); practice creation
+ * (`objectiveExerciseKeyError`) and attempt scoring (`scoreObjectiveAttempt`)
+ * both validate through `parseExercise`, which covers these cases.
  */
 export function finiteChoiceAnswerKeyError(
   type: ObjectiveExerciseType,
