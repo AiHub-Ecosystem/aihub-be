@@ -166,6 +166,37 @@ describe('local auth domain', () => {
     );
   });
 
+  it('validates password length without allocating an intermediate array', () => {
+    const from = jest.spyOn(Array, 'from');
+    try {
+      expect(() => validatePassword('a'.repeat(129))).toThrow(
+        LocalAuthValidationError,
+      );
+      expect(from).not.toHaveBeenCalled();
+    } finally {
+      from.mockRestore();
+    }
+  });
+
+  it('stops counting as soon as the password exceeds the upper bound', () => {
+    const source = 'a'.repeat(200);
+    let pulled = 0;
+    const counted = {
+      [Symbol.iterator]: () => {
+        const iterator = source[Symbol.iterator]();
+        return {
+          next: () => {
+            pulled += 1;
+            return iterator.next();
+          },
+        };
+      },
+    } as unknown as string;
+
+    expect(() => validatePassword(counted)).toThrow(LocalAuthValidationError);
+    expect(pulled).toBeLessThanOrEqual(PASSWORD_MAX_CODE_POINTS + 1);
+  });
+
   it('counts combining code points without normalizing the password', () => {
     const password = `${'a'.repeat(10)}e\u0301`;
     expect(validatePassword(password)).toBe(password);

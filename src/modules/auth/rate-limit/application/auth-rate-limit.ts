@@ -75,10 +75,12 @@ async function applyRateLimits(
   limits: readonly AuthRateLimit[],
   verb: 'check' | 'consume',
 ): Promise<void> {
-  const decisions: AuthRateLimitDecision[] = [];
-  for (const limit of limits) {
-    decisions.push({ ...(await limiter[verb](limit)), scope: limit.scope });
-  }
+  const decisions: AuthRateLimitDecision[] = await Promise.all(
+    limits.map(async (limit) => ({
+      ...(await limiter[verb](limit)),
+      scope: limit.scope,
+    })),
+  );
   refuseIfRateLimited(decisions);
 }
 

@@ -208,6 +208,39 @@ describe('authentication rate-limit refusals', () => {
     });
   });
 
+  describe('concurrent evaluation', () => {
+    it('starts every dimension before waiting on any of them', async () => {
+      const started: string[] = [];
+      let release!: () => void;
+      const bothStarted = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const limiter: AuthRateLimiterPort = {
+        async check(input) {
+          started.push(input.scope);
+          if (started.length === 2) release();
+          await bothStarted;
+          return { allowed: true };
+        },
+        async consume(input) {
+          started.push(input.scope);
+          if (started.length === 2) release();
+          await bothStarted;
+          return { allowed: true };
+        },
+      };
+
+      const pending = enforceAuthRateLimits(limiter, [IP_LIMIT, EMAIL_LIMIT]);
+      const startedBeforeAnySettled = [...started];
+      // Release any still-pending first dimension so a sequential limiter
+      // resolves cleanly and fails on the assertion instead of hanging.
+      release();
+      await pending;
+
+      expect(startedBeforeAnySettled).toEqual(['login_ip', 'login_email']);
+    });
+  });
+
   describe('the two verbs', () => {
     it('checks every dimension before refusing and consumes none of them', async () => {
       const limiter = new FakeLimiter();

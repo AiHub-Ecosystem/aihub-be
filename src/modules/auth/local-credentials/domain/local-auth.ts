@@ -119,10 +119,15 @@ export function normalizeUsername(value: string): string {
 }
 
 export function isValidPassword(value: string): boolean {
-  const length = Array.from(value).length;
-  return (
-    length >= PASSWORD_MIN_CODE_POINTS && length <= PASSWORD_MAX_CODE_POINTS
-  );
+  let length = 0;
+  const codePoints = value[Symbol.iterator]();
+  while (length <= PASSWORD_MAX_CODE_POINTS) {
+    if (codePoints.next().done === true) {
+      return length >= PASSWORD_MIN_CODE_POINTS;
+    }
+    length += 1;
+  }
+  return false;
 }
 
 export function validatePassword(value: string): string {
