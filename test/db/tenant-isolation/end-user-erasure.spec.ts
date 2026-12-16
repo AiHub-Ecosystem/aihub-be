@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 
+import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
@@ -120,7 +121,9 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     expect(status?.status).toBe('action_required');
 
     const rows = await control.query<{ request_id: string }>(
-      'SELECT request_id FROM idempotency_records ORDER BY request_id',
+      `SELECT request_id FROM idempotency_records
+       WHERE organization_id = ANY($1) ORDER BY request_id`,
+      [[ORG, OTHER_ORG]],
     );
     expect(rows.rows.map((row) => row.request_id)).toEqual([
       'req_b',
@@ -142,7 +145,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
       erasureStepFixture({
         idempotency: {
           countPending: async () => {
-            throw new Error('connection refused');
+            throw databaseUnavailableError();
           },
           eraseBatch: async () => 0,
         },
