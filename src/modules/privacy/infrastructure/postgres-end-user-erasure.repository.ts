@@ -91,6 +91,26 @@ interface ClaimRow {
   readonly fence_started_at: Date;
 }
 
+interface StatusWorkflowRow {
+  readonly operation_id: string;
+  readonly organization_id: string;
+  readonly end_user_id: string;
+  readonly status: WorkflowStatus;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+  readonly completed_at: Date | null;
+}
+
+interface StatusStepRow {
+  readonly environment: ErasureEnvironment;
+  readonly step_name: string;
+  readonly status: ErasureStepStatus;
+  readonly attempts: number;
+  readonly last_error_code: string | null;
+  readonly completion_evidence: unknown;
+  readonly updated_at: Date;
+}
+
 export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   constructor(private readonly client: PrismaClient) {}
 
@@ -315,15 +335,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   async status(
     subject: ErasureSubject,
   ): Promise<EndUserErasureStatus | undefined> {
-    const [workflow] = await queryRows<{
-      operation_id: string;
-      organization_id: string;
-      end_user_id: string;
-      status: WorkflowStatus;
-      created_at: Date;
-      updated_at: Date;
-      completed_at: Date | null;
-    }>(
+    const [workflow] = await queryRows<StatusWorkflowRow>(
       this.client,
       `SELECT operation_id, organization_id, end_user_id, status,
               created_at, updated_at, completed_at
@@ -333,15 +345,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
       [subject.organizationId, subject.endUserId],
     );
     if (workflow === undefined) return undefined;
-    const steps = await queryRows<{
-      environment: ErasureEnvironment;
-      step_name: string;
-      status: ErasureStepStatus;
-      attempts: number;
-      last_error_code: string | null;
-      completion_evidence: unknown;
-      updated_at: Date;
-    }>(
+    const steps = await queryRows<StatusStepRow>(
       this.client,
       `SELECT environment, step_name, status, attempts, last_error_code,
               completion_evidence, updated_at
