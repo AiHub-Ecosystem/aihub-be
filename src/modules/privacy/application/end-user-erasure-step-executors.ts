@@ -1,3 +1,6 @@
+import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
+import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
+import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
 import type {
   EndUserErasureStore,
   ErasureSubject,
@@ -36,10 +39,16 @@ export interface EndUserErasureStoreSteps {
     ): Promise<{ readonly erased: number; readonly pending: number }>;
   };
   readonly speakingJobs: {
-    execute(subject: ErasureSubject, limit: number): Promise<number>;
+    execute(
+      subject: ErasureSubject,
+      limit: number,
+    ): ReturnType<EraseSpeakingGradingJobs['execute']>;
   };
   readonly speakingOwnership: {
-    execute(subject: ErasureSubject, limit: number): Promise<number>;
+    execute(
+      subject: ErasureSubject,
+      limit: number,
+    ): ReturnType<EraseSpeakingResultOwnership['execute']>;
   };
   readonly usage: {
     anonymizeActorBatch(
@@ -48,13 +57,7 @@ export interface EndUserErasureStoreSteps {
     ): Promise<number>;
   };
   readonly practice: {
-    listSubjectUpstreams(
-      subject: ErasureSubject,
-      limit: number,
-    ): Promise<{
-      readonly upstreams: readonly boolean[];
-      readonly truncated: boolean;
-    }>;
+    listSubjectUpstreams: WritingPracticeRoutingPort['listSubjectUpstreams'];
     eraseSubjectAssignments(
       subject: ErasureSubject,
       limit: number,
@@ -147,10 +150,10 @@ export function endUserErasureStepExecutors(
         steps.usage.anonymizeActorBatch(subjectOf(claim), limit),
       ),
     writing_dev_provider: async (claim) => {
-      const { upstreams } = await steps.practice.listSubjectUpstreams(
-        subjectOf(claim),
-        batchSize,
-      );
+      const { upstreams } = await steps.practice.listSubjectUpstreams({
+        ...subjectOf(claim),
+        limit: batchSize,
+      });
       if (!upstreams.includes(true)) {
         return { kind: 'completed', evidence: { used_dev: false } };
       }

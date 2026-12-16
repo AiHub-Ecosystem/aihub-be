@@ -103,7 +103,7 @@ describe('RunEndUserErasureSweep', () => {
     const executed: string[] = [];
     const sweep = new RunEndUserErasureSweep(
       {
-        claim: async () => [claim('drain'), claim('writing_chart_uploads')],
+        claim: async () => [claim('drain'), claim('idempotency_records')],
         record: async (_item, outcome) => {
           outcomes.push(outcome);
           return true;
@@ -114,8 +114,8 @@ describe('RunEndUserErasureSweep', () => {
           executed.push('drain');
           throw new Error('database down');
         },
-        writing_chart_uploads: async () => {
-          executed.push('writing_chart_uploads');
+        idempotency_records: async () => {
+          executed.push('idempotency_records');
           return { kind: 'completed', evidence: {} };
         },
       },
@@ -125,7 +125,7 @@ describe('RunEndUserErasureSweep', () => {
       claimed: 2,
       recorded: 2,
     });
-    expect(executed).toEqual(['drain', 'writing_chart_uploads']);
+    expect(executed).toEqual(['drain', 'idempotency_records']);
     expect(outcomes).toEqual([
       { kind: 'unresolved', errorCode: 'database_unavailable' },
       { kind: 'completed', evidence: {} },
