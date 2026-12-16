@@ -160,7 +160,7 @@ describe('SubmitWritingPracticeAttempt', () => {
       async (_prepared, completionWrite) =>
         completionWrite({
           data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
-        })(undefined),
+        })(undefined, 'reservation-1'),
     );
 
     const result = await service.execute(

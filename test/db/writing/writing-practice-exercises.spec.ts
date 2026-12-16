@@ -1016,6 +1016,72 @@ describe('writing practice exercises (real Postgres)', () => {
     ]);
   });
 
+  it('creates a second grade when a key is reused after its record expired', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const recorder = new RecordWritingPracticeGrade(
+      new PostgresWritingPracticeGradeRepository(client),
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const key = 'db-expired-key';
+    const gradeWith = (feedback: string, requestId: string) =>
+      recorder.run(
+        {
+          owner,
+          exerciseId,
+          questionNo: 1,
+          userAnswer: answer,
+          idempotencyKey: key,
+        },
+        (_prepared, completionWrite) =>
+          new IdempotencyService(idempotency).execute(
+            {
+              organizationId: ORGANIZATION_ID,
+              operation: 'writing.practiceExercises.grades.create',
+              environment: 'sandbox',
+              idempotencyKey: key,
+              actorId: END_USER_ID,
+              requestBody: { exercise_id: exerciseId, question_no: 1 },
+              requestId,
+              timeoutMs: 10_000,
+              signal: new AbortController().signal,
+              deadlineAt: new Date(Date.now() + 10_000),
+              completionWrite,
+            },
+            async () => ({
+              data: { outcome: 'succeeded' as const, score: 8, feedback },
+            }),
+            (value) => value,
+          ),
+      );
+
+    await gradeWith('First answer.', 'req-expired-1');
+    // The 24-hour retention window has passed: the next reuse reclaims the
+    // record and dispatches again, so its grade must not collide with the
+    // first one's ID.
+    await pool.query(
+      `UPDATE idempotency_records SET expires_at = now() - interval '1 second'
+        WHERE organization_id = $1 AND idempotency_key = $2`,
+      [ORGANIZATION_ID, key],
+    );
+    await expect(
+      gradeWith('Regraded answer.', 'req-expired-2'),
+    ).resolves.toMatchObject({
+      result: { data: { outcome: 'succeeded' } },
+    });
+
+    const rows = await pool.query<{ grade_id: string; feedback: string }>(
+      `SELECT grade_id, feedback FROM writing_practice_grades
+        WHERE exercise_id = $1 ORDER BY created_at`,
+      [exerciseId],
+    );
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows.map((row) => row.feedback)).toEqual([
+      'First answer.',
+      'Regraded answer.',
+    ]);
+  });
+
   it('denies another owner and stores nothing', async () => {
     const exerciseId = await prepareShortExercise();
     const attemptsBefore = await pool.query(

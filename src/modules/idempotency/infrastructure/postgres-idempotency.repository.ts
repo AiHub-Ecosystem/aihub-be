@@ -363,7 +363,10 @@ export class PostgresIdempotencyRepository
         requestIdFrom(rows[0]);
         // Same transaction (#2411, ADR-0254 decision 18): when the feature
         // write throws, the completion above rolls back with it.
-        const replacement = await input.inCompletionTransaction?.(transaction);
+        const replacement = await input.inCompletionTransaction?.(
+          transaction,
+          input.requestId,
+        );
         if (replacement !== undefined) {
           await query(REPLACE_RESPONSE_BODY_SQL, [
             replacement,

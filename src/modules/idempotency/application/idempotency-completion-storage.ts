@@ -275,10 +275,13 @@ export class CompletionStorage {
     if (input.completionWrite === undefined) return {};
     const write = input.completionWrite(result);
     return {
-      inCompletionTransaction: async (transaction: unknown) =>
+      inCompletionTransaction: async (
+        transaction: unknown,
+        requestId: string,
+      ) =>
         withSubjectStamp(
           input.operation,
-          await write(transaction),
+          await write(transaction, requestId),
           input.actorId,
         ),
     };

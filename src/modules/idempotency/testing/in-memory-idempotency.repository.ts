@@ -114,7 +114,10 @@ export class InMemoryIdempotencyRepository
       // before the record completes, and its failure leaves the record
       // pending for the storage layer to mark failed. There is no
       // transaction here, so the feature receives no client.
-      const replacement = await input.inCompletionTransaction?.(undefined);
+      const replacement = await input.inCompletionTransaction?.(
+        undefined,
+        input.requestId,
+      );
       existing.state = 'completed';
       // Mirror the Postgres jsonb round-trip: stored Dates read back as
       // ISO strings, exactly as a durable replay delivers them.

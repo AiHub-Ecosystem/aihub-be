@@ -59,7 +59,7 @@ function controllerWithDispatch(providerFailure?: {
         operation: context.operation,
         downstreamMs: 1,
         data: { grade_id: 'grade_1' },
-      })(undefined);
+      })(undefined, 'reservation-1');
     } else if (hooks?.completionWrite !== undefined) {
       await hooks.completionWrite({
         operation: context.operation,
@@ -74,7 +74,7 @@ function controllerWithDispatch(providerFailure?: {
           answer_sha256: 'ab'.repeat(32),
           outcome: 'succeeded',
         },
-      })(undefined);
+      })(undefined, 'reservation-1');
     }
     return {
       operation: context.operation,

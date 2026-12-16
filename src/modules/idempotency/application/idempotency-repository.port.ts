@@ -42,9 +42,14 @@ export interface CompleteIdempotencyInput {
 /**
  * A feature write inside the completion transaction. A non-undefined return
  * replaces the stored response body, so the first response equals every
- * replay; `undefined` keeps the body already stored.
+ * replay; `undefined` keeps the body already stored. The second argument is
+ * the completing reservation's request ID: it is fresh whenever the record
+ * was reclaimed after expiry, so a side record's identity can include it.
  */
-export type CompletionWrite = (transaction: unknown) => Promise<unknown>;
+export type CompletionWrite = (
+  transaction: unknown,
+  requestId: string,
+) => Promise<unknown>;
 
 /** Builds a completion write from the result being stored. */
 export type CompletionWriteFor = (result: unknown) => CompletionWrite;

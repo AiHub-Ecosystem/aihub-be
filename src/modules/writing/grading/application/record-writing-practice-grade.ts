@@ -44,13 +44,19 @@ function gradeIdentity(input: StoredGradeInput): string {
 }
 
 /**
- * The success grade ID is stable for one owner, question, exact answer and
- * key, so a same-key retry replays the stored grade.
+ * The success grade ID is stable for one owner, question, exact answer, key
+ * and idempotency reservation. A retry of the same reservation converges on
+ * the stored grade; a key reused after its record expired is a fresh
+ * reservation, so it creates a new grade instead of colliding with the old
+ * one (ADR-0254 d15, "a new key creates another grade").
  */
-function deriveStoredGradeRecord(input: StoredGradeInput): StoredGradeRecord {
+function deriveStoredGradeRecord(
+  input: StoredGradeInput,
+  requestId: string,
+): StoredGradeRecord {
   return {
     gradeId: createHash('sha256')
-      .update(`success:${gradeIdentity(input)}`)
+      .update(`success:${gradeIdentity(input)}:${requestId}`)
       .digest('hex'),
     answerSha256: answerSha256(input.userAnswer),
   };
@@ -141,7 +147,7 @@ export class RecordWritingPracticeGrade {
       },
     );
     const input: StoredGradeInput = request;
-    const record = deriveStoredGradeRecord(input);
+    const record = deriveStoredGradeRecord(input, '');
     const prepared: StoredGradePreparation = {
       input,
       record,
@@ -155,8 +161,8 @@ export class RecordWritingPracticeGrade {
       },
     };
     const completionWrite: CompletionWriteFor =
-      (result) => async (transaction) =>
-        this.writeGrade(prepared, transaction, result);
+      (result) => async (transaction, requestId) =>
+        this.writeGrade(prepared, transaction, requestId, result);
     try {
       return await execute(prepared, completionWrite);
     } catch (error) {
@@ -170,13 +176,15 @@ export class RecordWritingPracticeGrade {
   private async writeGrade(
     prepared: StoredGradePreparation,
     transaction: unknown,
+    requestId: string,
     result: unknown,
   ): Promise<unknown> {
     const { input } = prepared;
     const graded = requireStoredGradeResult(result);
+    const storedRecord = deriveStoredGradeRecord(input, requestId);
     const stored = await this.grades.insertGrade(
       transaction,
-      succeededGrade(input, prepared.record, graded.data),
+      succeededGrade(input, storedRecord, graded.data),
     );
     return {
       ...graded,
