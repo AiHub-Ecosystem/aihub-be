@@ -137,6 +137,8 @@ export interface CompletionStorageRequest<T> {
   readonly responseDeadlineAt: Date;
   readonly hardDeadlineAt: Date;
   readonly phase: CompletionStoragePhase;
+  /** Reads a stored body the repository returned back into T. */
+  readonly decodeStored: (value: unknown) => T;
 }
 
 /**
@@ -161,6 +163,7 @@ export class CompletionStorage {
       responseDeadlineAt,
       hardDeadlineAt,
       phase,
+      decodeStored,
     } = request;
     phase.storageStarted = true;
     const completion: MeteringEvidenceCompletion = phase.background
@@ -181,7 +184,7 @@ export class CompletionStorage {
           const replacement = await this.repository.complete(completeInput);
           return replacement === undefined
             ? result
-            : (withoutSubjectStamp(input.operation, replacement) as T);
+            : decodeStored(withoutSubjectStamp(input.operation, replacement));
         } finally {
           phase.attemptInFlight = false;
         }

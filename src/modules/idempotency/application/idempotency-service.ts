@@ -240,7 +240,12 @@ export class IdempotencyService implements IdempotencyServicePort {
       }
     }
 
-    return this.executeClaimed(keyedInput, reservation.requestId, work);
+    return this.executeClaimed(
+      keyedInput,
+      reservation.requestId,
+      work,
+      decodeReplay,
+    );
   }
 
   private async reserve(
@@ -257,6 +262,7 @@ export class IdempotencyService implements IdempotencyServicePort {
     input: KeyedIdempotencyExecutionInput,
     requestId: string,
     work: IdempotencyWork<T>,
+    decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<IdempotencyExecution<T>> {
     const remainingResponseMs = input.deadlineAt.getTime() - this.now();
     if (remainingResponseMs <= 0) {
@@ -318,6 +324,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         responseDeadlineAt: input.deadlineAt,
         hardDeadlineAt,
         phase,
+        decodeStored: decodeReplay,
       });
       const storedOutcome = stored.then(
         () => ({ kind: 'stored' }) as const,
@@ -363,6 +370,7 @@ export class IdempotencyService implements IdempotencyServicePort {
           hardDeadlineAt,
           controller,
           hardTimer,
+          decodeReplay,
         );
         throw timeoutError();
       }
@@ -395,6 +403,7 @@ export class IdempotencyService implements IdempotencyServicePort {
     hardDeadlineAt: Date,
     controller: AbortController,
     hardTimer: ReturnType<typeof setTimeout>,
+    decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<void> {
     let succeeded = false;
     let storageError: CompletionStorageError | undefined;
@@ -411,6 +420,7 @@ export class IdempotencyService implements IdempotencyServicePort {
           attemptInFlight: false,
           storageStarted: false,
         },
+        decodeStored: decodeReplay,
       });
       succeeded = true;
     } catch (error) {
