@@ -110,17 +110,12 @@ export function endUserErasureStepExecutors(
   return {
     drain: async (claim) => {
       const databaseNow = await steps.databaseNow();
-      if (
-        claim.fenceStartedAt.getTime() + LONGEST_ROUTE_DEADLINE_MS >
-        databaseNow.getTime()
-      ) {
-        return {
-          kind: 'unresolved',
-          errorCode: 'request_deadline_not_elapsed',
-          notBefore: new Date(
-            claim.fenceStartedAt.getTime() + LONGEST_ROUTE_DEADLINE_MS,
-          ),
-        };
+      const deadline = new Date(
+        claim.fenceStartedAt.getTime() + LONGEST_ROUTE_DEADLINE_MS,
+      );
+      if (deadline.getTime() > databaseNow.getTime()) {
+        // The normal wait for in-flight requests, not a human decision.
+        return { kind: 'held', notBefore: deadline };
       }
       const pending = await steps.idempotency.countPending(subjectOf(claim));
       return pending === 0

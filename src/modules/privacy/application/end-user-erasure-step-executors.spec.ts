@@ -1,3 +1,4 @@
+import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import { erasureStepFixture } from '../../../../test/support/privacy/end-user-erasure-step-fixture';
 
 import { endUserErasureStepExecutors } from './end-user-erasure-step-executors';
@@ -26,6 +27,17 @@ describe('endUserErasureStepExecutors', () => {
     await expect(executors['drain']?.(claim('drain'))).resolves.toMatchObject({
       kind: 'progress',
       evidence: { pending: 1 },
+    });
+  });
+
+  it('holds drain until the longest route deadline has passed', async () => {
+    const executors = endUserErasureStepExecutors(erasureStepFixture());
+
+    await expect(executors['drain']?.(claim('drain'))).resolves.toEqual({
+      kind: 'held',
+      notBefore: new Date(
+        new Date('2026-12-15T12:00:00Z').getTime() + LONGEST_ROUTE_DEADLINE_MS,
+      ),
     });
   });
 

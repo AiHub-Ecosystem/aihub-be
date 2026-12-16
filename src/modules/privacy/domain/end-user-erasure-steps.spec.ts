@@ -66,6 +66,18 @@ describe('end-user erasure step graph', () => {
     expect(runnableSteps(ready, 'sandbox')).toEqual(['usage_records']);
   });
 
+  it('holds usage until the Speaking job steps finish', () => {
+    const ready = withPending([
+      'usage_records',
+      'speaking_grading_jobs',
+      'speaking_result_ownership',
+    ]);
+
+    expect(runnableSteps(ready, 'production')).toEqual([
+      'speaking_grading_jobs',
+    ]);
+  });
+
   it('holds the Sandbox assignment erasure until the Writing provider confirms', () => {
     const sandbox = withPending([
       'writing_practice_assignments',

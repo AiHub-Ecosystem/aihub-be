@@ -300,7 +300,9 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           outcome.kind === 'progress' && outcome.cursor !== undefined
             ? JSON.stringify(outcome.cursor)
             : null,
-          outcome.kind === 'unresolved' ? (outcome.notBefore ?? null) : null,
+          outcome.kind === 'unresolved' || outcome.kind === 'held'
+            ? (outcome.notBefore ?? null)
+            : null,
         ],
       );
       if (rows.length === 0) return false;
