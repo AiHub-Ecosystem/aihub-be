@@ -84,6 +84,7 @@ describe('buildBillingStatement', () => {
           closedAt: new Date(0),
         },
       ],
+      [],
     );
 
     // The undelivered count rides beside the billable total; it changes no
@@ -298,6 +299,7 @@ describe('BillingStatementService.statement close', () => {
         usage: [usageRow('org_a'), usageRow('org_b')],
         adjustments: [],
         closures: [closure('org_a')],
+        organizations: [],
       })),
       closeMonth,
     } as unknown as BillingStatementRepositoryPort;
@@ -321,6 +323,7 @@ describe('BillingStatementService.statement close', () => {
           usage: unknown[];
           adjustments: unknown[];
           closures: unknown[];
+          organizations: unknown[];
         }) => readonly unknown[],
       ) => undefined,
     );
@@ -329,6 +332,7 @@ describe('BillingStatementService.statement close', () => {
         usage: [usageRow('org_b')],
         adjustments: [],
         closures: [],
+        organizations: [],
       })),
       closeMonth,
     } as unknown as BillingStatementRepositoryPort;
@@ -340,13 +344,19 @@ describe('BillingStatementService.statement close', () => {
     const decide = closeMonth.mock.calls[0]?.[3];
 
     expect(
-      decide?.({ usage: [usageRow('org_b')], adjustments: [], closures: [] }),
+      decide?.({
+        usage: [usageRow('org_b')],
+        adjustments: [],
+        closures: [],
+        organizations: [],
+      }),
     ).toMatchObject([{ organizationId: 'org_b', totalRequests: 2 }]);
     expect(
       decide?.({
         usage: [usageRow('org_b')],
         adjustments: [],
         closures: [closure('org_b')],
+        organizations: [],
       }),
     ).toEqual([]);
   });
@@ -362,6 +372,7 @@ describe('BillingStatementService.statement close', () => {
           usage: [usageRow('org_a'), usageRow('org_b'), usageRow('org_c')],
           adjustments: [],
           closures: [],
+          organizations: [],
         })),
         closeMonth: jest.fn(async (_month: unknown, organizationId: string) => {
           attempts.push(organizationId);
@@ -426,6 +437,7 @@ describe('BillingStatementService.statement close', () => {
           usage: [usageRow('org_a'), usageRow('org_b')],
           adjustments: [],
           closures: [],
+          organizations: [],
         })
         .mockRejectedValueOnce(new Error('connection terminated'));
       const error = await close({

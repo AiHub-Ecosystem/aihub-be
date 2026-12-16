@@ -229,12 +229,17 @@ function key(organizationId: string, operation: string): string {
   return `${organizationId}\u0000${operation}`;
 }
 
+/** Code-unit order, so a statement's line and cap order never depends on locale. */
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export function buildBillingStatement(
   month: BillingMonth,
   usage: readonly BillingUsageRow[],
   adjustments: readonly BillingAdjustmentRecord[],
   closures: readonly BillingClosureRecord[],
-  organizations: readonly BillingOrganizationTerms[] = [],
+  organizations: readonly BillingOrganizationTerms[],
 ): BillingStatement {
   const lines = new Map<string, BillingStatementLine>();
   const empty = (organizationId: string, operation: string) => ({
@@ -252,8 +257,13 @@ export function buildBillingStatement(
     excludedNonProduction: 0,
   });
 
+  const served = new Map<string, number>();
   for (const row of usage) {
     const billable = row.billableResponses + row.billableBackgroundCompletions;
+    served.set(
+      row.organizationId,
+      (served.get(row.organizationId) ?? 0) + billable,
+    );
     lines.set(key(row.organizationId, row.operation), {
       ...empty(row.organizationId, row.operation),
       billableRequests: billable,
@@ -280,7 +290,8 @@ export function buildBillingStatement(
   }
   const billed = new Map<string, number>();
   for (const line of [...lines.values()].sort((a, b) =>
-    key(a.organizationId, a.operation).localeCompare(
+    compareStrings(
+      key(a.organizationId, a.operation),
       key(b.organizationId, b.operation),
     ),
   )) {
@@ -299,18 +310,9 @@ export function buildBillingStatement(
     });
   }
 
-  const served = new Map<string, number>();
-  for (const row of usage) {
-    served.set(
-      row.organizationId,
-      (served.get(row.organizationId) ?? 0) +
-        row.billableResponses +
-        row.billableBackgroundCompletions,
-    );
-  }
   const overQuota: BillingOverQuota[] = [];
   for (const [organizationId, quota] of [...quotas.entries()].sort(([a], [b]) =>
-    a.localeCompare(b),
+    compareStrings(a, b),
   )) {
     const servedRequests = served.get(organizationId) ?? 0;
     if (servedRequests > quota) {
@@ -334,7 +336,8 @@ export function buildBillingStatement(
   }
 
   const sorted = [...lines.values()].sort((a, b) =>
-    key(a.organizationId, a.operation).localeCompare(
+    compareStrings(
+      key(a.organizationId, a.operation),
       key(b.organizationId, b.operation),
     ),
   );
@@ -390,7 +393,7 @@ export function buildBillingStatement(
     overQuota,
     adjustments,
     closed: [...closedBy.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => compareStrings(a, b))
       .map(([organizationId, value]) => ({ organizationId, ...value })),
     differences,
   };

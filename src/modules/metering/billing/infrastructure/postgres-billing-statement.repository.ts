@@ -323,16 +323,13 @@ async function readOrganizationTerms(
   return rows.map((row) => {
     const quota = row['monthly_request_quota'];
     const hardStop = row['hard_stop_on_quota'];
-    if (
-      (quota !== null &&
-        (typeof quota !== 'number' || !Number.isSafeInteger(quota))) ||
-      typeof hardStop !== 'boolean'
-    ) {
-      throw internalError('billing field organization terms is invalid');
+    if (typeof hardStop !== 'boolean') {
+      throw internalError('billing field hard_stop_on_quota is invalid');
     }
     return {
       organizationId: text(row['id'], 'id'),
-      monthlyRequestQuota: quota,
+      monthlyRequestQuota:
+        quota === null ? null : count(quota, 'monthly_request_quota'),
       hardStopOnQuota: hardStop,
     };
   });

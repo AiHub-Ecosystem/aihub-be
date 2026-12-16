@@ -1,14 +1,13 @@
 import {
-  type BillingUsageRow,
+  type BillingStatementRepositoryPort,
   parseBillingMonth,
-} from '@/modules/metering/billing/application/billing-statement';
-import type { BillingStatementRepositoryPort } from '@/modules/metering/public/billing-statement';
+} from '@/modules/metering/public/billing-statement';
 import {
   formatBillingStatement,
   runBillingStatementCommand,
 } from './billing-statement';
 
-const usageRow = (organizationId: string): BillingUsageRow => ({
+const usageRow = (organizationId: string) => ({
   organizationId,
   operation: 'writing.task2.grade',
   billableResponses: 2,
