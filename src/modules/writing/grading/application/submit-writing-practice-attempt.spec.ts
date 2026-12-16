@@ -17,7 +17,10 @@ const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const EXERCISE_ID = deriveWritingPracticeExerciseId(owner, SESSION_ID, 1);
 const NOW = new Date('2026-12-15T06:00:01.000Z');
 
-function setup(exerciseType = 'gap_filling') {
+function setup(
+  exerciseType = 'gap_filling',
+  exerciseRows?: readonly unknown[],
+) {
   const exercises = new InMemoryWritingPracticeExerciseRepository();
   exercises.insert({
     ...owner,
@@ -26,12 +29,13 @@ function setup(exerciseType = 'gap_filling') {
     exerciseIndex: 1,
     meta: { id: 'provider-1', type: exerciseType, instruction: 'Fill.' },
     exercise:
-      exerciseType === 'gap_filling'
+      exerciseRows ??
+      (exerciseType === 'gap_filling'
         ? [
             { questions_no: 1, correct: ['increases'] },
             { questions_no: 2, correct: ['organise', 'organize'] },
           ]
-        : [{ questions_no: 1, correct: { sample_answer: 'x' } }],
+        : [{ questions_no: 1, correct: { sample_answer: 'x' } }]),
     plannedTypes: ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
@@ -144,6 +148,150 @@ describe('SubmitWritingPracticeAttempt', () => {
 
     await expect(service.execute(submission())).rejects.toMatchObject({
       code: 'INVALID_REQUEST',
+    });
+    expect(attempts.attemptCount).toBe(0);
+  });
+
+  it.each([
+    [
+      'multiple_choice_single',
+      [
+        {
+          questions_no: 1,
+          options: { A: 'is', B: 'are', C: 'were', D: 'be' },
+          correct: 'A',
+        },
+      ],
+      { '1': 'A' },
+      1,
+    ],
+    [
+      'multiple_choice_multiple',
+      [
+        {
+          questions_no: 1,
+          options: { A: 'is', B: 'are', C: 'has', D: 'have' },
+          correct: ['B', 'D'],
+        },
+      ],
+      { '1': ['D', 'B'] },
+      1,
+    ],
+    [
+      'choose_from_list',
+      [{ questions_no: 1, options: ['one', 'two'], correct: 'two' }],
+      { '1': 'one' },
+      0,
+    ],
+    [
+      'annotation',
+      [
+        {
+          questions_no: 1,
+          text_for_annotation: 'Sales 📈 was rising.',
+          correct: ['was rising'],
+        },
+      ],
+      { '1': [{ start: 9, end: 19 }] },
+      1,
+    ],
+    [
+      'reorder',
+      [
+        {
+          questions_no: 1,
+          options: ['first', 'second', 'third'],
+          correct: 'B-A-C',
+        },
+      ],
+      { '1': ['B', 'A', 'C'] },
+      1,
+    ],
+  ] as const)(
+    'verifies a %s attempt from the retained key',
+    async (type, rows, answers, correctCount) => {
+      const { attempts, service } = setup(type, rows);
+
+      const result = await service.execute(submission({ answers }));
+
+      expect(result.verified_score).toEqual({
+        correct_count: correctCount,
+        total: rows.length,
+      });
+      expect(attempts.attemptCount).toBe(1);
+    },
+  );
+
+  it.each([
+    [
+      'multiple_choice_single',
+      [
+        {
+          questions_no: 1,
+          options: { A: 'is', B: 'are', C: 'were', D: 'be' },
+          correct: 'A',
+        },
+      ],
+      { '1': 'E' },
+    ],
+    [
+      'multiple_choice_multiple',
+      [
+        {
+          questions_no: 1,
+          options: { A: 'is', B: 'are' },
+          correct: ['B'],
+        },
+      ],
+      { '1': ['B', 'B'] },
+    ],
+    [
+      'choose_from_list',
+      [{ questions_no: 1, options: ['one', 'two'], correct: 'two' }],
+      { '1': 'three' },
+    ],
+    [
+      'annotation',
+      [
+        {
+          questions_no: 1,
+          text_for_annotation: 'Sales was rising.',
+          correct: ['was rising'],
+        },
+      ],
+      { '1': [{ start: 5, end: 5 }] },
+    ],
+    [
+      'reorder',
+      [
+        {
+          questions_no: 1,
+          options: ['first', 'second'],
+          correct: 'B-A',
+        },
+      ],
+      { '1': ['B'] },
+    ],
+  ] as const)(
+    'rejects a malformed %s submission before storing',
+    async (type, rows, answers) => {
+      const { attempts, service } = setup(type, rows);
+
+      await expect(
+        service.execute(submission({ answers })),
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(attempts.attemptCount).toBe(0);
+    },
+  );
+
+  it('refuses an unusable retained answer key as a contract failure', async () => {
+    const { attempts, service } = setup('choose_from_list', [
+      { questions_no: 1, options: ['one', 'two'], correct: 'three' },
+    ]);
+
+    await expect(service.execute(submission())).rejects.toMatchObject({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      retryable: false,
     });
     expect(attempts.attemptCount).toBe(0);
   });
