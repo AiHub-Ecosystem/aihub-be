@@ -396,16 +396,35 @@ const PracticeAttemptScoreSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** One annotation highlight: UTF-16 offsets into `text_for_annotation`. */
+export const PracticeAnnotationSpanSchema = Type.Object(
+  {
+    start: Type.Integer({ minimum: 0 }),
+    end: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
 /**
  * Submitted answers keyed by `questions_no` as a decimal string (ADR-0254
- * decision 11 and the practice grading vectors). Gap-filling values are the
- * learner's strings; later objective types widen the value shape under a
- * new contract version rather than overloading this one silently.
+ * decision 11 and the practice grading vectors): a string for gap filling,
+ * choose-from-list and single choice, an array of letters for multiple
+ * choice and reorder, and an array of spans for annotation. The retained
+ * exercise decides which shape a question accepts; the server rejects any
+ * other with `400 INVALID_REQUEST` and a field path.
  */
 const PracticeAttemptAnswersSchema = Type.Record(
   Type.String({ pattern: '^[1-9][0-9]*$' }),
-  Type.String({ maxLength: 2_000 }),
-  { maxProperties: 200 },
+  Type.Union([
+    Type.String({ maxLength: 2_000 }),
+    Type.Array(Type.String({ minLength: 1, maxLength: 2 }), {
+      maxItems: 200,
+    }),
+    Type.Array(PracticeAnnotationSpanSchema, { maxItems: 200 }),
+  ]),
+  // Closed so a non-canonical key such as "01" is rejected with a field path
+  // instead of being silently dropped by parsing.
+  { additionalProperties: false, maxProperties: 200 },
 );
 
 /**

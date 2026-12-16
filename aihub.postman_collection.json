@@ -4817,7 +4817,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"answers\": {\n    \"1\": \"increases\"\n  },\n  \"reported_score\": {\n    \"correct_count\": 1,\n    \"total\": 10\n  },\n  \"duration_ms\": 42000\n}",
+              "raw": "{\n  \"answers\": {\n    \"1\": \"increases\",\n    \"2\": [\n      \"B\",\n      \"D\"\n    ],\n    \"3\": [\n      {\n        \"start\": 9,\n        \"end\": 19\n      }\n    ]\n  },\n  \"reported_score\": {\n    \"correct_count\": 1,\n    \"total\": 10\n  },\n  \"duration_ms\": 42000\n}",
               "options": {
                 "raw": {
                   "language": "json"

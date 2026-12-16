@@ -9,6 +9,26 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.27.0] - 2026-12-16
+
+### Changed
+
+- `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` now
+  accepts attempts for all six objective exercise types: multiple choice
+  (single and multiple), choose from list, gap filling, annotation and
+  reorder (#2413). The server verifies each attempt from the retained
+  exercise snapshot and answer key, keyed by `question_no`. Only the new
+  objective types can carry array answers: `answers` values are an array of
+  option letters for multiple choice and reorder, and an array of
+  `{ start, end }` annotation spans for annotation. `gap_filling` answers
+  stay strings exactly as in 2.26.0, with the same normalization and
+  alternatives rule. Unanswered questions stay in the denominator, and a
+  malformed answer is `400 INVALID_REQUEST` with a field path. The response
+  `answers` value widened from a string to the same union; the change is
+  accepted under ADR-0254 because before this release the attempt route
+  refused every non-gap-filling type with `400`, so no client ever
+  received an array-valued answer.
+
 ## [2.26.0] - 2026-12-16
 
 ### Changed

@@ -227,7 +227,13 @@ export function writingV2Folder(): Record<string, unknown> {
             mode: 'raw',
             raw: JSON.stringify(
               {
-                answers: { '1': 'increases' },
+                // Per-type answer shapes: a gap-filling string, option letters
+                // for multiple choice or reorder, and spans for annotation.
+                answers: {
+                  '1': 'increases',
+                  '2': ['B', 'D'],
+                  '3': [{ start: 9, end: 19 }],
+                },
                 reported_score: { correct_count: 1, total: 10 },
                 duration_ms: 42000,
               },

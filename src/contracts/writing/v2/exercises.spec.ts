@@ -97,6 +97,20 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
       { ...valid, answers: [{ question_no: 1, answer: 'increases' }] },
     ],
     ['wrong answer type', { ...valid, answers: { '1': 42 } }],
+    ['null answer', { ...valid, answers: { '1': null } }],
+    ['non-canonical question key', { ...valid, answers: { '01': 'A' } }],
+    [
+      'span with an unknown field',
+      { ...valid, answers: { '1': [{ start: 0, end: 4, text: 'Sales' }] } },
+    ],
+    [
+      'span with a negative offset',
+      { ...valid, answers: { '1': [{ start: -1, end: 4 }] } },
+    ],
+    [
+      'span with a fractional offset',
+      { ...valid, answers: { '1': [{ start: 0.5, end: 4 }] } },
+    ],
     ['negative duration', { ...valid, duration_ms: -1 }],
     [
       'negative reported count',
@@ -105,6 +119,25 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
     ['extra field', { ...valid, guessed_score: 10 }],
   ] as const)('rejects %s', (_label, body) => {
     expect(Value.Check(SubmitPracticeAttemptRequestSchema, body)).toBe(false);
+  });
+
+  it.each([
+    ['single choice', { '1': 'A' }],
+    ['multiple choice', { '1': ['B', 'D'] }],
+    ['reorder', { '1': ['B', 'A', 'D', 'C'] }],
+    [
+      'annotation',
+      {
+        '1': [
+          { start: 9, end: 19 },
+          { start: 32, end: 42 },
+        ],
+      },
+    ],
+  ])('accepts %s answers', (_label, answers) => {
+    expect(Value.Check(SubmitPracticeAttemptRequestSchema, { answers })).toBe(
+      true,
+    );
   });
 });
 

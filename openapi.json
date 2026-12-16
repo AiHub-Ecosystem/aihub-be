@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.26.0"
+    "version": "2.27.0"
   },
   "servers": [
     {
@@ -16795,7 +16795,7 @@
       "post": {
         "operationId": "writing.practiceExercises.attempts.create",
         "summary": "Submit a Writing practice-session attempt",
-        "description": "Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained answer key and returns the verified score beside the separately stored reported score. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.",
+        "description": "Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained exercise snapshot and answer key for every objective type and returns the verified score beside the separately stored reported score. `answers` is keyed by `question_no`: a string for gap filling, choose-from-list and single choice; an array of option letters for multiple choice and reorder; an array of `{ start, end }` UTF-16 spans for annotation. A malformed answer, an unknown question number or an out-of-range value is `400 INVALID_REQUEST` with a field path. Unanswered questions stay in the denominator. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.",
         "x-identity-scope": "user",
         "x-required-scope": "writing.exercise",
         "x-idempotency": "required",
@@ -16843,12 +16843,45 @@
                 "required": ["answers"],
                 "properties": {
                   "answers": {
+                    "additionalProperties": false,
                     "maxProperties": 200,
                     "type": "object",
                     "patternProperties": {
                       "^[1-9][0-9]*$": {
-                        "maxLength": 2000,
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "maxLength": 2000,
+                            "type": "string"
+                          },
+                          {
+                            "maxItems": 200,
+                            "type": "array",
+                            "items": {
+                              "minLength": 1,
+                              "maxLength": 2,
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "maxItems": 200,
+                            "type": "array",
+                            "items": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": ["start", "end"],
+                              "properties": {
+                                "start": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "end": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
+                            }
+                          }
+                        ]
                       }
                     }
                   },
@@ -16924,15 +16957,47 @@
                           "type": "string"
                         },
                         "answers": {
+                          "additionalProperties": true,
                           "maxProperties": 200,
                           "type": "object",
                           "patternProperties": {
                             "^[1-9][0-9]*$": {
-                              "maxLength": 2000,
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "maxLength": 2000,
+                                  "type": "string"
+                                },
+                                {
+                                  "maxItems": 200,
+                                  "type": "array",
+                                  "items": {
+                                    "minLength": 1,
+                                    "maxLength": 2,
+                                    "type": "string"
+                                  }
+                                },
+                                {
+                                  "maxItems": 200,
+                                  "type": "array",
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": ["start", "end"],
+                                    "properties": {
+                                      "start": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "end": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
                             }
-                          },
-                          "additionalProperties": true
+                          }
                         },
                         "reported_score": {
                           "anyOf": [
