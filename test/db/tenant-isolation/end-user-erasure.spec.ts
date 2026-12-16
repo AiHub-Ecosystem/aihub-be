@@ -7,10 +7,10 @@ import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-u
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 
+import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import { SHARED_OPERATION } from './fixtures';
 
 const ORG = 'org_e2e_erasure';
 const OTHER_ORG = 'org_e2e_erasure_other';
@@ -53,29 +53,6 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     );
   });
 
-  async function record(
-    requestId: string,
-    subject: typeof SUBJECT,
-  ): Promise<void> {
-    const input = {
-      organizationId: subject.organizationId,
-      operation: SHARED_OPERATION,
-      actorScope: subject.endUserId,
-      endUserId: subject.endUserId,
-      idempotencyKey: `key_${requestId}`,
-      fingerprintHex: 'a'.repeat(64),
-      requestId,
-      expiresAt: new Date(Date.now() + 86_400_000),
-    };
-    await idempotency.reserve(input);
-    await idempotency.complete({
-      ...input,
-      responseStatus: 200,
-      responseBody: { marker: requestId },
-      meteringEvidence: { actorId: subject.endUserId },
-    });
-  }
-
   it('fences only A, converges both environments, and leaves B and another Organization intact', async () => {
     const started = await store.start({
       ...SUBJECT,
@@ -86,9 +63,13 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     await expect(store.isFenced(OTHER_SUBJECT)).resolves.toBe(false);
     await expect(store.isFenced(SAME_ID_OTHER_ORG)).resolves.toBe(false);
 
-    await record('req_a', SUBJECT);
-    await record('req_b', OTHER_SUBJECT);
-    await record('req_other_org', SAME_ID_OTHER_ORG);
+    await completedIdempotencyRecord(idempotency, 'req_a', SUBJECT);
+    await completedIdempotencyRecord(idempotency, 'req_b', OTHER_SUBJECT);
+    await completedIdempotencyRecord(
+      idempotency,
+      'req_other_org',
+      SAME_ID_OTHER_ORG,
+    );
     const steps = endUserErasureStepExecutors(
       erasureStepFixture({
         idempotency: idempotencyErasure,

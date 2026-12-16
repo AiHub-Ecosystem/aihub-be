@@ -9,10 +9,10 @@ import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-us
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 
+import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-import { SHARED_OPERATION } from './fixtures';
 
 // #2259: drives the real sweep over the real idempotency and workflow stores
 // for both tiers, with only the subject stores faked per step.
@@ -72,29 +72,6 @@ describe('end-user erasure sweep with real stores', () => {
     );
   });
 
-  async function record(
-    requestId: string,
-    subject: typeof SUBJECT,
-  ): Promise<void> {
-    const input = {
-      organizationId: subject.organizationId,
-      operation: SHARED_OPERATION,
-      actorScope: subject.endUserId,
-      endUserId: subject.endUserId,
-      idempotencyKey: `key_${requestId}`,
-      fingerprintHex: 'a'.repeat(64),
-      requestId,
-      expiresAt: new Date(Date.now() + 86_400_000),
-    };
-    await idempotency.reserve(input);
-    await idempotency.complete({
-      ...input,
-      responseStatus: 200,
-      responseBody: { marker: requestId },
-      meteringEvidence: { actorId: subject.endUserId },
-    });
-  }
-
   function steps(overrides: Parameters<typeof erasureStepFixture>[0] = {}) {
     return endUserErasureStepExecutors(
       erasureStepFixture({
@@ -149,9 +126,13 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'real-store-proof',
       requestedBy: 'operator',
     });
-    await record('req_a', SUBJECT);
-    await record('req_b', otherUser);
-    await record('req_other_org', SAME_ID_OTHER_ORG);
+    await completedIdempotencyRecord(idempotency, 'req_a', SUBJECT);
+    await completedIdempotencyRecord(idempotency, 'req_b', otherUser);
+    await completedIdempotencyRecord(
+      idempotency,
+      'req_other_org',
+      SAME_ID_OTHER_ORG,
+    );
 
     await sweepAll(steps());
 
@@ -172,7 +153,7 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'retry-proof',
       requestedBy: 'operator',
     });
-    await record('req_retry', SUBJECT);
+    await completedIdempotencyRecord(idempotency, 'req_retry', SUBJECT);
     let failures = 1;
     const flaky = steps({
       idempotency: {
@@ -201,7 +182,7 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'crash-proof',
       requestedBy: 'operator',
     });
-    await record('req_crash', SUBJECT);
+    await completedIdempotencyRecord(idempotency, 'req_crash', SUBJECT);
     const [crashed] = await store.claim('production', 'dead-worker', 1);
     if (crashed === undefined) throw new Error('expected a claim');
     // The worker dies: no record() arrives and the lease expires.
