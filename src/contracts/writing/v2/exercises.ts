@@ -458,6 +458,19 @@ const PracticeAttemptResponseBase = {
   server_receipt_time: Type.String({ minLength: 1 }),
 } as const;
 
+const GradeVerificationReasons = Type.Record(
+  Type.String(),
+  Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
+);
+
+const GradeVerification = Type.Object(
+  {
+    selected_grade_ids: Type.Record(Type.String(), Type.String()),
+    reasons: GradeVerificationReasons,
+  },
+  { additionalProperties: false },
+);
+
 const PracticeAttemptVerifiedScoreSchema = Type.Object(
   {
     ...PracticeAttemptResponseBase,
@@ -466,16 +479,7 @@ const PracticeAttemptVerifiedScoreSchema = Type.Object(
       Type.Integer({ minimum: 10, maximum: 100 }),
       Type.Null(),
     ]),
-    grade_verification: Type.Union([
-      Type.Object(
-        {
-          selected_grade_ids: Type.Record(Type.String(), Type.String()),
-          reasons: Type.Record(Type.String(), Type.String()),
-        },
-        { additionalProperties: false },
-      ),
-      Type.Null(),
-    ]),
+    grade_verification: Type.Union([GradeVerification, Type.Null()]),
     status: Type.Literal('verified'),
   },
   { additionalProperties: false },
@@ -486,19 +490,7 @@ const PracticeAttemptUnverifiedScoreSchema = Type.Object(
     ...PracticeAttemptResponseBase,
     verified_score: Type.Null(),
     aggregate_tenths: Type.Null(),
-    grade_verification: Type.Object(
-      {
-        selected_grade_ids: Type.Record(Type.String(), Type.String()),
-        reasons: Type.Record(
-          Type.String(),
-          Type.Union([
-            Type.Literal('missing_grade'),
-            Type.Literal('grade_failed'),
-          ]),
-        ),
-      },
-      { additionalProperties: false },
-    ),
+    grade_verification: GradeVerification,
     status: Type.Literal('unverified'),
   },
   { additionalProperties: false },

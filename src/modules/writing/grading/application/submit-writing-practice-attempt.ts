@@ -113,26 +113,28 @@ export class SubmitWritingPracticeAttempt {
     );
     const grades = this.grades;
     const clock = this.clock;
-    const execution = await this.idempotency.execute(
-      {
-        organizationId: owner.organizationId,
-        operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
-        environment: idempotencyEnvironment(owner.environment),
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        actorId: owner.endUserId,
-        requestBody: { exercise_id: exerciseId, ...body },
-        requestId: input.requestId,
-        timeoutMs: input.timeoutMs,
-        signal: input.signal,
-        deadlineAt: input.deadlineAt,
-        completionWrite: (result) => async (transaction: unknown) => {
-          if (!isRecord(result)) {
-            throw internalError('practice attempt result is malformed');
-          }
-          await this.attempts.insertAttempt(
-            transaction,
-            storedFrom(result as PracticeAttemptResponseData, owner),
-          );
+    const execution =
+      await this.idempotency.execute<PracticeAttemptResponseData>(
+        {
+          organizationId: owner.organizationId,
+          operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+          environment: idempotencyEnvironment(owner.environment),
+          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+          actorId: owner.endUserId,
+          requestBody: { exercise_id: exerciseId, ...body },
+          requestId: input.requestId,
+          timeoutMs: input.timeoutMs,
+          signal: input.signal,
+          deadlineAt: input.deadlineAt,
+          completionWrite: (result) => async (transaction: unknown) => {
+            if (!isRecord(result)) {
+              throw internalError('practice attempt result is malformed');
+            }
+            await this.attempts.insertAttempt(
+              transaction,
+              storedFrom(result as PracticeAttemptResponseData, owner),
+            );
+          },
         },
       },
       async () => {
@@ -140,8 +142,8 @@ export class SubmitWritingPracticeAttempt {
         const type = snapshot.meta['type'];
         if (type === 'short_writing') {
           const questions =
-            snapshot.exercise as unknown as ShortWritingQuestion[];
-          const errorPath = shortWritingAnswerError(questions, body.answers);
+            snapshot.exercise as unknown as GapFillingQuestion[];
+          const errorPath = gapFillingAnswerError(questions, body.answers);
           if (errorPath !== undefined) {
             throw invalidRequest(
               undefined,
@@ -159,29 +161,18 @@ export class SubmitWritingPracticeAttempt {
               'completed_at',
             );
           }
-          const serverReceiptTime = clock();
-          const answerHashes = Object.fromEntries(
-            Object.entries(body.answers).map(([key, answer]) => [
-              key,
-              sha256(answer),
-            ]),
-          );
-          const candidates = await grades.findCandidatesForAttempt(
-            owner,
-            exerciseId,
-            serverReceiptTime,
-          );
-          const verification = verifyShortWritingAttempt(
-            questions.map((question) => question.questions_no),
-            answerHashes,
-            serverReceiptTime,
-            candidates,
-          );
-          const common = {
+          const verified = scoreGapFillingAttempt(questions, body.answers);
+          const attempt = {
             attempt_id: randomUUID(),
             exercise_id: exerciseId,
             answers: body.answers,
             reported_score: body.reported_score ?? null,
+            verified_score: {
+              correct_count: verified.correctCount,
+              total: verified.total,
+            },
+            aggregate_tenths: null,
+            grade_verification: null,
             duration_ms: body.duration_ms ?? null,
             completed_at: body.completed_at ?? null,
             server_receipt_time: serverReceiptTime.toISOString(),
