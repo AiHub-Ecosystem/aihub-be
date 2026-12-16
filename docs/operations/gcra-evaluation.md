@@ -68,7 +68,7 @@ The harness deletes only its own key prefixes and runs `SCRIPT FLUSH` against th
 
 ## Measurements
 
-Measured 2026-12-16 on a loopback Docker Redis 7.4.12 container from a developer Windows machine (12th Gen Intel Core i5-12450H, Bun 1.4.6-canary.1, Node compatibility v26.12.1 reported by Bun). This is a local command-execution comparison, not a production capacity estimate: production reaches Redis over a host network with a measured ~100 ms p95 round trip (see [redis round trip](redis-round-trip.md)), which dominates the per-command difference. The same harness is runnable on the GitHub-hosted runner through the `GCRA rate-limit evaluation` workflow.
+Measured 2026-12-16 on GitHub Actions `ubuntu-24.04` (run [49764455738](https://github.com/AiHub-Ecosystem/aihub-be/actions/runs/49764455738), 4 vCPU Intel Xeon Platinum 8573C, Bun 1.4.6-canary.1) against the isolated Redis 7.4.12 service container through the `GCRA rate-limit evaluation` workflow. This is a loopback command-execution comparison, not a production capacity estimate: production reaches Redis over a host network with a measured ~100 ms p95 round trip (see [redis round trip](redis-round-trip.md)), which dominates the per-command difference.
 
 ### Memory
 
@@ -76,11 +76,11 @@ Measured 2026-12-16 on a loopback Docker Redis 7.4.12 container from a developer
 
 | Format              | avg `MEMORY USAGE` per key (bytes) | total key bytes (2,000 keys) | `used_memory` delta (bytes) | sample TTL (s) |
 | ------------------- | ---------------------------------: | ---------------------------: | --------------------------: | -------------: |
-| fixed-window hash   |                              104.0 |                      208,000 |                     311,880 |            112 |
-| GCRA string         |                               72.0 |                      143,920 |                     221,816 |             22 |
-| difference for GCRA |                              -32.0 |                      -64,080 |                     -90,064 |            -90 |
+| fixed-window hash   |                              104.0 |                      208,000 |                     303,024 |            120 |
+| GCRA string         |                               72.0 |                      143,920 |                     224,552 |             30 |
+| difference for GCRA |                              -32.0 |                      -64,080 |                     -78,472 |            -90 |
 
-Per-key `MEMORY USAGE` is identical across repeated runs: 104.0 against 72.0 bytes/key, a 30.8% reduction. The previously suggested greater-than-70% saving is not reproduced for this workload. `used_memory` deltas include allocator overhead and move between runs (297,080-311,880 bytes for fixed, 216,416-221,816 for GCRA); the per-key figure is the stable comparison. Sample TTLs show the GCRA key expiring at its TAT (30 s after one request at limit 2 rpm) while the fixed hash keeps its 120 s expiry.
+Per-key `MEMORY USAGE` is stable across runs and hosts: 104.0 against 72.0 bytes/key, a 30.8% reduction (32 bytes/key). The previously suggested greater-than-70% saving is not reproduced for this workload. `used_memory` deltas include allocator overhead and move between runs (297,080-311,880 bytes for fixed, 216,416-224,552 for GCRA); the per-key figure is the stable comparison. Sample TTLs show the GCRA key expiring at its TAT (30 s after one request at limit 2 rpm) while the fixed hash keeps its 120 s expiry.
 
 ### Latency, Redis CPU and commands
 
@@ -88,23 +88,23 @@ Allow-path workload: 1,000 keys, limit 600 rpm, 20,000 sequential consumes in a 
 
 | Scenario                 | Format       | Pass |   Ops | Allowed | Refused | p50 ms | p95 ms | p99 ms | mean ms | operations/s | Redis CPU µs/op | commands/op |
 | ------------------------ | ------------ | ---: | ----: | ------: | ------: | -----: | -----: | -----: | ------: | -----------: | --------------: | ----------: |
-| allow-path sequential    | fixed-window |    1 | 20000 |   20000 |       0 |  1.510 |  3.634 | 11.775 |   1.914 |          522 |           224.2 |        6.90 |
-| allow-path sequential    | GCRA         |    1 | 20000 |   20000 |       0 |  1.340 |  3.717 | 10.519 |   1.739 |          575 |           189.2 |        4.00 |
-| allow-path sequential    | GCRA         |    2 | 20000 |   20000 |       0 |  1.306 |  2.414 |  7.179 |   1.532 |          652 |           181.9 |        4.00 |
-| allow-path sequential    | fixed-window |    2 | 20000 |   20000 |       0 |  1.331 |  2.315 |  4.738 |   1.449 |          690 |           193.6 |        6.90 |
-| allow-path 8 concurrent  | fixed-window |    1 | 20000 |   20000 |       0 |  1.340 |  2.155 |  3.086 |   1.451 |         5509 |            49.2 |        6.90 |
-| allow-path 8 concurrent  | GCRA         |    1 | 20000 |   20000 |       0 |  1.385 |  2.454 |  5.396 |   1.485 |         5383 |            44.5 |        4.00 |
-| refusal-heavy sequential | fixed-window |    1 |  5000 |     571 |    4429 |  1.429 |  3.370 |  7.426 |   1.638 |          610 |           210.8 |        6.96 |
-| refusal-heavy sequential | GCRA         |    1 |  5000 |     500 |    4500 |  1.334 |  2.628 |  5.690 |   1.461 |          684 |           184.4 |        3.10 |
+| allow-path sequential    | fixed-window |    1 | 20000 |   20000 |       0 |  0.087 |  0.124 |  0.168 |   0.093 |        10749 |            30.4 |        6.90 |
+| allow-path sequential    | GCRA         |    1 | 20000 |   20000 |       0 |  0.081 |  0.115 |  0.158 |   0.087 |        11444 |            27.0 |        4.00 |
+| allow-path sequential    | GCRA         |    2 | 20000 |   20000 |       0 |  0.085 |  0.122 |  0.173 |   0.091 |        10945 |            28.3 |        4.00 |
+| allow-path sequential    | fixed-window |    2 | 20000 |   20000 |       0 |  0.086 |  0.118 |  0.144 |   0.091 |        11005 |            29.5 |        6.90 |
+| allow-path 8 concurrent  | fixed-window |    1 | 20000 |   20000 |       0 |  0.160 |  0.238 |  0.381 |   0.173 |        46164 |            20.1 |        6.90 |
+| allow-path 8 concurrent  | GCRA         |    1 | 20000 |   20000 |       0 |  0.141 |  0.209 |  0.265 |   0.148 |        53899 |            16.1 |        4.00 |
+| refusal-heavy sequential | fixed-window |    1 |  5000 |     500 |    4500 |  0.085 |  0.115 |  0.144 |   0.089 |        11207 |            29.4 |        6.96 |
+| refusal-heavy sequential | GCRA         |    1 |  5000 |     500 |    4500 |  0.074 |  0.101 |  0.123 |   0.076 |        13053 |            22.9 |        3.10 |
 
 Redis `commandstats` for allow-path pass 1:
 
-| Format       | Command calls per operation                                                                            |                                                                                 Redis command time µs/op |
-| ------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------: |
-| fixed-window | `eval=1.00`, `time=1.00`, `type=1.00`, `hmget=0.95`, `hset=1.00`, `expire=1.00`, `pttl=0.95`, `info≈0` | `eval=71.8`, `time=2.51`, `type=3.47`, `hmget=3.76`, `hset=4.77`, `expire=3.43`, `pttl=0.77`, total 90.5 |
-| GCRA         | `evalsha=1.00`, `time=1.00`, `get=1.00`, `set=1.00`, `info≈0`                                          |                                          `evalsha=59.6`, `time=2.29`, `get=2.99`, `set=6.12`, total 71.0 |
+| Format       | Command calls per operation                                                                            |                                                                                   Redis command time µs/op |
+| ------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------: |
+| fixed-window | `eval=1.00`, `time=1.00`, `type=1.00`, `hmget=0.95`, `hset=1.00`, `expire=1.00`, `pttl=0.95`, `info≈0` | `eval=11.67`, `time=0.44`, `type=0.55`, `hmget=0.66`, `hset=0.78`, `expire=0.51`, `pttl=0.23`, total 14.86 |
+| GCRA         | `evalsha=1.00`, `time=1.00`, `get=1.00`, `set=1.00`, `info≈0`                                          |                                          `evalsha=11.16`, `time=0.45`, `get=0.60`, `set=0.85`, total 13.07 |
 
-The command-count reduction is deterministic: the fixed-window script runs `TIME`, `TYPE`, `HMGET`, `HSET`, `EXPIRE` plus `PTTL` when a key exists (6.90 commands/op including the outer `EVAL`); GCRA runs `TIME`, `GET`, `SET` on admission or `TIME`, `GET` on refusal (4.00 allow-path, 3.10 refusal-heavy, including `EVALSHA`). Redis command time per operation fell about 21% in both measured runs (90.5 against 71.0 µs here; 75.7 against 59.5 µs in an earlier run). Client-side latency on a single loopback connection overlapped between formats across alternating passes, and 8-concurrent throughput did not show a repeatable direction (fixed 5,509 against GCRA 5,383 operations/s in this run; an earlier run measured 3,474 against 5,824 operations/s with a fixed-window p99 outlier). Refusal-heavy allowed counts differ because the fixed window's shifted boundary crossed during the run (571 admitted) while GCRA paced to 500.
+The command-count reduction is deterministic: the fixed-window script runs `TIME`, `TYPE`, `HMGET`, `HSET`, `EXPIRE` plus `PTTL` when a key exists (6.90 commands/op including the outer `EVAL`); GCRA runs `TIME`, `GET`, `SET` on admission or `TIME`, `GET` on refusal (4.00 allow-path, 3.10 refusal-heavy, including `EVALSHA`). Redis command time per operation fell about 12% (14.86 against 13.07 µs/op). Client-side latency on one loopback connection is small and host-sensitive: GCRA p50 was 0.081-0.085 ms against 0.086-0.087 ms for the fixed window (about 5% lower), with p95/p99 overlapping across alternating passes; an earlier developer-machine Windows run of the same harness measured overlapping p50 ranges around 1.3-1.5 ms for both formats. At 8 concurrent workers GCRA reached 53,899 operations/s against 46,164 (16.8% higher) with 16.1 against 20.1 Redis CPU µs/op; the refusal-heavy workload reached 13,053 against 11,207 operations/s with 22.9 against 29.4 µs/op. Both formats admitted 500 of the 5,000 refusal-heavy requests on the CI runner; an earlier run where the fixed window's shifted boundary crossed admitted 571 while GCRA paced to 500. The command counts and per-key memory are the stable differences; the latency and throughput gaps are modest and were not repeatable in direction on the Windows host.
 
 ## Correctness and behavior comparison
 
@@ -124,7 +124,7 @@ The command-count reduction is deterministic: the fixed-window script runs `TIME
 
 ## Decision
 
-**Defer adopting GCRA for Gateway rate limiting** (ADR-0269). Keep the fixed shifted windows, existing header semantics and outage behavior. The measured savings (30.8% Redis memory per key, 2.9 fewer Redis commands per allowed request, about 21% less Redis command time) are real but modest; client latency on a single connection is inside noise, production round-trip latency dominates the saved command time, and no measured harm from the accepted boundary burst exists. Adopting GCRA would require a new counter format with another maintenance cutover, a combined graded-admission rewrite coordinated with #1266, and a customer-visible change to the `RateLimit` header values.
+**Defer adopting GCRA for Gateway rate limiting** (ADR-0269). Keep the fixed shifted windows, existing header semantics and outage behavior. The measured savings (30.8% Redis memory per key, 2.9 fewer Redis commands per allowed request, about 12% less Redis command time, about 5% lower sequential p50 and 17% higher 8-concurrent throughput on the CI runner) are real but modest; the single-connection latency gap is host-sensitive, production round-trip latency dominates the saved command time, and no measured harm from the accepted boundary burst exists. Adopting GCRA would require a new counter format with another maintenance cutover, a combined graded-admission rewrite coordinated with #1266, and a customer-visible change to the `RateLimit` header values.
 
 Revisit when: a measured downstream or customer impact from the boundary burst is recorded; weighted request costs or exact pacing become a requirement; Redis memory pressure at the real key population makes the 32 bytes/key difference material; #1266 or another change rewrites the combined graded-admission script anyway; or an EVALSHA script-cache path is adopted for the gateway client for other reasons.
 

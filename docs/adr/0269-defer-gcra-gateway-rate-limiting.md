@@ -43,21 +43,26 @@ replayed. Redis errors and unverifiable replies fail closed with retryable
 `503 REDIS_UNAVAILABLE`, preserving ADR-0116 and ADR-0192. No local fallback is
 enabled by the prototype.
 
-Measured on a loopback Docker Redis 7.4.12 (`MEMORY USAGE` over 2,000 keys with
-length-matched key names; two alternating 20,000-operation passes):
+Measured 2026-12-16 on GitHub Actions `ubuntu-24.04` (run 49764455738, 4 vCPU
+Intel Xeon Platinum 8573C) against an isolated Redis 7.4.12 service container
+(`MEMORY USAGE` over 2,000 keys with length-matched key names; two alternating
+20,000-operation passes):
 
 - **Memory:** 104 bytes/key for the fixed-window hash against 72 bytes/key for
   the GCRA string, a 30.8% reduction (32 bytes/key). The previously suggested
   greater-than-70% saving is not reproduced for this workload.
 - **Redis work:** 6.90 commands/op for the fixed window against 4.00 for GCRA on
   the allow path (and 6.96 against 3.10 on a refusal-heavy path); Redis
-  commandstats report about 21% less command time per operation in both measured
-  runs.
-- **Latency:** single-connection loopback p50/p95/p99 ranges overlap between the
-  two formats across alternating passes; no repeatable latency advantage was
-  measured. Production reaches Redis across a host network with a measured
-  ~100 ms round trip ([redis round trip](../operations/redis-round-trip.md)),
-  which dominates the per-command difference.
+  commandstats report 14.86 against 13.07 µs/op of command time, about 12% less.
+- **Latency:** single-connection loopback p50 was 0.086-0.087 ms for the fixed
+  window against 0.081-0.085 ms for GCRA (about 5% lower), with p95/p99
+  overlapping across alternating passes; 8-concurrent throughput was 53,899
+  against 46,164 operations/s (16.8% higher) with 16.1 against 20.1 Redis CPU
+  µs/op. A developer-machine Windows loopback run of the same harness measured
+  overlapping p50 ranges, so the sequential latency gap is host-sensitive.
+  Production reaches Redis across a host network with a measured ~100 ms round
+  trip ([redis round trip](../operations/redis-round-trip.md)), which dominates
+  the per-command difference.
 - **Correctness traces:** the pure policy spec covers the shifted-window
   boundary, burst, long-run rate, weighted costs, repeated refusals, idle
   expiry and the arrival envelope `A(delta) <= burstUnits + rate * delta`; the
@@ -87,7 +92,7 @@ ADR-0192 outage behavior. The prototype and harness remain an evaluation seam
 and are not wired into any module composition root or CLI.
 
 The measured memory and command-count reductions are real but modest, the
-latency effect on a single connection is inside measurement noise, production
+single-connection latency effect is small and host-sensitive, production
 round-trip latency dominates the saved commands, and no measured incident or
 downstream harm from the accepted boundary burst is recorded. The migration
 cost — a new state format, another maintenance cutover, header semantic change,
@@ -125,4 +130,5 @@ multi-instance allowance and outage behavior.
   `scripts/ops/capacity-benchmark/probes/measure-gcra-rate-limiter.ts`.
 - The `.github/workflows/gcra-evaluation.yml` workflow runs the real-Redis
   traces and comparison on an isolated Redis service on GitHub's runner, so
-  the measurements can be reproduced without a developer machine.
+  the measurements can be reproduced without a developer machine; its first run
+  (49764455738) produced the measurements above.
