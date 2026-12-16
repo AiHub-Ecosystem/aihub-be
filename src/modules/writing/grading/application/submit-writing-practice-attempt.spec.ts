@@ -5,7 +5,7 @@ import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/dom
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
-import { answerSha256 } from './answer-digest';
+import { RecordWritingPracticeGrade } from './record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
 import { deriveWritingPracticeExerciseId } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
@@ -48,7 +48,7 @@ function setup(
     attempts,
     grades,
   );
-  return { attempts, grades, service };
+  return { attempts, exercises, grades, service };
 }
 
 function submission(overrides: Record<string, unknown> = {}) {
@@ -103,9 +103,9 @@ describe('SubmitWritingPracticeAttempt', () => {
     const first = await service.execute(input);
     const replay = await service.execute({ ...input, requestId: 'req-2' });
 
-    // The first response is the stored body, which names the End-User for
-    // subject erasure; the replayed work result keeps the 2.26.0 key set.
-    expect(first).toMatchObject({ end_user_id: owner.endUserId });
+    // Neither response carries the subject stamp: it belongs only to the
+    // persisted body (ADR-0254 d18).
+    expect(first).not.toHaveProperty('end_user_id');
     expect(Object.keys(replay).sort()).toEqual([
       'answers',
       'attempt_id',
@@ -140,27 +140,28 @@ describe('SubmitWritingPracticeAttempt', () => {
         answers: { '1': 'A complete sentence.' },
       }),
     );
-    const { end_user_id: storedEndUserId, ...replayed } =
-      first as typeof first & { end_user_id?: string };
-    expect(storedEndUserId).toBe(owner.endUserId);
-    expect(replay).toEqual(replayed);
+    expect(replay).toEqual(first);
   });
 
   it('selects a stored grade through the in-memory wiring', async () => {
-    const { grades, service } = setup('short_writing');
-    grades.insert({
-      ...owner,
-      gradeId: 'grade-1',
-      exerciseId: EXERCISE_ID,
-      questionNo: 1,
-      answerSha256: answerSha256('A complete sentence.'),
-      outcome: 'succeeded',
-      score: 8,
-      feedback: 'Clear answer.',
-      errorCode: null,
-      errorRetryable: null,
-      createdAt: '2026-12-15T05:59:00.000Z',
-    });
+    const { exercises, grades, service } = setup('short_writing');
+    const recorder = new RecordWritingPracticeGrade(
+      grades,
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    await recorder.run(
+      {
+        owner,
+        exerciseId: EXERCISE_ID,
+        questionNo: 1,
+        userAnswer: 'A complete sentence.',
+        idempotencyKey: 'grade-key-1',
+      },
+      async (_prepared, completionWrite) =>
+        completionWrite({
+          data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
+        })(undefined),
+    );
 
     const result = await service.execute(
       submission({ answers: { '1': 'A complete sentence.' } }),
@@ -169,8 +170,10 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(result).toMatchObject({
       status: 'verified',
       aggregate_tenths: 80,
-      grade_verification: { selected_grade_ids: { '1': 'grade-1' } },
     });
+    expect(result.grade_verification?.selected_grade_ids['1']).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
   });
 
   it('replays the same attempt for the same key and body', async () => {
@@ -180,12 +183,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     const first = await service.execute(input);
     const replay = await service.execute({ ...input, requestId: 'req-2' });
 
-    // The first response is the stored body, which carries the End-User for
-    // subject erasure; a replay returns the work result without it.
-    const { end_user_id: storedEndUserId, ...replayed } =
-      first as typeof first & { end_user_id?: string };
-    expect(storedEndUserId).toBe(owner.endUserId);
-    expect(replay).toEqual(replayed);
+    expect(replay).toEqual(first);
     expect(attempts.attemptCount).toBe(1);
   });
 

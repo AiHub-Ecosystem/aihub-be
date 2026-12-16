@@ -37,6 +37,12 @@ const INSERT_GRADE_SQL = `
   RETURNING ${GRADE_COLUMNS}
 `;
 
+const SELECT_GRADE_SQL = `
+  SELECT ${GRADE_COLUMNS}
+  FROM writing_practice_grades
+  WHERE grade_id = $1
+`;
+
 interface GradeRow {
   readonly grade_id: string;
   readonly exercise_id: string;
@@ -53,6 +59,12 @@ interface GradeRow {
   readonly created_at: Date;
 }
 
+function parseOutcome(outcome: string): StoredPracticeGrade['outcome'] {
+  if (outcome === 'succeeded' || outcome === 'failed') return outcome;
+  throw internalError('stored practice grade outcome is invalid');
+}
+
+/** The one mapper from a stored grade row; `outcome` is parsed, never guessed. */
 function storedGrade(row: GradeRow): StoredPracticeGradeRow {
   return {
     gradeId: row.grade_id,
@@ -62,7 +74,7 @@ function storedGrade(row: GradeRow): StoredPracticeGradeRow {
     endUserId: row.end_user_id,
     questionNo: row.question_no,
     answerSha256: row.answer_sha256,
-    outcome: row.outcome === 'succeeded' ? 'succeeded' : 'failed',
+    outcome: parseOutcome(row.outcome),
     score: row.score,
     feedback: row.feedback,
     errorCode: row.error_code,
@@ -73,10 +85,14 @@ function storedGrade(row: GradeRow): StoredPracticeGradeRow {
 
 /** Same conflict rule as the insert: every stored field but the commit time. */
 function matches(
-  existing: StoredPracticeGrade,
+  existing: StoredPracticeGradeRow,
   grade: StoredPracticeGrade,
 ): boolean {
-  const { gradeId: _existingId, ...existingContent } = existing;
+  const {
+    gradeId: _existingId,
+    createdAt: _createdAt,
+    ...existingContent
+  } = existing;
   const { gradeId: _gradeId, ...gradeContent } = grade;
   return canonicalJson(existingContent) === canonicalJson(gradeContent);
 }
@@ -108,38 +124,19 @@ export class PostgresWritingPracticeGradeRepository
     );
     const row = inserted[0];
     if (row !== undefined) return storedGrade(row);
-    const existing = await client.writingPracticeGrade.findUnique({
-      where: { gradeId: grade.gradeId },
-    });
-    if (existing === null) {
+    const existingRows = await client.$queryRawUnsafe<GradeRow[]>(
+      SELECT_GRADE_SQL,
+      grade.gradeId,
+    );
+    const existing = existingRows[0];
+    if (existing === undefined) {
       throw internalError('stored practice grade is missing');
     }
-    const stored: StoredPracticeGrade = {
-      gradeId: existing.gradeId,
-      exerciseId: existing.exerciseId,
-      environment: existing.environment,
-      organizationId: existing.organizationId,
-      endUserId: existing.endUserId,
-      questionNo: existing.questionNo,
-      answerSha256: existing.answerSha256,
-      outcome:
-        existing.outcome === 'succeeded' || existing.outcome === 'failed'
-          ? existing.outcome
-          : (() => {
-              throw internalError('stored practice grade outcome is invalid');
-            })(),
-      score: existing.score,
-      feedback: existing.feedback,
-      errorCode: existing.errorCode,
-      errorRetryable: existing.errorRetryable,
-    };
+    const stored = storedGrade(existing);
     if (!matches(stored, grade)) {
       throw internalError('stored practice grade differs from the result');
     }
-    return {
-      ...stored,
-      createdAt: existing.createdAt.toISOString(),
-    };
+    return stored;
   }
 
   async findCandidatesForAttempt(
@@ -175,12 +172,7 @@ export class PostgresWritingPracticeGradeRepository
       gradeId: row.gradeId,
       questionNo: row.questionNo,
       answerSha256: row.answerSha256,
-      outcome:
-        row.outcome === 'succeeded' || row.outcome === 'failed'
-          ? row.outcome
-          : (() => {
-              throw internalError('stored practice grade outcome is invalid');
-            })(),
+      outcome: parseOutcome(row.outcome),
       score: row.score,
       createdAt: row.createdAt,
     }));

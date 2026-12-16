@@ -713,12 +713,10 @@ describe('writing practice exercises (real Postgres)', () => {
       ...shortInput(exerciseId, answer, 'select-key'),
       requestId: 'req-select-replay',
     });
-    // The first response is the stored body, which names the End-User for
-    // subject erasure; the replay returns the work result without it.
-    const { end_user_id: storedEndUserId, ...replayed } =
-      first as typeof first & { end_user_id?: string };
-    expect(storedEndUserId).toBe(END_USER_ID);
-    expect(replay).toEqual(replayed);
+    // ADR-0254 d18: the first response equals every replay, and neither
+    // carries the subject stamp, which only the persisted body holds.
+    expect(first).not.toHaveProperty('end_user_id');
+    expect(replay).toEqual(first);
   });
 
   it('keeps the End-User ID in a stored grade replay body', async () => {
