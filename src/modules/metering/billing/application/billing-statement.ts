@@ -234,6 +234,16 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+function byOperationKey(
+  left: { readonly organizationId: string; readonly operation: string },
+  right: { readonly organizationId: string; readonly operation: string },
+): number {
+  return compareStrings(
+    key(left.organizationId, left.operation),
+    key(right.organizationId, right.operation),
+  );
+}
+
 export function buildBillingStatement(
   month: BillingMonth,
   usage: readonly BillingUsageRow[],
@@ -289,12 +299,7 @@ export function buildBillingStatement(
     }
   }
   const billed = new Map<string, number>();
-  for (const line of [...lines.values()].sort((a, b) =>
-    compareStrings(
-      key(a.organizationId, a.operation),
-      key(b.organizationId, b.operation),
-    ),
-  )) {
+  for (const line of [...lines.values()].sort(byOperationKey)) {
     const quota = quotas.get(line.organizationId);
     if (quota === undefined) {
       continue;
@@ -335,12 +340,7 @@ export function buildBillingStatement(
     });
   }
 
-  const sorted = [...lines.values()].sort((a, b) =>
-    compareStrings(
-      key(a.organizationId, a.operation),
-      key(b.organizationId, b.operation),
-    ),
-  );
+  const sorted = [...lines.values()].sort(byOperationKey);
 
   const closedBy = new Map<
     string,
