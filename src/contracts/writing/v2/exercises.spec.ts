@@ -139,6 +139,31 @@ describe('SubmitPracticeAttemptRequestSchema', () => {
       true,
     );
   });
+
+  it.each([
+    [
+      '200 keys',
+      Object.fromEntries(
+        Array.from({ length: 200 }, (_, index) => [String(index + 1), 'x']),
+      ),
+      true,
+    ],
+    [
+      '201 keys',
+      Object.fromEntries(
+        Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
+      ),
+      false,
+    ],
+    ['200 items', { '1': Array.from({ length: 200 }, () => 'A') }, true],
+    ['201 items', { '1': Array.from({ length: 201 }, () => 'A') }, false],
+    ['2000 characters', { '1': 'x'.repeat(2_000) }, true],
+    ['2001 characters', { '1': 'x'.repeat(2_001) }, false],
+  ])('%s at the schema boundary', (_label, answers, accepted) => {
+    expect(Value.Check(SubmitPracticeAttemptRequestSchema, { answers })).toBe(
+      accepted,
+    );
+  });
 });
 
 describe('PracticeAttemptResponseEnvelopeSchema', () => {

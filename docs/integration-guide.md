@@ -1763,7 +1763,7 @@ one. `data.meta.id` remains the provider identifier and grants no access.
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
 required `Idempotency-Key`. The body carries `answers` keyed by
-`question_no` as a decimal string, and optional `reported_score`,
+`questions_no` as a decimal string, and optional `reported_score`,
 `duration_ms`, and `completed_at`. The value shape follows the exercise
 type: a string for `gap_filling`, `choose_from_list` and
 `multiple_choice_single` (for example `{ "1": "increases" }`); an array of

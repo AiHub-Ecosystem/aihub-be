@@ -140,7 +140,9 @@ function occurrences(haystack: string, needle: string): number {
   for (
     let at = haystack.indexOf(needle);
     at !== -1;
-    at = haystack.indexOf(needle, at + needle.length)
+    // Overlapping occurrences count too: 'aa' occurs twice in 'aaa', and a
+    // phrase is only unambiguous when it occurs exactly once.
+    at = haystack.indexOf(needle, at + 1)
   ) {
     count += 1;
   }
@@ -155,7 +157,7 @@ function occurrences(haystack: string, needle: string): number {
  * and the attempt scorer, which refuses an unusable retained key.
  */
 export function finiteChoiceAnswerKeyError(
-  type: string,
+  type: ObjectiveExerciseType,
   options: unknown,
   correct: unknown,
 ): string | undefined {
@@ -184,6 +186,42 @@ export function finiteChoiceAnswerKeyError(
   return undefined;
 }
 
+function annotationKeyError(
+  text: string,
+  phrases: readonly string[],
+): string | undefined {
+  if (phrases.length === 0) return 'the annotation answer key is empty';
+  if (new Set(phrases).size !== phrases.length) {
+    return 'the annotation answer key repeats a phrase';
+  }
+  const spans: { readonly start: number; readonly end: number }[] = [];
+  for (const phrase of phrases) {
+    // Learner selections are trimmed, so a padded phrase can never match.
+    if (phrase.length === 0 || phrase !== phrase.trim()) {
+      return 'an annotation phrase is empty or has surrounding whitespace';
+    }
+    const at = text.indexOf(phrase);
+    if (at === -1 || occurrences(text, phrase) !== 1) {
+      return 'an annotation phrase is absent from the text or occurs more than once';
+    }
+    spans.push({ start: at, end: at + phrase.length });
+  }
+  spans.sort((left, right) => left.start - right.start);
+  for (let index = 1; index < spans.length; index += 1) {
+    const previous = spans[index - 1];
+    const current = spans[index];
+    // A phrase nested inside another would make its span ambiguous.
+    if (
+      previous !== undefined &&
+      current !== undefined &&
+      current.start < previous.end
+    ) {
+      return 'two annotation phrases overlap in the text';
+    }
+  }
+  return undefined;
+}
+
 /**
  * Reads one stored question into the shape its type needs. A question that
  * cannot grade returns the reason instead, so the caller sees an unusable
@@ -201,10 +239,7 @@ function parseQuestion(
       if (options === undefined || Object.keys(options).length === 0) {
         return `question ${no} has no options`;
       }
-      if (
-        typeof correct !== 'string' ||
-        finiteChoiceAnswerKeyError(type, options, correct) !== undefined
-      ) {
+      if (typeof correct !== 'string' || !Object.hasOwn(options, correct)) {
         return `question ${no} has a single-choice answer key outside its options`;
       }
       return { type, no, options, correct };
@@ -213,11 +248,7 @@ function parseQuestion(
       const options = recordField(row, 'options');
       const correct = row['correct'];
       if (options === undefined) return `question ${no} has no options`;
-      if (
-        !isStringArray(correct) ||
-        !validLetterSelection(correct, options) ||
-        finiteChoiceAnswerKeyError(type, options, correct) !== undefined
-      ) {
+      if (!validLetterSelection(correct, options)) {
         return `question ${no} has an invalid multiple-choice answer key`;
       }
       return { type, no, options, correct };
@@ -228,17 +259,21 @@ function parseQuestion(
       if (options === undefined || options.length < 2) {
         return `question ${no} has no options`;
       }
-      if (
-        typeof correct !== 'string' ||
-        finiteChoiceAnswerKeyError(type, options, correct) !== undefined
-      ) {
+      if (typeof correct !== 'string' || !options.includes(correct)) {
         return `question ${no} has a choose-from-list answer key outside its options`;
       }
       return { type, no, options, correct };
     }
     case 'gap_filling': {
       const correct = stringArrayField(row, 'correct');
-      if (correct === undefined || correct.length === 0) {
+      if (
+        correct === undefined ||
+        correct.length === 0 ||
+        // A blank alternative would make an empty answer correct.
+        correct.some(
+          (alternative) => normalizeGapFillingAnswer(alternative) === '',
+        )
+      ) {
         return `question ${no} has no accepted answers`;
       }
       return { type, no, correct };
@@ -249,15 +284,9 @@ function parseQuestion(
       if (typeof text !== 'string') {
         return `question ${no} has no annotation text`;
       }
-      if (
-        correct === undefined ||
-        correct.length === 0 ||
-        correct.some(
-          (phrase) => phrase.length === 0 || occurrences(text, phrase) !== 1,
-        )
-      ) {
-        return `question ${no} has an annotation answer key that is not one unique phrase per entry`;
-      }
+      if (correct === undefined) return `question ${no} has no annotation key`;
+      const reason = annotationKeyError(text, correct);
+      if (reason !== undefined) return `question ${no} ${reason}`;
       return { type, no, text, correct };
     }
     case 'reorder': {

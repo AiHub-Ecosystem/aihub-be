@@ -1,15 +1,13 @@
 import { type Static, Type } from '@sinclair/typebox';
 
 import { CriterionIdSchema } from '@/contracts/writing/grading';
-import { WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH } from '@/modules/writing/public/grading-policy';
+import {
+  OBJECTIVE_EXERCISE_TYPES,
+  WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH,
+} from '@/modules/writing/public/grading-policy';
 
 export const MICRO_EXERCISE_TYPES = [
-  'multiple_choice_single',
-  'multiple_choice_multiple',
-  'choose_from_list',
-  'gap_filling',
-  'annotation',
-  'reorder',
+  ...OBJECTIVE_EXERCISE_TYPES,
   'short_writing',
 ] as const;
 

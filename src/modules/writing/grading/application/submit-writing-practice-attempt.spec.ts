@@ -143,7 +143,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(attempts.attemptCount).toBe(0);
   });
 
-  it('rejects attempts against a non-gap-filling exercise in this slice', async () => {
+  it('rejects attempts against a short-writing exercise, which uses the grade route', async () => {
     const { attempts, service } = setup('short_writing');
 
     await expect(service.execute(submission())).rejects.toMatchObject({

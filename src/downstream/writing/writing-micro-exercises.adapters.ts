@@ -27,7 +27,11 @@ import {
   stripControlCharacters,
 } from '@/downstream/model-text';
 import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
-import { finiteChoiceAnswerKeyError } from '@/modules/writing/public/grading-policy';
+import {
+  finiteChoiceAnswerKeyError,
+  isObjectiveExerciseType,
+  objectiveExerciseKeyError,
+} from '@/modules/writing/public/grading-policy';
 
 function jsonRequest(
   path: string,
@@ -98,6 +102,7 @@ function requireQuestionCount(data: {
 function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
+    if (!isObjectiveExerciseType(data.meta.type)) continue;
     const reason = finiteChoiceAnswerKeyError(
       data.meta.type,
       item.options,
@@ -105,6 +110,17 @@ function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
     );
     if (reason !== undefined) throw contractViolation(reason);
   }
+}
+
+/**
+ * A practice-session exercise is retained and later re-graded from this key,
+ * so an unusable key would make every attempt fail permanently. The provider
+ * sent it: refuse it here instead of storing it.
+ */
+function requireUsablePracticeAnswerKey(data: MicroExerciseResponse): void {
+  if (!isObjectiveExerciseType(data.meta.type)) return;
+  const reason = objectiveExerciseKeyError(data.meta.type, data.exercise);
+  if (reason !== undefined) throw contractViolation(reason);
 }
 
 function requireOpenWritingGradeText(data: {
@@ -272,6 +288,7 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
 
     parseResponse({ body }, input) {
       const data = parseMicroExerciseResponse(body);
+      requireUsablePracticeAnswerKey(data);
       const plan = isRecord(body) ? body['planned_types'] : undefined;
       if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
         throw contractViolation('response has an invalid micro-exercise plan');

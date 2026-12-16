@@ -1014,6 +1014,75 @@
           "correct": [""]
         }
       ]
+    },
+    {
+      "name": "annotation: overlapping repeat counts as two occurrences",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Overlapping occurrences are ambiguous.",
+          "text_for_annotation": "aaa",
+          "correct": ["aa"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: duplicate key phrases",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Spans cannot overlap.",
+          "text_for_annotation": "one and one",
+          "correct": ["one", "one"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: padded phrase can never match a trimmed selection",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Learner selections are trimmed.",
+          "text_for_annotation": "a big dog",
+          "correct": [" big"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: one phrase nested inside another",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "The spans are ambiguous.",
+          "text_for_annotation": "a big dog",
+          "correct": ["big dog", "dog"]
+        }
+      ]
+    },
+    {
+      "name": "gap filling: blank alternative",
+      "type": "gap_filling",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "It ___.",
+          "question_image": null,
+          "explanation": "A blank alternative makes an empty answer correct.",
+          "correct": ["  "]
+        }
+      ]
     }
   ],
   "short_writing_aggregates": [

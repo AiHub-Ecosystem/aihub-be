@@ -250,6 +250,47 @@ describe('createPracticeSessionExerciseAdapter', () => {
     },
   );
 
+  it.each([
+    [
+      'multiple_choice_single',
+      'micro-multiple_choice_single.response.json',
+      0,
+      'E',
+    ],
+    [
+      'multiple_choice_multiple',
+      'micro-multiple_choice_multiple.response.json',
+      0,
+      [],
+    ],
+    [
+      'choose_from_list',
+      'micro-choose_from_list.response.json',
+      0,
+      'not-in-options',
+    ],
+    ['gap_filling', 'micro-gap_filling.response.json', 0, ['  ']],
+    ['annotation', 'micro-annotation.response.json', 0, []],
+    ['reorder', 'micro-reorder.response.json', 0, 'A-A'],
+  ] as const)(
+    'rejects an unusable %s answer key before storing the practice exercise',
+    (type, name, rowIndex, key) => {
+      expect(() =>
+        createPracticeSessionExerciseAdapter.parseResponse(
+          {
+            status: 200,
+            headers: {},
+            body: {
+              ...responseWithAnswerKey(name, rowIndex, key),
+              planned_types: [type, 'gap_filling', 'short_writing'],
+            },
+          },
+          practiceInput(1),
+        ),
+      ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
+
   it('rejects an unknown type in the plan', () => {
     const body = fixtureRecord('micro-session-v3-gap-filling.response.json');
     expect(() =>

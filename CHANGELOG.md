@@ -17,7 +17,7 @@ out.
   accepts attempts for all six objective exercise types: multiple choice
   (single and multiple), choose from list, gap filling, annotation and
   reorder (#2413). The server verifies each attempt from the retained
-  exercise snapshot and answer key, keyed by `question_no`. Only the new
+  exercise snapshot and answer key, keyed by `questions_no`. Only the new
   objective types can carry array answers: `answers` values are an array of
   option letters for multiple choice and reorder, and an array of
   `{ start, end }` annotation spans for annotation. `gap_filling` answer

@@ -638,7 +638,7 @@ describe('graded request chain', () => {
       expect(harness.practiceAttempts.attemptCount).toBe(0);
     });
 
-    it('refuses over-limit answers, keys and strings', async () => {
+    it('refuses over-limit answers, keys and strings at the schema', async () => {
       await createExercise();
       const tooManyKeys = Object.fromEntries(
         Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
@@ -648,16 +648,26 @@ describe('graded request chain', () => {
       };
       const tooLongString = { '1': 'x'.repeat(2_001) };
 
-      for (const [index, answers] of [
-        tooManyKeys,
-        tooManyItems,
-        tooLongString,
-      ].entries()) {
+      // The schema path, asserted so the case fails if a limit is removed
+      // rather than being rejected later by the domain.
+      for (const [index, answers, keyPath] of [
+        [0, tooManyKeys, 'answers'],
+        [1, tooManyItems, '/answers/1'],
+        [2, tooLongString, '/answers/1'],
+      ] as const) {
         const response = await submit(
           `objective-limit-${vector.type}-${index}`,
           answers,
         );
         expect(response.statusCode).toBe(400);
+        const details = response.json<{
+          error: { details?: Record<string, unknown> };
+        }>().error.details;
+        expect(
+          Object.keys(details ?? {}).map((path) =>
+            path.replace(/^\//, '').replaceAll('/', '.'),
+          ),
+        ).toContain(keyPath.replace(/^\//, '').replaceAll('/', '.'));
       }
       expect(harness.practiceAttempts.attemptCount).toBe(0);
     });

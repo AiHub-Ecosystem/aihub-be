@@ -521,7 +521,10 @@ describe('writing practice exercises (real Postgres)', () => {
     expect(rows.rows).toEqual([]);
   });
 
-  it('refuses over-limit answers, keys and strings (#2413)', async () => {
+  // The transport schema owns the limits (exercises.spec.ts checks 200/201
+  // keys, 200/201 items and 2000/2001 characters); this proves the use case
+  // also refuses them when it is called directly, without the HTTP boundary.
+  it('refuses over-limit answers, keys and strings when called directly (#2413)', async () => {
     const prepared = await completionFor(
       SESSION_ID,
       1,
@@ -555,6 +558,48 @@ describe('writing practice exercises (real Postgres)', () => {
         }),
       ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     }
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
+  });
+
+  it('checks ownership before any per-type key or answer logic (#2413)', async () => {
+    // One exercise of each retained type, all owned by `owner`; every other
+    // owner must receive NOT_FOUND with no attempt stored, whatever the type.
+    const types = OBJECTIVE_VECTORS.objective.map((vector) => vector.type);
+    for (const [index, vector] of OBJECTIVE_VECTORS.objective.entries()) {
+      const prepared = await completionFor(
+        SESSION_ID,
+        index + 1,
+        vectorResult(vector) as never,
+      );
+      await completeWith(
+        `ownership-${vector.type}`,
+        `req-ownership-${index}`,
+        prepared,
+      );
+      for (const foreign of [
+        { ...owner, organizationId: OTHER_ORGANIZATION_ID },
+        { ...owner, endUserId: OTHER_END_USER_ID },
+        { ...owner, environment: 'production' },
+      ]) {
+        await expect(
+          submitAttempt.execute({
+            owner: foreign,
+            exerciseId: prepared.exerciseId,
+            idempotencyKey: `ownership-${vector.type}-${foreign.endUserId}-${foreign.organizationId}-${foreign.environment}`,
+            requestId: `req-foreign-${index}`,
+            signal: new AbortController().signal,
+            deadlineAt: new Date(Date.now() + 10_000),
+            timeoutMs: 10_000,
+            body: { answers: { '1': 'x' } },
+          }),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      }
+    }
+    expect(types).toHaveLength(6);
     const rows = await pool.query(
       'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
       [ORGANIZATION_ID],
