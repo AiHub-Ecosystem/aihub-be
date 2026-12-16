@@ -105,3 +105,4 @@ The workflow is `completed` only when every step is `completed`; any `unresolved
 - Unit: step graph, status derivation, hold rules, batch cursor logic, fence refusal mapping, Writing response classification.
 - `test/db/`: one subject erased across Production and Sandbox databases while another Organization and another End-User with the same ID stay intact; retry; crash between batch and progress; late Speaking worker completion after jobs erasure; unavailable store; billing totals unchanged after anonymization; drain blocked by a pending idempotency row.
 - CLI specs for the four commands and the sweep.
+- Deferred to [#2280](https://github.com/AiHub-Ecosystem/aihub-be/issues/2280): a spec with one session key shared by two subjects. `writing_practice_session_assignments.session_key` is the primary key today, so the row cannot exist twice; the assignment DELETE already carries the Organization and End-User predicate for when it can.
