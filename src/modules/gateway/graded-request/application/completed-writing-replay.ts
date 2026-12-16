@@ -14,6 +14,7 @@ const WRITING_REPLAY_OPERATIONS = new Set<OperationId>([
   'writing.v2.practice-sessions.micro-exercises.create',
   'writing.v2.long-writing-exercises.create',
   'writing.v2.micro-exercises.grade',
+  'writing.v2.practice-sessions.micro-exercises.grade',
 ]);
 
 export interface CompletedWritingReplayAttempt {

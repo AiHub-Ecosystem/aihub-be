@@ -395,3 +395,34 @@ export const gradeMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-e
       parseData(MicroExerciseGradeResponseSchema, response.body),
     parseError: parseWritingExerciseError,
   };
+
+export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.v2.practice-sessions.micro-exercises.grade'> =
+  {
+    operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+    downstream: 'ai-writing',
+
+    buildRequest(input, context): DownstreamRequest {
+      return gradeMicroExerciseAdapter.buildRequest(
+        input.grade_request,
+        context,
+      );
+    },
+
+    parseResponse(response, input) {
+      const grade = parseData(MicroExerciseGradeResponseSchema, response.body);
+      if (input === undefined) {
+        throw internalError('stored exercise grade adapter requires input');
+      }
+      return {
+        grade_id: input.grade_id,
+        exercise_id: input.exercise_id,
+        question_no: input.question_no,
+        score: grade.score,
+        feedback: grade.comment,
+        created_at: input.created_at,
+        answer_sha256: input.answer_sha256,
+        outcome: 'succeeded' as const,
+      };
+    },
+    parseError: parseWritingExerciseError,
+  };

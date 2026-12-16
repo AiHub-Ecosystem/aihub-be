@@ -4845,6 +4845,57 @@
           ]
         },
         {
+          "name": "Grade a stored practice question",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "X-User-Identity",
+                "value": "{{declaredUserId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question_no\": 1,\n  \"user_answer\": \"Forests play a vital role in protecting biodiversity.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/v2/ielts/writing/practice-exercises/{{$guid}}/grades",
+            "description": "Grades one short-writing question using only the retained instruction, question, hint, sample answer and rubric. The response is an immutable AIHUB grade with a practice score from 1 to 10."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('response contains an immutable grade', function () {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.grade_id).to.be.a('string');",
+                  "  pm.expect(data.score).to.be.within(1, 10);",
+                  "  pm.expect(data.answer_sha256).to.match(/^[0-9a-f]{64}$/);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
           "name": "Read a retained practice-session exercise",
           "request": {
             "method": "GET",

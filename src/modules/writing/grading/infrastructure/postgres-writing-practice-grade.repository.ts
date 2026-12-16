@@ -68,8 +68,13 @@ export class PostgresWritingPracticeGradeRepository
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
     boundary: Date,
+    transaction?: unknown,
   ): Promise<readonly GradeCandidate[]> {
-    const rows = await this.client.writingPracticeGrade.findMany({
+    const client =
+      transaction === undefined
+        ? this.client
+        : (transaction as Prisma.TransactionClient);
+    const rows = await client.writingPracticeGrade.findMany({
       where: {
         environment: owner.environment,
         organizationId: owner.organizationId,

@@ -28,6 +28,7 @@ export interface WritingPracticeGradeRepositoryPort {
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
     boundary: Date,
+    transaction?: unknown,
   ): Promise<readonly GradeCandidate[]>;
   eraseByEndUser(subject: {
     readonly organizationId: string;

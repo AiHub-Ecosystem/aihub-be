@@ -1163,6 +1163,7 @@ active identity verification. See
 | `/v2/ielts/writing/practice-exercises/{exercise_id}/attempts`      | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           10s |
 | `/v2/ielts/writing/long-writing-exercises`                         | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                          | Optional at start                              | Required          |   256 KB |           20s |
+| `/v2/ielts/writing/practice-exercises/{exercise_id}/grades`        | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/speaking/grading-jobs`                                  | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
 | `/v2/ielts/speaking/grading-jobs/{job_id}`                         | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/speaking/questions/grade`                               | Optional at start                              | None              |   26 MiB |          300s |

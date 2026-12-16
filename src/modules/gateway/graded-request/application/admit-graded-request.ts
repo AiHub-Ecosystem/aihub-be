@@ -30,6 +30,7 @@ export const RETRY_BUDGET_OPERATIONS = [
   'writing.v2.practice-sessions.micro-exercises.create',
   'writing.v2.long-writing-exercises.create',
   'writing.v2.micro-exercises.grade',
+  'writing.v2.practice-sessions.micro-exercises.grade',
 ] as const satisfies readonly OperationId[];
 
 export interface AdmitGradedRequestInput {

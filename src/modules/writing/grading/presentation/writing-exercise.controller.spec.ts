@@ -5,8 +5,10 @@ import {
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import {
   longWritingExerciseRequest,
   microGradeRequest,
@@ -25,6 +27,19 @@ function controllerWithDispatch() {
   ) => {
     const { input } = await context.prepareInput(new AbortController().signal);
     calls.push({ operation: context.operation, input });
+    const hooks = context.resultHooksFor?.(input);
+    if (hooks?.completionWrite !== undefined) {
+      await hooks.completionWrite({
+        grade_id: 'grade_1',
+        exercise_id: 'exercise_1',
+        question_no: 1,
+        score: 8,
+        feedback: 'Clear answer.',
+        created_at: '2026-12-16T00:00:00.000Z',
+        answer_sha256: 'ab'.repeat(32),
+        outcome: 'succeeded',
+      })(undefined);
+    }
     return {
       operation: context.operation,
       data: {} as never,
@@ -32,18 +47,35 @@ function controllerWithDispatch() {
     };
   };
   const engine = { execute } as unknown as GradedPipelineEnginePort;
+  const exercises = new InMemoryWritingPracticeExerciseRepository();
+  const grades = new InMemoryWritingPracticeGradeRepository();
   return {
     controller: new WritingExerciseController(
       engine,
-      new WritingPracticeExerciseSnapshots(
-        new InMemoryWritingPracticeExerciseRepository(),
-      ),
+      new WritingPracticeExerciseSnapshots(exercises),
+      grades,
     ),
     calls,
+    exercises,
+    grades,
   };
 }
 
-const request = {} as AuthenticatedRequest;
+const request = {
+  aihubAuth: {
+    environment: 'sandbox',
+    organizationId: 'org_acme',
+    apiKeyId: 'key_1',
+    scopes: ['writing.exercise'],
+    rateLimitRpm: 60,
+    maxConcurrent: 2,
+    monthlyRequestQuota: null,
+    hardStopOnQuota: false,
+    allowedEnvironments: ['sandbox'],
+  },
+  aihubIdentity: { userId: 'learner_42' },
+  headers: { 'idempotency-key': 'grade-key-1' },
+} as unknown as AuthenticatedRequest;
 const reply = { header: jest.fn() } as never;
 
 beforeEach(() => {
@@ -52,9 +84,12 @@ beforeEach(() => {
     _reply,
     operation,
     prepareInput,
+    _onDispatchResult,
+    resultHooksFor,
   ) => ({
     operation,
     prepareInput,
+    ...(resultHooksFor === undefined ? {} : { resultHooksFor }),
   })) as typeof createGradedPipelineContext);
 });
 
@@ -139,5 +174,67 @@ describe('WritingExerciseController', () => {
       ),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(calls).toEqual([]);
+  });
+
+  it('maps a stored short-writing question without accepting client content', async () => {
+    const { controller, calls, exercises, grades } = controllerWithDispatch();
+    const owner = {
+      environment: 'sandbox',
+      organizationId: 'org_acme',
+      endUserId: 'learner_42',
+    };
+    const exerciseId = deriveWritingPracticeExerciseId(
+      owner,
+      '11111111-1111-4111-8111-111111111111',
+      1,
+    );
+    exercises.insert({
+      ...owner,
+      exerciseId,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      exerciseIndex: 1,
+      meta: { type: 'short_writing', instruction: 'Rewrite the sentence.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: ['play a vital role'],
+          correct: {
+            sample_answer: 'Forests play a vital role.',
+            ai_grading_rubric: 'Reward accurate collocation.',
+            note: null,
+          },
+        },
+      ],
+      plannedTypes: ['short_writing'],
+    });
+
+    await controller.gradeStored(
+      request,
+      { exercise_id: exerciseId },
+      {
+        question_no: 1,
+        user_answer: 'Forests play a vital role.',
+      },
+      reply,
+    );
+
+    expect(calls[0]).toMatchObject({
+      operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+      input: {
+        exercise_id: exerciseId,
+        question_no: 1,
+        user_answer: 'Forests play a vital role.',
+        grade_request: {
+          exercise_type: 'short_writing',
+          instruction: 'Rewrite the sentence.',
+          question_text: 'Forests are important.',
+          sample_answer: 'Forests play a vital role.',
+          ai_grading_rubric: 'Reward accurate collocation.',
+        },
+      },
+    });
+    expect(grades.gradeCount).toBe(1);
   });
 });

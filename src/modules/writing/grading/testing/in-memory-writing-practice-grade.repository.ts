@@ -53,6 +53,7 @@ export class InMemoryWritingPracticeGradeRepository
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
     boundary: Date,
+    _transaction?: unknown,
   ): Promise<readonly GradeCandidate[]> {
     const candidates = [...this.byId.values()]
       .filter(
