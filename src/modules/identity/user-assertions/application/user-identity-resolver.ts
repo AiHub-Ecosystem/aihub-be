@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import { userIdentityRequired } from '@/common/errors/user-identity-required';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 import { isEndUserId } from '@/common/security/end-user-id';
@@ -6,9 +7,11 @@ import type {
   OrganizationIdentityConfigRepositoryPort,
 } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import {
+  assertionFailureBudgetExceeded,
   identityProviderUnavailable,
   invalidDeclaredUserId,
 } from '@/modules/identity/shared/application/user-identity-errors';
+import type { UserAssertionFailureBudgetPort } from './user-assertion-failure-budget.port';
 import type { UserAssertionVerifier } from './user-assertion-verifier';
 import type {
   ResolvedUserIdentity,
@@ -31,6 +34,7 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
       'findActiveByOrganizationId'
     >,
     private readonly verifier: Pick<UserAssertionVerifier, 'verify'>,
+    private readonly failureBudget?: UserAssertionFailureBudgetPort,
   ) {}
 
   async resolve(input: UserIdentityInput): Promise<ResolvedUserIdentity> {
@@ -41,8 +45,12 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
         throw userIdentityRequired();
       }
       const configVersion = config.jwksCacheVersion;
-      return {
-        ...(await this.verifier.verify({
+      const reservation = await this.reserveFailureBudget(
+        input.apiKeyId,
+        input.failureBudgetLimit,
+      );
+      try {
+        const verified = await this.verifier.verify({
           signedAssertion: input.value,
           organizationId: input.organizationId,
           config,
@@ -55,9 +63,18 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
                     configVersion,
                   ),
               }),
-        })),
-        mode: 'signed_assertion',
-      };
+        });
+        await reservation?.release();
+        return { ...verified, mode: 'signed_assertion' };
+      } catch (error) {
+        // A failed verification keeps its unit: that failure is what the
+        // budget counts. An outage is not the caller's failure, so it does not
+        // spend the budget.
+        if (isIdentityOutage(error)) {
+          await reservation?.release();
+        }
+        throw error;
+      }
     }
 
     const userId = input.value ?? input.generate();
@@ -92,4 +109,27 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
     const current = await this.loadConfig(organizationId);
     return current?.jwksCacheVersion === version;
   }
+
+  private async reserveFailureBudget(
+    keyId: string | undefined,
+    limit: number | undefined,
+  ): Promise<{ release(): Promise<void> } | undefined> {
+    const budget = this.failureBudget;
+    if (budget === undefined || keyId === undefined || limit === undefined) {
+      return undefined;
+    }
+
+    const decision = await budget.reserveFailure({ keyId, limit });
+    if (!decision.allowed) {
+      recordRejected('rate_limit');
+      throw assertionFailureBudgetExceeded(decision.retryAfterMs);
+    }
+    return decision.reservation;
+  }
+}
+
+function isIdentityOutage(error: unknown): boolean {
+  return (
+    error instanceof AppError && error.code === 'IDENTITY_PROVIDER_UNAVAILABLE'
+  );
 }

@@ -22,7 +22,8 @@ export async function resolveRequestUserIdentity(
   resolver: UserIdentityResolverPort,
   start: UserIdentityStart | undefined,
 ): Promise<ResolvedUserIdentity> {
-  const { organizationId, environment } = request.aihubAuth ?? {};
+  const { organizationId, environment, apiKeyId, rateLimitRpm } =
+    request.aihubAuth ?? {};
   if (organizationId === undefined || environment === undefined) {
     throw new AppError({
       code: 'UNAUTHORIZED',
@@ -32,7 +33,12 @@ export async function resolveRequestUserIdentity(
   }
   const header = request.headers['x-user-identity'];
   if (header !== undefined) {
-    return resolveUserIdentity(header, organizationId, resolver);
+    return resolveUserIdentity(header, organizationId, resolver, {
+      ...(apiKeyId === undefined ? {} : { apiKeyId }),
+      ...(rateLimitRpm === undefined
+        ? {}
+        : { failureBudgetLimit: rateLimitRpm }),
+    });
   }
   if (start === undefined || environment !== 'production') {
     recordRejected('auth');
@@ -77,12 +83,20 @@ export async function resolveUserIdentity(
   header: unknown,
   organizationId: string,
   resolver: UserIdentityResolverPort,
+  budget?: {
+    readonly apiKeyId?: string;
+    readonly failureBudgetLimit?: number;
+  },
 ): Promise<ResolvedUserIdentity> {
   if (typeof header !== 'string' || header.trim().length === 0) {
     throw invalidUserIdentity();
   }
 
-  const identity = await resolver.resolve({ value: header, organizationId });
+  const identity = await resolver.resolve({
+    value: header,
+    organizationId,
+    ...budget,
+  });
   if (identity.organizationId !== organizationId) {
     recordRejected('auth');
     throw invalidUserIdentity();

@@ -15,7 +15,11 @@ import {
   RedisAuthFailureCounter,
 } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
+import {
+  RELEASE_ASSERTION_FAILURE_SCRIPT,
+  RESERVE_ASSERTION_FAILURE_SCRIPT,
+  RedisIdentityStore,
+} from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
 import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 
 export { FakeLogger } from '../redis/fake-logger.spec-support';
@@ -89,6 +93,7 @@ export class FakeRedis
     string,
     { tokens: number; updatedAt: number }
   >();
+  readonly assertionFailureWindows = new Map<string, Map<string, number>>();
 
   constructor() {
     super({
@@ -187,6 +192,31 @@ export class FakeRedis
       const next = Number(parsed);
       this.values.set(key, parsed.toString());
       return Promise.resolve(next);
+    }
+    if (script === RESERVE_ASSERTION_FAILURE_SCRIPT && numberOfKeys === 1) {
+      if (this.failWrites) return Promise.reject(new Error('redis down'));
+      const key = String(args[0]);
+      const limit = Number(args[1]);
+      const windowMs = Number(args[2]);
+      const member = String(args[3]);
+      const ttlMs = Number(args[4]);
+      const window =
+        this.assertionFailureWindows.get(key) ?? new Map<string, number>();
+      for (const [entry, at] of window) {
+        if (at <= this.clock - windowMs) window.delete(entry);
+      }
+      this.assertionFailureWindows.set(key, window);
+      if (window.size >= limit) {
+        const oldest = Math.min(...window.values());
+        return Promise.resolve(-Math.max(1, oldest + windowMs - this.clock));
+      }
+      window.set(member, this.clock);
+      this.expirations.set(key, Math.ceil(ttlMs / 1_000));
+      return Promise.resolve(1);
+    }
+    if (script === RELEASE_ASSERTION_FAILURE_SCRIPT && numberOfKeys === 1) {
+      const window = this.assertionFailureWindows.get(String(args[0]));
+      return Promise.resolve(window?.delete(String(args[1])) === true ? 1 : 0);
     }
     if (script === JWKS_CACHE_FENCED_SET_SCRIPT && numberOfKeys === 3) {
       if (this.failWrites) {

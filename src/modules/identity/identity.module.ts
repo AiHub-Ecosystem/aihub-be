@@ -196,6 +196,10 @@ import {
   type UserAssertionCryptoPort,
 } from './user-assertions/application/user-assertion-crypto.port';
 import {
+  USER_ASSERTION_FAILURE_BUDGET,
+  type UserAssertionFailureBudgetPort,
+} from './user-assertions/application/user-assertion-failure-budget.port';
+import {
   USER_ASSERTION_REPLAY_MARKER,
   type UserAssertionReplayMarkerPort,
 } from './user-assertions/application/user-assertion-replay-marker.port';
@@ -616,12 +620,17 @@ type IdentityTransactionClient = ReturnType<
       inject: [JWKS_CACHE],
     },
     {
+      provide: USER_ASSERTION_FAILURE_BUDGET,
+      useExisting: API_KEY_CACHE,
+    },
+    {
       provide: USER_IDENTITY_RESOLVER,
       useFactory: (
         repository: OrganizationIdentityConfigRepositoryPort,
         keyProvider: JwksKeyProviderPort,
         crypto: UserAssertionCryptoPort,
         replayMarker: UserAssertionReplayMarkerPort,
+        failureBudget: UserAssertionFailureBudgetPort,
         configuration: ConfigType<typeof appConfig>,
       ) =>
         new UserIdentityResolver(
@@ -633,12 +642,14 @@ type IdentityTransactionClient = ReturnType<
             undefined,
             configuration.AIHUB_RUNTIME_DATABASE_SCOPE,
           ),
+          failureBudget,
         ),
       inject: [
         ORGANIZATION_IDENTITY_CONFIG_REPOSITORY,
         JWKS_KEY_PROVIDER,
         USER_ASSERTION_CRYPTO,
         USER_ASSERTION_REPLAY_MARKER,
+        USER_ASSERTION_FAILURE_BUDGET,
         appConfig.KEY,
       ],
     },

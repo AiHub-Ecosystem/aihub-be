@@ -508,6 +508,18 @@ a valid Signed User Assertion; a plain value is rejected with
 `401 INVALID_USER_IDENTITY`. There is no fallback after signed verification is
 enabled.
 
+Each API key has a failure allowance for assertion verification: a 60-second
+sliding window holding as many failed verifications as the Organization's
+`rate_limit_rpm`. Every rejected assertion counts once, including one with a
+known `kid` but an invalid signature, and the allowance is shared by every
+process serving that key. Once it is spent, AIHUB answers
+`429 RATE_LIMITED` with `retry_after_ms` before doing any further JWKS or
+cryptographic work; a failure leaves the window 60 seconds after it happened,
+so wait for the hint and retry. A valid assertion inside the allowance is
+unaffected and returns its unit. If the shared counter is unavailable, the
+request is refused with retryable `503 IDENTITY_PROVIDER_UNAVAILABLE` rather
+than verified without a bound.
+
 ---
 
 ## 1a. Quick start: identify users without signing
@@ -2107,6 +2119,7 @@ come back at the same instant:
 | `RATE_LIMITED` (per-key rate)                                                            | Until your key's window resets, plus 0–999 ms                                                                                                                  |
 | `RATE_LIMITED` (same-key retry budget)                                                   | 60 s, plus 0–999 ms                                                                                                                                            |
 | `RATE_LIMITED` (API key authentication failures)                                         | 5 minutes: the window of 20 failures                                                                                                                           |
+| `RATE_LIMITED` (Signed User Assertion verification failures)                             | Until the API key's 60-second failure window resets                                                                                                            |
 | `RATE_LIMITED` (when account sign-in, verification, or password recovery knows the wait) | Until the longest exhausted window resets; without a known wait, neither the field nor `Retry-After` is sent                                                   |
 | `RATE_LIMITED` (when an Organization invitation knows the wait)                          | Until the exhausted window resets (15 minutes or 24 hours); without a known wait the field is absent                                                           |
 | `RATE_LIMITED` (Bearer Request Rate Limit)                                               | 120 requests per 60 seconds per User Account; until that 60-second window resets                                                                               |

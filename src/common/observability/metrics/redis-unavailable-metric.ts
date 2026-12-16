@@ -13,6 +13,7 @@ export type RedisProtectionSeam =
   | ApiKeyCacheInvalidationSeam
   | 'auth_failure_counter'
   | 'auth_rate_limit'
+  | 'user_assertion_failure_budget'
   | 'jwks_cache'
   | 'email_send_rate'
   | 'content_rate_limit'
@@ -37,6 +38,7 @@ const REDIS_PROTECTION_SEAMS = [
   'api_key_cache_invalidation_suspension',
   'auth_failure_counter',
   'auth_rate_limit',
+  'user_assertion_failure_budget',
   'jwks_cache',
   'email_send_rate',
   'content_rate_limit',
