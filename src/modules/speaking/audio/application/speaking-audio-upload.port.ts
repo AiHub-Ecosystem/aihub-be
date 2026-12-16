@@ -1,6 +1,7 @@
 import type { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
+import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
 import type {
   SpeakingAudioAsset,
   SpeakingAudioContentType,
@@ -215,7 +216,7 @@ export interface SpeakingAudioErasureCandidate {
 /** Subject-scoped audio erasure over one connected runtime database. */
 export interface SpeakingAudioErasureRepositoryPort {
   erasureCandidates(
-    subject: { readonly organizationId: string; readonly endUserId: string },
+    subject: ErasureSubject,
     limit: number,
   ): Promise<readonly SpeakingAudioErasureCandidate[]>;
   /** Removes the row only if it is still the candidate the caller erased. */

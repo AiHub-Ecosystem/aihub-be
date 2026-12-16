@@ -1,3 +1,5 @@
+import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+
 export const WRITING_PRACTICE_ROUTING = Symbol('WRITING_PRACTICE_ROUTING');
 
 export interface WritingPracticeAssignmentKey {
@@ -21,13 +23,10 @@ export interface WritingPracticeRoutingPort {
   finishDevAttempt(attemptId: string): Promise<void>;
   /** Upstreams used by the subject, one value per recorded assignment. */
   listSubjectUpstreams(key: {
-    readonly organizationId: string;
-    readonly endUserId: string;
+    readonly organizationId: ErasureSubject['organizationId'];
+    readonly endUserId: ErasureSubject['endUserId'];
     readonly limit: number;
   }): Promise<WritingPracticeSubjectUpstreams>;
   /** Removes at most `limit` assignments of the subject. */
-  eraseSubjectAssignments(
-    key: { readonly organizationId: string; readonly endUserId: string },
-    limit: number,
-  ): Promise<number>;
+  eraseSubjectAssignments(key: ErasureSubject, limit: number): Promise<number>;
 }

@@ -1,4 +1,5 @@
 import { storageUnavailable } from '@/common/errors/upload-errors';
+import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
 import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,
@@ -23,7 +24,7 @@ export class EraseSpeakingAudio {
   ) {}
 
   async execute(
-    subject: { readonly organizationId: string; readonly endUserId: string },
+    subject: ErasureSubject,
     limit: number,
   ): Promise<SpeakingAudioErasureResult> {
     const now = await this.clock();
