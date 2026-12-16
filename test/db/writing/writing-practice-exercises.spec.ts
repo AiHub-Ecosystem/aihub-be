@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { Pool } from 'pg';
 
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
@@ -84,6 +87,41 @@ function providerResult(questionText = 'It is ____.') {
         },
       ],
       planned_types: ['gap_filling', 'short_writing', 'reorder'],
+    },
+  };
+}
+
+const OBJECTIVE_VECTORS = JSON.parse(
+  readFileSync(
+    join(
+      process.cwd(),
+      'src/contracts/writing/v2/practice-grading-vectors.v1.json',
+    ),
+    'utf8',
+  ),
+) as {
+  objective: {
+    type: string;
+    data: {
+      meta: Record<string, unknown>;
+      exercise: Record<string, unknown>[];
+    };
+    attempts: {
+      name: string;
+      answers: Record<
+        string,
+        string | string[] | { start: number; end: number }[]
+      >;
+      expect: { error?: string; correct_count?: number; total?: number };
+    }[];
+  }[];
+};
+
+function vectorResult(vector: (typeof OBJECTIVE_VECTORS.objective)[number]) {
+  return {
+    data: {
+      ...vector.data,
+      planned_types: [vector.type, 'gap_filling', 'short_writing'],
     },
   };
 }
@@ -329,5 +367,121 @@ describe('writing practice exercises (real Postgres)', () => {
       [ORGANIZATION_ID],
     );
     expect(afterErase.rows).toEqual([]);
+  });
+
+  it.each(OBJECTIVE_VECTORS.objective.map((vector) => [vector.type, vector]))(
+    'stores a verified %s attempt from the retained key (#2413)',
+    async (_type, vector) => {
+      const prepared = await completionFor(
+        SESSION_ID,
+        1,
+        vectorResult(vector) as never,
+      );
+      await completeWith(
+        `objective-${vector.type}`,
+        'req-objective-1',
+        prepared,
+      );
+      const scored = vector.attempts.find(
+        (attempt) => attempt.expect.error === undefined,
+      ) as (typeof vector.attempts)[number];
+
+      const first = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-2',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(first.verified_score).toEqual({
+        correct_count: scored.expect.correct_count,
+        total: scored.expect.total,
+      });
+
+      // Same key and body: the stored result returns, no second row.
+      const replay = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-3',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(replay.attempt_id).toBe(first.attempt_id);
+
+      // A new intentional attempt leaves the earlier one untouched.
+      const second = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}-again`,
+        requestId: 'req-objective-4',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(second.attempt_id).not.toBe(first.attempt_id);
+
+      const rows = await pool.query<{
+        attempt_id: string;
+        verified_score: { correct_count: number; total: number };
+      }>(
+        'SELECT attempt_id, verified_score FROM writing_practice_attempts WHERE organization_id = $1 ORDER BY attempt_id',
+        [ORGANIZATION_ID],
+      );
+      expect(rows.rows).toHaveLength(2);
+      const storedFirst = rows.rows.find(
+        (row) => row.attempt_id === first.attempt_id,
+      );
+      expect(storedFirst?.verified_score).toEqual(first.verified_score);
+    },
+  );
+
+  it('hides another owner attempt and refuses malformed submissions (#2413)', async () => {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      vectorResult(
+        OBJECTIVE_VECTORS.objective.find(
+          (vector) => vector.type === 'multiple_choice_single',
+        ) as (typeof OBJECTIVE_VECTORS.objective)[number],
+      ) as never,
+    );
+    await completeWith('objective-owner', 'req-owner-1', prepared);
+    const base = {
+      exerciseId: prepared.exerciseId,
+      requestId: 'req-owner-2',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+    };
+
+    await expect(
+      submitAttempt.execute({
+        ...base,
+        owner: { ...owner, endUserId: OTHER_END_USER_ID },
+        idempotencyKey: 'objective-foreign',
+        body: { answers: { '1': 'A' } },
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      submitAttempt.execute({
+        ...base,
+        owner,
+        idempotencyKey: 'objective-malformed',
+        body: { answers: { '1': 'E' } },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
   });
 });

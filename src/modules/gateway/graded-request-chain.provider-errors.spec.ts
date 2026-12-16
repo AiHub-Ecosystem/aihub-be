@@ -31,6 +31,10 @@ import {
   task1Request,
 } from '../../../test/support/gateway/graded-request-chain.spec-support';
 import {
+  OBJECTIVE_VECTORS,
+  scoredAttempt,
+} from '../../../test/support/writing/practice-grading-vectors.spec-support';
+import {
   responseWithAnswerKey,
   responseWithGradeCriticalField,
 } from '../../../test/support/writing/writing-micro-exercises.adapters.spec-support';
@@ -487,6 +491,113 @@ describe('graded request chain', () => {
       expect(response.statusCode).toBe(404);
     }
     expect(harness.practiceAttempts.attemptCount).toBe(0);
+  });
+
+  describe.each(OBJECTIVE_VECTORS)('$type', (vector) => {
+    let exerciseId: string;
+    let sessionCounter = 0;
+
+    async function createExercise(): Promise<void> {
+      sessionCounter += 1;
+      const sessionId = `99999999-9999-4999-8999-99999999999${sessionCounter}`;
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, {
+          success: true,
+          data: vector.data,
+          planned_types: [vector.type, 'gap_filling', 'short_writing'],
+        });
+      const created = await harness.app.inject(
+        practiceCreate(
+          sessionId,
+          `objective-create-${vector.type}-${sessionCounter}`,
+        ),
+      );
+      if (created.statusCode !== 200) throw new Error(created.body);
+      expect(created.statusCode).toBe(200);
+      exerciseId = created.json<PracticeCreateBody>().data.meta.exercise_id;
+    }
+
+    function submit(key: string, answers: Record<string, unknown>) {
+      return harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'idempotency-key': key },
+        payload: {
+          answers,
+          reported_score: {
+            correct_count: 0,
+            total: vector.data.exercise.length,
+          },
+        },
+      });
+    }
+
+    it('verifies the shared vector over HTTP and replays it without recalculation', async () => {
+      await createExercise();
+      const attempt = scoredAttempt(vector);
+      const expected = attempt.expect as {
+        correct_count: number;
+        total: number;
+      };
+
+      const first = await submit(
+        `objective-attempt-${vector.type}`,
+        attempt.answers,
+      );
+      expect(first.statusCode).toBe(200);
+      expect(first.json<{ data: unknown }>().data).toMatchObject({
+        verified_score: {
+          correct_count: expected.correct_count,
+          total: expected.total,
+        },
+        reported_score: { correct_count: 0, total: expected.total },
+      });
+      const replay = await submit(
+        `objective-attempt-${vector.type}`,
+        attempt.answers,
+      );
+      expect(replay.json<{ data: unknown }>().data).toEqual(
+        first.json<{ data: unknown }>().data,
+      );
+      expect(harness.practiceAttempts.attemptCount).toBe(1);
+
+      // A new intentional attempt cannot modify the earlier stored one.
+      const second = await submit(
+        `objective-attempt-${vector.type}-again`,
+        attempt.answers,
+      );
+      expect(second.statusCode).toBe(200);
+      expect(
+        second.json<{ data: { attempt_id: string } }>().data.attempt_id,
+      ).not.toBe(
+        first.json<{ data: { attempt_id: string } }>().data.attempt_id,
+      );
+      expect(harness.practiceAttempts.attemptCount).toBe(2);
+    });
+
+    it('rejects every malformed vector answer over HTTP with a field path', async () => {
+      await createExercise();
+      const malformed = vector.attempts.filter(
+        (attempt) => 'error' in attempt.expect,
+      );
+
+      for (const [index, attempt] of malformed.entries()) {
+        const response = await submit(
+          `objective-malformed-${vector.type}-${index}`,
+          attempt.answers,
+        );
+        expect({ name: attempt.name, status: response.statusCode }).toEqual({
+          name: attempt.name,
+          status: 400,
+        });
+        expect(response.json()).toMatchObject({
+          error: { code: 'INVALID_REQUEST', retryable: false },
+        });
+      }
+      expect(harness.practiceAttempts.attemptCount).toBe(0);
+    });
   });
 
   const EMBED_ID = 'emb_01J8QK3M7XW2P5NRTVA9BCDEFG';
