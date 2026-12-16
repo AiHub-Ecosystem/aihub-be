@@ -109,6 +109,7 @@ esac
 STUB
   printf '#!/usr/bin/env bash\nexit 0\n' >"$test_root/bin/journalctl"
   chmod 755 "$test_root/helper" "$test_root/bin/"*
+  cp scripts/ops/host-jobs/restore-fence-guard.sh "$test_root/restore-fence-guard.sh"
   sed "s|/etc/nginx/conf.d/aihub-api.conf|$TEST_CONFIG|g" \
     scripts/ops/host-jobs/container-watchdog.sh >"$test_root/watchdog.sh"
   export APP_DIR="$app"
