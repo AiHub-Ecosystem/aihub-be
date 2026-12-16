@@ -216,10 +216,36 @@ describe('PostgresIdempotencyRepository', () => {
     ]);
     const repository = repositoryOver(client);
 
-    await expect(repository.complete(completeInput)).resolves.toEqual({
-      stored: true,
-    });
+    await expect(
+      repository.complete({
+        ...completeInput,
+        inCompletionTransaction: async () => undefined,
+      }),
+    ).resolves.toEqual({ stored: true });
     expect(client.queries).toHaveLength(2);
+  });
+
+  it('returns the stored body on a lost-commit retry only for a completion with a side record', async () => {
+    const storedRow = [
+      {
+        request_id: baseInput.requestId,
+        state: 'completed',
+        response_status: 200,
+        response_body: { stored: true },
+      },
+    ];
+    const withWrite = repositoryOver(new QueueClient([[], storedRow]));
+    await expect(
+      withWrite.complete({
+        ...completeInput,
+        inCompletionTransaction: async () => undefined,
+      }),
+    ).resolves.toEqual({ stored: true });
+
+    // Without a side record nothing needs the stored body: the caller's own
+    // result is returned unchanged instead of a JSON-round-tripped copy.
+    const withoutWrite = repositoryOver(new QueueClient([[], storedRow]));
+    await expect(withoutWrite.complete(completeInput)).resolves.toBeUndefined();
   });
 
   it('reads the row back when completion updates zero rows and rejects another request row (#498)', async () => {

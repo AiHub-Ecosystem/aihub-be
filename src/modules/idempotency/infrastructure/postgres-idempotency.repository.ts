@@ -378,7 +378,11 @@ export class PostgresIdempotencyRepository
       // Zero rows updated: an earlier attempt may have committed before its
       // response was lost (ADR-0256). Read the row back in this transaction:
       // completed by this request means success; anything else is not ours.
-      // The stored body is returned so the first response equals a replay.
+      // The stored body is returned so the first response equals a replay,
+      // but only for a completion with a side record: its stored body is what
+      // that write produced. Without one the caller's result is returned
+      // unchanged, so an unrelated operation keeps its in-memory shape
+      // instead of a JSON-round-tripped copy of the stored body.
       const existing = await query(IDEMPOTENCY_RESERVATION_READ_SQL, [
         input.organizationId,
         input.operation,
@@ -390,7 +394,9 @@ export class PostgresIdempotencyRepository
         row?.['state'] === 'completed' &&
         row['request_id'] === input.requestId
       ) {
-        return row['response_body'];
+        return input.inCompletionTransaction === undefined
+          ? undefined
+          : row['response_body'];
       }
       throw repositoryError('Idempotency record was not completed');
     });

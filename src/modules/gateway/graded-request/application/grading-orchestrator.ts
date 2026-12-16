@@ -25,6 +25,7 @@ import {
   type DispatchResult,
   type OperationDispatcherPort,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { withoutSubjectStamp } from '@/modules/idempotency/application/idempotency-completion-storage';
 import type {
   IdempotencyServicePort,
   IdempotencyWorkContext,
@@ -228,7 +229,10 @@ export class GradingOrchestrator<
       }
       return {
         ...decodeStoredResult<K, M>(
-          preloadedReplay.responseBody,
+          withoutSubjectStamp(
+            String(command.operation),
+            preloadedReplay.responseBody,
+          ),
           command.operation,
           def,
         ),

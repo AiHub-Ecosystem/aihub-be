@@ -10,6 +10,7 @@ import {
   CompletionStorage,
   CompletionStorageError,
   storageError,
+  withoutSubjectStamp,
 } from './idempotency-completion-storage';
 import {
   type IdempotencyEnvironment,
@@ -228,7 +229,12 @@ export class IdempotencyService implements IdempotencyServicePort {
       }
 
       try {
-        return { result: decodeReplay(reservation.responseBody), replay: true };
+        return {
+          result: decodeReplay(
+            withoutSubjectStamp(input.operation, reservation.responseBody),
+          ),
+          replay: true,
+        };
       } catch (error) {
         throw malformedReplayError(error);
       }

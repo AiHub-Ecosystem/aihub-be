@@ -1,5 +1,13 @@
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
-import { PUBLIC_ROUTES } from '@/catalog/public-routes';
+import {
+  OPERATION_CATALOG,
+  type OperationDef,
+} from '@/catalog/operations/operation-catalog';
+import { isOperationId } from '@/catalog/operations/operation-id';
+import {
+  PUBLIC_ROUTES,
+  type PublicRouteDef,
+  isPublicRouteId,
+} from '@/catalog/public-routes';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
@@ -58,18 +66,43 @@ const COMPLETION_RETRY_MAX_MS = 250;
  * Whether this operation's stored replay names the End-User for subject
  * erasure. The catalog owns that knowledge beside each route.
  */
-function isSubjectScopedReplay(operation: IdempotencyOperation): boolean {
-  // The operation is either a catalog operation or a public route; a miss in
-  // the other map is false, and the flag is optional on both.
-  const operationEntry: unknown =
-    OPERATION_CATALOG[operation as keyof typeof OPERATION_CATALOG];
-  const routeEntry: unknown =
-    PUBLIC_ROUTES[operation as keyof typeof PUBLIC_ROUTES];
-  return (
-    (isRecord(operationEntry) &&
-      operationEntry['subjectScopedReplay'] === true) ||
-    (isRecord(routeEntry) && routeEntry['subjectScopedReplay'] === true)
-  );
+function isSubjectScopedReplay(operation: string): boolean {
+  if (isOperationId(operation)) {
+    const def: OperationDef = OPERATION_CATALOG[operation];
+    return def.subjectScopedReplay === true;
+  }
+  if (isPublicRouteId(operation)) {
+    const route: PublicRouteDef = PUBLIC_ROUTES[operation];
+    return route.subjectScopedReplay === true;
+  }
+  return false;
+}
+
+/**
+ * The body as persisted for a subject-scoped replay: it names the End-User so
+ * subject erasure can find it (docs/privacy/personal-data-inventory.md,
+ * #2259). Absence stays absent; anything else must be an object.
+ */
+function withSubjectStamp(
+  operation: IdempotencyOperation,
+  body: unknown,
+  actorId: string,
+): unknown {
+  if (!isSubjectScopedReplay(operation) || body === undefined) return body;
+  if (!isRecord(body)) {
+    throw internalError('Subject-scoped replay body must be an object');
+  }
+  return { ...body, end_user_id: actorId };
+}
+
+/**
+ * The body as returned to a caller: the persisted subject stamp is not part
+ * of any published response, so every return path drops it.
+ */
+export function withoutSubjectStamp(operation: string, body: unknown): unknown {
+  if (!isSubjectScopedReplay(operation) || !isRecord(body)) return body;
+  const { end_user_id: _stamp, ...published } = body;
+  return published;
 }
 
 export interface CompletionStorageInput {
@@ -146,7 +179,9 @@ export class CompletionStorage {
         phase.attemptInFlight = true;
         try {
           const replacement = await this.repository.complete(completeInput);
-          return replacement === undefined ? result : (replacement as T);
+          return replacement === undefined
+            ? result
+            : (withoutSubjectStamp(input.operation, replacement) as T);
         } finally {
           phase.attemptInFlight = false;
         }
@@ -208,12 +243,6 @@ export class CompletionStorage {
     result: T,
     completion: MeteringEvidenceCompletion,
   ): CompleteIdempotencyInput {
-    let responseBody: unknown = result;
-    if (isSubjectScopedReplay(input.operation)) {
-      if (!isRecord(result))
-        throw internalError('Invalid practice-session replay');
-      responseBody = { ...result, end_user_id: input.actorId };
-    }
     return {
       organizationId: input.organizationId,
       operation: input.operation,
@@ -221,7 +250,7 @@ export class CompletionStorage {
       idempotencyKey: input.idempotencyKey,
       requestId,
       responseStatus: input.responseStatus ?? 200,
-      responseBody,
+      responseBody: withSubjectStamp(input.operation, result, input.actorId),
       ...this.meteringEvidenceFor(input, result, completion),
       ...this.completionWritesFor(input, result),
     };
@@ -245,19 +274,13 @@ export class CompletionStorage {
   ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
     if (input.completionWrite === undefined) return {};
     const write = input.completionWrite(result);
-    if (!isSubjectScopedReplay(input.operation)) {
-      return { inCompletionTransaction: write };
-    }
-    // These replays carry learner content, so the stored body names the
-    // End-User for subject erasure (docs/privacy/personal-data-inventory.md,
-    // #2259).
     return {
-      inCompletionTransaction: async (transaction: unknown) => {
-        const replacement = await write(transaction);
-        return replacement === undefined || !isRecord(replacement)
-          ? replacement
-          : { ...replacement, end_user_id: input.actorId };
-      },
+      inCompletionTransaction: async (transaction: unknown) =>
+        withSubjectStamp(
+          input.operation,
+          await write(transaction),
+          input.actorId,
+        ),
     };
   }
 
