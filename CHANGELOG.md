@@ -20,6 +20,19 @@ out.
   spends no customer quota, and records the failed request without provider
   usage. A well-formed grade always carries a comment, so no client that
   handled a success is affected.
+- Model-generated text fields document that invisible characters are
+  removed in addition to control characters: grading responses strip
+  zero-width, tag, format and filler characters, keeping ZWJ only where
+  it joins two emoji (#2058).
+
+## [1.30.1] - 2026-12-16
+
+### Changed
+
+- Model-generated text fields document that invisible characters are
+  removed in addition to control characters: grading responses strip
+  zero-width, tag, format and filler characters, keeping ZWJ only where
+  it joins two emoji (#2058). The matching `/v2` change ships in 2.26.0.
 
 ## [2.25.0] - 2026-12-15
 
