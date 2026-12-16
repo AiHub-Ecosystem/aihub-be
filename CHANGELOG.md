@@ -62,14 +62,16 @@ out.
 
 This release ships in one step (no reader-first split): the grade route, the
 `writing_practice_grades` table, the attempt columns and the replay fields are
-all new, so no older reader exists that could misread them. Rollback: an older
-image ignores the new table and never reads `aggregate_tenths`,
-`grade_verification`, or the new `verified_score` aggregate form. An older
-reader replays a stored attempt body it does not fully know by ignoring the
-members it does not know (ADR-0128), so a replay stays readable; an attempt
-row whose `status` is `unverified` or whose `verified_score` is null is kept
-as written and not served by an older reader, which is why an unverified
-attempt after a rollback should be treated as history only. The widened
+all new, so no older reader exists that could misread them. Rollback: a 2.26.0
+image has no route that reads attempt rows, but it does replay stored
+idempotency bodies, and its attempt replay decoder checks only `attempt_id`
+before passing the body through verbatim. A same-key replay of a 2.27.0
+attempt within the 24-hour idempotency window therefore returns the stored
+2.27.0 body unchanged, including `status: unverified`, `verified_score: null`,
+`aggregate_tenths` and `grade_verification`; the older image neither validates
+nor strips them. The stored body is what the first response returned, so this
+is a replay of data the client already received, not a new attempt. It
+ignores the new table and never writes an attempt row. The widened
 `status`/`verified_score` constraints accept every value 2.26.0 writes.
 
 ## [2.26.0] - 2026-12-16

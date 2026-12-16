@@ -29,7 +29,7 @@ Migration `0106_writing_practice_grades` adds
 | `score INTEGER`                                 | Integer 1 through 10 on success, null on failure.                |
 | `feedback TEXT`                                 | Provider comment on success, null on failure.                    |
 | `error_code TEXT`, `error_retryable BOOLEAN`    | Safe structured evidence on failure.                             |
-| `created_at TIMESTAMPTZ NOT NULL`               | Server commit timestamp.                                         |
+| `created_at TIMESTAMPTZ NOT NULL`               | Server insert timestamp (`clock_timestamp()`).                   |
 
 A check enforces the success and failure column combinations. The lookup
 index is `(environment, organization_id, end_user_id, exercise_id,
@@ -94,6 +94,11 @@ server-side attempt boundary. Ties in `created_at` choose the greatest
 The selected grade IDs are copied into the immutable attempt evidence. A
 later grade cannot alter that selection, and a same-key retry replays the
 stored attempt.
+
+Known limit: `created_at` is stamped at insert, not at commit, so two
+racing successes can order differently from their commits. The boundary
+still excludes a later commit, because the attempt reads it after the
+candidate select.
 
 A `short_writing` attempt is `verified` only when every question has a
 selected grade. Its aggregate is the mean of the scores, stored as
