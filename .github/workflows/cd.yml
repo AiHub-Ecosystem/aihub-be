@@ -429,6 +429,7 @@ jobs:
           scp "${scp_opts[@]}" \
             scripts/ops/backups/backup-postgres.sh \
             scripts/ops/backups/restore-fence.sh \
+            scripts/ops/backups/restore-point.sh \
             scripts/ops/backups/restore-postgres-rehearsal.sh \
             "$target:$VPS_APP_DIR/scripts/ops/backups/"
           scp "${scp_opts[@]}" \
@@ -474,10 +475,12 @@ jobs:
           chmod 755 "$APP_DIR/scripts/ops/backups/backup-postgres.sh" \
             "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
             "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
-          chmod 644 "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
+          chmod 644 "$APP_DIR/scripts/ops/backups/restore-point.sh" \
+            "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/docker-compose.production.yml"
           test -s "$APP_DIR/scripts/ops/backups/backup-postgres.sh"
           test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
+          test -s "$APP_DIR/scripts/ops/backups/restore-point.sh"
           test -s "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/scripts/ops/logs/request-log-lookup.sh"
           test -s "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"

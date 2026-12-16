@@ -331,7 +331,11 @@ cmd_lift() {
     local deadline=$((SECONDS + ${AIHUB_RESTORE_HEALTH_TIMEOUT_SECONDS:-180}))
     until curl -fsS --max-time 5 "$health_url" >/dev/null 2>&1; do
       if (( SECONDS >= deadline )); then
-        printf 'lift refused: %s did not become healthy; marker kept\n' "$health_url" >&2
+        # The marker guards host jobs, not app traffic: stop the slots we
+        # started so no writer runs behind a fence operators still believe
+        # is holding (#2459 review).
+        "${compose[@]}" stop "${service_list[@]}" || printf 'warning: could not stop services after failed health wait; stop them by hand\n' >&2
+        printf 'lift refused: %s did not become healthy; services stopped, marker kept\n' "$health_url" >&2
         return 1
       fi
       sleep 2

@@ -64,6 +64,7 @@ STUB
 cat >"$bin_dir/curl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_CURL_CALLS"
+[[ -z "${FAKE_CURL_FAIL:-}" ]] || exit 7
 printf 'ok\n'
 STUB
 cat >"$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" <<'STUB'
@@ -220,6 +221,15 @@ unset AIHUB_RESTORE_COMMANDS_AVAILABLE
 assert_contains "$marker" 'step.restore-evidence.status=recorded'
 # Restore it to waived for the final lift assertions.
 sed -i 's/^step.restore-evidence.status=recorded/step.restore-evidence.status=waived/' "$marker"
+
+# If health never comes up, lift stops the services it started and keeps
+# the marker: no writer may run behind a fence operators still believe holds.
+: >"$test_root/docker.calls"
+export FAKE_CURL_FAIL=1 AIHUB_RESTORE_HEALTH_TIMEOUT_SECONDS=1
+expect_failure 'lift with unhealthy service' run_fence lift
+unset FAKE_CURL_FAIL AIHUB_RESTORE_HEALTH_TIMEOUT_SECONDS
+assert_contains "$test_root/docker.calls" ' stop app app-sandbox'
+[[ -e "$marker" ]] || { echo 'unhealthy lift removed the marker' >&2; exit 1; }
 
 # A complete lift starts exactly the recorded services, waits for health,
 # removes the marker, restores the schedule, backs up, and logs the
