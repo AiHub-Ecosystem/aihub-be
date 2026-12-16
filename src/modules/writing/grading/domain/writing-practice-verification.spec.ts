@@ -73,6 +73,34 @@ describe('verifyShortWritingAttempt', () => {
     });
   });
 
+  it.each([
+    [[6, 7], 65],
+    [[6, 6, 7], 63],
+    [[7, 8], 75],
+    [[9, 10], 95],
+    [[5, 6], 55],
+    [[8, 9, 9], 87],
+  ])('rounds the mean %j half-up to %i tenths', (scores, tenths) => {
+    const result = verifyShortWritingAttempt(
+      scores.map((_, index) => index + 1),
+      Object.fromEntries(
+        scores.map((_, index) => [String(index + 1), `answer-${index + 1}`]),
+      ),
+      BOUNDARY,
+      scores.map((score, index) =>
+        grade({
+          gradeId: `grade-${index + 1}`,
+          questionNo: index + 1,
+          answerSha256: `answer-${index + 1}`,
+          score,
+        }),
+      ),
+    );
+
+    expect(result.status).toBe('verified');
+    expect(result.aggregateTenths).toBe(tenths);
+  });
+
   it('breaks a timestamp tie by the greatest grade ID', () => {
     const result = verifyShortWritingAttempt(
       [1],

@@ -90,6 +90,66 @@ export function idempotencyRepositoryContract(
     expect(r).toEqual({ kind: 'claimed', requestId: 'req_2' });
   });
 
+  it('stores a completion write replacement and returns it on retry', async () => {
+    await repo.reserve(baseInput());
+    const completed = await repo.complete({
+      organizationId: 'org_1',
+      operation: ORGANIZATION_CREATE_OPERATION,
+      actorScope: '',
+      idempotencyKey: 'key-1',
+      requestId: 'req_1',
+      responseStatus: 201,
+      responseBody: { original: true },
+      inCompletionTransaction: () => Promise.resolve({ replaced: true }),
+    });
+    expect(completed).toEqual({ replaced: true });
+    const replay = await repo.reserve(baseInput({ requestId: 'req_2' }));
+    expect(replay).toEqual({
+      kind: 'replay',
+      responseStatus: 201,
+      responseBody: { replaced: true },
+    });
+  });
+
+  it('keeps the stored body when a lost-commit retry completes again', async () => {
+    await repo.reserve(baseInput());
+    const completion = {
+      organizationId: 'org_1',
+      operation: ORGANIZATION_CREATE_OPERATION,
+      actorScope: '',
+      idempotencyKey: 'key-1',
+      requestId: 'req_1',
+      responseStatus: 201,
+      responseBody: { original: true },
+      inCompletionTransaction: () => Promise.resolve({ replaced: true }),
+    };
+    await repo.complete(completion);
+    await expect(repo.complete(completion)).resolves.toEqual({
+      replaced: true,
+    });
+  });
+
+  it('keeps the stored body when a caller returns undefined', async () => {
+    await repo.reserve(baseInput());
+    const completed = await repo.complete({
+      organizationId: 'org_1',
+      operation: ORGANIZATION_CREATE_OPERATION,
+      actorScope: '',
+      idempotencyKey: 'key-1',
+      requestId: 'req_1',
+      responseStatus: 201,
+      responseBody: { original: true },
+      inCompletionTransaction: () => Promise.resolve(undefined),
+    });
+    expect(completed).toBeUndefined();
+    const replay = await repo.reserve(baseInput({ requestId: 'req_2' }));
+    expect(replay).toEqual({
+      kind: 'replay',
+      responseStatus: 201,
+      responseBody: { original: true },
+    });
+  });
+
   it('cleanupExpired removes expired records', async () => {
     await repo.reserve(baseInput({ expiresAt: new Date(Date.now() - 1000) }));
     const count = await repo.cleanupExpired();

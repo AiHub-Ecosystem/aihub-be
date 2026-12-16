@@ -21,13 +21,19 @@ jest.mock('../../../gateway/public/graded-pipeline', () => ({
   createGradedPipelineContext: jest.fn(),
 }));
 
-function controllerWithDispatch() {
+function controllerWithDispatch(providerFailure?: {
+  readonly code: string;
+  readonly retryable: boolean;
+}) {
   const calls: { operation: string; input: unknown }[] = [];
   const execute = async <K extends OperationId>(
     context: GradedPipelineContext<K>,
   ) => {
     const { input } = await context.prepareInput(new AbortController().signal);
     calls.push({ operation: context.operation, input });
+    if (providerFailure !== undefined) {
+      throw Object.assign(new Error('provider failed'), providerFailure);
+    }
     const hooks = context.resultHooksFor?.(input);
     if (hooks?.completionWrite !== undefined) {
       await hooks.completionWrite({
@@ -236,6 +242,55 @@ describe('WritingExerciseController', () => {
         },
       },
     });
+    expect(grades.gradeCount).toBe(1);
+  });
+
+  it('records a failed grade with safe evidence when the provider fails', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      retryable: false,
+    });
+    const owner = {
+      environment: 'sandbox',
+      organizationId: 'org_acme',
+      endUserId: 'learner_42',
+    };
+    const exerciseId = deriveWritingPracticeExerciseId(
+      owner,
+      '11111111-1111-4111-8111-111111111111',
+      1,
+    );
+    exercises.insert({
+      ...owner,
+      exerciseId,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      exerciseIndex: 1,
+      meta: { type: 'short_writing', instruction: 'Rewrite.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: [],
+          correct: {
+            sample_answer: 'Forests matter.',
+            ai_grading_rubric: 'Reward clarity.',
+            note: null,
+          },
+        },
+      ],
+      plannedTypes: ['short_writing'],
+    });
+
+    await expect(
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      ),
+    ).rejects.toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
+
     expect(grades.gradeCount).toBe(1);
   });
 });

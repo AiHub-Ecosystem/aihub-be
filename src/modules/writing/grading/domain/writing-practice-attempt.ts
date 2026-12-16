@@ -592,17 +592,6 @@ export function scoreObjectiveAttempt(
 
 export const SHORT_WRITING_ANSWER_MAX_LENGTH = 1_500;
 
-export function shortWritingAnswerError(
-  questions: readonly ShortWritingQuestion[],
-  answers: SubmittedAnswers,
-): string | undefined {
-  return practiceAnswerError(
-    questions,
-    answers,
-    SHORT_WRITING_ANSWER_MAX_LENGTH,
-  );
-}
-
 /** The exact UTF-8 bytes of an answer, hashed: the one answer digest. */
 export function answerSha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
