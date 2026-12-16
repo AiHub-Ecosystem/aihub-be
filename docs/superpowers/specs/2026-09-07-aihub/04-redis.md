@@ -94,8 +94,9 @@ test owner.
 
 Redis is never an authorization source. Graded admission requires a verified
 Redis decision; non-graded rate and local-auth protections use their bounded
-process-local fallbacks. `consumeSandboxKeyLookup()` remains an explicit
-fail-open exception. Quota usage remains grounded in durable PostgreSQL
+process-local fallbacks. `consumeSandboxKeyLookup()` keeps its per-key
+ceiling from a bounded process-local fallback while Redis is unavailable
+(#2282). Quota usage remains grounded in durable PostgreSQL
 records. The matrix owns the per-seam failure responses and signals.
 
 > **Amended for graded routes by [ADR-0116](../../../adr/0116-post-result-grading-completion-timing.md).** Grading admission (rate limit, Organization retry budget, quota) and the concurrency permit now run as verified Redis decisions. A Redis error or ambiguous result refuses with retryable `503 REDIS_UNAVAILABLE`, whose `retry_after_ms` is 1000–1999 ms (`outageRetryAfterMs`, #1352) so refused callers do not return in one wave; no local counter admits a graded request, so the per-process backstop below applies only to non-graded rate limiting and local-auth protections. A post-result quota increment failure still marks usage `quota_unverified`. The remaining matrix-driven fault-injection and recovery evidence is tracked by [#2019](https://github.com/AiHub-Ecosystem/aihub-be/issues/2019); #328 remains closed.

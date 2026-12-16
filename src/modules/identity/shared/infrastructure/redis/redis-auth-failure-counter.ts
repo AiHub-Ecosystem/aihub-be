@@ -27,6 +27,9 @@ import {
 const AUTH_FAILURE_WINDOW_SECONDS = 300;
 // One entry per failed address; oldest-first eviction bounds outage memory.
 const MAX_LOCAL_FAILURE_ENTRIES = 10_000;
+const SANDBOX_KEY_LOOKUP_WINDOW_SECONDS = 60;
+// One entry per Sandbox key hash; oldest-first eviction bounds outage memory.
+const MAX_LOCAL_SANDBOX_KEY_ENTRIES = 10_000;
 const SHARED_LOOKUP_REFILL_PER_MS = API_KEY_LOOKUP_BUDGET_PER_SECOND / 1_000;
 const LOCAL_LOOKUP_REFILL_PER_MS = API_KEY_LOOKUP_FALLBACK_PER_SECOND / 1_000;
 // One shared token's refill time: the retry hint while Redis may already have
@@ -89,6 +92,10 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
   private readonly health: RedisHealthReporter;
   private readonly degradedOperations = new Set<'read' | 'write'>();
   private readonly localFailures = new Map<string, LocalFailureCount>();
+  private readonly localSandboxKeyLookups = new Map<
+    string,
+    LocalFailureCount
+  >();
   // The stricter process-local token bucket used while Redis cannot answer.
   private localLookupBudget: { tokens: number; updatedAt: number } | undefined;
   private readonly now: () => number;
@@ -220,7 +227,7 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
     const client = this.client;
     if (client === undefined) {
       this.health.reportDegraded();
-      return true;
+      return this.consumeLocalSandboxKeyLookup(hashHex);
     }
 
     try {
@@ -228,13 +235,16 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
         async (script, numberOfKeys, ...args) =>
           client.eval(script, numberOfKeys, ...args),
         `aihub:v1:sandbox-key-auth:${hashHex}`,
-        60,
+        SANDBOX_KEY_LOOKUP_WINDOW_SECONDS,
       );
+      // Recorded on every attempt so the local count floors the shared one:
+      // recovery cannot reset the minute and admit a fresh burst (#2282).
+      const localCount = this.recordLocalSandboxKeyLookup(hashHex);
       this.reportRecovered('write');
-      return count <= SANDBOX_API_KEY_RATE_LIMIT_RPM;
+      return Math.max(count, localCount) <= SANDBOX_API_KEY_RATE_LIMIT_RPM;
     } catch {
       this.reportDegraded('write');
-      return true;
+      return this.consumeLocalSandboxKeyLookup(hashHex);
     }
   }
 
@@ -263,6 +273,32 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
       allowed: false,
       retryAfterMs: Math.ceil((1 - state.tokens) / LOCAL_LOOKUP_REFILL_PER_MS),
     };
+  }
+
+  private consumeLocalSandboxKeyLookup(hashHex: string): boolean {
+    return (
+      this.recordLocalSandboxKeyLookup(hashHex) <=
+      SANDBOX_API_KEY_RATE_LIMIT_RPM
+    );
+  }
+
+  private recordLocalSandboxKeyLookup(hashHex: string): number {
+    const now = this.now();
+    const existing = this.localSandboxKeyLookups.get(hashHex);
+    const state =
+      existing === undefined || existing.expiresAt <= now
+        ? {
+            count: 1,
+            expiresAt: now + SANDBOX_KEY_LOOKUP_WINDOW_SECONDS * 1_000,
+          }
+        : { count: existing.count + 1, expiresAt: existing.expiresAt };
+    putBounded(
+      this.localSandboxKeyLookups,
+      hashHex,
+      state,
+      MAX_LOCAL_SANDBOX_KEY_ENTRIES,
+    );
+    return state.count;
   }
 
   private localFailureCount(ip: string): number {
