@@ -210,8 +210,10 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
         transaction,
         `SELECT operation_id FROM end_user_erasure_workflows
          WHERE status IN ${FENCED_STATUSES}
-         ORDER BY created_at, operation_id`,
-        [],
+         ORDER BY created_at, operation_id
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED`,
+        [limit],
       );
       const claims: StepClaim[] = [];
       for (const { operation_id: operationId } of operations) {
