@@ -1,7 +1,7 @@
 import { ulid } from 'ulid';
 
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
-import type { ErasureSubject as PracticeAssignmentSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject as PracticeAssignmentSubject } from '@/modules/privacy/public/erasure-subject';
 import {
   createTestPool,
   resetIdentityTables,

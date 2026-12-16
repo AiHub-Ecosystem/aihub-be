@@ -2,12 +2,12 @@ import { AppError } from '@/common/errors/app-error';
 import type {
   EndUserErasureStatus,
   EndUserErasureStore,
+  ErasureSubject,
 } from '@/modules/privacy/application/end-user-erasure.port';
 
 export interface EndUserErasureCliInput {
   readonly store: EndUserErasureStore;
-  readonly organizationId: string;
-  readonly endUserId: string;
+  readonly subject: ErasureSubject;
   readonly actor?: string;
   readonly reason?: string;
   readonly emit?: (line: string) => void;
@@ -46,7 +46,7 @@ export async function runStartEndUserErasureCommand(
       retryable: false,
     });
   }
-  if (!(await input.organizationExists(input.organizationId))) {
+  if (!(await input.organizationExists(input.subject.organizationId))) {
     throw new AppError({
       code: 'NOT_FOUND',
       message: 'Organization was not found',
@@ -54,8 +54,8 @@ export async function runStartEndUserErasureCommand(
     });
   }
   const result = await input.store.start({
-    organizationId: input.organizationId,
-    endUserId: input.endUserId,
+    organizationId: input.subject.organizationId,
+    endUserId: input.subject.endUserId,
     reason: input.reason,
     requestedBy: input.actor,
   });
@@ -69,8 +69,7 @@ export async function runEndUserErasureStatusCommand(
 ): Promise<'found' | 'not_found'> {
   const emit = input.emit ?? console.log;
   const status = await input.store.status({
-    organizationId: input.organizationId,
-    endUserId: input.endUserId,
+    ...input.subject,
   });
   if (status === undefined) {
     emit('No end-user erasure workflow.');
@@ -89,10 +88,7 @@ export async function runResumeEndUserErasureCommand(
 ): Promise<boolean> {
   const emit = input.emit ?? console.log;
   const moved = await input.store.resume(
-    {
-      organizationId: input.organizationId,
-      endUserId: input.endUserId,
-    },
+    input.subject,
     input.actor,
     input.reason,
   );
@@ -116,10 +112,7 @@ export async function runAbandonEndUserErasureCommand(
     });
   }
   const abandoned = await input.store.abandon(
-    {
-      organizationId: input.organizationId,
-      endUserId: input.endUserId,
-    },
+    input.subject,
     input.actor,
     input.reason,
   );

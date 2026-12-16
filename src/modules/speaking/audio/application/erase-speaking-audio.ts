@@ -1,5 +1,5 @@
 import { storageUnavailable } from '@/common/errors/upload-errors';
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,

@@ -1,8 +1,8 @@
 import type { Pool } from 'pg';
 
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
 import { END_USER_ERASURE_STEPS } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';

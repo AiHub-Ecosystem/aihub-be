@@ -51,7 +51,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runStartEndUserErasureCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         reason: 'support-123',
         actor: 'operator',
         reviewed: false,
@@ -62,7 +62,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runStartEndUserErasureCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         reason: 'support-123',
         actor: 'operator',
         reviewed: true,
@@ -78,7 +78,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runStartEndUserErasureCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         reason: 'support-123',
         actor: 'operator',
         reviewed: true,
@@ -94,7 +94,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runEndUserErasureStatusCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         emit: (line) => lines.push(line),
       }),
     ).resolves.toBe('found');
@@ -107,7 +107,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runResumeEndUserErasureCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         actor: 'operator',
         reason: 'provider fixed',
         emit: (line) => lines.push(line),
@@ -116,7 +116,7 @@ describe('end-user erasure Operator commands', () => {
     await expect(
       runAbandonEndUserErasureCommand({
         store: store(),
-        ...SUBJECT,
+        subject: SUBJECT,
         actor: 'operator',
         reason: '  ',
         emit: (line) => lines.push(line),

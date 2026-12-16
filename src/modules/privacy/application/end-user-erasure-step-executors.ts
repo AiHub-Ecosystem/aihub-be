@@ -106,7 +106,6 @@ export function endUserErasureStepExecutors(
   steps: EndUserErasureStoreSteps,
 ): EndUserErasureStepExecutors {
   const batchSize = steps.batchSize ?? 500;
-  const subjectOf = (claim: StepClaim): ErasureSubject => claim.subject;
   return {
     drain: async (claim) => {
       const databaseNow = await steps.databaseNow();
@@ -117,7 +116,7 @@ export function endUserErasureStepExecutors(
         // The normal wait for in-flight requests, not a human decision.
         return { kind: 'held', notBefore: deadline };
       }
-      const pending = await steps.idempotency.countPending(subjectOf(claim));
+      const pending = await steps.idempotency.countPending(claim.subject);
       return pending === 0
         ? {
             kind: 'completed',
@@ -127,53 +126,51 @@ export function endUserErasureStepExecutors(
     },
     writing_chart_uploads: async (claim) => {
       return await batchedStore(batchSize, async (limit) =>
-        steps.chartUploads.execute(subjectOf(claim), limit),
+        steps.chartUploads.execute(claim.subject, limit),
       );
     },
     speaking_audio: async (claim) => {
       return await batchedStore(batchSize, async (limit) =>
-        steps.speakingAudio.execute(subjectOf(claim), limit),
+        steps.speakingAudio.execute(claim.subject, limit),
       );
     },
     speaking_grading_jobs: async (claim) =>
       await batched(batchSize, async (limit) =>
-        steps.speakingJobs.execute(subjectOf(claim), limit),
+        steps.speakingJobs.execute(claim.subject, limit),
       ),
     speaking_result_ownership: async (claim) =>
       await batched(batchSize, async (limit) =>
-        steps.speakingOwnership.execute(subjectOf(claim), limit),
+        steps.speakingOwnership.execute(claim.subject, limit),
       ),
     idempotency_records: async (claim) =>
       await batched(batchSize, async (limit) =>
-        steps.idempotency.eraseBatch(subjectOf(claim), limit),
+        steps.idempotency.eraseBatch(claim.subject, limit),
       ),
     writing_practice_exercises: async (claim) => {
-      const { erased } = await steps.practiceExercises.execute(
-        subjectOf(claim),
-      );
+      const { erased } = await steps.practiceExercises.execute(claim.subject);
       return { kind: 'completed', evidence: { erased } };
     },
     usage_records: async (claim) =>
       await batched(batchSize, async (limit) =>
-        steps.usage.anonymizeActorBatch(subjectOf(claim), limit),
+        steps.usage.anonymizeActorBatch(claim.subject, limit),
       ),
     writing_dev_provider: async (claim) => {
       const { upstreams, truncated } =
         await steps.practice.listSubjectUpstreams({
-          ...subjectOf(claim),
+          ...claim.subject,
           limit: batchSize,
         });
       // A truncated page may hide a Dev assignment, so it counts as unknown.
       if (!truncated && !upstreams.includes(true)) {
         return { kind: 'completed', evidence: { used_dev: false } };
       }
-      return steps.writingProvider({ useDev: true, subject: subjectOf(claim) });
+      return steps.writingProvider({ useDev: true, subject: claim.subject });
     },
     writing_provider: async (claim) =>
-      steps.writingProvider({ useDev: false, subject: subjectOf(claim) }),
+      steps.writingProvider({ useDev: false, subject: claim.subject }),
     writing_practice_assignments: async (claim) =>
       await batched(batchSize, async (limit) =>
-        steps.practice.eraseSubjectAssignments(subjectOf(claim), limit),
+        steps.practice.eraseSubjectAssignments(claim.subject, limit),
       ),
     speaking_provider: async () => ({
       kind: 'action_required',

@@ -1,4 +1,4 @@
-import type { ErasureSubject } from '@/modules/privacy/application/end-user-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 export const END_USER_ERASURE_FENCE = Symbol('END_USER_ERASURE_FENCE');
 

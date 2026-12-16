@@ -1972,8 +1972,7 @@ async function endUserErasureCommand(command, options) {
           /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
             client.store
           ),
-        organizationId,
-        endUserId,
+        subject: { organizationId, endUserId },
         reason,
         actor,
         reviewed: true,
@@ -1997,8 +1996,7 @@ async function endUserErasureCommand(command, options) {
       const resume = await loadCliRunner(endUserErasureResumeDescriptor);
       await resume({
         store: client.store,
-        organizationId,
-        endUserId,
+        subject: { organizationId, endUserId },
         actor,
         reason,
       });
@@ -2017,8 +2015,7 @@ async function endUserErasureCommand(command, options) {
           /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
             client.store
           ),
-        organizationId,
-        endUserId,
+        subject: { organizationId, endUserId },
       });
     } finally {
       await client.close();
@@ -2037,8 +2034,7 @@ async function endUserErasureCommand(command, options) {
       const abandon = await loadCliRunner(endUserErasureAbandonDescriptor);
       await abandon({
         store: client.store,
-        organizationId,
-        endUserId,
+        subject: { organizationId, endUserId },
         reason,
         actor,
       });

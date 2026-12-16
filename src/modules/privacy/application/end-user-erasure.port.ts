@@ -5,7 +5,7 @@ import type {
   WorkflowStatus,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 /** One Organization and End-User ID pair under erasure. */
 export type { ErasureSubject };

@@ -1,5 +1,5 @@
 import { parseRetryAfter } from '@/common/http/retry-after';
-import type { ErasureSubject } from '@/modules/privacy/application/end-user-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 export type WritingErasureOutcome =
   | { readonly kind: 'completed'; readonly status: number }

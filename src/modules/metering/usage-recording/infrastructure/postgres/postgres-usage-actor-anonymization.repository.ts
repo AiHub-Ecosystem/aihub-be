@@ -1,6 +1,6 @@
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
 
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 // The runtime role holds no UPDATE on usage_records (ops/postgres/provision-roles.sql).
 // This SECURITY DEFINER function is the single append-only exception (ADR-0231 D7).

@@ -1,4 +1,4 @@
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 export const WRITING_PRACTICE_ROUTING = Symbol('WRITING_PRACTICE_ROUTING');
 

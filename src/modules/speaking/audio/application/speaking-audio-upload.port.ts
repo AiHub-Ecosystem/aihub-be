@@ -1,7 +1,7 @@
 import type { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   SpeakingAudioAsset,
   SpeakingAudioContentType,

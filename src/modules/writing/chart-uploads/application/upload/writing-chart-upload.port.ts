@@ -61,7 +61,7 @@ export interface WritingChartUploadRepositoryPort {
   ): Promise<boolean>;
 }
 
-import type { ErasureSubject } from '@/modules/idempotency/application/subject-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 /** One Organization and End-User ID pair whose chart uploads are erased. */
 export type WritingChartErasureSubject = ErasureSubject;
