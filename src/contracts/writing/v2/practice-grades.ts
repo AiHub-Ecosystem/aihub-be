@@ -1,11 +1,15 @@
 import { type Static, Type } from '@sinclair/typebox';
 
+import { SHORT_WRITING_ANSWER_MAX_LENGTH } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { GradeMicroExerciseRequest } from './exercises';
 
 export const StoredExerciseGradeRequestSchema = Type.Object(
   {
     question_no: Type.Integer({ minimum: 1 }),
-    user_answer: Type.String({ minLength: 1, maxLength: 1_500 }),
+    user_answer: Type.String({
+      minLength: 1,
+      maxLength: SHORT_WRITING_ANSWER_MAX_LENGTH,
+    }),
   },
   { additionalProperties: false },
 );

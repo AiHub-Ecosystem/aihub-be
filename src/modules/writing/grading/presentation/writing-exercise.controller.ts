@@ -15,7 +15,6 @@ import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestParams } from '@/common/http/parsing/parse-request-params';
-import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   CreateLongWritingExerciseRequestSchema,
   CreateMicroExerciseRequestSchema,
@@ -59,7 +58,7 @@ import {
   isValidWritingExerciseError,
   isValidWritingExerciseImage,
 } from '@/modules/writing/grading/domain/writing-exercise-request.policy';
-import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import { ownerOf } from '@/modules/writing/grading/presentation/writing-practice-owner';
 
 const MICRO_CREATE = 'writing.v2.micro-exercises.create' as const;
 const SESSION_EXERCISE_CREATE =
@@ -68,19 +67,6 @@ const LONG_CREATE = 'writing.v2.long-writing-exercises.create' as const;
 const MICRO_GRADE = 'writing.v2.micro-exercises.grade' as const;
 const STORED_GRADE =
   'writing.v2.practice-sessions.micro-exercises.grade' as const;
-
-function ownerOf(request: AuthenticatedRequest): WritingPracticeExerciseOwner {
-  const authenticated = getAuthenticatedApiKey(request);
-  const identity = request.aihubIdentity;
-  if (identity === undefined) {
-    throw internalError('writing practice grade identity is missing');
-  }
-  return {
-    environment: authenticated.environment,
-    organizationId: authenticated.organizationId,
-    endUserId: identity.userId,
-  };
-}
 
 @Controller()
 @GradedRequest()
@@ -137,7 +123,7 @@ export class WritingExerciseController {
         reply,
         SESSION_EXERCISE_CREATE,
         () => {
-          const { session_id } = parseRequestQuery(
+          const { session_id } = parseRequestParams(
             WritingPracticeSessionPathSchema,
             params,
           );
