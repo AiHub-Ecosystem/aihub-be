@@ -153,6 +153,7 @@ export const WRITING_OPERATIONS = {
     requestSchema: CreatePracticeSessionExerciseRequestSchema,
     pathParamsSchema: WritingPracticeSessionPathSchema,
     responseContract: PracticeSessionExerciseResponseSchema,
+    subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST', 'WRITING_SESSION_CONFLICT'],
   },
   'writing.v2.long-writing-exercises.create': {
@@ -214,6 +215,7 @@ export const WRITING_OPERATIONS = {
     requestSchema: StoredExerciseGradeRequestSchema,
     pathParamsSchema: StoredExerciseGradePathSchema,
     responseContract: StoredPracticeGradeResponseSchema,
+    subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST'],
   },
 } as const;

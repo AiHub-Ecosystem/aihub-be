@@ -193,6 +193,7 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
     successStatus: 200,
     publishedIdentityScope: 'user',
     idempotency: 'required',
+    subjectScopedReplay: true,
     requestSchema: SubmitPracticeAttemptRequestSchema,
     responseSchema: PracticeAttemptResponseEnvelopeSchema,
     errorStatuses: [400, 401, 403, 404, 409, 413, 429, 500, 503],

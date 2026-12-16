@@ -1,3 +1,5 @@
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import {
@@ -52,11 +54,22 @@ async function sleep(ms: number): Promise<void> {
 const COMPLETION_RETRY_BASE_MS = 25;
 const COMPLETION_RETRY_MAX_MS = 250;
 
-/** Operations whose stored replay body names the End-User for erasure. */
-const SUBJECT_SCOPED_REPLAYS: ReadonlySet<IdempotencyOperation> = new Set([
-  'writing.v2.practice-sessions.micro-exercises.create',
-  'writing.practiceExercises.grades.create',
-]);
+/**
+ * Whether this operation's stored replay names the End-User for subject
+ * erasure. The catalog owns that knowledge beside each route.
+ */
+function isSubjectScopedReplay(operation: IdempotencyOperation): boolean {
+  if (operation in OPERATION_CATALOG) {
+    return (
+      OPERATION_CATALOG[operation as keyof typeof OPERATION_CATALOG]
+        .subjectScopedReplay === true
+    );
+  }
+  return (
+    PUBLIC_ROUTES[operation as keyof typeof PUBLIC_ROUTES]
+      .subjectScopedReplay === true
+  );
+}
 
 export interface CompletionStorageInput {
   readonly organizationId: string | null;
@@ -194,12 +207,6 @@ export class CompletionStorage {
     result: T,
     completion: MeteringEvidenceCompletion,
   ): CompleteIdempotencyInput {
-    let responseBody: unknown = result;
-    if (SUBJECT_SCOPED_REPLAYS.has(input.operation)) {
-      if (!isRecord(result))
-        throw internalError('Invalid practice-session replay');
-      responseBody = { ...result, end_user_id: input.actorId };
-    }
     return {
       organizationId: input.organizationId,
       operation: input.operation,
@@ -207,10 +214,28 @@ export class CompletionStorage {
       idempotencyKey: input.idempotencyKey,
       requestId,
       responseStatus: input.responseStatus ?? 200,
-      responseBody,
+      responseBody: this.subjectScopedBody(input, result),
       ...this.meteringEvidenceFor(input, result, completion),
       ...this.completionWritesFor(input, result),
     };
+  }
+
+  /**
+   * The stored replay body names its End-User once, for subject erasure
+   * (docs/privacy/personal-data-inventory.md, #2259), so a replayed result
+   * and its side record cannot disagree. A completion write's replacement
+   * becomes the stored body, so it passes through here too.
+   */
+  private subjectScopedBody(
+    input: CompletionStorageInput,
+    result: unknown,
+  ): unknown {
+    if (!isSubjectScopedReplay(input.operation) || result === undefined) {
+      return result;
+    }
+    if (!isRecord(result))
+      throw internalError('Invalid practice-session replay');
+    return { ...result, end_user_id: input.actorId };
   }
 
   /**
@@ -231,19 +256,9 @@ export class CompletionStorage {
   ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
     if (input.completionWrite === undefined) return {};
     const write = input.completionWrite(result);
-    if (!SUBJECT_SCOPED_REPLAYS.has(input.operation)) {
-      return { inCompletionTransaction: write };
-    }
-    // These replays carry learner content, so the stored body names the
-    // End-User for subject erasure (docs/privacy/personal-data-inventory.md,
-    // #2259).
     return {
-      inCompletionTransaction: async (transaction: unknown) => {
-        const replacement = await write(transaction);
-        return replacement === undefined || !isRecord(replacement)
-          ? replacement
-          : { ...replacement, end_user_id: input.actorId };
-      },
+      inCompletionTransaction: async (transaction: unknown) =>
+        this.subjectScopedBody(input, await write(transaction)),
     };
   }
 
