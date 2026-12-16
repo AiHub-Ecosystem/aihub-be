@@ -135,6 +135,22 @@ describe('RedisIdentityStore', () => {
     expect(redis.values.get(`aihub:v1:sandbox-key-auth:${hash}`)).toBe('6');
   });
 
+  it('does not let healthy Sandbox lookups accumulate in the local floor', async () => {
+    const redis = new FakeRedis();
+    const counter = new RedisAuthFailureCounter('', redis);
+    const hash = 'f'.repeat(64);
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
+    }
+
+    // A flushed shared window (as each database test does) must not leave the
+    // healthy attempts above spent in the process-local floor.
+    redis.values.delete(`aihub:v1:sandbox-key-auth:${hash}`);
+    redis.expirations.delete(`aihub:v1:sandbox-key-auth:${hash}`);
+    await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
+  });
+
   it('lets the local Sandbox count floor shared enforcement after Redis recovers', async () => {
     const redis = new FakeRedis();
     redis.failTtlSetup = true;

@@ -161,7 +161,7 @@ new Redis({
 });
 ```
 
-The gateway client (graded admission, concurrency, retry budgets) uses `commandTimeout: 200` and `connectTimeout: 1000`, calibrated from the Production app-to-Redis round trip; the identity and auth clients keep 100 ms.
+Every request-path client keeps the margin recorded in [redis round trip](../../../operations/redis-round-trip.md): the gateway client (graded admission, concurrency, retry budgets), the identity store and the auth rate limiter use `commandTimeout: 400`, and the gateway client keeps `connectTimeout: 1000`. The email send-rate limiter and the web-session and token-revocation clients use 500 ms.
 
 A **hung** Redis is far more dangerous than a **dead** Redis. A dead Redis triggers an immediate connection refusal and activates fallback logic. A hung Redis without timeouts causes every incoming request to hang indefinitely — turning a Redis hiccup into a total system stall. `enableOfflineQueue: false` forces commands to error immediately rather than accumulating in Node RAM.
 

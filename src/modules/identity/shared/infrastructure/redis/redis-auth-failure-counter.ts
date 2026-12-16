@@ -234,9 +234,12 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
         `aihub:v1:sandbox-key-auth:${hashHex}`,
         SANDBOX_KEY_LOOKUP_WINDOW_SECONDS,
       );
-      // Recorded on every attempt so the local count floors the shared one:
-      // recovery cannot reset the minute and admit a fresh burst (#2282).
-      const localCount = this.recordLocalSandboxKeyLookup(hashHex);
+      // The local floor still counts attempts made during an outage, so
+      // recovery cannot reset the minute and admit a fresh burst (#2282), but
+      // a healthy stream must not accumulate it: the shared counter already
+      // bounds them, and a process-local count that never expires between
+      // tests or minutes would over-refuse.
+      const localCount = this.localSandboxKeyLookupCount(hashHex);
       this.reportRecovered('write');
       return Math.max(count, localCount) <= SANDBOX_API_KEY_RATE_LIMIT_RPM;
     } catch {
@@ -288,11 +291,22 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
     );
   }
 
+  private localSandboxKeyLookupCount(hashHex: string): number {
+    return this.readWindowCount(this.localSandboxKeyLookups, hashHex);
+  }
+
   private localFailureCount(ip: string): number {
-    const entry = this.localFailures.get(ip);
+    return this.readWindowCount(this.localFailures, ip);
+  }
+
+  private readWindowCount(
+    map: Map<string, LocalWindowCount>,
+    key: string,
+  ): number {
+    const entry = map.get(key);
     if (entry === undefined) return 0;
     if (entry.expiresAt <= this.now()) {
-      this.localFailures.delete(ip);
+      map.delete(key);
       return 0;
     }
     return entry.count;
