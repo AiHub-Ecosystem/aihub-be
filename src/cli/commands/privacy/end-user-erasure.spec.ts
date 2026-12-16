@@ -109,6 +109,8 @@ describe('end-user erasure Operator commands', () => {
       runResumeEndUserErasureCommand({
         store: store(),
         ...SUBJECT,
+        actor: 'operator',
+        reason: 'provider fixed',
         emit: (line) => lines.push(line),
       }),
     ).resolves.toBe(true);

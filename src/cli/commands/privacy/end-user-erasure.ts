@@ -82,7 +82,10 @@ export async function runEndUserErasureStatusCommand(
 
 /** `end-user:erase-resume`; re-arms unresolved and action-required steps. */
 export async function runResumeEndUserErasureCommand(
-  input: EndUserErasureCliInput,
+  input: EndUserErasureCliInput & {
+    readonly actor: string;
+    readonly reason: string;
+  },
 ): Promise<boolean> {
   const emit = input.emit ?? console.log;
   const moved = await input.store.resume(
@@ -90,8 +93,8 @@ export async function runResumeEndUserErasureCommand(
       organizationId: input.organizationId,
       endUserId: input.endUserId,
     },
-    input.actor ?? 'operator',
-    input.reason ?? 'operator resume',
+    input.actor,
+    input.reason,
   );
   emit(`resumed=${String(moved)}`);
   return moved;

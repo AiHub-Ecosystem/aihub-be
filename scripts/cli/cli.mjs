@@ -1995,6 +1995,8 @@ async function endUserErasureCommand(command, options) {
       await prepareOperatorMutation('end-user:erase-resume', options),
     );
     if (safety.previewed) return;
+    const actor = requiredOption(options, 'actor');
+    const reason = requiredOption(options, 'reason');
     const client = await openClient();
     try {
       const resume = await loadCliRunner(endUserErasureResumeDescriptor);
@@ -2005,6 +2007,8 @@ async function endUserErasureCommand(command, options) {
           ),
         organizationId,
         endUserId,
+        actor,
+        reason,
       });
     } finally {
       await client.close();
