@@ -30,7 +30,6 @@ export interface StoredExerciseGradeDispatchInput {
   readonly question_no: number;
   readonly user_answer: string;
   readonly grade_request: GradeMicroExerciseRequest;
-  readonly grade_id: string;
   readonly answer_sha256: string;
 }
 

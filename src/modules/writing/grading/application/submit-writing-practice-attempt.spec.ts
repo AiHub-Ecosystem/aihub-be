@@ -1,4 +1,6 @@
+import { createIdempotencyFingerprint } from '@/modules/idempotency/application/idempotency-fingerprint';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
+import { PRACTICE_ATTEMPT_CREATE_OPERATION } from '@/modules/idempotency/public/idempotency-operation';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
@@ -43,7 +45,7 @@ function setup(
   const attempts = new InMemoryWritingPracticeAttemptRepository();
   const grades = new InMemoryWritingPracticeGradeRepository();
   const service = new SubmitWritingPracticeAttempt(
-    new IdempotencyService(new InMemoryIdempotencyRepository()),
+    new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
     attempts,
     grades,
@@ -199,6 +201,33 @@ describe('SubmitWritingPracticeAttempt', () => {
       ),
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
     expect(attempts.attemptCount).toBe(1);
+  });
+
+  it('refuses a malformed stored replay instead of returning it', async () => {
+    const idempotency = new InMemoryIdempotencyRepository();
+    // A completed record whose body is not a practice attempt, as an older
+    // or broken writer could have stored: the replay must be refused.
+    idempotency.seedCompleted({
+      organizationId: owner.organizationId,
+      operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+      actorScope: 'sandbox',
+      idempotencyKey: 'attempt-key-1',
+      requestId: 'req-stored',
+      fingerprintHex: createIdempotencyFingerprint({
+        organizationId: owner.organizationId,
+        operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+        environment: 'sandbox',
+        actorId: owner.endUserId,
+        requestBody: { exercise_id: EXERCISE_ID, ...submission().body },
+      }),
+      responseStatus: 200,
+      responseBody: { attempt_id: 42 },
+    });
+    const { service } = setup('gap_filling', idempotency);
+
+    await expect(service.execute(submission())).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
   });
 
   it('answers 404 for a foreign owner and stores nothing', async () => {

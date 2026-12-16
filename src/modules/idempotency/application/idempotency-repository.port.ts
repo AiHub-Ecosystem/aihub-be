@@ -51,8 +51,8 @@ export type CompletionWrite = (
   requestId: string,
 ) => Promise<unknown>;
 
-/** Builds a completion write from the result being stored. */
-export type CompletionWriteFor = (result: unknown) => CompletionWrite;
+/** Builds a completion write from the typed result being stored. */
+export type CompletionWriteFor<T = unknown> = (result: T) => CompletionWrite;
 
 export interface IdempotencyAttemptInput {
   /** Null for an Account Idempotency Scope, which names no Organization. */

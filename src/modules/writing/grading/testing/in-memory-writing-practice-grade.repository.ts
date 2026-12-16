@@ -62,7 +62,7 @@ export class InMemoryWritingPracticeGradeRepository
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    _transaction?: unknown,
+    _transaction: unknown,
   ): Promise<readonly CandidateGrade[]> {
     // Insertion order is the in-memory commit order, so the newest grade is
     // the last one: mirror the Postgres `created_at DESC, grade_id DESC`.

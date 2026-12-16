@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
-import { isRecord } from '@/common/is-record';
 import {
   type PracticeAttemptResponseData,
   PracticeAttemptResponseDataSchema,
@@ -56,14 +55,6 @@ type PracticeAttemptWorkResult = Omit<
   'server_receipt_time'
 > &
   Partial<Pick<PracticeAttemptResponseData, 'server_receipt_time'>>;
-
-/** The work result a completion write receives from the idempotency layer. */
-function attemptWorkResult(value: unknown): PracticeAttemptWorkResult {
-  if (!isRecord(value) || typeof value['attempt_id'] !== 'string') {
-    throw internalError('practice attempt result is malformed');
-  }
-  return value as PracticeAttemptWorkResult;
-}
 
 /** The published response: the work result with its stamped receipt time. */
 function attemptResponse(
@@ -179,7 +170,7 @@ export class SubmitWritingPracticeAttempt {
         deadlineAt: input.deadlineAt,
         completionWrite: (result) => async (transaction: unknown) => {
           const verified = await this.verify(
-            attemptWorkResult(result),
+            result,
             snapshot,
             body,
             owner,

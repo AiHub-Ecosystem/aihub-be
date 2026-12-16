@@ -414,12 +414,13 @@ export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.practiceE
         throw internalError('stored exercise grade adapter requires input');
       }
       return {
-        grade_id: input.grade_id,
         exercise_id: input.exercise_id,
         question_no: input.question_no,
         score: grade.score,
         feedback: grade.comment,
-        // The grade row's commit time replaces this in the completion write.
+        // The completion write replaces this body with the stored grade
+        // record, which carries the grade ID and the row's commit time.
+        grade_id: '',
         created_at: '',
         answer_sha256: input.answer_sha256,
         outcome: 'succeeded' as const,

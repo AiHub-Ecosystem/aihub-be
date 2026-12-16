@@ -1,4 +1,3 @@
-import { withoutSubjectStamp } from '@/catalog/subject-scoped-replay';
 import {
   AppError,
   internalError,
@@ -19,6 +18,7 @@ import {
 } from './idempotency-fingerprint';
 import { idempotencyMode } from './idempotency-operation';
 import type {
+  CompletedIdempotencyReplay,
   IdempotencyAttemptInput,
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
@@ -32,6 +32,7 @@ import type {
   IdempotencyWorkContext,
 } from './idempotency-service.port';
 import type { IdempotencyStorageLoggerPort } from './idempotency-storage-logger.port';
+import { withoutSubjectStamp } from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
 type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
@@ -108,8 +109,8 @@ function isClientError(error: unknown): boolean {
   );
 }
 
-function clearTimer(timer: ReturnType<typeof setTimeout>): void {
-  clearTimeout(timer);
+function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): void {
+  if (timer !== undefined) clearTimeout(timer);
 }
 
 const NOOP_STORAGE_LOGGER: IdempotencyStorageLoggerPort = {
@@ -140,7 +141,7 @@ export class IdempotencyService implements IdempotencyServicePort {
 
   async findCompletedReplay(
     input: CompletedReplayLookupInput,
-  ): ReturnType<NonNullable<IdempotencyServicePort['findCompletedReplay']>> {
+  ): Promise<CompletedIdempotencyReplay | undefined> {
     if (
       this.repository.findCompletedMatch === undefined ||
       idempotencyMode(input.operation) === 'none'
@@ -149,7 +150,7 @@ export class IdempotencyService implements IdempotencyServicePort {
     }
 
     try {
-      return await this.repository.findCompletedMatch({
+      const completed = await this.repository.findCompletedMatch({
         organizationId: input.organizationId,
         operation: input.operation,
         actorScope: actorScope(input),
@@ -162,6 +163,15 @@ export class IdempotencyService implements IdempotencyServicePort {
           requestBody: input.requestBody,
         }),
       });
+      return (
+        completed && {
+          ...completed,
+          responseBody: withoutSubjectStamp(
+            input.operation,
+            completed.responseBody,
+          ),
+        }
+      );
     } catch (error) {
       throw storageError(error);
     }
@@ -350,9 +360,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         );
         throw timeoutError();
       }
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
+      clearTimer(responseTimer);
       clearTimer(hardTimer);
       return { result: await stored, replay: false };
     } catch (error) {
@@ -375,9 +383,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         throw timeoutError();
       }
 
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
+      clearTimer(responseTimer);
       clearTimer(hardTimer);
       controller.abort();
       if (error instanceof CompletionStorageError) {
@@ -386,9 +392,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       await this.releaseAfterFailure(input, requestId, error);
       throw error;
     } finally {
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
+      clearTimer(responseTimer);
       if (!background) {
         clearTimer(hardTimer);
       }

@@ -12,7 +12,6 @@ import type {
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
 import type { OperationId } from '@/catalog/operations/operation-id';
-import { withoutSubjectStamp } from '@/catalog/subject-scoped-replay';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
   WritingV2StoredGradeResponseSchema,
@@ -229,10 +228,7 @@ export class GradingOrchestrator<
       }
       return {
         ...decodeStoredResult<K, M>(
-          withoutSubjectStamp(
-            String(command.operation),
-            preloadedReplay.responseBody,
-          ),
+          preloadedReplay.responseBody,
           command.operation,
           def,
         ),

@@ -142,7 +142,7 @@ export class PostgresWritingPracticeGradeRepository
   async findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    transaction?: unknown,
+    transaction: unknown,
   ): Promise<readonly CandidateGrade[]> {
     const client = transaction as Prisma.TransactionClient;
     // Only rows visible to this transaction are committed, and the attempt

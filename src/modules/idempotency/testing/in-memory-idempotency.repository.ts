@@ -175,4 +175,25 @@ export class InMemoryIdempotencyRepository
     }
     return Promise.resolve(count);
   }
+
+  /** Stores a completed record directly, for replay and rollback specs. */
+  seedCompleted(input: {
+    readonly organizationId: string | null;
+    readonly operation: string;
+    readonly actorScope?: string;
+    readonly idempotencyKey: string;
+    readonly requestId: string;
+    readonly fingerprintHex: string;
+    readonly responseStatus: number;
+    readonly responseBody: unknown;
+  }): void {
+    this.records.set(this.recordKey(input), {
+      fingerprintHex: input.fingerprintHex,
+      requestId: input.requestId,
+      state: 'completed',
+      responseBody: input.responseBody,
+      expiresAt: new Date(this.clock() + 60_000),
+      responseStatus: input.responseStatus,
+    });
+  }
 }

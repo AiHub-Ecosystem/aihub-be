@@ -1,7 +1,3 @@
-import {
-  withSubjectStamp,
-  withoutSubjectStamp,
-} from '@/catalog/subject-scoped-replay';
 import { AppError } from '@/common/errors/app-error';
 import {
   databaseUnavailableError,
@@ -21,6 +17,7 @@ import type {
   IdempotencyStorageLoggerPort,
   UnstoredResultReason,
 } from './idempotency-storage-logger.port';
+import { withSubjectStamp, withoutSubjectStamp } from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
 export class CompletionStorageError extends Error {
@@ -55,7 +52,7 @@ async function sleep(ms: number): Promise<void> {
 const COMPLETION_RETRY_BASE_MS = 25;
 const COMPLETION_RETRY_MAX_MS = 250;
 
-export interface CompletionStorageInput {
+export interface CompletionStorageInput<T = unknown> {
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
   readonly actorScope: string;
@@ -64,7 +61,7 @@ export interface CompletionStorageInput {
   readonly responseStatus?: number;
   readonly scope?: 'gateway' | 'management';
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
-  readonly completionWrite?: CompletionWriteFor;
+  readonly completionWrite?: CompletionWriteFor<T>;
 }
 
 /**
@@ -81,7 +78,7 @@ export interface CompletionStoragePhase {
 }
 
 export interface CompletionStorageRequest<T> {
-  readonly input: CompletionStorageInput;
+  readonly input: CompletionStorageInput<T>;
   readonly requestId: string;
   readonly result: T;
   readonly responseDeadlineAt: Date;
@@ -177,9 +174,9 @@ export class CompletionStorage {
     throw new CompletionStorageError(storageError(lastError));
   }
 
-  private recordUnstored(
+  private recordUnstored<T>(
     reason: UnstoredResultReason,
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     requestId: string,
   ): void {
     this.storageLogger.unstoredResult({
@@ -191,7 +188,7 @@ export class CompletionStorage {
   }
 
   private completionInputFor<T>(
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     requestId: string,
     result: T,
     completion: MeteringEvidenceCompletion,
@@ -222,7 +219,7 @@ export class CompletionStorage {
    * side record is missing.
    */
   private completionWritesFor<T>(
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     result: T,
   ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
     if (input.completionWrite === undefined) return {};
@@ -241,7 +238,7 @@ export class CompletionStorage {
   }
 
   private meteringEvidenceFor<T>(
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     result: T,
     completion: MeteringEvidenceCompletion,
   ): Pick<CompleteIdempotencyInput, 'meteringEvidence'> {

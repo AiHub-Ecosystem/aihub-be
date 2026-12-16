@@ -68,10 +68,11 @@ idempotency bodies, and its attempt replay decoder checks only `attempt_id`
 before passing the body through verbatim. A same-key replay of a 2.27.0
 attempt within the 24-hour idempotency window therefore returns the stored
 2.27.0 body unchanged, including `status: unverified`, `verified_score: null`,
-`aggregate_tenths` and `grade_verification`; the older image neither validates
-nor strips them. The stored body is what the first response returned, so this
-is a replay of data the client already received, not a new attempt. It
-ignores the new table and never writes an attempt row. The widened
+`aggregate_tenths`, `grade_verification` and `end_user_id`; the older image
+neither validates nor strips them. Most of that body was returned to the
+client before, but `end_user_id` is stored only for subject erasure and the
+first 2.27.0 response never carried it, so an older image can expose it on
+replay. It ignores the new table and never writes an attempt row. The widened
 `status`/`verified_score` constraints accept every value 2.26.0 writes.
 
 ## [2.26.0] - 2026-12-16

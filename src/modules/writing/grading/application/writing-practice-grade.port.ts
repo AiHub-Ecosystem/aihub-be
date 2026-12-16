@@ -36,7 +36,7 @@ export interface WritingPracticeGradeRepositoryPort {
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    transaction?: unknown,
+    transaction: unknown,
   ): Promise<readonly CandidateGrade[]>;
 }
 

@@ -83,7 +83,6 @@ function succeededGrade(
 
 function failedGrade(
   input: StoredGradeInput,
-  record: StoredGradeRecord,
   error: AppError,
 ): StoredPracticeGrade {
   return {
@@ -93,7 +92,7 @@ function failedGrade(
     gradeId: randomUUID(),
     exerciseId: input.exerciseId,
     questionNo: input.questionNo,
-    answerSha256: record.answerSha256,
+    answerSha256: answerSha256(input.userAnswer),
     outcome: 'failed',
     score: null,
     feedback: null,
@@ -147,17 +146,14 @@ export class RecordWritingPracticeGrade {
       },
     );
     const input: StoredGradeInput = request;
-    const record = deriveStoredGradeRecord(input, '');
     const prepared: StoredGradePreparation = {
       input,
-      record,
       dispatchInput: {
         exercise_id: request.exerciseId,
         question_no: request.questionNo,
         user_answer: request.userAnswer,
         grade_request: gradeRequest,
-        grade_id: record.gradeId,
-        answer_sha256: record.answerSha256,
+        answer_sha256: answerSha256(request.userAnswer),
       },
     };
     const completionWrite: CompletionWriteFor =
@@ -167,7 +163,7 @@ export class RecordWritingPracticeGrade {
       return await execute(prepared, completionWrite);
     } catch (error) {
       if (isProviderFailure(error)) {
-        await this.recordFailureQuietly(input, record, error);
+        await this.recordFailureQuietly(input, error);
       }
       throw error;
     }
@@ -203,11 +199,10 @@ export class RecordWritingPracticeGrade {
 
   private async recordFailureQuietly(
     input: StoredGradeInput,
-    record: StoredGradeRecord,
     error: AppError,
   ): Promise<void> {
     try {
-      await this.grades.recordFailedGrade(failedGrade(input, record, error));
+      await this.grades.recordFailedGrade(failedGrade(input, error));
     } catch {
       // The provider error is the customer's answer; a failed evidence write
       // is recorded by the request log and must not replace it.
@@ -218,7 +213,6 @@ export class RecordWritingPracticeGrade {
 /** What preparing one stored grade yields: the record and the dispatch input. */
 export interface StoredGradePreparation {
   readonly input: StoredGradeInput;
-  readonly record: StoredGradeRecord;
   readonly dispatchInput: StoredExerciseGradeDispatchInput;
 }
 
