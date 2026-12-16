@@ -1,5 +1,10 @@
 import { AppError } from '@/common/errors/app-error';
-import { checkAuthRateLimits, enforceAuthRateLimits } from './auth-rate-limit';
+import { registry } from '@/common/observability/metrics/metrics';
+import {
+  applyAuthRateLimitDelay,
+  checkAuthRateLimits,
+  enforceAuthRateLimits,
+} from './auth-rate-limit';
 import type { AuthRateLimiterPort } from './auth-rate-limiter.port';
 
 type Limit = Parameters<AuthRateLimiterPort['consume']>[0];
@@ -23,6 +28,13 @@ const PREFIX_LIMIT: Limit = {
   limit: 100,
   windowMs: 5 * 60_000,
 };
+const ACCOUNT_LIMIT: Limit = {
+  scope: 'login_account',
+  key: 'person@example.com',
+  limit: 20,
+  windowMs: 60 * 60_000,
+};
+const DELAY_POLICY = { stepMs: 1_000, maxMs: 30_000 };
 
 class FakeLimiter implements AuthRateLimiterPort {
   readonly checked: string[] = [];
@@ -241,6 +253,93 @@ describe('authentication rate-limit refusals', () => {
       await expect(checkAuthRateLimits(limiter, [])).resolves.toBeUndefined();
       await expect(enforceAuthRateLimits(limiter, [])).resolves.toBeUndefined();
       expect(limiter.consumed).toEqual([]);
+    });
+  });
+
+  // ADR-0268: the attempted-email budget delays instead of refusing, so a
+  // correct proof is never turned away by this dimension.
+  describe('attempted-email login delay', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    async function delayedAttemptsTotal(): Promise<number> {
+      const metric = registry.getSingleMetric(
+        'aihub_auth_login_delayed_attempts_total',
+      );
+      if (metric === undefined) {
+        return 0;
+      }
+      const result: unknown = await metric.get();
+      const samples = Array.isArray(result)
+        ? result
+        : ((result as { values?: unknown[] }).values ?? [result]);
+      return (samples[0] as { value?: number } | undefined)?.value ?? 0;
+    }
+
+    it('does not delay below the failure threshold', async () => {
+      const limiter = new FakeLimiter();
+      limiter.decisions = new Map([
+        ['login_account', { allowed: true, count: 19 }],
+      ]);
+
+      await expect(
+        applyAuthRateLimitDelay(limiter, ACCOUNT_LIMIT, DELAY_POLICY),
+      ).resolves.toBeUndefined();
+      expect(limiter.checked).toEqual(['login_account']);
+    });
+
+    it('delays one step per failure beyond the threshold', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(0.5);
+      const limiter = new FakeLimiter();
+      limiter.decisions = new Map([
+        ['login_account', { allowed: false, count: 25 }],
+      ]);
+      const before = await delayedAttemptsTotal();
+
+      let settled = false;
+      const pending = applyAuthRateLimitDelay(
+        limiter,
+        ACCOUNT_LIMIT,
+        DELAY_POLICY,
+      ).then(() => {
+        settled = true;
+        return true;
+      });
+
+      await jest.advanceTimersByTimeAsync(5_999);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(settled).toBe(true);
+      expect(await delayedAttemptsTotal()).toBe(before + 1);
+    });
+
+    it('clamps the delay at the policy maximum', async () => {
+      jest.useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(0.5);
+      const limiter = new FakeLimiter();
+      limiter.decisions = new Map([
+        ['login_account', { allowed: false, count: 1_000 }],
+      ]);
+
+      let settled = false;
+      const pending = applyAuthRateLimitDelay(
+        limiter,
+        ACCOUNT_LIMIT,
+        DELAY_POLICY,
+      ).then(() => {
+        settled = true;
+        return true;
+      });
+
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(settled).toBe(true);
     });
   });
 });

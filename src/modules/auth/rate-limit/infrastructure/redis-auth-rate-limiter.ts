@@ -127,8 +127,8 @@ export class RedisAuthRateLimiter implements AuthRateLimiterPort {
         const [count, ttl] = resultValues;
         if (typeof count === 'number' && typeof ttl === 'number') {
           return count < input.limit
-            ? { allowed: true }
-            : { allowed: false, retryAfterMs: Math.max(0, ttl) };
+            ? { allowed: true, count }
+            : { allowed: false, retryAfterMs: Math.max(0, ttl), count };
         }
       } catch {
         // Redis is protection state; a bounded local fallback keeps auth
@@ -172,12 +172,21 @@ export class RedisAuthRateLimiter implements AuthRateLimiterPort {
   private checkFallback(
     hashed: string,
     limit: number,
-  ): { readonly allowed: boolean; readonly retryAfterMs?: number } {
+  ): {
+    readonly allowed: boolean;
+    readonly retryAfterMs?: number;
+    readonly count?: number;
+  } {
     const now = this.now();
     const state = this.fallback.get(hashed);
-    if (state === undefined || state.resetAt <= now || state.count < limit) {
-      return { allowed: true };
+    const count = state === undefined || state.resetAt <= now ? 0 : state.count;
+    if (count < limit) {
+      return { allowed: true, count };
     }
-    return { allowed: false, retryAfterMs: Math.max(0, state.resetAt - now) };
+    return {
+      allowed: false,
+      retryAfterMs: Math.max(0, (state?.resetAt ?? now) - now),
+      count,
+    };
   }
 }

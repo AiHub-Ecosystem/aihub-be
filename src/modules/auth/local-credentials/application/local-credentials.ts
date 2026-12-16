@@ -3,6 +3,8 @@ import { type UserAccountRepositoryPort } from '@/modules/auth/accounts/applicat
 import { normalizeLogin } from '@/modules/auth/local-credentials/public/local-auth';
 import { type AuthRateLimiterPort } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 import {
+  type AuthRateLimitDelayPolicy,
+  applyAuthRateLimitDelay,
   authArgon2Prefix,
   authCallerGroup,
   checkAuthRateLimits,
@@ -35,6 +37,23 @@ export const ARGON2_PREFIX_RATE_LIMIT = {
   windowMs: 5 * 60 * 1000,
 } as const;
 
+/**
+ * ADR-0268: the attempted-email budget across all caller addresses. The key
+ * is the bare normalized email (the limiter hashes it), including addresses
+ * with no account, so counting reveals nothing about existence. Exhausting
+ * it delays instead of refusing, so no stranger can lock the owner out.
+ */
+export const LOGIN_ACCOUNT_RATE_LIMIT = {
+  scope: 'login_account',
+  limit: 20,
+  windowMs: 60 * 60 * 1000,
+} as const;
+
+export const LOGIN_ACCOUNT_DELAY_POLICY: AuthRateLimitDelayPolicy = {
+  stepMs: 1_000,
+  maxMs: 30_000,
+};
+
 /** The ports the credential check needs, passed so each service names its own. */
 export interface CredentialCheckPorts {
   readonly userAccounts: UserAccountRepositoryPort;
@@ -53,6 +72,11 @@ export async function checkLoginLimits(
     { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },
     { ...ARGON2_PREFIX_RATE_LIMIT, key: authArgon2Prefix(ip) },
   ]);
+  await applyAuthRateLimitDelay(
+    rateLimiter,
+    { ...LOGIN_ACCOUNT_RATE_LIMIT, key: email },
+    LOGIN_ACCOUNT_DELAY_POLICY,
+  );
 }
 
 async function consumeLoginFailureLimits(
@@ -61,6 +85,10 @@ async function consumeLoginFailureLimits(
   email: string,
 ): Promise<void> {
   const callerGroup = authCallerGroup(ip);
+  // Consumed first and its decision ignored: every incorrect proof counts
+  // toward the attempted-email budget even when a hard dimension answers
+  // this attempt with 429 below, and the delay dimension never refuses.
+  await rateLimiter.consume({ ...LOGIN_ACCOUNT_RATE_LIMIT, key: email });
   await enforceAuthRateLimits(rateLimiter, [
     { ...LOGIN_RATE_LIMITS.ip, key: callerGroup },
     { ...LOGIN_RATE_LIMITS.email, key: JSON.stringify([callerGroup, email]) },

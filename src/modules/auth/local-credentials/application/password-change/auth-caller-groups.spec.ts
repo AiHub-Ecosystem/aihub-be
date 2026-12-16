@@ -98,7 +98,7 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
         ip: IP,
       }),
     ).rejects.toMatchObject({ code: 'AUTH_CREDENTIALS_INVALID' });
-    expect(context.limiter.calls).toHaveLength(3);
+    expect(context.limiter.calls).toHaveLength(4);
     expect(context.limiter.calls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ scope: 'login_ip', key: GROUP }),
@@ -109,6 +109,10 @@ describe('Auth caller-group keys at the rate-limiter port', () => {
         expect.objectContaining({
           scope: 'login_email',
           key: '["2001:db8:1234:5678::","person@example.com"]',
+        }),
+        expect.objectContaining({
+          scope: 'login_account',
+          key: 'person@example.com',
         }),
       ]),
     );

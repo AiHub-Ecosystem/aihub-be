@@ -198,19 +198,21 @@ export class LimiterFake implements AuthRateLimiterPort {
   async check(input: Parameters<AuthRateLimiterPort['check']>[0]) {
     this.checks.push(input);
     const key = `${input.scope}:${input.key}`;
-    if (!this.allowed || this.blockedKeys.has(key)) {
-      return { allowed: false, retryAfterMs: 60_000 };
-    }
     const counter = this.counters.get(key);
     const now = this.now();
-    if (
-      counter !== undefined &&
-      counter.expiresAt > now &&
-      counter.count >= input.limit
-    ) {
-      return { allowed: false, retryAfterMs: counter.expiresAt - now };
+    const count =
+      counter !== undefined && counter.expiresAt > now ? counter.count : 0;
+    if (!this.allowed || this.blockedKeys.has(key)) {
+      return { allowed: false, retryAfterMs: 60_000, count };
     }
-    return { allowed: true };
+    if (count >= input.limit) {
+      return {
+        allowed: false,
+        retryAfterMs: (counter?.expiresAt ?? now) - now,
+        count,
+      };
+    }
+    return { allowed: true, count };
   }
 
   async consume(

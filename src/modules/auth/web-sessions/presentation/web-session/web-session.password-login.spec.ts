@@ -55,6 +55,7 @@ describe('web session HTTP boundary', () => {
       expect(response.headers['cache-control']).toBe('no-store');
       expect(suite.context.state.webSessions.size).toBe(0);
       expect(suite.context.limiter.calls.map((call) => call.scope)).toEqual([
+        'login_account',
         'login_ip',
         'login_email',
         'auth_argon2_prefix',
@@ -182,6 +183,7 @@ describe('web session HTTP boundary', () => {
       error: { code: 'AUTH_CREDENTIALS_INVALID' },
     });
     expect(suite.context.limiter.calls.map((call) => call.scope)).toEqual([
+      'login_account',
       'login_ip',
       'login_email',
       'auth_argon2_prefix',
