@@ -6,6 +6,7 @@ import { isRecord } from '@/common/is-record';
 import {
   type PracticeAttemptResponseData,
   PracticeAttemptResponseDataSchema,
+  type PracticeSessionExerciseResponse,
   type SubmitPracticeAttemptRequest,
 } from '@/contracts/writing/v2/exercises';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
@@ -44,6 +45,35 @@ export interface SubmitPracticeAttemptInput {
   readonly deadlineAt: Date;
   readonly timeoutMs: number;
   readonly body: SubmitPracticeAttemptRequest;
+}
+
+/**
+ * The work result before completion: the response minus the receipt time,
+ * which only the completion transaction's database clock can stamp.
+ */
+type PracticeAttemptWorkResult = Omit<
+  PracticeAttemptResponseData,
+  'server_receipt_time'
+> &
+  Partial<Pick<PracticeAttemptResponseData, 'server_receipt_time'>>;
+
+/** The work result a completion write receives from the idempotency layer. */
+function attemptWorkResult(value: unknown): PracticeAttemptWorkResult {
+  if (!isRecord(value) || typeof value['attempt_id'] !== 'string') {
+    throw internalError('practice attempt result is malformed');
+  }
+  return value as PracticeAttemptWorkResult;
+}
+
+/** The published response: the work result with its stamped receipt time. */
+function attemptResponse(
+  result: PracticeAttemptWorkResult,
+): PracticeAttemptResponseData {
+  const serverReceiptTime = result.server_receipt_time;
+  if (serverReceiptTime === undefined) {
+    throw internalError('practice attempt receipt time is missing');
+  }
+  return { ...result, server_receipt_time: serverReceiptTime };
 }
 
 function storedFrom(
@@ -134,76 +164,44 @@ export class SubmitWritingPracticeAttempt {
       PRACTICE_ATTEMPT_CREATE_OPERATION,
       input.idempotencyKey,
     );
-    const execution =
-      await this.idempotency.execute<PracticeAttemptResponseData>(
-        {
-          organizationId: owner.organizationId,
-          operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
-          environment: idempotencyEnvironment(owner.environment),
-          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-          actorId: owner.endUserId,
-          requestBody: { exercise_id: exerciseId, ...body },
-          requestId: input.requestId,
-          timeoutMs: input.timeoutMs,
-          signal: input.signal,
-          deadlineAt: input.deadlineAt,
-          completionWrite: (result) => async (transaction: unknown) => {
-            if (!isRecord(result) || typeof result['attempt_id'] !== 'string') {
-              throw internalError('practice attempt result is malformed');
-            }
-            const snapshot = await this.snapshots.get(owner, exerciseId);
-            // The response is rebuilt from the stored snapshot and the
-            // validated answers: the work result carries no receipt time and
-            // its verification fields are placeholders until here.
-            let verified = result as PracticeAttemptResponseData;
-            if (snapshot.meta.type === 'short_writing') {
-              const questionNumbers = snapshot.exercise
-                .filter(isShortWritingQuestion)
-                .map((question) => question.questions_no);
-              // The candidate select runs before the boundary read on
-              // purpose: see the ordering note below.
-              const candidates = await this.grades.findCandidatesForAttempt(
-                owner,
-                exerciseId,
-                transaction,
-              );
-              const verification = verifyShortWritingAttempt(
-                questionNumbers,
-                answerHashes(body.answers),
-                candidates,
-              );
-              verified = {
-                ...verified,
-                aggregate_tenths: verification.aggregateTenths,
-                grade_verification: {
-                  selected_grade_ids:
-                    verification.gradeVerification.selectedGradeIds,
-                  reasons: verification.gradeVerification.reasons,
-                },
-                status: verification.status,
-                verified_score:
-                  verification.status === 'verified'
-                    ? { aggregate: verification.aggregateTenths / 10 }
-                    : null,
-              };
-            }
-            // The boundary is read after the candidate select: under READ
-            // COMMITTED each statement takes a new snapshot, so a grade
-            // committing between a boundary read and the select would be
-            // selected though it committed after the submission. Read last,
-            // every visible grade's commit precedes the boundary (ADR-0254
-            // decision 16).
-            const serverReceiptTime = await this.attempts.now(transaction);
-            const response: PracticeAttemptResponseData = {
-              ...verified,
-              server_receipt_time: serverReceiptTime.toISOString(),
-            };
-            await this.attempts.insertAttempt(
-              transaction,
-              storedFrom(response, owner),
-            );
-            return response;
-          },
+    const snapshot = await this.snapshots.get(owner, exerciseId);
+    const execution = await this.idempotency.execute<PracticeAttemptWorkResult>(
+      {
+        organizationId: owner.organizationId,
+        operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+        environment: idempotencyEnvironment(owner.environment),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        actorId: owner.endUserId,
+        requestBody: { exercise_id: exerciseId, ...body },
+        requestId: input.requestId,
+        timeoutMs: input.timeoutMs,
+        signal: input.signal,
+        deadlineAt: input.deadlineAt,
+        completionWrite: (result) => async (transaction: unknown) => {
+          const verified = await this.verify(
+            attemptWorkResult(result),
+            snapshot,
+            body,
+            owner,
+            exerciseId,
+            transaction,
+          );
+          // The boundary is read after the candidate select: under READ
+          // COMMITTED each statement takes a new snapshot, so a grade
+          // committing between a boundary read and the select would be
+          // selected though it committed after the submission. Read last,
+          // every visible grade's commit precedes the boundary (ADR-0254
+          // decision 16).
+          const serverReceiptTime = await this.attempts.now(transaction);
+          const response: PracticeAttemptResponseData = {
+            ...verified,
+            server_receipt_time: serverReceiptTime.toISOString(),
+          };
+          await this.attempts.insertAttempt(
+            transaction,
+            storedFrom(response, owner),
+          );
+          return response;
         },
       },
       async () => {
@@ -220,15 +218,16 @@ export class SubmitWritingPracticeAttempt {
               errorPath,
             );
           }
-          const verified = scoreGapFillingAttempt(questions, body.answers);
           return {
             attempt_id: randomUUID(),
             exercise_id: exerciseId,
             answers: body.answers,
             reported_score: body.reported_score ?? null,
-            verified_score: {
-              correct_count: verified.correctCount,
-              total: verified.total,
+            verified_score: null,
+            aggregate_tenths: null,
+            grade_verification: {
+              selected_grade_ids: {},
+              reasons: {},
             },
             duration_ms: body.duration_ms ?? null,
             completed_at: body.completed_at ?? null,

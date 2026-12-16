@@ -1,6 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
-import { databaseNow } from '@/modules/writing/grading/infrastructure/database-clock';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
@@ -31,6 +30,8 @@ const INSERT_ATTEMPT_SQL = `
   RETURNING attempt_id
 `;
 
+const DATABASE_CLOCK_SQL = 'SELECT clock_timestamp() AS now';
+
 function scoreJson(
   score: StoredPracticeAttempt['reportedScore'],
 ): string | null {
@@ -48,7 +49,20 @@ export class PostgresWritingPracticeAttemptRepository
   constructor(private readonly client: PrismaClient) {}
 
   async now(transaction?: unknown): Promise<Date> {
-    return databaseNow(this.client, transaction);
+    // The database clock, read on the caller's transaction when it has one:
+    // the submission boundary and the grade insert times must come from one
+    // clock (ADR-0254 decision 16).
+    const queryClient =
+      transaction === undefined
+        ? this.client
+        : (transaction as Prisma.TransactionClient);
+    const rows =
+      await queryClient.$queryRawUnsafe<{ now: Date }[]>(DATABASE_CLOCK_SQL);
+    const row = rows[0];
+    if (row === undefined) {
+      throw internalError('database clock returned no row');
+    }
+    return row.now;
   }
 
   async insertAttempt(
