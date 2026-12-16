@@ -16,13 +16,24 @@ import {
   EraseSpeakingAudio,
   createOperatorSpeakingSubjectErasure,
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
-import { EraseWritingChartUploads } from '@/modules/writing/chart-uploads/application/lifecycle/erase-writing-chart-uploads';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
 import { createOperatorSpeakingAudioClient } from './operator-speaking-audio-client';
+
+/** The token file is an Operator setting, read once per provider call. */
+function tokenFromFile(variable: string): string | undefined {
+  const file = process.env[variable];
+  if (file === undefined) return undefined;
+  try {
+    return readFileSync(file, 'utf8').trim();
+  } catch {
+    return undefined;
+  }
+}
 
 export interface OperatorEndUserErasureClientInput {
   readonly controlPlaneDatabaseUrl: string;
@@ -97,15 +108,7 @@ export async function createOperatorEndUserErasureClient(
       const outcome = await eraseWritingSubject(
         {
           url: process.env[`${setting}_URL`] ?? '',
-          token: (() => {
-            const file = process.env[`${setting}_TOKEN_FILE`];
-            if (file === undefined) return undefined;
-            try {
-              return readFileSync(file, 'utf8').trim();
-            } catch {
-              return undefined;
-            }
-          })(),
+          token: tokenFromFile(`${setting}_TOKEN_FILE`),
         },
         subject,
       );

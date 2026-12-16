@@ -1964,10 +1964,7 @@ async function endUserErasureCommand(command, options) {
       await prepareOperatorMutation('end-user:erase', options),
     );
     if (safety.previewed) return;
-    const client =
-      /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} */ (
-        await openClient()
-      );
+    const client = await openClient();
     try {
       const start = await loadCliRunner(endUserErasureStartDescriptor);
       await start({
@@ -2001,10 +1998,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const resume = await loadCliRunner(endUserErasureResumeDescriptor);
       await resume({
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
+        store: client.store,
         organizationId,
         endUserId,
         actor,
@@ -2044,10 +2038,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const abandon = await loadCliRunner(endUserErasureAbandonDescriptor);
       await abandon({
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
+        store: client.store,
         organizationId,
         endUserId,
         reason,

@@ -731,6 +731,8 @@ type IdentityTransactionClient = ReturnType<
   ],
   exports: [
     AuthModule,
+    // WritingModule imports Identity for UserIdentityGuard, which injects
+    // the erasure fence, so this re-export is the consumer's seam.
     PrivacyModule,
     IDENTITY_POSTGRES_READINESS,
     API_KEY_AUTHENTICATOR,
