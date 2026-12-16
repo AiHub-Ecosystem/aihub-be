@@ -17,7 +17,7 @@ export interface StartEndUserErasureCliInput extends EndUserErasureCliInput {
   readonly reason: string;
   readonly actor: string;
   readonly reviewed: boolean;
-  readonly organizationExists: (organizationId: string) => Promise<boolean>;
+  readonly organizationIsActive: (organizationId: string) => Promise<boolean>;
 }
 
 function emitStatus(
@@ -46,16 +46,15 @@ export async function runStartEndUserErasureCommand(
       retryable: false,
     });
   }
-  if (!(await input.organizationExists(input.subject.organizationId))) {
+  if (!(await input.organizationIsActive(input.subject.organizationId))) {
     throw new AppError({
       code: 'NOT_FOUND',
-      message: 'Organization was not found',
+      message: 'Organization was not found or is not active',
       retryable: false,
     });
   }
   const result = await input.store.start({
-    organizationId: input.subject.organizationId,
-    endUserId: input.subject.endUserId,
+    ...input.subject,
     reason: input.reason,
     requestedBy: input.actor,
   });

@@ -55,6 +55,19 @@ describe('eraseWritingSubject', () => {
     });
   });
 
+  it('retries a 503 whose Retry-After cannot be parsed, with the default', async () => {
+    const fetchImpl = fetcher(
+      new Response(null, {
+        status: 503,
+        headers: { 'Retry-After': 'soon' },
+      }),
+    );
+
+    await expect(
+      eraseWritingSubject(TARGET, SUBJECT, fetchImpl as typeof fetch),
+    ).resolves.toEqual({ kind: 'retry', status: 503, retryAfterMs: 60_000 });
+  });
+
   it('requires action on 401', async () => {
     const fetchImpl = fetcher(new Response(null, { status: 401 }));
 

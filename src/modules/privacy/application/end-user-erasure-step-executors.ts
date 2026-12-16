@@ -3,11 +3,11 @@ import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/appl
 import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/application/subject-erasure.port';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
-import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
 import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
-import type { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import type { EraseSpeakingGradingJobs } from '@/modules/speaking/public/speaking-grading-job-erasure';
+import type { EraseSpeakingResultOwnership } from '@/modules/speaking/public/speaking-result-ownership-erasure';
 import type { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import type { EraseWritingPracticeExercises } from '@/modules/writing/public/grading';
 import type {
   EndUserErasureStore,
   StepClaim,

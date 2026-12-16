@@ -1902,6 +1902,10 @@ async function endUserErasureCommand(command, options) {
       /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
         client.steps
       ),
+    organizations:
+      /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient['organizations']} */ (
+        client.organizations
+      ),
   });
   const openClient = async () => {
     /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClientInput} */
@@ -1977,8 +1981,8 @@ async function endUserErasureCommand(command, options) {
         reason,
         actor,
         reviewed: true,
-        organizationExists: async (organizationId) =>
-          await client.organizations.isActive(organizationId),
+        organizationIsActive: async (organizationId) =>
+          await storesOf(client).organizations.isActive(organizationId),
       });
     } finally {
       await client.close();

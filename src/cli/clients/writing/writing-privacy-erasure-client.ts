@@ -1,21 +1,6 @@
 import { parseRetryAfter } from '@/common/http/retry-after';
+import type { WritingProviderAnswer } from '@/modules/privacy/public/end-user-erasure';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-
-export type WritingErasureOutcome =
-  | { readonly kind: 'completed'; readonly status: number }
-  | {
-      readonly kind: 'retry';
-      readonly status: number;
-      readonly retryAfterMs: number;
-    }
-  | {
-      readonly kind: 'action_required';
-      readonly errorCode:
-        | 'provider_disabled'
-        | 'unauthorized'
-        | 'not_configured'
-        | 'unexpected_status';
-    };
 
 const DEFAULT_RETRY_AFTER_MS = 60_000;
 const ERASURE_TIMEOUT_MS = 15_000;
@@ -28,7 +13,7 @@ export async function eraseWritingSubject(
   target: { readonly url: string; readonly token: string | undefined },
   subject: ErasureSubject,
   fetchImpl: typeof fetch = fetch,
-): Promise<WritingErasureOutcome> {
+): Promise<WritingProviderAnswer> {
   if (
     target.url.trim().length === 0 ||
     target.token === undefined ||
@@ -64,13 +49,16 @@ export async function eraseWritingSubject(
   if (response.status === 503) {
     // ADR-0254 decision 25: a 503 with no Retry-After is the non-retryable
     // erasure_disabled answer, so it needs a human. The body is never read.
-    const retryAfterMs = parseRetryAfter(
-      response.headers.get('Retry-After') ?? undefined,
-      new Date(),
-    );
-    return retryAfterMs === undefined
+    const retryAfter = response.headers.get('Retry-After');
+    // A present but unparseable header still means the provider is retrying.
+    return retryAfter === null
       ? { kind: 'action_required', errorCode: 'provider_disabled' }
-      : { kind: 'retry', status: response.status, retryAfterMs };
+      : {
+          kind: 'retry',
+          status: response.status,
+          retryAfterMs:
+            parseRetryAfter(retryAfter, new Date()) ?? DEFAULT_RETRY_AFTER_MS,
+        };
   }
   return { kind: 'action_required', errorCode: 'unexpected_status' };
 }

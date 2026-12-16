@@ -5,7 +5,7 @@ import { createCliWritingChartStorage } from '@/cli/clients/storage/writing-char
 import { eraseWritingSubject } from '@/cli/clients/writing/writing-privacy-erasure-client';
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
-import { PostgresActiveOrganizationReader } from '@/modules/identity/organizations/infrastructure/postgres-active-organization.reader';
+import { PostgresOrganizationStatusRepository } from '@/modules/identity/organizations/infrastructure/postgres-organization-status.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import {
   type EndUserErasureStepExecutors,
@@ -123,7 +123,9 @@ export async function createOperatorEndUserErasureClient(
   };
   return {
     store,
-    organizations: new PostgresActiveOrganizationReader(controlPlane.prisma),
+    organizations: new PostgresOrganizationStatusRepository(
+      controlPlane.prisma,
+    ),
     steps,
     executors: endUserErasureStepExecutors(steps),
     close: async () => {

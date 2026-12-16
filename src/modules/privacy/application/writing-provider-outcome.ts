@@ -1,6 +1,6 @@
 import type { StepOutcome } from './end-user-erasure.port';
 
-/** The Writing erasure client's answer, mapped here without a CLI import. */
+/** What the Writing erasure call answered; the CLI client returns this. */
 export type WritingProviderAnswer =
   | { readonly kind: 'completed'; readonly status: number }
   | {
@@ -10,7 +10,11 @@ export type WritingProviderAnswer =
     }
   | {
       readonly kind: 'action_required';
-      readonly errorCode: string;
+      readonly errorCode:
+        | 'provider_disabled'
+        | 'unauthorized'
+        | 'not_configured'
+        | 'unexpected_status';
     };
 
 /** Maps the Writing provider answer to a step outcome with database-clock evidence. */

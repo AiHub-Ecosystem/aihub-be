@@ -41,7 +41,7 @@ export class PostgresOrganizationStatusRepository
 {
   constructor(
     private readonly client: IdentityRepositoryClient & {
-      close(): Promise<void>;
+      close?: () => Promise<void>;
     },
   ) {}
 
@@ -128,7 +128,17 @@ export class PostgresOrganizationStatusRepository
     );
   }
 
+  async isActive(organizationId: string): Promise<boolean> {
+    return identityTransaction(this.client, organizationId, async (tx) => {
+      const found = await tx.organization.findFirst({
+        where: { id: organizationId, status: 'active' },
+        select: { id: true },
+      });
+      return found !== null;
+    });
+  }
+
   async close(): Promise<void> {
-    return this.client.close();
+    await this.client.close?.();
   }
 }

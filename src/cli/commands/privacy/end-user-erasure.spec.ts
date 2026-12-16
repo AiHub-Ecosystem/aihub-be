@@ -55,7 +55,7 @@ describe('end-user erasure Operator commands', () => {
         reason: 'support-123',
         actor: 'operator',
         reviewed: false,
-        organizationExists: async () => true,
+        organizationIsActive: async () => true,
         emit: (line) => lines.push(line),
       }),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
@@ -66,7 +66,7 @@ describe('end-user erasure Operator commands', () => {
         reason: 'support-123',
         actor: 'operator',
         reviewed: true,
-        organizationExists: async () => false,
+        organizationIsActive: async () => false,
         emit: (line) => lines.push(line),
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -82,7 +82,7 @@ describe('end-user erasure Operator commands', () => {
         reason: 'support-123',
         actor: 'operator',
         reviewed: true,
-        organizationExists: async () => true,
+        organizationIsActive: async () => true,
         emit: (line) => lines.push(line),
       }),
     ).resolves.toEqual({ operationId: 'eue_1', created: true });
