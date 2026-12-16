@@ -43,6 +43,8 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
       heldBy: 'speaking_provider',
     },
     { environment, name: 'idempotency_records', after: ['drain'] },
+    // Attempts cascade from the exercise row.
+    { environment, name: 'writing_practice_exercises', after: ['drain'] },
     {
       environment,
       name: 'usage_records',
@@ -50,6 +52,7 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
         'writing_chart_uploads',
         'speaking_audio',
         'idempotency_records',
+        'writing_practice_exercises',
         ...(environment === 'sandbox'
           ? ['writing_dev_provider', 'writing_practice_assignments']
           : []),

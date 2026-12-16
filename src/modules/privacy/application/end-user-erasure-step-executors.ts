@@ -1,6 +1,7 @@
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
+import type { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
 import type {
   EndUserErasureStore,
   ErasureSubject,
@@ -63,6 +64,7 @@ export interface EndUserErasureStoreSteps {
       limit: number,
     ): Promise<number>;
   };
+  readonly practiceExercises: Pick<EraseWritingPracticeExercises, 'execute'>;
   readonly writingProvider: (input: {
     readonly useDev: boolean;
     readonly subject: ErasureSubject;
@@ -145,6 +147,12 @@ export function endUserErasureStepExecutors(
       await batched(batchSize, async (limit) =>
         steps.idempotency.eraseBatch(subjectOf(claim), limit),
       ),
+    writing_practice_exercises: async (claim) => {
+      const { erased } = await steps.practiceExercises.execute(
+        subjectOf(claim),
+      );
+      return { kind: 'completed', evidence: { erased } };
+    },
     usage_records: async (claim) =>
       await batched(batchSize, async (limit) =>
         steps.usage.anonymizeActorBatch(subjectOf(claim), limit),

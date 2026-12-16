@@ -334,6 +334,12 @@ describe('writing practice exercises (real Postgres)', () => {
         endUserId: END_USER_ID,
       }),
     ).resolves.toEqual({ erased: 0 });
+    const attempts = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM writing_practice_attempts
+       WHERE organization_id = $1 AND end_user_id = $2`,
+      [ORGANIZATION_ID, END_USER_ID],
+    );
+    expect(attempts.rows[0]?.count).toBe('0');
     await expect(
       exercises.findByIdForOwner(owner, first.exerciseId),
     ).resolves.toBeUndefined();

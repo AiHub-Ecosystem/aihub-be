@@ -18,6 +18,8 @@ import {
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import { EraseWritingChartUploads } from '@/modules/writing/chart-uploads/application/lifecycle/erase-writing-chart-uploads';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
 import { createOperatorSpeakingAudioClient } from './operator-speaking-audio-client';
@@ -84,6 +86,9 @@ export async function createOperatorEndUserErasureClient(
     speakingOwnership: speaking.ownership,
     usage: new PostgresUsageActorAnonymizationRepository(runtime.prisma),
     practice: new PostgresWritingPracticeRouting(runtime.prisma),
+    practiceExercises: new EraseWritingPracticeExercises(
+      new PostgresWritingPracticeExerciseRepository(runtime.prisma),
+    ),
     writingProvider: async ({ useDev, subject }) => {
       const setting = useDev
         ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
