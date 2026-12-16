@@ -169,8 +169,14 @@ cmd_fence() {
   fi
   if (( ${#picked[@]} > 0 )); then
     if ! "${compose[@]}" stop "${picked[@]}"; then
+      # Undo the suspension we just made: a failed fence must not leave the
+      # host with every managed job disabled while apps may still write
+      # (#2459 review).
+      if ! bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore; then
+        printf 'cannot restore host-job schedule after failed fence; repair it by hand with install-host-jobs.sh restore\n' >&2
+      fi
       rm -f -- "$MARKER"
-      printf 'cannot stop every app slot; fence marker removed so the fence is not believed while apps may still write\n' >&2
+      printf 'cannot stop every app slot; fence marker removed and host-job schedule restored\n' >&2
       return 1
     fi
   fi

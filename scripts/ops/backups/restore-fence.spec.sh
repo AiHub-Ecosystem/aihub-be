@@ -59,6 +59,7 @@ if [[ " $* " == *" ps "* ]]; then
   cat "$FAKE_RUNNING_SERVICES"
   exit 0
 fi
+if [[ " $* " == *" stop "* && -n "${FAKE_STOP_FAIL:-}" ]]; then exit 7; fi
 exit 0
 STUB
 cat >"$bin_dir/curl" <<'STUB'
@@ -255,5 +256,14 @@ downtime=$(grep -o 'downtime_seconds=[0-9]*' "$test_root/restore.log" | tail -n 
 [[ "$downtime" == "$((pin_epoch - writers_epoch))" ]] || {
   echo "downtime=$downtime, expected $((pin_epoch - writers_epoch))" >&2; exit 1;
 }
+
+# A failed stop undoes the host-job suspension too: no half-fenced host.
+: >"$test_root/installer.calls"
+export FAKE_STOP_FAIL=1
+expect_failure 'fence with failed slot stop' run_fence fence
+unset FAKE_STOP_FAIL
+assert_contains "$test_root/installer.calls" 'suspend'
+assert_contains "$test_root/installer.calls" 'restore'
+[[ ! -e "$marker" ]] || { echo 'failed fence kept the marker' >&2; exit 1; }
 
 printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, restore point helper\n'
