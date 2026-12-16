@@ -162,6 +162,8 @@ async function fixture(
     authorize,
     { isSuspended: async () => false },
     jest.fn(),
+    { hasActiveSignal: () => false },
+    () => undefined,
   );
   return {
     module,

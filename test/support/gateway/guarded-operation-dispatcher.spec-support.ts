@@ -1,6 +1,7 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
+import type { ProcessPressurePort } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import type { SandboxDispatchBudgetPort } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 import { GuardedOperationDispatcher } from '@/modules/gateway/dispatch/application/dispatcher/guarded-operation-dispatcher';
@@ -79,6 +80,8 @@ export function fixture(
     admit?: boolean | Error;
     retryBudget?: DownstreamRetryBudgetPort;
     retryAfter503Safe?: boolean;
+    pressure?: ProcessPressurePort;
+    recordRefusal?: (kind: 'process_pressure', tier: string) => void;
   } = {},
 ) {
   const transport = new FakeTransport();
@@ -131,6 +134,8 @@ export function fixture(
     undefined,
     { isSuspended: async () => false },
     jest.fn(),
+    options.pressure ?? { hasActiveSignal: () => false },
+    options.recordRefusal ?? (() => undefined),
   );
   return {
     dispatcher,

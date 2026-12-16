@@ -1,6 +1,10 @@
 import type { Tracer } from '@opentelemetry/api';
 import type { FastifyInstance } from 'fastify';
 
+import type {
+  CapacityRefusalRecorder,
+  ProcessPressurePort,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import type { SheddingLevelPort } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { registerRequestIdResponseHeader } from './common/http/hooks/request-id-response-header.hook';
@@ -10,6 +14,7 @@ import { registerRequestTracing } from './common/http/hooks/request-tracing.hook
 import { registerSecurityHeaders } from './common/http/hooks/security-headers.hook';
 import {
   type RequestTier,
+  registerProcessPressureGuard,
   registerSheddingGuard,
 } from './modules/gateway/public/http-hooks';
 import { registerRequestCompletionHooks } from './modules/metering/public/http-hooks';
@@ -20,6 +25,12 @@ import type { UndeliveredResponseRecord } from './modules/metering/usage-recordi
 export interface SheddingHookOptions {
   readonly level: SheddingLevelPort;
   readonly record: (tier: RequestTier, outcome: 'admitted' | 'shed') => void;
+}
+
+/** Process-pressure refusal, bound to the governor's in-memory state. */
+export interface ProcessPressureHookOptions {
+  readonly pressure: ProcessPressurePort;
+  readonly record: CapacityRefusalRecorder;
 }
 
 /**
@@ -36,6 +47,7 @@ export function registerRequestHooks(
   recordPublicApiMajorUsage?: (sample: PublicApiMajorUsageSample) => void,
   shedding?: SheddingHookOptions,
   recordUndelivered?: (input: UndeliveredResponseRecord) => Promise<void>,
+  pressure?: ProcessPressureHookOptions,
 ): void {
   // Capture ingress before tracing, body-size rejection, parsing, and Nest guards.
   registerRequestTiming(instance);
@@ -46,8 +58,13 @@ export function registerRequestHooks(
     registerRequestTracing(instance, tracer);
   }
 
-  // After tracing so a shed request still carries a span, and before the
+  // After tracing so a refused request still carries a span, and before the
   // body-size guard so neither reads a body for a request it will refuse.
+  // Process pressure runs first: it and shedding read different sources, and
+  // whoever refuses first is the only one that records the refusal.
+  if (pressure !== undefined) {
+    registerProcessPressureGuard(instance, pressure.pressure, pressure.record);
+  }
   if (shedding !== undefined) {
     registerSheddingGuard(instance, shedding.level, shedding.record);
   }

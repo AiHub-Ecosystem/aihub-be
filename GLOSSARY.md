@@ -231,6 +231,34 @@ capacity is unavailable within its bounded wait. It spends no **Monthly
 quota**.
 _Avoid_: shedding, timeout
 
+**Process pressure**:
+The local Node.js process's own strain, measured independently of request
+load: event-loop delay and heap use against thresholds calibrated from
+capacity evidence. It is not downstream saturation, which the shedding
+governor already watches.
+_Avoid_: load average, memory usage (unqualified), CPU pressure
+
+**Process-pressure refusal**:
+A **Shared-capacity refusal** decided from **Process pressure** alone, before
+expensive dispatch work. It is a `503 SERVICE_OVERLOADED` with
+`Retry-After`, applied only to best-effort work: health probes, metrics and
+critical auth routes stay usable.
+_Avoid_: shedding (the governor's downstream-driven tiers), OOM protection
+
+**Capacity refusal kind**:
+The bounded reason label of a **Shared-capacity refusal** on `/metrics`:
+`concurrency`, `rate_limit`, `fair_share`, `shedding`, `process_pressure`,
+`jwks_resolver_full`, `object_storage_bulkhead`, or `redis_unavailable`.
+It never carries an Organization ID.
+_Avoid_: refusal reason (free text), tenant label
+
+**Process-pressure signal**:
+One measured input to a **Process-pressure refusal** (`event_loop` or
+`heap`), each with its own enter and exit threshold. A signal is active
+between its enter threshold and its exit threshold after a hold period, so
+a single spike cannot refuse traffic and a single dip cannot restore it.
+_Avoid_: metric (the scrape-reset histogram is not the pressure state)
+
 **Organization retry budget**:
 The Organization-wide allowance for same-key repeats of operations that
 support idempotency, shared by its API keys and distinct from monthly quota. It

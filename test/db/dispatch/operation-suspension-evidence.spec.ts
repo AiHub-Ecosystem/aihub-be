@@ -112,6 +112,8 @@ describe('operation suspension dispatch evidence', () => {
       undefined,
       { isSuspended: async () => suspended },
       () => undefined,
+      { hasActiveSignal: () => false },
+      () => undefined,
     );
   }
 

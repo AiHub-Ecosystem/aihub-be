@@ -35,3 +35,31 @@ overlap can exceed the bounds; rollback removes the guarantee while preserving
 accepted-job processing. Lowering limits does not cancel jobs. No database
 constraint prevents older writers from inserting. This describes release
 conditions and does not authorize deployment.
+
+## Process-pressure refusal thresholds (#2424)
+
+The best-effort dispatch refusal stays disabled until calibration exists:
+`AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS` and
+`AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO` default to `0`, and a zero enter
+threshold disables its signal. Take the values from the evidence published by
+#2423 and the separately accepted ADR-0255 policy; never guess them. The exit
+thresholds must stay below their enter thresholds, and
+`AIHUB_PROCESS_PRESSURE_HOLD_MS` (default 20000) is how long a signal must stay
+below its exit threshold before recovering. `AIHUB_PROCESS_PRESSURE_SAMPLE_MS`
+(default 1000) is the governor's sampling interval. These optional non-secret
+values need no Vault shape change.
+
+The sampler keeps its own event-loop monitor and resets its window after each
+sample, never on scrape, so the `/metrics` histogram cannot be read as pressure
+state and one historical spike cannot hold p99 elevated forever. Refusals are
+counted as `aihub_capacity_refusals_total{kind="process_pressure",tier=...}`,
+and `aihub_process_pressure_active{signal=...}` reports the active signals.
+Health, metrics and critical auth routes are never refused.
+
+Operator response: a rising `aihub_capacity_refusals_total` with an active
+signal means the process, not the AI Service, is short of capacity. Do not
+raise the thresholds to silence it; either shed more work downstream or move
+the process to a host with headroom. `best-effort` refusals are the designed
+first response and need no operator action beyond watching goodput and p99.
+A refusal is counted once per request, in the hook or the dispatcher, never
+both: the dispatcher's counter also covers background work with no HTTP call.

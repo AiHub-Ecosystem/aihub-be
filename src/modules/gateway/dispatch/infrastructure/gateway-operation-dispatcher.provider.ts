@@ -31,6 +31,10 @@ import type {
   OperationSuspensionPort,
   OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
+import type {
+  CapacityRefusalRecorder,
+  ProcessPressurePort,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { SandboxAdmission } from '@/modules/gateway/admission/application/sandbox-admission';
 import type {
   SandboxDispatchBudgetPort,
@@ -85,6 +89,8 @@ export function createGuardedOperationDispatcher(
   authorizeTrial: TrialDispatchAuthorization | undefined,
   operationSuspension: OperationSuspensionPort,
   recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
+  pressure: ProcessPressurePort,
+  recordCapacityRefusal: CapacityRefusalRecorder,
 ): OperationDispatcherPort {
   if (
     configuration.AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID !== undefined &&
@@ -141,5 +147,7 @@ export function createGuardedOperationDispatcher(
     authorizeTrial,
     operationSuspension,
     recordSuspensionRefusal,
+    pressure,
+    recordCapacityRefusal,
   );
 }

@@ -1,0 +1,75 @@
+import { Counter, Gauge, Registry } from '@prometheus-io/client';
+
+import { registry as applicationRegistry } from '@/common/observability/metrics/registry';
+import type {
+  CapacityRefusalKind,
+  ProcessPressureSignal,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
+import type { RequestTier } from '@/modules/gateway/admission/application/shedding/request-tier';
+
+interface CapacityRefusalMetrics {
+  readonly refusals: Counter<string>;
+  readonly pressure: Gauge<string>;
+}
+
+const metricsByRegistry = new WeakMap<Registry, CapacityRefusalMetrics>();
+
+const SIGNALS: readonly ProcessPressureSignal[] = ['event_loop', 'heap'];
+
+/** Registers the bounded refusal counter and the active-signal gauges on one registry. */
+export function registerCapacityRefusalMetrics(
+  registry: Registry = applicationRegistry,
+): CapacityRefusalMetrics {
+  const existing = metricsByRegistry.get(registry);
+  if (existing !== undefined) return existing;
+
+  const refusals = new Counter({
+    name: 'aihub_capacity_refusals_total',
+    help: 'Shared-capacity refusals by bounded kind and request tier. Never labels an Organization.',
+    labelNames: ['kind', 'tier'],
+    registers: [registry],
+  });
+  // Zero samples let Prometheus read the first refusal after a restart.
+  for (const tier of ['critical', 'standard', 'best-effort'] as const) {
+    refusals.inc({ kind: 'process_pressure', tier }, 0);
+  }
+
+  const pressure = new Gauge({
+    name: 'aihub_process_pressure_active',
+    help: 'Whether a process-pressure signal is active: 1 active, 0 recovered.',
+    labelNames: ['signal'],
+    registers: [registry],
+  });
+  for (const signal of SIGNALS) pressure.set({ signal }, 0);
+
+  const metrics = { refusals, pressure };
+  metricsByRegistry.set(registry, metrics);
+  return metrics;
+}
+
+export function recordCapacityRefusal(
+  kind: CapacityRefusalKind,
+  tier: RequestTier,
+  registry: Registry = applicationRegistry,
+): void {
+  try {
+    registerCapacityRefusalMetrics(registry).refusals.inc({ kind, tier });
+  } catch {
+    // An observability failure must not change the admission decision.
+  }
+}
+
+export function recordPressureSignal(
+  signal: ProcessPressureSignal,
+  active: boolean,
+  registry: Registry = applicationRegistry,
+): void {
+  try {
+    registerCapacityRefusalMetrics(registry).pressure.set(
+      { signal },
+      active ? 1 : 0,
+    );
+  } catch {
+    // Same: a failed gauge write must not stop recovery or refusal.
+  }
+}
