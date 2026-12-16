@@ -227,13 +227,7 @@ export function writingV2Folder(): Record<string, unknown> {
             mode: 'raw',
             raw: JSON.stringify(
               {
-                // Per-type answer shapes: a gap-filling string, option letters
-                // for multiple choice or reorder, and spans for annotation.
-                answers: {
-                  '1': 'increases',
-                  '2': ['B', 'D'],
-                  '3': [{ start: 9, end: 19 }],
-                },
+                answers: { '1': 'increases' },
                 reported_score: { correct_count: 1, total: 10 },
                 duration_ms: 42000,
               },
@@ -244,7 +238,7 @@ export function writingV2Folder(): Record<string, unknown> {
           },
           url: '{{baseUrl}}/v2/ielts/writing/practice-exercises/{{$guid}}/attempts',
           description:
-            'Submits one immutable gap-filling attempt against a retained exercise. The server returns the verified score beside the reported one; repeating the same Idempotency-Key and body replays the original attempt.',
+            'Submits one immutable gap-filling attempt against a retained exercise. Every answer must use the exercise type\'s shape: a string for gap_filling and choose_from_list, option letters such as ["B", "D"] for multiple choice and reorder, and { start, end } spans for annotation. The server returns the verified score beside the reported one; repeating the same Idempotency-Key and body replays the original attempt.',
         },
         event: [
           {
