@@ -154,7 +154,7 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
         credentials.environment === 'sandbox' &&
         !(await this.failureCounter
           .consumeSandboxKeyLookup(hashHex)
-          .catch(() => true))
+          .catch(() => false))
       ) {
         recordRejected('rate_limit');
         throw new AppError({

@@ -1,4 +1,5 @@
 import { getMetrics } from '@/common/observability/metrics/metrics';
+import { INCREMENT_WITH_EXPIRY_SCRIPT } from '@/common/redis/increment-with-expiry';
 import {
   AUTH_FAILURE_LIMIT,
   ApiKeyAuthenticator,
@@ -85,13 +86,23 @@ describe('RedisIdentityStore', () => {
   });
 
   it('keeps the per-key Sandbox cap at five lookups per minute while Redis is down', async () => {
-    const counter = new RedisAuthFailureCounter('', DEAD_REDIS);
+    const logger = new FakeLogger();
+    const counter = new RedisAuthFailureCounter('', DEAD_REDIS, logger);
     const hash = 'b'.repeat(64);
+    const unavailableBefore = await redisUnavailableCount(
+      'auth_failure_counter',
+    );
 
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
     }
     await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(false);
+
+    expect(await redisUnavailableCount('auth_failure_counter')).toBeGreaterThan(
+      unavailableBefore,
+    );
+    expect(logger.warnings).toHaveLength(1);
+    expect(JSON.stringify(logger.warnings)).not.toContain(hash);
   });
 
   it('keeps the per-key Sandbox cap when no Redis client is configured', async () => {
@@ -102,6 +113,26 @@ describe('RedisIdentityStore', () => {
       await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
     }
     await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(false);
+  });
+
+  it('keeps the Sandbox cap when Redis commits the increment but the reply times out', async () => {
+    const redis = new FakeRedis();
+    const committed = redis.eval.bind(redis);
+    redis.eval = async (script, numberOfKeys, ...args) => {
+      const result = await committed(script, numberOfKeys, ...args);
+      if (script === INCREMENT_WITH_EXPIRY_SCRIPT) {
+        throw new Error('Command timed out');
+      }
+      return result;
+    };
+    const counter = new RedisAuthFailureCounter('', redis);
+    const hash = 'e'.repeat(64);
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(true);
+    }
+    await expect(counter.consumeSandboxKeyLookup(hash)).resolves.toBe(false);
+    expect(redis.values.get(`aihub:v1:sandbox-key-auth:${hash}`)).toBe('6');
   });
 
   it('lets the local Sandbox count floor shared enforcement after Redis recovers', async () => {
@@ -133,21 +164,11 @@ describe('RedisIdentityStore', () => {
   it('refuses the sixth fresh Sandbox lookup for a valid key while Redis is down', async () => {
     const counter = new RedisAuthFailureCounter('', DEAD_REDIS);
     const sandboxRecord = { ...record, allowedEnvironments: ['sandbox'] };
-    const repository = {
-      findByHash: jest.fn(async () => sandboxRecord),
-      touchLastUsed: async () => undefined,
-    };
-    const cache = {
-      get: async () => undefined,
-      beginPositiveFill: () => ({
-        freshUntil: Date.now() + 60_000,
-        invalidationSequence: 0,
-      }),
-      set: async () => undefined,
-      setMiss: async () => undefined,
-      delete: async () => undefined,
-    };
-    const authenticator = new ApiKeyAuthenticator(repository, cache, counter);
+    const { repository, authenticator } = createAuthHarness(
+      counter,
+      undefined,
+      sandboxRecord,
+    );
     const credentials = {
       value: generateOrganizationApiKey(new Date()).raw,
       environment: 'sandbox',
@@ -214,6 +235,45 @@ describe('RedisIdentityStore', () => {
         clientIp: '203.0.113.10',
       }),
     ).resolves.toMatchObject({ organizationId: 'org_acme' });
+    expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Sandbox lookup when the failure counter throws', async () => {
+    const repository = {
+      findByHash: jest.fn(async () => null),
+      touchLastUsed: async () => undefined,
+    };
+    const cache = {
+      get: async () => undefined,
+      beginPositiveFill: () => ({
+        freshUntil: Date.now() + 60_000,
+        invalidationSequence: 0,
+      }),
+      set: async () => undefined,
+      setMiss: async () => undefined,
+      delete: async () => undefined,
+    };
+    const authenticator = new ApiKeyAuthenticator(repository, cache, {
+      get: async () => 0,
+      recordFailure: async () => 1,
+      consumeSandboxKeyLookup: async () => {
+        throw new Error('counter exploded');
+      },
+      consumeUncachedLookup: async () => ({ allowed: true }),
+    });
+
+    await expect(
+      authenticator.authenticate({
+        value: generateOrganizationApiKey(new Date()).raw,
+        environment: 'sandbox',
+        clientIp: '203.0.113.10',
+      }),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryable: true,
+      retryAfterMs: 60_000,
+    });
     expect(repository.findByHash).not.toHaveBeenCalled();
   });
 

@@ -256,9 +256,10 @@ export class FakeRedis
 export function createAuthHarness(
   counter: RedisAuthFailureCounter,
   cachedRecord?: ApiKeyRecord,
+  durableRecord?: ApiKeyRecord,
 ) {
   const repository = {
-    findByHash: jest.fn(async () => null),
+    findByHash: jest.fn(async () => durableRecord ?? null),
     touchLastUsed: async () => undefined,
   };
   const cache = {

@@ -79,7 +79,7 @@ function isInvalidCounterError(error: unknown): boolean {
   );
 }
 
-interface LocalFailureCount {
+interface LocalWindowCount {
   count: number;
   expiresAt: number;
 }
@@ -91,11 +91,8 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
   // log covers the counter as a whole rather than either half.
   private readonly health: RedisHealthReporter;
   private readonly degradedOperations = new Set<'read' | 'write'>();
-  private readonly localFailures = new Map<string, LocalFailureCount>();
-  private readonly localSandboxKeyLookups = new Map<
-    string,
-    LocalFailureCount
-  >();
+  private readonly localFailures = new Map<string, LocalWindowCount>();
+  private readonly localSandboxKeyLookups = new Map<string, LocalWindowCount>();
   // The stricter process-local token bucket used while Redis cannot answer.
   private localLookupBudget: { tokens: number; updatedAt: number } | undefined;
   private readonly now: () => number;
@@ -283,22 +280,12 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
   }
 
   private recordLocalSandboxKeyLookup(hashHex: string): number {
-    const now = this.now();
-    const existing = this.localSandboxKeyLookups.get(hashHex);
-    const state =
-      existing === undefined || existing.expiresAt <= now
-        ? {
-            count: 1,
-            expiresAt: now + SANDBOX_KEY_LOOKUP_WINDOW_SECONDS * 1_000,
-          }
-        : { count: existing.count + 1, expiresAt: existing.expiresAt };
-    putBounded(
+    return this.recordWindowCount(
       this.localSandboxKeyLookups,
       hashHex,
-      state,
+      SANDBOX_KEY_LOOKUP_WINDOW_SECONDS * 1_000,
       MAX_LOCAL_SANDBOX_KEY_ENTRIES,
     );
-    return state.count;
   }
 
   private localFailureCount(ip: string): number {
@@ -312,15 +299,28 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
   }
 
   private recordLocalFailure(ip: string): number {
+    return this.recordWindowCount(
+      this.localFailures,
+      ip,
+      AUTH_FAILURE_WINDOW_SECONDS * 1_000,
+      MAX_LOCAL_FAILURE_ENTRIES,
+    );
+  }
+
+  private recordWindowCount(
+    map: Map<string, LocalWindowCount>,
+    key: string,
+    windowMs: number,
+    maxEntries: number,
+  ): number {
     const now = this.now();
-    const existing = this.localFailures.get(ip);
+    const existing = map.get(key);
     const state =
       existing === undefined || existing.expiresAt <= now
-        ? { count: 1, expiresAt: now + AUTH_FAILURE_WINDOW_SECONDS * 1_000 }
+        ? { count: 1, expiresAt: now + windowMs }
         : { count: existing.count + 1, expiresAt: existing.expiresAt };
-    putBounded(this.localFailures, ip, state, MAX_LOCAL_FAILURE_ENTRIES);
-    const count = state.count;
-    return count;
+    putBounded(map, key, state, maxEntries);
+    return state.count;
   }
 
   private reportDegraded(operation: 'read' | 'write', reason?: unknown): void {

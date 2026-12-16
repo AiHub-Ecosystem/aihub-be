@@ -56,8 +56,11 @@ connection reset, failover, or malformed reply may follow a committed script,
 so that outcome refuses fail-closed with `429 RATE_LIMITED` and a 10 ms
 `Retry-After` (one shared-token refill) instead of spending a second local
 allowance for the same lookup (#2297). A later retry is a new lookup and spends
-exactly one budget again. Both local maps are bounded (10,000
-addresses; one budget counter), so an outage costs bounded memory. Same-key
+exactly one budget again. The local maps are bounded (10,000 addresses,
+10,000 Sandbox key hashes, and one budget counter), so an outage costs
+bounded memory. The Sandbox per-key ceiling likewise keeps a process-local
+count while Redis cannot answer, floored against the shared count on
+recovery so the minute cannot reset into a burst (#2282). Same-key
 requests coalesced into one in-flight Postgres read spend only one lookup
 allowance. This amends ADR-0006's "brute-force protection: allow through +
 alert" row for the API-key lookup path; the row still applies where a key is
@@ -84,7 +87,8 @@ tagged.
   commands Redis provably never received (ambiguous outcomes fail closed), so
   the deployment-wide ceiling becomes `processes × 5` lookups per second plus
   `processes × 5` burst capacity. A recovery returns admission to the shared
-  bucket.
+  bucket (Sandbox per-key counts stay floored by their local count until the
+  minute expires, #2282).
 - Local counts do not persist across a restart; a fresh process starts at zero
   for addresses it has not yet seen, which the shared counter covers while
   Redis is healthy.
