@@ -28,7 +28,15 @@ export class RunEndUserErasureSweep {
     let recorded = 0;
     for (const claim of claims) {
       const execute = this.executors[claim.stepName];
-      if (execute === undefined) continue;
+      // The mapped union type makes this unreachable; the guard satisfies
+      // noUncheckedIndexedAccess without leaving a claimed step running.
+      if (execute === undefined) {
+        await this.store.record(claim, {
+          kind: 'action_required',
+          errorCode: 'no_executor',
+        });
+        continue;
+      }
       const outcome = await execute(claim).catch(
         (error: unknown): StepOutcome => ({
           kind: 'unresolved',

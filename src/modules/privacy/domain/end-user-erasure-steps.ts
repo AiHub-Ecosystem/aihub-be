@@ -74,6 +74,8 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
   { environment: 'control_plane', name: 'backups', after: [] },
 ];
 
+export type ErasureStepName = (typeof END_USER_ERASURE_STEPS)[number]['name'];
+
 interface StepState {
   readonly environment: ErasureEnvironment;
   readonly name: string;

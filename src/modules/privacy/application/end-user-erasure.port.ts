@@ -1,5 +1,6 @@
 import type {
   ErasureEnvironment,
+  ErasureStepName,
   ErasureStepStatus,
   WorkflowStatus,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
@@ -12,7 +13,7 @@ export type { ErasureSubject };
 export interface StepClaim {
   readonly operationId: string;
   readonly environment: ErasureEnvironment;
-  readonly stepName: string;
+  readonly stepName: ErasureStepName;
   readonly claimToken: string;
   readonly subject: ErasureSubject;
   readonly fenceStartedAt: Date;

@@ -1,5 +1,6 @@
 import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
+import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
 import type { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
@@ -14,9 +15,9 @@ export type EndUserErasureStepExecutor = (
   claim: StepClaim,
 ) => Promise<StepOutcome>;
 
-export type EndUserErasureStepExecutors = Readonly<
-  Record<string, EndUserErasureStepExecutor>
->;
+export type EndUserErasureStepExecutors = Readonly<{
+  [Name in ErasureStepName]: EndUserErasureStepExecutor;
+}>;
 
 export interface EndUserErasureSweepStore {
   claim: EndUserErasureStore['claim'];
