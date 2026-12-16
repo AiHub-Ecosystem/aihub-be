@@ -149,6 +149,13 @@ summary's `status` is `attention` when `drift_requests > 0` or
 strict over-quota organization needs operator attention; over-quota policy is
 never changed automatically.
 
+An over-quota organization is not necessarily over-billed. `billing:statement`
+caps an Organization with Hard stop and a non-null quota at that quota for the
+UTC month, and prints a `billing_statement_over_quota` line for what was served
+past it and is not billed (ADR-0260). An Organization without Hard stop is
+billed for everything it was served, so read the statement before treating
+`over_quota` as a billing incident.
+
 | Exit code | Meaning                                                                   |
 | --------- | ------------------------------------------------------------------------- |
 | `0`       | All selected keys were written; over-quota organizations may be reported. |
