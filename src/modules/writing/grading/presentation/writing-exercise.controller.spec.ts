@@ -82,7 +82,10 @@ function controllerWithDispatch(providerFailure?: {
     controller: new WritingExerciseController(
       engine,
       new WritingPracticeExerciseSnapshots(exercises),
-      new RecordWritingPracticeGrade(grades),
+      new RecordWritingPracticeGrade(
+        grades,
+        new WritingPracticeExerciseSnapshots(exercises),
+      ),
     ),
     calls,
     exercises,

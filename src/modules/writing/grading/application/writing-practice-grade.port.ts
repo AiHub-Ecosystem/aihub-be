@@ -13,11 +13,7 @@ export interface StoredPracticeGrade extends WritingPracticeExerciseOwner {
   readonly errorRetryable: boolean | null;
 }
 
-/** What a grade needs to be written; its commit time comes from the database. */
-export type NewPracticeGrade = StoredPracticeGrade;
-
 export interface StoredPracticeGradeRow extends StoredPracticeGrade {
-  readonly gradeId: string;
   readonly createdAt: string;
 }
 
@@ -29,10 +25,10 @@ export interface WritingPracticeGradeRepositoryPort {
    */
   insertGrade(
     transaction: unknown,
-    grade: NewPracticeGrade,
+    grade: StoredPracticeGrade,
   ): Promise<StoredPracticeGradeRow>;
   /** Records a failed provider grade outside a successful completion. */
-  recordFailedGrade(grade: NewPracticeGrade): Promise<void>;
+  recordFailedGrade(grade: StoredPracticeGrade): Promise<void>;
   /**
    * Grades this attempt may select: the same owner and exercise, committed
    * before the attempt, read on the attempt's transaction.
@@ -46,8 +42,4 @@ export interface WritingPracticeGradeRepositoryPort {
 
 export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(
   'WRITING_PRACTICE_GRADE_REPOSITORY',
-);
-
-export const WRITING_PRACTICE_GRADE_RECORDS = Symbol(
-  'WRITING_PRACTICE_GRADE_RECORDS',
 );

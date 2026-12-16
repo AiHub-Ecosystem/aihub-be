@@ -1,7 +1,7 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
-  NewPracticeGrade,
+  StoredPracticeGrade,
   StoredPracticeGradeRow,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
@@ -52,7 +52,7 @@ export class InMemoryWritingPracticeGradeRepository
 
   insertGrade(
     _transaction: unknown,
-    grade: NewPracticeGrade,
+    grade: StoredPracticeGrade,
   ): Promise<StoredPracticeGradeRow> {
     const stored = { ...grade, createdAt: this.clock.toISOString() };
     this.insert(stored);
@@ -62,7 +62,6 @@ export class InMemoryWritingPracticeGradeRepository
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    boundary: Date,
     _transaction?: unknown,
   ): Promise<readonly CandidateGrade[]> {
     const candidates = [...this.byId.values()]
@@ -71,8 +70,7 @@ export class InMemoryWritingPracticeGradeRepository
           grade.environment === owner.environment &&
           grade.organizationId === owner.organizationId &&
           grade.endUserId === owner.endUserId &&
-          grade.exerciseId === exerciseId &&
-          new Date(grade.createdAt).getTime() <= boundary.getTime(),
+          grade.exerciseId === exerciseId,
       )
       .map((grade) => ({
         gradeId: grade.gradeId,
@@ -85,7 +83,7 @@ export class InMemoryWritingPracticeGradeRepository
     return Promise.resolve(candidates);
   }
 
-  recordFailedGrade(grade: NewPracticeGrade): Promise<void> {
+  recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
     this.insert({ ...grade, createdAt: this.clock.toISOString() });
     return Promise.resolve();
   }

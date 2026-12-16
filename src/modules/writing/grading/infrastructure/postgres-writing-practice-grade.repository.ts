@@ -1,9 +1,9 @@
 import { internalError } from '@/common/errors/app-error';
-import { databaseNow } from '@/modules/writing/grading/infrastructure/database-clock';
+import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
-  NewPracticeGrade,
+  StoredPracticeGrade,
   StoredPracticeGradeRow,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
@@ -71,35 +71,14 @@ function storedGrade(row: GradeRow): StoredPracticeGradeRow {
   };
 }
 
+/** Same conflict rule as the insert: every stored field but the commit time. */
 function matches(
-  existing: {
-    readonly exerciseId: string;
-    readonly environment: string;
-    readonly organizationId: string;
-    readonly endUserId: string;
-    readonly questionNo: number;
-    readonly answerSha256: string;
-    readonly outcome: string;
-    readonly score: number | null;
-    readonly feedback: string | null;
-    readonly errorCode: string | null;
-    readonly errorRetryable: boolean | null;
-  },
-  grade: NewPracticeGrade,
+  existing: StoredPracticeGrade,
+  grade: StoredPracticeGrade,
 ): boolean {
-  return (
-    existing.exerciseId === grade.exerciseId &&
-    existing.environment === grade.environment &&
-    existing.organizationId === grade.organizationId &&
-    existing.endUserId === grade.endUserId &&
-    existing.questionNo === grade.questionNo &&
-    existing.answerSha256 === grade.answerSha256 &&
-    existing.outcome === grade.outcome &&
-    existing.score === grade.score &&
-    existing.feedback === grade.feedback &&
-    existing.errorCode === grade.errorCode &&
-    existing.errorRetryable === grade.errorRetryable
-  );
+  const { gradeId: _existingId, ...existingContent } = existing;
+  const { gradeId: _gradeId, ...gradeContent } = grade;
+  return canonicalJson(existingContent) === canonicalJson(gradeContent);
 }
 
 export class PostgresWritingPracticeGradeRepository
@@ -107,13 +86,9 @@ export class PostgresWritingPracticeGradeRepository
 {
   constructor(private readonly client: PrismaClient) {}
 
-  async now(transaction?: unknown): Promise<Date> {
-    return databaseNow(this.client, transaction);
-  }
-
   async insertGrade(
     transaction: unknown,
-    grade: NewPracticeGrade,
+    grade: StoredPracticeGrade,
   ): Promise<StoredPracticeGradeRow> {
     const client = transaction as Prisma.TransactionClient;
     const inserted = await client.$queryRawUnsafe<GradeRow[]>(
@@ -139,10 +114,7 @@ export class PostgresWritingPracticeGradeRepository
     if (existing === null) {
       throw internalError('stored practice grade is missing');
     }
-    if (!matches(existing, grade)) {
-      throw internalError('stored practice grade differs from the result');
-    }
-    return {
+    const stored: StoredPracticeGrade = {
       gradeId: existing.gradeId,
       exerciseId: existing.exerciseId,
       environment: existing.environment,
@@ -150,11 +122,22 @@ export class PostgresWritingPracticeGradeRepository
       endUserId: existing.endUserId,
       questionNo: existing.questionNo,
       answerSha256: existing.answerSha256,
-      outcome: existing.outcome === 'succeeded' ? 'succeeded' : 'failed',
+      outcome:
+        existing.outcome === 'succeeded' || existing.outcome === 'failed'
+          ? existing.outcome
+          : (() => {
+              throw internalError('stored practice grade outcome is invalid');
+            })(),
       score: existing.score,
       feedback: existing.feedback,
       errorCode: existing.errorCode,
       errorRetryable: existing.errorRetryable,
+    };
+    if (!matches(stored, grade)) {
+      throw internalError('stored practice grade differs from the result');
+    }
+    return {
+      ...stored,
       createdAt: existing.createdAt.toISOString(),
     };
   }
@@ -165,8 +148,12 @@ export class PostgresWritingPracticeGradeRepository
     transaction?: unknown,
   ): Promise<readonly CandidateGrade[]> {
     const client = transaction as Prisma.TransactionClient;
-    // Only rows visible to this transaction are committed, so a grade that
-    // commits after it can never be selected (ADR-0254 decision 16).
+    // Only rows visible to this transaction are committed, and the attempt
+    // reads its submission boundary after this select, so a grade that
+    // commits later is never selected (ADR-0254 decision 16).
+    // Known limit: created_at is the INSERT time (clock_timestamp()), not the
+    // commit time, so two racing successes can order differently from their
+    // commits. The boundary check above still excludes the later commit.
     const rows = await client.writingPracticeGrade.findMany({
       where: {
         environment: owner.environment,
@@ -199,7 +186,7 @@ export class PostgresWritingPracticeGradeRepository
     }));
   }
 
-  async recordFailedGrade(grade: NewPracticeGrade): Promise<void> {
+  async recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
     await this.insertGrade(this.client, grade);
   }
 }

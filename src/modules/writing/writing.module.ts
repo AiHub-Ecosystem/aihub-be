@@ -83,7 +83,6 @@ import {
   WritingPracticeExerciseSnapshots,
 } from './grading/application/writing-practice-exercise.service';
 import {
-  WRITING_PRACTICE_GRADE_RECORDS,
   WRITING_PRACTICE_GRADE_REPOSITORY,
   type WritingPracticeGradeRepositoryPort,
 } from './grading/application/writing-practice-grade.port';
@@ -156,11 +155,16 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         new PostgresWritingPracticeGradeRepository(runtime.prisma),
     },
     {
-      provide: WRITING_PRACTICE_GRADE_RECORDS,
-      inject: [WRITING_PRACTICE_GRADE_REPOSITORY],
+      provide: RecordWritingPracticeGrade,
+      inject: [
+        WRITING_PRACTICE_GRADE_REPOSITORY,
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+      ],
       useFactory: (
         grades: WritingPracticeGradeRepositoryPort,
-      ): RecordWritingPracticeGrade => new RecordWritingPracticeGrade(grades),
+        snapshots: WritingPracticeExerciseSnapshots,
+      ): RecordWritingPracticeGrade =>
+        new RecordWritingPracticeGrade(grades, snapshots),
     },
     {
       provide: WRITING_EMBED_CONFIG_REPOSITORY,

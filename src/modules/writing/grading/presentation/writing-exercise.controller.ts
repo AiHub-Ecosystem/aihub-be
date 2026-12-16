@@ -39,21 +39,12 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
-import {
-  type AuthenticatedRequest,
-  getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
-import {
-  RecordWritingPracticeGrade,
-  type StoredGradeInput,
-  deriveStoredGradeRecord,
-} from '@/modules/writing/grading/application/record-writing-practice-grade';
-import { resolveStoredExerciseGradeInput } from '@/modules/writing/grading/application/stored-exercise-grade';
+import { type AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
-import { WRITING_PRACTICE_GRADE_RECORDS } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
   isValidWritingExerciseError,
   isValidWritingExerciseImage,
@@ -75,7 +66,6 @@ export class WritingExerciseController {
     private readonly gradedRequest: GradedPipelineEnginePort,
     @Inject(WRITING_PRACTICE_EXERCISE_SNAPSHOTS)
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
-    @Inject(WRITING_PRACTICE_GRADE_RECORDS)
     private readonly practiceGradeRecords: RecordWritingPracticeGrade,
   ) {}
 
@@ -143,21 +133,7 @@ export class WritingExerciseController {
         },
         undefined,
         (input) => {
-          const authenticated = getAuthenticatedApiKey(request);
-          const identity = request.aihubIdentity;
-          if (identity === undefined) {
-            throw internalError(
-              'writing practice exercise identity is missing',
-            );
-          }
-          return this.practiceSnapshots.hooksFor(
-            {
-              environment: authenticated.environment,
-              organizationId: authenticated.organizationId,
-              endUserId: identity.userId,
-            },
-            input,
-          );
+          return this.practiceSnapshots.hooksFor(ownerOf(request), input);
         },
       ),
     );
@@ -242,42 +218,22 @@ export class WritingExerciseController {
     );
     const owner = ownerOf(request);
     return this.practiceGradeRecords.run(
-      async () => {
-        const grade_request = await resolveStoredExerciseGradeInput(
-          this.practiceSnapshots,
-          owner,
-          exercise_id,
-          gradeBody,
-        );
-        const input: StoredGradeInput = {
-          owner,
-          exerciseId: exercise_id,
-          questionNo: gradeBody.question_no,
-          userAnswer: gradeBody.user_answer,
-          idempotencyKey,
-        };
-        const record = deriveStoredGradeRecord(input);
-        return {
-          input,
-          dispatchInput: {
-            exercise_id,
-            question_no: gradeBody.question_no,
-            user_answer: gradeBody.user_answer,
-            grade_request,
-            grade_id: record.gradeId,
-            answer_sha256: record.answerSha256,
-          },
-        };
+      {
+        owner,
+        exerciseId: exercise_id,
+        questionNo: gradeBody.question_no,
+        userAnswer: gradeBody.user_answer,
+        idempotencyKey,
       },
-      async (hooks) =>
+      async (prepared, completionWrite) =>
         this.gradedRequest.execute(
           createGradedPipelineContext(
             request,
             reply,
             STORED_GRADE,
-            hooks.prepareInput,
+            () => ({ input: prepared.dispatchInput }),
             undefined,
-            () => ({ completionWrite: hooks.completionWrite }),
+            () => ({ completionWrite }),
           ),
         ),
     );
