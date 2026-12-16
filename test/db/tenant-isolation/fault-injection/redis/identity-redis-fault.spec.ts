@@ -106,7 +106,7 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
   'identity while Redis is %s',
   (mode) => {
     // Each test builds fresh stores so no process-local cache answers for Redis.
-    it('authenticates from Postgres and never grants an unknown key', async () => {
+    it('never grants an unknown key and bounds Postgres work', async () => {
       const store = new RedisIdentityStore(
         proxiedRedisUrl,
         undefined,
@@ -129,18 +129,58 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
       };
 
       try {
+        // Warm both connections to ready while Redis answers: a command
+        // issued before handshake completes is rejected pre-write, which is
+        // the local-fallback case, not the lost-reply case under test (#2297).
+        // A warm command succeeded exactly when its seam metric stopped moving.
+        const warmClient = async (
+          seam: 'api_key_cache' | 'auth_failure_counter',
+          call: () => Promise<unknown>,
+        ): Promise<void> => {
+          const deadline = Date.now() + 5_000;
+          while (Date.now() < deadline) {
+            const seamBefore = await redisUnavailableCount(seam);
+            await call();
+            if ((await redisUnavailableCount(seam)) === seamBefore) return;
+            // real-timer-ok: poll a live Redis handshake in the fault lane.
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          throw new Error(`Redis client for ${seam} did not become ready`);
+        };
+        await warmClient('api_key_cache', () => store.get('0'.repeat(64)));
+        await warmClient('auth_failure_counter', () =>
+          failures.get('198.51.100.7'),
+        );
         await proxy.setMode(mode);
+        // `refuse` never writes the command, so the local fallback still
+        // admits the cold lookup. `hang`/`slow` write it and lose the reply:
+        // Redis may already have spent the token, so admission fails closed
+        // before Postgres instead of spending a second local allowance (#2297).
+        const commandNeverSent = mode === 'refuse';
+        const lookupRefusal = {
+          code: 'RATE_LIMITED',
+          httpStatus: 429,
+          retryable: true,
+          retryAfterMs: 10,
+        };
         const valid = await timed(() =>
           authenticator.authenticate(
             credential(fixture.organizationA.apiKey.raw),
           ),
         );
-        if (valid.result.status !== 'fulfilled') throw valid.result.reason;
-        expect(valid.result.value).toMatchObject({
-          organizationId: ORGANIZATION_A,
-          apiKeyId: fixture.organizationA.apiKey.id,
-          scopes: ['writing.grade'],
-        });
+        const validOutcome =
+          valid.result.status === 'fulfilled'
+            ? valid.result.value
+            : rejection(valid.result);
+        expect(validOutcome).toMatchObject(
+          commandNeverSent
+            ? {
+                organizationId: ORGANIZATION_A,
+                apiKeyId: fixture.organizationA.apiKey.id,
+                scopes: ['writing.grade'],
+              }
+            : lookupRefusal,
+        );
         expect(valid.ms).toBeLessThan(FAIL_FAST_BOUND_MS);
 
         // The process-local failure count and lookup budget keep the cold
@@ -150,10 +190,11 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
           const refused = await timed(() =>
             authenticator.authenticate(credential(unknownKey)),
           );
-          expect(rejection(refused.result)).toMatchObject({
-            code: 'UNAUTHORIZED',
-            httpStatus: 401,
-          });
+          expect(rejection(refused.result)).toMatchObject(
+            commandNeverSent
+              ? { code: 'UNAUTHORIZED', httpStatus: 401 }
+              : lookupRefusal,
+          );
           expect(refused.ms).toBeLessThan(FAIL_FAST_BOUND_MS);
         }
 

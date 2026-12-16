@@ -49,6 +49,14 @@ export function createKeylessStore(redis: RedisIdentityClient) {
   return new RedisIdentityStore('', redis, undefined);
 }
 
+/**
+ * What ioredis rejects with when the socket is not writable and the offline
+ * queue is off (`createRedisClient`): the command was never written, so it
+ * cannot have executed (#2297).
+ */
+export const COMMAND_NOT_SENT =
+  "Stream isn't writeable and enableOfflineQueue options is false";
+
 /** Every command fails, as a refused or dead Redis answers. */
 export const DEAD_REDIS: RedisIdentityClient = {
   get: () => Promise.reject(new Error('redis down')),
@@ -57,7 +65,7 @@ export const DEAD_REDIS: RedisIdentityClient = {
   set: () => Promise.reject(new Error('redis down')),
   del: () => Promise.reject(new Error('redis down')),
   incr: () => Promise.reject(new Error('redis down')),
-  eval: () => Promise.reject(new Error('redis down')),
+  eval: () => Promise.reject(new Error(COMMAND_NOT_SENT)),
   expire: () => Promise.reject(new Error('redis down')),
   quit: () => Promise.resolve('OK'),
 };
@@ -144,7 +152,7 @@ export class FakeRedis
     }
     if (script === API_KEY_LOOKUP_BUDGET_SCRIPT && numberOfKeys === 1) {
       if (this.failLookupBudget) {
-        return Promise.reject(new Error('lookup budget unavailable'));
+        return Promise.reject(new Error(COMMAND_NOT_SENT));
       }
       const key = String(args[0]);
       const capacity = Number(args[1]);

@@ -18,6 +18,7 @@ import {
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import { putBounded } from '@/modules/identity/shared/infrastructure/cache/local-cache-policy';
+import { recordApiKeyLookupBudgetAmbiguous } from './api-key-lookup-budget-metric';
 import {
   type RedisIdentityClient,
   connectRedisIdentityClient,
@@ -28,6 +29,20 @@ const AUTH_FAILURE_WINDOW_SECONDS = 300;
 const MAX_LOCAL_FAILURE_ENTRIES = 10_000;
 const SHARED_LOOKUP_REFILL_PER_MS = API_KEY_LOOKUP_BUDGET_PER_SECOND / 1_000;
 const LOCAL_LOOKUP_REFILL_PER_MS = API_KEY_LOOKUP_FALLBACK_PER_SECOND / 1_000;
+// One shared token's refill time: the retry hint while Redis may already have
+// spent the token but its reply never arrived (#2297).
+const AMBIGUOUS_LOOKUP_RETRY_AFTER_MS = Math.ceil(
+  1 / SHARED_LOOKUP_REFILL_PER_MS,
+);
+
+// ioredis rejects with this before writing when the socket is not writable and
+// the offline queue is off (createRedisClient), so the spend cannot have run.
+const COMMAND_NOT_SENT_MESSAGE =
+  "Stream isn't writeable and enableOfflineQueue options is false";
+
+function isCommandNotSent(error: unknown): boolean {
+  return error instanceof Error && error.message === COMMAND_NOT_SENT_MESSAGE;
+}
 
 export const API_KEY_LOOKUP_BUDGET_SCRIPT = `
 local time = redis.call('TIME')
@@ -155,8 +170,9 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
 
   /**
    * Spends one uncached database lookup from the deployment-wide budget. A
-   * refusal keeps the caller away from Postgres entirely; a Redis outage
-   * spends from the process-local counter instead of failing open.
+   * refusal keeps the caller away from Postgres entirely. The process-local
+   * fallback runs only for a command Redis provably never received; any other
+   * failure may follow a committed spend, so it refuses fail-closed (#2297).
    */
   async consumeUncachedLookup(): Promise<ApiKeyLookupBudgetDecision> {
     const now = this.now();
@@ -186,9 +202,17 @@ export class RedisAuthFailureCounter implements AuthFailureCounterPort {
         };
       }
       throw internalError('API-key lookup budget result is invalid');
-    } catch {
-      this.reportDegraded('write');
-      return this.consumeLocalLookupBudget(now);
+    } catch (error) {
+      if (isCommandNotSent(error)) {
+        this.reportDegraded('write');
+        return this.consumeLocalLookupBudget(now);
+      }
+      // Timeout, reset, failover, or a malformed reply can all arrive after
+      // the script committed. Spending locally too would admit one lookup
+      // from both buckets, so refuse until the caller retries (#2297).
+      recordApiKeyLookupBudgetAmbiguous();
+      this.reportDegraded('write', 'ambiguous API-key lookup budget result');
+      return { allowed: false, retryAfterMs: AMBIGUOUS_LOOKUP_RETRY_AFTER_MS };
     }
   }
 

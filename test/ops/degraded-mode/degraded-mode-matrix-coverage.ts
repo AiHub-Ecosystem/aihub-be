@@ -145,9 +145,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
       tests: [
         {
           file: `${FAULT}redis/identity-redis-fault.spec.ts`,
-          titles: [
-            'authenticates from Postgres and never grants an unknown key',
-          ],
+          titles: ['never grants an unknown key and bounds Postgres work'],
         },
         {
           file: `${FAULT}redis/identity-redis-fault.spec.ts`,
@@ -163,7 +161,7 @@ export const DEGRADED_MODE_PROOF: Record<string, MatrixProof> = {
     tests: [
       {
         file: `${FAULT}redis/identity-redis-fault.spec.ts`,
-        titles: ['authenticates from Postgres and never grants an unknown key'],
+        titles: ['never grants an unknown key and bounds Postgres work'],
       },
     ],
   },

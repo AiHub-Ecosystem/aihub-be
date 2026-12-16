@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-19
-- Related issue: [#1511](https://github.com/AiHub-Ecosystem/aihub-be/issues/1511), parent [#1426](https://github.com/AiHub-Ecosystem/aihub-be/issues/1426)
+- Related issue: [#1511](https://github.com/AiHub-Ecosystem/aihub-be/issues/1511), parent [#1426](https://github.com/AiHub-Ecosystem/aihub-be/issues/1426), ambiguous-outcome clarification [#2297](https://github.com/AiHub-Ecosystem/aihub-be/issues/2297)
 - Amends: [ADR-0006](0006-redis-scoped-role-fail-open.md) brute-force outage row; [ADR-0114](0114-bounded-identity-cache-tiers.md) negative-entry cardinality
 - Related: [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md), [ADR-0103](0103-budget-postgresql-connections-on-shared-cluster.md), [#588](https://github.com/AiHub-Ecosystem/aihub-be/issues/588), [#501](https://github.com/AiHub-Ecosystem/aihub-be/issues/501)
 
@@ -49,7 +49,14 @@ expire under their existing TTL; positive Redis entries are unchanged.
 write uses the process-local count for that address, so an address this process
 already saw cross the threshold is still refused before Postgres. The lookup
 budget uses a stricter process-local bucket of 5 lookups per second with a burst
-of 5 when Redis cannot spend the shared one. Both local maps are bounded (10,000
+of 5 when Redis cannot spend the shared one. The local bucket runs only when
+the spend command provably never reached Redis (ioredis rejects before writing
+when the socket is not writable and the offline queue is off). A timeout,
+connection reset, failover, or malformed reply may follow a committed script,
+so that outcome refuses fail-closed with `429 RATE_LIMITED` and a 10 ms
+`Retry-After` (one shared-token refill) instead of spending a second local
+allowance for the same lookup (#2297). A later retry is a new lookup and spends
+exactly one budget again. Both local maps are bounded (10,000
 addresses; one budget counter), so an outage costs bounded memory. Same-key
 requests coalesced into one in-flight Postgres read spend only one lookup
 allowance. This amends ADR-0006's "brute-force protection: allow through +
@@ -58,6 +65,9 @@ already cached.
 
 **Telemetry.** Refusals record `aihub_rejected_total{reason="rate_limit"}` or
 `reason="auth"` and the existing `aihub_redis_unavailable_total{seam="auth_failure_counter"}`.
+An outcome the client cannot determine whether Redis executed also records
+`aihub_api_key_lookup_budget_ambiguous_total`, so operators can tell an
+ambiguous admission from Redis simply being unavailable (#2297).
 Labels are fixed strings; no key, key hash, or client address is logged or
 tagged.
 
@@ -87,4 +97,8 @@ tagged.
 - Sandbox and `forceFresh` lookups spend the same budget.
 - A Redis failure yields a bounded local budget and a real local failure count,
   never an unbounded fallthrough to Postgres.
+- A lookup spend whose Redis outcome is ambiguous (timeout, reset, failover, or
+  malformed reply after the command may have committed) is refused before
+  Postgres and spends no local allowance; only a command Redis provably never
+  received spends the local budget (#2297).
 - No log or metric carries a key, key hash, or client address.

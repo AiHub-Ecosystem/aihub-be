@@ -1,3 +1,4 @@
+import { getMetrics } from '@/common/observability/metrics/metrics';
 import { AUTH_FAILURE_LIMIT } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator';
 import {
   API_KEY_LOOKUP_BUDGET_BURST,
@@ -7,6 +8,7 @@ import {
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { generateOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key-generator';
 import {
+  COMMAND_NOT_SENT,
   DEAD_REDIS,
   FakeLogger,
   FakeRedis,
@@ -14,7 +16,32 @@ import {
   record,
   redisUnavailableCount,
 } from '../../../../../../test/support/identity/redis-identity.store.spec-support';
-import { RedisAuthFailureCounter } from './redis-auth-failure-counter';
+import {
+  API_KEY_LOOKUP_BUDGET_SCRIPT,
+  RedisAuthFailureCounter,
+} from './redis-auth-failure-counter';
+
+async function ambiguousLookupBudgetCount(): Promise<number> {
+  const line = (await getMetrics())
+    .split('\n')
+    .find((sample) =>
+      sample.startsWith('aihub_api_key_lookup_budget_ambiguous_total '),
+    );
+  return Number(line?.split(' ').at(-1) ?? 0);
+}
+
+/** Redis double that spends the shared token, then loses the reply (#2297). */
+function commitLookupSpendThenFail(
+  redis: FakeRedis,
+  failure: () => Error,
+): void {
+  const committed = redis.eval.bind(redis);
+  redis.eval = async (script, numberOfKeys, ...args) => {
+    const result = await committed(script, numberOfKeys, ...args);
+    if (script === API_KEY_LOOKUP_BUDGET_SCRIPT) throw failure();
+    return result;
+  };
+}
 
 describe('RedisIdentityStore', () => {
   it('counts failed authentication by IP for five minutes', async () => {
@@ -160,6 +187,127 @@ describe('RedisIdentityStore', () => {
     await expect(counter.consumeUncachedLookup()).resolves.toEqual({
       allowed: true,
     });
+  });
+
+  it.each([
+    'reply lost after Redis commit',
+    'Command timed out',
+    'Connection is closed',
+    'Redis command result is invalid',
+  ])(
+    'refuses without local fallback when the lookup spend outcome is ambiguous: %s',
+    async (message) => {
+      const redis = new FakeRedis();
+      commitLookupSpendThenFail(redis, () => new Error(message));
+      const counter = new RedisAuthFailureCounter('', redis);
+
+      // The shared bucket refills one token every 10 ms (100/s), so the
+      // refusal hint names that refill instead of spending a second local
+      // allowance for a lookup Redis may already have paid for.
+      await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+        allowed: false,
+        retryAfterMs: 10,
+      });
+      expect(redis.lookupBuckets.get(apiKeyLookupBudgetKey())?.tokens).toBe(
+        API_KEY_LOOKUP_BUDGET_BURST - 1,
+      );
+    },
+  );
+
+  it('spends no second allowance across instances when every reply is lost after commit', async () => {
+    const redis = new FakeRedis();
+    redis.clock = 1_000_000;
+    commitLookupSpendThenFail(
+      redis,
+      () => new Error('reply lost after Redis commit'),
+    );
+    const counters = [
+      new RedisAuthFailureCounter('', redis),
+      new RedisAuthFailureCounter('', redis),
+    ];
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        counters[attempt % counters.length]?.consumeUncachedLookup(),
+      ).resolves.toEqual({ allowed: false, retryAfterMs: 10 });
+    }
+    expect(redis.lookupBuckets.get(apiKeyLookupBudgetKey())?.tokens).toBe(
+      API_KEY_LOOKUP_BUDGET_BURST - 5,
+    );
+
+    // Neither process spent its local fallback, so each keeps its full burst
+    // for a later command that is provably never sent.
+    redis.eval = () => Promise.reject(new Error(COMMAND_NOT_SENT));
+    for (const counter of counters) {
+      for (
+        let attempt = 0;
+        attempt < API_KEY_LOOKUP_FALLBACK_BURST;
+        attempt += 1
+      ) {
+        await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+          allowed: true,
+        });
+      }
+    }
+  });
+
+  it('refuses before Postgres when the lookup-budget reply is ambiguous', async () => {
+    const redis = new FakeRedis();
+    commitLookupSpendThenFail(
+      redis,
+      () => new Error('reply lost after Redis commit'),
+    );
+    const counter = new RedisAuthFailureCounter('', redis);
+    const { repository, authenticator } = createAuthHarness(counter);
+
+    await expect(
+      authenticator.authenticate({
+        value: generateOrganizationApiKey(new Date()).raw,
+        environment: 'production',
+        clientIp: '203.0.113.10',
+      }),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      httpStatus: 429,
+      retryable: true,
+      retryAfterMs: 10,
+    });
+    expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes an ambiguous admission from Redis being unavailable', async () => {
+    const redis = new FakeRedis();
+    commitLookupSpendThenFail(
+      redis,
+      () => new Error('reply lost after Redis commit'),
+    );
+    const logger = new FakeLogger();
+    const counter = new RedisAuthFailureCounter('', redis, logger);
+    const ambiguousBefore = await ambiguousLookupBudgetCount();
+    const unavailableBefore = await redisUnavailableCount(
+      'auth_failure_counter',
+    );
+
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: 10,
+    });
+
+    expect(await ambiguousLookupBudgetCount()).toBe(ambiguousBefore + 1);
+    expect(await redisUnavailableCount('auth_failure_counter')).toBe(
+      unavailableBefore + 1,
+    );
+    expect(logger.warnings).toHaveLength(1);
+    expect(logger.warnings[0]).toMatchObject({
+      event: 'redis_degraded',
+      seam: 'auth_failure_counter',
+    });
+    expect(logger.warnings[0]?.['reason']).toBe(
+      'ambiguous API-key lookup budget result',
+    );
+    expect(JSON.stringify(logger.warnings)).not.toContain(
+      'reply lost after Redis commit',
+    );
   });
 
   it('reports missing Redis without exposing request identifiers', async () => {
