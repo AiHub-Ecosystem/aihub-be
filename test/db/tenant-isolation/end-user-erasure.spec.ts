@@ -31,6 +31,9 @@ describe('end-user erasure across Production and Sandbox databases', () => {
 
   beforeAll(async () => {
     await control.query(
+      `TRUNCATE end_user_erasure_steps, end_user_erasure_workflows CASCADE`,
+    );
+    await control.query(
       `INSERT INTO organizations (id, name, status)
        VALUES ($1, $1, 'active'), ($2, $2, 'active')
        ON CONFLICT DO NOTHING`,
@@ -41,6 +44,12 @@ describe('end-user erasure across Production and Sandbox databases', () => {
   afterAll(async () => {
     await controlClient.close();
     await control.end();
+  });
+
+  beforeEach(async () => {
+    await control.query(
+      `TRUNCATE end_user_erasure_steps, end_user_erasure_workflows CASCADE`,
+    );
   });
 
   async function record(
@@ -82,8 +91,8 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     const steps = endUserErasureStepExecutors(
       erasureStepFixture({
         idempotency: idempotencyErasure,
-        now: () => new Date(Date.now() + 120_000),
-        databaseNow: async () => new Date(Date.now() + 120_000),
+        now: () => new Date(Date.now() + 600_000),
+        databaseNow: async () => new Date(Date.now() + 600_000),
       }),
     );
     for (let round = 0; round < 12; round += 1) {
@@ -138,7 +147,7 @@ describe('end-user erasure across Production and Sandbox databases', () => {
           },
           eraseBatch: async () => 0,
         },
-        databaseNow: async () => new Date(Date.now() + 120_000),
+        databaseNow: async () => new Date(Date.now() + 600_000),
       }),
     );
     await new RunEndUserErasureSweep(store, unavailable).run(

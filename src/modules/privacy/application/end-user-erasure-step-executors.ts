@@ -1,3 +1,4 @@
+import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
@@ -75,7 +76,6 @@ export interface EndUserErasureStoreSteps {
   readonly batchSize?: number;
 }
 
-const DRAIN_DEADLINE_MS = 60_000;
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
 async function batched(
@@ -98,14 +98,14 @@ export function endUserErasureStepExecutors(
     drain: async (claim) => {
       const databaseNow = await steps.databaseNow();
       if (
-        claim.fenceStartedAt.getTime() + DRAIN_DEADLINE_MS >
+        claim.fenceStartedAt.getTime() + LONGEST_ROUTE_DEADLINE_MS >
         databaseNow.getTime()
       ) {
         return {
           kind: 'unresolved',
           errorCode: 'request_deadline_not_elapsed',
           notBefore: new Date(
-            claim.fenceStartedAt.getTime() + DRAIN_DEADLINE_MS,
+            claim.fenceStartedAt.getTime() + LONGEST_ROUTE_DEADLINE_MS,
           ),
         };
       }

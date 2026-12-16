@@ -19,6 +19,7 @@ describe('endUserErasureStepExecutors', () => {
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
         idempotency: { countPending: async () => 1, eraseBatch: async () => 0 },
+        databaseNow: async () => new Date('2026-12-15T12:10:00Z'),
       }),
     );
 

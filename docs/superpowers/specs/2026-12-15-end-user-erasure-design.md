@@ -69,7 +69,7 @@ Order is per environment; a step starts only after its predecessors in the same 
 
 | Environment         | Step                           | Effect / evidence                                                                                                                                                          |
 | ------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| production, sandbox | `drain`                        | Fence age ≥ 60 s and no `pending` idempotency row for the subject. Evidence: checked-at.                                                                                   |
+| production, sandbox | `drain`                        | Fence age ≥ the longest route deadline (300 s) and no `pending` idempotency row for the subject. Evidence: checked-at.                                                     |
 | production, sandbox | `writing_chart_uploads`        | Existing `EraseWritingChartUploads`; repeats until `pending = 0`.                                                                                                          |
 | production, sandbox | `speaking_audio`               | New primitive: open/expired intents and accepted assets with their private objects; objects first, pending while an upload URL or publication lease is live.               |
 | production, sandbox | `speaking_grading_jobs`        | Existing primitive, batched. `held` until the Speaking provider step has a contract.                                                                                       |
