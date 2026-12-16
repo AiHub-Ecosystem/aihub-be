@@ -21,6 +21,7 @@ import {
   hasCompleteLoadDelivery,
   hasMinimumRouteSamples,
   hasOneUserPerVu,
+  hasOrganizationStarvation,
   highestPassingRate,
   jsonAfterPrefix,
   k6ProcessTimeoutMs,
@@ -285,11 +286,7 @@ await test('holds grading stages long enough to reach the route sample minimum',
 });
 
 await test('summarizes p99 spread and marks missing or under-sampled repetitions inconclusive', () => {
-  /**
-   * @param {number} repetition
-   * @param {number} p99Ms
-   * @param {'sufficient' | 'inconclusive'} status
-   */
+  /** @type {(repetition: number, p99Ms: number, status: 'sufficient' | 'inconclusive') => import('./support/capacity-benchmark-utils.mjs').BenchmarkReport} */
   const report = (repetition, p99Ms, status) => ({
     benchmark: {
       repetition,
@@ -445,7 +442,9 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
   );
 
   const missingSignedPath = report(1, 10, 'sufficient');
-  delete missingSignedPath.runs[0].sampleAdequacy.paths.writing_task1[
+  /** @type {{sampleAdequacy: {paths: Record<string, Record<string, unknown>>}}} */
+  const missingPaths = /** @type {never} */ (missingSignedPath.runs[0]);
+  delete missingPaths.sampleAdequacy.paths.writing_task1[
     'signed_assertion:keyed_writing'
   ];
   const missingPathSummary = /** @type {RepetitionSummary} */ (
@@ -494,6 +493,57 @@ await test('summarizes p99 spread and marks missing or under-sampled repetitions
   assert.equal(
     recoveryStageSummary.routes.writing_task1.timeToBaselineSeconds.median,
     3,
+  );
+
+  const fairness = report(1, 100, 'sufficient');
+  fairness.runs[0].organizations = [
+    {
+      organizationId: 'org_ok',
+      route: 'writing_task1',
+      count: 100,
+      errorCount: 0,
+      p99Ms: 120,
+    },
+    {
+      organizationId: 'org_starved',
+      route: 'writing_task1',
+      count: 100,
+      errorCount: 0,
+      p99Ms: 130,
+    },
+    {
+      organizationId: 'org_no_accepted_samples',
+      route: 'writing_task1',
+      count: 5,
+      errorCount: 5,
+      p99Ms: null,
+    },
+  ];
+  const fairnessSummary = summarizeRepetitions([fairness], 1);
+  assert.deepEqual(
+    fairnessSummary.stages[0].organizations.map(
+      ({ organizationId, verdict, routeRatios }) => ({
+        organizationId,
+        verdict,
+        ratio: routeRatios[0].ratio,
+      }),
+    ),
+    [
+      { organizationId: 'org_ok', verdict: 'sufficient', ratio: 1.2 },
+      { organizationId: 'org_starved', verdict: 'starved', ratio: 1.3 },
+      {
+        organizationId: 'org_no_accepted_samples',
+        verdict: 'inconclusive',
+        ratio: null,
+      },
+    ],
+  );
+  assert.equal(hasOrganizationStarvation(fairnessSummary), true);
+  assert.equal(
+    hasOrganizationStarvation(
+      summarizeRepetitions([report(1, 100, 'sufficient')], 1),
+    ),
+    false,
   );
 });
 

@@ -15,7 +15,7 @@ import {
 /** @typedef {'writing_task1' | 'writing_task2' | 'speaking_multipart' | 'speaking_json'} GradingRouteName */
 /** @typedef {GradingRouteName | 'login' | 'refresh' | 'web_session_exchange'} RouteName */
 /** @typedef {{userId: string, email: string, password: string, refreshToken: string, webSessionToken: string}} BenchmarkUser */
-/** @typedef {{apiKey: string}} BenchmarkOrganization */
+/** @typedef {{id: string, apiKey: string}} BenchmarkOrganization */
 /** @typedef {{users: BenchmarkUser[], organizations: BenchmarkOrganization[]}} BenchmarkCredentials */
 /** @typedef {{status: number, error_code: number, error: unknown, timings: {duration: number}, headers: Record<string, string | string[] | undefined>, body: string}} HttpResponse */
 
@@ -48,6 +48,9 @@ const routeTransportErrorCounts =
 /** @type {Record<GradingRouteName, import('k6/metrics').Counter>} */
 const routeGoodputCounts =
   /** @type {Record<GradingRouteName, import('k6/metrics').Counter>} */ ({});
+const orgResponseCounts = new Counter('benchmark_org_responses');
+const orgAcceptedLatency = new Trend('benchmark_org_accepted_latency', true);
+const orgErrorCounts = new Counter('benchmark_org_errors');
 for (const name of allRoutes) {
   routeResponseCounts[name] = new Counter(`benchmark_api_responses_${name}`);
   routeErrorCounts[name] = new Counter(`benchmark_api_errors_${name}`);
@@ -331,7 +334,7 @@ function requestGrade(name, organization, user) {
             'Content-Type': 'application/json',
           }),
         });
-  recordResponse(name, response);
+  recordResponse(name, response, organization.id);
   if (response.status >= 200 && response.status < 300) {
     const payload = parseJson(response.body);
     if (
@@ -400,8 +403,8 @@ function requestWebSession(user) {
   return response;
 }
 
-/** @param {RouteName} name @param {HttpResponse} response */
-function recordResponse(name, response) {
+/** @param {RouteName} name @param {HttpResponse} response @param {string} [organizationId] */
+function recordResponse(name, response, organizationId) {
   routeResponseCounts[name].add(1);
   if (
     response.status === 0 ||
@@ -414,6 +417,21 @@ function recordResponse(name, response) {
   // No HTTP status means the gateway never answered, so its log has no code.
   if (response.status === 0) routeTransportErrorCounts[name].add(1);
   apiLatency[name].add(response.timings.duration);
+  if (organizationId !== undefined) {
+    const tags = { organization: organizationId, route: name };
+    orgResponseCounts.add(1, tags);
+    if (
+      response.status === 0 ||
+      response.error_code > 0 ||
+      Boolean(response.error) ||
+      response.status >= 400
+    ) {
+      orgErrorCounts.add(1, tags);
+    }
+    if (response.status >= 200 && response.status < 300) {
+      orgAcceptedLatency.add(response.timings.duration, tags);
+    }
+  }
   if (response.status >= 200 && response.status < 300) {
     acceptedLatency[name].add(response.timings.duration);
     if (
@@ -544,10 +562,14 @@ function parseBenchmarkCredentials(value) {
     };
   });
   const organizations = value.organizations.map((organization) => {
-    if (!isRecord(organization) || typeof organization.apiKey !== 'string') {
+    if (
+      !isRecord(organization) ||
+      typeof organization.id !== 'string' ||
+      typeof organization.apiKey !== 'string'
+    ) {
       throw new Error('benchmark organization seed is incomplete');
     }
-    return { apiKey: organization.apiKey };
+    return { id: organization.id, apiKey: organization.apiKey };
   });
   return { users, organizations };
 }

@@ -17,8 +17,9 @@ export const gradingRouteDeadlinesMs = {
 /** @typedef {{count?: number, status: 'sufficient' | 'inconclusive' | 'not_applicable'}} SampleAdequacy */
 /** @typedef {{count: number, requestsPerSecond: number, deadlineMs: number}} RouteGoodput */
 /** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
+/** @typedef {{organizationId: string, route: string, count: number, errorCount: number, p99Ms: number | null}} BenchmarkOrganizationLatency */
 /** @typedef {{count: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, errorCount: number, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
-/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, routes: Record<string, BenchmarkRoute>, probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {routes?: Record<string, SampleAdequacy>, paths?: Record<string, Record<string, SampleAdequacy>>}}} BenchmarkRun */
+/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {routes?: Record<string, SampleAdequacy>, paths?: Record<string, Record<string, SampleAdequacy>>}}} BenchmarkRun */
 /** @typedef {{benchmark: {repetition: number, runtimeCommit: string, runnerDescription: string | null, host: {logicalCpuCount: number, totalMemoryBytes?: number}, configuration: {stageRatesRps: number[], minimumGradingSamples: number}, redis: {configuredRoundTripLatencyMs: number}, downstreamStub: {latencyMs: number, errorRate: number}}, runs: BenchmarkRun[]}} BenchmarkReport */
 /** @typedef {{min: number | null, median: number | null, max: number | null}} NumericSpread */
 /** @typedef {{samples: Array<{repetition: number, count: number, status: string, admissionP50Ms: number | null, admissionP99Ms: number | null, completionP50Ms: number | null, completionP99Ms: number | null}>, admissionP50Ms: NumericSpread | null, admissionP99Ms: NumericSpread | null, completionP50Ms: NumericSpread | null, completionP99Ms: NumericSpread | null, sampleVerdict: 'sufficient' | 'inconclusive'}} RepetitionPathSummary */
@@ -452,6 +453,7 @@ export function summarizeRepetitions(reports, expectedRepetitions) {
         label,
         workload: firstSample.run.workload,
         offeredRateRps: firstSample.run.offeredRateRps,
+        organizations: summarizeOrganizations(samples),
         repetitionCount: samples.length,
         verdict: complete && sampleAdequate ? 'sufficient' : 'inconclusive',
         probes:
@@ -502,6 +504,86 @@ function numericSpread(values) {
         : sorted[middle],
     max: sorted.at(-1) ?? null,
   };
+}
+
+// #893: a route-wide p99 can hide one Organization starving the rest, so each
+// graded route is compared with the worst Organization p99 on that same route.
+export const ORGANIZATION_P99_TOLERANCE = 1.25;
+
+/** @typedef {{organizationId: string, count: number, errorCount: number, p99s: Array<{route: string, p99Ms: number | null}>, routeRatios: Array<{route: string, ratio: number | null}>, verdict: 'sufficient' | 'inconclusive' | 'starved'}} OrganizationSummary */
+
+/** @param {{stages: Array<{organizations?: OrganizationSummary[]}>}} summary */
+export function hasOrganizationStarvation(summary) {
+  return summary.stages.some((stage) =>
+    (stage.organizations ?? []).some(({ verdict }) => verdict === 'starved'),
+  );
+}
+
+/**
+ * @param {Array<{repetition: number, run: BenchmarkRun}>} samples
+ * @returns {OrganizationSummary[]}
+ */
+function summarizeOrganizations(samples) {
+  /** @type {Map<string, {count: number, errorCount: number, p99s: Map<string, number>, routeP99s: Map<string, number>, errorsByRoute: Map<string, number>}>} */
+  const organizations = new Map();
+  for (const { run } of samples) {
+    for (const entry of run.organizations ?? []) {
+      const current = organizations.get(entry.organizationId) ?? {
+        count: 0,
+        errorCount: 0,
+        p99s: new Map(),
+        routeP99s: new Map(),
+        errorsByRoute: new Map(),
+      };
+      current.count += entry.count;
+      current.errorCount += entry.errorCount;
+      if (entry.p99Ms !== null) current.p99s.set(entry.route, entry.p99Ms);
+      const routeP99 = run.routes[entry.route]?.p99Ms;
+      if (typeof routeP99 === 'number') {
+        current.routeP99s.set(entry.route, routeP99);
+      }
+      if (entry.errorCount > 0) {
+        current.errorsByRoute.set(
+          entry.route,
+          (current.errorsByRoute.get(entry.route) ?? 0) + entry.errorCount,
+        );
+      }
+      organizations.set(entry.organizationId, current);
+    }
+  }
+  return [...organizations.entries()].map(([organizationId, current]) => {
+    const routeRatios = [...current.routeP99s.entries()].map(
+      ([route, routeP99]) => {
+        const p99 = current.p99s.get(route) ?? null;
+        return {
+          route,
+          ratio:
+            p99 === null || routeP99 <= 0
+              ? null
+              : Math.round((p99 / routeP99) * 100) / 100,
+        };
+      },
+    );
+    const starved = routeRatios.some(
+      ({ ratio }) => ratio !== null && ratio > ORGANIZATION_P99_TOLERANCE,
+    );
+    return {
+      organizationId,
+      count: current.count,
+      errorCount: current.errorCount,
+      p99s: [...current.p99s.entries()].map(([route, p99Ms]) => ({
+        route,
+        p99Ms,
+      })),
+      routeRatios,
+      verdict:
+        current.p99s.size === 0
+          ? 'inconclusive'
+          : starved
+            ? 'starved'
+            : 'sufficient',
+    };
+  });
 }
 
 /** @param {string} name @returns {name is GradingRouteName} */

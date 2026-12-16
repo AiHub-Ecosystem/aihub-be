@@ -25,6 +25,7 @@ import {
   parseDockerImageIdentity,
   parseDockerStats,
   summarizeGradedPathTimings,
+  taggedMetricValues,
 } from '../support/capacity-benchmark-utils.mjs';
 import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
 
@@ -38,7 +39,8 @@ import { lastLines, runProcess } from './capacity-benchmark-process.mjs';
 /** @typedef {{count: number, requestsPerSecond: number, deadlineMs: number}} RouteGoodput */
 /** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
 /** @typedef {{count: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, errorCount: number, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
-/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, completedRateRps?: number, droppedIterations?: number, routes: Record<string, BenchmarkRoute>, probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {minimumSamples?: number, status?: string, routes?: Record<string, {count?: number, status: string}>, paths?: Record<string, Record<string, {count?: number, status: string}>>}}} BenchmarkRun */
+/** @typedef {{organizationId: string, route: string, count: number, errorCount: number, p99Ms: number | null}} BenchmarkOrganizationLatency */
+/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, completedRateRps?: number, droppedIterations?: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {minimumSamples?: number, status?: string, routes?: Record<string, {count?: number, status: string}>, paths?: Record<string, Record<string, {count?: number, status: string}>>}}} BenchmarkRun */
 /** @typedef {Record<string, {values?: Record<string, unknown>}>} MetricSet */
 /** @typedef {{totalMs: number[], admissionMs: number[], completionMs: number[], paths: Record<string, {admissionMs: number[], completionMs: number[]}>, errorsByCode: Record<string, number>}} RequestTiming */
 /** @typedef {BenchmarkRoute & {path: string, errorsByCode: Record<string, number>, transportErrorCount: number, correctedTotalMs: PathPercentiles, admissionMs: PathPercentiles, completionMs: PathPercentiles, timingsByPath: Record<string, PathTimings>, downstreamMs: Percentiles, gatewayTotalMs: Percentiles, responseShare?: number | null}} RouteResult */
@@ -1202,6 +1204,7 @@ async function runK6({
     droppedIterations:
       metricValue(summary.metrics, 'dropped_iterations', 'count') ?? 0,
     routes: routeResults,
+    organizations: organizationLatencies(summary.metrics),
     probes: {
       health: probeSummary(
         summary.metrics,
@@ -1283,6 +1286,55 @@ async function runK6({
           : null,
     },
   };
+}
+
+/**
+ * Reads the per-Organization samples k6 tags on every graded response. Only
+ * organizations present in the run are emitted, so the report stays bounded.
+ *
+ * @param {MetricSet} metrics @returns {BenchmarkOrganizationLatency[]}
+ */
+function organizationLatencies(metrics) {
+  /** @type {Map<string, BenchmarkOrganizationLatency>} */
+  const totals = new Map();
+  /** @param {Record<string, string | undefined>} labels */
+  const entryFor = (labels) => {
+    const organizationId = labels.organization;
+    const route = labels.route;
+    if (organizationId === undefined || route === undefined) return undefined;
+    const key = `${organizationId} ${route}`;
+    const existing = totals.get(key);
+    if (existing !== undefined) return existing;
+    const created = {
+      organizationId,
+      route,
+      count: 0,
+      errorCount: 0,
+      p99Ms: null,
+    };
+    totals.set(key, created);
+    return created;
+  };
+  for (const sample of taggedMetricValues(metrics, 'benchmark_org_responses')) {
+    const entry = entryFor(sample.labels);
+    const count = sample.values.count;
+    if (entry !== undefined && typeof count === 'number') entry.count += count;
+  }
+  for (const sample of taggedMetricValues(metrics, 'benchmark_org_errors')) {
+    const entry = entryFor(sample.labels);
+    const count = sample.values.count;
+    if (entry !== undefined && typeof count === 'number')
+      entry.errorCount += count;
+  }
+  for (const sample of taggedMetricValues(
+    metrics,
+    'benchmark_org_accepted_latency',
+  )) {
+    const entry = entryFor(sample.labels);
+    const p99 = sample.values['p(99)'];
+    if (entry !== undefined && typeof p99 === 'number') entry.p99Ms = p99;
+  }
+  return [...totals.values()];
 }
 
 /** @param {MetricSet} metrics @param {BenchmarkRouteName} name @param {RequestTiming | undefined} logTiming @param {number} durationSeconds @param {boolean} [isRecovery] @returns {RouteResult} */

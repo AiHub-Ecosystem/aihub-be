@@ -2,7 +2,11 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
-import { summarizeRepetitions } from '../support/capacity-benchmark-utils.mjs';
+import {
+  ORGANIZATION_P99_TOLERANCE,
+  hasOrganizationStarvation,
+  summarizeRepetitions,
+} from '../support/capacity-benchmark-utils.mjs';
 
 /** @typedef {{p50: number | null, p95: number | null, p99: number | null}} Percentiles */
 /** @typedef {{count: number, p50: number | null, p95: number | null, p99: number | null}} PathPercentiles */
@@ -10,7 +14,8 @@ import { summarizeRepetitions } from '../support/capacity-benchmark-utils.mjs';
 /** @typedef {{count: number, requestsPerSecond: number, deadlineMs: number}} RouteGoodput */
 /** @typedef {{count: number, failures: number, missedSamples: number, latencyMs: Percentiles}} ProbeResult */
 /** @typedef {{count: number, errorCount: number, p50Ms: number | null, p95Ms: number | null, p99Ms: number | null, acceptedLatencyMs: Percentiles, goodput?: RouteGoodput, goodputBySecond?: number[], timingsByPath?: Record<string, PathTimings>}} BenchmarkRoute */
-/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, routes: Record<string, BenchmarkRoute>, probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {routes?: Record<string, {count: number, status: 'sufficient' | 'inconclusive' | 'not_applicable'}>, paths?: Record<string, Record<string, {count: number, status: 'sufficient' | 'inconclusive' | 'not_applicable'}>>}}} BenchmarkRun */
+/** @typedef {{organizationId: string, route: string, count: number, errorCount: number, p99Ms: number | null}} BenchmarkOrganizationLatency */
+/** @typedef {{workload: string, label: string, offeredRateRps: number, holdDuration: string, completedRequests: number, routes: Record<string, BenchmarkRoute>, organizations?: BenchmarkOrganizationLatency[], probes: {health: ProbeResult, readiness: ProbeResult}, isOverload: boolean, isRecovery: boolean, sampleAdequacy?: {routes?: Record<string, {count: number, status: 'sufficient' | 'inconclusive' | 'not_applicable'}>, paths?: Record<string, Record<string, {count: number, status: 'sufficient' | 'inconclusive' | 'not_applicable'}>>}}} BenchmarkRun */
 /** @typedef {{benchmark: {repetition: number, runtimeCommit: string, runnerDescription: string | null, host: {operatingSystem: string, architecture: string, cpuModel: string | null, logicalCpuCount: number, totalMemoryBytes: number}, configuration: {stageRatesRps: number[], minimumGradingSamples: number}, redis: {configuredRoundTripLatencyMs: number}, downstreamStub: {latencyMs: number, errorRate: number}}, runs: BenchmarkRun[]}} BenchmarkReport */
 /** @typedef {{operatingSystem: string, architecture: string, cpuModel: string | null, logicalCpuCount: number, totalMemoryBytes: number}} HostInfo */
 /** @typedef {NonNullable<ReturnType<typeof summarizeRepetitions>>} RepetitionSummary */
@@ -49,6 +54,12 @@ await Promise.all([
   writeFile(markdownPath, markdown),
 ]);
 process.stdout.write(markdown);
+if (hasOrganizationStarvation(summary)) {
+  process.stderr.write(
+    `At least one Organization p99 exceeded its route p99 by more than ${ORGANIZATION_P99_TOLERANCE}x.\n`,
+  );
+  process.exitCode = 1;
+}
 
 /** @param {RepetitionSummary} result @returns {string} */
 function renderMarkdown(result) {
@@ -90,6 +101,37 @@ function renderMarkdown(result) {
         `| ${stage.label} | ${stage.offeredRateRps} | ${routeName} | ${spread(route.goodputRps)} | ${spread(route.overloadChangePercent)} | ${spread(route.timeToBaselineSeconds)} | ${probeCell(stage.probes.health)} | ${probeCell(stage.probes.readiness)} | ${counts} | ${errors} | ${spread(route.p99Ms)} | ${spread(route.acceptedP99Ms)} | ${route.sampleVerdict} |`,
       );
     }
+  }
+
+  lines.push('');
+  const organizationRows = result.stages.flatMap((stage) =>
+    (stage.organizations ?? []).map((organization) => ({
+      stage,
+      organization,
+    })),
+  );
+  if (organizationRows.length > 0) {
+    lines.push(
+      '### Per-Organization latency',
+      '',
+      '| Stage | Offered RPS | Organization | Count | Errors | Worst p99 / route p99 | Verdict |',
+      '| --- | ---: | --- | ---: | ---: | --- | --- |',
+    );
+    for (const { stage, organization } of organizationRows) {
+      const ratio = organization.routeRatios
+        .map(
+          ({ route, ratio }) =>
+            `${route}: ${ratio === null ? 'n/a' : `${ratio}x`}`,
+        )
+        .join('<br>');
+      lines.push(
+        `| ${stage.label} | ${stage.offeredRateRps} | ${organization.organizationId} | ${organization.count} | ${organization.errorCount} | ${ratio} | ${organization.verdict} |`,
+      );
+    }
+    lines.push(
+      '',
+      `An Organization is marked \`starved\` when its p99 on a route exceeds the route p99 by more than ${ORGANIZATION_P99_TOLERANCE}x, which route-wide aggregates can otherwise hide.`,
+    );
   }
 
   lines.push(
@@ -166,6 +208,22 @@ function isBenchmarkRun(value) {
     typeof value.isRecovery !== 'boolean'
   ) {
     return false;
+  }
+  if (value.organizations !== undefined) {
+    if (
+      !Array.isArray(value.organizations) ||
+      !value.organizations.every(
+        (entry) =>
+          isRecord(entry) &&
+          typeof entry.organizationId === 'string' &&
+          typeof entry.route === 'string' &&
+          typeof entry.count === 'number' &&
+          typeof entry.errorCount === 'number' &&
+          isNullableNumber(entry.p99Ms),
+      )
+    ) {
+      return false;
+    }
   }
   if (value.sampleAdequacy === undefined) return true;
   if (!isRecord(value.sampleAdequacy)) return false;
