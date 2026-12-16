@@ -26,6 +26,7 @@ jest.mock('../../../gateway/public/graded-pipeline', () => ({
 function controllerWithDispatch(providerFailure?: {
   readonly code: string;
   readonly retryable: boolean;
+  readonly malformedResult?: boolean;
 }) {
   const calls: { operation: string; input: unknown }[] = [];
   let attempts = 0;
@@ -43,7 +44,16 @@ function controllerWithDispatch(providerFailure?: {
       });
     }
     const hooks = context.resultHooksFor?.(input);
-    if (hooks?.completionWrite !== undefined) {
+    if (
+      hooks?.completionWrite !== undefined &&
+      providerFailure?.malformedResult === true
+    ) {
+      await hooks.completionWrite({
+        operation: context.operation,
+        downstreamMs: 1,
+        data: { grade_id: 'grade_1' },
+      })(undefined);
+    } else if (hooks?.completionWrite !== undefined) {
       await hooks.completionWrite({
         operation: context.operation,
         downstreamMs: 1,
@@ -333,6 +343,25 @@ describe('WritingExerciseController', () => {
       operation: 'writing.practiceExercises.grades.create',
     });
     expect(grades.gradeCount).toBe(2);
+  });
+
+  it('records a failed grade when a 200 response breaks the grade contract', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      retryable: false,
+      malformedResult: true,
+    });
+    const exerciseId = seedShortWritingExercise(exercises);
+
+    await expect(
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      ),
+    ).rejects.toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
+    expect(grades.gradeCount).toBe(1);
   });
 
   it('records nothing for an error that never reached the provider', async () => {

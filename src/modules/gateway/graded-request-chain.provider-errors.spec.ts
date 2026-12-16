@@ -859,6 +859,129 @@ describe('graded request chain', () => {
     });
     expect(throttled.headers['retry-after']).toBe('30');
   });
+  it('replays a stored grade by key and regrades under a new key', async () => {
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const created = await harness.app.inject(
+      practiceCreate(
+        '11111111-1111-4111-8111-111111111111',
+        'stored-grade-replay-create',
+      ),
+    );
+    const stored = harness.practiceExercises.snapshotById(
+      created.json<PracticeCreateBody>().data.meta.exercise_id,
+    ) as WritingPracticeExerciseSnapshot;
+    const exerciseId = '99999999-9999-4999-8999-999999999999';
+    harness.practiceExercises.insert({
+      ...stored,
+      exerciseId,
+      meta: { type: 'short_writing', instruction: 'Rewrite the sentence.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: [],
+          correct: {
+            sample_answer: 'Forests matter.',
+            ai_grading_rubric: 'Reward clarity.',
+            note: null,
+          },
+        },
+      ],
+    });
+    const grade = (key: string) =>
+      harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/grades`,
+        headers: { 'idempotency-key': key },
+        payload: { question_no: 1, user_answer: 'Forests matter.' },
+      });
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+      .reply(200, fixture('micro-grade-short-writing.response.json'));
+
+    const first = await grade('stored-grade-replay');
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json<{ data: { grade_id: string } }>().data;
+    const replay = await grade('stored-grade-replay');
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<{ data: unknown }>().data).toEqual(firstBody);
+    expect(replay.headers['idempotent-replay']).toBe('true');
+
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+      .reply(200, {
+        success: true,
+        data: { score: 9, comment: 'Better.' },
+      });
+    const regrade = await grade('stored-grade-regrade');
+    expect(regrade.statusCode).toBe(200);
+    expect(
+      regrade.json<{ data: { grade_id: string } }>().data.grade_id,
+    ).not.toBe(firstBody.grade_id);
+    expect(harness.practiceGrades.gradeCount).toBe(2);
+  });
+
+  it('rolls the grade back when its idempotency completion fails', async () => {
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+      .reply(200, gapFillingReply());
+    const created = await harness.app.inject(
+      practiceCreate(
+        '11111111-1111-4111-8111-111111111111',
+        'stored-grade-rollback-create',
+      ),
+    );
+    const stored = harness.practiceExercises.snapshotById(
+      created.json<PracticeCreateBody>().data.meta.exercise_id,
+    ) as WritingPracticeExerciseSnapshot;
+    const exerciseId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    harness.practiceExercises.insert({
+      ...stored,
+      exerciseId,
+      meta: { type: 'short_writing', instruction: 'Rewrite the sentence.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: [],
+          correct: {
+            sample_answer: 'Forests matter.',
+            ai_grading_rubric: 'Reward clarity.',
+            note: null,
+          },
+        },
+      ],
+    });
+    harness.mockAgent
+      .get('https://ai-writing.test')
+      .intercept({ method: 'POST', path: '/v2/grading-micro-exercise' })
+      .reply(200, {
+        success: true,
+        data: { score: 8, comment: 'Clear.' },
+      });
+    const complete = jest
+      .spyOn(harness.idempotencyRepository, 'complete')
+      .mockRejectedValueOnce(new Error('completion write failed'));
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: `/v2/ielts/writing/practice-exercises/${exerciseId}/grades`,
+      headers: { 'idempotency-key': 'stored-grade-rollback' },
+      payload: { question_no: 1, user_answer: 'Forests matter.' },
+    });
+    complete.mockRestore();
+
+    expect(response.statusCode).toBe(500);
+    expect(harness.practiceGrades.gradeCount).toBe(0);
+  });
   it('maps provider failures on every exercise route to sanitized public errors', async () => {
     const routes = [
       {
