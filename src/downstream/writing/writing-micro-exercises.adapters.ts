@@ -28,7 +28,6 @@ import {
 } from '@/downstream/model-text';
 import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
 import {
-  type ObjectiveExerciseType,
   finiteChoiceAnswerKeyError,
   isObjectiveExerciseType,
   objectiveExerciseKeyError,
@@ -102,10 +101,9 @@ function requireQuestionCount(data: {
 
 // #2229's membership check, run only by the general micro-exercise creation
 // path. Practice-session exercises validate their whole key instead.
-function requireFiniteChoiceAnswerKeys(
-  data: MicroExerciseResponse,
-  type: ObjectiveExerciseType,
-): void {
+function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
+  const type = data.meta.type;
+  if (!isObjectiveExerciseType(type)) return;
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
     const reason = finiteChoiceAnswerKeyError(type, item.options, item.correct);
@@ -240,10 +238,7 @@ export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-
 
     parseResponse: (response) => {
       const data = parseMicroExerciseResponse(response.body);
-      const type = data.meta.type;
-      if (isObjectiveExerciseType(type)) {
-        requireFiniteChoiceAnswerKeys(data, type);
-      }
+      requireFiniteChoiceAnswerKeys(data);
       return data;
     },
     parseError: parseWritingExerciseError,

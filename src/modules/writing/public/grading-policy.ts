@@ -3,7 +3,6 @@ export {
   finiteChoiceAnswerKeyError,
   isObjectiveExerciseType,
   objectiveExerciseKeyError,
-  type ObjectiveExerciseType,
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 export {
   CRITERION_IDS,

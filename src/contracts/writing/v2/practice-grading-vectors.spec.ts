@@ -51,7 +51,7 @@ interface AggregateVector {
   };
 }
 
-interface InvalidKeyVector {
+interface KeyVector {
   name: string;
   type: ObjectiveExerciseType;
   exercise: Item[];
@@ -61,8 +61,8 @@ const VECTORS = JSON.parse(
   readFileSync(join(__dirname, 'practice-grading-vectors.v1.json'), 'utf8'),
 ) as {
   objective: ObjectiveVector[];
-  invalid_keys: InvalidKeyVector[];
-  valid_keys: InvalidKeyVector[];
+  invalid_keys: KeyVector[];
+  valid_keys: KeyVector[];
   short_writing_aggregates: AggregateVector[];
 };
 

@@ -33,10 +33,11 @@ out.
 - Practice-session creation now refuses an objective answer key AIHUB
   cannot grade: annotation phrases must occur exactly once as whole words
   (#2410) and may not be missing, overlapping, padded or repeated; reorder
-  and multiple-choice keys must be valid; and a `gap_filling` key needs
-  non-blank alternatives (2.26.0 accepted none or a blank one). An attempt
-  against a stored key with a blank alternative now fails with a server
-  error instead of grading an empty answer as correct.
+  and multiple-choice keys must be valid; choose-from-list needs at least
+  two options; question numbers must be unique; and a `gap_filling` key
+  needs non-blank alternatives (2.26.0 accepted none or a blank one). An
+  attempt against a stored key with a blank alternative now fails with a
+  server error instead of grading an empty answer as correct.
 
 ## [2.26.0] - 2026-12-16
 

@@ -144,8 +144,7 @@ function codePointBefore(text: string, at: number): string | undefined {
   const start =
     at >= 2 &&
     isLowSurrogate(text.charCodeAt(at - 1)) &&
-    text.charCodeAt(at - 2) >= 0xd800 &&
-    text.charCodeAt(at - 2) <= 0xdbff
+    isHighSurrogate(text.charCodeAt(at - 2))
       ? at - 2
       : at - 1;
   return text.slice(start, at);
@@ -437,6 +436,10 @@ function isLetterPermutation(value: readonly string[], count: number): boolean {
 
 function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
 }
 
 function evaluateAnnotation(
