@@ -30,10 +30,13 @@ out.
   accepted under ADR-0254 because before this release the attempt route
   refused every non-gap-filling type with `400`, so no client ever
   received an array-valued answer.
-- Practice-session creation now refuses a `gap_filling` answer key with no
-  alternatives or with a blank alternative, which 2.26.0 accepted. An
-  attempt against a stored key with a blank alternative now fails with a
-  server error instead of grading an empty answer as correct.
+- Practice-session creation now refuses an objective answer key AIHUB
+  cannot grade: annotation phrases must occur exactly once as whole words
+  (#2410) and may not be missing, overlapping, padded or repeated; reorder
+  and multiple-choice keys must be valid; and a `gap_filling` key needs
+  non-blank alternatives (2.26.0 accepted none or a blank one). An attempt
+  against a stored key with a blank alternative now fails with a server
+  error instead of grading an empty answer as correct.
 
 ## [2.26.0] - 2026-12-16
 

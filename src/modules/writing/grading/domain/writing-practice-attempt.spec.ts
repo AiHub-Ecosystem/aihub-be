@@ -198,6 +198,27 @@ describe('scoreObjectiveAttempt', () => {
       ]),
     ).toMatch(/question 1: /);
   });
+
+  it('treats a combining mark as part of the word (#2410)', () => {
+    const rows = [
+      {
+        questions_no: 1,
+        // NFD: "ca" is followed by a combining grave accent, so it is not a
+        // whole word at that position.
+        text_for_annotation: 'ca\u0300 phe',
+        correct: ['ca'],
+      },
+      {
+        questions_no: 2,
+        text_for_annotation: 'the ca phe shop',
+        correct: ['ca'],
+      },
+    ];
+    expect(objectiveExerciseKeyError('annotation', rows)).toMatch(
+      /question 1: /,
+    );
+    expect(objectiveExerciseKeyError('annotation', [rows[1]])).toBeUndefined();
+  });
 });
 
 describe('objectiveExerciseKeyError', () => {

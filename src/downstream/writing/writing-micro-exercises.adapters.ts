@@ -28,6 +28,7 @@ import {
 } from '@/downstream/model-text';
 import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
 import {
+  type ObjectiveExerciseType,
   finiteChoiceAnswerKeyError,
   isObjectiveExerciseType,
   objectiveExerciseKeyError,
@@ -99,11 +100,12 @@ function requireQuestionCount(data: {
   }
 }
 
-// The general micro-exercise creation path keeps #2229's membership check;
-// practice-session exercises validate their whole key instead.
-function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
-  const type = data.meta.type;
-  if (!isObjectiveExerciseType(type)) return;
+// #2229's membership check, run only by the general micro-exercise creation
+// path. Practice-session exercises validate their whole key instead.
+function requireFiniteChoiceAnswerKeys(
+  data: MicroExerciseResponse,
+  type: ObjectiveExerciseType,
+): void {
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
     const reason = finiteChoiceAnswerKeyError(type, item.options, item.correct);
@@ -117,8 +119,9 @@ function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
  * sent it: refuse it here instead of storing it.
  */
 function requireUsablePracticeAnswerKey(data: MicroExerciseResponse): void {
-  if (!isObjectiveExerciseType(data.meta.type)) return;
-  const reason = objectiveExerciseKeyError(data.meta.type, data.exercise);
+  const type = data.meta.type;
+  if (!isObjectiveExerciseType(type)) return;
+  const reason = objectiveExerciseKeyError(type, data.exercise);
   if (reason !== undefined) throw contractViolation(reason);
 }
 
@@ -178,7 +181,6 @@ function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
     ];
   const data = parseData(schema, body);
   requireQuestionCount(data);
-  requireFiniteChoiceAnswerKeys(data);
   requireOpenWritingGradeText(data);
   return data;
 }
@@ -236,7 +238,14 @@ export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-
       );
     },
 
-    parseResponse: (response) => parseMicroExerciseResponse(response.body),
+    parseResponse: (response) => {
+      const data = parseMicroExerciseResponse(response.body);
+      const type = data.meta.type;
+      if (isObjectiveExerciseType(type)) {
+        requireFiniteChoiceAnswerKeys(data, type);
+      }
+      return data;
+    },
     parseError: parseWritingExerciseError,
   };
 

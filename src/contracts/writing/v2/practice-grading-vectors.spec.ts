@@ -53,7 +53,7 @@ interface AggregateVector {
 
 interface InvalidKeyVector {
   name: string;
-  type: string;
+  type: ObjectiveExerciseType;
   exercise: Item[];
 }
 
@@ -62,6 +62,7 @@ const VECTORS = JSON.parse(
 ) as {
   objective: ObjectiveVector[];
   invalid_keys: InvalidKeyVector[];
+  valid_keys: InvalidKeyVector[];
   short_writing_aggregates: AggregateVector[];
 };
 
@@ -146,5 +147,11 @@ describe('Writing practice grading vectors v1', () => {
     expect(objectiveExerciseKeyError(vector.type, vector.exercise)).toEqual(
       expect.any(String),
     );
+  });
+
+  it.each(VECTORS.valid_keys)('valid key: $name', (vector) => {
+    expect(
+      objectiveExerciseKeyError(vector.type, vector.exercise),
+    ).toBeUndefined();
   });
 });

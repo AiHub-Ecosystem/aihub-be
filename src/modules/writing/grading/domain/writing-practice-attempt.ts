@@ -136,14 +136,34 @@ function optionLetters(count: number): string[] {
   );
 }
 
-const WORD_CHARACTER_BEFORE = /[\p{L}\p{N}_]$/u;
-const WORD_CHARACTER_AFTER = /^[\p{L}\p{N}_]/u;
+const WORD_CHARACTER = /^[\p{L}\p{M}\p{N}_]$/u;
+
+/** The code point ending at `at`, or `undefined` at the start of the text. */
+function codePointBefore(text: string, at: number): string | undefined {
+  if (at <= 0) return undefined;
+  const start =
+    at >= 2 &&
+    isLowSurrogate(text.charCodeAt(at - 1)) &&
+    text.charCodeAt(at - 2) >= 0xd800 &&
+    text.charCodeAt(at - 2) <= 0xdbff
+      ? at - 2
+      : at - 1;
+  return text.slice(start, at);
+}
+
+function isWordCharacter(value: string | undefined): boolean {
+  return value !== undefined && WORD_CHARACTER.test(value);
+}
 
 /**
- * The whole-word occurrences of a phrase in UTF-16 offsets, the unit scoring
- * uses. #2410 says each key phrase "appears verbatim and only once in
- * text_for_annotation"; "is" in "issues" is part of a longer word, not an
- * occurrence of the phrase.
+ * The whole-word occurrences of a phrase, as UTF-16 offsets. #2410 says each
+ * key phrase "appears verbatim and only once in text_for_annotation"; "is" in
+ * "issues" is part of a longer word, not an occurrence of the phrase.
+ *
+ * This rule applies only to creation-time key validation. Attempt scoring
+ * stays text-based (ADR-0254 decision 11): it compares the trimmed selected
+ * text, so a learner who highlights "is" inside "issues" still earns credit
+ * for the key ["is"]. Known limit: scoring never compares word positions.
  */
 function wholeWordSpans(text: string, phrase: string): Span[] {
   const spans: Span[] = [];
@@ -153,9 +173,12 @@ function wholeWordSpans(text: string, phrase: string): Span[] {
     at = text.indexOf(phrase, at + 1)
   ) {
     const end = at + phrase.length;
+    const after = text.codePointAt(end);
     if (
-      WORD_CHARACTER_BEFORE.test(text.slice(0, at)) ||
-      WORD_CHARACTER_AFTER.test(text.slice(end))
+      isWordCharacter(codePointBefore(text, at)) ||
+      isWordCharacter(
+        after === undefined ? undefined : String.fromCodePoint(after),
+      )
     ) {
       continue;
     }
@@ -360,12 +383,9 @@ function parseExercise(
  * objective question is checked, not only the first.
  */
 export function objectiveExerciseKeyError(
-  type: unknown,
+  type: ObjectiveExerciseType,
   exercise: readonly unknown[],
 ): string | undefined {
-  if (!isObjectiveExerciseType(type)) {
-    return 'the exercise type is not an objective type';
-  }
   const parsed = parseExercise(type, exercise);
   return parsed.ok ? undefined : parsed.reason;
 }
