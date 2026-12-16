@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 
+import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import type { PrismaClient } from '@prisma-client/client';
@@ -137,5 +138,30 @@ describe('end-user erasure against the Sandbox runtime database', () => {
       [assetId],
     );
     expect(gone.rowCount).toBe(0);
+  });
+
+  it('blanks a Sandbox usage actor with the real metering store', async () => {
+    await sandbox.query(
+      `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+       VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)
+       ON CONFLICT DO NOTHING`,
+      [`ak_${ORGANIZATION_ID}`, ORGANIZATION_ID],
+    );
+    await sandbox.query(
+      `INSERT INTO usage_records (
+         request_id, organization_id, api_key_id, actor_id, service, operation,
+         environment, outcome, http_status, billable_requests, metering_status,
+         total_ms, created_at)
+       VALUES ('req_two_db', $1, $2, $3, 'writing', 'writing.task2.grade',
+         'sandbox', 'success', 200, 1, 'complete', 10, now())`,
+      [ORGANIZATION_ID, `ak_${ORGANIZATION_ID}`, END_USER_ID],
+    );
+    const usage = new PostgresUsageActorAnonymizationRepository(sandboxClient);
+
+    await expect(usage.anonymizeActorBatch(SUBJECT, 10)).resolves.toBe(1);
+    const { rows } = await sandbox.query<{ actor_id: string | null }>(
+      `SELECT actor_id FROM usage_records WHERE request_id = 'req_two_db'`,
+    );
+    expect(rows).toEqual([{ actor_id: null }]);
   });
 });
