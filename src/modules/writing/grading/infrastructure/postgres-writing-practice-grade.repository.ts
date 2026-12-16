@@ -1,4 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
+import { databaseNow } from '@/modules/writing/grading/infrastructure/database-clock';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
@@ -34,8 +35,6 @@ const INSERT_GRADE_SQL = `
   ON CONFLICT (grade_id) DO NOTHING
   RETURNING ${GRADE_COLUMNS}
 `;
-
-const DATABASE_CLOCK_SQL = 'SELECT clock_timestamp() AS now';
 
 interface GradeRow {
   readonly grade_id: string;
@@ -108,17 +107,7 @@ export class PostgresWritingPracticeGradeRepository
   constructor(private readonly client: PrismaClient) {}
 
   async now(transaction?: unknown): Promise<Date> {
-    const client =
-      transaction === undefined
-        ? this.client
-        : (transaction as Prisma.TransactionClient);
-    const rows =
-      await client.$queryRawUnsafe<{ now: Date }[]>(DATABASE_CLOCK_SQL);
-    const row = rows[0];
-    if (row === undefined) {
-      throw internalError('database clock returned no row');
-    }
-    return row.now;
+    return databaseNow(this.client, transaction);
   }
 
   async insertGrade(
