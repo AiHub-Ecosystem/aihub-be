@@ -3,7 +3,8 @@ import { databaseNow } from '@/modules/writing/grading/infrastructure/database-c
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
-  StoredPracticeGrade,
+  NewPracticeGrade,
+  StoredPracticeGradeRow,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
@@ -52,7 +53,7 @@ interface GradeRow {
   readonly created_at: Date;
 }
 
-function storedGrade(row: GradeRow): StoredPracticeGrade {
+function storedGrade(row: GradeRow): StoredPracticeGradeRow {
   return {
     gradeId: row.grade_id,
     exerciseId: row.exercise_id,
@@ -84,7 +85,7 @@ function matches(
     readonly errorCode: string | null;
     readonly errorRetryable: boolean | null;
   },
-  grade: StoredPracticeGrade,
+  grade: NewPracticeGrade,
 ): boolean {
   return (
     existing.exerciseId === grade.exerciseId &&
@@ -112,8 +113,8 @@ export class PostgresWritingPracticeGradeRepository
 
   async insertGrade(
     transaction: unknown,
-    grade: StoredPracticeGrade,
-  ): Promise<StoredPracticeGrade> {
+    grade: NewPracticeGrade,
+  ): Promise<StoredPracticeGradeRow> {
     const client = transaction as Prisma.TransactionClient;
     const inserted = await client.$queryRawUnsafe<GradeRow[]>(
       INSERT_GRADE_SQL,
@@ -141,7 +142,21 @@ export class PostgresWritingPracticeGradeRepository
     if (!matches(existing, grade)) {
       throw internalError('stored practice grade differs from the result');
     }
-    return grade;
+    return {
+      gradeId: existing.gradeId,
+      exerciseId: existing.exerciseId,
+      environment: existing.environment,
+      organizationId: existing.organizationId,
+      endUserId: existing.endUserId,
+      questionNo: existing.questionNo,
+      answerSha256: existing.answerSha256,
+      outcome: existing.outcome === 'succeeded' ? 'succeeded' : 'failed',
+      score: existing.score,
+      feedback: existing.feedback,
+      errorCode: existing.errorCode,
+      errorRetryable: existing.errorRetryable,
+      createdAt: existing.createdAt.toISOString(),
+    };
   }
 
   async findCandidatesForAttempt(
@@ -187,7 +202,7 @@ export class PostgresWritingPracticeGradeRepository
     }));
   }
 
-  async recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
+  async recordFailedGrade(grade: NewPracticeGrade): Promise<void> {
     await this.insertGrade(this.client, grade);
   }
 }

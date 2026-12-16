@@ -1,4 +1,6 @@
 import type { OperationId } from '@/catalog/operations/operation-id';
+import { AppError } from '@/common/errors/app-error';
+import type { ErrorCode as AppErrorCode } from '@/common/errors/error-code';
 import {
   type GradedPipelineContext,
   type GradedPipelineEnginePort,
@@ -26,13 +28,19 @@ function controllerWithDispatch(providerFailure?: {
   readonly retryable: boolean;
 }) {
   const calls: { operation: string; input: unknown }[] = [];
+  let attempts = 0;
   const execute = async <K extends OperationId>(
     context: GradedPipelineContext<K>,
   ) => {
     const { input } = await context.prepareInput(new AbortController().signal);
     calls.push({ operation: context.operation, input });
-    if (providerFailure !== undefined) {
-      throw Object.assign(new Error('provider failed'), providerFailure);
+    attempts += 1;
+    if (providerFailure !== undefined && attempts === 1) {
+      throw new AppError({
+        code: providerFailure.code as AppErrorCode,
+        message: 'provider failed',
+        retryable: providerFailure.retryable,
+      });
     }
     const hooks = context.resultHooksFor?.(input);
     if (hooks?.completionWrite !== undefined) {
@@ -296,5 +304,104 @@ describe('WritingExerciseController', () => {
     ).rejects.toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
 
     expect(grades.gradeCount).toBe(1);
+  });
+
+  it('succeeds on the same key after a failed grade', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'AI_SERVICE_TIMEOUT',
+      retryable: true,
+    });
+    const owner = {
+      environment: 'sandbox',
+      organizationId: 'org_acme',
+      endUserId: 'learner_42',
+    };
+    const exerciseId = deriveWritingPracticeExerciseId(
+      owner,
+      '11111111-1111-4111-8111-111111111111',
+      1,
+    );
+    exercises.insert({
+      ...owner,
+      exerciseId,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      exerciseIndex: 1,
+      meta: { type: 'short_writing', instruction: 'Rewrite.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: [],
+          correct: {
+            sample_answer: 'Forests matter.',
+            ai_grading_rubric: 'Reward clarity.',
+            note: null,
+          },
+        },
+      ],
+      plannedTypes: ['short_writing'],
+    });
+    const call = () =>
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      );
+
+    await expect(call()).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+    await expect(call()).resolves.toMatchObject({
+      operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+    });
+    expect(grades.gradeCount).toBe(2);
+  });
+
+  it('records nothing for an error that never reached the provider', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'IDEMPOTENCY_CONFLICT',
+      retryable: true,
+    });
+    const owner = {
+      environment: 'sandbox',
+      organizationId: 'org_acme',
+      endUserId: 'learner_42',
+    };
+    const exerciseId = deriveWritingPracticeExerciseId(
+      owner,
+      '11111111-1111-4111-8111-111111111111',
+      1,
+    );
+    exercises.insert({
+      ...owner,
+      exerciseId,
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      exerciseIndex: 1,
+      meta: { type: 'short_writing', instruction: 'Rewrite.' },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: 'Forests are important.',
+          question_image: null,
+          hint: [],
+          correct: {
+            sample_answer: 'Forests matter.',
+            ai_grading_rubric: 'Reward clarity.',
+            note: null,
+          },
+        },
+      ],
+      plannedTypes: ['short_writing'],
+    });
+
+    await expect(
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      ),
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    expect(grades.gradeCount).toBe(0);
   });
 });

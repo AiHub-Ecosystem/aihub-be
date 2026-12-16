@@ -48,7 +48,6 @@ import {
   RecordWritingPracticeGrade,
   type StoredGradeInput,
   deriveStoredGradeRecord,
-  requireStoredGradeResult,
 } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { resolveStoredExerciseGradeInput } from '@/modules/writing/grading/application/stored-exercise-grade';
 import {
@@ -247,86 +246,55 @@ export class WritingExerciseController {
     if (typeof idempotencyKey !== 'string') {
       throw internalError('Writing grade idempotency key is missing');
     }
-    let gradeInput: StoredGradeInput | undefined;
-    try {
-      return await this.gradedRequest.execute(
-        createGradedPipelineContext(
-          request,
-          reply,
-          STORED_GRADE,
-          async () => {
-            const { exercise_id } = parseRequestParams(
-              StoredExerciseGradePathSchema,
-              params,
-            );
-            const gradeBody = parseRequestBody(
-              StoredExerciseGradeRequestSchema,
-              body,
-              request,
-            );
-            const owner = ownerOf(request);
-            const grade_request = await resolveStoredExerciseGradeInput(
-              this.practiceSnapshots,
-              owner,
-              exercise_id,
-              gradeBody,
-            );
-            gradeInput = {
-              owner,
-              exerciseId: exercise_id,
-              questionNo: gradeBody.question_no,
-              userAnswer: gradeBody.user_answer,
-              idempotencyKey,
-            };
-            const record = deriveStoredGradeRecord({
-              owner,
-              exerciseId: exercise_id,
-              questionNo: gradeBody.question_no,
-              userAnswer: gradeBody.user_answer,
-              idempotencyKey,
-            });
-            return {
-              input: {
-                exercise_id,
-                question_no: gradeBody.question_no,
-                user_answer: gradeBody.user_answer,
-                grade_request,
-                grade_id: record.gradeId,
-                answer_sha256: record.answerSha256,
-              },
-            };
-          },
-          undefined,
-          () => {
-            if (gradeInput === undefined) {
-              throw internalError('stored grade input is missing');
-            }
-            const recorded = gradeInput;
-            return {
-              completionWrite: (result) => async (transaction: unknown) =>
-                this.practiceGradeRecords.succeed(
-                  transaction,
-                  recorded,
-                  deriveStoredGradeRecord(recorded),
-                  requireStoredGradeResult(result),
-                ),
-            };
-          },
-        ),
-      );
-    } catch (error) {
-      // ADR-0254 decision 15: a provider soft fail or failure still leaves a
-      // failed grade with safe structured evidence, and the error is rethrown
-      // unchanged for the normal error envelope. A refusal before dispatch
-      // (ownership, type, question, limit) records nothing.
-      if (gradeInput !== undefined) {
-        await this.practiceGradeRecords.fail(
-          gradeInput,
-          deriveStoredGradeRecord(gradeInput),
-          error,
+    const { exercise_id } = parseRequestParams(
+      StoredExerciseGradePathSchema,
+      params,
+    );
+    const gradeBody = parseRequestBody(
+      StoredExerciseGradeRequestSchema,
+      body,
+      request,
+    );
+    const owner = ownerOf(request);
+    return this.practiceGradeRecords.run(
+      async () => {
+        const grade_request = await resolveStoredExerciseGradeInput(
+          this.practiceSnapshots,
+          owner,
+          exercise_id,
+          gradeBody,
         );
-      }
-      throw error;
-    }
+        const input: StoredGradeInput = {
+          owner,
+          exerciseId: exercise_id,
+          questionNo: gradeBody.question_no,
+          userAnswer: gradeBody.user_answer,
+          idempotencyKey,
+        };
+        const record = deriveStoredGradeRecord(input);
+        return {
+          input,
+          dispatchInput: {
+            exercise_id,
+            question_no: gradeBody.question_no,
+            user_answer: gradeBody.user_answer,
+            grade_request,
+            grade_id: record.gradeId,
+            answer_sha256: record.answerSha256,
+          },
+        };
+      },
+      async (hooks) =>
+        this.gradedRequest.execute(
+          createGradedPipelineContext(
+            request,
+            reply,
+            STORED_GRADE,
+            hooks.prepareInput,
+            undefined,
+            () => ({ completionWrite: hooks.completionWrite }),
+          ),
+        ),
+    );
   }
 }

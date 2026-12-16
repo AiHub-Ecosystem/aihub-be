@@ -11,23 +11,28 @@ export interface StoredPracticeGrade extends WritingPracticeExerciseOwner {
   readonly feedback: string | null;
   readonly errorCode: string | null;
   readonly errorRetryable: boolean | null;
+}
+
+/** What a grade needs to be written; its commit time comes from the database. */
+export type NewPracticeGrade = StoredPracticeGrade;
+
+export interface StoredPracticeGradeRow extends StoredPracticeGrade {
+  readonly gradeId: string;
   readonly createdAt: string;
 }
 
 export interface WritingPracticeGradeRepositoryPort {
   /**
    * Inserts a grade inside the caller's completion transaction, stamping
-   * `created_at` and the attempt boundary from the database clock, and
-   * returns the stored grade with that timestamp.
+   * `created_at` from the database clock. A matching stored grade is success;
+   * different content under the same ID refuses the write.
    */
   insertGrade(
     transaction: unknown,
-    grade: StoredPracticeGrade,
-  ): Promise<StoredPracticeGrade>;
+    grade: NewPracticeGrade,
+  ): Promise<StoredPracticeGradeRow>;
   /** Records a failed provider grade outside a successful completion. */
-  recordFailedGrade(grade: StoredPracticeGrade): Promise<void>;
-  /** The database clock: the same clock the grade rows are stamped with. */
-  now(transaction?: unknown): Promise<Date>;
+  recordFailedGrade(grade: NewPracticeGrade): Promise<void>;
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,

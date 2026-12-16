@@ -1,7 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
-  StoredPracticeGrade,
+  NewPracticeGrade,
+  StoredPracticeGradeRow,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
@@ -15,14 +16,14 @@ function clone<T>(value: T): T {
 export class InMemoryWritingPracticeGradeRepository
   implements WritingPracticeGradeRepositoryPort
 {
-  private readonly byId = new Map<string, StoredPracticeGrade>();
+  private readonly byId = new Map<string, StoredPracticeGradeRow>();
   private clock = new Date('2026-12-16T00:00:00.000Z');
 
   get gradeCount(): number {
     return this.byId.size;
   }
 
-  gradeById(gradeId: string): StoredPracticeGrade | undefined {
+  gradeById(gradeId: string): StoredPracticeGradeRow | undefined {
     const found = this.byId.get(gradeId);
     return found === undefined ? undefined : clone(found);
   }
@@ -31,32 +32,31 @@ export class InMemoryWritingPracticeGradeRepository
     this.clock = now;
   }
 
-  insert(grade: StoredPracticeGrade): void {
+  /** Same conflict rule as Postgres: every field but the commit time. */
+  insert(grade: StoredPracticeGradeRow): void {
     const existing = this.byId.get(grade.gradeId);
-    if (
-      existing !== undefined &&
-      canonicalJson(existing) !== canonicalJson(grade)
-    ) {
+    const { createdAt: _ignored, ...content } = grade;
+    if (existing === undefined) {
+      this.byId.set(grade.gradeId, clone(grade));
+      return;
+    }
+    const { createdAt: _existingIgnored, ...existingContent } = existing;
+    if (canonicalJson(existingContent) !== canonicalJson(content)) {
       throw internalError('stored practice grade differs from the result');
     }
-    this.byId.set(grade.gradeId, clone(grade));
   }
 
   clear(): void {
     this.byId.clear();
   }
 
-  now(): Promise<Date> {
-    return Promise.resolve(this.clock);
-  }
-
   insertGrade(
     _transaction: unknown,
-    grade: StoredPracticeGrade,
-  ): Promise<StoredPracticeGrade> {
+    grade: NewPracticeGrade,
+  ): Promise<StoredPracticeGradeRow> {
     const stored = { ...grade, createdAt: this.clock.toISOString() };
     this.insert(stored);
-    return Promise.resolve(clone(stored));
+    return Promise.resolve(clone(this.byId.get(stored.gradeId) ?? stored));
   }
 
   findCandidatesForAttempt(
@@ -85,7 +85,7 @@ export class InMemoryWritingPracticeGradeRepository
     return Promise.resolve(candidates);
   }
 
-  recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
+  recordFailedGrade(grade: NewPracticeGrade): Promise<void> {
     this.insert({ ...grade, createdAt: this.clock.toISOString() });
     return Promise.resolve();
   }

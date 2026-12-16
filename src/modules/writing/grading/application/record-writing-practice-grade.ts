@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { internalError } from '@/common/errors/app-error';
+import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type { StoredPracticeGradeProviderResult } from '@/contracts/writing/v2/practice-grades';
+import {
+  type StoredExerciseGradeDispatchInput,
+  type StoredPracticeGradeProviderResult,
+} from '@/contracts/writing/v2/practice-grades';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
 import type {
-  StoredPracticeGrade,
+  NewPracticeGrade,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
@@ -23,34 +26,52 @@ export interface StoredGradeRecord {
   readonly answerSha256: string;
 }
 
-/** The grade ID is stable for one owner, question, exact answer and key. */
+/**
+ * The grade ID is stable for one owner, question, exact answer and key. A
+ * failed grade is stored under `failureGradeId` instead, so retrying the same
+ * key after a failure dispatches again and writes a new success rather than
+ * colliding with the failed row (ADR-0254 decision 32).
+ */
 export function deriveStoredGradeRecord(
   input: StoredGradeInput,
 ): StoredGradeRecord {
+  const identity = JSON.stringify([
+    input.owner.environment,
+    input.owner.organizationId,
+    input.owner.endUserId,
+    input.exerciseId,
+    input.questionNo,
+    input.userAnswer,
+    input.idempotencyKey,
+  ]);
   return {
-    gradeId: createHash('sha256')
-      .update(
-        JSON.stringify([
-          input.owner.environment,
-          input.owner.organizationId,
-          input.owner.endUserId,
-          input.exerciseId,
-          input.questionNo,
-          input.userAnswer,
-          input.idempotencyKey,
-        ]),
-      )
-      .digest('hex'),
+    gradeId: createHash('sha256').update(`success:${identity}`).digest('hex'),
     answerSha256: answerSha256(input.userAnswer),
   };
+}
+
+/** The ID of the failed grade a retry of the same key must not collide with. */
+export function failureGradeId(input: StoredGradeInput): string {
+  return createHash('sha256')
+    .update(
+      `failure:${JSON.stringify([
+        input.owner.environment,
+        input.owner.organizationId,
+        input.owner.endUserId,
+        input.exerciseId,
+        input.questionNo,
+        input.userAnswer,
+        input.idempotencyKey,
+      ])}`,
+    )
+    .digest('hex');
 }
 
 function succeededGrade(
   input: StoredGradeInput,
   record: StoredGradeRecord,
   result: StoredPracticeGradeProviderResult,
-  createdAt: string,
-): StoredPracticeGrade {
+): NewPracticeGrade {
   return {
     ...input.owner,
     gradeId: record.gradeId,
@@ -62,35 +83,35 @@ function succeededGrade(
     feedback: result.feedback,
     errorCode: null,
     errorRetryable: null,
-    createdAt,
   };
 }
 
 function failedGrade(
   input: StoredGradeInput,
   record: StoredGradeRecord,
-  error: unknown,
-  createdAt: string,
-): StoredPracticeGrade {
+  error: AppError,
+): NewPracticeGrade {
   return {
     ...input.owner,
-    gradeId: record.gradeId,
+    gradeId: failureGradeId(input),
     exerciseId: input.exerciseId,
     questionNo: input.questionNo,
     answerSha256: record.answerSha256,
     outcome: 'failed',
     score: null,
     feedback: null,
-    errorCode:
-      isRecord(error) && typeof error['code'] === 'string'
-        ? error['code']
-        : 'INTERNAL_ERROR',
-    errorRetryable:
-      isRecord(error) && typeof error['retryable'] === 'boolean'
-        ? error['retryable']
-        : false,
-    createdAt,
+    errorCode: error.code,
+    errorRetryable: error.retryable,
   };
+}
+
+/**
+ * Whether an error is a provider or dispatch failure, the only kind
+ * ADR-0254 decision 15 records as a failed grade. Admission, idempotency
+ * and persistence errors never reached a provider response.
+ */
+export function isProviderFailure(error: unknown): error is AppError {
+  return error instanceof AppError && error.code.startsWith('AI_SERVICE_');
 }
 
 /**
@@ -103,29 +124,58 @@ export class RecordWritingPracticeGrade {
   constructor(private readonly grades: WritingPracticeGradeRepositoryPort) {}
 
   /**
-   * Writes a successful grade and returns the dispatch result a replay
-   * delivers: the original result with its `data` replaced by the grade.
+   * Runs one stored grade: `prepare` validates the retained exercise and
+   * returns the dispatch input, `execute` runs the graded pipeline, and a
+   * provider failure is recorded with safe evidence and rethrown. A failure
+   * to record it never replaces the original error.
    */
-  async succeed(
+  async run<T>(
+    prepare: () => Promise<StoredGradePreparation>,
+    execute: (hooks: StoredGradeHooks) => Promise<T>,
+  ): Promise<T> {
+    let prepared: StoredGradePreparation | undefined;
+    const writeGrade = async (transaction: unknown, result: unknown) =>
+      this.writeGrade(prepared, transaction, result);
+    const hooks: StoredGradeHooks = {
+      prepareInput: async () => {
+        prepared = await prepare();
+        return { input: prepared.dispatchInput };
+      },
+      completionWrite: (result) => async (transaction: unknown) =>
+        writeGrade(transaction, result),
+    };
+    try {
+      return await execute(hooks);
+    } catch (error) {
+      if (prepared !== undefined && isProviderFailure(error)) {
+        await this.recordFailureQuietly(prepared.input, error);
+      }
+      throw error;
+    }
+  }
+
+  private async writeGrade(
+    prepared: StoredGradePreparation | undefined,
     transaction: unknown,
-    input: StoredGradeInput,
-    record: StoredGradeRecord,
-    result: Record<string, unknown> & {
-      readonly data: StoredPracticeGradeProviderResult;
-    },
-  ): Promise<Record<string, unknown>> {
+    result: unknown,
+  ): Promise<unknown> {
+    if (prepared === undefined) {
+      throw internalError('stored grade input is missing');
+    }
+    const { input } = prepared;
+    const graded = requireStoredGradeResult(result);
     const stored = await this.grades.insertGrade(
       transaction,
-      succeededGrade(input, record, result.data, ''),
+      succeededGrade(input, deriveStoredGradeRecord(input), graded.data),
     );
     return {
-      ...result,
+      ...graded,
       data: {
         grade_id: stored.gradeId,
         exercise_id: stored.exerciseId,
         question_no: stored.questionNo,
-        score: result.data.score,
-        feedback: result.data.feedback,
+        score: graded.data.score,
+        feedback: graded.data.feedback,
         created_at: stored.createdAt,
         answer_sha256: stored.answerSha256,
         outcome: 'succeeded',
@@ -133,18 +183,36 @@ export class RecordWritingPracticeGrade {
     };
   }
 
-  /** Records a failed grade outside a successful completion. */
-  async fail(
+  private async recordFailureQuietly(
     input: StoredGradeInput,
-    record: StoredGradeRecord,
-    error: unknown,
+    error: AppError,
   ): Promise<void> {
-    const now = await this.grades.now();
-    await this.grades.recordFailedGrade(
-      failedGrade(input, record, error, now.toISOString()),
-    );
+    try {
+      await this.grades.recordFailedGrade(
+        failedGrade(input, deriveStoredGradeRecord(input), error),
+      );
+    } catch {
+      // The provider error is the customer's answer; a failed evidence write
+      // is recorded by the request log and must not replace it.
+    }
   }
 }
+
+/** What preparing one stored grade yields: the record and the dispatch input. */
+export interface StoredGradePreparation {
+  readonly input: StoredGradeInput;
+  readonly dispatchInput: StoredExerciseGradeDispatchInput;
+}
+
+export interface StoredGradeHooks {
+  readonly prepareInput: () => Promise<{
+    readonly input: StoredExerciseGradeDispatchInput;
+  }>;
+  readonly completionWrite: (result: unknown) => CompletionWrite;
+}
+
+/** A feature write inside the completion transaction. */
+export type CompletionWrite = (transaction: unknown) => Promise<unknown>;
 
 /** The dispatch result a completion write receives, with its grade body. */
 export function requireStoredGradeResult(result: unknown): Record<
