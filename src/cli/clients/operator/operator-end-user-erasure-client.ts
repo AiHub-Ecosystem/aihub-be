@@ -93,6 +93,7 @@ export async function createOperatorEndUserErasureClient(
       const setting = useDev
         ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
         : 'AIHUB_WRITING_PRIVACY_ERASURE';
+      const requestedAt = (await databaseNow()).toISOString();
       const outcome = await eraseWritingSubject(
         {
           url: process.env[`${setting}_URL`] ?? '',
@@ -110,7 +111,14 @@ export async function createOperatorEndUserErasureClient(
       );
       switch (outcome.kind) {
         case 'completed':
-          return { kind: 'completed', evidence: { status: outcome.status } };
+          return {
+            kind: 'completed',
+            evidence: {
+              requested_at: requestedAt,
+              confirmed_at: (await databaseNow()).toISOString(),
+              status: outcome.status,
+            },
+          };
         case 'retry':
           return {
             kind: 'unresolved',
