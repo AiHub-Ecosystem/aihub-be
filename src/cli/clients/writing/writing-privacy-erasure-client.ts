@@ -11,6 +11,7 @@ export type WritingErasureOutcome =
   | {
       readonly kind: 'action_required';
       readonly errorCode:
+        | 'provider_disabled'
         | 'unauthorized'
         | 'not_configured'
         | 'unexpected_status';
@@ -61,15 +62,15 @@ export async function eraseWritingSubject(
     return { kind: 'action_required', errorCode: 'unauthorized' };
   }
   if (response.status === 503) {
-    return {
-      kind: 'retry',
-      status: response.status,
-      retryAfterMs:
-        parseRetryAfter(
-          response.headers.get('Retry-After') ?? undefined,
-          new Date(),
-        ) ?? DEFAULT_RETRY_AFTER_MS,
-    };
+    // ADR-0254 decision 25: a 503 with no Retry-After is the non-retryable
+    // erasure_disabled answer, so it needs a human. The body is never read.
+    const retryAfterMs = parseRetryAfter(
+      response.headers.get('Retry-After') ?? undefined,
+      new Date(),
+    );
+    return retryAfterMs === undefined
+      ? { kind: 'action_required', errorCode: 'provider_disabled' }
+      : { kind: 'retry', status: response.status, retryAfterMs };
   }
   return { kind: 'action_required', errorCode: 'unexpected_status' };
 }

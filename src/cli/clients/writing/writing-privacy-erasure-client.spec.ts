@@ -31,7 +31,7 @@ describe('eraseWritingSubject', () => {
     );
   });
 
-  it('retries a 503 using Retry-After without reading the body', async () => {
+  it('retries a 503 that carries Retry-After without reading the body', async () => {
     const fetchImpl = fetcher(
       new Response('not json', {
         status: 503,
@@ -44,12 +44,15 @@ describe('eraseWritingSubject', () => {
     ).resolves.toEqual({ kind: 'retry', status: 503, retryAfterMs: 15_000 });
   });
 
-  it('defaults a 503 without Retry-After to one minute', async () => {
+  it('requires action on a 503 without Retry-After', async () => {
     const fetchImpl = fetcher(new Response(null, { status: 503 }));
 
     await expect(
       eraseWritingSubject(TARGET, SUBJECT, fetchImpl as typeof fetch),
-    ).resolves.toEqual({ kind: 'retry', status: 503, retryAfterMs: 60_000 });
+    ).resolves.toEqual({
+      kind: 'action_required',
+      errorCode: 'provider_disabled',
+    });
   });
 
   it('requires action on 401', async () => {

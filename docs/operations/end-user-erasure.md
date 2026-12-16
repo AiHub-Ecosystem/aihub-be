@@ -54,7 +54,7 @@ The Writing provider erasure call is optional and separate from grading credenti
 - Production: `AIHUB_WRITING_PRIVACY_ERASURE_URL` and `AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE`
 - Writing Dev: `AIHUB_WRITING_PRIVACY_ERASURE_DEV_URL` and `AIHUB_WRITING_PRIVACY_ERASURE_DEV_TOKEN_FILE`
 
-The call is `DELETE /v1/privacy/user-data` with the Organization and End-User IDs in `X-AIHUB-Organization-Id` and `X-AIHUB-User-Id`. A missing credential or `401` leaves the step `action_required`. Any `503` is retried after `Retry-After`, defaulting to 60 seconds; its body is not read. A `2xx` is the only completed outcome.
+The call is `DELETE /v1/privacy/user-data` with the Organization and End-User IDs in `X-AIHUB-Organization-Id` and `X-AIHUB-User-Id`. A missing credential or `401` leaves the step `action_required`. A `503` carrying `Retry-After` is retried; a `503` without it is the non-retryable `erasure_disabled` answer and leaves the step `action_required`. The body is never read. A `2xx` is the only completed outcome.
 
 ## Speaking, logs and backups
 
