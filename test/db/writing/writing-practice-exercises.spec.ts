@@ -6,8 +6,10 @@ import type { Pool } from 'pg';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
+import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
 import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
@@ -884,6 +886,80 @@ describe('writing practice exercises (real Postgres)', () => {
       await writer.query('ROLLBACK');
       writer.release();
     }
+  });
+
+  it('does not select a grade that commits before the candidate select but after the old boundary point', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const answerSha256 = createHash('sha256')
+      .update(answer, 'utf8')
+      .digest('hex');
+    const realGrades = new PostgresWritingPracticeGradeRepository(client);
+    const realAttempts = new PostgresWritingPracticeAttemptRepository(client);
+    let boundaryRead = false;
+    let boundarySeen!: () => void;
+    const boundarySignal = new Promise<void>((resolve) => {
+      boundarySeen = resolve;
+    });
+    let lateGradeCommitted!: () => void;
+    const lateGrade = new Promise<void>((resolve) => {
+      lateGradeCommitted = resolve;
+    });
+    // The barrier is at the port: the clock signals once it has read the
+    // boundary, and a candidate select that runs after that read waits for
+    // the late grade to commit. A select that runs first (the fixed order)
+    // never waits, so the test discriminates by ordering, not by timing.
+    const grades: WritingPracticeGradeRepositoryPort = {
+      insertGrade: (transaction, grade) =>
+        realGrades.insertGrade(transaction, grade),
+      recordFailedGrade: (grade) => realGrades.recordFailedGrade(grade),
+      findCandidatesForAttempt: async (owner, exercise, transaction) => {
+        if (boundaryRead) await lateGrade;
+        return realGrades.findCandidatesForAttempt(
+          owner,
+          exercise,
+          transaction,
+        );
+      },
+    };
+    const attempts: WritingPracticeAttemptRepositoryPort = {
+      insertAttempt: (transaction, attempt) =>
+        realAttempts.insertAttempt(transaction, attempt),
+      now: async (transaction) => {
+        const value = await realAttempts.now(transaction);
+        boundaryRead = true;
+        boundarySeen();
+        return value;
+      },
+    };
+    const service = new SubmitWritingPracticeAttempt(
+      new IdempotencyService(idempotency),
+      new WritingPracticeExerciseSnapshots(exercises),
+      attempts,
+      grades,
+    );
+
+    const submission = service.execute(
+      shortInput(exerciseId, answer, 'boundary-key'),
+    );
+    await boundarySignal;
+    // Commits after the boundary read; the old order selects it next.
+    await pool.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, created_at
+       ) VALUES ('grade-late', $1, 'sandbox', $2, $3, 1, $4,
+         'succeeded', 8, 'Clear answer.', clock_timestamp())`,
+      [exerciseId, ORGANIZATION_ID, END_USER_ID, answerSha256],
+    );
+    lateGradeCommitted();
+
+    const result = await submission;
+    expect(result.status).toBe('unverified');
+    expect(result.grade_verification).toMatchObject({
+      selected_grade_ids: {},
+      reasons: { '1': 'missing_grade' },
+    });
   });
 
   it('denies another owner and stores nothing', async () => {

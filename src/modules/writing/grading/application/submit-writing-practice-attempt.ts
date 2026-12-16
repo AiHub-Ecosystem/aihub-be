@@ -150,14 +150,9 @@ export class SubmitWritingPracticeAttempt {
               throw internalError('practice attempt result is malformed');
             }
             const attempt = result as unknown as PracticeAttemptResponseData;
-            // Both the receipt time and the grade selection run inside this
-            // transaction on the database clock, so a grade committed after
-            // it is never selected (ADR-0254 decision 16).
-            const serverReceiptTime = await this.attempts.now(transaction);
             const snapshot = await this.snapshots.get(owner, exerciseId);
             let verified: PracticeAttemptResponseData = {
               ...attempt,
-              server_receipt_time: serverReceiptTime.toISOString(),
             };
             if (snapshot.meta.type === 'short_writing') {
               const questionNumbers = snapshot.exercise
@@ -188,6 +183,17 @@ export class SubmitWritingPracticeAttempt {
                     : null,
               };
             }
+            // The boundary is read after the candidate select: under READ
+            // COMMITTED each statement takes a new snapshot, so a grade
+            // committing between a boundary read and the select would be
+            // selected though it committed after the submission. Read last,
+            // every visible grade's commit precedes the boundary (ADR-0254
+            // decision 16).
+            const serverReceiptTime = await this.attempts.now(transaction);
+            verified = {
+              ...verified,
+              server_receipt_time: serverReceiptTime.toISOString(),
+            };
             await this.attempts.insertAttempt(
               transaction,
               storedFrom(verified, owner),
