@@ -1888,6 +1888,21 @@ async function revokeWritingChartCommand(options) {
 
 /** @param {string} command @param {CliOptions} options */
 async function endUserErasureCommand(command, options) {
+  /**
+   * The scripts program does not load src/ types, so the client's fields read
+   * as error types; this typed boundary gives them their declared shapes.
+   * @param {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} client
+   */
+  const storesOf = (client) => ({
+    store:
+      /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
+        client.store
+      ),
+    steps:
+      /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
+        client.steps
+      ),
+  });
   const openClient = async () => {
     /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClientInput} */
     const input = {
@@ -1921,30 +1936,19 @@ async function endUserErasureCommand(command, options) {
           deployment === 'test' ? runtimeDatabaseScope() : deployment
         );
       const sweep = await loadCliRunner(endUserErasureSweepDescriptor);
+      const { store, steps } = storesOf(client);
       await sweep({
         environment,
         worker: `cli:${process.pid}`,
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
-        steps:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
-            client.steps
-          ),
+        store,
+        steps,
       });
       if (deployment === 'production') {
         await sweep({
           environment: 'control_plane',
           worker: `cli:${process.pid}`,
-          store:
-            /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-              client.store
-            ),
-          steps:
-            /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
-              client.steps
-            ),
+          store,
+          steps,
         });
       }
     } finally {
@@ -1968,10 +1972,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const start = await loadCliRunner(endUserErasureStartDescriptor);
       await start({
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
+        store: storesOf(client).store,
         subject: { organizationId, endUserId },
         reason,
         actor,
@@ -1995,7 +1996,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const resume = await loadCliRunner(endUserErasureResumeDescriptor);
       await resume({
-        store: client.store,
+        store: storesOf(client).store,
         subject: { organizationId, endUserId },
         actor,
         reason,
@@ -2011,10 +2012,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const status = await loadCliRunner(endUserErasureStatusDescriptor);
       await status({
-        store:
-          /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ),
+        store: storesOf(client).store,
         subject: { organizationId, endUserId },
       });
     } finally {
@@ -2033,7 +2031,7 @@ async function endUserErasureCommand(command, options) {
     try {
       const abandon = await loadCliRunner(endUserErasureAbandonDescriptor);
       await abandon({
-        store: client.store,
+        store: storesOf(client).store,
         subject: { organizationId, endUserId },
         reason,
         actor,
