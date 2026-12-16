@@ -10,13 +10,30 @@
  * learner sees.
  */
 
+export const OBJECTIVE_EXERCISE_TYPES = [
+  'multiple_choice_single',
+  'multiple_choice_multiple',
+  'choose_from_list',
+  'gap_filling',
+  'annotation',
+  'reorder',
+] as const;
+
+export type ObjectiveExerciseType = (typeof OBJECTIVE_EXERCISE_TYPES)[number];
+
+export function isObjectiveExerciseType(
+  value: unknown,
+): value is ObjectiveExerciseType {
+  return (OBJECTIVE_EXERCISE_TYPES as readonly unknown[]).includes(value);
+}
+
 /**
  * Submitted answers keyed by `questions_no` as a decimal string. Values are
  * the iframe's per-type shapes (a string, an array of option letters, or an
  * array of annotation spans); each scorer narrows its own.
  */
 export type SubmittedAnswers = Readonly<
-  Record<string, string | readonly string[] | readonly unknown[]>
+  Record<string, string | readonly unknown[]>
 >;
 
 export type ObjectiveQuestionResult = 'correct' | 'incorrect' | 'unanswered';
@@ -30,7 +47,7 @@ export interface ObjectiveAttemptScore {
 export type ObjectiveAttemptOutcome =
   | { readonly kind: 'scored'; readonly score: ObjectiveAttemptScore }
   | { readonly kind: 'invalid'; readonly path: string }
-  /** The retained answer key cannot grade; a server-side contract failure. */
+  /** The retained answer key cannot grade; a server-side data failure. */
   | { readonly kind: 'invalid_key'; readonly reason: string };
 
 /**
@@ -46,10 +63,43 @@ type Evaluated =
   | { readonly ok: true; readonly result: ObjectiveQuestionResult }
   | { readonly ok: false };
 
-interface QuestionRow {
-  readonly no: number;
-  readonly row: Readonly<Record<string, unknown>>;
-}
+/** One retained question, read once and judged by the type it was stored as. */
+type ParsedQuestion =
+  | {
+      readonly type: 'multiple_choice_single';
+      readonly no: number;
+      readonly options: Record<string, unknown>;
+      readonly correct: string;
+    }
+  | {
+      readonly type: 'multiple_choice_multiple';
+      readonly no: number;
+      readonly options: Record<string, unknown>;
+      readonly correct: string[];
+    }
+  | {
+      readonly type: 'choose_from_list';
+      readonly no: number;
+      readonly options: string[];
+      readonly correct: string;
+    }
+  | {
+      readonly type: 'gap_filling';
+      readonly no: number;
+      readonly correct: string[];
+    }
+  | {
+      readonly type: 'annotation';
+      readonly no: number;
+      readonly text: string;
+      readonly correct: string[];
+    }
+  | {
+      readonly type: 'reorder';
+      readonly no: number;
+      readonly options: string[];
+      readonly correct: string;
+    };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,22 +134,17 @@ function optionLetters(count: number): string[] {
   );
 }
 
-function questionRows(
-  exercise: readonly unknown[],
-): readonly QuestionRow[] | string {
-  const rows: QuestionRow[] = [];
-  const seen = new Set<number>();
-  for (const value of exercise) {
-    if (!isPlainRecord(value)) return 'an exercise item is not an object';
-    const no = value['questions_no'];
-    if (typeof no !== 'number' || !Number.isInteger(no) || no < 1) {
-      return 'an exercise item has no positive integer questions_no';
-    }
-    if (seen.has(no)) return 'two exercise items share a questions_no';
-    seen.add(no);
-    rows.push({ no, row: value });
+function occurrences(haystack: string, needle: string): number {
+  if (needle === '') return 0;
+  let count = 0;
+  for (
+    let at = haystack.indexOf(needle);
+    at !== -1;
+    at = haystack.indexOf(needle, at + needle.length)
+  ) {
+    count += 1;
   }
-  return rows;
+  return count;
 }
 
 /**
@@ -139,11 +184,16 @@ export function finiteChoiceAnswerKeyError(
   return undefined;
 }
 
-function questionKeyError(
-  type: string,
+/**
+ * Reads one stored question into the shape its type needs. A question that
+ * cannot grade returns the reason instead, so the caller sees an unusable
+ * retained key rather than a learner error.
+ */
+function parseQuestion(
+  type: ObjectiveExerciseType,
   no: number,
   row: Readonly<Record<string, unknown>>,
-): string | undefined {
+): ParsedQuestion | string {
   switch (type) {
     case 'multiple_choice_single': {
       const options = recordField(row, 'options');
@@ -157,7 +207,7 @@ function questionKeyError(
       ) {
         return `question ${no} has a single-choice answer key outside its options`;
       }
-      return undefined;
+      return { type, no, options, correct };
     }
     case 'multiple_choice_multiple': {
       const options = recordField(row, 'options');
@@ -165,14 +215,12 @@ function questionKeyError(
       if (options === undefined) return `question ${no} has no options`;
       if (
         !isStringArray(correct) ||
-        correct.length === 0 ||
-        correct.length > 4 ||
-        new Set(correct).size !== correct.length ||
+        !validLetterSelection(correct, options) ||
         finiteChoiceAnswerKeyError(type, options, correct) !== undefined
       ) {
         return `question ${no} has an invalid multiple-choice answer key`;
       }
-      return undefined;
+      return { type, no, options, correct };
     }
     case 'choose_from_list': {
       const options = stringArrayField(row, 'options');
@@ -186,20 +234,31 @@ function questionKeyError(
       ) {
         return `question ${no} has a choose-from-list answer key outside its options`;
       }
-      return undefined;
+      return { type, no, options, correct };
     }
-    case 'gap_filling':
-      return stringArrayField(row, 'correct') === undefined
-        ? `question ${no} has no accepted answers`
-        : undefined;
+    case 'gap_filling': {
+      const correct = stringArrayField(row, 'correct');
+      if (correct === undefined || correct.length === 0) {
+        return `question ${no} has no accepted answers`;
+      }
+      return { type, no, correct };
+    }
     case 'annotation': {
       const text = row['text_for_annotation'];
+      const correct = stringArrayField(row, 'correct');
       if (typeof text !== 'string') {
         return `question ${no} has no annotation text`;
       }
-      return stringArrayField(row, 'correct') === undefined
-        ? `question ${no} has no annotation answer key`
-        : undefined;
+      if (
+        correct === undefined ||
+        correct.length === 0 ||
+        correct.some(
+          (phrase) => phrase.length === 0 || occurrences(text, phrase) !== 1,
+        )
+      ) {
+        return `question ${no} has an annotation answer key that is not one unique phrase per entry`;
+      }
+      return { type, no, text, correct };
     }
     case 'reorder': {
       const options = stringArrayField(row, 'options');
@@ -210,20 +269,48 @@ function questionKeyError(
       if (options.length > 26) {
         return `question ${no} has more options than single letters can name`;
       }
-      const letters = optionLetters(options.length);
-      const parts = typeof correct === 'string' ? correct.split('-') : [];
       if (
-        parts.length !== letters.length ||
-        new Set(parts).size !== parts.length ||
-        !parts.every((part) => letters.includes(part))
+        typeof correct !== 'string' ||
+        !isLetterPermutation(correct.split('-'), options.length)
       ) {
         return `question ${no} has an invalid reorder answer key`;
       }
-      return undefined;
+      return { type, no, options, correct };
     }
-    default:
-      return 'the exercise type is not an objective type';
   }
+}
+
+type ParsedExercise =
+  | { readonly ok: true; readonly questions: readonly ParsedQuestion[] }
+  | { readonly ok: false; readonly reason: string };
+
+/** Every stored question, validated against its type, in stored order. */
+function parseExercise(
+  type: ObjectiveExerciseType,
+  exercise: readonly unknown[],
+): ParsedExercise {
+  const questions: ParsedQuestion[] = [];
+  const seen = new Set<number>();
+  for (const value of exercise) {
+    if (!isPlainRecord(value)) {
+      return { ok: false, reason: 'an exercise item is not an object' };
+    }
+    const no = value['questions_no'];
+    if (typeof no !== 'number' || !Number.isInteger(no) || no < 1) {
+      return {
+        ok: false,
+        reason: 'an exercise item has no positive integer questions_no',
+      };
+    }
+    if (seen.has(no)) {
+      return { ok: false, reason: 'two exercise items share a questions_no' };
+    }
+    seen.add(no);
+    const parsed = parseQuestion(type, no, value);
+    if (typeof parsed === 'string') return { ok: false, reason: parsed };
+    questions.push(parsed);
+  }
+  return { ok: true, questions };
 }
 
 /**
@@ -231,16 +318,14 @@ function questionKeyError(
  * objective question is checked, not only the first.
  */
 export function objectiveExerciseKeyError(
-  type: string,
+  type: unknown,
   exercise: readonly unknown[],
 ): string | undefined {
-  const rows = questionRows(exercise);
-  if (typeof rows === 'string') return rows;
-  for (const { no, row } of rows) {
-    const reason = questionKeyError(type, no, row);
-    if (reason !== undefined) return reason;
+  if (!isObjectiveExerciseType(type)) {
+    return 'the exercise type is not an objective type';
   }
-  return undefined;
+  const parsed = parseExercise(type, exercise);
+  return parsed.ok ? undefined : parsed.reason;
 }
 
 function sortedAnswerKeys(answers: SubmittedAnswers): string[] {
@@ -278,17 +363,25 @@ function validLetterSelection(
   );
 }
 
+/** A permutation of the first `count` option letters. */
+function isLetterPermutation(value: readonly string[], count: number): boolean {
+  const letters = optionLetters(count);
+  return (
+    value.length === letters.length &&
+    new Set(value).size === value.length &&
+    value.every((letter) => letters.includes(letter))
+  );
+}
+
 function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
 function evaluateAnnotation(
-  row: Readonly<Record<string, unknown>>,
+  question: Extract<ParsedQuestion, { type: 'annotation' }>,
   answer: unknown,
 ): Evaluated {
-  const text = row['text_for_annotation'];
-  const key = stringArrayField(row, 'correct');
-  if (typeof text !== 'string' || key === undefined) return { ok: false };
+  const { text, correct } = question;
   if (!Array.isArray(answer)) return { ok: false };
   const spans: { readonly start: number; readonly end: number }[] = [];
   for (const span of answer) {
@@ -327,96 +420,64 @@ function evaluateAnnotation(
   const selected = spans
     .map(({ start, end }) => text.slice(start, end).trim())
     .sort();
-  const expected = [...key].sort();
+  const expected = [...correct].sort();
   const matches =
     selected.length === expected.length &&
     selected.every((value, index) => value === expected[index]);
   return { ok: true, result: matches ? 'correct' : 'incorrect' };
 }
 
-function evaluateReorder(
-  row: Readonly<Record<string, unknown>>,
-  answer: unknown,
-): Evaluated {
-  const options = stringArrayField(row, 'options');
-  const key = row['correct'];
-  if (options === undefined || typeof key !== 'string') return { ok: false };
-  const letters = optionLetters(options.length);
-  if (
-    !isStringArray(answer) ||
-    answer.length !== letters.length ||
-    new Set(answer).size !== answer.length ||
-    !answer.every((letter) => letters.includes(letter))
-  ) {
-    return { ok: false };
-  }
-  return {
-    ok: true,
-    result: answer.join('-') === key ? 'correct' : 'incorrect',
-  };
-}
-
-function evaluateAnswer(
-  type: string,
-  row: Readonly<Record<string, unknown>>,
-  answer: unknown,
-): Evaluated {
-  switch (type) {
-    case 'multiple_choice_single': {
-      const options = recordField(row, 'options');
+function evaluateAnswer(question: ParsedQuestion, answer: unknown): Evaluated {
+  switch (question.type) {
+    case 'multiple_choice_single':
       if (
-        options === undefined ||
         typeof answer !== 'string' ||
-        !Object.hasOwn(options, answer)
+        !Object.hasOwn(question.options, answer)
       ) {
         return { ok: false };
       }
       return {
         ok: true,
-        result: answer === row['correct'] ? 'correct' : 'incorrect',
+        result: answer === question.correct ? 'correct' : 'incorrect',
       };
-    }
     case 'multiple_choice_multiple': {
-      const options = recordField(row, 'options');
-      const key = stringArrayField(row, 'correct');
-      if (options === undefined || key === undefined) return { ok: false };
-      if (!validLetterSelection(answer, options)) return { ok: false };
+      if (!validLetterSelection(answer, question.options)) return { ok: false };
+      const key = question.correct;
       const sameSet =
         answer.length === key.length &&
         key.every((letter) => answer.includes(letter));
       return { ok: true, result: sameSet ? 'correct' : 'incorrect' };
     }
-    case 'choose_from_list': {
-      const options = stringArrayField(row, 'options');
-      if (
-        options === undefined ||
-        typeof answer !== 'string' ||
-        !options.includes(answer)
-      ) {
+    case 'choose_from_list':
+      if (typeof answer !== 'string' || !question.options.includes(answer)) {
         return { ok: false };
       }
       return {
         ok: true,
-        result: answer === row['correct'] ? 'correct' : 'incorrect',
+        result: answer === question.correct ? 'correct' : 'incorrect',
       };
-    }
     case 'gap_filling': {
-      const accepted = stringArrayField(row, 'correct');
-      if (accepted === undefined || typeof answer !== 'string') {
-        return { ok: false };
-      }
+      if (typeof answer !== 'string') return { ok: false };
       const normalized = normalizeGapFillingAnswer(answer);
-      const matches = accepted.some(
+      const matches = question.correct.some(
         (alternative) => normalizeGapFillingAnswer(alternative) === normalized,
       );
       return { ok: true, result: matches ? 'correct' : 'incorrect' };
     }
     case 'annotation':
-      return evaluateAnnotation(row, answer);
-    case 'reorder':
-      return evaluateReorder(row, answer);
-    default:
-      return { ok: false };
+      return evaluateAnnotation(question, answer);
+    case 'reorder': {
+      if (
+        !isStringArray(answer) ||
+        !isLetterPermutation(answer, question.options.length)
+      ) {
+        return { ok: false };
+      }
+      return {
+        ok: true,
+        result: answer.join('-') === question.correct ? 'correct' : 'incorrect',
+      };
+    }
   }
 }
 
@@ -425,33 +486,29 @@ function evaluateAnswer(
  * reported one: answer-key membership over every key first, then each
  * question's answer in stored order. A malformed retained key is reported
  * separately from a malformed submission, because the caller's response
- * differs: a contract failure versus `400 INVALID_REQUEST`.
+ * differs: a server-side data failure versus `400 INVALID_REQUEST`.
  */
 export function scoreObjectiveAttempt(
-  type: string,
+  type: ObjectiveExerciseType,
   exercise: readonly unknown[],
   answers: SubmittedAnswers,
 ): ObjectiveAttemptOutcome {
-  const keyError = objectiveExerciseKeyError(type, exercise);
-  if (keyError !== undefined) return { kind: 'invalid_key', reason: keyError };
-  const rows = questionRows(exercise);
-  /* v8 ignore next 3 -- the key check above already proved the rows are well formed. */
-  if (typeof rows === 'string') {
-    return { kind: 'invalid_key', reason: rows };
-  }
-  const known = new Set(rows.map(({ no }) => no));
+  const parsed = parseExercise(type, exercise);
+  if (!parsed.ok) return { kind: 'invalid_key', reason: parsed.reason };
+  const known = new Set(parsed.questions.map(({ no }) => no));
   const keyPath = firstAnswerKeyError(known, answers);
   if (keyPath !== undefined) return { kind: 'invalid', path: keyPath };
   const questions: Record<string, ObjectiveQuestionResult> = {};
-  for (const { no, row } of rows) {
-    const answer = answers[String(no)];
+  for (const question of parsed.questions) {
+    const answer = answers[String(question.no)];
     if (answer === undefined) {
-      questions[String(no)] = 'unanswered';
+      questions[String(question.no)] = 'unanswered';
       continue;
     }
-    const evaluated = evaluateAnswer(type, row, answer);
-    if (!evaluated.ok) return { kind: 'invalid', path: `answers.${no}` };
-    questions[String(no)] = evaluated.result;
+    const evaluated = evaluateAnswer(question, answer);
+    if (!evaluated.ok)
+      return { kind: 'invalid', path: `answers.${question.no}` };
+    questions[String(question.no)] = evaluated.result;
   }
   return {
     kind: 'scored',
@@ -459,7 +516,7 @@ export function scoreObjectiveAttempt(
       correctCount: Object.values(questions).filter(
         (result) => result === 'correct',
       ).length,
-      total: rows.length,
+      total: parsed.questions.length,
       questions,
     },
   };

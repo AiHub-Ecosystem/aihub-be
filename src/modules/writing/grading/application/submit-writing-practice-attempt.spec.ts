@@ -284,13 +284,13 @@ describe('SubmitWritingPracticeAttempt', () => {
     },
   );
 
-  it('refuses an unusable retained answer key as a contract failure', async () => {
+  it('refuses an unusable retained answer key as a server-side data failure', async () => {
     const { attempts, service } = setup('choose_from_list', [
       { questions_no: 1, options: ['one', 'two'], correct: 'three' },
     ]);
 
     await expect(service.execute(submission())).rejects.toMatchObject({
-      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      code: 'INTERNAL_ERROR',
       retryable: false,
     });
     expect(attempts.attemptCount).toBe(0);

@@ -44,6 +44,11 @@ const reorder = [
     options: ['first', 'second', 'third'],
     correct: 'B-A-C',
   },
+  {
+    questions_no: 2,
+    options: ['one', 'two', 'three', 'four', 'five'],
+    correct: 'C-A-E-B-D',
+  },
 ];
 
 describe('scoreObjectiveAttempt', () => {
@@ -70,6 +75,7 @@ describe('scoreObjectiveAttempt', () => {
     ['annotation', annotation, { '1': [{ start: 9, end: 12 }] }, 0],
     ['reorder', reorder, { '1': ['B', 'A', 'C'] }, 1],
     ['reorder', reorder, { '1': ['A', 'B', 'C'] }, 0],
+    ['reorder', reorder, { '2': ['C', 'A', 'E', 'B', 'D'] }, 1],
   ] as const)('scores %s', (type, exercise, answers, correctCount) => {
     const outcome = scoreObjectiveAttempt(type, exercise, answers);
     expect(outcome).toMatchObject({
@@ -142,13 +148,19 @@ describe('scoreObjectiveAttempt', () => {
     ['reorder', reorder, { '1': ['B', 'A'] }],
     ['reorder', reorder, { '1': ['B', 'A', 'A'] }],
     ['reorder', reorder, { '1': 'B-A-C' }],
+    ['reorder', reorder, { '2': ['C', 'A', 'E', 'B', 'F'] }],
   ] as const)('rejects a malformed %s answer', (type, exercise, answers) => {
-    expect(
-      scoreObjectiveAttempt(type, exercise, answers as SubmittedAnswers),
-    ).toMatchObject({
+    const outcome = scoreObjectiveAttempt(
+      type,
+      exercise,
+      answers as SubmittedAnswers,
+    );
+    if (outcome.kind !== 'invalid')
+      throw new Error('expected an invalid answer');
+    expect(outcome).toMatchObject({
       kind: 'invalid',
-      path: 'answers.1',
     });
+    expect(outcome.path).toMatch(/^answers\.[12]$/);
   });
 
   it('reports an unusable retained key instead of scoring it', () => {
@@ -159,8 +171,14 @@ describe('scoreObjectiveAttempt', () => {
         {},
       ),
     ).toMatchObject({ kind: 'invalid_key' });
-    expect(scoreObjectiveAttempt('unknown_type', single, {})).toMatchObject({
-      kind: 'invalid_key',
+  });
+
+  it('scores an empty annotation answer incorrect against a valid key', () => {
+    expect(
+      scoreObjectiveAttempt('annotation', annotation, { '1': [] }),
+    ).toMatchObject({
+      kind: 'scored',
+      score: { correctCount: 0, questions: { '1': 'incorrect' } },
     });
   });
 });
@@ -202,6 +220,41 @@ describe('objectiveExerciseKeyError', () => {
     ['reorder', [{ questions_no: 1, options: ['a', 'b'], correct: 'A-A' }]],
     ['reorder', [{ questions_no: 1, options: ['a', 'b'], correct: 'A-C' }]],
     ['gap_filling', [{ questions_no: 1 }, { questions_no: 1 }]],
+    ['gap_filling', [{ questions_no: 1, correct: [] }]],
+    [
+      'annotation',
+      [{ questions_no: 1, text_for_annotation: 'x', correct: [] }],
+    ],
+    [
+      'annotation',
+      [
+        {
+          questions_no: 1,
+          text_for_annotation: 'one phrase',
+          correct: ['missing'],
+        },
+      ],
+    ],
+    [
+      'annotation',
+      [
+        {
+          questions_no: 1,
+          text_for_annotation: 'was rising, was rising',
+          correct: ['was rising'],
+        },
+      ],
+    ],
+    [
+      'annotation',
+      [
+        {
+          questions_no: 1,
+          text_for_annotation: 'some text',
+          correct: [''],
+        },
+      ],
+    ],
   ] as const)('rejects an invalid %s key', (type, exercise) => {
     expect(objectiveExerciseKeyError(type, [...exercise])).toEqual(
       expect.any(String),

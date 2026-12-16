@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AppError, internalError } from '@/common/errors/app-error';
+import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
 import type {
@@ -18,7 +18,10 @@ import type {
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
-import { scoreObjectiveAttempt } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import {
+  isObjectiveExerciseType,
+  scoreObjectiveAttempt,
+} from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 export interface SubmitPracticeAttemptInput {
@@ -117,8 +120,8 @@ export class SubmitWritingPracticeAttempt {
             'attempts are supported only for objective exercises in this release',
           );
         }
-        if (typeof type !== 'string') {
-          throw internalError('stored practice exercise has no type');
+        if (!isObjectiveExerciseType(type)) {
+          throw internalError('stored practice exercise has no objective type');
         }
         // The creation adapter validated the exercise before the snapshot
         // was stored; the scoring function re-checks the retained key anyway
@@ -129,12 +132,9 @@ export class SubmitWritingPracticeAttempt {
           body.answers,
         );
         if (outcome.kind === 'invalid_key') {
-          throw new AppError({
-            code: 'AI_SERVICE_CONTRACT_VIOLATION',
-            message: 'AI service returned an unexpected response shape',
-            retryable: false,
-            diagnostic: `the retained practice answer key cannot grade: ${outcome.reason}`,
-          });
+          throw internalError(
+            `the retained practice answer key cannot grade: ${outcome.reason}`,
+          );
         }
         if (outcome.kind === 'invalid') {
           throw invalidRequest(
