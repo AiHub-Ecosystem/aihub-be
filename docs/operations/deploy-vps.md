@@ -1777,12 +1777,26 @@ from `~/.aihub-backup.env` (default `aihub-db`).
      "SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname IN ('aihub', 'aihub_sandbox');"
    ```
 
-   Download the chosen hourly object with `rclone` exactly as
-   `backup-postgres.sh` uploads it (the pinned image, credentials from
-   `~/.aihub-backup.env` in an env file) and decrypt it with
-   `age -d -i <key-file> -o backup.dump backup.dump.age`. The Restore point
-   is the timestamp in the object name (`<db>-YYYYMMDDTHHMMSSZ.dump.age`),
-   taken before `pg_dump` started. Create the restore database owned by
+   Download the chosen hourly object with the same pinned `rclone` image and
+   env file `backup-postgres.sh` uses to upload it, then decrypt with `age`:
+   the age identity is read from stdin and never written to the host. Set
+   `DUMP_OBJECT` to the selected `<db>-YYYYMMDDTHHMMSSZ.dump.age` name;
+   its timestamp is the Restore point, taken before `pg_dump` started.
+
+   ```sh
+   set -a; source ~/.aihub-backup.env; set +a
+   mkdir -p ~/aihub-restore-work && cd ~/aihub-restore-work
+   printf 'RCLONE_CONFIG_R2_TYPE=s3\nRCLONE_CONFIG_R2_PROVIDER=Cloudflare\n' >rclone.env
+   printf 'RCLONE_CONFIG_R2_ACCESS_KEY_ID=%s\n' "$R2_ACCESS_KEY_ID" >>rclone.env
+   printf 'RCLONE_CONFIG_R2_SECRET_ACCESS_KEY=%s\n' "$R2_SECRET_ACCESS_KEY" >>rclone.env
+   printf 'RCLONE_CONFIG_R2_ENDPOINT=https://%s.r2.cloudflarestorage.com\n' "$R2_ACCOUNT_ID" >>rclone.env
+   sudo -n docker run --rm --env-file rclone.env -v "$PWD:/data" \
+     rclone/rclone:1.75.1@sha256:45401ad7410db1d67ffdb58e19059ad20b0d8e0285a60e38bbec55cc1019c7a5 \
+     copyto "r2:$R2_BUCKET/hourly/aihub/$DUMP_OBJECT" "/data/backup.dump.age"
+   age -d -i <key-file> -o backup.dump backup.dump.age
+   ```
+
+   Create the restore database owned by
    the tier owner, copy the dump in, filter the table of contents with the
    proven cutover recipe from step 3 of the cluster cutover above (drop
    the `pg_stat_statements` extension entries and every

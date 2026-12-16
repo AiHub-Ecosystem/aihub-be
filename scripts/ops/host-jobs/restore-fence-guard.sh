@@ -5,7 +5,6 @@
 # (CD copies individual files and never deletes unknown ones).
 #
 #   aihub_restore_fence_marker_path   marker path (env override for tests)
-#   aihub_restore_fence_holds         true while the marker exists
 #   aihub_refuse_if_restore_fenced    prints why and returns 1 while fenced
 
 aihub_restore_fence_marker_path() {
@@ -16,10 +15,6 @@ aihub_restore_fence_marker_path() {
   else
     printf '%s\n' "$HOME/.aihub-restore-fence"
   fi
-}
-
-aihub_restore_fence_holds() {
-  [[ -e "$(aihub_restore_fence_marker_path)" ]]
 }
 
 aihub_refuse_if_restore_fenced() {

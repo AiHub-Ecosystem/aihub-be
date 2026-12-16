@@ -84,8 +84,13 @@ vault-agent
 aihub-postgres
 SERVICES
 
+# Pin the clock so the 960 s wait and the measured windows are deterministic.
+pin_now='2026-12-16T06:10:00Z'
+pin_epoch="$(date -u -d "$pin_now" +%s)"
+
 run_fence() {
   PATH="$bin_dir:$PATH" HOME="$home_dir" APP_DIR="$app_dir" \
+    AIHUB_RESTORE_NOW="$pin_now" \
     AIHUB_RESTORE_LOG="$test_root/restore.log" \
     FAKE_DOCKER_CALLS="$test_root/docker.calls" \
     FAKE_CURL_CALLS="$test_root/curl.calls" \
@@ -164,15 +169,20 @@ run_fence status >"$test_root/last.out" 2>&1
 assert_contains "$test_root/last.out" 'step session-token-reset: recorded'
 assert_contains "$test_root/last.out" 'step restore-evidence: waived'
 
-# Lift refuses inside the 960 s User Access JWT wait (900 s + 60 s skew).
+# Lift refuses inside the 960 s User Access JWT wait (900 s + 60 s skew):
+# the writers stopped less than 960 s before the pinned clock.
+sed -i \
+  -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$((pin_epoch - 500))/" \
+  -e "s/^writers_stopped_time=.*/writers_stopped_time=$(date -u -d "@$((pin_epoch - 500))" +%FT%TZ)/" "$marker"
 : >"$test_root/docker.calls"
 expect_failure 'lift inside 960s' run_fence lift
 assert_contains "$test_root/last.err" '960'
 assert_not_contains "$test_root/docker.calls" ' start '
 [[ -e "$marker" ]] || { echo 'a refused lift removed the marker' >&2; exit 1; }
 
-# Pretend the writers stopped 600 s after the Restore point, long ago.
-writers_epoch=$((expected_epoch + 600))
+# Pretend the writers stopped after the Restore point and long before lift,
+# so the measured loss window and the 960 s wait are both satisfied.
+writers_epoch=$((pin_epoch - 1000))
 writers_iso="$(date -u -d "@$writers_epoch" +%FT%TZ)"
 sed -i \
   -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$writers_epoch/" \
@@ -194,6 +204,23 @@ expect_failure 'lift with wrong slot state' run_fence lift
 unset FAKE_SLOTS_LIVE
 assert_contains "$test_root/last.err" 'replication slot'
 
+# Lift also refuses while a kept pre-restore database still holds a slot
+# (User Story 27); pg_replication_slots is cluster-wide, so the check must
+# filter by the database it asks about.
+export FAKE_PRE_RESTORE_EXISTS=1 FAKE_SLOTS_PRE_RESTORE=1
+expect_failure 'lift with a slot on the kept database' run_fence lift
+unset FAKE_PRE_RESTORE_EXISTS FAKE_SLOTS_PRE_RESTORE
+assert_contains "$test_root/last.err" 'pre-restore'
+
+# Once a waive-only step's command ships, the operator can record it.
+export AIHUB_RESTORE_COMMANDS_AVAILABLE=restore-evidence
+run_fence record restore-evidence >"$test_root/last.out" 2>&1 || \
+  { cat "$test_root/last.out" >&2; exit 1; }
+unset AIHUB_RESTORE_COMMANDS_AVAILABLE
+assert_contains "$marker" 'step.restore-evidence.status=recorded'
+# Restore it to waived for the final lift assertions.
+sed -i 's/^step.restore-evidence.status=recorded/step.restore-evidence.status=waived/' "$marker"
+
 # A complete lift starts exactly the recorded services, waits for health,
 # removes the marker, restores the schedule, backs up, and logs the
 # measured loss window and downtime.
@@ -208,10 +235,15 @@ assert_contains "$test_root/curl.calls" '/health'
 assert_contains "$test_root/installer.calls" 'restore'
 [[ -s "$test_root/backup.calls" ]] || { echo 'lift ran no backup' >&2; exit 1; }
 assert_contains "$test_root/restore.log" 'restore_point=2026-12-16T05:47:00Z'
-assert_contains "$test_root/restore.log" 'loss_window_seconds=600'
+assert_contains "$test_root/restore.log" 'loss_window_seconds=380'
 grep -Eq 'downtime_seconds=[0-9]+' "$test_root/restore.log" || {
   echo 'lift log has no downtime' >&2; cat "$test_root/restore.log" >&2; exit 1;
 }
 assert_contains "$test_root/restore.log" 'waived_steps=baseline-capture'
+# Downtime is measured at lift-time, after the health wait, not when it began.
+downtime=$(grep -o 'downtime_seconds=[0-9]*' "$test_root/restore.log" | tail -n 1 | cut -d= -f2)
+[[ "$downtime" == "$((pin_epoch - writers_epoch))" ]] || {
+  echo "downtime=$downtime, expected $((pin_epoch - writers_epoch))" >&2; exit 1;
+}
 
 printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, restore point helper\n'

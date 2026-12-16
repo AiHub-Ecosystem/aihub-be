@@ -57,6 +57,9 @@ readonly MANDATORY_STEPS=(
   email-restore-recover
   restore-evidence
 )
+# A waive-only step becomes recordable once its owning command ships and the
+# operator declares it available; until then record refuses and waive keeps
+# the gap visible (#2436, #2438-#2440).
 readonly WAIVE_ONLY_STEPS=(baseline-capture restore-reapply email-restore-recover restore-evidence)
 readonly APP_SERVICES=(app app-slot-b app-sandbox app-sandbox-slot-b)
 
@@ -67,7 +70,10 @@ if [[ -f .aihub-deploy.env ]]; then
 fi
 compose+=(--profile blue-green --profile sandbox -f docker-compose.production.yml)
 
-utc_now() { date -u +%FT%TZ; }
+# Tests pin the clock; production uses the current time.
+readonly NOW=${AIHUB_RESTORE_NOW:-now}
+utc_now() { date -u -d "$NOW" +%FT%TZ; }
+epoch_now() { date -u -d "$NOW" +%s; }
 
 log_line() {
   printf '%s %s\n' "$(utc_now)" "$1" >>"$LOG_FILE" || \
@@ -125,6 +131,15 @@ step_state() {
   marker_get "step.$1.status"
 }
 
+require_step() {
+  local step=$1 usage=$2
+  [[ -n "$step" ]] || { printf '%s\n' "$usage" >&2; return 2; }
+  step_in_list "$step" "${MANDATORY_STEPS[@]}" || {
+    printf 'unknown step: %s (mandatory steps: %s)\n' "$step" "${MANDATORY_STEPS[*]}" >&2
+    return 1
+  }
+}
+
 cmd_fence() {
   if [[ -e "$MARKER" ]]; then
     printf 'restore fence already holds (%s); see restore-fence.sh status\n' "$MARKER" >&2
@@ -144,21 +159,23 @@ cmd_fence() {
 
   : >"$MARKER" || { printf 'cannot write restore fence marker: %s\n' "$MARKER" >&2; return 1; }
   marker_set fence_time "$(utc_now)"
-  marker_set fence_epoch "$(date +%s)"
+  marker_set fence_epoch "$(epoch_now)"
   marker_set services "$joined"
 
-  bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" suspend || {
-    printf 'cannot suspend AIHUB host jobs; restore fence marker kept at %s\n' "$MARKER" >&2
+  if ! bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" suspend; then
+    rm -f -- "$MARKER"
+    printf 'cannot suspend AIHUB host jobs; fence marker removed so the fence is not believed while apps may still write\n' >&2
     return 1
-  }
+  fi
   if (( ${#picked[@]} > 0 )); then
-    "${compose[@]}" stop "${picked[@]}" || {
-      printf 'cannot stop app slots; restore fence marker kept at %s\n' "$MARKER" >&2
+    if ! "${compose[@]}" stop "${picked[@]}"; then
+      rm -f -- "$MARKER"
+      printf 'cannot stop every app slot; fence marker removed so the fence is not believed while apps may still write\n' >&2
       return 1
-    }
+    fi
   fi
   marker_set writers_stopped_time "$(utc_now)"
-  marker_set writers_stopped_epoch "$(date +%s)"
+  marker_set writers_stopped_epoch "$(epoch_now)"
   log_line "restore fence writers_stopped services=${joined:-none}"
   printf 'restore fence holds (%s): host jobs suspended, app slots stopped: %s\n' \
     "$MARKER" "${joined:-none}"
@@ -173,7 +190,7 @@ cmd_status() {
   printf 'fence_time=%s\n' "$(marker_get fence_time)"
   printf 'writers_stopped_time=%s\n' "$(marker_get writers_stopped_time)"
   printf 'services=%s\n' "$(marker_get services)"
-  printf 'fence_elapsed_seconds=%s\n' "$(( $(date +%s) - $(marker_get fence_epoch) ))"
+  printf 'fence_elapsed_seconds=%s\n' "$(( $(epoch_now) - $(marker_get fence_epoch) ))"
   for step in "${MANDATORY_STEPS[@]}"; do
     state="$(step_state "$step")"
     case "$state" in
@@ -183,7 +200,7 @@ cmd_status() {
     esac
   done
   writers_epoch="$(marker_get writers_stopped_epoch)"
-  now="$(date +%s)"
+  now="$(epoch_now)"
   if [[ "$writers_epoch" =~ ^[0-9]+$ ]]; then
     if (( now - writers_epoch < JWT_WAIT_SECONDS )); then
       printf 'jwt_wait: %ss remaining of %ss\n' "$((JWT_WAIT_SECONDS - (now - writers_epoch)))" "$JWT_WAIT_SECONDS"
@@ -196,12 +213,9 @@ cmd_status() {
 cmd_record() {
   local step=${1:-} epoch
   require_marker || return 1
-  [[ -n "$step" ]] || { printf 'usage: record <step> [--restore-point <dump stamp>]\n' >&2; return 2; }
-  step_in_list "$step" "${MANDATORY_STEPS[@]}" || {
-    printf 'unknown step: %s (mandatory steps: %s)\n' "$step" "${MANDATORY_STEPS[*]}" >&2
-    return 1
-  }
-  if step_in_list "$step" "${WAIVE_ONLY_STEPS[@]}"; then
+  require_step "$step" 'usage: record <step> [--restore-point <dump stamp>]' || return $?
+  if step_in_list "$step" "${WAIVE_ONLY_STEPS[@]}" &&
+    [[ "${AIHUB_RESTORE_COMMANDS_AVAILABLE:-}" != *"$step"* ]]; then
     printf 'step %s cannot be recorded yet: its command does not exist; waive it with --reason\n' "$step" >&2
     return 1
   fi
@@ -226,11 +240,7 @@ cmd_record() {
 cmd_waive() {
   local step=${1:-} reason
   require_marker || return 1
-  [[ -n "$step" ]] || { printf 'usage: waive <step> --reason <text>\n' >&2; return 2; }
-  step_in_list "$step" "${MANDATORY_STEPS[@]}" || {
-    printf 'unknown step: %s (mandatory steps: %s)\n' "$step" "${MANDATORY_STEPS[*]}" >&2
-    return 1
-  }
+  require_step "$step" 'usage: waive <step> --reason <text>' || return $?
   shift
   [[ "${1:-}" == --reason ]] || {
     printf 'waive requires a non-empty --reason <text>\n' >&2
@@ -291,7 +301,7 @@ cmd_lift() {
     printf 'lift refused: marker has no writers_stopped_epoch\n' >&2
     return 1
   }
-  now="$(date +%s)"
+  now="$(epoch_now)"
   elapsed=$((now - writers_epoch))
   if (( elapsed < JWT_WAIT_SECONDS )); then
     printf 'lift refused: only %ss since the last writer stopped; the 960s User Access JWT wait has no waiver\n' "$elapsed" >&2
@@ -342,7 +352,7 @@ cmd_lift() {
 
   # Downtime runs from the last writer stopping to traffic reopening, so it
   # is measured after the health wait, not when it started.
-  lifted="$(date +%s)"
+  lifted="$(epoch_now)"
   loss_window=unknown
   if [[ "$restore_epoch" =~ ^[0-9]+$ ]]; then
     loss_window=$((writers_epoch - restore_epoch))
