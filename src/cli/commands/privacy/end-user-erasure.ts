@@ -2,8 +2,8 @@ import { AppError } from '@/common/errors/app-error';
 import type {
   EndUserErasureStatus,
   EndUserErasureStore,
-  ErasureSubject,
 } from '@/modules/privacy/application/end-user-erasure.port';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 export interface EndUserErasureCliInput {
   readonly store: EndUserErasureStore;

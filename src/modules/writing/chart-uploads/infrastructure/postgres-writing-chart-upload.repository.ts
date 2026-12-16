@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import {
   WRITING_CHART_ORG_HOURLY_LIMIT,
   WRITING_CHART_PUBLICATION_LEASE_MS,
@@ -12,7 +13,6 @@ import type {
   WritingChartCleanupCandidate,
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
-  WritingChartErasureSubject,
   WritingChartUploadLookup,
   WritingChartUploadOwner,
   WritingChartUploadRepositoryPort,
@@ -360,7 +360,7 @@ export class PostgresWritingChartUploadRepository
   }
 
   async erasureCandidates(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
     limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]> {
     const rows = await writingChartErasureTransaction(

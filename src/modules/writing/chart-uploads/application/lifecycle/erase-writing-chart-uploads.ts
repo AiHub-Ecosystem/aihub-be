@@ -1,8 +1,8 @@
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { isWritingChartErasurePending } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import type {
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
-  WritingChartErasureSubject,
   WritingChartUploadStoragePort,
 } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 
@@ -29,7 +29,7 @@ export class EraseWritingChartUploads {
   ) {}
 
   async execute(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
     limit: number,
   ): Promise<WritingChartErasureResult> {
     const now = await this.clock();

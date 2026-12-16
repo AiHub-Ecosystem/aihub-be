@@ -2,6 +2,7 @@ import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeou
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/application/subject-erasure.port';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
 import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
@@ -9,7 +10,6 @@ import type { EraseWritingPracticeExercises } from '@/modules/writing/grading/ap
 import type { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import type {
   EndUserErasureStore,
-  ErasureSubject,
   StepClaim,
   StepOutcome,
 } from './end-user-erasure.port';

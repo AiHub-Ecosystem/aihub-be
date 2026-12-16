@@ -12,7 +12,6 @@ import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/
 import type {
   EndUserErasureStatus,
   EndUserErasureStore,
-  ErasureSubject,
   StepClaim,
   StepOutcome,
 } from '@/modules/privacy/application/end-user-erasure.port';
@@ -26,6 +25,7 @@ import {
   runnableSteps,
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
 import type {
   ClaimRow,

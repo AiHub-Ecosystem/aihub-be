@@ -1,4 +1,5 @@
 import type { RequestContext } from '@/common/request-context/request-context';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   WritingChartAsset,
   WritingChartContentType,
@@ -61,11 +62,6 @@ export interface WritingChartUploadRepositoryPort {
   ): Promise<boolean>;
 }
 
-import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-
-/** One Organization and End-User ID pair whose chart uploads are erased. */
-export type WritingChartErasureSubject = ErasureSubject;
-
 export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
   readonly stagingKey: string;
   readonly publishedKey: string;
@@ -78,7 +74,7 @@ export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
 export interface WritingChartErasureRepositoryPort {
   /** Every upload of the pair, whatever its `environment` value. */
   erasureCandidates(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
     limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]>;
   /**

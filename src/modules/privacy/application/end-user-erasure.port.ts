@@ -7,9 +7,6 @@ import type {
 
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
-/** One Organization and End-User ID pair under erasure. */
-export type { ErasureSubject };
-
 export interface StepClaim {
   readonly operationId: string;
   readonly environment: ErasureEnvironment;
