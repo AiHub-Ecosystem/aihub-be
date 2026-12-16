@@ -1785,6 +1785,11 @@ key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
 resubmission uses a new key. Submission spends no provider quota. Attempts
 against `short_writing` exercises are not accepted; use the grade route.
 
+Practice-session creation also refuses a `gap_filling` answer key with no
+alternatives or with a blank alternative, which 2.26.0 accepted. An attempt
+against a stored key with a blank alternative now fails with a server error
+instead of grading an empty answer as correct.
+
 For the hosted iframe, register the parent page origins per Organization
 and Environment with your operator (origin registration is an audited
 operator command, at most 20 origins). Learners open

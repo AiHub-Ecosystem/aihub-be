@@ -30,6 +30,10 @@ out.
   accepted under ADR-0254 because before this release the attempt route
   refused every non-gap-filling type with `400`, so no client ever
   received an array-valued answer.
+- Practice-session creation now refuses a `gap_filling` answer key with no
+  alternatives or with a blank alternative, which 2.26.0 accepted. An
+  attempt against a stored key with a blank alternative now fails with a
+  server error instead of grading an empty answer as correct.
 
 ## [2.26.0] - 2026-12-16
 

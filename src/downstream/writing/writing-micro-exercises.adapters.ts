@@ -99,15 +99,14 @@ function requireQuestionCount(data: {
   }
 }
 
+// The general micro-exercise creation path keeps #2229's membership check;
+// practice-session exercises validate their whole key instead.
 function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
+  const type = data.meta.type;
+  if (!isObjectiveExerciseType(type)) return;
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
-    if (!isObjectiveExerciseType(data.meta.type)) continue;
-    const reason = finiteChoiceAnswerKeyError(
-      data.meta.type,
-      item.options,
-      item.correct,
-    );
+    const reason = finiteChoiceAnswerKeyError(type, item.options, item.correct);
     if (reason !== undefined) throw contractViolation(reason);
   }
 }

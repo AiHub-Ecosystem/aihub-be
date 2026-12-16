@@ -63,6 +63,8 @@ type Evaluated =
   | { readonly ok: true; readonly result: ObjectiveQuestionResult }
   | { readonly ok: false };
 
+type Span = { readonly start: number; readonly end: number };
+
 /** One retained question, read once and judged by the type it was stored as. */
 type ParsedQuestion =
   | {
@@ -134,27 +136,49 @@ function optionLetters(count: number): string[] {
   );
 }
 
-function occurrences(haystack: string, needle: string): number {
-  if (needle === '') return 0;
-  let count = 0;
+const WORD_CHARACTER_BEFORE = /[\p{L}\p{N}_]$/u;
+const WORD_CHARACTER_AFTER = /^[\p{L}\p{N}_]/u;
+
+/**
+ * The whole-word occurrences of a phrase in UTF-16 offsets, the unit scoring
+ * uses. #2410 says each key phrase "appears verbatim and only once in
+ * text_for_annotation"; "is" in "issues" is part of a longer word, not an
+ * occurrence of the phrase.
+ */
+function wholeWordSpans(text: string, phrase: string): Span[] {
+  const spans: Span[] = [];
   for (
-    let at = haystack.indexOf(needle);
+    let at = text.indexOf(phrase);
     at !== -1;
-    // Overlapping occurrences count too: 'aa' occurs twice in 'aaa', and a
-    // phrase is only unambiguous when it occurs exactly once.
-    at = haystack.indexOf(needle, at + 1)
+    at = text.indexOf(phrase, at + 1)
   ) {
-    count += 1;
+    const end = at + phrase.length;
+    if (
+      WORD_CHARACTER_BEFORE.test(text.slice(0, at)) ||
+      WORD_CHARACTER_AFTER.test(text.slice(end))
+    ) {
+      continue;
+    }
+    spans.push({ start: at, end });
   }
-  return count;
+  return spans;
+}
+
+function spansOverlap(spans: readonly Span[]): boolean {
+  const ordered = [...spans].sort((left, right) => left.start - right.start);
+  return ordered.some((span, index) => {
+    const previous = ordered[index - 1];
+    return previous !== undefined && span.start < previous.end;
+  });
 }
 
 /**
  * The finite-choice answer-key membership rule (#2229): a single-choice key
  * names a returned option letter, a multiple-choice key contains only
  * returned option letters, and a choose-from-list key equals one returned
- * option. Shared by the creation adapter, which refuses a provider response,
- * and the attempt scorer, which refuses an unusable retained key.
+ * option. Serves only the general micro-exercise creation path
+ * (`requireFiniteChoiceAnswerKeys`); practice creation and attempt scoring
+ * both go through `objectiveExerciseKeyError`, which covers these cases.
  */
 export function finiteChoiceAnswerKeyError(
   type: ObjectiveExerciseType,
@@ -194,31 +218,20 @@ function annotationKeyError(
   if (new Set(phrases).size !== phrases.length) {
     return 'the annotation answer key repeats a phrase';
   }
-  const spans: { readonly start: number; readonly end: number }[] = [];
+  const spans: Span[] = [];
   for (const phrase of phrases) {
     // Learner selections are trimmed, so a padded phrase can never match.
     if (phrase.length === 0 || phrase !== phrase.trim()) {
       return 'an annotation phrase is empty or has surrounding whitespace';
     }
-    const at = text.indexOf(phrase);
-    if (at === -1 || occurrences(text, phrase) !== 1) {
-      return 'an annotation phrase is absent from the text or occurs more than once';
+    const [only, ...rest] = wholeWordSpans(text, phrase);
+    if (only === undefined || rest.length > 0) {
+      return 'an annotation phrase is absent from the text or occurs more than once as a whole word';
     }
-    spans.push({ start: at, end: at + phrase.length });
+    spans.push(only);
   }
-  spans.sort((left, right) => left.start - right.start);
-  for (let index = 1; index < spans.length; index += 1) {
-    const previous = spans[index - 1];
-    const current = spans[index];
-    // A phrase nested inside another would make its span ambiguous.
-    if (
-      previous !== undefined &&
-      current !== undefined &&
-      current.start < previous.end
-    ) {
-      return 'two annotation phrases overlap in the text';
-    }
-  }
+  // A phrase nested inside another would make its span ambiguous.
+  if (spansOverlap(spans)) return 'two annotation phrases overlap in the text';
   return undefined;
 }
 
@@ -237,19 +250,19 @@ function parseQuestion(
       const options = recordField(row, 'options');
       const correct = row['correct'];
       if (options === undefined || Object.keys(options).length === 0) {
-        return `question ${no} has no options`;
+        return `question ${no}: no options`;
       }
       if (typeof correct !== 'string' || !Object.hasOwn(options, correct)) {
-        return `question ${no} has a single-choice answer key outside its options`;
+        return `question ${no}: the single-choice answer key is outside its options`;
       }
       return { type, no, options, correct };
     }
     case 'multiple_choice_multiple': {
       const options = recordField(row, 'options');
       const correct = row['correct'];
-      if (options === undefined) return `question ${no} has no options`;
+      if (options === undefined) return `question ${no}: no options`;
       if (!validLetterSelection(correct, options)) {
-        return `question ${no} has an invalid multiple-choice answer key`;
+        return `question ${no}: the multiple-choice answer key is invalid`;
       }
       return { type, no, options, correct };
     }
@@ -257,10 +270,10 @@ function parseQuestion(
       const options = stringArrayField(row, 'options');
       const correct = row['correct'];
       if (options === undefined || options.length < 2) {
-        return `question ${no} has no options`;
+        return `question ${no}: no options`;
       }
       if (typeof correct !== 'string' || !options.includes(correct)) {
-        return `question ${no} has a choose-from-list answer key outside its options`;
+        return `question ${no}: the choose-from-list answer key is outside its options`;
       }
       return { type, no, options, correct };
     }
@@ -274,7 +287,7 @@ function parseQuestion(
           (alternative) => normalizeGapFillingAnswer(alternative) === '',
         )
       ) {
-        return `question ${no} has no accepted answers`;
+        return `question ${no}: no accepted answers`;
       }
       return { type, no, correct };
     }
@@ -282,27 +295,27 @@ function parseQuestion(
       const text = row['text_for_annotation'];
       const correct = stringArrayField(row, 'correct');
       if (typeof text !== 'string') {
-        return `question ${no} has no annotation text`;
+        return `question ${no}: no annotation text`;
       }
-      if (correct === undefined) return `question ${no} has no annotation key`;
+      if (correct === undefined) return `question ${no}: no annotation key`;
       const reason = annotationKeyError(text, correct);
-      if (reason !== undefined) return `question ${no} ${reason}`;
+      if (reason !== undefined) return `question ${no}: ${reason}`;
       return { type, no, text, correct };
     }
     case 'reorder': {
       const options = stringArrayField(row, 'options');
       const correct = row['correct'];
       if (options === undefined || options.length < 2) {
-        return `question ${no} has no options`;
+        return `question ${no}: no options`;
       }
       if (options.length > 26) {
-        return `question ${no} has more options than single letters can name`;
+        return `question ${no}: more options than single letters can name`;
       }
       if (
         typeof correct !== 'string' ||
         !isLetterPermutation(correct.split('-'), options.length)
       ) {
-        return `question ${no} has an invalid reorder answer key`;
+        return `question ${no}: the reorder answer key is invalid`;
       }
       return { type, no, options, correct };
     }
@@ -412,7 +425,7 @@ function evaluateAnnotation(
 ): Evaluated {
   const { text, correct } = question;
   if (!Array.isArray(answer)) return { ok: false };
-  const spans: { readonly start: number; readonly end: number }[] = [];
+  const spans: Span[] = [];
   for (const span of answer) {
     if (!isPlainRecord(span)) return { ok: false };
     if (Object.keys(span).sort().join(',') !== 'end,start')
@@ -434,18 +447,7 @@ function evaluateAnnotation(
     if (start < 0 || start >= end || end > text.length) return { ok: false };
     if (splitsPair(start) || splitsPair(end)) return { ok: false };
   }
-  const ordered = [...spans].sort((left, right) => left.start - right.start);
-  for (let index = 1; index < ordered.length; index += 1) {
-    const previous = ordered[index - 1];
-    const current = ordered[index];
-    if (
-      previous !== undefined &&
-      current !== undefined &&
-      current.start < previous.end
-    ) {
-      return { ok: false };
-    }
-  }
+  if (spansOverlap(spans)) return { ok: false };
   const selected = spans
     .map(({ start, end }) => text.slice(start, end).trim())
     .sort();

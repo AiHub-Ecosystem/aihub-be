@@ -181,6 +181,23 @@ describe('scoreObjectiveAttempt', () => {
       score: { correctCount: 0, questions: { '1': 'incorrect' } },
     });
   });
+
+  it('requires annotation phrases to occur once as whole words (#2410)', () => {
+    // 'is' is a substring of 'issues' but a whole word only in 'There is'.
+    const rows = [
+      {
+        questions_no: 1,
+        text_for_annotation: 'There is a problem with the issues.',
+        correct: ['is'],
+      },
+    ];
+    expect(objectiveExerciseKeyError('annotation', rows)).toBeUndefined();
+    expect(
+      objectiveExerciseKeyError('annotation', [
+        { ...rows[0], text_for_annotation: 'There is an is.' },
+      ]),
+    ).toMatch(/question 1: /);
+  });
 });
 
 describe('objectiveExerciseKeyError', () => {

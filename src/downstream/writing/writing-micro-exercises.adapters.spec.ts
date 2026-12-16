@@ -270,7 +270,9 @@ describe('createPracticeSessionExerciseAdapter', () => {
       'not-in-options',
     ],
     ['gap_filling', 'micro-gap_filling.response.json', 0, ['  ']],
-    ['annotation', 'micro-annotation.response.json', 0, []],
+    // Row 10's key phrase is a whole word once, so it is otherwise valid and
+    // only the empty key makes this case fail.
+    ['annotation', 'micro-annotation.response.json', 9, []],
     ['reorder', 'micro-reorder.response.json', 0, 'A-A'],
   ] as const)(
     'rejects an unusable %s answer key before storing the practice exercise',
@@ -288,6 +290,40 @@ describe('createPracticeSessionExerciseAdapter', () => {
           practiceInput(1),
         ),
       ).toThrow('AI service returned an unexpected response shape');
+    },
+  );
+
+  it.each([
+    ['multiple_choice_single', 'micro-multiple_choice_single.response.json'],
+    [
+      'multiple_choice_multiple',
+      'micro-multiple_choice_multiple.response.json',
+    ],
+    ['choose_from_list', 'micro-choose_from_list.response.json'],
+    ['gap_filling', 'micro-gap_filling.response.json'],
+    ['annotation', 'micro-annotation.response.json'],
+    ['reorder', 'micro-reorder.response.json'],
+    ['gap_filling', 'micro-session-v3-gap-filling.response.json'],
+  ] as const)(
+    'accepts the unmodified captured %s practice response',
+    (type, name) => {
+      const body = fixtureRecord(name);
+      const data = body['data'] as { meta: { type: string } };
+      expect(data.meta.type).toBe(type);
+
+      const result = createPracticeSessionExerciseAdapter.parseResponse(
+        {
+          status: 200,
+          headers: {},
+          body: {
+            ...body,
+            planned_types: [type, 'gap_filling', 'short_writing'],
+          },
+        },
+        practiceInput(1),
+      );
+
+      expect(result).toMatchObject({ meta: { type } });
     },
   );
 
