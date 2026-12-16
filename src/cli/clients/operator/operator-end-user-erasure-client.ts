@@ -12,6 +12,7 @@ import {
   type EndUserErasureStore,
   type EndUserErasureStoreSteps,
   endUserErasureStepExecutors,
+  writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
 import {
   EraseSpeakingAudio,
@@ -108,7 +109,7 @@ export async function createOperatorEndUserErasureClient(
       const setting = useDev
         ? 'AIHUB_WRITING_PRIVACY_ERASURE_DEV'
         : 'AIHUB_WRITING_PRIVACY_ERASURE';
-      const requestedAt = (await databaseNow()).toISOString();
+      const requestedAt = await databaseNow();
       const outcome = await eraseWritingSubject(
         {
           url: process.env[`${setting}_URL`] ?? '',
@@ -116,27 +117,7 @@ export async function createOperatorEndUserErasureClient(
         },
         subject,
       );
-      switch (outcome.kind) {
-        case 'completed':
-          return {
-            kind: 'completed',
-            evidence: {
-              requested_at: requestedAt,
-              confirmed_at: (await databaseNow()).toISOString(),
-              status: outcome.status,
-            },
-          };
-        case 'retry':
-          return {
-            kind: 'unresolved',
-            errorCode: 'writing_provider_unavailable',
-            notBefore: new Date(
-              (await databaseNow()).getTime() + outcome.retryAfterMs,
-            ),
-          };
-        case 'action_required':
-          return { kind: 'action_required', errorCode: outcome.errorCode };
-      }
+      return writingProviderOutcome(outcome, requestedAt, await databaseNow());
     },
     databaseNow,
   };
