@@ -3,8 +3,10 @@ import { join } from 'node:path';
 
 import type { Pool } from 'pg';
 
+import { AppError } from '@/common/errors/app-error';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
@@ -939,6 +941,81 @@ describe('writing practice exercises (real Postgres)', () => {
       selected_grade_ids: {},
       reasons: { '1': 'missing_grade' },
     });
+  });
+
+  it('grades a failed key again and stores the success through real idempotency', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const grades = new PostgresWritingPracticeGradeRepository(client);
+    const recorder = new RecordWritingPracticeGrade(
+      grades,
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const key = 'db-fail-then-success';
+    const requestBody = { exercise_id: exerciseId, question_no: 1 };
+    const attempt = async (
+      result:
+        | { data: { outcome: 'succeeded'; score: number; feedback: string } }
+        | Error,
+    ) =>
+      recorder.run(
+        {
+          owner,
+          exerciseId,
+          questionNo: 1,
+          userAnswer: answer,
+          idempotencyKey: key,
+        },
+        (_prepared, completionWrite) =>
+          new IdempotencyService(idempotency).execute(
+            {
+              organizationId: ORGANIZATION_ID,
+              operation: 'writing.practiceExercises.grades.create',
+              environment: 'sandbox',
+              idempotencyKey: key,
+              actorId: END_USER_ID,
+              requestBody,
+              requestId: 'req-fail-then-success',
+              timeoutMs: 10_000,
+              signal: new AbortController().signal,
+              deadlineAt: new Date(Date.now() + 10_000),
+              completionWrite,
+            },
+            () =>
+              result instanceof Error
+                ? Promise.reject(result)
+                : Promise.resolve(result),
+            (value) => value,
+          ),
+      );
+
+    await expect(
+      attempt(
+        new AppError({
+          code: 'AI_SERVICE_TIMEOUT',
+          message: 'provider timed out',
+          retryable: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+    await expect(
+      attempt({
+        data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
+      }),
+    ).resolves.toMatchObject({ result: { data: { outcome: 'succeeded' } } });
+
+    const rows = await pool.query<{
+      outcome: string;
+      error_code: string | null;
+    }>(
+      `SELECT outcome, error_code FROM writing_practice_grades
+        WHERE exercise_id = $1 ORDER BY outcome`,
+      [exerciseId],
+    );
+    expect(rows.rows).toEqual([
+      { outcome: 'failed', error_code: 'AI_SERVICE_TIMEOUT' },
+      { outcome: 'succeeded', error_code: null },
+    ]);
   });
 
   it('denies another owner and stores nothing', async () => {
