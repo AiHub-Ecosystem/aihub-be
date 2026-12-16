@@ -6,6 +6,7 @@ import {
   type StoredExerciseGradeDispatchInput,
   type StoredPracticeGradeProviderResult,
 } from '@/contracts/writing/v2/practice-grades';
+import type { CompletionWriteFor } from '@/modules/idempotency/application/idempotency-repository.port';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
 import type {
   NewPracticeGrade,
@@ -208,11 +209,8 @@ export interface StoredGradeHooks {
   readonly prepareInput: () => Promise<{
     readonly input: StoredExerciseGradeDispatchInput;
   }>;
-  readonly completionWrite: (result: unknown) => CompletionWrite;
+  readonly completionWrite: CompletionWriteFor;
 }
-
-/** A feature write inside the completion transaction. */
-export type CompletionWrite = (transaction: unknown) => Promise<unknown>;
 
 /** The dispatch result a completion write receives, with its grade body. */
 export function requireStoredGradeResult(result: unknown): Record<

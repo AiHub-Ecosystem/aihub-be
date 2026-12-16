@@ -1,6 +1,6 @@
 import { type Static, Type } from '@sinclair/typebox';
 
-import { SHORT_WRITING_ANSWER_MAX_LENGTH } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import { SHORT_WRITING_ANSWER_MAX_LENGTH } from '@/modules/writing/public/grading-policy';
 import type { GradeMicroExerciseRequest } from './exercises';
 
 export const StoredExerciseGradeRequestSchema = Type.Object(

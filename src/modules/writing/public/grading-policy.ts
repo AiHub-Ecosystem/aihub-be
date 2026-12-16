@@ -12,3 +12,4 @@ export {
   WRITING_V2_ESSAY_MAX_WORDS,
   type CriterionId,
 } from '@/modules/writing/grading/domain/writing-policy-vocabulary';
+export { SHORT_WRITING_ANSWER_MAX_LENGTH } from '@/modules/writing/grading/domain/writing-practice-attempt';

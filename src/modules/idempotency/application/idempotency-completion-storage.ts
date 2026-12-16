@@ -7,6 +7,7 @@ import {
 import type { IdempotencyOperation } from './idempotency-operation';
 import type {
   CompleteIdempotencyInput,
+  CompletionWriteFor,
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
 import type {
@@ -66,9 +67,7 @@ export interface CompletionStorageInput {
   readonly responseStatus?: number;
   readonly scope?: 'gateway' | 'management';
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
-  readonly completionWrite?: (
-    result: unknown,
-  ) => (transaction: unknown) => Promise<unknown>;
+  readonly completionWrite?: CompletionWriteFor;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   type DispatchResult,
   type ObserveAiServiceAttempt,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type { CompletionWriteFor } from '@/modules/idempotency/application/idempotency-repository.port';
 import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
 import type { MeteringResultSnapshot } from '@/modules/metering/public/stored-metering-evidence';
@@ -69,9 +70,7 @@ export type CommandFor<
    * return replaces the stored response body so the first response equals
    * every replay; `undefined` keeps the body already stored.
    */
-  readonly completionWrite?: (
-    result: unknown,
-  ) => (transaction: unknown) => Promise<unknown>;
+  readonly completionWrite?: CompletionWriteFor;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

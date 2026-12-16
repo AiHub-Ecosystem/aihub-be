@@ -46,6 +46,9 @@ export interface CompleteIdempotencyInput {
  */
 export type CompletionWrite = (transaction: unknown) => Promise<unknown>;
 
+/** Builds a completion write from the result being stored. */
+export type CompletionWriteFor = (result: unknown) => CompletionWrite;
+
 export interface IdempotencyAttemptInput {
   /** Null for an Account Idempotency Scope, which names no Organization. */
   readonly organizationId: string | null;
