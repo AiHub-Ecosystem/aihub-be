@@ -101,22 +101,32 @@ describe('end-user erasure workflow', () => {
   });
 
   it('reaches a workflow outside the oldest limit when the older ones are stuck', async () => {
-    const stuck: string[] = [];
+    const older: string[] = [];
     for (let index = 0; index < 20; index += 1) {
       const { operationId } = await start({
         ...SUBJECT,
-        endUserId: `stuck-${index}`,
+        endUserId: `older-${index}`,
       });
-      stuck.push(operationId);
+      older.push(operationId);
     }
-    const last = await start({ ...SUBJECT, endUserId: 'still-runs' });
-    // Every older workflow waits on a human or on retention, so none has a
-    // claimable step in this environment.
+    // Each older workflow parks on its drain (a human decision), so its later
+    // steps stay pending but can never be claimed.
     await pool.query(
       `UPDATE end_user_erasure_steps SET status = 'action_required'
-       WHERE operation_id = ANY($1) AND environment = 'production'`,
-      [stuck],
+       WHERE operation_id = ANY($1) AND environment = 'production'
+         AND step_name = 'drain'`,
+      [older],
     );
+    // One more waits on a future drain not_before, which matches a lease check
+    // but is not claimable now.
+    const waiting = await start({ ...SUBJECT, endUserId: 'waiting' });
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET not_before = now() + interval '1 hour'
+       WHERE operation_id = $1 AND environment = 'production'
+         AND step_name = 'drain'`,
+      [waiting.operationId],
+    );
+    const last = await start({ ...SUBJECT, endUserId: 'still-runs' });
 
     const claims = await store.claim('production', 'worker_1', 20);
     expect(claims.map((claim) => claim.operationId)).toContain(

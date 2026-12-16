@@ -21,6 +21,7 @@ import {
   type ErasureEnvironment,
   type ErasureStepStatus,
   HELD_BY,
+  STEP_PREREQUISITES,
   type WorkflowStatus,
   runnableSteps,
   workflowStatusFor,
@@ -176,39 +177,47 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
                AND (step.lease_expires_at IS NULL OR step.lease_expires_at <= now())
                AND (step.not_before IS NULL OR step.not_before <= now())
                AND (
-                 step.status IN ('pending', 'running', 'unresolved')
-                 OR (
-                   step.status = 'held'
-                   AND (
-                     NOT ($3::jsonb ? step.step_name)
-                     OR EXISTS (
-                       SELECT 1 FROM end_user_erasure_steps AS holder
-                       WHERE holder.operation_id = step.operation_id
-                         AND holder.step_name = ($3::jsonb ->> step.step_name)
-                         AND holder.status = 'completed'
-                     )
-                   )
-                 )
-               )
+                (
+                  step.status IN ('pending', 'running', 'unresolved')
+                  OR (
+                    step.status = 'held'
+                    AND (
+                      NOT ($3::jsonb ? step.step_name)
+                      OR EXISTS (
+                        SELECT 1 FROM end_user_erasure_steps AS holder
+                        WHERE holder.operation_id = step.operation_id
+                          AND holder.step_name = ($3::jsonb ->> step.step_name)
+                          AND holder.status = 'completed'
+                      )
+                    )
+                  )
+                )
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM jsonb_array_elements_text(
+                    COALESCE($4::jsonb -> step.step_name, '[]'::jsonb)
+                  ) AS prerequisite(name)
+                  WHERE NOT EXISTS (
+                    SELECT 1 FROM end_user_erasure_steps AS earlier
+                    WHERE earlier.operation_id = step.operation_id
+                      AND earlier.step_name = prerequisite.name
+                      AND earlier.status = 'completed'
+                  )
+                )
+             )
            )
          ORDER BY workflow.created_at, workflow.operation_id
          LIMIT $1`,
-        [limit, environment, JSON.stringify(HELD_BY)],
+        [
+          limit,
+          environment,
+          JSON.stringify(HELD_BY),
+          JSON.stringify(STEP_PREREQUISITES),
+        ],
       );
       const claims: StepClaim[] = [];
       for (const { operation_id: operationId } of operations) {
         if (claims.length >= limit) break;
-        const candidates = await this.candidates(
-          transaction,
-          environment,
-          operationId,
-        );
-        await this.markHeldBlockedSteps(
-          transaction,
-          environment,
-          operationId,
-          candidates,
-        );
         const runnable = runnableSteps(
           await this.candidates(transaction, environment, operationId),
           environment,
@@ -426,35 +435,6 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return rows[0]?.operation_id;
   }
 
-  private async markHeldBlockedSteps(
-    client: ErasureSqlClient,
-    environment: ErasureEnvironment,
-    operationId: string,
-    candidates: readonly { name: string; status: ErasureStepStatus }[],
-  ): Promise<void> {
-    const completed = new Set(
-      candidates
-        .filter((step) => step.status === 'completed')
-        .map((step) => step.name),
-    );
-    const blocked = END_USER_ERASURE_STEPS.filter(
-      (definition) =>
-        definition.environment === environment &&
-        definition.heldBy !== undefined &&
-        !completed.has(definition.heldBy) &&
-        candidates.some(
-          (step) => step.name === definition.name && step.status === 'pending',
-        ),
-    ).map((definition) => definition.name);
-    if (blocked.length === 0) return;
-    await queryRows(
-      client,
-      `UPDATE end_user_erasure_steps SET status = 'held', updated_at = now()
-        WHERE operation_id = $1 AND environment = $2
-          AND step_name = ANY($3::text[]) AND status = 'pending'`,
-      [operationId, environment, blocked],
-    );
-  }
   private async candidates(
     client: ErasureSqlClient,
     environment: ErasureEnvironment,

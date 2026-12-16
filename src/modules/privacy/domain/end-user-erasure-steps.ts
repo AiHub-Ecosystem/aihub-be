@@ -81,10 +81,22 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
 export type ErasureStepName = (typeof END_USER_ERASURE_STEPS)[number]['name'];
 
 /** Held step name to the control-plane step whose completion lifts it. */
-export const HELD_BY: Readonly<Record<string, string>> = Object.fromEntries(
+export const HELD_BY: Readonly<
+  Partial<Record<ErasureStepName, ErasureStepName>>
+> = Object.fromEntries(
   END_USER_ERASURE_STEPS.flatMap((step) =>
     step.heldBy === undefined ? [] : [[step.name, step.heldBy]],
   ),
+);
+
+/**
+ * Same-environment predecessors per step, as the one graph the claim SQL
+ * reads: a step is claimable only when every earlier step is completed.
+ */
+export const STEP_PREREQUISITES: Readonly<
+  Partial<Record<ErasureStepName, readonly ErasureStepName[]>>
+> = Object.fromEntries(
+  END_USER_ERASURE_STEPS.map((step) => [step.name, step.after]),
 );
 
 interface StepState {
