@@ -9,6 +9,18 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.26.0] - 2026-12-16
+
+### Changed
+
+- `POST /v2/ielts/writing/micro-exercises/grade` now publishes
+  `data.comment` as a non-empty string (ADR-0146, ADR-0254 decision 15,
+  #2418). A provider `200` whose comment is empty is a soft fail like a
+  score outside 1–10: AIHUB answers `502 AI_SERVICE_CONTRACT_VIOLATION`,
+  spends no customer quota, and records the failed request without provider
+  usage. A well-formed grade always carries a comment, so no client that
+  handled a success is affected.
+
 ## [2.25.0] - 2026-12-15
 
 ### Added
