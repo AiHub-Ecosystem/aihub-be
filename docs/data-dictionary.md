@@ -815,7 +815,7 @@ Owner: `writing`
 | answersFormat     | String                  | @map("answers_format")                                                                           |
 | answers           | Json                    |                                                                                                  |
 | reportedScore     | Json?                   | @map("reported_score")                                                                           |
-| verifiedScore     | Json                    | @map("verified_score")                                                                           |
+| verifiedScore     | Json?                   | @map("verified_score")                                                                           |
 | aggregateTenths   | Int?                    | @map("aggregate_tenths")                                                                         |
 | gradeVerification | Json?                   | @map("grade_verification")                                                                       |
 | durationMs        | Int?                    | @map("duration_ms")                                                                              |
