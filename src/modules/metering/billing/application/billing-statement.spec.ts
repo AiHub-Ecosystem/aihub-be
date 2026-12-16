@@ -1,7 +1,9 @@
 import {
+  type BillingOrganizationTerms,
   BillingStatementError,
   type BillingStatementRepositoryPort,
   BillingStatementService,
+  type BillingUsageRow,
   type NewBillingAdjustment,
   buildBillingStatement,
   parseBillingMonth,
@@ -101,6 +103,158 @@ describe('buildBillingStatement', () => {
         closedTotal: 2,
         currentTotal: 0,
       },
+    ]);
+  });
+});
+
+describe('buildBillingStatement Hard stop cap (ADR-0260)', () => {
+  const row = (
+    operation: string,
+    billableResponses: number,
+    extra: Partial<BillingUsageRow> = {},
+  ): BillingUsageRow => ({
+    organizationId: 'org_a',
+    operation,
+    billableResponses,
+    billableBackgroundCompletions: 0,
+    billedUndeliveredRequests: 0,
+    quotaUnverified: 0,
+    excludedReplays: 0,
+    excludedFailures: 0,
+    excludedInternal: 0,
+    excludedNonProduction: 0,
+    ...extra,
+  });
+  const terms = (
+    organizationId: string,
+    monthlyRequestQuota: number | null,
+    hardStopOnQuota: boolean,
+  ): BillingOrganizationTerms => ({
+    organizationId,
+    monthlyRequestQuota,
+    hardStopOnQuota,
+  });
+  const statement = (
+    usage: readonly BillingUsageRow[],
+    organizations: readonly BillingOrganizationTerms[],
+  ) => buildBillingStatement(OCTOBER, usage, [], [], organizations);
+
+  it('caps a Hard stop Organization at its quota across operations and shows the excess', () => {
+    const result = statement(
+      [row('writing.task1.grade', 2), row('writing.task2.grade', 2)],
+      [terms('org_a', 3, true)],
+    );
+
+    // One Organization, one month: the second operation gets what is left.
+    expect(result.lines).toMatchObject([
+      {
+        operation: 'writing.task1.grade',
+        billableRequests: 2,
+        totalRequests: 2,
+      },
+      {
+        operation: 'writing.task2.grade',
+        billableRequests: 1,
+        totalRequests: 1,
+      },
+    ]);
+    expect(result.overQuota).toEqual([
+      {
+        organizationId: 'org_a',
+        quota: 3,
+        servedRequests: 4,
+        notBilledRequests: 1,
+      },
+    ]);
+  });
+
+  it('bills an Organization without Hard stop in full, over its quota', () => {
+    const result = statement(
+      [row('writing.task2.grade', 3)],
+      [terms('org_a', 2, false)],
+    );
+
+    expect(result.lines).toMatchObject([{ billableRequests: 3 }]);
+    expect(result.overQuota).toEqual([]);
+  });
+
+  it('bills a Hard stop Organization with a null quota in full', () => {
+    const result = statement(
+      [row('writing.task2.grade', 3)],
+      [terms('org_a', null, true)],
+    );
+
+    expect(result.lines).toMatchObject([{ billableRequests: 3 }]);
+    expect(result.overQuota).toEqual([]);
+  });
+
+  it('reports no excess when a Hard stop Organization is exactly at its quota', () => {
+    const result = statement(
+      [row('writing.task2.grade', 2)],
+      [terms('org_a', 2, true)],
+    );
+
+    expect(result.lines).toMatchObject([{ billableRequests: 2 }]);
+    expect(result.overQuota).toEqual([]);
+  });
+
+  it('counts background completions and quota_unverified usage before the cap', () => {
+    const result = statement(
+      [
+        row('writing.task2.grade', 1, {
+          billableBackgroundCompletions: 1,
+          quotaUnverified: 1,
+        }),
+      ],
+      [terms('org_a', 1, true)],
+    );
+
+    // The audit counts describe what was served; billable is what remains.
+    expect(result.lines).toMatchObject([
+      {
+        billableRequests: 1,
+        backgroundCompletionRequests: 1,
+        quotaUnverified: 1,
+      },
+    ]);
+    expect(result.overQuota).toMatchObject([{ notBilledRequests: 1 }]);
+  });
+
+  it('bills nothing when the quota is zero', () => {
+    const result = statement(
+      [row('writing.task2.grade', 2)],
+      [terms('org_a', 0, true)],
+    );
+
+    expect(result.lines).toMatchObject([
+      { billableRequests: 0, totalRequests: 0 },
+    ]);
+    expect(result.overQuota).toMatchObject([{ servedRequests: 2 }]);
+  });
+
+  it('adds an adjustment after the cap', () => {
+    const result = buildBillingStatement(
+      OCTOBER,
+      [row('writing.task2.grade', 3)],
+      [
+        {
+          id: 'badj_01J00000000000000000000001',
+          organizationId: 'org_a',
+          operation: 'writing.task2.grade',
+          requests: -1,
+          reason: 'disputed',
+          corrects: { requestIds: ['req_1'] },
+          actor: 'op',
+          actorSource: 'self_declared_operator',
+          createdAt: new Date(0),
+        },
+      ],
+      [],
+      [terms('org_a', 2, true)],
+    );
+
+    expect(result.lines).toMatchObject([
+      { billableRequests: 2, adjustmentRequests: -1, totalRequests: 1 },
     ]);
   });
 });

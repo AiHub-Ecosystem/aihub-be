@@ -129,6 +129,10 @@ const allowlist = new Map([
     'quota reconciliation by org',
   ],
   [
+    'src/modules/metering/billing/infrastructure/postgres-billing-statement.repository.ts::organizations',
+    'reads the quota and Hard stop a statement caps at (ADR-0260, #2433)',
+  ],
+  [
     'src/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository.ts::organizations',
     'read-only join of created_by_user_account_id for the grading-job metric Organization class (#2271, ADR-0159 amendment)',
   ],

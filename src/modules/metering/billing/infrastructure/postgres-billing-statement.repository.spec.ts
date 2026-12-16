@@ -49,7 +49,8 @@ describe('PostgresBillingStatementRepository actor provenance', () => {
           actor_source: 'legacy_unknown',
           closed_at: new Date('2026-11-01T00:00:00.000Z'),
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const client = {
       $transaction: jest.fn(
         async (work: (tx: { $queryRawUnsafe: typeof query }) => unknown) =>
@@ -69,6 +70,7 @@ describe('PostgresBillingStatementRepository actor provenance', () => {
     ]);
     expect(query.mock.calls[1]?.[0]).toContain('actor_source');
     expect(query.mock.calls[2]?.[0]).toContain('actor_source');
+    expect(query.mock.calls[3]?.[0]).toContain('organizations');
   });
 
   it('writes self-declared provenance for adjustment and month-close actors', async () => {
@@ -176,7 +178,7 @@ describe('PostgresBillingStatementRepository month lock and snapshot (#999)', ()
     expect($transaction.mock.calls[0]?.[1]).toMatchObject({
       isolationLevel: 'RepeatableRead',
     });
-    expect(events).toEqual(['read', 'read', 'read']);
+    expect(events).toEqual(['read', 'read', 'read', 'read']);
   });
 
   it('closes a month under the month lock, before reading and until it writes', async () => {
@@ -194,6 +196,7 @@ describe('PostgresBillingStatementRepository month lock and snapshot (#999)', ()
     });
     expect(events).toEqual([
       'lock org_acme:billing-month:2026-10',
+      'read',
       'read',
       'read',
       'read',

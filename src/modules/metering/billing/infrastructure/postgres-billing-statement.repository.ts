@@ -9,6 +9,7 @@ import {
   type BillingAdjustmentWriteResult,
   type BillingClosureRecord,
   type BillingMonth,
+  type BillingOrganizationTerms,
   type BillingSnapshot,
   type BillingStatementLine,
   type BillingStatementRepositoryPort,
@@ -86,6 +87,15 @@ const CLOSURES_SQL = `
   WHERE billing_month = $1::date
     AND ($2::text IS NULL OR organization_id = $2)
   ORDER BY organization_id, operation
+`;
+
+// The quota and Hard stop in force now cap this statement (ADR-0260); a
+// mid-month change stays with #1125.
+const ORGANIZATION_TERMS_SQL = `
+  SELECT id, monthly_request_quota, hard_stop_on_quota
+  FROM organizations
+  WHERE $1::text IS NULL OR id = $1
+  ORDER BY id
 `;
 
 function count(value: unknown, field: string): number {
@@ -302,6 +312,32 @@ async function readClosures(
   }));
 }
 
+async function readOrganizationTerms(
+  reader: Reader,
+  organizationId: string | undefined,
+): Promise<readonly BillingOrganizationTerms[]> {
+  const rows = await reader.$queryRawUnsafe<readonly Record<string, unknown>[]>(
+    ORGANIZATION_TERMS_SQL,
+    organizationId ?? null,
+  );
+  return rows.map((row) => {
+    const quota = row['monthly_request_quota'];
+    const hardStop = row['hard_stop_on_quota'];
+    if (
+      (quota !== null &&
+        (typeof quota !== 'number' || !Number.isSafeInteger(quota))) ||
+      typeof hardStop !== 'boolean'
+    ) {
+      throw internalError('billing field organization terms is invalid');
+    }
+    return {
+      organizationId: text(row['id'], 'id'),
+      monthlyRequestQuota: quota,
+      hardStopOnQuota: hardStop,
+    };
+  });
+}
+
 // One connection runs the reads in turn, so no `Promise.all` here.
 async function readSnapshot(
   reader: Reader,
@@ -311,7 +347,8 @@ async function readSnapshot(
   const usage = await readUsage(reader, month, organizationId);
   const adjustments = await readAdjustments(reader, month, organizationId);
   const closures = await readClosures(reader, month, organizationId);
-  return { usage, adjustments, closures };
+  const organizations = await readOrganizationTerms(reader, organizationId);
+  return { usage, adjustments, closures, organizations };
 }
 
 export class PostgresBillingStatementRepository

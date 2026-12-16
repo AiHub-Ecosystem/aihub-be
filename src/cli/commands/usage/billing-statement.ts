@@ -92,6 +92,19 @@ export function formatBillingStatement(
       );
     }
   }
+  // Served past a Hard stop quota, not billed (ADR-0260): shown for audit.
+  for (const over of statement.overQuota) {
+    out.push(
+      JSON.stringify({
+        event: 'billing_statement_over_quota',
+        month,
+        organization_id: over.organizationId,
+        quota: over.quota,
+        served_requests: over.servedRequests,
+        not_billed_requests: over.notBilledRequests,
+      }),
+    );
+  }
   for (const adjustment of statement.adjustments) {
     out.push(
       JSON.stringify({
@@ -144,6 +157,10 @@ export function formatBillingStatement(
       window_to: statement.month.to.toISOString(),
       organizations: new Set(statement.lines.map((l) => l.organizationId)).size,
       total_requests: statement.lines.reduce((s, l) => s + l.totalRequests, 0),
+      not_billed_requests: statement.overQuota.reduce(
+        (s, o) => s + o.notBilledRequests,
+        0,
+      ),
       differences: statement.differences.length,
     }),
   );
