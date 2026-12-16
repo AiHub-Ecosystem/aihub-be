@@ -131,7 +131,18 @@
     "decision": "docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md",
     "changes": [
       "response property `data/answers/patternProperties[^[1-9][0-9]*$]/` list-of-types was widened by adding types `array` to media type `application/json` of response `200`",
-      "the `data/answers/patternProperties[^[1-9][0-9]*$]/` response property's maxLength was unset from `2000` for the response status `200`"
+      "the `data/answers/patternProperties[^[1-9][0-9]*$]/` response property's maxLength was unset from `2000` for the response status `200`",
+      "added `subschema #1, subschema #2, subschema #3` to the `data` response property `anyOf` list for the response status `200`",
+      "the `data` response's property `type` changed from `object` to `any` for status `200`",
+      "removed the required property `data/answers` from the response with the `200` status",
+      "removed the required property `data/attempt_id` from the response with the `200` status",
+      "removed the required property `data/completed_at` from the response with the `200` status",
+      "removed the required property `data/duration_ms` from the response with the `200` status",
+      "removed the required property `data/exercise_id` from the response with the `200` status",
+      "removed the required property `data/reported_score` from the response with the `200` status",
+      "removed the required property `data/server_receipt_time` from the response with the `200` status",
+      "removed the required property `data/status` from the response with the `200` status",
+      "removed the required property `data/verified_score` from the response with the `200` status"
     ]
   }
 ]

@@ -38,6 +38,24 @@ out.
   needs non-blank alternatives (2.26.0 accepted none or a blank one). An
   attempt against a stored key with a blank alternative now fails with a
   server error instead of grading an empty answer as correct.
+### Added
+
+- `POST /v2/ielts/writing/practice-exercises/{exercise_id}/grades` grades one
+  question of a retained practice exercise and returns an immutable AIHUB
+  grade record (`grade_id`, `score` 1–10, `feedback`, `created_at`,
+  `answer_sha256`, `outcome`). The exercise belongs to the calling
+  Organization, Environment and End-User; a foreign or missing one is
+  `404`. The retained instruction, question, hints, sample answer, rubric
+  and note are the only grading inputs, an `Idempotency-Key` is required,
+  and a same-key retry replays the original grade (#2414, ADR-0254
+  decisions 11 and 14–18).
+- Practice attempt responses now report verification evidence:
+  `grade_verification` names the selected grade per question with a reason
+  for each unselected one, `aggregate_tenths` carries the half-up mean of
+  all questions' verified scores, and `verified_score` is the aggregate
+  when every question has an eligible grade or null otherwise. Edited
+  answers, unanswered questions and unavailable grades never produce a
+  verified aggregate, while `reported_score` stays separate (#2414).
 
 ## [2.26.0] - 2026-12-16
 
