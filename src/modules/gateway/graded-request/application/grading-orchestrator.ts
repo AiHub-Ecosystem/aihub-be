@@ -12,6 +12,7 @@ import type {
   OperationContractShape,
 } from '@/catalog/operations/operation-contract';
 import type { OperationId } from '@/catalog/operations/operation-id';
+import { withoutSubjectStamp } from '@/catalog/subject-scoped-replay';
 import { createRequestContext } from '@/common/request-context/request-context.factory';
 import {
   WritingV2StoredGradeResponseSchema,
@@ -25,7 +26,6 @@ import {
   type DispatchResult,
   type OperationDispatcherPort,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
-import { withoutSubjectStamp } from '@/modules/idempotency/application/idempotency-completion-storage';
 import type {
   IdempotencyServicePort,
   IdempotencyWorkContext,

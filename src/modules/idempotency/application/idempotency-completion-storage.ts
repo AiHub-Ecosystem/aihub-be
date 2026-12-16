@@ -1,15 +1,8 @@
 import {
-  OPERATION_CATALOG,
-  type OperationDef,
-} from '@/catalog/operations/operation-catalog';
-import { isOperationId } from '@/catalog/operations/operation-id';
-import {
-  PUBLIC_ROUTES,
-  type PublicRouteDef,
-  isPublicRouteId,
-} from '@/catalog/public-routes';
-import { AppError, internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
+  withSubjectStamp,
+  withoutSubjectStamp,
+} from '@/catalog/subject-scoped-replay';
+import { AppError } from '@/common/errors/app-error';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -61,49 +54,6 @@ async function sleep(ms: number): Promise<void> {
 
 const COMPLETION_RETRY_BASE_MS = 25;
 const COMPLETION_RETRY_MAX_MS = 250;
-
-/**
- * Whether this operation's stored replay names the End-User for subject
- * erasure. The catalog owns that knowledge beside each route.
- */
-function isSubjectScopedReplay(operation: string): boolean {
-  if (isOperationId(operation)) {
-    const def: OperationDef = OPERATION_CATALOG[operation];
-    return def.subjectScopedReplay === true;
-  }
-  if (isPublicRouteId(operation)) {
-    const route: PublicRouteDef = PUBLIC_ROUTES[operation];
-    return route.subjectScopedReplay === true;
-  }
-  return false;
-}
-
-/**
- * The body as persisted for a subject-scoped replay: it names the End-User so
- * subject erasure can find it (docs/privacy/personal-data-inventory.md,
- * #2259). Absence stays absent; anything else must be an object.
- */
-function withSubjectStamp(
-  operation: IdempotencyOperation,
-  body: unknown,
-  actorId: string,
-): unknown {
-  if (!isSubjectScopedReplay(operation) || body === undefined) return body;
-  if (!isRecord(body)) {
-    throw internalError('Subject-scoped replay body must be an object');
-  }
-  return { ...body, end_user_id: actorId };
-}
-
-/**
- * The body as returned to a caller: the persisted subject stamp is not part
- * of any published response, so every return path drops it.
- */
-export function withoutSubjectStamp(operation: string, body: unknown): unknown {
-  if (!isSubjectScopedReplay(operation) || !isRecord(body)) return body;
-  const { end_user_id: _stamp, ...published } = body;
-  return published;
-}
 
 export interface CompletionStorageInput {
   readonly organizationId: string | null;

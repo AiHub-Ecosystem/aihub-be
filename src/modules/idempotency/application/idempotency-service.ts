@@ -1,3 +1,4 @@
+import { withoutSubjectStamp } from '@/catalog/subject-scoped-replay';
 import {
   AppError,
   internalError,
@@ -10,7 +11,6 @@ import {
   CompletionStorage,
   CompletionStorageError,
   storageError,
-  withoutSubjectStamp,
 } from './idempotency-completion-storage';
 import {
   type IdempotencyEnvironment,
