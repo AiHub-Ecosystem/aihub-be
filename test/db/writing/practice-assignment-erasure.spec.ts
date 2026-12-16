@@ -83,4 +83,8 @@ describe('Writing practice assignment erasure', () => {
       { organization_id: OTHER, end_user_id: USER },
     ]);
   });
+
+  // A shared session key across subjects is impossible until #2280 makes the
+  // key composite (session_key is the primary key), so the DELETE's
+  // organization_id/end_user_id predicate is proven by the survivors above.
 });

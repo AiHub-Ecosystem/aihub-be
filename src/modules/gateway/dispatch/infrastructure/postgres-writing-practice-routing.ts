@@ -133,6 +133,7 @@ export class PostgresWritingPracticeRouting
            DELETE FROM writing_practice_session_assignments AS assignment
            USING candidates
            WHERE assignment.session_key = candidates.session_key
+             AND assignment.organization_id = $1 AND assignment.end_user_id = $2
            RETURNING assignment.session_key`,
           key.organizationId,
           key.endUserId,
