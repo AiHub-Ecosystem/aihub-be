@@ -7,6 +7,12 @@ import { Logger as PinoNestLogger } from 'nestjs-pino';
 
 import { isRecord } from '@/common/is-record';
 import {
+  CAPACITY_REFUSAL_RECORDER,
+  type CapacityRefusalRecorder,
+  PROCESS_PRESSURE,
+  type ProcessPressurePort,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
+import {
   SHEDDING_LEVEL,
   type SheddingLevelPort,
 } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
@@ -130,6 +136,14 @@ export async function bootstrap(): Promise<void> {
     },
     async (input) => {
       await meteringFinalizer.recordUndeliveredResponse(input);
+    },
+    {
+      pressure: app.get<ProcessPressurePort>(PROCESS_PRESSURE, {
+        strict: false,
+      }),
+      record: app.get<CapacityRefusalRecorder>(CAPACITY_REFUSAL_RECORDER, {
+        strict: false,
+      }),
     },
   );
 

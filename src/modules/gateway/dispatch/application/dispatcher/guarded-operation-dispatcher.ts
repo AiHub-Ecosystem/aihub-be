@@ -7,6 +7,7 @@ import type {
 } from '@/catalog/operations/operation-contract';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError, internalError } from '@/common/errors/app-error';
+import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -17,6 +18,10 @@ import type {
   OperationSuspensionPort,
   OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
+import type {
+  CapacityRefusalRecorder,
+  ProcessPressurePort,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { requireOperationEnabled } from '@/modules/gateway/admission/application/require-operation-enabled';
 import type {
   SandboxAdmission,
@@ -112,6 +117,8 @@ export class GuardedOperationDispatcher<
     private readonly authorizeTrial: TrialDispatchAuthorization | undefined,
     private readonly operationSuspension: OperationSuspensionPort,
     private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
+    private readonly pressure: ProcessPressurePort,
+    private readonly recordCapacityRefusal: CapacityRefusalRecorder,
   ) {}
 
   async dispatch<O extends keyof M>(
@@ -120,6 +127,23 @@ export class GuardedOperationDispatcher<
     context: RequestContext,
     onAiServiceAttemptSettled?: ObserveAiServiceAttempt,
   ): Promise<DispatchResult<M[O]['output']>> {
+    // The hook refuses best-effort HTTP work before this runs; this check also
+    // covers background work (Speaking jobs) with no HTTP request, and the
+    // race between the hook's read and this one. It runs before prepare,
+    // Sandbox reservation or any attempt so a refusal costs nothing.
+    if (this.pressure.hasActiveSignal()) {
+      // Bounded attribution, once: the hook refused HTTP callers already, so
+      // this path is background best-effort work or the race between the two
+      // reads. Every catalog operation dispatches, so it is best-effort.
+      this.recordCapacityRefusal('process_pressure', 'best-effort');
+      throw new AppError({
+        code: 'SERVICE_OVERLOADED',
+        message: 'Service is temporarily overloaded',
+        retryable: true,
+        retryAfterMs: outageRetryAfterMs(),
+        localRefusal: true,
+      });
+    }
     const prepared = await this.transport.prepare(operation, input, context);
     const reservation = await this.sandbox.admit(context);
 

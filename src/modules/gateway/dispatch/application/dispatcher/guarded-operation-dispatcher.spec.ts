@@ -86,6 +86,8 @@ describe('GuardedOperationDispatcher', () => {
       undefined,
       { isSuspended: async () => true },
       jest.fn(),
+      { hasActiveSignal: () => false },
+      () => undefined,
     );
 
     await expect(

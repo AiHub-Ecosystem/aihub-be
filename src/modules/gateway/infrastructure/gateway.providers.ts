@@ -17,6 +17,10 @@ import {
   type OperationSuspensionPort,
   type OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
+import {
+  CAPACITY_REFUSAL_RECORDER,
+  PROCESS_PRESSURE,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import {
   SANDBOX_DISPATCH_BUDGET,
@@ -25,6 +29,11 @@ import {
 import { SHEDDING_LEVEL } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { recordOperationSuspensionRefusal } from '@/modules/gateway/admission/infrastructure/operation-suspension/operation-suspension-metrics';
 import { PostgresOperationSuspension } from '@/modules/gateway/admission/infrastructure/operation-suspension/postgres-operation-suspension';
+import { recordCapacityRefusal } from '@/modules/gateway/admission/infrastructure/process-pressure/capacity-refusal-metrics';
+import {
+  type ProcessPressureGovernor,
+  createProcessPressureGovernor,
+} from '@/modules/gateway/admission/infrastructure/process-pressure/process-pressure-governor';
 import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
 import { RedisRateLimiter } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
@@ -228,6 +237,29 @@ export const GATEWAY_PROVIDERS: Provider[] = [
     inject: [REDIS_GATEWAY_CLIENT, appConfig.KEY],
   },
   {
+    provide: PROCESS_PRESSURE,
+    useFactory: (
+      configuration: ConfigType<typeof appConfig>,
+    ): ProcessPressureGovernor =>
+      createProcessPressureGovernor(
+        {
+          eventLoopEnterMs:
+            configuration.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS,
+          eventLoopExitMs:
+            configuration.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS,
+          heapEnterRatio: configuration.AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO,
+          heapExitRatio: configuration.AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO,
+          holdMs: configuration.AIHUB_PROCESS_PRESSURE_HOLD_MS,
+        },
+        configuration.AIHUB_PROCESS_PRESSURE_SAMPLE_MS,
+      ),
+    inject: [appConfig.KEY],
+  },
+  {
+    provide: CAPACITY_REFUSAL_RECORDER,
+    useValue: recordCapacityRefusal,
+  },
+  {
     provide: DownstreamCircuitBreakers,
     useFactory: (): DownstreamCircuitBreakers =>
       new DownstreamCircuitBreakers(),
@@ -254,6 +286,8 @@ export const GATEWAY_PROVIDERS: Provider[] = [
       { token: SANDBOX_TRIAL_DISPATCH_AUTHORIZATION, optional: true },
       OPERATION_SUSPENSION,
       OPERATION_SUSPENSION_REFUSAL_RECORDER,
+      PROCESS_PRESSURE,
+      CAPACITY_REFUSAL_RECORDER,
     ],
   },
   {

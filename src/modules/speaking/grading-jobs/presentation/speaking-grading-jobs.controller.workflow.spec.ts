@@ -75,6 +75,8 @@ describe('Speaking grading jobs HTTP flow', () => {
       undefined,
       { isSuspended: async () => false },
       () => undefined,
+      { hasActiveSignal: () => false },
+      () => undefined,
     );
     const worker = new ProcessSpeakingGradingJob({
       repository: harness.repository,

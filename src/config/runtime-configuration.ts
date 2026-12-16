@@ -24,6 +24,8 @@ interface RuntimeField {
   readonly format?: 'url' | 'uri' | 'hostname' | 'ip' | 'absolute-path';
   readonly minValue?: number;
   readonly maxValue?: number;
+  /** A number field that accepts fractions; every other number is an integer. */
+  readonly fractional?: boolean;
 }
 
 const MODES = ['development', 'test', 'staging', 'production'] as const;
@@ -134,6 +136,46 @@ const fields = {
   AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS: {
     kind: 'number',
     defaultValue: 300,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  // Zero enters mean disabled: the hook ships dark until #2423 publishes
+  // calibration and ADR-0255 is accepted (#2424).
+  AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS: {
+    kind: 'number',
+    defaultValue: 0,
+    minValue: 0,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS: {
+    kind: 'number',
+    defaultValue: 0,
+    minValue: 0,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO: {
+    kind: 'number',
+    fractional: true,
+    defaultValue: 0,
+    minValue: 0,
+    maxValue: 1,
+  },
+  AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO: {
+    kind: 'number',
+    fractional: true,
+    defaultValue: 0,
+    minValue: 0,
+    maxValue: 1,
+  },
+  AIHUB_PROCESS_PRESSURE_HOLD_MS: {
+    kind: 'number',
+    defaultValue: 20_000,
+    minValue: 1,
+    maxValue: 2_147_483_647,
+  },
+  AIHUB_PROCESS_PRESSURE_SAMPLE_MS: {
+    kind: 'number',
+    defaultValue: 1_000,
     minValue: 1,
     maxValue: 2_147_483_647,
   },
@@ -495,6 +537,12 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_SPEAKING_JOB_ORGANIZATION_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_ENVIRONMENT_BACKLOG_LIMIT',
     'AIHUB_SPEAKING_JOB_DURATION_ESTIMATE_SECONDS',
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS',
+    'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS',
+    'AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO',
+    'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
+    'AIHUB_PROCESS_PRESSURE_HOLD_MS',
+    'AIHUB_PROCESS_PRESSURE_SAMPLE_MS',
     'AIHUB_SANDBOX_TRIAL_ORGANIZATION_ID',
     'AIHUB_SANDBOX_TRIAL_APPROVED_MONTH',
     'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
@@ -636,8 +684,14 @@ export interface RuntimeConnectionConfiguration {
 }
 
 const propertySchema = (field: RuntimeField): TSchema => {
+  const bounds = {
+    ...(field.minValue === undefined ? {} : { minimum: field.minValue }),
+    ...(field.maxValue === undefined ? {} : { maximum: field.maxValue }),
+  };
   const defaults =
-    field.defaultValue === undefined ? {} : { default: field.defaultValue };
+    field.defaultValue === undefined
+      ? bounds
+      : { ...bounds, default: field.defaultValue };
   if (field.kind === 'number') {
     return Type.Optional(Type.Number(defaults));
   }
@@ -745,7 +799,9 @@ function loadRuntimeFieldGroup(
     } else if (field.kind === 'number') {
       value = Number(rawValue);
       if (
-        !Number.isSafeInteger(value) ||
+        !(field.fractional === true
+          ? Number.isFinite(value)
+          : Number.isSafeInteger(value)) ||
         value < (field.minValue ?? 1) ||
         (field.maxValue !== undefined && value > field.maxValue)
       ) {
@@ -959,6 +1015,7 @@ export function loadRuntimeConfiguration(
   validateLegacyContentBackendUrl(configuration, problems);
   validateWritingPracticePreview(configuration, problems);
   validateSandboxBudget(configuration, problems);
+  validateProcessPressure(configuration, problems);
   if (problems.length > 0) throw new RuntimeConfigurationError(problems);
   return Object.freeze(configuration);
 }
@@ -1158,6 +1215,32 @@ function validateSandboxBudget(
     problems.push(
       'AIHUB_SANDBOX_STANDING_MONTHLY_RESERVE',
       'AIHUB_SANDBOX_ENVIRONMENT_MONTHLY_LIMIT',
+    );
+  }
+}
+
+function validateProcessPressure(
+  config: RuntimeConfiguration,
+  problems: string[],
+): void {
+  if (
+    config.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS > 0 &&
+    config.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS >=
+      config.AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS
+  ) {
+    problems.push(
+      'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_EXIT_MS',
+      'AIHUB_PROCESS_PRESSURE_EVENT_LOOP_ENTER_MS',
+    );
+  }
+  if (
+    config.AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO > 0 &&
+    config.AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO >=
+      config.AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO
+  ) {
+    problems.push(
+      'AIHUB_PROCESS_PRESSURE_HEAP_EXIT_RATIO',
+      'AIHUB_PROCESS_PRESSURE_HEAP_ENTER_RATIO',
     );
   }
 }

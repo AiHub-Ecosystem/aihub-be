@@ -67,5 +67,7 @@ export function createHttpOperationDispatcher<
     undefined,
     { isSuspended: async () => false },
     () => undefined,
+    { hasActiveSignal: () => false },
+    () => undefined,
   );
 }

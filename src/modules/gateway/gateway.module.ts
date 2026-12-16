@@ -7,6 +7,10 @@ import {
   OPERATION_SUSPENSION,
   OPERATION_SUSPENSION_REFUSAL_RECORDER,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
+import {
+  CAPACITY_REFUSAL_RECORDER,
+  PROCESS_PRESSURE,
+} from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
 import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limiter.port';
 import { SHEDDING_LEVEL } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { SheddingGovernorScheduler } from '@/modules/gateway/admission/infrastructure/shedding/shedding-governor.scheduler';
@@ -56,6 +60,8 @@ export { PRODUCTION_ADAPTERS } from './infrastructure/gateway.providers';
     SuccessEnvelopeInterceptor,
     CONCURRENCY_LIMITER,
     SHEDDING_LEVEL,
+    PROCESS_PRESSURE,
+    CAPACITY_REFUSAL_RECORDER,
     SheddingGovernorScheduler,
   ],
 })
