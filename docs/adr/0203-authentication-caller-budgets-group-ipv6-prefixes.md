@@ -1,6 +1,6 @@
 # ADR-0203: Group IPv6 addresses for authentication caller budgets
 
-- Status: Accepted
+- Status: Accepted; the per-account decision deferred to #1097 is resolved by [ADR-0268](0268-delay-distributed-login-guessing-per-attempted-email.md)
 - Date: 2026-11-29
 - Related issue: [#2069](https://github.com/AiHub-Ecosystem/aihub-be/issues/2069)
 - Amends: [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md) for authentication caller IP dimensions
