@@ -1,9 +1,12 @@
 import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
+import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/application/subject-erasure.port';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/grading-jobs/application/erase-speaking-grading-jobs';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/grading/application/erase-speaking-result-ownership';
+import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import type { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import type { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import type {
   EndUserErasureStore,
   ErasureSubject,
@@ -26,20 +29,14 @@ export interface EndUserErasureSweepStore {
 
 export interface EndUserErasureStoreSteps {
   readonly idempotency: {
-    countPending(subject: ErasureSubject): Promise<number>;
-    eraseBatch(subject: ErasureSubject, limit: number): Promise<number>;
+    countPending: IdempotencySubjectErasurePort['countPending'];
+    eraseBatch: IdempotencySubjectErasurePort['eraseBatch'];
   };
   readonly chartUploads: {
-    execute(
-      subject: ErasureSubject,
-      limit: number,
-    ): Promise<{ readonly erased: number; readonly pending: number }>;
+    execute: EraseWritingChartUploads['execute'];
   };
   readonly speakingAudio: {
-    execute(
-      subject: ErasureSubject,
-      limit: number,
-    ): Promise<{ readonly erased: number; readonly pending: number }>;
+    execute: EraseSpeakingAudio['execute'];
   };
   readonly speakingJobs: {
     execute(
