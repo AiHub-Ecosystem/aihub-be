@@ -1,5 +1,4 @@
 import { parseRetryAfter } from '@/common/http/retry-after';
-import { isRecord } from '@/common/is-record';
 import type { ErasureSubject } from '@/modules/privacy/application/end-user-erasure.port';
 
 export type WritingErasureOutcome =
@@ -12,7 +11,6 @@ export type WritingErasureOutcome =
   | {
       readonly kind: 'action_required';
       readonly errorCode:
-        | 'erasure_disabled'
         | 'unauthorized'
         | 'not_configured'
         | 'unexpected_status';
@@ -63,23 +61,15 @@ export async function eraseWritingSubject(
     return { kind: 'action_required', errorCode: 'unauthorized' };
   }
   if (response.status === 503) {
-    const body: unknown = await response.json().catch(() => undefined);
-    const error =
-      isRecord(body) && isRecord(body['error']) ? body['error'] : {};
-    if (error['code'] === 'erasure_disabled') {
-      return { kind: 'action_required', errorCode: 'erasure_disabled' };
-    }
-    if (error['retryable'] === true) {
-      return {
-        kind: 'retry',
-        status: response.status,
-        retryAfterMs:
-          parseRetryAfter(
-            response.headers.get('Retry-After') ?? undefined,
-            new Date(),
-          ) ?? DEFAULT_RETRY_AFTER_MS,
-      };
-    }
+    return {
+      kind: 'retry',
+      status: response.status,
+      retryAfterMs:
+        parseRetryAfter(
+          response.headers.get('Retry-After') ?? undefined,
+          new Date(),
+        ) ?? DEFAULT_RETRY_AFTER_MS,
+    };
   }
   return { kind: 'action_required', errorCode: 'unexpected_status' };
 }
