@@ -1,4 +1,4 @@
-import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '../domain/speaking-audio-asset';
+import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureCandidate,

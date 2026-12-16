@@ -24,6 +24,12 @@ import {
   runnableSteps,
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
+import {
+  mergeEvidence,
+  outcomeErrorCode,
+  outcomeEvidence,
+  outcomeStatus,
+} from './end-user-erasure-evidence';
 
 const LEASE_SECONDS = 60;
 
@@ -153,6 +159,8 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   }
 
   async activeOrganizationExists(organizationId: string): Promise<boolean> {
+    // Identity imports this module for the erasure fence, so Privacy cannot
+    // import Identity without a module cycle; the check stays here.
     const rows = await queryRows<{ active: boolean }>(
       this.client,
       `SELECT EXISTS (
@@ -515,56 +523,4 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     );
     return status;
   }
-}
-
-function outcomeStatus(outcome: StepOutcome): ErasureStepStatus {
-  switch (outcome.kind) {
-    case 'completed':
-      return 'completed';
-    case 'progress':
-      return 'pending';
-    case 'unresolved':
-      return 'unresolved';
-    case 'action_required':
-      return 'action_required';
-    case 'held':
-      return 'held';
-    default: {
-      const never: never = outcome;
-      throw internalError(`Unknown erasure outcome ${String(never)}`);
-    }
-  }
-}
-
-function outcomeErrorCode(outcome: StepOutcome): string | null {
-  return outcome.kind === 'unresolved' || outcome.kind === 'action_required'
-    ? outcome.errorCode
-    : null;
-}
-
-function outcomeEvidence(outcome: StepOutcome): Record<string, unknown> {
-  return outcome.kind === 'completed' || outcome.kind === 'progress'
-    ? outcome.evidence
-    : {};
-}
-
-/** Keeps per-batch counts and the latest non-count reason across claims (D6). */
-function mergeEvidence(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> =
-    typeof previous === 'object' &&
-    previous !== null &&
-    !Array.isArray(previous)
-      ? { ...(previous as Record<string, unknown>) }
-      : {};
-  for (const [key, value] of Object.entries(next)) {
-    const prior = merged[key];
-    merged[key] =
-      typeof value === 'number' && typeof prior === 'number'
-        ? prior + value
-        : value;
-  }
-  return merged;
 }

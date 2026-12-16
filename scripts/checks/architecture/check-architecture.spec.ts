@@ -1909,7 +1909,7 @@ describe('cross-module table access', () => {
       'organization_invitations: auth + identity',
       // Metering and Gateway read Organization policy for durable admission.
       // ADR-0222 keeps creator and grant state in the control plane.
-      'organizations: gateway + identity + metering + speaking',
+      'organizations: gateway + identity + metering + privacy + speaking',
       // #510 (ADR-0257): Metering recovers missing usage from evidence
       // stored with Speaking grading jobs.
       'speaking_grading_jobs: metering + speaking',

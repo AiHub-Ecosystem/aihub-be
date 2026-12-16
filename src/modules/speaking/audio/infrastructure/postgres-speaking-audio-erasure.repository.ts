@@ -2,6 +2,7 @@ import type {
   SpeakingAudioErasureCandidate,
   SpeakingAudioErasureRepositoryPort,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
+import { SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import {
   SpeakingAudioUploadRepositorySupport,
   requiredEnvironment,
@@ -96,7 +97,8 @@ export class PostgresSpeakingAudioErasureRepository
              WHERE r.asset_id = i.id AND r.organization_id = i.organization_id
                AND r.status = 'active' AND r.expires_at > $7
            )
-           AND (status <> 'open' OR expires_at + interval '5 minutes' <= $7)
+           AND (status <> 'open'
+             OR expires_at + ($8 * interval '1 second') <= $7)
          RETURNING id`,
         candidate.assetId,
         candidate.organizationId,
@@ -105,6 +107,7 @@ export class PostgresSpeakingAudioErasureRepository
         candidate.objectKey,
         candidate.status,
         now,
+        SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS,
       );
       return rows.length === 1;
     });
