@@ -76,8 +76,9 @@ chmod 755 "$bin_dir"/*
 
 export PATH="$bin_dir:$PATH" HOME="$home_dir"
 export APP_DIR="$test_root/app"
-mkdir -p "$APP_DIR/scripts/ops/blue-green"
+mkdir -p "$APP_DIR/scripts/ops/blue-green" "$APP_DIR/scripts/ops/host-jobs"
 cp "$repository_root/scripts/ops/blue-green/route-withdrawal.sh" "$APP_DIR/scripts/ops/blue-green/"
+cp "$repository_root/scripts/ops/host-jobs/restore-fence-guard.sh" "$APP_DIR/scripts/ops/host-jobs/"
 export FAKE_DOCKER_CALLS="$test_root/docker-calls" FAKE_PS="$test_root/ps" FAKE_EVENTS="$test_root/events"
 export FAKE_KERNEL="$test_root/kernel"
 rev=0123456789abcdef0123456789abcdef01234567
@@ -246,6 +247,7 @@ assert_not_contains "$prom" 'knownKeyAAAAAAAA'
 
 assert_not_contains "$FAKE_DOCKER_CALLS" '/health'
 sed "s|/etc/nginx/conf.d/aihub-api.conf|$test_root/api.conf|g" "$script" >"$test_root/watchdog.sh"
+cp "$repository_root/scripts/ops/host-jobs/restore-fence-guard.sh" "$test_root/restore-fence-guard.sh"
 script="$test_root/watchdog.sh"
 printf 'AIHUB_ROUTE_WITHDRAWAL_PRODUCTION_ENABLED=true\n' >"$APP_DIR/.env.production"
 printf 'proxy_pass http://127.0.0.1:3021;\n' >"$test_root/api.conf"
@@ -283,4 +285,14 @@ route_calls="$(wc -l <"$FAKE_ROUTE_CALLS")"
 FAKE_DEPLOY_LOCK_BUSY=1 bash "$script"
 assert_lines "$FAKE_DOCKER_CALLS" '^restart ' "$((restart_calls + 1))"
 [[ "$(wc -l <"$FAKE_ROUTE_CALLS")" == "$route_calls" ]] || { echo 'busy deploy lock did not skip route step' >&2; exit 1; }
+# While the restore fence holds, the watchdog restarts nothing (#2436).
+: >"$APP_DIR/.aihub-restore-fence"
+restart_calls="$(grep -c '^restart ' "$FAKE_DOCKER_CALLS")"
+if bash "$script" >"$test_root/fence.out" 2>&1; then
+  echo 'watchdog ran while the restore fence held' >&2; exit 1
+fi
+assert_contains "$test_root/fence.out" 'restore fence'
+assert_lines "$FAKE_DOCKER_CALLS" '^restart ' "$restart_calls"
+rm "$APP_DIR/.aihub-restore-fence"
+
 printf 'container-watchdog spec passed\n'

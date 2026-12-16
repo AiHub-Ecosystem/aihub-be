@@ -48,6 +48,10 @@ rollback_compose_file=docker-compose.production.yml
 skip_candidate_pull=false
 
 cd "$APP_DIR"
+# While a restore fence holds, no deployment starts app slots against a
+# database being restored (#2436).
+source scripts/ops/host-jobs/restore-fence-guard.sh
+aihub_refuse_if_restore_fenced || exit 1
 source scripts/ops/blue-green/rate-counter-cutover.sh
 source scripts/ops/blue-green/route-withdrawal.sh
 mkdir -p "$STATE_DIR"

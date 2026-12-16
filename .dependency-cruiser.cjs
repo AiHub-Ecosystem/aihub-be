@@ -358,6 +358,34 @@ function cliSpeakingAvatarFacadeRule() {
 }
 
 /**
+ * #2436: recovery commands run in one-off containers through the CLI
+ * dispatcher while every app slot is fenced. Only the HTTP bootstrap
+ * creates the Nest application, and its module init starts pollers and
+ * schedulers, so the Operator CLI must never reach the application module,
+ * the Nest factory, or a scheduler file: importing one would let a
+ * recovery command start background work behind the fence.
+ */
+function cliNoBootstrapRule() {
+  return {
+    name: 'no-cli-bootstrap-import',
+    severity: 'error',
+    comment:
+      'The Operator CLI imports neither the application module, the Nest factory/bootstrap, nor any scheduler (#2436): a one-off recovery container runs the CLI dispatcher with no HTTP bootstrap, so no poller or timer can start there.',
+    from: { path: '^src/cli/', pathNot: '[.]spec[.]ts$' },
+    to: {
+      path: [
+        '^src/main[.]ts$',
+        '^src/app[.]module[.]ts$',
+        'node_modules/@nestjs/core',
+        // Any scheduler file, whatever its name shape
+        // (x.scheduler.ts, speaking-grading-job-sweep-scheduler.ts).
+        '^src/.*scheduler[^/]*[.]ts$',
+      ],
+    },
+  };
+}
+
+/**
  * Runtime source outside Auth has consumers that are not business modules,
  * such as contracts and OpenAPI. They use Auth's root facade and declared
  * module seams. The Operator CLI keeps its separate composition-root rule,
@@ -622,6 +650,7 @@ module.exports = {
     crossModuleRule(),
     cliRule(),
     cliSpeakingAvatarFacadeRule(),
+    cliNoBootstrapRule(),
   ],
   options: {
     tsPreCompilationDeps: true,

@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# Exercises scripts/ops/backups/restore-fence.sh with stubbed sudo, docker,
+# curl, and the host-job installer / backup job: fence writes the marker and
+# stops only the running app slots, waive-only steps refuse to record,
+# waive requires a reason, and lift refuses on a missing step, inside the
+# 960 s wait, and on wrong replication-slot state before it reopens
+# (#2436). The shared Restore point helper is exercised through the guard.
+set -uo pipefail
+
+repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+script="$repository_root/scripts/ops/backups/restore-fence.sh"
+test_root="$(mktemp -d)"
+trap 'rm -rf -- "$test_root"' EXIT
+
+bin_dir="$test_root/bin"
+home_dir="$test_root/home"
+app_dir="$test_root/app"
+mkdir -p "$bin_dir" "$home_dir" \
+  "$app_dir/scripts/ops/host-jobs" "$app_dir/scripts/ops/backups"
+: >"$app_dir/.env.production"
+
+assert_contains() {
+  grep -Fq -- "$2" "$1" || { printf 'expected %s to contain: %s\n' "$1" "$2" >&2; cat "$1" >&2; exit 1; }
+}
+assert_not_contains() {
+  if grep -Fq -- "$2" "$1"; then printf 'expected %s not to contain: %s\n' "$1" "$2" >&2; exit 1; fi
+}
+expect_failure() {
+  local description=$1
+  shift
+  "$@" >"$test_root/last.out" 2>"$test_root/last.err"
+  local code=$?
+  [[ "$code" != 0 ]] || { printf 'expected failure: %s\n' "$description" >&2; cat "$test_root/last.out" >&2; exit 1; }
+}
+
+cat >"$bin_dir/sudo" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == -n ]] && shift
+exec "$@"
+STUB
+# docker compose ... ps --status running --services -> fake running services
+# docker exec <container> sh -c <script> sh <db> <sql> -> fake slot counts,
+# keyed on the SQL like the real cluster-wide pg_replication_slots view.
+cat >"$bin_dir/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_DOCKER_CALLS"
+if [[ "$1" == exec ]]; then
+  sql="${*: -1}"
+  if [[ "$sql" == *pg_database* ]]; then
+    printf '%s\n' "${FAKE_PRE_RESTORE_EXISTS:-0}"
+  elif [[ "$sql" == *"_pre_restore'"* ]]; then
+    printf '%s\n' "${FAKE_SLOTS_PRE_RESTORE:-0}"
+  else
+    printf '%s\n' "${FAKE_SLOTS_LIVE:-1}"
+  fi
+  exit 0
+fi
+if [[ " $* " == *" ps "* ]]; then
+  cat "$FAKE_RUNNING_SERVICES"
+  exit 0
+fi
+exit 0
+STUB
+cat >"$bin_dir/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_CURL_CALLS"
+printf 'ok\n'
+STUB
+cat >"$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_INSTALLER_CALLS"
+STUB
+cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_BACKUP_CALLS"
+STUB
+chmod 755 "$bin_dir"/* "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
+  "$app_dir/scripts/ops/backups/backup-postgres.sh"
+
+cat >"$test_root/running-services" <<'SERVICES'
+app
+app-sandbox
+vault-agent
+aihub-postgres
+SERVICES
+
+run_fence() {
+  PATH="$bin_dir:$PATH" HOME="$home_dir" APP_DIR="$app_dir" \
+    AIHUB_RESTORE_LOG="$test_root/restore.log" \
+    FAKE_DOCKER_CALLS="$test_root/docker.calls" \
+    FAKE_CURL_CALLS="$test_root/curl.calls" \
+    FAKE_INSTALLER_CALLS="$test_root/installer.calls" \
+    FAKE_BACKUP_CALLS="$test_root/backup.calls" \
+    FAKE_RUNNING_SERVICES="$test_root/running-services" \
+    bash "$script" "$@"
+}
+marker="$app_dir/.aihub-restore-fence"
+: >"$test_root/docker.calls"; : >"$test_root/curl.calls"
+: >"$test_root/installer.calls"; : >"$test_root/backup.calls"
+: >"$test_root/restore.log"
+
+# The shared Restore point helper parses the dump object stamp (#2436).
+source "$repository_root/scripts/ops/backups/restore-point.sh"
+expected_epoch="$(date -u -d '2026-12-16T05:47:00Z' +%s)"
+[[ "$(aihub_restore_point_epoch 'aihub_sandbox-20261216T054700Z.dump.age')" == "$expected_epoch" ]] || {
+  echo 'restore point epoch mismatch' >&2; exit 1;
+}
+[[ "$(aihub_restore_point_iso "$expected_epoch")" == '2026-12-16T05:47:00Z' ]] || {
+  echo 'restore point iso mismatch' >&2; exit 1;
+}
+if aihub_restore_point_epoch 'no-stamp-here.dump.age' >/dev/null 2>&1; then
+  echo 'restore point helper accepted an object without a stamp' >&2; exit 1
+fi
+
+# No marker yet: status is informational, record and lift refuse.
+run_fence status >"$test_root/last.out" 2>&1
+assert_contains "$test_root/last.out" 'no restore fence'
+expect_failure 'record without a fence' \
+  run_fence record session-token-reset
+assert_contains "$test_root/last.err" 'no restore fence'
+expect_failure 'lift without a fence' run_fence lift
+
+# Fence: marker written, schedule suspended, only running app slots stopped.
+run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+[[ -s "$marker" ]] || { echo 'fence wrote no marker' >&2; exit 1; }
+assert_contains "$marker" 'services=app app-sandbox'
+assert_contains "$marker" 'writers_stopped_epoch='
+assert_contains "$test_root/installer.calls" 'suspend'
+assert_contains "$test_root/docker.calls" ' stop app app-sandbox'
+assert_not_contains "$test_root/docker.calls" 'vault-agent'
+assert_not_contains "$test_root/docker.calls" 'aihub-postgres'
+expect_failure 'fence twice' run_fence fence
+assert_contains "$test_root/last.err" 'already'
+
+# Status names the recorded services and every missing step.
+run_fence status >"$test_root/last.out" 2>&1
+assert_contains "$test_root/last.out" 'services=app app-sandbox'
+assert_contains "$test_root/last.out" 'step session-token-reset: missing'
+assert_contains "$test_root/last.out" 'step restore-evidence: missing'
+
+# Steps whose command does not exist yet (#2438-#2440) can only be waived.
+expect_failure 'record restore-evidence' run_fence record restore-evidence
+assert_contains "$test_root/last.err" 'waive'
+expect_failure 'record baseline-capture' run_fence record baseline-capture
+expect_failure 'record unknown step' run_fence record no-such-step
+assert_contains "$test_root/last.err" 'unknown'
+expect_failure 'waive without a reason' run_fence waive session-token-reset
+assert_contains "$test_root/last.err" 'reason'
+
+run_fence waive restore-evidence --reason 'restore:evidence ships in #2440' \
+  >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+assert_contains "$marker" 'step.restore-evidence.status=waived'
+assert_contains "$marker" 'step.restore-evidence.reason=restore:evidence ships in #2440'
+assert_contains "$test_root/restore.log" 'waived step=restore-evidence'
+assert_contains "$test_root/restore.log" 'restore:evidence ships in #2440'
+
+run_fence record session-token-reset >/dev/null 2>&1 || exit 1
+run_fence record closed-account-reerase >/dev/null 2>&1 || exit 1
+run_fence record identity-cache-purge >/dev/null 2>&1 || exit 1
+run_fence record restore-validate-swap --restore-point 20261216T054700Z \
+  >/dev/null 2>&1 || exit 1
+assert_contains "$marker" 'restore_point=2026-12-16T05:47:00Z'
+run_fence status >"$test_root/last.out" 2>&1
+assert_contains "$test_root/last.out" 'step session-token-reset: recorded'
+assert_contains "$test_root/last.out" 'step restore-evidence: waived'
+
+# Lift refuses inside the 960 s User Access JWT wait (900 s + 60 s skew).
+: >"$test_root/docker.calls"
+expect_failure 'lift inside 960s' run_fence lift
+assert_contains "$test_root/last.err" '960'
+assert_not_contains "$test_root/docker.calls" ' start '
+[[ -e "$marker" ]] || { echo 'a refused lift removed the marker' >&2; exit 1; }
+
+# Pretend the writers stopped 600 s after the Restore point, long ago.
+writers_epoch=$((expected_epoch + 600))
+writers_iso="$(date -u -d "@$writers_epoch" +%FT%TZ)"
+sed -i \
+  -e "s/^writers_stopped_epoch=.*/writers_stopped_epoch=$writers_epoch/" \
+  -e "s/^writers_stopped_time=.*/writers_stopped_time=$writers_iso/" "$marker"
+
+# Lift refuses while mandatory steps are missing.
+: >"$test_root/docker.calls"
+expect_failure 'lift with missing steps' run_fence lift
+assert_contains "$test_root/last.err" 'baseline-capture'
+assert_not_contains "$test_root/docker.calls" ' start '
+
+run_fence waive baseline-capture --reason 'restore:evidence ships in #2440' >/dev/null 2>&1 || exit 1
+run_fence waive restore-reapply --reason 'restore:reapply ships in #2438' >/dev/null 2>&1 || exit 1
+run_fence waive email-restore-recover --reason 'email:restore-recover ships in #2439' >/dev/null 2>&1 || exit 1
+
+# Lift refuses while a live database lacks its replication slot.
+export FAKE_SLOTS_LIVE=0
+expect_failure 'lift with wrong slot state' run_fence lift
+unset FAKE_SLOTS_LIVE
+assert_contains "$test_root/last.err" 'replication slot'
+
+# A complete lift starts exactly the recorded services, waits for health,
+# removes the marker, restores the schedule, backs up, and logs the
+# measured loss window and downtime.
+: >"$test_root/docker.calls"; : >"$test_root/curl.calls"
+: >"$test_root/installer.calls"; : >"$test_root/backup.calls"
+export FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
+run_fence lift >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+unset FAKE_SLOTS_LIVE FAKE_SLOTS_PRE_RESTORE FAKE_PRE_RESTORE_EXISTS
+assert_contains "$test_root/docker.calls" ' start app app-sandbox'
+assert_contains "$test_root/curl.calls" '/health'
+[[ ! -e "$marker" ]] || { echo 'a successful lift kept the marker' >&2; exit 1; }
+assert_contains "$test_root/installer.calls" 'restore'
+[[ -s "$test_root/backup.calls" ]] || { echo 'lift ran no backup' >&2; exit 1; }
+assert_contains "$test_root/restore.log" 'restore_point=2026-12-16T05:47:00Z'
+assert_contains "$test_root/restore.log" 'loss_window_seconds=600'
+grep -Eq 'downtime_seconds=[0-9]+' "$test_root/restore.log" || {
+  echo 'lift log has no downtime' >&2; cat "$test_root/restore.log" >&2; exit 1;
+}
+assert_contains "$test_root/restore.log" 'waived_steps=baseline-capture'
+
+printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, restore point helper\n'

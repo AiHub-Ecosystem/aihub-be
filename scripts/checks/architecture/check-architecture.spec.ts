@@ -98,6 +98,9 @@ const nonModuleRule = rules.find(
 const cliSpeakingAvatarRule = rules.find(
   (rule) => rule.name === 'no-cli-speaking-avatar-infrastructure-import',
 );
+const cliBootstrapRule = rules.find(
+  (rule) => rule.name === 'no-cli-bootstrap-import',
+);
 const gatewayIdentityRule = rules.find(
   (rule) => rule.name === 'no-gateway-identity-import',
 );
@@ -1447,6 +1450,46 @@ describe('Identity feature import boundary (#1528)', () => {
       false,
     );
     expect(matches(toPath, 'src/common/http/request-path.ts')).toBe(false);
+  });
+});
+
+describe('CLI never reaches the HTTP bootstrap or a scheduler (#2436)', () => {
+  it('reads the rule from the config', () => {
+    expect(cliBootstrapRule?.severity).toBe('error');
+    expect(
+      matches(
+        cliBootstrapRule?.from.path ?? '',
+        'src/cli/sweeps/usage-prune.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(cliBootstrapRule?.from.path ?? '', 'src/common/foo.ts'),
+    ).toBe(false);
+  });
+
+  it('covers the application module, the Nest factory, and every scheduler', () => {
+    const toPath = cliBootstrapRule?.to.path ?? [];
+
+    expect(matches(toPath, 'src/app.module.ts')).toBe(true);
+    expect(matches(toPath, 'src/main.ts')).toBe(true);
+    expect(matches(toPath, 'node_modules/@nestjs/core/nest-factory.js')).toBe(
+      true,
+    );
+    expect(
+      matches(
+        toPath,
+        'src/modules/speaking/grading-jobs/speaking-grading-job-sweep-scheduler.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(
+        toPath,
+        'src/modules/metering/usage-recording/usage-recording.scheduler.ts',
+      ),
+    ).toBe(true);
+    expect(
+      matches(toPath, 'src/cli/clients/operator/operator-auth-client.ts'),
+    ).toBe(false);
   });
 });
 

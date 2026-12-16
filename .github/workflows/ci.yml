@@ -606,6 +606,9 @@ jobs:
       - name: Exercise the Postgres backup job with stubs
         run: bash scripts/ops/backups/backup-postgres.spec.sh
 
+      - name: Exercise the restore fence with stubs
+        run: bash scripts/ops/backups/restore-fence.spec.sh
+
       - name: Exercise the external port probe with stubs
         run: bash scripts/ops/monitoring/probe-public-ports.spec.sh
 

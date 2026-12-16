@@ -30,10 +30,11 @@ STATE_DIR="$test_root/app/.aihub-deploy-state"
 
 setup_app() {
   local app="$test_root/app"
-  mkdir -p "$app/scripts/ops/blue-green" "$app/ops/nginx" "$app/ops/logs" \
+  mkdir -p "$app/scripts/ops/blue-green" "$app/scripts/ops/host-jobs" "$app/ops/nginx" "$app/ops/logs" \
     "$test_root/bin" "$test_root/staging" "$HOME"
   cp scripts/ops/blue-green/blue-green-host.sh scripts/ops/blue-green/rate-counter-cutover.sh \
     scripts/ops/blue-green/route-withdrawal.sh "$app/scripts/ops/blue-green/"
+  cp scripts/ops/host-jobs/restore-fence-guard.sh "$app/scripts/ops/host-jobs/"
   cp ops/nginx/aihub-api.conf ops/nginx/00-aihub-log-format.conf \
     ops/nginx/aihub-access-logrotate "$app/ops/nginx/"
   cp ops/logs/30-aihub-app-logs.conf ops/logs/aihub-app-logrotate "$app/ops/logs/"

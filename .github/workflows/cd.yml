@@ -316,13 +316,16 @@ jobs:
           scp "${scp_opts[@]}" \
             scripts/ops/host-jobs/install-host-jobs.sh \
             scripts/ops/host-jobs/finish-host-jobs.sh \
+            scripts/ops/host-jobs/restore-fence-guard.sh \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-candidate/"
           ssh "${ssh_opts[@]}" "$target" "APP_DIR=$app_dir_arg bash -se" <<'REMOTE'
           set -euo pipefail
           chmod 755 "$APP_DIR/.aihub-host-jobs-candidate/install-host-jobs.sh" \
             "$APP_DIR/.aihub-host-jobs-candidate/finish-host-jobs.sh"
+          chmod 644 "$APP_DIR/.aihub-host-jobs-candidate/restore-fence-guard.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/install-host-jobs.sh"
           test -s "$APP_DIR/.aihub-host-jobs-candidate/finish-host-jobs.sh"
+          test -s "$APP_DIR/.aihub-host-jobs-candidate/restore-fence-guard.sh"
           REMOTE
 
       - name: Log in to GHCR on VPS
@@ -425,13 +428,18 @@ jobs:
             "$target:$VPS_APP_DIR/scripts/ops/logs/"
           scp "${scp_opts[@]}" \
             scripts/ops/backups/backup-postgres.sh \
+            scripts/ops/backups/restore-fence.sh \
             scripts/ops/backups/restore-postgres-rehearsal.sh \
             "$target:$VPS_APP_DIR/scripts/ops/backups/"
           scp "${scp_opts[@]}" \
             scripts/ops/host-jobs/container-watchdog.sh \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-sync-candidate/"
           scp "${scp_opts[@]}" \
+            scripts/ops/host-jobs/restore-fence-guard.sh \
+            "$target:$VPS_APP_DIR/scripts/ops/host-jobs/"
+          scp "${scp_opts[@]}" \
             scripts/ops/host-jobs/host-scheduled-job.sh \
+            scripts/ops/host-jobs/restore-fence-guard.sh \
             ops/host-jobs/aihub.crontab \
             "$target:$VPS_APP_DIR/.aihub-host-jobs-candidate/"
           scp "${scp_opts[@]}" \
@@ -464,9 +472,13 @@ jobs:
           chmod 755 "$APP_DIR/scripts/ops/logs/request-log-lookup.sh" \
             "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"
           chmod 755 "$APP_DIR/scripts/ops/backups/backup-postgres.sh" \
+            "$APP_DIR/scripts/ops/backups/restore-fence.sh" \
             "$APP_DIR/scripts/ops/backups/restore-postgres-rehearsal.sh"
+          chmod 644 "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/docker-compose.production.yml"
           test -s "$APP_DIR/scripts/ops/backups/backup-postgres.sh"
+          test -s "$APP_DIR/scripts/ops/backups/restore-fence.sh"
+          test -s "$APP_DIR/scripts/ops/host-jobs/restore-fence-guard.sh"
           test -s "$APP_DIR/scripts/ops/logs/request-log-lookup.sh"
           test -s "$APP_DIR/scripts/ops/logs/prune-deploy-log-snapshots.sh"
           test -s "$APP_DIR/.aihub-host-jobs-sync-candidate/container-watchdog.sh"

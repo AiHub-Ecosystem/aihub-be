@@ -29,6 +29,11 @@ readonly AGENT_ERROR_WINDOW_SECONDS=600
 readonly WATCHED_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b vault-agent '
 readonly RESTARTABLE_SERVICES=' app app-slot-b app-sandbox app-sandbox-slot-b '
 readonly APP_DIR="${APP_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# While a restore fence holds, the watchdog must not restart stopped apps (#2436).
+# shellcheck disable=SC1090
+source "$SCRIPT_DIR/restore-fence-guard.sh"
+aihub_refuse_if_restore_fenced || exit 1
 
 # A route change prints the whole nginx apply transcript; keep it only on failure.
 run_route_command() {
