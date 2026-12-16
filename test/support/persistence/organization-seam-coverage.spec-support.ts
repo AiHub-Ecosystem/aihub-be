@@ -401,6 +401,11 @@ export const groups: readonly Group[] = [
           organizationId: ORG,
           environment: 'production',
         }),
+      countLiveByEndUser: (client) =>
+        speakingGradingJobs(client).countLiveByEndUser({
+          organizationId: ORG,
+          endUserId: gradingJob.endUserId,
+        }),
       settleQuotaReservation: (client) =>
         speakingGradingJobs(client).settleQuotaReservation({
           jobId: gradingJob.jobId,

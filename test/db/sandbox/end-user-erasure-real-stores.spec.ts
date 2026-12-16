@@ -20,6 +20,7 @@ import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 const ORG = 'org_real_store_erasure';
 const OTHER_ORG = 'org_real_store_erasure_other';
 const SUBJECT = { organizationId: ORG, endUserId: 'learner-real' };
+const OTHER_USER = { organizationId: ORG, endUserId: 'learner-real-other' };
 const SAME_ID_OTHER_ORG = {
   organizationId: OTHER_ORG,
   endUserId: 'learner-real',
@@ -270,5 +271,33 @@ describe('end-user erasure sweep with real stores', () => {
       `SELECT actor_id FROM usage_records WHERE request_id = 'req_late'`,
     );
     expect(after.rows).toEqual([{ actor_id: null }]);
+  });
+
+  it('keeps another subject row for the usage store', async () => {
+    await store.start({
+      ...SUBJECT,
+      reason: 'survival',
+      requestedBy: 'operator',
+    });
+    await pool.query(
+      `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+       VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)
+       ON CONFLICT DO NOTHING`,
+      [`ak_${ORG}`, ORG],
+    );
+    await pool.query(
+      `INSERT INTO usage_records (
+         request_id, organization_id, api_key_id, actor_id, service,
+         operation, environment, outcome, http_status, billable_requests,
+         metering_status, total_ms, created_at)
+       VALUES ('req_other_user', $1, $2, $3, 'writing', 'writing.task2.grade',
+         'production', 'success', 200, 1, 'complete', 10, now())`,
+      [ORG, `ak_${ORG}`, OTHER_USER.endUserId],
+    );
+    await sweepAll(steps(), ['production']);
+    const kept = await pool.query<{ actor_id: string | null }>(
+      `SELECT actor_id FROM usage_records WHERE request_id = 'req_other_user'`,
+    );
+    expect(kept.rows).toEqual([{ actor_id: OTHER_USER.endUserId }]);
   });
 });
