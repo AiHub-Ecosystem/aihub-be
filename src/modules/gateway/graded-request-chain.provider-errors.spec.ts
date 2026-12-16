@@ -462,9 +462,13 @@ describe('graded request chain', () => {
 
     const replay = await submit('attempt-http-first', 'increases');
     expect(replay.statusCode).toBe(200);
-    expect(replay.json<{ data: unknown }>().data).toEqual(
-      first.json<{ data: unknown }>().data,
-    );
+    // The replay is decoded against the published contract, which drops the
+    // stored subject stamp; every published member is the original response.
+    const { end_user_id: storedEndUserId, ...firstData } = first.json<{
+      data: Record<string, unknown>;
+    }>().data as Record<string, unknown> & { end_user_id?: string };
+    expect(storedEndUserId).toBeDefined();
+    expect(replay.json<{ data: unknown }>().data).toEqual(firstData);
     expect(harness.practiceAttempts.attemptCount).toBe(1);
 
     const conflict = await submit('attempt-http-first', 'decrease');

@@ -711,7 +711,12 @@ describe('writing practice exercises (real Postgres)', () => {
       ...shortInput(exerciseId, answer, 'select-key'),
       requestId: 'req-select-replay',
     });
-    expect(replay).toEqual(first);
+    // The first response is the stored body, which names the End-User for
+    // subject erasure; the replay returns the work result without it.
+    const { end_user_id: storedEndUserId, ...replayed } =
+      first as typeof first & { end_user_id?: string };
+    expect(storedEndUserId).toBe(END_USER_ID);
+    expect(replay).toEqual(replayed);
   });
 
   it('keeps the End-User ID in a stored grade replay body', async () => {

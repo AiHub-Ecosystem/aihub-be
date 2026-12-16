@@ -96,12 +96,17 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(attempts.attemptCount).toBe(1);
   });
 
-  it('keeps the gap_filling response to the 2.26.0 key set', async () => {
+  it('keeps the gap_filling replay to the 2.26.0 key set', async () => {
     const { service } = setup();
+    const input = submission();
 
-    const result = await service.execute(submission());
+    const first = await service.execute(input);
+    const replay = await service.execute({ ...input, requestId: 'req-2' });
 
-    expect(Object.keys(result).sort()).toEqual([
+    // The first response is the stored body, which names the End-User for
+    // subject erasure; the replayed work result keeps the 2.26.0 key set.
+    expect(first).toMatchObject({ end_user_id: owner.endUserId });
+    expect(Object.keys(replay).sort()).toEqual([
       'answers',
       'attempt_id',
       'completed_at',
@@ -117,11 +122,11 @@ describe('SubmitWritingPracticeAttempt', () => {
   it('reports a missing grade for an answered short-writing question', async () => {
     const { service } = setup('short_writing');
 
-    const result = await service.execute(
+    const first = await service.execute(
       submission({ answers: { '1': 'A complete sentence.' } }),
     );
 
-    expect(result).toMatchObject({
+    expect(first).toMatchObject({
       status: 'unverified',
       verified_score: null,
       aggregate_tenths: null,
@@ -130,13 +135,15 @@ describe('SubmitWritingPracticeAttempt', () => {
         reasons: { '1': 'missing_grade' },
       },
     });
-    await expect(
-      service.execute(
-        submission({
-          answers: { '1': 'A complete sentence.' },
-        }),
-      ),
-    ).resolves.toEqual(result);
+    const replay = await service.execute(
+      submission({
+        answers: { '1': 'A complete sentence.' },
+      }),
+    );
+    const { end_user_id: storedEndUserId, ...replayed } =
+      first as typeof first & { end_user_id?: string };
+    expect(storedEndUserId).toBe(owner.endUserId);
+    expect(replay).toEqual(replayed);
   });
 
   it('selects a stored grade through the in-memory wiring', async () => {
@@ -173,7 +180,12 @@ describe('SubmitWritingPracticeAttempt', () => {
     const first = await service.execute(input);
     const replay = await service.execute({ ...input, requestId: 'req-2' });
 
-    expect(replay).toEqual(first);
+    // The first response is the stored body, which carries the End-User for
+    // subject erasure; a replay returns the work result without it.
+    const { end_user_id: storedEndUserId, ...replayed } =
+      first as typeof first & { end_user_id?: string };
+    expect(storedEndUserId).toBe(owner.endUserId);
+    expect(replay).toEqual(replayed);
     expect(attempts.attemptCount).toBe(1);
   });
 

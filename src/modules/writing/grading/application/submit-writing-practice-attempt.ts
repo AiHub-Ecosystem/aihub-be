@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { isRecord } from '@/common/is-record';
-import type {
-  PracticeAttemptResponseData,
-  SubmitPracticeAttemptRequest,
+import {
+  type PracticeAttemptResponseData,
+  PracticeAttemptResponseDataSchema,
+  type SubmitPracticeAttemptRequest,
 } from '@/contracts/writing/v2/exercises';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
 import {
@@ -32,6 +33,7 @@ import {
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { verifyShortWritingAttempt } from '@/modules/writing/grading/domain/writing-practice-verification';
+import { Value } from '@sinclair/typebox/value';
 
 export interface SubmitPracticeAttemptInput {
   readonly owner: WritingPracticeExerciseOwner;
@@ -149,15 +151,17 @@ export class SubmitWritingPracticeAttempt {
             if (!isRecord(result) || typeof result['attempt_id'] !== 'string') {
               throw internalError('practice attempt result is malformed');
             }
-            const attempt = result as unknown as PracticeAttemptResponseData;
             const snapshot = await this.snapshots.get(owner, exerciseId);
-            let verified: PracticeAttemptResponseData = {
-              ...attempt,
-            };
+            // The response is rebuilt from the stored snapshot and the
+            // validated answers: the work result carries no receipt time and
+            // its verification fields are placeholders until here.
+            let verified = result as PracticeAttemptResponseData;
             if (snapshot.meta.type === 'short_writing') {
               const questionNumbers = snapshot.exercise
                 .filter(isShortWritingQuestion)
                 .map((question) => question.questions_no);
+              // The candidate select runs before the boundary read on
+              // purpose: see the ordering note below.
               const candidates = await this.grades.findCandidatesForAttempt(
                 owner,
                 exerciseId,
@@ -190,15 +194,15 @@ export class SubmitWritingPracticeAttempt {
             // every visible grade's commit precedes the boundary (ADR-0254
             // decision 16).
             const serverReceiptTime = await this.attempts.now(transaction);
-            verified = {
+            const response: PracticeAttemptResponseData = {
               ...verified,
               server_receipt_time: serverReceiptTime.toISOString(),
             };
             await this.attempts.insertAttempt(
               transaction,
-              storedFrom(verified, owner),
+              storedFrom(response, owner),
             );
-            return verified;
+            return response;
           },
         },
       },
