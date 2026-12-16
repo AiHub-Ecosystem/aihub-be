@@ -1022,7 +1022,7 @@ model WritingPracticeAttempt {
 
 /// Immutable Writing practice grade (#2414, ADR-0254 decisions 14 to 18).
 /// Written with its idempotency completion and deleted with its exercise at
-/// erasure. Outcome constraints are owned by migration 0104.
+/// erasure. Outcome constraints are owned by migration 0106.
 /// @owner writing
 model WritingPracticeGrade {
   gradeId        String                 @id @map("grade_id")

@@ -15,7 +15,7 @@ contract. Long-writing persistence stays outside this slice.
 
 ## Data model
 
-Migration `0104_writing_practice_grades` adds
+Migration `0106_writing_practice_grades` adds
 `writing_practice_grades`.
 
 | Column                                          | Meaning                                                          |
