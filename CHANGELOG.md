@@ -49,13 +49,13 @@ out.
   and note are the only grading inputs, an `Idempotency-Key` is required,
   and a same-key retry replays the original grade (#2414, ADR-0254
   decisions 11 and 14–18).
-- Practice attempt responses now report verification evidence:
-  `grade_verification` names the selected grade per question with a reason
-  for each unselected one, `aggregate_tenths` carries the half-up mean of
-  all questions' verified scores, and `verified_score` is the aggregate
-  when every question has an eligible grade or null otherwise. Edited
-  answers, unanswered questions and unavailable grades never produce a
-  verified aggregate, while `reported_score` stays separate (#2414).
+- Practice attempt responses keep their 2.26.0 shape and add optional
+  verification evidence: `grade_verification` names the selected grade per
+  question with a reason for each unselected one, and `aggregate_tenths`
+  carries the half-up mean of the selected scores in tenths, or null when
+  any question lacks an eligible grade. Edited answers, unanswered
+  questions and unavailable grades never produce an aggregate, while
+  `reported_score` stays separate (#2414).
 
 ## [2.26.0] - 2026-12-16
 

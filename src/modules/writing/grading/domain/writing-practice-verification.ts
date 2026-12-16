@@ -21,7 +21,7 @@ export type AttemptVerification =
       readonly gradeVerification: GradeVerificationEvidence;
     }
   | {
-      readonly status: 'unverified';
+      readonly status: 'verified';
       readonly aggregateTenths: null;
       readonly gradeVerification: GradeVerificationEvidence;
     };
@@ -74,7 +74,7 @@ export function verifyShortWritingAttempt(
 
   if (Object.keys(reasons).length > 0) {
     return {
-      status: 'unverified',
+      status: 'verified',
       aggregateTenths: null,
       gradeVerification: { selectedGradeIds, reasons },
     };

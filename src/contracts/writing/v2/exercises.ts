@@ -445,27 +445,9 @@ export type SubmitPracticeAttemptRequest = Static<
   typeof SubmitPracticeAttemptRequestSchema
 >;
 
-const PracticeAttemptResponseBase = {
-  attempt_id: Type.String({ minLength: 1 }),
-  exercise_id: Type.String({ minLength: 1 }),
-  answers: PracticeAttemptAnswersSchema,
-  reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
-  duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
-  completed_at: Type.Union([
-    Type.String({ minLength: 1, maxLength: 64 }),
-    Type.Null(),
-  ]),
-  server_receipt_time: Type.String({ minLength: 1 }),
-} as const;
-
 const GradeVerificationReasons = Type.Record(
   Type.String(),
   Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
-);
-
-const AggregateScore = Type.Object(
-  { aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }) },
-  { additionalProperties: false },
 );
 
 const GradeVerification = Type.Object(
@@ -476,44 +458,31 @@ const GradeVerification = Type.Object(
   { additionalProperties: false },
 );
 
-const PracticeAttemptVerifiedScoreSchema = Type.Object(
+/** Every field of the 2.26.0 shape stays required and unchanged. */
+export const PracticeAttemptResponseDataSchema = Type.Object(
   {
-    ...PracticeAttemptResponseBase,
+    attempt_id: Type.String({ minLength: 1 }),
+    exercise_id: Type.String({ minLength: 1 }),
+    answers: PracticeAttemptAnswersSchema,
+    reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
     verified_score: PracticeAttemptScoreSchema,
-    aggregate_tenths: Type.Null(),
-    grade_verification: Type.Null(),
+    duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+    completed_at: Type.Union([
+      Type.String({ minLength: 1, maxLength: 64 }),
+      Type.Null(),
+    ]),
+    server_receipt_time: Type.String({ minLength: 1 }),
     status: Type.Literal('verified'),
+    /** Additions (#2414): absent on attempts recorded before 2.27.0. */
+    aggregate_tenths: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 10, maximum: 100 }), Type.Null()]),
+    ),
+    grade_verification: Type.Optional(
+      Type.Union([GradeVerification, Type.Null()]),
+    ),
   },
   { additionalProperties: false },
 );
-
-const PracticeAttemptVerifiedAggregateSchema = Type.Object(
-  {
-    ...PracticeAttemptResponseBase,
-    verified_score: AggregateScore,
-    aggregate_tenths: Type.Integer({ minimum: 10, maximum: 100 }),
-    grade_verification: GradeVerification,
-    status: Type.Literal('verified'),
-  },
-  { additionalProperties: false },
-);
-
-const PracticeAttemptUnverifiedScoreSchema = Type.Object(
-  {
-    ...PracticeAttemptResponseBase,
-    verified_score: Type.Null(),
-    aggregate_tenths: Type.Null(),
-    grade_verification: GradeVerification,
-    status: Type.Literal('unverified'),
-  },
-  { additionalProperties: false },
-);
-
-export const PracticeAttemptResponseDataSchema = Type.Union([
-  PracticeAttemptVerifiedScoreSchema,
-  PracticeAttemptVerifiedAggregateSchema,
-  PracticeAttemptUnverifiedScoreSchema,
-]);
 
 export type PracticeAttemptResponseData = Static<
   typeof PracticeAttemptResponseDataSchema

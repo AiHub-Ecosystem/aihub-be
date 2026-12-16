@@ -123,6 +123,7 @@
       "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `200`",
       "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `200`"
     ]
+<<<<<<< HEAD
   },
   {
     "major": 2,
@@ -144,5 +145,7 @@
       "removed the required property `data/status` from the response with the `200` status",
       "removed the required property `data/verified_score` from the response with the `200` status"
     ]
+=======
+>>>>>>> 12b3d0ea1 (fix(writing): keep the attempt response additive (#2414))
   }
 ]

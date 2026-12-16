@@ -1184,9 +1184,11 @@ them. An `Idempotency-Key` is required: the same key replays the original
 grade, and a new key creates a new grade record. The response is the immutable
 grade: `grade_id`, `exercise_id`, `question_no`, `score` (1–10 practice score),
 `feedback`, `created_at`, `answer_sha256` (SHA-256 of the exact UTF-8 answer)
-and `outcome`. Practice attempt responses add `grade_verification`,
-`aggregate_tenths` and a `verified_score` that is present only when every
-question has an eligible grade; `reported_score` is never used as evidence.
+and `outcome`. Practice attempt responses keep the 2.26.0 shape and add
+optional `grade_verification` (the selected grade per question and a reason
+for each unselected one) and `aggregate_tenths` (the half-up mean of the
+selected scores in tenths, or null when any question lacks an eligible
+grade); `reported_score` is never used as evidence.
 
 These routes are not grading operations and appear here only so the list is
 complete:

@@ -104,8 +104,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     );
 
     expect(result).toMatchObject({
-      status: 'unverified',
-      verified_score: null,
+      status: 'verified',
       aggregate_tenths: null,
       grade_verification: {
         selected_grade_ids: {},
@@ -179,8 +178,7 @@ describe('SubmitWritingPracticeAttempt', () => {
     );
 
     expect(result).toMatchObject({
-      status: 'unverified',
-      verified_score: null,
+      status: 'verified',
       aggregate_tenths: null,
       grade_verification: {
         selected_grade_ids: {},

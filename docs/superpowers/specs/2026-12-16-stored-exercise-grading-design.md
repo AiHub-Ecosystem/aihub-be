@@ -95,12 +95,18 @@ The selected grade IDs are copied into the immutable attempt evidence. A
 later grade cannot alter that selection, and a same-key retry replays the
 stored attempt.
 
-A `short_writing` attempt is verified only when every question has a selected
-grade. Its aggregate is the mean of the scores, stored as
-`floor((sum * 20 + count) / (2 * count))` tenths. Otherwise it is unverified
-with no aggregate. Each unselected question reports `missing_grade` or
+A `short_writing` attempt has an aggregate only when every question has a
+selected grade. Its aggregate is the mean of the scores, stored as
+`floor((sum * 20 + count) / (2 * count))` tenths. Otherwise it has no
+aggregate. Each unselected question reports `missing_grade` or
 `grade_failed` according to its newest matching grade. Reported client scores
 stay separate and never establish verified evidence.
+
+The 2.26.0 attempt response shape is kept unchanged: `status` stays the
+literal `verified` and `verified_score` keeps the objective `{ correct_count,
+total }` form, because widening either is a breaking change to /v2. The
+verification result is published additively as optional `grade_verification`
+and `aggregate_tenths`; a null aggregate with reasons means unverified.
 
 ## Quota and idempotency
 

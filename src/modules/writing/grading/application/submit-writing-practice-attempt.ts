@@ -63,21 +63,14 @@ function storedFrom(
             correctCount: result.reported_score.correct_count,
             total: result.reported_score.total,
           },
-    verifiedScore:
-      result.verified_score === null
-        ? null
-        : 'correct_count' in result.verified_score
-          ? {
-              correctCount: result.verified_score.correct_count,
-              total: result.verified_score.total,
-            }
-          : {
-              correctCount: Math.round(result.verified_score.aggregate * 10),
-              total: 10,
-            },
-    aggregateTenths: result.aggregate_tenths,
+    verifiedScore: {
+      correctCount: result.verified_score.correct_count,
+      total: result.verified_score.total,
+    },
+    aggregateTenths: result.aggregate_tenths ?? null,
     gradeVerification:
-      result.grade_verification === null
+      result.grade_verification === null ||
+      result.grade_verification === undefined
         ? null
         : {
             selectedGradeIds: result.grade_verification.selected_grade_ids,
@@ -156,32 +149,15 @@ export class SubmitWritingPracticeAttempt {
                 shortWriting.boundary,
                 candidates,
               );
-              attempt =
-                verification.status === 'verified'
-                  ? {
-                      ...(result as PracticeAttemptResponseData),
-                      verified_score: {
-                        aggregate: verification.aggregateTenths / 10,
-                      },
-                      aggregate_tenths: verification.aggregateTenths,
-                      grade_verification: {
-                        selected_grade_ids:
-                          verification.gradeVerification.selectedGradeIds,
-                        reasons: verification.gradeVerification.reasons,
-                      },
-                      status: 'verified',
-                    }
-                  : {
-                      ...(result as PracticeAttemptResponseData),
-                      verified_score: null,
-                      aggregate_tenths: null,
-                      grade_verification: {
-                        selected_grade_ids:
-                          verification.gradeVerification.selectedGradeIds,
-                        reasons: verification.gradeVerification.reasons,
-                      },
-                      status: 'unverified',
-                    };
+              attempt = {
+                ...(result as PracticeAttemptResponseData),
+                aggregate_tenths: verification.aggregateTenths,
+                grade_verification: {
+                  selected_grade_ids:
+                    verification.gradeVerification.selectedGradeIds,
+                  reasons: verification.gradeVerification.reasons,
+                },
+              };
             }
             if (attempt === undefined) {
               throw internalError('practice attempt result is missing');
