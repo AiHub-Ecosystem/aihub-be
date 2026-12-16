@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 
 import { AppError, internalError } from '@/common/errors/app-error';
-import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
 import { identityProviderUnavailable } from '@/modules/identity/shared/application/user-identity-errors';
 import {
@@ -137,6 +136,8 @@ export class RedisUserAssertionFailureBudget
   }
 
   private unavailableError(cause?: unknown): AppError {
-    return identityProviderUnavailable(cause, outageRetryAfterMs());
+    // No retry hint: the published table attaches one only to a JWKS-source
+    // failure or cooldown, and a budget-counter outage is neither.
+    return identityProviderUnavailable(cause);
   }
 }

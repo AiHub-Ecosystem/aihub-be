@@ -509,13 +509,13 @@ a valid Signed User Assertion; a plain value is rejected with
 enabled.
 
 Each API key has a failure allowance for assertion verification: a 60-second
-window holding as many failed verifications as the Organization's
+sliding window holding as many failed verifications as the Organization's
 `rate_limit_rpm`. Every rejected assertion counts once, including one with a
 known `kid` but an invalid signature, and the allowance is shared by every
 process serving that key. Once it is spent, AIHUB answers
 `429 RATE_LIMITED` with `retry_after_ms` before doing any further JWKS or
-cryptographic work; the window resets 60 seconds after its first failure, so
-wait for the hint and retry. A valid assertion inside the allowance is
+cryptographic work; a failure leaves the window 60 seconds after it happened,
+so wait for the hint and retry. A valid assertion inside the allowance is
 unaffected and returns its unit. If the shared counter is unavailable, the
 request is refused with retryable `503 IDENTITY_PROVIDER_UNAVAILABLE` rather
 than verified without a bound.
