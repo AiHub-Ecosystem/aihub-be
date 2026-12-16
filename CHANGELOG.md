@@ -20,9 +20,11 @@ out.
   exercise snapshot and answer key, keyed by `question_no`. Only the new
   objective types can carry array answers: `answers` values are an array of
   option letters for multiple choice and reorder, and an array of
-  `{ start, end }` annotation spans for annotation. `gap_filling` answers
-  stay strings exactly as in 2.26.0, with the same normalization and
-  alternatives rule. Unanswered questions stay in the denominator, and a
+  `{ start, end }` annotation spans for annotation. `gap_filling` answer
+  values and scoring are unchanged from 2.26.0, with the same normalization
+  and alternatives rule. Non-canonical question keys such as `"01"`, which
+  2.26.0 silently dropped, are now `400 INVALID_REQUEST` for every type
+  (ADR-0254 decision 11). Unanswered questions stay in the denominator, and a
   malformed answer is `400 INVALID_REQUEST` with a field path. The response
   `answers` value widened from a string to the same union; the change is
   accepted under ADR-0254 because before this release the attempt route

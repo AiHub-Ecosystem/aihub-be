@@ -554,6 +554,18 @@ describe('graded request chain', () => {
         },
         reported_score: { correct_count: 0, total: expected.total },
       });
+
+      // A replay must return the stored result, not re-score: changing the
+      // retained key after the first submission would change a fresh score.
+      const stored = harness.practiceExercises.snapshotById(exerciseId);
+      if (stored === undefined) throw new Error('stored snapshot is missing');
+      harness.practiceExercises.insert({
+        ...stored,
+        exercise: [
+          { ...(stored.exercise[0] as Record<string, unknown>), correct: [] },
+          ...stored.exercise.slice(1),
+        ],
+      });
       const replay = await submit(
         `objective-attempt-${vector.type}`,
         attempt.answers,
@@ -562,6 +574,7 @@ describe('graded request chain', () => {
         first.json<{ data: unknown }>().data,
       );
       expect(harness.practiceAttempts.attemptCount).toBe(1);
+      harness.practiceExercises.insert(stored);
 
       // A new intentional attempt cannot modify the earlier stored one.
       const second = await submit(
@@ -592,9 +605,59 @@ describe('graded request chain', () => {
           name: attempt.name,
           status: 400,
         });
+        const expectedPath =
+          'error' in attempt.expect ? attempt.expect.error : undefined;
         expect(response.json()).toMatchObject({
           error: { code: 'INVALID_REQUEST', retryable: false },
         });
+        expect(
+          Object.keys(
+            response.json<{ error: { details?: Record<string, unknown> } }>()
+              .error.details ?? {},
+          ).map((path) => path.replace(/^\//, '').replaceAll('/', '.')),
+        ).toEqual([expectedPath?.replace(/^\//, '').replaceAll('/', '.')]);
+      }
+      expect(harness.practiceAttempts.attemptCount).toBe(0);
+    });
+
+    it('answers 404 for another end user and stores nothing', async () => {
+      await createExercise();
+      const attempt = scoredAttempt(vector);
+
+      const response = await harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: {
+          'idempotency-key': `objective-owner-${vector.type}`,
+          'x-user-identity': 'another-learner',
+        },
+        payload: { answers: attempt.answers },
+      });
+
+      expect(response.statusCode).toBe(404);
+      expect(harness.practiceAttempts.attemptCount).toBe(0);
+    });
+
+    it('refuses over-limit answers, keys and strings', async () => {
+      await createExercise();
+      const tooManyKeys = Object.fromEntries(
+        Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
+      );
+      const tooManyItems = {
+        '1': Array.from({ length: 201 }, () => 'A'),
+      };
+      const tooLongString = { '1': 'x'.repeat(2_001) };
+
+      for (const [index, answers] of [
+        tooManyKeys,
+        tooManyItems,
+        tooLongString,
+      ].entries()) {
+        const response = await submit(
+          `objective-limit-${vector.type}-${index}`,
+          answers,
+        );
+        expect(response.statusCode).toBe(400);
       }
       expect(harness.practiceAttempts.attemptCount).toBe(0);
     });

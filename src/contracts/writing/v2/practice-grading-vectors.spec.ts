@@ -9,6 +9,7 @@ import {
 } from '@/contracts/writing/v2/exercises';
 import {
   type ObjectiveAttemptOutcome,
+  type ObjectiveExerciseType,
   type SubmittedAnswers,
   objectiveExerciseKeyError,
   scoreObjectiveAttempt,
@@ -35,7 +36,7 @@ interface Attempt {
 }
 
 interface ObjectiveVector {
-  type: string;
+  type: ObjectiveExerciseType;
   data: { meta: { number_of_questions: number }; exercise: Item[] };
   attempts: Attempt[];
 }
@@ -50,10 +51,17 @@ interface AggregateVector {
   };
 }
 
+interface InvalidKeyVector {
+  name: string;
+  type: string;
+  exercise: Item[];
+}
+
 const VECTORS = JSON.parse(
   readFileSync(join(__dirname, 'practice-grading-vectors.v1.json'), 'utf8'),
 ) as {
   objective: ObjectiveVector[];
+  invalid_keys: InvalidKeyVector[];
   short_writing_aggregates: AggregateVector[];
 };
 
@@ -133,4 +141,10 @@ describe('Writing practice grading vectors v1', () => {
       expect(aggregate(vector)).toEqual(vector.expect);
     },
   );
+
+  it.each(VECTORS.invalid_keys)('invalid key: $name', (vector) => {
+    expect(objectiveExerciseKeyError(vector.type, vector.exercise)).toEqual(
+      expect.any(String),
+    );
+  });
 });

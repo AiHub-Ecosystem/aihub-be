@@ -1770,8 +1770,10 @@ type: a string for `gap_filling`, `choose_from_list` and
 option letters for `multiple_choice_multiple` and `reorder` (for example
 `{ "1": ["B", "D"] }`); and an array of `{ start, end }` UTF-16 spans into
 `text_for_annotation` for `annotation`. Only these new objective types can
-carry array answers; `gap_filling` answers stay strings exactly as in
-2.26.0. The server verifies the score from the retained exercise snapshot
+carry array answers; `gap_filling` answer values and scoring are unchanged
+from 2.26.0. A question key that is not a canonical decimal string (for
+example `"01"`) is now `400 INVALID_REQUEST` for every type; 2.26.0 silently
+dropped it. The server verifies the score from the retained exercise snapshot
 and answer key and returns `verified_score` beside the separately stored
 `reported_score` and the server `server_receipt_time`. Unanswered questions
 stay in the denominator. An answer for a question that is not in the

@@ -42,6 +42,7 @@ import { RATE_LIMITER } from '@/modules/gateway/admission/application/rate-limit
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import { IDEMPOTENCY_REPOSITORY } from '@/modules/idempotency/application/idempotency-repository.port';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
+import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
@@ -307,6 +308,20 @@ export class GradedRequestChainHarness {
       .useValue({ consume: async () => ({ allowed: true }) })
       .overrideProvider(WEB_SESSION_CLIENT_SECRET)
       .useValue({ resolve: () => 'test-bff-client-secret' })
+      // Declared identities only: the real resolver reaches JWKS infrastructure
+      // this lane does not run.
+      .overrideProvider(USER_IDENTITY_RESOLVER)
+      .useValue({
+        resolve: async (input: {
+          readonly value?: string;
+          readonly organizationId: string;
+        }) => ({
+          userId: input.value ?? 'generated-user',
+          organizationId: input.organizationId,
+          scopes: [],
+          mode: 'declared_id',
+        }),
+      })
       .overrideProvider(GRADED_ADMISSION)
       .useValue({
         consume: async (

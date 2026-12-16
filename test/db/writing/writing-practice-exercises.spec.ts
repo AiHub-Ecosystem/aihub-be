@@ -414,6 +414,42 @@ describe('writing practice exercises (real Postgres)', () => {
       });
       expect(replay.attempt_id).toBe(first.attempt_id);
 
+      // A replay returns the stored result without recalculation: changing
+      // the retained key would change a fresh score.
+      const retained = await exercises.findByIdForOwner(
+        owner,
+        prepared.exerciseId,
+      );
+      if (retained === undefined) throw new Error('stored snapshot is missing');
+      await pool.query(
+        'UPDATE writing_practice_exercises SET exercise = $2::jsonb WHERE exercise_id = $1',
+        [
+          prepared.exerciseId,
+          JSON.stringify([
+            {
+              ...(retained.exercise[0] as Record<string, unknown>),
+              correct: [],
+            },
+            ...retained.exercise.slice(1),
+          ]),
+        ],
+      );
+      const replayAfterKeyChange = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-3b',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(replayAfterKeyChange).toEqual(replay);
+      await pool.query(
+        'UPDATE writing_practice_exercises SET exercise = $2::jsonb WHERE exercise_id = $1',
+        [prepared.exerciseId, JSON.stringify(retained.exercise)],
+      );
+
       // A new intentional attempt leaves the earlier one untouched.
       const second = await submitAttempt.execute({
         owner,
@@ -478,6 +514,47 @@ describe('writing practice exercises (real Postgres)', () => {
       }),
     ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
 
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
+  });
+
+  it('refuses over-limit answers, keys and strings (#2413)', async () => {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      vectorResult(OBJECTIVE_VECTORS.objective[0] as never) as never,
+    );
+    await completeWith('objective-limit', 'req-limit-1', prepared);
+    const base = {
+      owner,
+      exerciseId: prepared.exerciseId,
+      requestId: 'req-limit-2',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+    };
+    const tooManyKeys = Object.fromEntries(
+      Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
+    );
+    const tooManyItems = { '1': Array.from({ length: 201 }, () => 'A') };
+    const tooLongString = { '1': 'x'.repeat(2_001) };
+
+    for (const [index, answers] of [
+      tooManyKeys,
+      tooManyItems,
+      tooLongString,
+    ].entries()) {
+      await expect(
+        submitAttempt.execute({
+          ...base,
+          idempotencyKey: `objective-limit-${index}`,
+          body: { answers },
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    }
     const rows = await pool.query(
       'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
       [ORGANIZATION_ID],

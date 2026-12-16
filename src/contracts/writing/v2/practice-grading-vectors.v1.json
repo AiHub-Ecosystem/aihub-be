@@ -328,6 +328,17 @@
           }
         },
         {
+          "name": "unanswered stays in the denominator",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": {
+              "1": "unanswered"
+            }
+          }
+        },
+        {
           "name": "an option differing only in case is a different option",
           "answers": {
             "1": "Is increasing"
@@ -796,7 +807,7 @@
           "difficulty": "medium",
           "topic": "Environment",
           "instruction": "Put the sentences in order.",
-          "number_of_questions": 1,
+          "number_of_questions": 2,
           "rationale_for_exercise": null,
           "type": "reorder",
           "error_code": "COH01"
@@ -814,6 +825,20 @@
               "Species lose their habitats."
             ],
             "correct": "B-A-D-C"
+          },
+          {
+            "questions_no": 2,
+            "question_text": "Order the steps from first to last.",
+            "question_image": null,
+            "explanation": "Five steps use letters A to E.",
+            "options": [
+              "Collect the data.",
+              "Check the data.",
+              "Publish the result.",
+              "Plan the study.",
+              "Write the analysis."
+            ],
+            "correct": "C-A-E-B-D"
           }
         ]
       },
@@ -825,9 +850,10 @@
           },
           "expect": {
             "correct_count": 1,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "correct"
+              "1": "correct",
+              "2": "unanswered"
             }
           }
         },
@@ -838,9 +864,10 @@
           },
           "expect": {
             "correct_count": 0,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "incorrect"
+              "1": "incorrect",
+              "2": "unanswered"
             }
           }
         },
@@ -849,9 +876,10 @@
           "answers": {},
           "expect": {
             "correct_count": 0,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "unanswered"
+              "1": "unanswered",
+              "2": "unanswered"
             }
           }
         },
@@ -890,6 +918,100 @@
           "expect": {
             "error": "/answers/1"
           }
+        },
+        {
+          "name": "five options: correct order names E",
+          "answers": {
+            "2": ["C", "A", "E", "B", "D"]
+          },
+          "expect": {
+            "correct_count": 1,
+            "total": 2,
+            "questions": {
+              "1": "unanswered",
+              "2": "correct"
+            }
+          }
+        },
+        {
+          "name": "five options: letter past the last option is F",
+          "answers": {
+            "2": ["C", "A", "E", "B", "F"]
+          },
+          "expect": {
+            "error": "/answers/2"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid_keys": [
+    {
+      "name": "gap filling: no accepted answers",
+      "type": "gap_filling",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "It ___.",
+          "question_image": null,
+          "explanation": "Empty key.",
+          "correct": []
+        }
+      ]
+    },
+    {
+      "name": "annotation: no phrases",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Empty key.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": []
+        }
+      ]
+    },
+    {
+      "name": "annotation: phrase absent from the text",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "The phrase is not there.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": ["was falling"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: phrase occurs twice",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Ambiguous phrase.",
+          "text_for_annotation": "was rising, was rising",
+          "correct": ["was rising"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: empty phrase",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Empty phrase.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": [""]
         }
       ]
     }
