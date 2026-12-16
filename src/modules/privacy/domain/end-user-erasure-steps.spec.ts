@@ -105,16 +105,16 @@ describe('end-user erasure step graph', () => {
 
     expect(runnableSteps(held, 'production')).toEqual(['usage_records']);
     expect(workflowStatusFor(held.map((step) => step.status))).toBe(
-      'action_required',
+      'in_progress',
     );
   });
 
-  it('never reports completed while a held step remains', () => {
+  it('reads a held-by-retention step as waiting, not as needing a human', () => {
     const statuses = END_USER_ERASURE_STEPS.map(
       (step) =>
         (step.name === 'backups' ? 'held' : 'completed') as ErasureStepStatus,
     );
 
-    expect(workflowStatusFor(statuses)).toBe('action_required');
+    expect(workflowStatusFor(statuses)).toBe('in_progress');
   });
 });

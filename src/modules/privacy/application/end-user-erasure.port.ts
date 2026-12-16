@@ -37,7 +37,7 @@ export type StepOutcome =
     }
   /** Needs a human or a missing contract; never retried automatically. */
   | { readonly kind: 'action_required'; readonly errorCode: string }
-  /** Waiting on another environment's step, which completes it. */
+  /** Waiting, e.g. on retention or another environment's step; re-evaluated. */
   | { readonly kind: 'held' };
 
 export interface ErasureStepStatusView {

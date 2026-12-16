@@ -1,3 +1,4 @@
+import { storageUnavailable } from '@/common/errors/upload-errors';
 import { SPEAKING_AUDIO_UPLOAD_URL_TTL_MS } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   SpeakingAudioAssetStoragePort,
@@ -51,8 +52,14 @@ export class EraseSpeakingAudio {
         objectKey: candidate.objectKey,
       });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // A storage outage is not a pending upload: surface it so the step
+      // records an unavailable store instead of looping as progress.
+      throw storageUnavailable(
+        'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+        'Speaking audio storage is unavailable',
+        error,
+      );
     }
   }
 }

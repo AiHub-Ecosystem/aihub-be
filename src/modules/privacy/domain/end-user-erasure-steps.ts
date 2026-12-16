@@ -122,14 +122,12 @@ export function workflowStatusFor(
   statuses: readonly ErasureStepStatus[],
 ): WorkflowStatus {
   if (statuses.every((status) => status === 'completed')) return 'completed';
-  // A held, unresolved or blocked step keeps the workflow visible as needing
-  // attention; only all-completed releases it (#2259 D5).
+  // A held step is waiting on retention or another environment, which the
+  // sweep re-evaluates; unresolved and action_required need a human. Only
+  // all-completed releases the workflow (#2259 D5).
   if (
     statuses.some(
-      (status) =>
-        status === 'held' ||
-        status === 'unresolved' ||
-        status === 'action_required',
+      (status) => status === 'unresolved' || status === 'action_required',
     )
   ) {
     return 'action_required';

@@ -1,3 +1,4 @@
+import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import type { StepClaim, StepOutcome } from './end-user-erasure.port';
 import { RunEndUserErasureSweep } from './run-end-user-erasure-sweep';
 
@@ -127,8 +128,31 @@ describe('RunEndUserErasureSweep', () => {
     });
     expect(executed).toEqual(['drain', 'idempotency_records']);
     expect(outcomes).toEqual([
-      { kind: 'unresolved', errorCode: 'database_unavailable' },
+      { kind: 'unresolved', errorCode: 'step_failed' },
       { kind: 'completed', evidence: {} },
+    ]);
+  });
+
+  it('names a database outage, and nothing else, as database_unavailable', async () => {
+    const outcomes: StepOutcome[] = [];
+    const sweep = new RunEndUserErasureSweep(
+      {
+        claim: async () => [claim('drain')],
+        record: async (_item, outcome) => {
+          outcomes.push(outcome);
+          return true;
+        },
+      },
+      {
+        drain: async () => {
+          throw databaseUnavailableError();
+        },
+      },
+    );
+
+    await sweep.run('production', 'worker', 5);
+    expect(outcomes).toEqual([
+      { kind: 'unresolved', errorCode: 'database_unavailable' },
     ]);
   });
 });

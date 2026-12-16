@@ -1,3 +1,4 @@
+import { AppError } from '@/common/errors/app-error';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 
 import type {
@@ -29,13 +30,27 @@ export class RunEndUserErasureSweep {
       const execute = this.executors[claim.stepName];
       if (execute === undefined) continue;
       const outcome = await execute(claim).catch(
-        (): StepOutcome => ({
+        (error: unknown): StepOutcome => ({
           kind: 'unresolved',
-          errorCode: 'database_unavailable',
+          errorCode: failureCode(error),
         }),
       );
       if (await this.store.record(claim, outcome)) recorded += 1;
     }
     return { claimed: claims.length, recorded };
   }
+}
+
+/** Only a connectivity failure is reported as a database outage. */
+function failureCode(error: unknown): string {
+  if (
+    error instanceof AppError &&
+    (error.code === 'DATABASE_UNAVAILABLE' ||
+      error.code.endsWith('_STORAGE_UNAVAILABLE'))
+  ) {
+    return error.code === 'DATABASE_UNAVAILABLE'
+      ? 'database_unavailable'
+      : 'storage_unavailable';
+  }
+  return 'step_failed';
 }

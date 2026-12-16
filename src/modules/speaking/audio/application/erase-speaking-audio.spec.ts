@@ -101,7 +101,9 @@ describe('EraseSpeakingAudio', () => {
   it('keeps the row when the object delete fails', async () => {
     const { result, removed } = erase([candidate()], { deleteFails: true });
 
-    await expect(result).resolves.toEqual({ erased: 0, pending: 1 });
+    await expect(result).rejects.toMatchObject({
+      code: 'SPEAKING_AUDIO_STORAGE_UNAVAILABLE',
+    });
     expect(removed).toEqual([]);
   });
 });
