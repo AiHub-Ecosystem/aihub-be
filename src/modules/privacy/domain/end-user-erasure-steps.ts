@@ -14,51 +14,70 @@ export type WorkflowStatus =
   | 'completed'
   | 'abandoned';
 
+export type ErasureStepName =
+  | 'drain'
+  | 'writing_chart_uploads'
+  | 'speaking_audio'
+  | 'speaking_grading_jobs'
+  | 'speaking_result_ownership'
+  | 'idempotency_records'
+  | 'writing_practice_exercises'
+  | 'usage_records'
+  | 'writing_dev_provider'
+  | 'writing_practice_assignments'
+  | 'writing_provider'
+  | 'speaking_provider'
+  | 'logs'
+  | 'backups';
+
 export interface StepDefinition {
   readonly environment: ErasureEnvironment;
-  readonly name: string;
+  readonly name: ErasureStepName;
   /** Same-environment predecessors. */
-  readonly after: readonly string[];
+  readonly after: readonly ErasureStepName[];
   /** Control-plane step whose completion lifts this hold. */
-  readonly heldBy?: string;
+  readonly heldBy?: ErasureStepName;
 }
 
 const RUNTIME = ['production', 'sandbox'] as const;
 
-export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
-  ...RUNTIME.flatMap((environment): StepDefinition[] => [
-    { environment, name: 'drain', after: [] },
-    { environment, name: 'writing_chart_uploads', after: ['drain'] },
-    { environment, name: 'speaking_audio', after: ['drain'] },
-    {
-      environment,
-      name: 'speaking_grading_jobs',
-      after: ['drain'],
-      heldBy: 'speaking_provider',
-    },
-    {
-      environment,
-      name: 'speaking_result_ownership',
-      after: ['speaking_grading_jobs'],
-      heldBy: 'speaking_provider',
-    },
-    { environment, name: 'idempotency_records', after: ['drain'] },
-    // Attempts cascade from the exercise row.
-    { environment, name: 'writing_practice_exercises', after: ['drain'] },
-    {
-      environment,
-      name: 'usage_records',
-      after: [
-        'writing_chart_uploads',
-        'speaking_audio',
-        'idempotency_records',
-        'writing_practice_exercises',
-        ...(environment === 'sandbox'
-          ? ['writing_dev_provider', 'writing_practice_assignments']
-          : []),
-      ],
-    },
-  ]),
+export const END_USER_ERASURE_STEPS = [
+  ...RUNTIME.flatMap(
+    (environment): StepDefinition[] =>
+      [
+        { environment, name: 'drain', after: [] },
+        { environment, name: 'writing_chart_uploads', after: ['drain'] },
+        { environment, name: 'speaking_audio', after: ['drain'] },
+        {
+          environment,
+          name: 'speaking_grading_jobs',
+          after: ['drain'],
+          heldBy: 'speaking_provider',
+        },
+        {
+          environment,
+          name: 'speaking_result_ownership',
+          after: ['speaking_grading_jobs'],
+          heldBy: 'speaking_provider',
+        },
+        { environment, name: 'idempotency_records', after: ['drain'] },
+        // Attempts cascade from the exercise row.
+        { environment, name: 'writing_practice_exercises', after: ['drain'] },
+        {
+          environment,
+          name: 'usage_records',
+          after: [
+            'writing_chart_uploads',
+            'speaking_audio',
+            'idempotency_records',
+            'writing_practice_exercises',
+            ...(environment === 'sandbox'
+              ? ['writing_dev_provider', 'writing_practice_assignments']
+              : []),
+          ],
+        },
+      ] as unknown as StepDefinition[],
+  ),
   // The Sandbox tier alone can read its assignments and holds the Writing Dev
   // credential (ADR-0244), so the Dev provider call is a Sandbox step.
   { environment: 'sandbox', name: 'writing_dev_provider', after: ['drain'] },
@@ -72,27 +91,37 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
   { environment: 'control_plane', name: 'speaking_provider', after: [] },
   { environment: 'control_plane', name: 'logs', after: [] },
   { environment: 'control_plane', name: 'backups', after: [] },
-];
-
-export type ErasureStepName = (typeof END_USER_ERASURE_STEPS)[number]['name'];
+] as const satisfies readonly StepDefinition[];
 
 /** Held step name to the control-plane step whose completion lifts it. */
 export const HELD_BY: Readonly<
   Partial<Record<ErasureStepName, ErasureStepName>>
 > = Object.fromEntries(
   END_USER_ERASURE_STEPS.flatMap((step) =>
-    step.heldBy === undefined ? [] : [[step.name, step.heldBy]],
+    'heldBy' in step ? [[step.name, step.heldBy]] : [],
   ),
 );
-
 /**
- * Same-environment predecessors per step, as the one graph the claim SQL
- * reads: a step is claimable only when every earlier step is completed.
+ * Predecessors per environment and step, as the one graph the claim SQL
+ * reads: a step is claimable only when every earlier step in its environment
+ * is completed.
  */
 export const STEP_PREREQUISITES: Readonly<
-  Partial<Record<ErasureStepName, readonly ErasureStepName[]>>
+  Partial<
+    Record<
+      ErasureEnvironment,
+      Partial<Record<ErasureStepName, readonly ErasureStepName[]>>
+    >
+  >
 > = Object.fromEntries(
-  END_USER_ERASURE_STEPS.map((step) => [step.name, step.after]),
+  (['production', 'sandbox', 'control_plane'] as const).map((environment) => [
+    environment,
+    Object.fromEntries(
+      END_USER_ERASURE_STEPS.filter(
+        (step) => step.environment === environment,
+      ).map((step) => [step.name, step.after]),
+    ),
+  ]),
 );
 
 interface StepState {
@@ -125,8 +154,7 @@ export function runnableSteps(
   return END_USER_ERASURE_STEPS.filter(
     (definition) =>
       definition.environment === environment &&
-      (definition.heldBy === undefined ||
-        isCompleted(steps, definition.heldBy)) &&
+      (!('heldBy' in definition) || isCompleted(steps, definition.heldBy)) &&
       definition.after.every((predecessor) =>
         isCompleted(steps, predecessor),
       ) &&

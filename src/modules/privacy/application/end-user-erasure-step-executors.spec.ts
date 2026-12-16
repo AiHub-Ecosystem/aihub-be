@@ -1,10 +1,11 @@
 import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import { erasureStepFixture } from '../../../../test/support/privacy/end-user-erasure-step-fixture';
 
+import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { endUserErasureStepExecutors } from './end-user-erasure-step-executors';
 import type { StepClaim } from './end-user-erasure.port';
 
-const claim = (name: string): StepClaim => ({
+const claim = (name: ErasureStepName): StepClaim => ({
   operationId: 'eue_1',
   environment: 'production',
   stepName: name,

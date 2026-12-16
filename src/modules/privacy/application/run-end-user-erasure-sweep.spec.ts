@@ -1,8 +1,34 @@
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
+import type { EndUserErasureStepExecutors } from './end-user-erasure-step-executors';
 import type { StepClaim, StepOutcome } from './end-user-erasure.port';
 import { RunEndUserErasureSweep } from './run-end-user-erasure-sweep';
 
-function claim(name: string, token = '1'): StepClaim {
+/** A complete executor map; a test overrides only the steps it drives. */
+function executors(
+  overrides: Partial<Record<ErasureStepName, () => Promise<StepOutcome>>> = {},
+): EndUserErasureStepExecutors {
+  const noop = async (): Promise<StepOutcome> => ({ kind: 'held' });
+  return {
+    backups: noop,
+    drain: noop,
+    idempotency_records: noop,
+    logs: noop,
+    speaking_audio: noop,
+    speaking_grading_jobs: noop,
+    speaking_provider: noop,
+    speaking_result_ownership: noop,
+    usage_records: noop,
+    writing_chart_uploads: noop,
+    writing_dev_provider: noop,
+    writing_practice_assignments: noop,
+    writing_practice_exercises: noop,
+    writing_provider: noop,
+    ...overrides,
+  };
+}
+
+function claim(name: ErasureStepName, token = '1'): StepClaim {
   return {
     operationId: 'eue_1',
     environment: 'production',
@@ -28,7 +54,7 @@ describe('RunEndUserErasureSweep', () => {
           return true;
         },
       },
-      {
+      executors({
         drain: async () => {
           executed.push('drain');
           return { kind: 'completed', evidence: {} };
@@ -37,7 +63,7 @@ describe('RunEndUserErasureSweep', () => {
           executed.push('writing_chart_uploads');
           return { kind: 'completed', evidence: {} };
         },
-      },
+      }),
     );
 
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
@@ -61,9 +87,9 @@ describe('RunEndUserErasureSweep', () => {
           return true;
         },
       },
-      {
+      executors({
         speaking_grading_jobs: async () => ({ kind: 'held' }),
-      },
+      }),
     );
 
     await sweep.run('production', 'worker', 5);
@@ -81,13 +107,13 @@ describe('RunEndUserErasureSweep', () => {
           return false;
         },
       },
-      {
+      executors({
         drain: async () => ({
           kind: 'unresolved',
           errorCode: 'database_unavailable',
           notBefore,
         }),
-      },
+      }),
     );
 
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
@@ -110,7 +136,7 @@ describe('RunEndUserErasureSweep', () => {
           return true;
         },
       },
-      {
+      executors({
         drain: async () => {
           executed.push('drain');
           throw new Error('database down');
@@ -119,7 +145,7 @@ describe('RunEndUserErasureSweep', () => {
           executed.push('idempotency_records');
           return { kind: 'completed', evidence: {} };
         },
-      },
+      }),
     );
 
     await expect(sweep.run('production', 'worker', 5)).resolves.toEqual({
@@ -143,11 +169,11 @@ describe('RunEndUserErasureSweep', () => {
           return true;
         },
       },
-      {
+      executors({
         drain: async () => {
           throw databaseUnavailableError();
         },
-      },
+      }),
     );
 
     await sweep.run('production', 'worker', 5);

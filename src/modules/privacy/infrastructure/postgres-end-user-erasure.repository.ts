@@ -177,30 +177,26 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
                AND (step.lease_expires_at IS NULL OR step.lease_expires_at <= now())
                AND (step.not_before IS NULL OR step.not_before <= now())
                AND (
-                (
-                  step.status IN ('pending', 'running', 'unresolved')
-                  OR (
-                    step.status = 'held'
-                    AND (
-                      NOT ($3::jsonb ? step.step_name)
-                      OR EXISTS (
-                        SELECT 1 FROM end_user_erasure_steps AS holder
-                        WHERE holder.operation_id = step.operation_id
-                          AND holder.step_name = ($3::jsonb ->> step.step_name)
-                          AND holder.status = 'completed'
-                      )
-                    )
+                step.status IN ('pending', 'running', 'unresolved', 'held')
+                AND (
+                  NOT ($3::jsonb ? step.step_name)
+                  OR EXISTS (
+                    SELECT 1 FROM end_user_erasure_steps AS holder
+                    WHERE holder.operation_id = step.operation_id
+                      AND holder.step_name = ($3::jsonb ->> step.step_name)
+                      AND holder.status = 'completed'
                   )
                 )
                 AND NOT EXISTS (
                   SELECT 1
                   FROM jsonb_array_elements_text(
-                    COALESCE($4::jsonb -> step.step_name, '[]'::jsonb)
+                    COALESCE($4::jsonb -> $2 -> step.step_name, '[]'::jsonb)
                   ) AS prerequisite(name)
                   WHERE NOT EXISTS (
                     SELECT 1 FROM end_user_erasure_steps AS earlier
                     WHERE earlier.operation_id = step.operation_id
                       AND earlier.step_name = prerequisite.name
+                      AND earlier.environment = step.environment
                       AND earlier.status = 'completed'
                   )
                 )

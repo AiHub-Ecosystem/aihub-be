@@ -1,5 +1,6 @@
 import type {
   ErasureEnvironment,
+  ErasureStepName,
   ErasureStepStatus,
   WorkflowStatus,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
@@ -7,7 +8,7 @@ import type {
 export interface ClaimRow {
   readonly operation_id: string;
   readonly environment: ErasureEnvironment;
-  readonly step_name: string;
+  readonly step_name: ErasureStepName;
   readonly claim_token: string;
   readonly cursor: unknown;
   readonly attempts: number;
@@ -28,7 +29,7 @@ export interface StatusWorkflowRow {
 
 export interface StatusStepRow {
   readonly environment: ErasureEnvironment;
-  readonly step_name: string;
+  readonly step_name: ErasureStepName;
   readonly status: ErasureStepStatus;
   readonly attempts: number;
   readonly last_error_code: string | null;
