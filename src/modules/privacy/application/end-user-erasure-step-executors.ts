@@ -158,11 +158,13 @@ export function endUserErasureStepExecutors(
         steps.usage.anonymizeActorBatch(subjectOf(claim), limit),
       ),
     writing_dev_provider: async (claim) => {
-      const { upstreams } = await steps.practice.listSubjectUpstreams({
-        ...subjectOf(claim),
-        limit: batchSize,
-      });
-      if (!upstreams.includes(true)) {
+      const { upstreams, truncated } =
+        await steps.practice.listSubjectUpstreams({
+          ...subjectOf(claim),
+          limit: batchSize,
+        });
+      // A truncated page may hide a Dev assignment, so it counts as unknown.
+      if (!truncated && !upstreams.includes(true)) {
         return { kind: 'completed', evidence: { used_dev: false } };
       }
       return steps.writingProvider({ useDev: true, subject: subjectOf(claim) });

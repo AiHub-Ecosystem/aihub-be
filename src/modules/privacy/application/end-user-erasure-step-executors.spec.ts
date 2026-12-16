@@ -63,15 +63,21 @@ describe('endUserErasureStepExecutors', () => {
     ).resolves.toMatchObject({ kind: 'completed' });
   });
 
-  it('calls the Dev provider only for a subject with Sandbox Dev assignments', async () => {
+  it.each([
+    {
+      page: { upstreams: [true], truncated: false },
+      label: 'a Dev assignment',
+    },
+    {
+      page: { upstreams: [false], truncated: true },
+      label: 'a truncated page',
+    },
+  ])('calls the Dev provider for $label', async ({ page }) => {
     const calls: boolean[] = [];
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
         practice: {
-          listSubjectUpstreams: async () => ({
-            upstreams: [true],
-            truncated: false,
-          }),
+          listSubjectUpstreams: async () => page,
           eraseSubjectAssignments: async () => 0,
         },
         writingProvider: async ({ useDev }) => {
