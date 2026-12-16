@@ -1,17 +1,42 @@
-import { internalError } from '@/common/errors/app-error';
 import type { StepOutcome } from '@/modules/privacy/application/end-user-erasure.port';
 import type { ErasureStepStatus } from '@/modules/privacy/domain/end-user-erasure-steps';
 
-export function outcomeErrorCode(outcome: StepOutcome): string | null {
-  return outcome.kind === 'unresolved' || outcome.kind === 'action_required'
-    ? outcome.errorCode
-    : null;
+interface OutcomeMapping {
+  readonly status: ErasureStepStatus;
+  readonly errorCode: string | null;
+  readonly evidence: Record<string, unknown>;
 }
 
-export function outcomeEvidence(outcome: StepOutcome): Record<string, unknown> {
-  return outcome.kind === 'completed' || outcome.kind === 'progress'
-    ? outcome.evidence
-    : {};
+/** The one place each outcome kind becomes a stored step result. */
+export function outcomeMapping(outcome: StepOutcome): OutcomeMapping {
+  switch (outcome.kind) {
+    case 'completed':
+      return {
+        status: 'completed',
+        errorCode: null,
+        evidence: outcome.evidence,
+      };
+    case 'progress':
+      return {
+        status: 'pending',
+        errorCode: null,
+        evidence: outcome.evidence,
+      };
+    case 'unresolved':
+      return {
+        status: 'unresolved',
+        errorCode: outcome.errorCode,
+        evidence: {},
+      };
+    case 'action_required':
+      return {
+        status: 'action_required',
+        errorCode: outcome.errorCode,
+        evidence: {},
+      };
+    case 'held':
+      return { status: 'held', errorCode: null, evidence: {} };
+  }
 }
 
 /** Per-batch counters sum; snapshot fields keep the latest value (D6). */
@@ -37,23 +62,4 @@ export function mergeEvidence(
         : value;
   }
   return merged;
-}
-
-export function outcomeStatus(outcome: StepOutcome): ErasureStepStatus {
-  switch (outcome.kind) {
-    case 'completed':
-      return 'completed';
-    case 'progress':
-      return 'pending';
-    case 'unresolved':
-      return 'unresolved';
-    case 'action_required':
-      return 'action_required';
-    case 'held':
-      return 'held';
-    default: {
-      const never: never = outcome;
-      throw internalError(`Unknown erasure outcome ${String(never)}`);
-    }
-  }
 }

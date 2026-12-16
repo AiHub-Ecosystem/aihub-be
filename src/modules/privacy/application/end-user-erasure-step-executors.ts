@@ -88,6 +88,19 @@ async function batched(
     : { kind: 'progress', evidence: { erased } };
 }
 
+/** A store batch that also reports what a later call still has to see. */
+async function batchedStore(
+  batchSize: number,
+  erase: (
+    limit: number,
+  ) => Promise<{ readonly erased: number; readonly pending: number }>,
+): Promise<StepOutcome> {
+  const result = await erase(batchSize);
+  return result.pending === 0 && result.erased < batchSize
+    ? { kind: 'completed', evidence: result }
+    : { kind: 'progress', evidence: result };
+}
+
 /** Binds the workflow's step names to existing store-owned primitives. */
 export function endUserErasureStepExecutors(
   steps: EndUserErasureStoreSteps,
@@ -118,22 +131,14 @@ export function endUserErasureStepExecutors(
         : { kind: 'progress', evidence: { pending } };
     },
     writing_chart_uploads: async (claim) => {
-      const result = await steps.chartUploads.execute(
-        subjectOf(claim),
-        batchSize,
+      return await batchedStore(batchSize, async (limit) =>
+        steps.chartUploads.execute(subjectOf(claim), limit),
       );
-      return result.pending === 0 && result.erased < batchSize
-        ? { kind: 'completed', evidence: result }
-        : { kind: 'progress', evidence: result };
     },
     speaking_audio: async (claim) => {
-      const result = await steps.speakingAudio.execute(
-        subjectOf(claim),
-        batchSize,
+      return await batchedStore(batchSize, async (limit) =>
+        steps.speakingAudio.execute(subjectOf(claim), limit),
       );
-      return result.pending === 0 && result.erased < batchSize
-        ? { kind: 'completed', evidence: result }
-        : { kind: 'progress', evidence: result };
     },
     speaking_grading_jobs: async (claim) =>
       await batched(batchSize, async (limit) =>

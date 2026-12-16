@@ -24,12 +24,7 @@ import {
   runnableSteps,
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
-import {
-  mergeEvidence,
-  outcomeErrorCode,
-  outcomeEvidence,
-  outcomeStatus,
-} from './end-user-erasure-evidence';
+import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
 
 const LEASE_SECONDS = 60;
 
@@ -295,9 +290,10 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
         ],
       );
       if (current === undefined) return false;
+      const mapped = outcomeMapping(outcome);
       const evidence = mergeEvidence(
         current.completion_evidence,
-        outcomeEvidence(outcome),
+        mapped.evidence,
       );
       const rows = await queryRows<{ step_name: string }>(
         transaction,
@@ -315,8 +311,8 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
           claim.environment,
           claim.stepName,
           claim.claimToken,
-          outcomeStatus(outcome),
-          outcomeErrorCode(outcome),
+          mapped.status,
+          mapped.errorCode,
           JSON.stringify(evidence),
           outcome.kind === 'progress' && outcome.cursor !== undefined
             ? JSON.stringify(outcome.cursor)
