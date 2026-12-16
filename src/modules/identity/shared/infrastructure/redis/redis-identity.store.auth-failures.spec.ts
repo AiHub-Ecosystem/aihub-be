@@ -194,6 +194,7 @@ describe('RedisIdentityStore', () => {
     'Command timed out',
     'Connection is closed',
     'Redis command result is invalid',
+    'Connection reset while Redis failover promoted a replica',
   ])(
     'refuses without local fallback when the lookup spend outcome is ambiguous: %s',
     async (message) => {
@@ -273,6 +274,56 @@ describe('RedisIdentityStore', () => {
       retryAfterMs: 10,
     });
     expect(repository.findByHash).not.toHaveBeenCalled();
+  });
+
+  it('refuses without local fallback when Redis commits but replies with an invalid result', async () => {
+    const redis = new FakeRedis();
+    const committed = redis.eval.bind(redis);
+    redis.eval = async (script, numberOfKeys, ...args) => {
+      const result = await committed(script, numberOfKeys, ...args);
+      return script === API_KEY_LOOKUP_BUDGET_SCRIPT ? 0 : result;
+    };
+    const counter = new RedisAuthFailureCounter('', redis);
+
+    await expect(counter.consumeUncachedLookup()).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: 10,
+    });
+    expect(redis.lookupBuckets.get(apiKeyLookupBudgetKey())?.tokens).toBe(
+      API_KEY_LOOKUP_BUDGET_BURST - 1,
+    );
+  });
+
+  it('refuses before Postgres from every instance when replies are lost after commit', async () => {
+    const redis = new FakeRedis();
+    redis.clock = 1_000_000;
+    commitLookupSpendThenFail(
+      redis,
+      () => new Error('reply lost after Redis commit'),
+    );
+    const harnesses = [
+      new RedisAuthFailureCounter('', redis),
+      new RedisAuthFailureCounter('', redis),
+    ].map((counter) => createAuthHarness(counter));
+
+    for (const harness of harnesses) {
+      await expect(
+        harness.authenticator.authenticate({
+          value: generateOrganizationApiKey(new Date()).raw,
+          environment: 'production',
+          clientIp: '203.0.113.10',
+        }),
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED',
+        httpStatus: 429,
+        retryable: true,
+        retryAfterMs: 10,
+      });
+      expect(harness.repository.findByHash).not.toHaveBeenCalled();
+    }
+    expect(redis.lookupBuckets.get(apiKeyLookupBudgetKey())?.tokens).toBe(
+      API_KEY_LOOKUP_BUDGET_BURST - 2,
+    );
   });
 
   it('distinguishes an ambiguous admission from Redis being unavailable', async () => {

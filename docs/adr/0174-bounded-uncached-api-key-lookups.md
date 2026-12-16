@@ -80,8 +80,9 @@ tagged.
   shares the budget with an attacker's probes, so a sustained flood can delay
   those first requests until tokens refill. The ceiling has not been load
   validated; staging must establish its effect on customer traffic.
-- During a Redis outage each process enforces the stricter budget alone, so the
-  deployment-wide ceiling becomes `processes × 5` lookups per second plus
+- During a Redis outage each process enforces the stricter budget alone for
+  commands Redis provably never received (ambiguous outcomes fail closed), so
+  the deployment-wide ceiling becomes `processes × 5` lookups per second plus
   `processes × 5` burst capacity. A recovery returns admission to the shared
   bucket.
 - Local counts do not persist across a restart; a fresh process starts at zero
