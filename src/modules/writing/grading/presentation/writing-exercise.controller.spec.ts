@@ -27,6 +27,7 @@ function controllerWithDispatch(providerFailure?: {
   readonly code: string;
   readonly retryable: boolean;
   readonly malformedResult?: boolean;
+  readonly failures?: number;
 }) {
   const calls: { operation: string; input: unknown }[] = [];
   let attempts = 0;
@@ -36,9 +37,15 @@ function controllerWithDispatch(providerFailure?: {
     const { input } = await context.prepareInput(new AbortController().signal);
     calls.push({ operation: context.operation, input });
     attempts += 1;
-    if (providerFailure !== undefined && attempts === 1) {
+    if (
+      providerFailure !== undefined &&
+      attempts <= (providerFailure.failures ?? 1)
+    ) {
       throw new AppError({
-        code: providerFailure.code as AppErrorCode,
+        code:
+          attempts === 1
+            ? (providerFailure.code as AppErrorCode)
+            : 'AI_SERVICE_CONTRACT_VIOLATION',
         message: 'provider failed',
         retryable: providerFailure.retryable,
       });
@@ -344,6 +351,28 @@ describe('WritingExerciseController', () => {
     await expect(call()).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
     await expect(call()).resolves.toMatchObject({
       operation: 'writing.practiceExercises.grades.create',
+    });
+    expect(grades.gradeCount).toBe(2);
+  });
+
+  it('keeps both failed grades when one key fails twice with different errors', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'AI_SERVICE_TIMEOUT',
+      retryable: true,
+      failures: 2,
+    });
+    const exerciseId = seedShortWritingExercise(exercises);
+    const call = () =>
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      );
+
+    await expect(call()).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+    await expect(call()).rejects.toMatchObject({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
     });
     expect(grades.gradeCount).toBe(2);
   });

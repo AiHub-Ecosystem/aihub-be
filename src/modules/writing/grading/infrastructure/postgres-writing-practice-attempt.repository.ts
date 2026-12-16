@@ -100,7 +100,7 @@ export class PostgresWritingPracticeAttemptRepository
                 total: attempt.verifiedScore.total,
               },
         ) ||
-      existing.aggregateTenths !== attempt.aggregateTenths ||
+      existing.aggregateTenths !== (attempt.aggregateTenths ?? null) ||
       canonicalJson(existing.gradeVerification) !==
         canonicalJson(
           attempt.gradeVerification === null ||

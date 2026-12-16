@@ -64,7 +64,10 @@ export class InMemoryWritingPracticeGradeRepository
     exerciseId: string,
     _transaction?: unknown,
   ): Promise<readonly CandidateGrade[]> {
+    // Insertion order is the in-memory commit order, so the newest grade is
+    // the last one: mirror the Postgres `created_at DESC, grade_id DESC`.
     const candidates = [...this.byId.values()]
+      .reverse()
       .filter(
         (grade) =>
           grade.environment === owner.environment &&

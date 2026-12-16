@@ -5,6 +5,7 @@ import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/dom
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
+import { answerSha256 } from './answer-digest';
 import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
 import { deriveWritingPracticeExerciseId } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
@@ -136,6 +137,33 @@ describe('SubmitWritingPracticeAttempt', () => {
         }),
       ),
     ).resolves.toEqual(result);
+  });
+
+  it('selects a stored grade through the in-memory wiring', async () => {
+    const { grades, service } = setup('short_writing');
+    grades.insert({
+      ...owner,
+      gradeId: 'grade-1',
+      exerciseId: EXERCISE_ID,
+      questionNo: 1,
+      answerSha256: answerSha256('A complete sentence.'),
+      outcome: 'succeeded',
+      score: 8,
+      feedback: 'Clear answer.',
+      errorCode: null,
+      errorRetryable: null,
+      createdAt: '2026-12-15T05:59:00.000Z',
+    });
+
+    const result = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 80,
+      grade_verification: { selected_grade_ids: { '1': 'grade-1' } },
+    });
   });
 
   it('replays the same attempt for the same key and body', async () => {
