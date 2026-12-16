@@ -63,9 +63,14 @@ out.
 This release ships in one step (no reader-first split): the grade route, the
 `writing_practice_grades` table, the attempt columns and the replay fields are
 all new, so no older reader exists that could misread them. Rollback: an older
-image ignores the new table, never reads `aggregate_tenths` or
-`grade_verification`, and keeps serving stored attempts, whose
-`status`/`verified_score` columns stay readable in their 2.26.0 meaning.
+image ignores the new table and never reads `aggregate_tenths`,
+`grade_verification`, or the new `verified_score` aggregate form. An older
+reader replays a stored attempt body it does not fully know by ignoring the
+members it does not know (ADR-0128), so a replay stays readable; an attempt
+row whose `status` is `unverified` or whose `verified_score` is null is kept
+as written and not served by an older reader, which is why an unverified
+attempt after a rollback should be treated as history only. The widened
+`status`/`verified_score` constraints accept every value 2.26.0 writes.
 
 ## [2.26.0] - 2026-12-16
 
