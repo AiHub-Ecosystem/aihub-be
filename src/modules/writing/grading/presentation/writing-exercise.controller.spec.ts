@@ -37,14 +37,18 @@ function controllerWithDispatch(providerFailure?: {
     const hooks = context.resultHooksFor?.(input);
     if (hooks?.completionWrite !== undefined) {
       await hooks.completionWrite({
-        grade_id: 'grade_1',
-        exercise_id: 'exercise_1',
-        question_no: 1,
-        score: 8,
-        feedback: 'Clear answer.',
-        created_at: '2026-12-16T00:00:00.000Z',
-        answer_sha256: 'ab'.repeat(32),
-        outcome: 'succeeded',
+        operation: context.operation,
+        downstreamMs: 1,
+        data: {
+          grade_id: 'grade_1',
+          exercise_id: 'exercise_1',
+          question_no: 1,
+          score: 8,
+          feedback: 'Clear answer.',
+          created_at: '2026-12-16T00:00:00.000Z',
+          answer_sha256: 'ab'.repeat(32),
+          outcome: 'succeeded',
+        },
       })(undefined);
     }
     return {

@@ -2,10 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import type {
-  StoredPracticeGradeProviderResult,
-  StoredPracticeGradeResponse,
-} from '@/contracts/writing/v2/practice-grades';
+import type { StoredPracticeGradeProviderResult } from '@/contracts/writing/v2/practice-grades';
 import type {
   StoredPracticeGrade,
   WritingPracticeGradeRepositoryPort,
@@ -105,26 +102,34 @@ function failedGrade(
 export class RecordWritingPracticeGrade {
   constructor(private readonly grades: WritingPracticeGradeRepositoryPort) {}
 
-  /** Writes a successful grade and returns the body a replay delivers. */
+  /**
+   * Writes a successful grade and returns the dispatch result a replay
+   * delivers: the original result with its `data` replaced by the grade.
+   */
   async succeed(
     transaction: unknown,
     input: StoredGradeInput,
     record: StoredGradeRecord,
-    result: StoredPracticeGradeProviderResult,
-  ): Promise<StoredPracticeGradeResponse> {
+    result: Record<string, unknown> & {
+      readonly data: StoredPracticeGradeProviderResult;
+    },
+  ): Promise<Record<string, unknown>> {
     const stored = await this.grades.insertGrade(
       transaction,
-      succeededGrade(input, record, result, ''),
+      succeededGrade(input, record, result.data, ''),
     );
     return {
-      grade_id: stored.gradeId,
-      exercise_id: stored.exerciseId,
-      question_no: stored.questionNo,
-      score: result.score,
-      feedback: result.feedback,
-      created_at: stored.createdAt,
-      answer_sha256: stored.answerSha256,
-      outcome: 'succeeded',
+      ...result,
+      data: {
+        grade_id: stored.gradeId,
+        exercise_id: stored.exerciseId,
+        question_no: stored.questionNo,
+        score: result.data.score,
+        feedback: result.data.feedback,
+        created_at: stored.createdAt,
+        answer_sha256: stored.answerSha256,
+        outcome: 'succeeded',
+      },
     };
   }
 
@@ -141,17 +146,25 @@ export class RecordWritingPracticeGrade {
   }
 }
 
-/** The stored grade body of a result that is already a record. */
-export function requireStoredGradeResult(
-  result: unknown,
-): StoredPracticeGradeProviderResult {
+/** The dispatch result a completion write receives, with its grade body. */
+export function requireStoredGradeResult(result: unknown): Record<
+  string,
+  unknown
+> & {
+  readonly data: StoredPracticeGradeProviderResult;
+} {
+  if (!isRecord(result) || !isRecord(result['data'])) {
+    throw internalError('Writing grade result is malformed');
+  }
+  const data = result['data'];
   if (
-    !isRecord(result) ||
-    result['outcome'] !== 'succeeded' ||
-    typeof result['score'] !== 'number' ||
-    typeof result['feedback'] !== 'string'
+    data['outcome'] !== 'succeeded' ||
+    typeof data['score'] !== 'number' ||
+    typeof data['feedback'] !== 'string'
   ) {
     throw internalError('Writing grade result is malformed');
   }
-  return result as unknown as StoredPracticeGradeProviderResult;
+  return result as Record<string, unknown> & {
+    readonly data: StoredPracticeGradeProviderResult;
+  };
 }

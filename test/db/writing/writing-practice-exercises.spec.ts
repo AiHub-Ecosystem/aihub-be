@@ -647,4 +647,216 @@ describe('writing practice exercises (real Postgres)', () => {
     );
     expect(rows.rows).toEqual([]);
   });
+  async function prepareShortExercise(): Promise<string> {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      providerResult('short_writing'),
+    );
+    await completeWith('short-exercise', 'req-short-exercise', prepared);
+    return prepared.exerciseId;
+  }
+
+  async function insertGrade(
+    exerciseId: string,
+    gradeId: string,
+    answer: string,
+    createdAt: string,
+    overrides: { outcome?: string; score?: number | null } = {},
+  ): Promise<void> {
+    const outcome = overrides.outcome ?? 'succeeded';
+    await pool.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, error_code,
+         error_retryable, created_at
+       ) VALUES ($1, $2, 'sandbox', $3, $4, 1, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        gradeId,
+        exerciseId,
+        ORGANIZATION_ID,
+        END_USER_ID,
+        createHash('sha256').update(answer, 'utf8').digest('hex'),
+        outcome,
+        overrides.score === undefined ? 8 : overrides.score,
+        outcome === 'succeeded' ? 'Clear answer.' : null,
+        outcome === 'succeeded' ? null : 'AI_SERVICE_TIMEOUT',
+        outcome === 'succeeded' ? null : true,
+        createdAt,
+      ],
+    );
+  }
+
+  function shortInput(exerciseId: string, answer: string, key: string) {
+    return {
+      owner,
+      exerciseId,
+      idempotencyKey: key,
+      requestId: `req-${key}`,
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: { answers: { '1': answer } },
+    };
+  }
+
+  it('selects the newest eligible grade and replays the same key', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    await insertGrade(
+      exerciseId,
+      'grade-old',
+      answer,
+      '2020-01-01T00:00:00.000Z',
+      {
+        score: 6,
+      },
+    );
+    await insertGrade(
+      exerciseId,
+      'grade-new',
+      answer,
+      '2020-01-02T00:00:00.000Z',
+      {
+        score: 8,
+      },
+    );
+
+    const first = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'select-key'),
+    );
+    expect(first).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 80,
+      grade_verification: { selected_grade_ids: { '1': 'grade-new' } },
+    });
+
+    const replay = await submitAttempt.execute({
+      ...shortInput(exerciseId, answer, 'select-key'),
+      requestId: 'req-select-replay',
+    });
+    expect(replay).toEqual(first);
+  });
+
+  it('creates a new attempt for a new key and selects a newer grade', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    await insertGrade(
+      exerciseId,
+      'grade-first',
+      answer,
+      '2020-01-01T00:00:00.000Z',
+      {
+        score: 6,
+      },
+    );
+    const first = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'regrade-1'),
+    );
+    await insertGrade(
+      exerciseId,
+      'grade-second',
+      answer,
+      '2020-01-02T00:00:00.000Z',
+      {
+        score: 10,
+      },
+    );
+    const second = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'regrade-2'),
+    );
+
+    expect(first.attempt_id).not.toBe(second.attempt_id);
+    expect(first.grade_verification).toMatchObject({
+      selected_grade_ids: { '1': 'grade-first' },
+    });
+    expect(second.grade_verification).toMatchObject({
+      selected_grade_ids: { '1': 'grade-second' },
+    });
+    expect(second.aggregate_tenths).toBe(100);
+
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toHaveLength(2);
+  });
+
+  it('is unverified after an edited answer or a failed newest grade', async () => {
+    const exerciseId = await prepareShortExercise();
+    await insertGrade(
+      exerciseId,
+      'grade-edited',
+      'original answer',
+      '2020-01-01T00:00:00.000Z',
+    );
+    const edited = await submitAttempt.execute(
+      shortInput(exerciseId, 'edited answer', 'edited-key'),
+    );
+    expect(edited).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: { reasons: { '1': 'missing_grade' } },
+    });
+
+    await insertGrade(
+      exerciseId,
+      'grade-failed',
+      'edited answer',
+      '2020-01-02T00:00:00.000Z',
+      { outcome: 'failed', score: null },
+    );
+    const failed = await submitAttempt.execute(
+      shortInput(exerciseId, 'edited answer', 'failed-key'),
+    );
+    expect(failed).toMatchObject({
+      status: 'unverified',
+      grade_verification: { reasons: { '1': 'grade_failed' } },
+    });
+  });
+
+  it('does not select a grade committed after the submission boundary', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const pending = submitAttempt.execute(
+      shortInput(exerciseId, answer, 'concurrent-key'),
+    );
+    // The grade commits while the attempt transaction is in flight; it is
+    // after the boundary the attempt read, so it is not selected.
+    await insertGrade(
+      exerciseId,
+      'grade-concurrent',
+      answer,
+      new Date(Date.now() + 60_000).toISOString(),
+    );
+    const result = await pending;
+
+    expect(result.status).toBe('unverified');
+    expect(result.grade_verification).toMatchObject({
+      selected_grade_ids: {},
+      reasons: { '1': 'missing_grade' },
+    });
+  });
+
+  it('denies another owner and stores nothing', async () => {
+    const exerciseId = await prepareShortExercise();
+    const attemptsBefore = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+
+    await expect(
+      submitAttempt.execute({
+        ...shortInput(exerciseId, 'answer', 'foreign-key'),
+        owner: { ...owner, organizationId: OTHER_ORGANIZATION_ID },
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const attemptsAfter = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(attemptsAfter.rows).toEqual(attemptsBefore.rows);
+  });
 });
