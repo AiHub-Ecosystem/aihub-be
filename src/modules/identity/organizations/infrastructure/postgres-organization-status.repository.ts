@@ -40,9 +40,8 @@ export class PostgresOrganizationStatusRepository
   implements OrganizationStatusPort
 {
   constructor(
-    private readonly client: IdentityRepositoryClient & {
-      close?: () => Promise<void>;
-    },
+    private readonly client: IdentityRepositoryClient,
+    private readonly closeClient: () => Promise<void>,
   ) {}
 
   async setOrganizationStatus(
@@ -139,6 +138,6 @@ export class PostgresOrganizationStatusRepository
   }
 
   async close(): Promise<void> {
-    await this.client.close?.();
+    await this.closeClient();
   }
 }

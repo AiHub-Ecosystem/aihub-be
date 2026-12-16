@@ -128,6 +128,7 @@ export async function createOperatorEndUserErasureClient(
     store,
     organizations: new PostgresOrganizationStatusRepository(
       controlPlane.prisma,
+      async () => await controlPlane.close(),
     ),
     steps,
     executors: endUserErasureStepExecutors(steps),

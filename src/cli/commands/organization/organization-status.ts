@@ -42,11 +42,16 @@ export async function runOrganizationStatusCommand(
   input: OrganizationStatusCliInput,
 ): Promise<OrganizationStatusCliOutcome> {
   const emit = input.emit ?? console.log;
-  const repository =
-    input.repository ??
-    new PostgresOrganizationStatusRepository(
-      await createOperatorIdentityClient(input.databaseUrl),
+  let repository = input.repository;
+  if (repository === undefined) {
+    const identityClient = await createOperatorIdentityClient(
+      input.databaseUrl,
     );
+    repository = new PostgresOrganizationStatusRepository(
+      identityClient,
+      async () => await identityClient.close(),
+    );
+  }
   const execution = await runOperatorCommand(
     repository,
     input.now,
