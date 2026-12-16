@@ -192,12 +192,15 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   }
 
   async now(): Promise<Date> {
-    const rows = await queryRows<{ now: Date }>(
+    const [row] = await queryRows<{ now: Date }>(
       this.client,
       'SELECT now() AS now',
       [],
     );
-    return rows[0]?.now ?? new Date();
+    if (row === undefined) {
+      throw internalError('Postgres now() returned no row');
+    }
+    return row.now;
   }
 
   async claim(
@@ -211,8 +214,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
         `SELECT operation_id FROM end_user_erasure_workflows
          WHERE status IN ${FENCED_STATUSES}
          ORDER BY created_at, operation_id
-         LIMIT $1
-         FOR UPDATE SKIP LOCKED`,
+         LIMIT $1`,
         [limit],
       );
       const claims: StepClaim[] = [];

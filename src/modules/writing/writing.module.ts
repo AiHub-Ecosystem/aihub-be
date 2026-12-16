@@ -317,7 +317,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         new EraseWritingChartUploads(
           new PostgresWritingChartUploadRepository(runtime.prisma),
           storage,
-          clock,
+          async () => clock(),
         ),
     },
   ],

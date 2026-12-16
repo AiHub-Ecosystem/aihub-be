@@ -70,7 +70,6 @@ export interface EndUserErasureStoreSteps {
     readonly useDev: boolean;
     readonly subject: ErasureSubject;
   }) => Promise<StepOutcome>;
-  readonly now: () => Date;
   /** Postgres clock for fence age and retry deadlines (D3). */
   readonly databaseNow: () => Promise<Date>;
   readonly batchSize?: number;

@@ -98,7 +98,7 @@ function erasure(bucket: ChartBucket, now: Date = NOW) {
   return new EraseWritingChartUploads(
     database().repository,
     bucket.storage(),
-    () => now,
+    async () => now,
   );
 }
 
@@ -275,7 +275,7 @@ describe('Writing chart erasure', () => {
       new EraseWritingChartUploads(
         database().repository,
         racing,
-        () => NOW,
+        async () => NOW,
       ).execute(
         {
           organizationId: ORGANIZATION_ID,

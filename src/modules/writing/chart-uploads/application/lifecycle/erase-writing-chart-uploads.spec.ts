@@ -48,7 +48,7 @@ function erase(
       deleteStagingObject: ({ stagingKey }) => remove(stagingKey),
       deletePublishedObject: ({ publishedKey }) => remove(publishedKey),
     },
-    () => NOW,
+    async () => NOW,
   );
   return {
     deletedKeys,
@@ -91,7 +91,7 @@ describe('EraseWritingChartUploads', () => {
         deleteStagingObject: async () => undefined,
         deletePublishedObject: async () => undefined,
       },
-      () => NOW,
+      async () => NOW,
     );
 
     await useCase.execute(

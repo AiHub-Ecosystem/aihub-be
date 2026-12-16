@@ -91,7 +91,6 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     const steps = endUserErasureStepExecutors(
       erasureStepFixture({
         idempotency: idempotencyErasure,
-        now: () => new Date(Date.now() + 600_000),
         databaseNow: async () => new Date(Date.now() + 600_000),
       }),
     );

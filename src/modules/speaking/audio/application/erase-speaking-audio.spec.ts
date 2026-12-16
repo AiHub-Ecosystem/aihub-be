@@ -47,10 +47,11 @@ function erase(
   return {
     deleted,
     removed,
-    result: new EraseSpeakingAudio(repository, storage, () => NOW).execute(
-      SUBJECT,
-      2,
-    ),
+    result: new EraseSpeakingAudio(
+      repository,
+      storage,
+      async () => NOW,
+    ).execute(SUBJECT, 2),
   };
 }
 

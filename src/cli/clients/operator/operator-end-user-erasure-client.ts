@@ -75,12 +75,12 @@ export async function createOperatorEndUserErasureClient(
     chartUploads: new EraseWritingChartUploads(
       new PostgresWritingChartUploadRepository(runtime.prisma),
       createCliWritingChartStorage(input.runtimeScope),
-      () => new Date(),
+      databaseNow,
     ),
     speakingAudio: new EraseSpeakingAudio(
       audioClient,
       createCliSpeakingAudioAssetStorage(),
-      () => new Date(),
+      databaseNow,
     ),
     speakingJobs: speaking.jobs,
     speakingOwnership: speaking.ownership,
@@ -131,7 +131,6 @@ export async function createOperatorEndUserErasureClient(
           return { kind: 'action_required', errorCode: outcome.errorCode };
       }
     },
-    now: () => new Date(),
     databaseNow,
   };
   return {

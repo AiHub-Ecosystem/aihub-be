@@ -18,14 +18,14 @@ export class EraseSpeakingAudio {
       SpeakingAudioAssetStoragePort,
       'deleteObject'
     >,
-    private readonly clock: () => Date,
+    private readonly clock: () => Promise<Date>,
   ) {}
 
   async execute(
     subject: { readonly organizationId: string; readonly endUserId: string },
     limit: number,
   ): Promise<SpeakingAudioErasureResult> {
-    const now = this.clock();
+    const now = await this.clock();
     let erased = 0;
     let pending = 0;
     for (const candidate of await this.repository.erasureCandidates(

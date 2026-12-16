@@ -120,7 +120,11 @@ describe('Speaking audio erasure', () => {
     const accepted = await asset(ORG, USER);
     const otherUser = await asset(ORG, 'learner-other');
     const otherOrg = await asset(OTHER_ORG, USER);
-    const useCase = new EraseSpeakingAudio(repository, storage, () => NOW);
+    const useCase = new EraseSpeakingAudio(
+      repository,
+      storage,
+      async () => NOW,
+    );
 
     await expect(
       useCase.execute({ organizationId: ORG, endUserId: USER }, 10),

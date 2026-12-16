@@ -25,14 +25,14 @@ export class EraseWritingChartUploads {
       WritingChartUploadStoragePort,
       'deleteStagingObject' | 'deletePublishedObject'
     >,
-    private readonly clock: () => Date,
+    private readonly clock: () => Promise<Date>,
   ) {}
 
   async execute(
     subject: WritingChartErasureSubject,
     limit: number,
   ): Promise<WritingChartErasureResult> {
-    const now = this.clock();
+    const now = await this.clock();
     let erased = 0;
     let pending = 0;
     for (const upload of await this.repository.erasureCandidates(
