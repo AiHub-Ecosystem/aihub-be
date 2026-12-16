@@ -46,7 +46,6 @@ function setup(
     new WritingPracticeExerciseSnapshots(exercises),
     attempts,
     grades,
-    () => NOW,
   );
   return { attempts, grades, service };
 }
@@ -104,7 +103,8 @@ describe('SubmitWritingPracticeAttempt', () => {
     );
 
     expect(result).toMatchObject({
-      status: 'verified',
+      status: 'unverified',
+      verified_score: null,
       aggregate_tenths: null,
       grade_verification: {
         selected_grade_ids: {},
@@ -178,7 +178,8 @@ describe('SubmitWritingPracticeAttempt', () => {
     );
 
     expect(result).toMatchObject({
-      status: 'verified',
+      status: 'unverified',
+      verified_score: null,
       aggregate_tenths: null,
       grade_verification: {
         selected_grade_ids: {},

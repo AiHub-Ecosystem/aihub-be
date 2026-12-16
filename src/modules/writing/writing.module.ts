@@ -60,6 +60,7 @@ import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastruc
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
+import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './grading/application/submit-writing-practice-attempt';
 import {
   WRITING_EMBED_BUNDLE_STORAGE,
@@ -70,7 +71,6 @@ import {
   type WritingEmbedConfigRepositoryPort,
 } from './grading/application/writing-embed-config.port';
 import {
-  WRITING_PRACTICE_ATTEMPT_CLOCK,
   WRITING_PRACTICE_ATTEMPT_REPOSITORY,
   type WritingPracticeAttemptRepositoryPort,
 } from './grading/application/writing-practice-attempt.port';
@@ -83,7 +83,7 @@ import {
   WritingPracticeExerciseSnapshots,
 } from './grading/application/writing-practice-exercise.service';
 import {
-  WRITING_PRACTICE_GRADE_CLOCK,
+  WRITING_PRACTICE_GRADE_RECORDS,
   WRITING_PRACTICE_GRADE_REPOSITORY,
   type WritingPracticeGradeRepositoryPort,
 } from './grading/application/writing-practice-grade.port';
@@ -145,10 +145,6 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         new PostgresWritingPracticeAttemptRepository(),
     },
     {
-      provide: WRITING_PRACTICE_ATTEMPT_CLOCK,
-      useValue: () => new Date(),
-    },
-    {
       provide: WRITING_PRACTICE_GRADE_REPOSITORY,
       inject: [RUNTIME_PRISMA_CLIENT],
       useFactory: (
@@ -157,8 +153,11 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         new PostgresWritingPracticeGradeRepository(runtime.prisma),
     },
     {
-      provide: WRITING_PRACTICE_GRADE_CLOCK,
-      useValue: () => new Date(),
+      provide: WRITING_PRACTICE_GRADE_RECORDS,
+      inject: [WRITING_PRACTICE_GRADE_REPOSITORY],
+      useFactory: (
+        grades: WritingPracticeGradeRepositoryPort,
+      ): RecordWritingPracticeGrade => new RecordWritingPracticeGrade(grades),
     },
     {
       provide: WRITING_EMBED_CONFIG_REPOSITORY,
@@ -198,21 +197,18 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
         WRITING_PRACTICE_ATTEMPT_REPOSITORY,
         WRITING_PRACTICE_GRADE_REPOSITORY,
-        WRITING_PRACTICE_ATTEMPT_CLOCK,
       ],
       useFactory: (
         idempotency: IdempotencyServicePort,
         snapshots: WritingPracticeExerciseSnapshots,
         attempts: WritingPracticeAttemptRepositoryPort,
         grades: WritingPracticeGradeRepositoryPort,
-        clock: () => Date,
       ) =>
         new SubmitWritingPracticeAttempt(
           idempotency,
           snapshots,
           attempts,
           grades,
-          clock,
         ),
     },
     {

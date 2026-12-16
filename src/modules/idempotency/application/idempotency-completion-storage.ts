@@ -191,7 +191,9 @@ export class CompletionStorage {
   ): CompleteIdempotencyInput {
     let responseBody: unknown = result;
     if (
-      input.operation === 'writing.v2.practice-sessions.micro-exercises.create'
+      input.operation ===
+        'writing.v2.practice-sessions.micro-exercises.create' ||
+      input.operation === 'writing.v2.practice-sessions.micro-exercises.grade'
     ) {
       if (!isRecord(result))
         throw internalError('Invalid practice-session replay');

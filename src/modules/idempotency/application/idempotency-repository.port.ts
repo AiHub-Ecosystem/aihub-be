@@ -36,8 +36,15 @@ export interface CompleteIdempotencyInput {
    * or the whole completion rolls back. The repository passes its
    * transaction client opaquely; the feature owns what it writes with it.
    */
-  readonly inCompletionTransaction?: (transaction: unknown) => Promise<unknown>;
+  readonly inCompletionTransaction?: CompletionWrite;
 }
+
+/**
+ * A feature write inside the completion transaction. A non-undefined return
+ * replaces the stored response body, so the first response equals every
+ * replay; `undefined` keeps the body already stored.
+ */
+export type CompletionWrite = (transaction: unknown) => Promise<unknown>;
 
 export interface IdempotencyAttemptInput {
   /** Null for an Account Idempotency Scope, which names no Organization. */

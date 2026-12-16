@@ -51,3 +51,15 @@ ALTER TABLE writing_practice_attempts
     CHECK (aggregate_tenths IS NULL OR aggregate_tenths BETWEEN 10 AND 100),
   ADD COLUMN grade_verification JSONB
     CHECK (grade_verification IS NULL OR jsonb_typeof(grade_verification) = 'object');
+
+-- A short-writing attempt with an unselected question is `unverified` with no
+-- verified score (ADR-0254 decision 17). Only short_writing attempts can be
+-- unverified, and 2.27.0 is the first release that accepts them.
+ALTER TABLE writing_practice_attempts
+  ALTER COLUMN verified_score DROP NOT NULL,
+  DROP CONSTRAINT writing_practice_attempts_verified_score_check,
+  ADD CONSTRAINT writing_practice_attempts_verified_score_check
+    CHECK (verified_score IS NULL OR jsonb_typeof(verified_score) = 'object'),
+  DROP CONSTRAINT writing_practice_attempts_status_check,
+  ADD CONSTRAINT writing_practice_attempts_status_check
+    CHECK (status IN ('verified', 'unverified'));

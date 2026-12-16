@@ -419,10 +419,10 @@ export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.v2.practi
         question_no: input.question_no,
         score: grade.score,
         feedback: grade.comment,
-        created_at: input.created_at,
+        // The grade row's commit time replaces this in the completion write.
+        created_at: '',
         answer_sha256: input.answer_sha256,
         outcome: 'succeeded' as const,
       };
     },
-    parseError: parseWritingExerciseError,
   };

@@ -53,7 +53,6 @@ beforeAll(() => {
     new WritingPracticeExerciseSnapshots(exercises),
     new PostgresWritingPracticeAttemptRepository(),
     new PostgresWritingPracticeGradeRepository(client),
-    () => new Date('2026-12-15T06:00:01.000Z'),
   );
 });
 

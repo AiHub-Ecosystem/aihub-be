@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
@@ -21,19 +21,15 @@ import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading
 import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
   type GapFillingQuestion,
+  SHORT_WRITING_ANSWER_MAX_LENGTH,
   type ShortWritingQuestion,
   gapFillingAnswerError,
   isObjectiveExerciseType,
   scoreObjectiveAttempt,
   scoreGapFillingAttempt,
-  shortWritingAnswerError,
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { verifyShortWritingAttempt } from '@/modules/writing/grading/domain/writing-practice-verification';
-
-function sha256(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}
 
 export interface SubmitPracticeAttemptInput {
   readonly owner: WritingPracticeExerciseOwner;
@@ -44,6 +40,12 @@ export interface SubmitPracticeAttemptInput {
   readonly deadlineAt: Date;
   readonly timeoutMs: number;
   readonly body: SubmitPracticeAttemptRequest;
+}
+
+/** What verification needs from the work, keyed by the attempt it built. */
+interface VerificationInput {
+  readonly answerHashes: Readonly<Record<string, string>>;
+  readonly questionNumbers: readonly number[];
 }
 
 function storedFrom(
@@ -63,10 +65,18 @@ function storedFrom(
             correctCount: result.reported_score.correct_count,
             total: result.reported_score.total,
           },
-    verifiedScore: {
-      correctCount: result.verified_score.correct_count,
-      total: result.verified_score.total,
-    },
+    verifiedScore:
+      result.verified_score === null
+        ? null
+        : 'correct_count' in result.verified_score
+          ? {
+              correctCount: result.verified_score.correct_count,
+              total: result.verified_score.total,
+            }
+          : {
+              correctCount: Math.round(result.verified_score.aggregate * 10),
+              total: 10,
+            },
     aggregateTenths: result.aggregate_tenths ?? null,
     gradeVerification:
       result.grade_verification === null ||
@@ -81,6 +91,13 @@ function storedFrom(
     serverReceiptTime: result.server_receipt_time,
     status: result.status,
   };
+}
+
+/** The shared timestamp check for both attempt types. */
+function completedAtError(value: string | undefined): string | undefined {
+  return value !== undefined && Number.isNaN(Date.parse(value))
+    ? 'completed_at'
+    : undefined;
 }
 
 /**
@@ -98,7 +115,6 @@ export class SubmitWritingPracticeAttempt {
     private readonly snapshots: WritingPracticeExerciseSnapshots,
     private readonly attempts: WritingPracticeAttemptRepositoryPort,
     private readonly grades: WritingPracticeGradeRepositoryPort,
-    private readonly clock: () => Date,
   ) {}
 
   async execute(
@@ -109,16 +125,7 @@ export class SubmitWritingPracticeAttempt {
       PRACTICE_ATTEMPT_CREATE_OPERATION,
       input.idempotencyKey,
     );
-    const grades = this.grades;
-    const clock = this.clock;
-    let attempt: PracticeAttemptResponseData | undefined;
-    let shortWriting:
-      | {
-          readonly questions: readonly ShortWritingQuestion[];
-          readonly answerHashes: Readonly<Record<string, string>>;
-          readonly boundary: Date;
-        }
-      | undefined;
+    const verificationInputs = new Map<string, VerificationInput>();
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseData>(
         {
@@ -133,40 +140,54 @@ export class SubmitWritingPracticeAttempt {
           signal: input.signal,
           deadlineAt: input.deadlineAt,
           completionWrite: (result) => async (transaction: unknown) => {
-            if (!isRecord(result)) {
+            if (!isRecord(result) || typeof result['attempt_id'] !== 'string') {
               throw internalError('practice attempt result is malformed');
             }
-            if (shortWriting !== undefined) {
-              const candidates = await grades.findCandidatesForAttempt(
+            const attempt = result as unknown as PracticeAttemptResponseData;
+            const verificationInput = verificationInputs.get(
+              attempt.attempt_id,
+            );
+            let verified = attempt;
+            if (verificationInput !== undefined) {
+              // The attempt's boundary was read from the database clock when
+              // it was built, in this same request, so a grade committed later
+              // sorts after it (ADR-0254 decision 16).
+              const boundary = new Date(attempt.server_receipt_time);
+              const candidates = await this.grades.findCandidatesForAttempt(
                 owner,
                 exerciseId,
-                shortWriting.boundary,
+                boundary,
                 transaction,
               );
               const verification = verifyShortWritingAttempt(
-                shortWriting.questions.map((question) => question.questions_no),
-                shortWriting.answerHashes,
-                shortWriting.boundary,
+                verificationInput.questionNumbers,
+                verificationInput.answerHashes,
+                boundary,
                 candidates,
               );
-              attempt = {
-                ...(result as PracticeAttemptResponseData),
+              verified = {
+                ...attempt,
                 aggregate_tenths: verification.aggregateTenths,
                 grade_verification: {
                   selected_grade_ids:
                     verification.gradeVerification.selectedGradeIds,
                   reasons: verification.gradeVerification.reasons,
                 },
+                status: verification.status,
+                ...(verification.status === 'verified'
+                  ? {
+                      verified_score: {
+                        aggregate: verification.aggregateTenths / 10,
+                      },
+                    }
+                  : {}),
               };
-            }
-            if (attempt === undefined) {
-              throw internalError('practice attempt result is missing');
             }
             await this.attempts.insertAttempt(
               transaction,
-              storedFrom(attempt, owner),
+              storedFrom(verified, owner),
             );
-            return attempt;
+            return verified;
           },
         },
       },
@@ -176,7 +197,7 @@ export class SubmitWritingPracticeAttempt {
         if (type === 'short_writing') {
           const questions =
             snapshot.exercise as unknown as GapFillingQuestion[];
-          const errorPath = gapFillingAnswerError(questions, body.answers);
+          const errorPath = practiceAnswerError(questions, body.answers);
           if (errorPath !== undefined) {
             throw invalidRequest(
               undefined,
@@ -184,18 +205,8 @@ export class SubmitWritingPracticeAttempt {
               errorPath,
             );
           }
-          if (
-            body.completed_at !== undefined &&
-            Number.isNaN(Date.parse(body.completed_at))
-          ) {
-            throw invalidRequest(
-              undefined,
-              { completed_at: 'must be a valid timestamp' },
-              'completed_at',
-            );
-          }
           const verified = scoreGapFillingAttempt(questions, body.answers);
-          attempt = {
+          const result: PracticeAttemptResponseData = {
             attempt_id: randomUUID(),
             exercise_id: exerciseId,
             answers: body.answers,

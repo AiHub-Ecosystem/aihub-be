@@ -28,7 +28,6 @@ export interface StoredExerciseGradeDispatchInput {
   readonly grade_request: GradeMicroExerciseRequest;
   readonly grade_id: string;
   readonly answer_sha256: string;
-  readonly created_at: string;
 }
 
 export const StoredPracticeGradeResponseSchema = Type.Object(

@@ -10,13 +10,12 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 
-import { createHash } from 'node:crypto';
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
+import { parseRequestParams } from '@/common/http/parsing/parse-request-params';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
-import { isRecord } from '@/common/is-record';
 import {
   CreateLongWritingExerciseRequestSchema,
   CreateMicroExerciseRequestSchema,
@@ -45,21 +44,23 @@ import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
 } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import {
+  RecordWritingPracticeGrade,
+  type StoredGradeInput,
+  deriveStoredGradeRecord,
+  requireStoredGradeResult,
+} from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { resolveStoredExerciseGradeInput } from '@/modules/writing/grading/application/stored-exercise-grade';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
-import {
-  type StoredPracticeGrade,
-  WRITING_PRACTICE_GRADE_REPOSITORY,
-  type WritingPracticeGradeRepositoryPort,
-  successfulPracticeGrade,
-} from '@/modules/writing/grading/application/writing-practice-grade.port';
+import { WRITING_PRACTICE_GRADE_RECORDS } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
   isValidWritingExerciseError,
   isValidWritingExerciseImage,
 } from '@/modules/writing/grading/domain/writing-exercise-request.policy';
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 const MICRO_CREATE = 'writing.v2.micro-exercises.create' as const;
 const SESSION_EXERCISE_CREATE =
@@ -69,6 +70,19 @@ const MICRO_GRADE = 'writing.v2.micro-exercises.grade' as const;
 const STORED_GRADE =
   'writing.v2.practice-sessions.micro-exercises.grade' as const;
 
+function ownerOf(request: AuthenticatedRequest): WritingPracticeExerciseOwner {
+  const authenticated = getAuthenticatedApiKey(request);
+  const identity = request.aihubIdentity;
+  if (identity === undefined) {
+    throw internalError('writing practice grade identity is missing');
+  }
+  return {
+    environment: authenticated.environment,
+    organizationId: authenticated.organizationId,
+    endUserId: identity.userId,
+  };
+}
+
 @Controller()
 @GradedRequest()
 export class WritingExerciseController {
@@ -77,8 +91,8 @@ export class WritingExerciseController {
     private readonly gradedRequest: GradedPipelineEnginePort,
     @Inject(WRITING_PRACTICE_EXERCISE_SNAPSHOTS)
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
-    @Inject(WRITING_PRACTICE_GRADE_REPOSITORY)
-    private readonly practiceGrades: WritingPracticeGradeRepositoryPort,
+    @Inject(WRITING_PRACTICE_GRADE_RECORDS)
+    private readonly practiceGradeRecords: RecordWritingPracticeGrade,
   ) {}
 
   @Post(OPERATION_CATALOG[MICRO_CREATE].path)
@@ -235,7 +249,7 @@ export class WritingExerciseController {
         reply,
         STORED_GRADE,
         async () => {
-          const { exercise_id } = parseRequestQuery(
+          const { exercise_id } = parseRequestParams(
             StoredExerciseGradePathSchema,
             params,
           );
@@ -248,88 +262,65 @@ export class WritingExerciseController {
           if (typeof idempotencyKey !== 'string') {
             throw internalError('Writing grade idempotency key is missing');
           }
-          const authenticated = getAuthenticatedApiKey(request);
-          const identity = request.aihubIdentity;
-          if (identity === undefined) {
-            throw internalError('writing practice grade identity is missing');
-          }
+          const owner = ownerOf(request);
           const grade_request = await resolveStoredExerciseGradeInput(
             this.practiceSnapshots,
-            {
-              environment: authenticated.environment,
-              organizationId: authenticated.organizationId,
-              endUserId: identity.userId,
-            },
+            owner,
             exercise_id,
             gradeBody,
           );
+          const record = deriveStoredGradeRecord({
+            owner,
+            exerciseId: exercise_id,
+            questionNo: gradeBody.question_no,
+            userAnswer: gradeBody.user_answer,
+            idempotencyKey,
+          });
           return {
             input: {
               exercise_id,
               question_no: gradeBody.question_no,
               user_answer: gradeBody.user_answer,
               grade_request,
-              grade_id: createHash('sha256')
-                .update(
-                  JSON.stringify([
-                    authenticated.environment,
-                    authenticated.organizationId,
-                    identity.userId,
-                    exercise_id,
-                    gradeBody.question_no,
-                    gradeBody.user_answer,
-                    idempotencyKey,
-                  ]),
-                )
-                .digest('hex'),
-              answer_sha256: createHash('sha256')
-                .update(gradeBody.user_answer, 'utf8')
-                .digest('hex'),
-              created_at: new Date().toISOString(),
+              grade_id: record.gradeId,
+              answer_sha256: record.answerSha256,
             },
           };
         },
         undefined,
-        (input) => ({
-          completionWrite: (result) => async (transaction: unknown) => {
-            if (
-              !isRecord(result) ||
-              result['outcome'] !== 'succeeded' ||
-              typeof result['score'] !== 'number' ||
-              typeof result['feedback'] !== 'string'
-            ) {
-              throw internalError('Writing grade result is malformed');
-            }
-            const authenticated = getAuthenticatedApiKey(request);
-            const identity = request.aihubIdentity;
-            if (identity === undefined) {
-              throw internalError('writing practice grade identity is missing');
-            }
-            const grade: StoredPracticeGrade = {
-              environment: authenticated.environment,
-              organizationId: authenticated.organizationId,
-              endUserId: identity.userId,
-              gradeId: input.grade_id,
-              exerciseId: input.exercise_id,
-              questionNo: input.question_no,
-              answerSha256: input.answer_sha256,
-              outcome: 'succeeded',
-              score: result['score'],
-              feedback: result['feedback'],
-              errorCode: null,
-              errorRetryable: null,
-              createdAt: input.created_at,
-            };
-            await this.practiceGrades.insertGrade(
-              transaction,
-              successfulPracticeGrade(
-                grade,
-                result['score'],
-                result['feedback'],
-              ),
-            );
-          },
-        }),
+        (input) => {
+          const idempotencyKey = request.headers['idempotency-key'];
+          if (typeof idempotencyKey !== 'string') {
+            throw internalError('Writing grade idempotency key is missing');
+          }
+          const gradeInput: StoredGradeInput = {
+            owner: ownerOf(request),
+            exerciseId: input.exercise_id,
+            questionNo: input.question_no,
+            userAnswer: input.user_answer,
+            idempotencyKey,
+          };
+          return {
+            completionWrite: (result) => async (transaction: unknown) => {
+              const gradeResult = requireStoredGradeResult(result);
+              try {
+                return await this.practiceGradeRecords.succeed(
+                  transaction,
+                  gradeInput,
+                  deriveStoredGradeRecord(gradeInput),
+                  gradeResult,
+                );
+              } catch (error) {
+                await this.practiceGradeRecords.fail(
+                  gradeInput,
+                  deriveStoredGradeRecord(gradeInput),
+                  error,
+                );
+                throw error;
+              }
+            },
+          };
+        },
       ),
     );
   }

@@ -63,7 +63,7 @@ export interface GradedResultHooks {
   ) => Promise<void>;
   readonly completionWrite?: (
     result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  ) => (transaction: unknown) => Promise<unknown>;
 }
 
 export interface GradedPipelineContext<K extends OperationId> {

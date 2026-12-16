@@ -415,6 +415,7 @@ function sortedAnswerKeys(answers: SubmittedAnswers): string[] {
 function firstAnswerKeyError(
   known: ReadonlySet<number>,
   answers: SubmittedAnswers,
+  maxLength?: number,
 ): string | undefined {
   for (const key of sortedAnswerKeys(answers)) {
     if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {
@@ -595,14 +596,14 @@ export function shortWritingAnswerError(
   questions: readonly ShortWritingQuestion[],
   answers: SubmittedAnswers,
 ): string | undefined {
-  const known = new Set(questions.map((question) => question.questions_no));
-  for (const key of sortedKeys(answers)) {
-    if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {
-      return `answers.${key}`;
-    }
-    if ((answers[key] ?? '').length > SHORT_WRITING_ANSWER_MAX_LENGTH) {
-      return `answers.${key}`;
-    }
-  }
-  return undefined;
+  return practiceAnswerError(
+    questions,
+    answers,
+    SHORT_WRITING_ANSWER_MAX_LENGTH,
+  );
+}
+
+/** The exact UTF-8 bytes of an answer, hashed: the one answer digest. */
+export function answerSha256(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 }

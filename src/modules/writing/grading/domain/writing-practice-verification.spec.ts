@@ -98,7 +98,7 @@ describe('verifyShortWritingAttempt', () => {
     );
 
     expect(result).toEqual({
-      status: 'verified',
+      status: 'unverified',
       aggregateTenths: null,
       gradeVerification: {
         selectedGradeIds: { '1': 'a' },
@@ -129,7 +129,7 @@ describe('verifyShortWritingAttempt', () => {
     );
 
     expect(result).toEqual({
-      status: 'verified',
+      status: 'unverified',
       aggregateTenths: null,
       gradeVerification: {
         selectedGradeIds: { '2': 'ok' },

@@ -34,12 +34,13 @@ export interface WritingPracticeAttemptRepositoryPort {
     transaction: unknown,
     attempt: StoredPracticeAttempt,
   ): Promise<void>;
+  /**
+   * The database clock, read inside the same transaction as the grade rows,
+   * so the submission boundary and the grade commit times are comparable.
+   */
+  now(transaction?: unknown): Promise<Date>;
 }
 
 export const WRITING_PRACTICE_ATTEMPT_REPOSITORY = Symbol(
   'WRITING_PRACTICE_ATTEMPT_REPOSITORY',
-);
-
-export const WRITING_PRACTICE_ATTEMPT_CLOCK = Symbol(
-  'WRITING_PRACTICE_ATTEMPT_CLOCK',
 );

@@ -216,7 +216,9 @@ describe('PostgresIdempotencyRepository', () => {
     ]);
     const repository = repositoryOver(client);
 
-    await expect(repository.complete(completeInput)).resolves.toBeUndefined();
+    await expect(repository.complete(completeInput)).resolves.toEqual({
+      stored: true,
+    });
     expect(client.queries).toHaveLength(2);
   });
 

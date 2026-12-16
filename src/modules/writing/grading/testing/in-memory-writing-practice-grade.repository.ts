@@ -1,11 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
-  GradeCandidate,
   StoredPracticeGrade,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import type { CandidateGrade } from '@/modules/writing/grading/domain/writing-practice-verification';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -16,6 +16,7 @@ export class InMemoryWritingPracticeGradeRepository
   implements WritingPracticeGradeRepositoryPort
 {
   private readonly byId = new Map<string, StoredPracticeGrade>();
+  private clock = new Date('2026-12-16T00:00:00.000Z');
 
   get gradeCount(): number {
     return this.byId.size;
@@ -24,6 +25,10 @@ export class InMemoryWritingPracticeGradeRepository
   gradeById(gradeId: string): StoredPracticeGrade | undefined {
     const found = this.byId.get(gradeId);
     return found === undefined ? undefined : clone(found);
+  }
+
+  setNow(now: Date): void {
+    this.clock = now;
   }
 
   insert(grade: StoredPracticeGrade): void {
@@ -41,12 +46,17 @@ export class InMemoryWritingPracticeGradeRepository
     this.byId.clear();
   }
 
+  now(): Promise<Date> {
+    return Promise.resolve(this.clock);
+  }
+
   insertGrade(
     _transaction: unknown,
     grade: StoredPracticeGrade,
-  ): Promise<void> {
-    this.insert(grade);
-    return Promise.resolve();
+  ): Promise<StoredPracticeGrade> {
+    const stored = { ...grade, createdAt: this.clock.toISOString() };
+    this.insert(stored);
+    return Promise.resolve(clone(stored));
   }
 
   findCandidatesForAttempt(
@@ -54,7 +64,7 @@ export class InMemoryWritingPracticeGradeRepository
     exerciseId: string,
     boundary: Date,
     _transaction?: unknown,
-  ): Promise<readonly GradeCandidate[]> {
+  ): Promise<readonly CandidateGrade[]> {
     const candidates = [...this.byId.values()]
       .filter(
         (grade) =>
@@ -76,24 +86,7 @@ export class InMemoryWritingPracticeGradeRepository
   }
 
   recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
-    this.insert(grade);
+    this.insert({ ...grade, createdAt: this.clock.toISOString() });
     return Promise.resolve();
-  }
-
-  eraseByEndUser(subject: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
-    let erased = 0;
-    for (const [gradeId, grade] of this.byId) {
-      if (
-        grade.organizationId === subject.organizationId &&
-        grade.endUserId === subject.endUserId
-      ) {
-        this.byId.delete(gradeId);
-        erased += 1;
-      }
-    }
-    return Promise.resolve(erased);
   }
 }

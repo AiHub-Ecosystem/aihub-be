@@ -65,11 +65,13 @@ export type CommandFor<
   ) => Promise<void>;
   /**
    * Builds the write of a side record in the same transaction as the
-   * idempotency completion (#2411), or `undefined` for none.
+   * idempotency completion (#2411), or `undefined` for none. A non-undefined
+   * return replaces the stored response body so the first response equals
+   * every replay; `undefined` keeps the body already stored.
    */
   readonly completionWrite?: (
     result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  ) => (transaction: unknown) => Promise<unknown>;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

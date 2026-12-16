@@ -30,6 +30,8 @@ const INSERT_ATTEMPT_SQL = `
   RETURNING attempt_id
 `;
 
+const DATABASE_CLOCK_SQL = 'SELECT clock_timestamp() AS now';
+
 function scoreJson(
   score: StoredPracticeAttempt['reportedScore'],
 ): string | null {
@@ -44,6 +46,17 @@ function scoreJson(
 export class PostgresWritingPracticeAttemptRepository
   implements WritingPracticeAttemptRepositoryPort
 {
+  async now(transaction?: unknown): Promise<Date> {
+    const client = transaction as Prisma.TransactionClient;
+    const rows =
+      await client.$queryRawUnsafe<{ now: Date }[]>(DATABASE_CLOCK_SQL);
+    const row = rows[0];
+    if (row === undefined) {
+      throw internalError('database clock returned no row');
+    }
+    return row.now;
+  }
+
   async insertAttempt(
     transaction: unknown,
     attempt: StoredPracticeAttempt,

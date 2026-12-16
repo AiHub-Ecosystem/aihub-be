@@ -126,9 +126,14 @@ export class InMemoryIdempotencyRepository
           : JSON.parse(JSON.stringify(responseBody));
       existing.meteringEvidence = input.meteringEvidence;
       existing.responseStatus = input.responseStatus;
-      return responseBody;
+      return replacement;
     }
-    return undefined;
+    // A lost-commit retry: Postgres returns the stored body when the record
+    // was completed by this request, so the double does too.
+    return existing?.state === 'completed' &&
+      existing.requestId === input.requestId
+      ? existing.responseBody
+      : undefined;
   }
 
   markFailed(input: IdempotencyAttemptInput): Promise<void> {

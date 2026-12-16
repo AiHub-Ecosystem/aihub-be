@@ -10,6 +10,15 @@ export class InMemoryWritingPracticeAttemptRepository
   implements WritingPracticeAttemptRepositoryPort
 {
   private readonly byId = new Map<string, StoredPracticeAttempt>();
+  private clock = new Date('2026-12-15T06:00:01.000Z');
+
+  setNow(now: Date): void {
+    this.clock = now;
+  }
+
+  now(): Promise<Date> {
+    return Promise.resolve(this.clock);
+  }
 
   get attemptCount(): number {
     return this.byId.size;

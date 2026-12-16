@@ -450,6 +450,11 @@ const GradeVerificationReasons = Type.Record(
   Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
 );
 
+const AggregateScore = Type.Object(
+  { aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }) },
+  { additionalProperties: false },
+);
+
 const GradeVerification = Type.Object(
   {
     selected_grade_ids: Type.Record(Type.String(), Type.String()),
@@ -458,21 +463,29 @@ const GradeVerification = Type.Object(
   { additionalProperties: false },
 );
 
-/** Every field of the 2.26.0 shape stays required and unchanged. */
+/**
+ * The 2.26.0 shape plus #2414's verification additions (ADR-0254 decision
+ * 17). Only a short_writing attempt can be `unverified`; before 2.27.0 the
+ * attempt route accepted only gap_filling, so no client received one.
+ */
 export const PracticeAttemptResponseDataSchema = Type.Object(
   {
     attempt_id: Type.String({ minLength: 1 }),
     exercise_id: Type.String({ minLength: 1 }),
     answers: PracticeAttemptAnswersSchema,
     reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
-    verified_score: PracticeAttemptScoreSchema,
+    verified_score: Type.Union([
+      PracticeAttemptScoreSchema,
+      AggregateScore,
+      Type.Null(),
+    ]),
     duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
     completed_at: Type.Union([
       Type.String({ minLength: 1, maxLength: 64 }),
       Type.Null(),
     ]),
     server_receipt_time: Type.String({ minLength: 1 }),
-    status: Type.Literal('verified'),
+    status: Type.Union([Type.Literal('verified'), Type.Literal('unverified')]),
     /** Additions (#2414): absent on attempts recorded before 2.27.0. */
     aggregate_tenths: Type.Optional(
       Type.Union([Type.Integer({ minimum: 10, maximum: 100 }), Type.Null()]),

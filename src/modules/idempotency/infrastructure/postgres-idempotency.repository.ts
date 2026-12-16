@@ -123,6 +123,16 @@ const COMPLETE_SQL = `
   RETURNING request_id
 `;
 
+const REPLACE_RESPONSE_BODY_SQL = `
+  UPDATE idempotency_records
+  SET response_body = $1
+  WHERE organization_id = $2
+    AND operation = $3
+    AND actor_scope = $4
+    AND idempotency_key = $5
+    AND response_body IS DISTINCT FROM $1::jsonb
+`;
+
 const FAILED_SQL = `
   UPDATE idempotency_records
   SET state = 'failed',
@@ -355,22 +365,20 @@ export class PostgresIdempotencyRepository
         // write throws, the completion above rolls back with it.
         const replacement = await input.inCompletionTransaction?.(transaction);
         if (replacement !== undefined) {
-          await query(
-            'UPDATE idempotency_records SET response_body = $1 WHERE organization_id = $2 AND operation = $3 AND actor_scope = $4 AND idempotency_key = $5',
-            [
-              replacement,
-              input.organizationId,
-              input.operation,
-              input.actorScope ?? '',
-              input.idempotencyKey,
-            ],
-          );
+          await query(REPLACE_RESPONSE_BODY_SQL, [
+            replacement,
+            input.organizationId,
+            input.operation,
+            input.actorScope ?? '',
+            input.idempotencyKey,
+          ]);
         }
         return replacement;
       }
       // Zero rows updated: an earlier attempt may have committed before its
       // response was lost (ADR-0256). Read the row back in this transaction:
       // completed by this request means success; anything else is not ours.
+      // The stored body is returned so the first response equals a replay.
       const existing = await query(IDEMPOTENCY_RESERVATION_READ_SQL, [
         input.organizationId,
         input.operation,
@@ -382,7 +390,7 @@ export class PostgresIdempotencyRepository
         row?.['state'] === 'completed' &&
         row['request_id'] === input.requestId
       ) {
-        return;
+        return row['response_body'];
       }
       throw repositoryError('Idempotency record was not completed');
     });

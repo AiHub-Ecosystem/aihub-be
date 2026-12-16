@@ -1007,7 +1007,7 @@ model WritingPracticeAttempt {
   answersFormat     String                   @map("answers_format")
   answers           Json
   reportedScore     Json?                    @map("reported_score")
-  verifiedScore     Json                     @map("verified_score")
+  verifiedScore     Json?                    @map("verified_score")
   aggregateTenths   Int?                     @map("aggregate_tenths")
   gradeVerification Json?                    @map("grade_verification")
   durationMs        Int?                     @map("duration_ms")
@@ -1040,6 +1040,7 @@ model WritingPracticeGrade {
   errorRetryable Boolean?               @map("error_retryable")
   createdAt      DateTime               @map("created_at") @db.Timestamptz(6)
 
+  @@index([environment, organizationId, endUserId, exerciseId, questionNo, answerSha256, createdAt(sort: Desc), gradeId(sort: Desc)], map: "writing_practice_grades_verification_idx")
   @@index([organizationId, endUserId], map: "writing_practice_grades_subject_idx")
   @@map("writing_practice_grades")
 }
