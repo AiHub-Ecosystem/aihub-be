@@ -58,10 +58,13 @@ WORKDIR /app
 # The util-linux family build fixed in 2.38.1-5+deb12u4 clears
 # CVE-2026-53613 and CVE-2026-53615 (High) and CVE-2026-13595 and
 # CVE-2026-27456 (Medium); libzstd1 1.5.4+dfsg2-5+deb12u1 clears
-# CVE-2026-124851 (Low).
+# CVE-2026-124851 (Low). login/passwd 4.13.1+dfsg1-0+deb12u1 clears
+# CVE-2026-150246 (High).
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends --only-upgrade \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    login=1:4.13.1+dfsg1-0+deb12u1 \
+    passwd=1:4.13.1+dfsg1-0+deb12u1 \
     libpam0g=1.5.2-6+deb12u3 \
     libpam-modules=1.5.2-6+deb12u3 \
     libpam-modules-bin=1.5.2-6+deb12u3 \

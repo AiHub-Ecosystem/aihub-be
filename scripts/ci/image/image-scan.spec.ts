@@ -229,6 +229,8 @@ describe('container image vulnerability scanning (#331)', () => {
         .filter((word) => /^[a-z0-9][a-z0-9.+-]*=/.test(word));
 
       expect(install).toContain('--only-upgrade');
+      expect(packages).toContain('login=1:4.13.1+dfsg1-0+deb12u1');
+      expect(packages).toContain('passwd=1:4.13.1+dfsg1-0+deb12u1');
       expect(packages).toContain('libc6=2.36-9+deb12u15');
       expect(packages).toContain('libc-bin=2.36-9+deb12u15');
       expect(packages).toContain('bsdutils=1:2.38.1-5+deb12u4');
