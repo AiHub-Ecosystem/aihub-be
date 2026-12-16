@@ -1903,7 +1903,9 @@ async function endUserErasureCommand(command, options) {
           '../../src/cli/clients/operator/operator-end-user-erasure-client.ts'
         )
       );
-    return module.createOperatorEndUserErasureClient(input);
+    return /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} */ (
+      await module.createOperatorEndUserErasureClient(input)
+    );
   };
 
   if (command === 'end-user:erase-sweep') {

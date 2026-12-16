@@ -17,6 +17,7 @@ import { UserAssertionVerifier } from '@/modules/identity/user-assertions/applic
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
+import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
@@ -114,6 +115,10 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
             AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
             AIHUB_PRODUCTION_HOST: 'api.clock.test',
           },
+        },
+        {
+          provide: END_USER_ERASURE_FENCE,
+          useValue: { isFenced: async () => false },
         },
         {
           provide: SubmitSpeakingGradingJob,

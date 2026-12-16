@@ -3,6 +3,7 @@ import type { S3Client } from '@aws-sdk/client-s3';
 import type { PrismaClientHolder } from '@/modules/persistence/persistence.module';
 
 import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/public/sandbox-dispatch-budget';
+import type { QuotaCounterPort } from '@/modules/metering/quota/application/quota-counter.port';
 import type {
   SpeakingAudioAssetStoragePort,
   SpeakingAudioErasureRepositoryPort,
@@ -47,7 +48,9 @@ export function createOperatorSpeakingSubjectErasure(
       new PostgresSpeakingGradingJobRepository(
         prisma,
         releaseSandboxDispatchReservations,
-        { read: async () => 0 },
+        // Erasure never admits a job, so the quota counter is unreachable;
+        // the repository requires it only for its createWithAdmission path.
+        UNUSED_QUOTA_COUNTER,
       ),
     ),
     ownership: new EraseSpeakingResultOwnership(
@@ -55,6 +58,10 @@ export function createOperatorSpeakingSubjectErasure(
     ),
   };
 }
+
+const UNUSED_QUOTA_COUNTER: Pick<QuotaCounterPort, 'read'> = {
+  read: async () => 0,
+};
 
 /** Binds the subject-scoped Speaking audio erasure repository for Operator sweeps. */
 export function createOperatorSpeakingAudioErasureRepository(
