@@ -152,6 +152,7 @@ describe('RedisAuthRateLimiter command deadline', () => {
       await expect(settleWithin(limiter.check(input), 750)).resolves.toEqual({
         allowed: false,
         retryAfterMs: 1_000,
+        count: 1,
       });
       // real-timer-ok: the real socket must remain unresponsive until the Redis deadline
       await expect(settleWithin(limiter.consume(input), 750)).resolves.toEqual({

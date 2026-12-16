@@ -1,4 +1,5 @@
 import { AppError } from '@/common/errors/app-error';
+import { recordAuthLoginDelayedAttempt } from '@/common/observability/metrics/auth-login-delay-metric';
 import { recordRejected } from '@/common/observability/metrics/rejected-metric';
 
 import type { AuthRateLimiterPort } from './auth-rate-limiter.port';
@@ -50,6 +51,10 @@ function longestWaitStanding(
   return longest;
 }
 
+function jittered(waitMs: number): number {
+  return Math.round(waitMs * (0.8 + Math.random() * 0.4));
+}
+
 function refuseIfRateLimited(
   decisions: readonly AuthRateLimitDecision[],
 ): void {
@@ -60,9 +65,7 @@ function refuseIfRateLimited(
       (decision) => decision.scope === 'auth_argon2_prefix',
     );
     throw authRateLimited(
-      prefixOnly && wait !== undefined
-        ? Math.max(1_000, Math.round(wait * (0.8 + Math.random() * 0.4)))
-        : wait,
+      prefixOnly && wait !== undefined ? Math.max(1_000, jittered(wait)) : wait,
     );
   }
 }
@@ -121,4 +124,37 @@ export async function enforceAuthRateLimitsWithRejectionMetric(
     }
     throw error;
   }
+}
+
+export interface AuthRateLimitDelayPolicy {
+  readonly stepMs: number;
+  readonly maxMs: number;
+}
+
+/**
+ * ADR-0268: a budget that delays instead of refusing. The non-consuming
+ * check reads the recorded failure count; at or past the limit the attempt
+ * sleeps here, before any credential proof, and then proceeds — a correct
+ * proof still succeeds and an incorrect one still gets the generic failure.
+ * A limiter that reports no count reads as zero, leaving the dimension inert
+ * rather than guessed.
+ */
+export async function applyAuthRateLimitDelay(
+  limiter: AuthRateLimiterPort,
+  limit: AuthRateLimit,
+  policy: AuthRateLimitDelayPolicy,
+): Promise<void> {
+  const decision = await limiter.check(limit);
+  const count = decision.count ?? 0;
+  if (count < limit.limit) {
+    return;
+  }
+  const delayMs = Math.min(
+    policy.maxMs,
+    jittered((count - limit.limit + 1) * policy.stepMs),
+  );
+  recordAuthLoginDelayedAttempt();
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, delayMs);
+  });
 }

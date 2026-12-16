@@ -563,4 +563,50 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
     });
     expect(decryptMfaSecret).not.toHaveBeenCalled();
   });
+
+  function webLogin(password: string, ip: string) {
+    return app.inject({
+      method: 'POST',
+      url: '/v1/auth/web-sessions',
+      headers: {
+        'x-aihub-client-secret': SECRET,
+        'x-aihub-end-user-ip': ip,
+      },
+      payload: { email: EMAIL, password },
+    });
+  }
+
+  async function failTwentyTimesFromDistinctAddresses() {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      expect(
+        (await webLogin('wrong password', `198.51.100.${attempt + 1}`))
+          .statusCode,
+      ).toBe(401);
+    }
+  }
+
+  it('delays a correct login after twenty failures from distinct addresses instead of refusing it', async () => {
+    await failTwentyTimesFromDistinctAddresses();
+
+    // real-timer-ok: the delay under test is elapsed real time in the response.
+    const startedAt = Date.now();
+    const response = await webLogin(PASSWORD, '198.51.101.1');
+
+    expect(response.statusCode).toBe(201);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(700);
+  });
+
+  it('delays a wrong login after twenty failures from distinct addresses and still answers generically', async () => {
+    await failTwentyTimesFromDistinctAddresses();
+
+    // real-timer-ok: the delay under test is elapsed real time in the response.
+    const startedAt = Date.now();
+    const response = await webLogin('wrong password', '198.51.101.2');
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({
+      error: { code: 'AUTH_CREDENTIALS_INVALID' },
+    });
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(700);
+  });
 });

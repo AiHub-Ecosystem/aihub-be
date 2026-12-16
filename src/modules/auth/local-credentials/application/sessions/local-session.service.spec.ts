@@ -275,6 +275,12 @@ describe('LocalSessionService', () => {
           limit: 5,
           windowMs: 900000,
         }),
+        expect.objectContaining({
+          scope: 'login_account',
+          limit: 20,
+          windowMs: 3600000,
+          key: EMAIL,
+        }),
       ]),
     );
   });

@@ -8,6 +8,7 @@ export type AuthRateLimitScope =
   | 'login_ip'
   | 'auth_argon2_prefix'
   | 'login_email'
+  | 'login_account'
   | 'account_closure_user'
   | 'account_closure_ip'
   | 'reset_ip'
@@ -28,7 +29,11 @@ export interface AuthRateLimiterPort {
     readonly key: string;
     readonly limit: number;
     readonly windowMs: number;
-  }): Promise<{ readonly allowed: boolean; readonly retryAfterMs?: number }>;
+  }): Promise<{
+    readonly allowed: boolean;
+    readonly retryAfterMs?: number;
+    readonly count?: number;
+  }>;
   consume(input: {
     readonly scope: AuthRateLimitScope;
     readonly key: string;

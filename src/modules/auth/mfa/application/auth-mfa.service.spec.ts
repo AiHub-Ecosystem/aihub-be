@@ -88,7 +88,7 @@ describe('AuthMfaService', () => {
       code: 'AUTH_CREDENTIALS_INVALID',
       httpStatus: 401,
     });
-    expect(limiter.calls).toHaveLength(3);
+    expect(limiter.calls).toHaveLength(4);
     expect(limiter.calls).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -102,6 +102,10 @@ describe('AuthMfaService', () => {
         expect.objectContaining({
           scope: 'login_email',
           key: '["2001:db8:1234:5678::","person@example.com"]',
+        }),
+        expect.objectContaining({
+          scope: 'login_account',
+          key: 'person@example.com',
         }),
       ]),
     );

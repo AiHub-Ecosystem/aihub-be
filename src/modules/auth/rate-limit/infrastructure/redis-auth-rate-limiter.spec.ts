@@ -110,7 +110,7 @@ describe('RedisAuthRateLimiter', () => {
         limit: 3,
         windowMs: 15 * 60_000,
       }),
-    ).resolves.toEqual({ allowed: false, retryAfterMs: 2_500 });
+    ).resolves.toEqual({ allowed: false, retryAfterMs: 2_500, count: 3 });
     expect(redis.call?.script).toBe(AUTH_RATE_LIMIT_CHECK_SCRIPT);
     expect(redis.call?.script).toContain("redis.call('GET'");
     expect(redis.call?.script).toContain("redis.call('PTTL'");
@@ -136,20 +136,31 @@ describe('RedisAuthRateLimiter', () => {
     };
 
     await expect(limiter.consume(input)).resolves.toEqual({ allowed: true });
-    await expect(limiter.check(input)).resolves.toEqual({ allowed: true });
-    await expect(limiter.check(input)).resolves.toEqual({ allowed: true });
+    await expect(limiter.check(input)).resolves.toEqual({
+      allowed: true,
+      count: 1,
+    });
+    await expect(limiter.check(input)).resolves.toEqual({
+      allowed: true,
+      count: 1,
+    });
     await expect(limiter.consume(input)).resolves.toEqual({ allowed: true });
     await expect(limiter.check(input)).resolves.toEqual({
       allowed: false,
       retryAfterMs: 1_000,
+      count: 2,
     });
     await expect(limiter.check(input)).resolves.toEqual({
       allowed: false,
       retryAfterMs: 1_000,
+      count: 2,
     });
 
     now += 1_001;
-    await expect(limiter.check(input)).resolves.toEqual({ allowed: true });
+    await expect(limiter.check(input)).resolves.toEqual({
+      allowed: true,
+      count: 0,
+    });
   });
 
   it('keeps a bounded process-local fallback when Redis is unavailable', async () => {
