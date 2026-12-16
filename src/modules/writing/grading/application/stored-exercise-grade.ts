@@ -13,7 +13,7 @@ export interface StoredExerciseGradeBody {
   readonly user_answer: string;
 }
 
-function isShortWritingQuestion(
+export function isShortWritingQuestion(
   value: unknown,
 ): value is ShortWritingQuestion & { readonly explanation: string } {
   if (!isRecord(value) || !isRecord(value['correct'])) return false;

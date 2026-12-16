@@ -25,7 +25,6 @@ describe('verifyShortWritingAttempt', () => {
       {
         '1': 'answer-1',
       },
-      BOUNDARY,
       [
         grade({ gradeId: 'b', createdAt: new Date(BOUNDARY.getTime() - 2) }),
         grade({
@@ -47,21 +46,11 @@ describe('verifyShortWritingAttempt', () => {
     });
   });
 
-  it('excludes a later grade and a grade with another answer hash', () => {
-    const result = verifyShortWritingAttempt(
-      [1],
-      { '1': 'answer-1' },
-      BOUNDARY,
-      [
-        grade({ gradeId: 'selected' }),
-        grade({
-          gradeId: 'later',
-          score: 10,
-          createdAt: new Date(BOUNDARY.getTime() + 1),
-        }),
-        grade({ gradeId: 'other-answer', answerSha256: 'answer-2' }),
-      ],
-    );
+  it('excludes a grade with another answer hash', () => {
+    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+      grade({ gradeId: 'selected' }),
+      grade({ gradeId: 'other-answer', answerSha256: 'answer-2' }),
+    ]);
 
     expect(result).toMatchObject({
       status: 'verified',
@@ -86,7 +75,6 @@ describe('verifyShortWritingAttempt', () => {
       Object.fromEntries(
         scores.map((_, index) => [String(index + 1), `answer-${index + 1}`]),
       ),
-      BOUNDARY,
       scores.map((score, index) =>
         grade({
           gradeId: `grade-${index + 1}`,
@@ -102,15 +90,10 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('breaks a timestamp tie by the greatest grade ID', () => {
-    const result = verifyShortWritingAttempt(
-      [1],
-      { '1': 'answer-1' },
-      BOUNDARY,
-      [
-        grade({ gradeId: 'grade-a', score: 8 }),
-        grade({ gradeId: 'grade-b', score: 9 }),
-      ],
-    );
+    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+      grade({ gradeId: 'grade-a', score: 8 }),
+      grade({ gradeId: 'grade-b', score: 9 }),
+    ]);
 
     expect(result.gradeVerification.selectedGradeIds).toEqual({
       '1': 'grade-b',
@@ -118,12 +101,9 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('leaves no aggregate when any question is unanswered', () => {
-    const result = verifyShortWritingAttempt(
-      [1, 2],
-      { '1': 'answer-1' },
-      BOUNDARY,
-      [grade({ gradeId: 'a' })],
-    );
+    const result = verifyShortWritingAttempt([1, 2], { '1': 'answer-1' }, [
+      grade({ gradeId: 'a' }),
+    ]);
 
     expect(result).toEqual({
       status: 'unverified',
@@ -136,20 +116,15 @@ describe('verifyShortWritingAttempt', () => {
   });
 
   it('selects an older success over a newer failure', () => {
-    const result = verifyShortWritingAttempt(
-      [1],
-      { '1': 'answer-1' },
-      BOUNDARY,
-      [
-        grade({ gradeId: 'older-success', score: 8 }),
-        grade({
-          gradeId: 'newer-failure',
-          outcome: 'failed',
-          score: null,
-          createdAt: new Date(BOUNDARY.getTime() + 1),
-        }),
-      ],
-    );
+    const result = verifyShortWritingAttempt([1], { '1': 'answer-1' }, [
+      grade({ gradeId: 'older-success', score: 8 }),
+      grade({
+        gradeId: 'newer-failure',
+        outcome: 'failed',
+        score: null,
+        createdAt: new Date(BOUNDARY.getTime() + 1),
+      }),
+    ]);
 
     expect(result).toEqual({
       status: 'verified',
@@ -165,7 +140,6 @@ describe('verifyShortWritingAttempt', () => {
     const result = verifyShortWritingAttempt(
       [1, 2],
       { '1': 'answer-1', '2': 'answer-2' },
-      BOUNDARY,
       [
         grade({
           gradeId: 'ok',
@@ -203,7 +177,6 @@ describe('verifyShortWritingAttempt', () => {
       Object.fromEntries(
         scores.map((_, index) => [String(index + 1), 'answer-1']),
       ),
-      BOUNDARY,
       scores.map((score, index) =>
         grade({
           gradeId: String(index),

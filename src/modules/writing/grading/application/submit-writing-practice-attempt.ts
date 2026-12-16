@@ -14,6 +14,7 @@ import {
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
+import { isShortWritingQuestion } from '@/modules/writing/grading/application/stored-exercise-grade';
 import type {
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
@@ -43,16 +44,17 @@ export interface SubmitPracticeAttemptInput {
   readonly body: SubmitPracticeAttemptRequest;
 }
 
-/** What verification needs from the work, keyed by the attempt it built. */
-interface VerificationInput {
-  readonly answerHashes: Readonly<Record<string, string>>;
-  readonly questionNumbers: readonly number[];
-}
-
 function storedFrom(
   result: PracticeAttemptResponseData,
   owner: WritingPracticeExerciseOwner,
 ): StoredPracticeAttempt {
+  const score =
+    result.verified_score !== null && 'correct_count' in result.verified_score
+      ? {
+          correctCount: result.verified_score.correct_count,
+          total: result.verified_score.total,
+        }
+      : null;
   return {
     ...owner,
     attemptId: result.attempt_id,
@@ -66,16 +68,8 @@ function storedFrom(
             correctCount: result.reported_score.correct_count,
             total: result.reported_score.total,
           },
-    verifiedScore:
-      result.verified_score === null
-        ? null
-        : 'correct_count' in result.verified_score
-          ? {
-              correctCount: result.verified_score.correct_count,
-              total: result.verified_score.total,
-            }
-          : // An aggregate attempt keeps its mean in aggregateTenths only.
-            null,
+    // An aggregate attempt keeps its mean in aggregateTenths only.
+    verifiedScore: score,
     ...(result.aggregate_tenths === undefined
       ? {}
       : { aggregateTenths: result.aggregate_tenths }),
@@ -105,6 +99,14 @@ function completedAtError(value: string | undefined): string | undefined {
     : undefined;
 }
 
+function answerHashes(
+  answers: SubmitPracticeAttemptRequest['answers'],
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(answers).map(([key, answer]) => [key, answerSha256(answer)]),
+  );
+}
+
 /**
  * One immutable objective attempt (#2412, extended to every objective type by
  * #2413): verified server-side from the retained exercise snapshot and answer
@@ -130,7 +132,6 @@ export class SubmitWritingPracticeAttempt {
       PRACTICE_ATTEMPT_CREATE_OPERATION,
       input.idempotencyKey,
     );
-    const verificationInputs = new Map<string, VerificationInput>();
     const execution =
       await this.idempotency.execute<PracticeAttemptResponseData>(
         {
@@ -149,29 +150,31 @@ export class SubmitWritingPracticeAttempt {
               throw internalError('practice attempt result is malformed');
             }
             const attempt = result as unknown as PracticeAttemptResponseData;
-            const verificationInput = verificationInputs.get(
-              attempt.attempt_id,
-            );
-            let verified = attempt;
-            if (verificationInput !== undefined) {
-              // The attempt's boundary was read from the database clock when
-              // it was built, in this same request, so a grade committed later
-              // sorts after it (ADR-0254 decision 16).
-              const boundary = new Date(attempt.server_receipt_time);
+            // Both the receipt time and the grade selection run inside this
+            // transaction on the database clock, so a grade committed after
+            // it is never selected (ADR-0254 decision 16).
+            const serverReceiptTime = await this.attempts.now(transaction);
+            const snapshot = await this.snapshots.get(owner, exerciseId);
+            let verified: PracticeAttemptResponseData = {
+              ...attempt,
+              server_receipt_time: serverReceiptTime.toISOString(),
+            };
+            if (snapshot.meta.type === 'short_writing') {
+              const questionNumbers = snapshot.exercise
+                .filter(isShortWritingQuestion)
+                .map((question) => question.questions_no);
               const candidates = await this.grades.findCandidatesForAttempt(
                 owner,
                 exerciseId,
-                boundary,
                 transaction,
               );
               const verification = verifyShortWritingAttempt(
-                verificationInput.questionNumbers,
-                verificationInput.answerHashes,
-                boundary,
+                questionNumbers,
+                answerHashes(body.answers),
                 candidates,
               );
               verified = {
-                ...attempt,
+                ...verified,
                 aggregate_tenths: verification.aggregateTenths,
                 grade_verification: {
                   selected_grade_ids:
@@ -179,13 +182,10 @@ export class SubmitWritingPracticeAttempt {
                   reasons: verification.gradeVerification.reasons,
                 },
                 status: verification.status,
-                ...(verification.status === 'verified'
-                  ? {
-                      verified_score: {
-                        aggregate: verification.aggregateTenths / 10,
-                      },
-                    }
-                  : {}),
+                verified_score:
+                  verification.status === 'verified'
+                    ? { aggregate: verification.aggregateTenths / 10 }
+                    : null,
               };
             }
             await this.attempts.insertAttempt(
@@ -211,7 +211,7 @@ export class SubmitWritingPracticeAttempt {
             );
           }
           const verified = scoreGapFillingAttempt(questions, body.answers);
-          const result: PracticeAttemptResponseData = {
+          return {
             attempt_id: randomUUID(),
             exercise_id: exerciseId,
             answers: body.answers,

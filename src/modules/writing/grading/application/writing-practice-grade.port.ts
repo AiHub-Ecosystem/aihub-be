@@ -33,10 +33,13 @@ export interface WritingPracticeGradeRepositoryPort {
   ): Promise<StoredPracticeGradeRow>;
   /** Records a failed provider grade outside a successful completion. */
   recordFailedGrade(grade: NewPracticeGrade): Promise<void>;
+  /**
+   * Grades this attempt may select: the same owner and exercise, committed
+   * before the attempt, read on the attempt's transaction.
+   */
   findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    boundary: Date,
     transaction?: unknown,
   ): Promise<readonly CandidateGrade[]>;
 }

@@ -162,20 +162,17 @@ export class PostgresWritingPracticeGradeRepository
   async findCandidatesForAttempt(
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
-    boundary: Date,
     transaction?: unknown,
   ): Promise<readonly CandidateGrade[]> {
-    const client =
-      transaction === undefined
-        ? this.client
-        : (transaction as Prisma.TransactionClient);
+    const client = transaction as Prisma.TransactionClient;
+    // Only rows visible to this transaction are committed, so a grade that
+    // commits after it can never be selected (ADR-0254 decision 16).
     const rows = await client.writingPracticeGrade.findMany({
       where: {
         environment: owner.environment,
         organizationId: owner.organizationId,
         endUserId: owner.endUserId,
         exerciseId,
-        createdAt: { lte: boundary },
       },
       orderBy: [{ createdAt: 'desc' }, { gradeId: 'desc' }],
       select: {

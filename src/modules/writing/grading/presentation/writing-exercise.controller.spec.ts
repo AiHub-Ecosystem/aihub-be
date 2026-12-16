@@ -80,6 +80,44 @@ function controllerWithDispatch(providerFailure?: {
   };
 }
 
+const owner = {
+  environment: 'sandbox',
+  organizationId: 'org_acme',
+  endUserId: 'learner_42',
+};
+
+function seedShortWritingExercise(
+  exercises: InMemoryWritingPracticeExerciseRepository,
+): string {
+  const exerciseId = deriveWritingPracticeExerciseId(
+    owner,
+    '11111111-1111-4111-8111-111111111111',
+    1,
+  );
+  exercises.insert({
+    ...owner,
+    exerciseId,
+    sessionId: '11111111-1111-4111-8111-111111111111',
+    exerciseIndex: 1,
+    meta: { type: 'short_writing', instruction: 'Rewrite.' },
+    exercise: [
+      {
+        questions_no: 1,
+        question_text: 'Forests are important.',
+        question_image: null,
+        hint: [],
+        correct: {
+          sample_answer: 'Forests matter.',
+          ai_grading_rubric: 'Reward clarity.',
+          note: null,
+        },
+      },
+    ],
+    plannedTypes: ['short_writing'],
+  });
+  return exerciseId;
+}
+
 const request = {
   aihubAuth: {
     environment: 'sandbox',
@@ -262,37 +300,7 @@ describe('WritingExerciseController', () => {
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
     });
-    const owner = {
-      environment: 'sandbox',
-      organizationId: 'org_acme',
-      endUserId: 'learner_42',
-    };
-    const exerciseId = deriveWritingPracticeExerciseId(
-      owner,
-      '11111111-1111-4111-8111-111111111111',
-      1,
-    );
-    exercises.insert({
-      ...owner,
-      exerciseId,
-      sessionId: '11111111-1111-4111-8111-111111111111',
-      exerciseIndex: 1,
-      meta: { type: 'short_writing', instruction: 'Rewrite.' },
-      exercise: [
-        {
-          questions_no: 1,
-          question_text: 'Forests are important.',
-          question_image: null,
-          hint: [],
-          correct: {
-            sample_answer: 'Forests matter.',
-            ai_grading_rubric: 'Reward clarity.',
-            note: null,
-          },
-        },
-      ],
-      plannedTypes: ['short_writing'],
-    });
+    const exerciseId = seedShortWritingExercise(exercises);
 
     await expect(
       controller.gradeStored(
@@ -311,37 +319,7 @@ describe('WritingExerciseController', () => {
       code: 'AI_SERVICE_TIMEOUT',
       retryable: true,
     });
-    const owner = {
-      environment: 'sandbox',
-      organizationId: 'org_acme',
-      endUserId: 'learner_42',
-    };
-    const exerciseId = deriveWritingPracticeExerciseId(
-      owner,
-      '11111111-1111-4111-8111-111111111111',
-      1,
-    );
-    exercises.insert({
-      ...owner,
-      exerciseId,
-      sessionId: '11111111-1111-4111-8111-111111111111',
-      exerciseIndex: 1,
-      meta: { type: 'short_writing', instruction: 'Rewrite.' },
-      exercise: [
-        {
-          questions_no: 1,
-          question_text: 'Forests are important.',
-          question_image: null,
-          hint: [],
-          correct: {
-            sample_answer: 'Forests matter.',
-            ai_grading_rubric: 'Reward clarity.',
-            note: null,
-          },
-        },
-      ],
-      plannedTypes: ['short_writing'],
-    });
+    const exerciseId = seedShortWritingExercise(exercises);
     const call = () =>
       controller.gradeStored(
         request,
@@ -362,37 +340,7 @@ describe('WritingExerciseController', () => {
       code: 'IDEMPOTENCY_CONFLICT',
       retryable: true,
     });
-    const owner = {
-      environment: 'sandbox',
-      organizationId: 'org_acme',
-      endUserId: 'learner_42',
-    };
-    const exerciseId = deriveWritingPracticeExerciseId(
-      owner,
-      '11111111-1111-4111-8111-111111111111',
-      1,
-    );
-    exercises.insert({
-      ...owner,
-      exerciseId,
-      sessionId: '11111111-1111-4111-8111-111111111111',
-      exerciseIndex: 1,
-      meta: { type: 'short_writing', instruction: 'Rewrite.' },
-      exercise: [
-        {
-          questions_no: 1,
-          question_text: 'Forests are important.',
-          question_image: null,
-          hint: [],
-          correct: {
-            sample_answer: 'Forests matter.',
-            ai_grading_rubric: 'Reward clarity.',
-            note: null,
-          },
-        },
-      ],
-      plannedTypes: ['short_writing'],
-    });
+    const exerciseId = seedShortWritingExercise(exercises);
 
     await expect(
       controller.gradeStored(

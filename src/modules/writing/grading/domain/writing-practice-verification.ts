@@ -45,7 +45,6 @@ function succeeded(grade: CandidateGrade): boolean {
 export function verifyShortWritingAttempt(
   questionNumbers: readonly number[],
   answerHashes: Readonly<Record<string, string>>,
-  boundary: Date,
   grades: readonly CandidateGrade[],
 ): AttemptVerification {
   const selectedGradeIds: Record<string, string> = {};
@@ -61,8 +60,7 @@ export function verifyShortWritingAttempt(
       for (const grade of grades) {
         if (
           grade.questionNo !== questionNo ||
-          grade.answerSha256 !== answerHash ||
-          grade.createdAt.getTime() > boundary.getTime()
+          grade.answerSha256 !== answerHash
         ) {
           continue;
         }

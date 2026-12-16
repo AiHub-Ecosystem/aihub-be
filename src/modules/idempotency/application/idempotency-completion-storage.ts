@@ -51,6 +51,12 @@ async function sleep(ms: number): Promise<void> {
 const COMPLETION_RETRY_BASE_MS = 25;
 const COMPLETION_RETRY_MAX_MS = 250;
 
+/** Operations whose stored replay body names the End-User for erasure. */
+const SUBJECT_SCOPED_REPLAYS: ReadonlySet<IdempotencyOperation> = new Set([
+  'writing.v2.practice-sessions.micro-exercises.create',
+  'writing.v2.practice-sessions.micro-exercises.grade',
+]);
+
 export interface CompletionStorageInput {
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
@@ -190,11 +196,7 @@ export class CompletionStorage {
     completion: MeteringEvidenceCompletion,
   ): CompleteIdempotencyInput {
     let responseBody: unknown = result;
-    if (
-      input.operation ===
-        'writing.v2.practice-sessions.micro-exercises.create' ||
-      input.operation === 'writing.v2.practice-sessions.micro-exercises.grade'
-    ) {
+    if (SUBJECT_SCOPED_REPLAYS.has(input.operation)) {
       if (!isRecord(result))
         throw internalError('Invalid practice-session replay');
       responseBody = { ...result, end_user_id: input.actorId };
@@ -208,7 +210,7 @@ export class CompletionStorage {
       responseStatus: input.responseStatus ?? 200,
       responseBody,
       ...this.meteringEvidenceFor(input, result, completion),
-      ...this.completionWriteFor(input, result),
+      ...this.completionWritesFor(input, result),
     };
   }
 
@@ -224,12 +226,26 @@ export class CompletionStorage {
    * builder failure fails completion rather than storing a result whose
    * side record is missing.
    */
-  private completionWriteFor<T>(
+  private completionWritesFor<T>(
     input: CompletionStorageInput,
     result: T,
   ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
     if (input.completionWrite === undefined) return {};
-    return { inCompletionTransaction: input.completionWrite(result) };
+    const write = input.completionWrite(result);
+    if (!SUBJECT_SCOPED_REPLAYS.has(input.operation)) {
+      return { inCompletionTransaction: write };
+    }
+    // These replays carry learner content, so the stored body names the
+    // End-User for subject erasure (docs/privacy/personal-data-inventory.md,
+    // #2259).
+    return {
+      inCompletionTransaction: async (transaction: unknown) => {
+        const replacement = await write(transaction);
+        return replacement === undefined || !isRecord(replacement)
+          ? replacement
+          : { ...replacement, end_user_id: input.actorId };
+      },
+    };
   }
 
   private meteringEvidenceFor<T>(

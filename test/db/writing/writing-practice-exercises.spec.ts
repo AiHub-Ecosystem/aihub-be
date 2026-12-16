@@ -738,6 +738,40 @@ describe('writing practice exercises (real Postgres)', () => {
     expect(replay).toEqual(first);
   });
 
+  it('keeps the End-User ID in a stored grade replay body', async () => {
+    const service = new IdempotencyService(idempotency);
+    const result = await service.execute(
+      {
+        organizationId: ORGANIZATION_ID,
+        operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+        environment: 'sandbox',
+        idempotencyKey: 'grade-replay-subject',
+        actorId: END_USER_ID,
+        requestBody: { exercise_id: 'exercise-1' },
+        requestId: 'req-grade-replay',
+        timeoutMs: 10_000,
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        completionWrite: () => () =>
+          Promise.resolve({ data: { outcome: 'succeeded' } }),
+      },
+      () => Promise.resolve({ data: { outcome: 'succeeded' } }),
+      () => ({ data: { outcome: 'succeeded' } }),
+    );
+    expect(result.replay).toBe(false);
+
+    // Subject erasure finds this replay by response_body ->> 'end_user_id'
+    // (docs/privacy/personal-data-inventory.md, #2259).
+    const stored = await pool.query<{ response_body: unknown }>(
+      `SELECT response_body FROM idempotency_records
+        WHERE organization_id = $1 AND idempotency_key = $2`,
+      [ORGANIZATION_ID, 'grade-replay-subject'],
+    );
+    expect(stored.rows[0]?.response_body).toMatchObject({
+      end_user_id: END_USER_ID,
+    });
+  });
+
   it('creates a new attempt for a new key and selects a newer grade', async () => {
     const exerciseId = await prepareShortExercise();
     const answer = 'A complete sentence.';
@@ -816,27 +850,40 @@ describe('writing practice exercises (real Postgres)', () => {
     });
   });
 
-  it('does not select a grade committed after the submission boundary', async () => {
+  it('does not select a grade committed after the attempt transaction', async () => {
     const exerciseId = await prepareShortExercise();
     const answer = 'A complete sentence.';
-    const pending = submitAttempt.execute(
-      shortInput(exerciseId, answer, 'concurrent-key'),
+    // A second transaction writes the matching grade and holds it
+    // uncommitted while the attempt runs: a row the attempt cannot see is a
+    // row it cannot select (ADR-0254 decision 16).
+    const writer = await pool.connect();
+    await writer.query('BEGIN');
+    await writer.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, created_at
+       ) VALUES ('grade-concurrent', $1, 'sandbox', $2, $3, 1, $4,
+         'succeeded', 8, 'Clear answer.', clock_timestamp())`,
+      [
+        exerciseId,
+        ORGANIZATION_ID,
+        END_USER_ID,
+        createHash('sha256').update(answer, 'utf8').digest('hex'),
+      ],
     );
-    // The grade commits while the attempt transaction is in flight; it is
-    // after the boundary the attempt read, so it is not selected.
-    await insertGrade(
-      exerciseId,
-      'grade-concurrent',
-      answer,
-      new Date(Date.now() + 60_000).toISOString(),
-    );
-    const result = await pending;
-
-    expect(result.status).toBe('unverified');
-    expect(result.grade_verification).toMatchObject({
-      selected_grade_ids: {},
-      reasons: { '1': 'missing_grade' },
-    });
+    try {
+      const result = await submitAttempt.execute(
+        shortInput(exerciseId, answer, 'concurrent-key'),
+      );
+      expect(result.status).toBe('unverified');
+      expect(result.grade_verification).toMatchObject({
+        selected_grade_ids: {},
+        reasons: { '1': 'missing_grade' },
+      });
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
   });
 
   it('denies another owner and stores nothing', async () => {
