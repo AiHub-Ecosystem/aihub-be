@@ -8,6 +8,7 @@ import {
   type PublicRouteDef,
   isPublicRouteId,
 } from '@/catalog/public-routes';
+import { internalError } from '@/common/errors/app-error';
 
 /**
  * Whether this operation's stored idempotency replay names the End-User for
@@ -38,7 +39,7 @@ export function withSubjectStamp(
 ): unknown {
   if (!isSubjectScopedReplay(operation) || body === undefined) return body;
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw new Error('Subject-scoped replay body must be an object');
+    throw internalError('Subject-scoped replay body must be an object');
   }
   return { ...body, end_user_id: actorId };
 }
