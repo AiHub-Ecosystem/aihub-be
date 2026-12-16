@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
@@ -117,6 +118,20 @@ describe('end-user erasure sweep with real stores', () => {
     }
   }
 
+  async function sweepRounds(
+    executors: ReturnType<typeof steps>,
+    environment: ErasureEnvironment,
+    rounds: number,
+  ): Promise<void> {
+    for (let round = 0; round < rounds; round += 1) {
+      await new RunEndUserErasureSweep(store, executors).run(
+        environment,
+        'worker',
+        20,
+      );
+    }
+  }
+
   it('removes one End-User and leaves another Organization and End-User intact', async () => {
     const otherUser = {
       organizationId: ORG,
@@ -226,5 +241,55 @@ describe('end-user erasure sweep with real stores', () => {
           step.stepName === 'drain' && step.environment === 'production',
       )?.lastErrorCode,
     ).toBe('database_unavailable');
+  });
+
+  it('anonymizes a late Speaking worker write that lands before the usage step', async () => {
+    await store.start({
+      ...SUBJECT,
+      reason: 'late-worker-proof',
+      requestedBy: 'operator',
+    });
+    await pool.query(
+      `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+       VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)
+       ON CONFLICT DO NOTHING`,
+      [`ak_${ORG}`, ORG],
+    );
+    const usage = new PostgresUsageActorAnonymizationRepository(client);
+    const executors = steps({ usage });
+
+    // Speaking stays held without a provider contract, so usage waits too.
+    await sweepRounds(executors, 'production', 2);
+    await pool.query(
+      `INSERT INTO usage_records (
+         request_id, organization_id, api_key_id, actor_id, service,
+         operation, environment, outcome, http_status, billable_requests,
+         metering_status, total_ms, created_at)
+       VALUES ('req_late', $1, $2, $3, 'speaking', 'speaking.grading',
+         'production', 'success', 200, 1, 'complete', 10, now())`,
+      [ORG, `ak_${ORG}`, SUBJECT.endUserId],
+    );
+    const before = await pool.query<{ actor_id: string | null }>(
+      `SELECT actor_id FROM usage_records WHERE request_id = 'req_late'`,
+    );
+    expect(before.rows).toEqual([{ actor_id: SUBJECT.endUserId }]);
+
+    // The provider contract arrives: jobs and ownership finish, then usage
+    // runs after them and anonymizes the late write.
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'completed'
+       WHERE operation_id = (
+         SELECT operation_id FROM end_user_erasure_workflows
+         WHERE organization_id = $1 AND end_user_id = $2
+           AND status IN ('in_progress', 'action_required')
+       ) AND step_name = 'speaking_provider'`,
+      [ORG, SUBJECT.endUserId],
+    );
+    await sweepRounds(executors, 'production', 3);
+
+    const after = await pool.query<{ actor_id: string | null }>(
+      `SELECT actor_id FROM usage_records WHERE request_id = 'req_late'`,
+    );
+    expect(after.rows).toEqual([{ actor_id: null }]);
   });
 });
