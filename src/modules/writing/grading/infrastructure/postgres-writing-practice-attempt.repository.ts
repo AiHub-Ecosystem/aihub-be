@@ -63,7 +63,10 @@ export class PostgresWritingPracticeAttemptRepository
       attempt.aggregateTenths,
       attempt.gradeVerification === null
         ? null
-        : JSON.stringify(attempt.gradeVerification),
+        : JSON.stringify({
+            selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
+            reasons: attempt.gradeVerification.reasons,
+          }),
       attempt.durationMs,
       attempt.completedAt,
       attempt.serverReceiptTime,
@@ -91,7 +94,14 @@ export class PostgresWritingPracticeAttemptRepository
         ) ||
       existing.aggregateTenths !== attempt.aggregateTenths ||
       canonicalJson(existing.gradeVerification) !==
-        canonicalJson(attempt.gradeVerification)
+        canonicalJson(
+          attempt.gradeVerification === null
+            ? null
+            : {
+                selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
+                reasons: attempt.gradeVerification.reasons,
+              },
+        )
     ) {
       throw internalError('stored practice attempt differs from the result');
     }
