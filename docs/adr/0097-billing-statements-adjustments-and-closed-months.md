@@ -16,7 +16,9 @@ Separately, a Writing grading that AIHUB finishes in the background after answer
 
 **Billable unit.** Unchanged: one successful, non-replayed request, every operation weighted equally.
 
-**What a statement bills.** For one Organization (or all) and one UTC calendar month, `billing:statement` bills usage records with `outcome = 'success'`, `billable_requests = 1`, `environment = 'production'`, made with a key not marked internal. The month is `[first instant, first instant of next month)` of `created_at`, which is set when the request completes. Each line also counts what it excluded and why: replays, failures, internal keys, non-Production environments; billed records whose quota increment could not be confirmed are flagged as `quota_unverified`.
+**What a statement bills.** For one Organization (or all) and one UTC calendar month, `billing:statement` bills usage records with `outcome = 'success'`, `billable_requests = 1`, `environment = 'production'`, made with a key not marked internal. The month is `[first instant, first instant of next month)` of `created_at`, which is set when the request completes. Each line also counts what it excluded and why: replays, failures, internal keys, non-Production environments; billed records whose quota increment could not be confirmed are flagged as `quota_unverified`. _(Amended by [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md): for an Organization with Hard stop and a non-null quota, billable requests are capped at the quota for the month, and the excess is shown on its own "served over quota, not billed" line.)_
+
+_How the cap is allocated and how it meets adjustments are in [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md#amendment-2026-12-16-2433-applying-the-cap)._
 
 **Internal traffic is marked per API key.** `api_keys.internal` marks a key AIHUB itself uses. Operators create one with `key:create --envs production --internal true`. Its traffic is metered as usual, left off the statement, and shown on its own line.
 

@@ -23,6 +23,19 @@ const OTHER = 'org_other';
 const OCTOBER = parseBillingMonth('2026-10');
 const AFTER_OCTOBER = new Date('2026-11-02T00:00:00Z');
 
+async function terms(
+  organizationId: string,
+  monthlyRequestQuota: number | null,
+  hardStopOnQuota: boolean,
+): Promise<void> {
+  await pool.query(
+    `UPDATE organizations
+     SET monthly_request_quota = $2, hard_stop_on_quota = $3
+     WHERE id = $1`,
+    [organizationId, monthlyRequestQuota, hardStopOnQuota],
+  );
+}
+
 let pool: Pool;
 let client: PrismaMeteringClient;
 let repository: PostgresBillingStatementRepository;
@@ -436,6 +449,150 @@ describe('billing statement', () => {
         actor: 'operator_b',
       }),
     ).rejects.toMatchObject({ code: 'BILLING_MONTH_CLOSED' });
+  });
+});
+
+describe('billing statement Hard stop cap (ADR-0260)', () => {
+  async function statementFor(organizationId: string) {
+    return service.statement({
+      month: OCTOBER,
+      organizationId,
+      now: AFTER_OCTOBER,
+    });
+  }
+
+  it('bills a Hard stop Organization exactly at its quota in full', async () => {
+    await terms(ORG, 2, true);
+    await usage({ at: '2026-10-05T00:00:00Z' });
+    await usage({ at: '2026-10-06T00:00:00Z' });
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({
+      billableRequests: 2,
+      totalRequests: 2,
+    });
+    expect(statement.overQuota).toEqual([]);
+  });
+
+  it('caps a Hard stop Organization overshot by concurrency', async () => {
+    // max_concurrent admits a burst past the quota (ADR-0018).
+    await terms(ORG, 2, true);
+    for (let i = 0; i < 5; i += 1) {
+      await usage({ at: '2026-10-05T00:00:00Z' });
+    }
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({
+      billableRequests: 2,
+      totalRequests: 2,
+    });
+    expect(statement.overQuota).toEqual([
+      {
+        organizationId: ORG,
+        quota: 2,
+        servedRequests: 5,
+        notBilledRequests: 3,
+      },
+    ]);
+    // Evidence is untouched: the cap is a statement-time calculation.
+    const rows = await pool.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM usage_records WHERE organization_id = $1',
+      [ORG],
+    );
+    expect(rows.rows[0]?.n).toBe(5);
+  });
+
+  it('caps a Hard stop Organization with a background completion after its 504', async () => {
+    await terms(ORG, 1, true);
+    await usage({ at: '2026-10-05T00:00:00Z' });
+    await usage({ at: '2026-10-05T01:00:00Z', basis: 'background_completion' });
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({
+      billableRequests: 1,
+      backgroundCompletionRequests: 1,
+    });
+    expect(statement.overQuota).toMatchObject([
+      { servedRequests: 2, notBilledRequests: 1 },
+    ]);
+  });
+
+  it('counts quota_unverified usage toward the cap', async () => {
+    await terms(ORG, 1, true);
+    await usage({ at: '2026-10-05T00:00:00Z', status: 'quota_unverified' });
+    await usage({ at: '2026-10-06T00:00:00Z', status: 'quota_unverified' });
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({
+      billableRequests: 1,
+      quotaUnverified: 2,
+    });
+    expect(statement.overQuota).toMatchObject([{ notBilledRequests: 1 }]);
+  });
+
+  it('bills an Organization without Hard stop in full over its quota', async () => {
+    await terms(ORG, 1, false);
+    await usage({ at: '2026-10-05T00:00:00Z' });
+    await usage({ at: '2026-10-06T00:00:00Z' });
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({
+      billableRequests: 2,
+      totalRequests: 2,
+    });
+    expect(statement.overQuota).toEqual([]);
+  });
+
+  it('leaves a Hard stop Organization with a null quota unchanged', async () => {
+    await terms(ORG, null, true);
+    await usage({ at: '2026-10-05T00:00:00Z' });
+    await usage({ at: '2026-10-06T00:00:00Z' });
+
+    const statement = await statementFor(ORG);
+
+    expect(lineFor(statement)).toMatchObject({ billableRequests: 2 });
+    expect(statement.overQuota).toEqual([]);
+  });
+
+  it('caps each Organization separately and keeps the month boundary', async () => {
+    await terms(ORG, 1, true);
+    await terms(OTHER, 1, false);
+    await usage({ at: '2026-10-05T00:00:00Z' });
+    await usage({ at: '2026-10-06T00:00:00Z' });
+    await usage({
+      at: '2026-10-05T00:00:00Z',
+      organizationId: OTHER,
+      apiKeyId: 'ak_other',
+    });
+    await usage({
+      at: '2026-10-06T00:00:00Z',
+      organizationId: OTHER,
+      apiKeyId: 'ak_other',
+    });
+    // Outside the month: neither billed nor capped.
+    await usage({ at: '2026-09-30T23:59:59Z' });
+    await usage({ at: '2026-11-01T00:00:00Z' });
+
+    const statement = await statementFor(ORG);
+    const all = await service.statement({ month: OCTOBER, now: AFTER_OCTOBER });
+
+    expect(lineFor(statement)).toMatchObject({ billableRequests: 1 });
+    expect(all.overQuota).toEqual([
+      {
+        organizationId: ORG,
+        quota: 1,
+        servedRequests: 2,
+        notBilledRequests: 1,
+      },
+    ]);
+    expect(
+      all.lines.find((line) => line.organizationId === OTHER),
+    ).toMatchObject({ billableRequests: 2 });
   });
 });
 

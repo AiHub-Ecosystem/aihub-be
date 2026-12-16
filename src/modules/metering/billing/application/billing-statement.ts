@@ -116,10 +116,18 @@ export interface BillingClosureRecord {
   readonly closedAt: Date;
 }
 
+/** The commercial terms a statement's cap reads, as they stand now. */
+export interface BillingOrganizationTerms {
+  readonly organizationId: string;
+  /** `null` means unlimited, so nothing to cap. */
+  readonly monthlyRequestQuota: number | null;
+  readonly hardStopOnQuota: boolean;
+}
+
 export interface BillingStatementLine {
   readonly organizationId: string;
   readonly operation: string;
-  /** Responses and background completions together. */
+  /** Responses and background completions together, after the Hard stop cap. */
   readonly billableRequests: number;
   readonly backgroundCompletionRequests: number;
   readonly adjustmentRequests: number;
@@ -133,6 +141,18 @@ export interface BillingStatementLine {
   readonly excludedNonProduction: number;
 }
 
+/**
+ * What a Hard stop Organization was served past its quota and is not billed
+ * for (ADR-0260). Per Organization and month, because the quota is.
+ */
+export interface BillingOverQuota {
+  readonly organizationId: string;
+  readonly quota: number;
+  /** Billable successes before the cap, including background and unverified. */
+  readonly servedRequests: number;
+  readonly notBilledRequests: number;
+}
+
 export interface BillingClosureDifference {
   readonly organizationId: string;
   readonly operation: string;
@@ -143,6 +163,7 @@ export interface BillingClosureDifference {
 export interface BillingStatement {
   readonly month: BillingMonth;
   readonly lines: readonly BillingStatementLine[];
+  readonly overQuota: readonly BillingOverQuota[];
   readonly adjustments: readonly BillingAdjustmentRecord[];
   /** Organizations whose month is closed, with when and by whom. */
   readonly closed: readonly {
@@ -176,6 +197,7 @@ export interface BillingSnapshot {
   readonly usage: readonly BillingUsageRow[];
   readonly adjustments: readonly BillingAdjustmentRecord[];
   readonly closures: readonly BillingClosureRecord[];
+  readonly organizations: readonly BillingOrganizationTerms[];
 }
 
 export interface BillingStatementRepositoryPort {
@@ -207,11 +229,27 @@ function key(organizationId: string, operation: string): string {
   return `${organizationId}\u0000${operation}`;
 }
 
+/** Code-unit order, so a statement's line and cap order never depends on locale. */
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function byOperationKey(
+  left: { readonly organizationId: string; readonly operation: string },
+  right: { readonly organizationId: string; readonly operation: string },
+): number {
+  return compareStrings(
+    key(left.organizationId, left.operation),
+    key(right.organizationId, right.operation),
+  );
+}
+
 export function buildBillingStatement(
   month: BillingMonth,
   usage: readonly BillingUsageRow[],
   adjustments: readonly BillingAdjustmentRecord[],
   closures: readonly BillingClosureRecord[],
+  organizations: readonly BillingOrganizationTerms[],
 ): BillingStatement {
   const lines = new Map<string, BillingStatementLine>();
   const empty = (organizationId: string, operation: string) => ({
@@ -229,8 +267,13 @@ export function buildBillingStatement(
     excludedNonProduction: 0,
   });
 
+  const served = new Map<string, number>();
   for (const row of usage) {
     const billable = row.billableResponses + row.billableBackgroundCompletions;
+    served.set(
+      row.organizationId,
+      (served.get(row.organizationId) ?? 0) + billable,
+    );
     lines.set(key(row.organizationId, row.operation), {
       ...empty(row.organizationId, row.operation),
       billableRequests: billable,
@@ -244,6 +287,48 @@ export function buildBillingStatement(
       excludedNonProduction: row.excludedNonProduction,
     });
   }
+
+  // Hard stop caps the bill, not the gate (ADR-0260): one quota per
+  // Organization and month, spent in operation order so a statement is
+  // reproducible. The quota in force now is the one applied; #1125 decides
+  // what a mid-month change means.
+  const quotas = new Map<string, number>();
+  for (const org of organizations) {
+    if (org.hardStopOnQuota && org.monthlyRequestQuota !== null) {
+      quotas.set(org.organizationId, org.monthlyRequestQuota);
+    }
+  }
+  const billed = new Map<string, number>();
+  for (const line of [...lines.values()].sort(byOperationKey)) {
+    const quota = quotas.get(line.organizationId);
+    if (quota === undefined) {
+      continue;
+    }
+    const already = billed.get(line.organizationId) ?? 0;
+    const cap = Math.max(0, quota - already);
+    const requests = Math.min(line.billableRequests, cap);
+    billed.set(line.organizationId, already + requests);
+    lines.set(key(line.organizationId, line.operation), {
+      ...line,
+      billableRequests: requests,
+      totalRequests: requests,
+    });
+  }
+
+  const overQuota: BillingOverQuota[] = [];
+  for (const [organizationId, quota] of [...quotas.entries()].sort(([a], [b]) =>
+    compareStrings(a, b),
+  )) {
+    const servedRequests = served.get(organizationId) ?? 0;
+    if (servedRequests > quota) {
+      overQuota.push({
+        organizationId,
+        quota,
+        servedRequests,
+        notBilledRequests: servedRequests - quota,
+      });
+    }
+  }
   for (const adjustment of adjustments) {
     const k = key(adjustment.organizationId, adjustment.operation);
     const line =
@@ -255,11 +340,7 @@ export function buildBillingStatement(
     });
   }
 
-  const sorted = [...lines.values()].sort((a, b) =>
-    key(a.organizationId, a.operation).localeCompare(
-      key(b.organizationId, b.operation),
-    ),
-  );
+  const sorted = [...lines.values()].sort(byOperationKey);
 
   const closedBy = new Map<
     string,
@@ -309,9 +390,10 @@ export function buildBillingStatement(
   return {
     month,
     lines: sorted,
+    overQuota,
     adjustments,
     closed: [...closedBy.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => compareStrings(a, b))
       .map(([organizationId, value]) => ({ organizationId, ...value })),
     differences,
   };
@@ -364,6 +446,7 @@ export class BillingStatementService {
               locked.usage,
               locked.adjustments,
               locked.closures,
+              locked.organizations,
             );
             return current.closed.length > 0 ? [] : current.lines;
           },
@@ -401,11 +484,15 @@ export class BillingStatementService {
     month: BillingMonth,
     organizationId: string | undefined,
   ): Promise<BillingStatement> {
-    const { usage, adjustments, closures } = await this.repository.snapshot(
+    const { usage, adjustments, closures, organizations } =
+      await this.repository.snapshot(month, organizationId);
+    return buildBillingStatement(
       month,
-      organizationId,
+      usage,
+      adjustments,
+      closures,
+      organizations,
     );
-    return buildBillingStatement(month, usage, adjustments, closures);
   }
 
   async adjust(input: NewBillingAdjustment): Promise<'created' | 'reused'> {
