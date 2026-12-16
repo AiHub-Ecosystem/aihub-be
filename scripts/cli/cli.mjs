@@ -1978,9 +1978,7 @@ async function endUserErasureCommand(command, options) {
         actor,
         reviewed: true,
         organizationExists: async (organizationId) =>
-          await /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
-            client.store
-          ).activeOrganizationExists(organizationId),
+          await client.organizations.isActive(organizationId),
       });
     } finally {
       await client.close();

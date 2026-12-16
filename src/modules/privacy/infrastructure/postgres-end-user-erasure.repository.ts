@@ -20,11 +20,17 @@ import {
   END_USER_ERASURE_STEPS,
   type ErasureEnvironment,
   type ErasureStepStatus,
+  HELD_BY,
   type WorkflowStatus,
   runnableSteps,
   workflowStatusFor,
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
+import type {
+  ClaimRow,
+  StatusStepRow,
+  StatusWorkflowRow,
+} from './end-user-erasure-rows';
 
 const LEASE_SECONDS = 60;
 
@@ -73,38 +79,6 @@ async function erasureTransaction<T>(
  * mid-erasure.
  */
 const FENCED_STATUSES = "('in_progress', 'action_required')";
-
-interface ClaimRow {
-  readonly operation_id: string;
-  readonly environment: ErasureEnvironment;
-  readonly step_name: string;
-  readonly claim_token: string;
-  readonly cursor: unknown;
-  readonly attempts: number;
-  readonly organization_id: string;
-  readonly end_user_id: string;
-  readonly fence_started_at: Date;
-}
-
-interface StatusWorkflowRow {
-  readonly operation_id: string;
-  readonly organization_id: string;
-  readonly end_user_id: string;
-  readonly status: WorkflowStatus;
-  readonly created_at: Date;
-  readonly updated_at: Date;
-  readonly completed_at: Date | null;
-}
-
-interface StatusStepRow {
-  readonly environment: ErasureEnvironment;
-  readonly step_name: string;
-  readonly status: ErasureStepStatus;
-  readonly attempts: number;
-  readonly last_error_code: string | null;
-  readonly completion_evidence: unknown;
-  readonly updated_at: Date;
-}
 
 export class PostgresEndUserErasureRepository implements EndUserErasureStore {
   constructor(private readonly client: PrismaClient) {}
@@ -173,19 +147,6 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return rows[0]?.fenced ?? false;
   }
 
-  async activeOrganizationExists(organizationId: string): Promise<boolean> {
-    // Identity imports this module for the erasure fence, so Privacy cannot
-    // import Identity without a module cycle; the check stays here.
-    const rows = await queryRows<{ active: boolean }>(
-      this.client,
-      `SELECT EXISTS (
-         SELECT 1 FROM organizations WHERE id = $1 AND status = 'active'
-       ) AS active`,
-      [organizationId],
-    );
-    return rows[0]?.active ?? false;
-  }
-
   async now(): Promise<Date> {
     const [row] = await queryRows<{ now: Date }>(
       this.client,
@@ -206,11 +167,33 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     return erasureTransaction(this.client, async (transaction) => {
       const operations = await queryRows<{ operation_id: string }>(
         transaction,
-        `SELECT operation_id FROM end_user_erasure_workflows
-         WHERE status IN ${FENCED_STATUSES}
-         ORDER BY created_at, operation_id
+        `SELECT operation_id FROM end_user_erasure_workflows AS workflow
+         WHERE workflow.status IN ${FENCED_STATUSES}
+           AND EXISTS (
+             SELECT 1 FROM end_user_erasure_steps AS step
+             WHERE step.operation_id = workflow.operation_id
+               AND step.environment = $2
+               AND (step.lease_expires_at IS NULL OR step.lease_expires_at <= now())
+               AND (step.not_before IS NULL OR step.not_before <= now())
+               AND (
+                 step.status IN ('pending', 'running', 'unresolved')
+                 OR (
+                   step.status = 'held'
+                   AND (
+                     NOT ($3::jsonb ? step.step_name)
+                     OR EXISTS (
+                       SELECT 1 FROM end_user_erasure_steps AS holder
+                       WHERE holder.operation_id = step.operation_id
+                         AND holder.step_name = ($3::jsonb ->> step.step_name)
+                         AND holder.status = 'completed'
+                     )
+                   )
+                 )
+               )
+           )
+         ORDER BY workflow.created_at, workflow.operation_id
          LIMIT $1`,
-        [limit],
+        [limit, environment, JSON.stringify(HELD_BY)],
       );
       const claims: StepClaim[] = [];
       for (const { operation_id: operationId } of operations) {

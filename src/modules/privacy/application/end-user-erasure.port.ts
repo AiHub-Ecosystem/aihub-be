@@ -73,8 +73,6 @@ export interface EndUserErasureStore {
   isFenced(subject: ErasureSubject): Promise<boolean>;
   /** Postgres clock shared by leases, drain age and retry deadlines (D3). */
   now(): Promise<Date>;
-  /** An active Organization must exist before a workflow can start (D1). */
-  activeOrganizationExists(organizationId: string): Promise<boolean>;
   claim(
     environment: ErasureEnvironment,
     worker: string,

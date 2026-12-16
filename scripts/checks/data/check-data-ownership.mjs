@@ -160,10 +160,6 @@ const allowlist = new Map([
     'src/modules/writing/grading/infrastructure/postgres-writing-embed-config.repository.ts::organizations',
     'locks the organization row while an operator changes embed origins (#2412)',
   ],
-  [
-    'src/modules/privacy/infrastructure/postgres-end-user-erasure.repository.ts::organizations',
-    'read-only check that an active Organization exists before an operator starts an erasure (#2259)',
-  ],
 ]);
 
 /** @param {string} s @returns {string} */

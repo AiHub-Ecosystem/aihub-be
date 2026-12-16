@@ -76,6 +76,13 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
 
 export type ErasureStepName = (typeof END_USER_ERASURE_STEPS)[number]['name'];
 
+/** Held step name to the control-plane step whose completion lifts it. */
+export const HELD_BY: Readonly<Record<string, string>> = Object.fromEntries(
+  END_USER_ERASURE_STEPS.flatMap((step) =>
+    step.heldBy === undefined ? [] : [[step.name, step.heldBy]],
+  ),
+);
+
 interface StepState {
   readonly environment: ErasureEnvironment;
   readonly name: string;

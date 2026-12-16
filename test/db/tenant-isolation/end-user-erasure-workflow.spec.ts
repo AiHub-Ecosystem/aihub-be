@@ -100,6 +100,30 @@ describe('end-user erasure workflow', () => {
     );
   });
 
+  it('reaches a workflow outside the oldest limit when the older ones are stuck', async () => {
+    const stuck: string[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const { operationId } = await start({
+        ...SUBJECT,
+        endUserId: `stuck-${index}`,
+      });
+      stuck.push(operationId);
+    }
+    const last = await start({ ...SUBJECT, endUserId: 'still-runs' });
+    // Every older workflow waits on a human or on retention, so none has a
+    // claimable step in this environment.
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'action_required'
+       WHERE operation_id = ANY($1) AND environment = 'production'`,
+      [stuck],
+    );
+
+    const claims = await store.claim('production', 'worker_1', 20);
+    expect(claims.map((claim) => claim.operationId)).toContain(
+      last.operationId,
+    );
+  });
+
   it('scopes each claim to one workflow so B cannot skip its own drain', async () => {
     const b = await start({ ...SUBJECT, endUserId: 'end-user-b' });
     const a = await start();
