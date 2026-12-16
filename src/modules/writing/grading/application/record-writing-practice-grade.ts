@@ -16,21 +16,13 @@ import type {
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
-export interface StoredGradeInput {
-  readonly owner: WritingPracticeExerciseOwner;
-  readonly exerciseId: string;
-  readonly questionNo: number;
-  readonly userAnswer: string;
-  readonly idempotencyKey: string;
-}
-
 export interface StoredGradeRecord {
   readonly gradeId: string;
   readonly answerSha256: string;
 }
 
 /** One parsed grade request, already scoped to its owner and exercise. */
-export interface StoredGradeRequest {
+export interface StoredGradeInput {
   readonly owner: WritingPracticeExerciseOwner;
   readonly exerciseId: string;
   readonly questionNo: number;
@@ -133,7 +125,7 @@ export class RecordWritingPracticeGrade {
    * the original error.
    */
   async run<T>(
-    request: StoredGradeRequest,
+    request: StoredGradeInput,
     execute: (
       prepared: StoredGradePreparation,
       completionWrite: CompletionWriteFor,
@@ -148,13 +140,7 @@ export class RecordWritingPracticeGrade {
         user_answer: request.userAnswer,
       },
     );
-    const input: StoredGradeInput = {
-      owner: request.owner,
-      exerciseId: request.exerciseId,
-      questionNo: request.questionNo,
-      userAnswer: request.userAnswer,
-      idempotencyKey: request.idempotencyKey,
-    };
+    const input: StoredGradeInput = request;
     const record = deriveStoredGradeRecord(input);
     const prepared: StoredGradePreparation = {
       input,
@@ -229,24 +215,22 @@ export interface StoredGradePreparation {
 }
 
 /** The dispatch result a completion write receives, with its grade body. */
-export function requireStoredGradeResult(result: unknown): Record<
-  string,
-  unknown
-> & {
+export function requireStoredGradeResult(result: unknown): {
+  readonly [key: string]: unknown;
   readonly data: StoredPracticeGradeProviderResult;
 } {
   if (!isRecord(result) || !isRecord(result['data'])) {
     throw internalError('Writing grade result is malformed');
   }
-  const data = result['data'];
+  const data: Record<string, unknown> = result['data'];
+  const score = data['score'];
+  const feedback = data['feedback'];
   if (
     data['outcome'] !== 'succeeded' ||
-    typeof data['score'] !== 'number' ||
-    typeof data['feedback'] !== 'string'
+    typeof score !== 'number' ||
+    typeof feedback !== 'string'
   ) {
     throw internalError('Writing grade result is malformed');
   }
-  return result as Record<string, unknown> & {
-    readonly data: StoredPracticeGradeProviderResult;
-  };
+  return { ...result, data: { score, feedback } };
 }
