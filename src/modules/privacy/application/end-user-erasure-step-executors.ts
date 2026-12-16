@@ -43,6 +43,8 @@ export interface EndUserErasureStoreSteps {
       subject: ErasureSubject,
       limit: number,
     ): ReturnType<EraseSpeakingGradingJobs['execute']>;
+    /** Erases what it can, then reports jobs whose worker may still write. */
+    countLive(subject: ErasureSubject): Promise<number>;
   };
   readonly speakingOwnership: {
     execute(
@@ -147,10 +149,18 @@ export function endUserErasureStepExecutors(
       const { erased } = await steps.practiceExercises.execute(claim.subject);
       return { kind: 'completed', evidence: { erased } };
     },
-    usage_records: async (claim) =>
-      await batched(batchSize, async (limit) =>
+    usage_records: async (claim) => {
+      // A completing Speaking worker writes its actor, so erase its jobs
+      // first and anonymize only once none can still write (fail closed).
+      const erased = await steps.speakingJobs.execute(claim.subject, batchSize);
+      const live = await steps.speakingJobs.countLive(claim.subject);
+      if (live > 0 || erased >= batchSize) {
+        return { kind: 'progress', evidence: { live_speaking_jobs: live } };
+      }
+      return await batched(batchSize, async (limit) =>
         steps.usage.anonymizeActorBatch(claim.subject, limit),
-      ),
+      );
+    },
     writing_dev_provider: async (claim) => {
       const { upstreams, truncated } =
         await steps.practice.listSubjectUpstreams({

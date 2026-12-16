@@ -8,7 +8,7 @@ export function erasureStepFixture(
     idempotency: { countPending: async () => 0, eraseBatch: async () => 0 },
     chartUploads: { execute: async () => ({ erased: 0, pending: 0 }) },
     speakingAudio: { execute: async () => ({ erased: 0, pending: 0 }) },
-    speakingJobs: { execute: async () => 0 },
+    speakingJobs: { execute: async () => 0, countLive: async () => 0 },
     speakingOwnership: { execute: async () => 0 },
     usage: { anonymizeActorBatch: async () => 0 },
     practice: {

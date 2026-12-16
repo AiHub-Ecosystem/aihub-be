@@ -5,7 +5,11 @@ describe('EraseSpeakingGradingJobs', () => {
   it('returns the number of jobs erased for the requested subject', async () => {
     const repository = {
       eraseByEndUser: jest.fn(async () => 3),
-    } satisfies Pick<SpeakingGradingJobRepositoryPort, 'eraseByEndUser'>;
+      countLiveByEndUser: jest.fn(async () => 0),
+    } satisfies Pick<
+      SpeakingGradingJobRepositoryPort,
+      'countLiveByEndUser' | 'eraseByEndUser'
+    >;
     const useCase = new EraseSpeakingGradingJobs(repository);
     const subject = { organizationId: 'org_acme', endUserId: 'learner-1' };
 

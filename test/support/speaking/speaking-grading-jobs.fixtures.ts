@@ -624,6 +624,18 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     }
     return deleted;
   }
+
+  async countLiveByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return [...this.jobs.values()].filter(
+      (job) =>
+        job.organizationId === input.organizationId &&
+        job.endUserId === input.endUserId &&
+        (job.status === 'queued' || job.status === 'running'),
+    ).length;
+  }
 }
 
 export class FakeAudioRepository implements SpeakingAudioUploadRepositoryPort {

@@ -51,10 +51,6 @@ export const END_USER_ERASURE_STEPS: readonly StepDefinition[] = [
       after: [
         'writing_chart_uploads',
         'speaking_audio',
-        // A completing Speaking worker still writes its actor, so usage waits
-        // for the job and ownership erasure (#2259).
-        'speaking_grading_jobs',
-        'speaking_result_ownership',
         'idempotency_records',
         'writing_practice_exercises',
         ...(environment === 'sandbox'

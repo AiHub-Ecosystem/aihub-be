@@ -125,6 +125,12 @@ export interface SpeakingGradingJobRepositoryPort {
     limit: number,
   ): Promise<number>;
 
+  /** Jobs of the subject still `queued` or `running`, whose worker may write an actor row. */
+  countLiveByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number>;
+
   /**
    * `queued` -> `running` with a lease; `undefined` when another worker owns it
    * or it is terminal. A queued job created before `expireBefore` is atomically

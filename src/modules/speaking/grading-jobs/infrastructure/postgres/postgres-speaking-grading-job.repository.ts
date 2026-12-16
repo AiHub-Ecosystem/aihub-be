@@ -145,6 +145,24 @@ export class PostgresSpeakingGradingJobRepository
     );
   }
 
+  async countLiveByEndUser(input: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+  }): Promise<number> {
+    return this.scoped(input.organizationId, async (transaction) => {
+      const [row] = await transaction.$queryRawUnsafe<
+        readonly { readonly count: bigint }[]
+      >(
+        `SELECT count(*) AS count FROM speaking_grading_jobs
+         WHERE organization_id = $1 AND end_user_id = $2
+           AND status IN ('queued', 'running')`,
+        input.organizationId,
+        input.endUserId,
+      );
+      return Number(row?.count ?? 0);
+    });
+  }
+
   async claim(
     input: Parameters<SpeakingGradingJobRepositoryPort['claim']>[0],
   ): Promise<SpeakingGradingJobWithOrganizationClass | undefined> {

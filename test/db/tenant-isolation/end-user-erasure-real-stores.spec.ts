@@ -246,7 +246,7 @@ describe('end-user erasure sweep with real stores', () => {
     const usage = new PostgresUsageActorAnonymizationRepository(client);
     const executors = steps({ usage });
 
-    // Speaking stays held without a provider contract, so usage waits too.
+    // Speaking stays held without a provider contract.
     await sweepRounds(executors, 'production', 2);
     await pool.query(
       `INSERT INTO usage_records (
@@ -262,17 +262,8 @@ describe('end-user erasure sweep with real stores', () => {
     );
     expect(before.rows).toEqual([{ actor_id: SUBJECT.endUserId }]);
 
-    // The provider contract arrives: jobs and ownership finish, then usage
-    // runs after them and anonymizes the late write.
-    await pool.query(
-      `UPDATE end_user_erasure_steps SET status = 'completed'
-       WHERE operation_id = (
-         SELECT operation_id FROM end_user_erasure_workflows
-         WHERE organization_id = $1 AND end_user_id = $2
-           AND status IN ('in_progress', 'action_required')
-       ) AND step_name = 'speaking_provider'`,
-      [ORG, SUBJECT.endUserId],
-    );
+    // Usage waits for no live Speaking job, not for the held steps, so it still
+    // runs while the provider contract is missing and anonymizes the write.
     await sweepRounds(executors, 'production', 3);
 
     const after = await pool.query<{ actor_id: string | null }>(
