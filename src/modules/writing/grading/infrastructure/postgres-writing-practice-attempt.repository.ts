@@ -1,6 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
-import type { Prisma } from '@prisma-client/client';
+import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
   StoredPracticeAttempt,
@@ -46,8 +46,13 @@ function scoreJson(
 export class PostgresWritingPracticeAttemptRepository
   implements WritingPracticeAttemptRepositoryPort
 {
+  constructor(private readonly client: PrismaClient) {}
+
   async now(transaction?: unknown): Promise<Date> {
-    const client = transaction as Prisma.TransactionClient;
+    const client =
+      transaction === undefined
+        ? this.client
+        : (transaction as Prisma.TransactionClient);
     const rows =
       await client.$queryRawUnsafe<{ now: Date }[]>(DATABASE_CLOCK_SQL);
     const row = rows[0];

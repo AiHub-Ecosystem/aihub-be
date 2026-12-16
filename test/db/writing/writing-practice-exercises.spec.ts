@@ -51,7 +51,7 @@ beforeAll(() => {
   submitAttempt = new SubmitWritingPracticeAttempt(
     new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
-    new PostgresWritingPracticeAttemptRepository(),
+    new PostgresWritingPracticeAttemptRepository(client),
     new PostgresWritingPracticeGradeRepository(client),
   );
 });
@@ -503,8 +503,34 @@ describe('writing practice exercises (real Postgres)', () => {
         ) as (typeof OBJECTIVE_VECTORS.objective)[number],
       ) as never,
     );
+<<<<<<< HEAD
     await completeWith('objective-owner', 'req-owner-1', prepared);
     const base = {
+=======
+    await completeWith('short-first', 'req-short-1', prepared);
+    const answer = 'Forests play a vital role.';
+    const answerSha256 = createHash('sha256')
+      .update(answer, 'utf8')
+      .digest('hex');
+    const grade = new PostgresWritingPracticeGradeRepository(client);
+    await pool.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, created_at
+       ) VALUES ('grade_short_1', $1, 'sandbox', $2, $3, 1, $4,
+         'succeeded', 8, 'Clear answer.', '2026-12-15T05:59:00.000Z')`,
+      [prepared.exerciseId, ORGANIZATION_ID, END_USER_ID, answerSha256],
+    );
+    const service = new SubmitWritingPracticeAttempt(
+      new IdempotencyService(idempotency),
+      new WritingPracticeExerciseSnapshots(exercises),
+      new PostgresWritingPracticeAttemptRepository(client),
+      grade,
+    );
+
+    const result = await service.execute({
+      owner,
+>>>>>>> 2f68e9064 (fix(writing): read the attempt boundary from the database clock (#2414))
       exerciseId: prepared.exerciseId,
       requestId: 'req-owner-2',
       signal: new AbortController().signal,

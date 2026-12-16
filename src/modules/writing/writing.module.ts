@@ -141,8 +141,11 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     },
     {
       provide: WRITING_PRACTICE_ATTEMPT_REPOSITORY,
-      useFactory: (): WritingPracticeAttemptRepositoryPort =>
-        new PostgresWritingPracticeAttemptRepository(),
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingPracticeAttemptRepositoryPort =>
+        new PostgresWritingPracticeAttemptRepository(runtime.prisma),
     },
     {
       provide: WRITING_PRACTICE_GRADE_REPOSITORY,
