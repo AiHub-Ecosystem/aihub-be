@@ -117,7 +117,7 @@ describe('PostgresDispatchAttemptRepository', () => {
       { operation: 'writing.v2.long-writing-exercises.create', count: 0 },
       { operation: 'writing.v2.micro-exercises.grade', count: 0 },
       {
-        operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+        operation: 'writing.practiceExercises.grades.create',
         count: 0,
       },
       { operation: 'speaking.grading', count: 0 },

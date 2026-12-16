@@ -743,7 +743,7 @@ describe('writing practice exercises (real Postgres)', () => {
     const result = await service.execute(
       {
         organizationId: ORGANIZATION_ID,
-        operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+        operation: 'writing.practiceExercises.grades.create',
         environment: 'sandbox',
         idempotencyKey: 'grade-replay-subject',
         actorId: END_USER_ID,

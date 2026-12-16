@@ -65,8 +65,7 @@ const SESSION_EXERCISE_CREATE =
   'writing.v2.practice-sessions.micro-exercises.create' as const;
 const LONG_CREATE = 'writing.v2.long-writing-exercises.create' as const;
 const MICRO_GRADE = 'writing.v2.micro-exercises.grade' as const;
-const STORED_GRADE =
-  'writing.v2.practice-sessions.micro-exercises.grade' as const;
+const STORED_GRADE = 'writing.practiceExercises.grades.create' as const;
 
 @Controller()
 @GradedRequest()

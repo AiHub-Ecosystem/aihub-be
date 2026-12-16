@@ -278,7 +278,7 @@ describe('WritingExerciseController', () => {
     );
 
     expect(calls[0]).toMatchObject({
-      operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+      operation: 'writing.practiceExercises.grades.create',
       input: {
         exercise_id: exerciseId,
         question_no: 1,
@@ -330,7 +330,7 @@ describe('WritingExerciseController', () => {
 
     await expect(call()).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
     await expect(call()).resolves.toMatchObject({
-      operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+      operation: 'writing.practiceExercises.grades.create',
     });
     expect(grades.gradeCount).toBe(2);
   });

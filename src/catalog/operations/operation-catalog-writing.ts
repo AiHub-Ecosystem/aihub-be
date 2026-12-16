@@ -195,7 +195,7 @@ export const WRITING_OPERATIONS = {
     responseContract: MicroExerciseGradeResponseSchema,
     namedDownstreamErrors: ['INVALID_REQUEST'],
   },
-  'writing.v2.practice-sessions.micro-exercises.grade': {
+  'writing.practiceExercises.grades.create': {
     openApi: { summary: 'Grade one question from a retained Writing exercise' },
     method: 'POST',
     path: '/v2/ielts/writing/practice-exercises/{exercise_id}/grades',

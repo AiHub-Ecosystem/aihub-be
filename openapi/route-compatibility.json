@@ -2156,7 +2156,7 @@
   },
   {
     "major": 2,
-    "routeId": "writing.v2.practice-sessions.micro-exercises.grade",
+    "routeId": "writing.practiceExercises.grades.create",
     "method": "POST",
     "path": "/v2/ielts/writing/practice-exercises/{exercise_id}/grades",
     "successor": null,

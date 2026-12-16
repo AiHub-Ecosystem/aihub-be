@@ -102,7 +102,7 @@ export type OperationContractMap = {
     readonly input: GradeMicroExerciseRequest;
     readonly output: Static<typeof MicroExerciseGradeResponseSchema>;
   };
-  readonly 'writing.v2.practice-sessions.micro-exercises.grade': {
+  readonly 'writing.practiceExercises.grades.create': {
     readonly input: StoredExerciseGradeDispatchInput;
     readonly output: StoredPracticeGradeResponse;
   };

@@ -54,7 +54,7 @@ const COMPLETION_RETRY_MAX_MS = 250;
 /** Operations whose stored replay body names the End-User for erasure. */
 const SUBJECT_SCOPED_REPLAYS: ReadonlySet<IdempotencyOperation> = new Set([
   'writing.v2.practice-sessions.micro-exercises.create',
-  'writing.v2.practice-sessions.micro-exercises.grade',
+  'writing.practiceExercises.grades.create',
 ]);
 
 export interface CompletionStorageInput {

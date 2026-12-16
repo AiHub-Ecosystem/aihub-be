@@ -396,9 +396,9 @@ export const gradeMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-e
     parseError: parseWritingExerciseError,
   };
 
-export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.v2.practice-sessions.micro-exercises.grade'> =
+export const gradeStoredExerciseAdapter: DownstreamAdapterFor<'writing.practiceExercises.grades.create'> =
   {
-    operation: 'writing.v2.practice-sessions.micro-exercises.grade',
+    operation: 'writing.practiceExercises.grades.create',
     downstream: 'ai-writing',
 
     buildRequest(input, context): DownstreamRequest {

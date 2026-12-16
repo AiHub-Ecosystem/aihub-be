@@ -23,7 +23,7 @@ export const GRADED_REQUEST_OPERATIONS = [
   'writing.v2.practice-sessions.micro-exercises.create',
   'writing.v2.long-writing-exercises.create',
   'writing.v2.micro-exercises.grade',
-  'writing.v2.practice-sessions.micro-exercises.grade',
+  'writing.practiceExercises.grades.create',
   'speaking.grading',
   'speaking.grading-json',
   'speaking.v2.question-grading',

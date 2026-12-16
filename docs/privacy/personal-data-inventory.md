@@ -207,7 +207,7 @@ practice score, the provider feedback, the safe error code and retryability
 of a failed grade, and the server commit time. They serve attempt
 verification and history and are kept until erasure; deleting the subject's
 exercises cascades to their grades, so the procedure above covers them. The
-completed replay body of `writing.v2.practice-sessions.micro-exercises.grade`
+completed replay body of `writing.practiceExercises.grades.create`
 also holds the feedback and the resolved `end_user_id`, like the create
 operation, so scoping `idempotency_records` by `response_body ->> 'end_user_id'`
 for that operation erases it under #2259. Embed origin configurations
