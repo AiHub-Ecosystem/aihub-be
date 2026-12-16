@@ -54,12 +54,22 @@ ALTER TABLE writing_practice_attempts
 
 -- A short-writing attempt with an unselected question is `unverified` with no
 -- verified score (ADR-0254 decision 17). Only short_writing attempts can be
--- unverified, and 2.27.0 is the first release that accepts them.
+-- unverified, and 2.27.0 is the first release that accepts them. The previous
+-- checks permit a strict subset of the widened values below, replaced in the
+-- same transaction; new checks are NOT VALID so the table stays writable.
 ALTER TABLE writing_practice_attempts
-  ALTER COLUMN verified_score DROP NOT NULL,
-  DROP CONSTRAINT writing_practice_attempts_verified_score_check,
+  ALTER COLUMN verified_score DROP NOT NULL; -- squawk-ignore ban-drop-not-null -- only an unverified short-writing attempt stores null; 2.27.0 is the first release that accepts one; approved: #2414
+
+ALTER TABLE writing_practice_attempts
+  DROP CONSTRAINT IF EXISTS writing_practice_attempts_verified_score_check; -- squawk-ignore ban-drop-constraint -- existing check is replaced in the same transaction; approved: #2414
+
+ALTER TABLE writing_practice_attempts
   ADD CONSTRAINT writing_practice_attempts_verified_score_check
-    CHECK (verified_score IS NULL OR jsonb_typeof(verified_score) = 'object'),
-  DROP CONSTRAINT writing_practice_attempts_status_check,
+  CHECK (verified_score IS NULL OR jsonb_typeof(verified_score) = 'object') NOT VALID;
+
+ALTER TABLE writing_practice_attempts
+  DROP CONSTRAINT IF EXISTS writing_practice_attempts_status_check; -- squawk-ignore ban-drop-constraint -- existing check permits a strict subset of the widened values below, replaced in the same transaction; approved: #2414
+
+ALTER TABLE writing_practice_attempts
   ADD CONSTRAINT writing_practice_attempts_status_check
-    CHECK (status IN ('verified', 'unverified'));
+  CHECK (status IN ('verified', 'unverified')) NOT VALID;
