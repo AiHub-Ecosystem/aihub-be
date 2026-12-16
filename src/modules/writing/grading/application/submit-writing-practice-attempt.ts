@@ -13,6 +13,7 @@ import {
   idempotencyEnvironment,
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
+import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
 import type {
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,

@@ -591,8 +591,3 @@ export function scoreObjectiveAttempt(
 }
 
 export const SHORT_WRITING_ANSWER_MAX_LENGTH = 1_500;
-
-/** The exact UTF-8 bytes of an answer, hashed: the one answer digest. */
-export function answerSha256(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
-}

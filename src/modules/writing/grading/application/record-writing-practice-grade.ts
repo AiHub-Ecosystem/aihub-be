@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { StoredPracticeGradeProviderResult } from '@/contracts/writing/v2/practice-grades';
+import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
 import type {
   StoredPracticeGrade,
   WritingPracticeGradeRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-grade.port';
-import { answerSha256 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 export interface StoredGradeInput {
