@@ -121,7 +121,7 @@ export class SubmitWritingPracticeAttempt {
     let attempt: PracticeAttemptResponseData | undefined;
     let shortWriting:
       | {
-          readonly questionNumbers: readonly number[];
+          readonly questions: readonly ShortWritingQuestion[];
           readonly answerHashes: Readonly<Record<string, string>>;
           readonly boundary: Date;
         }
@@ -151,7 +151,7 @@ export class SubmitWritingPracticeAttempt {
                 transaction,
               );
               const verification = verifyShortWritingAttempt(
-                shortWriting.questionNumbers,
+                shortWriting.questions.map((question) => question.questions_no),
                 shortWriting.answerHashes,
                 shortWriting.boundary,
                 candidates,
@@ -190,6 +190,7 @@ export class SubmitWritingPracticeAttempt {
               transaction,
               storedFrom(attempt, owner),
             );
+            return attempt;
           },
         },
       },

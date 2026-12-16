@@ -463,6 +463,11 @@ const GradeVerificationReasons = Type.Record(
   Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
 );
 
+const AggregateScore = Type.Object(
+  { aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }) },
+  { additionalProperties: false },
+);
+
 const GradeVerification = Type.Object(
   {
     selected_grade_ids: Type.Record(Type.String(), Type.String()),
@@ -485,12 +490,7 @@ const PracticeAttemptVerifiedScoreSchema = Type.Object(
 const PracticeAttemptVerifiedAggregateSchema = Type.Object(
   {
     ...PracticeAttemptResponseBase,
-    verified_score: Type.Object(
-      {
-        aggregate: Type.Number({ minimum: 1, maximum: 10, multipleOf: 0.1 }),
-      },
-      { additionalProperties: false },
-    ),
+    verified_score: AggregateScore,
     aggregate_tenths: Type.Integer({ minimum: 10, maximum: 100 }),
     grade_verification: GradeVerification,
     status: Type.Literal('verified'),
@@ -530,10 +530,6 @@ export const PracticeAttemptResponseEnvelopeSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-
-export type PracticeAttemptResponseEnvelope = Static<
-  typeof PracticeAttemptResponseEnvelopeSchema
->;
 
 /** The embed entry's own query contract (#2412): both values are optional
  * at the schema level because every malformed combination is the same 404. */

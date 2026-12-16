@@ -337,8 +337,8 @@ export class PostgresIdempotencyRepository
     };
   }
 
-  async complete(input: CompleteIdempotencyInput): Promise<void> {
-    await this.scoped(input.organizationId, async (query, transaction) => {
+  async complete(input: CompleteIdempotencyInput): Promise<unknown> {
+    return this.scoped(input.organizationId, async (query, transaction) => {
       const rows = await query(COMPLETE_SQL, [
         input.organizationId,
         input.operation,
@@ -353,8 +353,20 @@ export class PostgresIdempotencyRepository
         requestIdFrom(rows[0]);
         // Same transaction (#2411, ADR-0254 decision 18): when the feature
         // write throws, the completion above rolls back with it.
-        await input.inCompletionTransaction?.(transaction);
-        return;
+        const replacement = await input.inCompletionTransaction?.(transaction);
+        if (replacement !== undefined) {
+          await query(
+            'UPDATE idempotency_records SET response_body = $1 WHERE organization_id = $2 AND operation = $3 AND actor_scope = $4 AND idempotency_key = $5',
+            [
+              replacement,
+              input.organizationId,
+              input.operation,
+              input.actorScope ?? '',
+              input.idempotencyKey,
+            ],
+          );
+        }
+        return replacement;
       }
       // Zero rows updated: an earlier attempt may have committed before its
       // response was lost (ADR-0256). Read the row back in this transaction:

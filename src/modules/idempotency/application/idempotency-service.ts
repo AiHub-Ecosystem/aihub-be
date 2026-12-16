@@ -341,7 +341,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         clearTimer(responseTimer);
       }
       clearTimer(hardTimer);
-      return { result, replay: false };
+      return { result: await stored, replay: false };
     } catch (error) {
       if (phase.background) {
         throw error;
@@ -425,7 +425,7 @@ export class IdempotencyService implements IdempotencyServicePort {
 
   private async finishStorageInBackground(
     input: KeyedIdempotencyExecutionInput,
-    stored: Promise<void>,
+    stored: Promise<unknown>,
     controller: AbortController,
     hardTimer: ReturnType<typeof setTimeout>,
   ): Promise<void> {

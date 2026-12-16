@@ -36,7 +36,7 @@ export interface CompleteIdempotencyInput {
    * or the whole completion rolls back. The repository passes its
    * transaction client opaquely; the feature owns what it writes with it.
    */
-  readonly inCompletionTransaction?: (transaction: unknown) => Promise<void>;
+  readonly inCompletionTransaction?: (transaction: unknown) => Promise<unknown>;
 }
 
 export interface IdempotencyAttemptInput {
@@ -66,7 +66,7 @@ export interface IdempotencyRepositoryPort {
     input: HasCompletedIdempotencyMatchInput,
   ): Promise<CompletedIdempotencyReplay | undefined>;
   reserve(input: ReserveIdempotencyInput): Promise<IdempotencyReservation>;
-  complete(input: CompleteIdempotencyInput): Promise<void>;
+  complete(input: CompleteIdempotencyInput): Promise<unknown>;
   markFailed(input: IdempotencyAttemptInput): Promise<void>;
   delete(input: IdempotencyAttemptInput): Promise<void>;
   cleanupExpired(cutoff?: Date): Promise<number>;

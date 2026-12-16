@@ -42,7 +42,7 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
    */
   readonly completionWrite?: (
     result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  ) => (transaction: unknown) => Promise<unknown>;
 };
 
 export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';

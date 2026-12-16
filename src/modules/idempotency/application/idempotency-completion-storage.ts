@@ -62,7 +62,7 @@ export interface CompletionStorageInput {
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
   readonly completionWrite?: (
     result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  ) => (transaction: unknown) => Promise<unknown>;
 }
 
 /**
@@ -101,7 +101,7 @@ export class CompletionStorage {
     private readonly unstoredRecorder: UnstoredResultRecorderPort,
   ) {}
 
-  async store<T>(request: CompletionStorageRequest<T>): Promise<void> {
+  async store<T>(request: CompletionStorageRequest<T>): Promise<T> {
     const {
       input,
       requestId,
@@ -126,8 +126,8 @@ export class CompletionStorage {
       try {
         phase.attemptInFlight = true;
         try {
-          await this.repository.complete(completeInput);
-          return;
+          const replacement = await this.repository.complete(completeInput);
+          return replacement === undefined ? result : (replacement as T);
         } finally {
           phase.attemptInFlight = false;
         }

@@ -53,21 +53,6 @@ export function successfulPracticeGrade(
   };
 }
 
-export function failedPracticeGrade(
-  grade: StoredPracticeGrade,
-  errorCode: string,
-  errorRetryable: boolean,
-): StoredPracticeGrade {
-  return {
-    ...grade,
-    outcome: 'failed',
-    score: null,
-    feedback: null,
-    errorCode,
-    errorRetryable,
-  };
-}
-
 export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(
   'WRITING_PRACTICE_GRADE_REPOSITORY',
 );

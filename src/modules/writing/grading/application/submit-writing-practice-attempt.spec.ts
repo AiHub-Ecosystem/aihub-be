@@ -96,6 +96,31 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(attempts.attemptCount).toBe(1);
   });
 
+  it('reports a missing grade for an answered short-writing question', async () => {
+    const { service } = setup('short_writing');
+
+    const result = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: {
+        selected_grade_ids: {},
+        reasons: { '1': 'missing_grade' },
+      },
+    });
+    await expect(
+      service.execute(
+        submission({
+          answers: { '1': 'A complete sentence.' },
+        }),
+      ),
+    ).resolves.toEqual(result);
+  });
+
   it('replays the same attempt for the same key and body', async () => {
     const { attempts, service } = setup();
     const input = submission();
@@ -157,7 +182,10 @@ describe('SubmitWritingPracticeAttempt', () => {
       status: 'unverified',
       verified_score: null,
       aggregate_tenths: null,
-      grade_verification: { reasons: { '1': 'missing_grade' } },
+      grade_verification: {
+        selected_grade_ids: {},
+        reasons: {},
+      },
     });
     expect(attempts.attemptCount).toBe(1);
   });
