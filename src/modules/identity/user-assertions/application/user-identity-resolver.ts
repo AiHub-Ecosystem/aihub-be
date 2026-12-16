@@ -119,7 +119,7 @@ export class UserIdentityResolver implements UserIdentityResolverPort {
       return undefined;
     }
 
-    const decision = await budget.reserve({ keyId, limit });
+    const decision = await budget.reserveFailure({ keyId, limit });
     if (!decision.allowed) {
       recordRejected('rate_limit');
       throw assertionFailureBudgetExceeded(decision.retryAfterMs);

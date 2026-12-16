@@ -208,7 +208,6 @@ import { EnvSandboxAssertionPolicy } from './user-assertions/infrastructure/env-
 import { JoseSandboxAssertionSigner } from './user-assertions/infrastructure/jose-sandbox-assertion-signer';
 import { JoseUserAssertionCrypto } from './user-assertions/infrastructure/jose-user-assertion-crypto';
 import { JwksKeyProvider } from './user-assertions/infrastructure/jwks/jwks-key-provider';
-import { RedisUserAssertionFailureBudget } from './user-assertions/infrastructure/redis-user-assertion-failure-budget';
 import { readSandboxSigningMaterial } from './user-assertions/infrastructure/sandbox-assertion.config';
 import { SandboxAssertionController } from './user-assertions/presentation/sandbox-assertion.controller';
 import { SandboxDemoKeyValidationController } from './user-assertions/presentation/sandbox-demo-key-validation.controller';
@@ -618,11 +617,7 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: USER_ASSERTION_FAILURE_BUDGET,
-      inject: [RUNTIME_CONNECTION_CONFIGURATION],
-      useFactory: (
-        configuration: RuntimeConnectionConfigurationPort,
-      ): UserAssertionFailureBudgetPort =>
-        new RedisUserAssertionFailureBudget(configuration.redisUrl ?? ''),
+      useExisting: API_KEY_CACHE,
     },
     {
       provide: USER_IDENTITY_RESOLVER,

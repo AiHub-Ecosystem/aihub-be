@@ -1,4 +1,10 @@
-import type { ApiKeyCacheInvalidationSeam } from '@/common/observability/metrics/redis-unavailable-metric';
+import { randomUUID } from 'node:crypto';
+
+import { internalError } from '@/common/errors/app-error';
+import {
+  type ApiKeyCacheInvalidationSeam,
+  recordRedisUnavailable,
+} from '@/common/observability/metrics/redis-unavailable-metric';
 import type {
   ApiKeyCacheFillTicket,
   ApiKeyCachePort,
@@ -14,6 +20,11 @@ import type {
   JwksCacheSnapshot,
   JwksRefreshLock,
 } from '@/modules/identity/user-assertions/application/jwks-cache.port';
+import type {
+  UserAssertionFailureBudgetDecision,
+  UserAssertionFailureBudgetPort,
+  UserAssertionFailureBudgetRequest,
+} from '@/modules/identity/user-assertions/application/user-assertion-failure-budget.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import {
   type RedisIdentityClient,
@@ -29,8 +40,48 @@ if result then return 1 end
 return 0
 `;
 
+const ASSERTION_FAILURE_WINDOW_MS = 60_000;
+const ASSERTION_FAILURE_KEY_TTL_MS = 2 * ASSERTION_FAILURE_WINDOW_MS;
+
+/**
+ * A sliding 60-second window of outstanding failed verifications. The check
+ * and the insert are one script, so concurrent callers cannot both pass the
+ * check: the reservations for one key never exceed its limit, in this process
+ * or across processes sharing the Redis.
+ */
+export const RESERVE_ASSERTION_FAILURE_SCRIPT = `
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+local cutoff = now - tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', cutoff)
+local limit = tonumber(ARGV[1])
+if redis.call('ZCARD', KEYS[1]) >= limit then
+  local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+  local retry = tonumber(ARGV[2])
+  if oldest[2] then retry = tonumber(oldest[2]) + tonumber(ARGV[2]) - now end
+  if retry < 1 then retry = 1 end
+  return -retry
+end
+redis.call('ZADD', KEYS[1], now, ARGV[3])
+redis.call('PEXPIRE', KEYS[1], ARGV[4])
+return 1
+`;
+
+/** Removes exactly the reservation it is given; a missing member is a no-op. */
+export const RELEASE_ASSERTION_FAILURE_SCRIPT = `
+return redis.call('ZREM', KEYS[1], ARGV[1])
+`;
+
+export function userAssertionFailureBudgetKey(keyId: string): string {
+  return `aihub:v1:assertion-failure:${keyId}`;
+}
+
 export class RedisIdentityStore
-  implements ApiKeyCachePort, JwksCachePort, UserAssertionReplayMarkerPort
+  implements
+    ApiKeyCachePort,
+    JwksCachePort,
+    UserAssertionReplayMarkerPort,
+    UserAssertionFailureBudgetPort
 {
   private readonly client: RedisIdentityClient | undefined;
   private readonly apiKeyCache: ApiKeyRedisCache;
@@ -79,6 +130,59 @@ export class RedisIdentityStore
     );
     if (result !== 0 && result !== 1) throw identityProviderUnavailable();
     return result === 1;
+  }
+
+  async reserveFailure(
+    request: UserAssertionFailureBudgetRequest,
+  ): Promise<UserAssertionFailureBudgetDecision> {
+    const client = this.client;
+    if (client === undefined) {
+      throw identityProviderUnavailable();
+    }
+    if (
+      !Number.isSafeInteger(request.limit) ||
+      request.limit <= 0 ||
+      request.keyId.trim().length === 0
+    ) {
+      throw internalError('Assertion failure budget input is invalid');
+    }
+
+    const key = userAssertionFailureBudgetKey(request.keyId);
+    const member = randomUUID();
+    let reply: number;
+    try {
+      reply = await client.eval(
+        RESERVE_ASSERTION_FAILURE_SCRIPT,
+        1,
+        key,
+        request.limit,
+        ASSERTION_FAILURE_WINDOW_MS,
+        member,
+        ASSERTION_FAILURE_KEY_TTL_MS,
+      );
+    } catch (error) {
+      recordRedisUnavailable('user_assertion_failure_budget');
+      throw identityProviderUnavailable(error);
+    }
+    if (!Number.isSafeInteger(reply) || reply === 0) {
+      recordRedisUnavailable('user_assertion_failure_budget');
+      throw identityProviderUnavailable();
+    }
+    if (reply < 0) {
+      return { allowed: false, retryAfterMs: -reply };
+    }
+    return {
+      allowed: true,
+      reservation: {
+        release: async () => {
+          try {
+            await client.eval(RELEASE_ASSERTION_FAILURE_SCRIPT, 1, key, member);
+          } catch {
+            // A held reservation only under-admits until the window expires.
+          }
+        },
+      },
+    };
   }
 
   // ponytail: keeps ApiKeyCachePort on RedisIdentityStore so API-key, JWKS, and

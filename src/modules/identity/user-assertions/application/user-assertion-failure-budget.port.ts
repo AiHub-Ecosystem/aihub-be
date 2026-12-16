@@ -49,7 +49,7 @@ export interface UserAssertionFailureBudgetPort {
    * and resets 60 seconds later; a refusal names the remaining time so the
    * caller's `Retry-After` is accurate.
    */
-  reserve(
+  reserveFailure(
     request: UserAssertionFailureBudgetRequest,
   ): Promise<UserAssertionFailureBudgetDecision>;
 }

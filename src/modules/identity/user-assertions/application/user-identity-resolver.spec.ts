@@ -115,7 +115,7 @@ describe('signed assertion failure budget', () => {
     const releases: number[] = [];
     const reserves: { keyId: string; limit: number }[] = [];
     const port: UserAssertionFailureBudgetPort = {
-      reserve: async (request) => {
+      reserveFailure: async (request) => {
         reserves.push(request);
         if (options.allowed === false) {
           return { allowed: false, retryAfterMs: 42_000 };

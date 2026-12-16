@@ -80,7 +80,9 @@ export class WritingUserIdentityHarness {
   readonly failureBudgetState = new Map<string, number>();
   readonly failureBudgetReserves: UserAssertionFailureBudgetRequest[] = [];
   readonly failureBudget: UserAssertionFailureBudgetPort = {
-    reserve: async (request): Promise<UserAssertionFailureBudgetDecision> => {
+    reserveFailure: async (
+      request,
+    ): Promise<UserAssertionFailureBudgetDecision> => {
       this.failureBudgetReserves.push(request);
       if (this.failureBudgetUnavailable) {
         throw new AppError({

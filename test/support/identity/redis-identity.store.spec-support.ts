@@ -15,12 +15,12 @@ import {
   RedisAuthFailureCounter,
 } from '@/modules/identity/shared/infrastructure/redis/redis-auth-failure-counter';
 import type { RedisIdentityClient } from '@/modules/identity/shared/infrastructure/redis/redis-identity-client';
-import { RedisIdentityStore } from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
-import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 import {
   RELEASE_ASSERTION_FAILURE_SCRIPT,
   RESERVE_ASSERTION_FAILURE_SCRIPT,
-} from '@/modules/identity/user-assertions/infrastructure/redis-user-assertion-failure-budget';
+  RedisIdentityStore,
+} from '@/modules/identity/shared/infrastructure/redis/redis-identity.store';
+import { FakeIdentityRedis } from '@/modules/identity/testing/api-key-cache-fence.spec-support';
 
 export { FakeLogger } from '../redis/fake-logger.spec-support';
 
