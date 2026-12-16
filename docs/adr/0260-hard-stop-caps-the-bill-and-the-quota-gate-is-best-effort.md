@@ -1,6 +1,6 @@
 # ADR-0260: Hard stop caps the bill; the quota gate is best-effort
 
-- Status: Accepted
+- Status: Accepted; cap allocation and adjustments amended in this record by #2433
 - Date: 2026-12-14
 - Approval: The AIHUB owner confirmed the design-session recommendations
   (Q1-Q11) for #76.
@@ -67,7 +67,10 @@ Today's source shows:
   - The excess is shown on its own line ("served over quota, not billed") for
     audit. AIHUB absorbs it.
   - The cap uses the quota in force when the month is closed. #1125 decides
-    what a change during the month means.
+    what a change during the month means. Closures store no quota, so
+    re-reading a closed month applies the current terms, not the ones it was
+    closed under; that conflict with this sentence is recorded in the
+    amendment below and deferred to #1125.
 - **`usage_records` is authoritative.** When quota state and billing state
   disagree, `usage_records` wins. The Redis counter is never a source of truth
   (ADR-0018, ADR-0019).
@@ -101,3 +104,28 @@ stop Organization. A confirmed completed Writing replay is still served.
   is bounded by concurrency and late completions, and it is visible.
 - An Organization without Hard stop can be billed past its quota during an
   unverifiable window. #1971 makes that window visible to operators.
+
+## Amendment (2026-12-16, #2433): applying the cap
+
+**Allocation.** The cap is applied per Organization and month across its
+operations in operation-key order: each line takes what the earlier lines left
+of the quota, so which line absorbs the cap is deterministic and reproducible.
+On a capped line `billable_requests` is the capped count while
+`background_completion_requests` and `quota_unverified` stay as served, so
+billable no longer equals responses plus background completions there. The
+separate over-quota line carries the pre-cap served totals.
+
+**Adjustments come after the cap.** Two consequences follow, and both are
+open with #1125:
+
+- A positive adjustment can take a Hard stop total above the quota. An
+  operator wrote it, so it is an explicit act outside this record's automatic
+  cap.
+- A credit for a request that was already in the not-billed excess still
+  lowers the capped total, which refunds something never charged.
+
+**The closed-month quota.** The sentence above says the cap uses the quota in
+force when the month is closed, but `billing_month_closures` stores no quota,
+so re-reading a closed month applies the current terms. A month closed under
+one quota can therefore report a difference against another. This is a known
+gap, recorded rather than silently overridden, and deferred to #1125.
