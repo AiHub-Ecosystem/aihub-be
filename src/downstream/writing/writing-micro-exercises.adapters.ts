@@ -27,6 +27,7 @@ import {
   stripControlCharacters,
 } from '@/downstream/model-text';
 import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
+import { finiteChoiceAnswerKeyError } from '@/modules/writing/public/grading-policy';
 
 function jsonRequest(
   path: string,
@@ -97,34 +98,12 @@ function requireQuestionCount(data: {
 function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
-    const { options, correct } = item;
-    if (Array.isArray(options)) {
-      if (
-        data.meta.type === 'choose_from_list' &&
-        typeof correct === 'string' &&
-        !options.includes(correct)
-      ) {
-        throw contractViolation(
-          'choose-from-list answer key is not one of the returned options',
-        );
-      }
-      continue;
-    }
-    if (typeof correct === 'string') {
-      if (!Object.hasOwn(options, correct)) {
-        throw contractViolation(
-          'single-choice answer key is not one of the returned option letters',
-        );
-      }
-    } else {
-      for (const key of correct) {
-        if (!Object.hasOwn(options, key)) {
-          throw contractViolation(
-            'multiple-choice answer key contains a letter that is not one of the returned options',
-          );
-        }
-      }
-    }
+    const reason = finiteChoiceAnswerKeyError(
+      data.meta.type,
+      item.options,
+      item.correct,
+    );
+    if (reason !== undefined) throw contractViolation(reason);
   }
 }
 

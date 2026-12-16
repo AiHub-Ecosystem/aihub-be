@@ -1,3 +1,4 @@
+export { finiteChoiceAnswerKeyError } from '@/modules/writing/grading/domain/writing-practice-attempt';
 export {
   CRITERION_IDS,
   TASK1_IMAGE_URL_MAX_LENGTH,
