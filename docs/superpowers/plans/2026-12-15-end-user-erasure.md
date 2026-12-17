@@ -390,7 +390,7 @@ Request: `DELETE {url}/v1/privacy/user-data` with `Authorization: Bearer <token>
 - Create: `src/modules/privacy/application/end-user-erasure-step-executors.ts` (map step name → executor using ports; drain uses `fenceStartedAt + 60 s` and `countPending`)
 - Create: `src/cli/commands/privacy/end-user-erasure.ts` (start/status/resume/abandon handlers) and `src/cli/sweeps/end-user-erasure-sweep.ts`
 - Create: `src/cli/clients/operator/operator-end-user-erasure-client.ts` (control-plane + runtime Prisma clients, storage clients)
-- Modify: `scripts/cli/cli.mjs` (descriptors, `CONTROL_PLANE_COMMANDS` membership, dispatch, usage text), `scripts/ops/host-jobs/host-scheduled-job.sh` (`end-user-erase-sweep` job), `ops/host-jobs/aihub.crontab` (`*/5 * * * *`)
+- Modify: `scripts/cli/cli.mjs` (descriptors, `CONTROL_PLANE_COMMANDS` membership, dispatch, usage text), `scripts/ops/host-jobs/host-scheduled-job.sh` (`end-user-erase-sweep` job), `ops/host-jobs/aihub.crontab` (`1-59/5 * * * *`, offset so no start minute is shared)
 - Tests: unit spec for the sweep with in-memory ports (step order, held steps, retry `not_before`, stale record ignored); CLI specs for each command.
 
 - [ ] **Step 1:** Sweep spec FAIL → implement → PASS.
