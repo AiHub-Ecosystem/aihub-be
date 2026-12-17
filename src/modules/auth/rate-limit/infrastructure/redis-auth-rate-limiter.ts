@@ -10,6 +10,8 @@ import type {
   AuthRateLimiterPort,
 } from '@/modules/auth/rate-limit/application/auth-rate-limiter.port';
 
+import { recordAuthRateLimitFallbackFull } from './auth-rate-limit-fallback-full-metric';
+
 // docs/operations/redis-round-trip.md: at least three times the measured p95
 // round trip to Redis, rounded up to 100 ms.
 const REDIS_COMMAND_TIMEOUT_MS = 400;
@@ -149,20 +151,24 @@ export class RedisAuthRateLimiter implements AuthRateLimiterPort {
     windowMs: number,
   ): { readonly allowed: boolean; readonly retryAfterMs?: number } {
     const now = this.now();
-    const existing = this.fallback.get(hashed);
-    const state =
-      existing === undefined || existing.resetAt <= now
-        ? { count: 0, resetAt: now + windowMs }
-        : existing;
-    state.count += 1;
+    let existing = this.fallback.get(hashed);
+    if (existing !== undefined && existing.resetAt <= now) {
+      this.fallback.delete(hashed);
+      existing = undefined;
+    }
     if (existing === undefined && this.fallback.size >= this.maxFallbackKeys) {
-      // ponytail: fixed-cap eviction keeps outage memory bounded; Redis owns
-      // the distributed counter once it is reachable again.
-      const oldest = this.fallback.keys().next().value;
-      if (typeof oldest === 'string') {
-        this.fallback.delete(oldest);
+      // Expired counters free a slot; a live counter is never reset by traffic
+      // on another key (#860).
+      for (const [key, stored] of this.fallback) {
+        if (stored.resetAt <= now) this.fallback.delete(key);
+      }
+      if (this.fallback.size >= this.maxFallbackKeys) {
+        recordAuthRateLimitFallbackFull();
+        return { allowed: false, retryAfterMs: Math.max(0, windowMs) };
       }
     }
+    const state = existing ?? { count: 0, resetAt: now + windowMs };
+    state.count += 1;
     this.fallback.set(hashed, state);
     return state.count <= limit
       ? { allowed: true }

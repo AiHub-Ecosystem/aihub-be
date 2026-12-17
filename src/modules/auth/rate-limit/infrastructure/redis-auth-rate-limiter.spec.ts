@@ -234,8 +234,27 @@ describe('RedisAuthRateLimiter', () => {
     },
   );
 
-  it('evicts the oldest fallback key at the hard cap', async () => {
-    const limiter = new RedisAuthRateLimiter('', Date.now, undefined, 2);
+  it('reclaims expired fallback keys before admitting a new one at the hard cap', async () => {
+    let now = 1_000;
+    const limiter = new RedisAuthRateLimiter('', () => now, undefined, 2);
+    const consume = (key: string) =>
+      limiter.consume({
+        scope: 'verify_ip',
+        key,
+        limit: 1,
+        windowMs: 1_000,
+      });
+
+    await expect(consume('first')).resolves.toEqual({ allowed: true });
+    await expect(consume('second')).resolves.toEqual({ allowed: true });
+    now += 1_001;
+    await expect(consume('third')).resolves.toEqual({ allowed: true });
+    await expect(consume('first')).resolves.toEqual({ allowed: true });
+  });
+
+  it('refuses a new key at the hard cap without resetting a live counter', async () => {
+    let now = 1_000;
+    const limiter = new RedisAuthRateLimiter('', () => now, undefined, 2);
     const consume = (key: string) =>
       limiter.consume({
         scope: 'verify_ip',
@@ -246,7 +265,20 @@ describe('RedisAuthRateLimiter', () => {
 
     await expect(consume('first')).resolves.toEqual({ allowed: true });
     await expect(consume('second')).resolves.toEqual({ allowed: true });
-    await expect(consume('third')).resolves.toEqual({ allowed: true });
+    await expect(consume('first')).resolves.toMatchObject({
+      allowed: false,
+      retryAfterMs: 60_000,
+    });
+    await expect(consume('third')).resolves.toEqual({
+      allowed: false,
+      retryAfterMs: 60_000,
+    });
+    await expect(consume('first')).resolves.toMatchObject({
+      allowed: false,
+      retryAfterMs: 60_000,
+    });
+
+    now += 60_001;
     await expect(consume('first')).resolves.toEqual({ allowed: true });
   });
 });

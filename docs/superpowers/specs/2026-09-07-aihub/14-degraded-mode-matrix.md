@@ -65,6 +65,13 @@ siblings until their bounded command timeout; #642 owns the isolation work.
 The matrix records each consumer's outcome separately and does not treat
 connection isolation as a new fallback policy.
 
+**Authentication fallback at capacity (#860).** The bounded local map removes
+expired counters before a new key is considered. When every slot still holds a
+live counter, the new key is refused with the same `429 RATE_LIMITED` and retry
+hint as any exhausted budget; no live counter is evicted or reset. The refusal
+increments `aihub_auth_rate_limit_fallback_full_total`, alongside the seam's
+`aihub_redis_unavailable_total{seam="auth_rate_limit"}` signal. ADR-0096.
+
 ## PostgreSQL
 
 | Seam and failure                                                                       | Current behavior and target/client answer                                                                                                                                                                                                                                                               | Signal                                                                                                                           | Static state, rationale, and proof                                                                                                                                                                                                     |
