@@ -248,7 +248,12 @@ needed.
 
 The Resend adapter passes the HTTP status, `Retry-After`, bounded idempotency
 conflict classification, and parsed provider message metadata to the poller.
-Its bounded body parser discards raw provider response content.
+Its bounded body parser discards raw provider response content. Its single POST
+sets `redirect: 'error'`: a provider-supplied 3xx is a refused transport outcome,
+never a second request, so the message body, recipient, and `Idempotency-Key`
+cannot reach another origin. No `Location` value or payload is logged; a 3xx
+returned directly by an injected fetcher is still classified as a non-success
+provider status.
 
 - `400` and `422` are terminal. The request fails after one attempt with
   `provider_permanent_rejection`, then uses the existing durable terminal

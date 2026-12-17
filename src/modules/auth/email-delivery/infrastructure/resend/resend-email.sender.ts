@@ -193,6 +193,9 @@ export class ResendEmailSender implements EmailSenderPort {
         ...(message.html === undefined ? {} : { html: message.html }),
       }),
       signal: AbortSignal.timeout(EMAIL_ATTEMPT_TIMEOUT_MS),
+      // A provider-supplied 3xx must not forward the message body, recipient,
+      // or Idempotency-Key to another origin (#2361).
+      redirect: 'error',
     };
     let response: ResendResponse;
     try {
