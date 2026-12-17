@@ -1748,6 +1748,13 @@ Production dispatch counts once even if Writing returns an already-generated
 exercise. The existing exercise grading route also accepts short-writing
 exercises from a practice session.
 
+Practice-session creation has passed its Production rollout gates
+([ADR-0202](adr/0202-writing-practice-sessions.md)). Concurrent creation
+requests for the same session and exercise index share one generation,
+including when the first caller disconnects during generation. If generation
+times out, AIHUB returns `504 AI_SERVICE_TIMEOUT` at its origin. Retry using
+the original session, idempotency key, and body after backoff.
+
 A successful practice-session creation also returns `data.meta.exercise_id`,
 the AIHUB identifier of the retained exercise snapshot. Creating the same
 session and `exercise_index` again — with a new key, or after the 24-hour

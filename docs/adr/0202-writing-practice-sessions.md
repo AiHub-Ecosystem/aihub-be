@@ -1,6 +1,6 @@
 # ADR-0202: Add Writing practice sessions to Public API v2
 
-- Status: Accepted (Production rollout pending). The open Production risk is accepted by the owner until 2027-01-15; see [Open Production risk](#open-production-risk). Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md). Retention, session parameter binding, conflict mapping and exercise identity amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
+- Status: Accepted. Production create-operation rollout gates verified on 2026-12-17. Sandbox pilot routing and shutdown amended by [ADR-0215](0215-sandbox-writing-practice-session-upstream-assignment.md). Retention, session parameter binding, conflict mapping and exercise identity amended by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md).
 - Date: 2026-11-28
 - Related: [ADR-0007](0007-postgres-idempotency-no-distributed-locks.md), [ADR-0129](0129-public-route-and-response-convention.md), [ADR-0140](0140-tenant-identity-is-the-organization-and-end-user-id-pair.md), [ADR-0146](0146-ai-writing-micro-exercises-public-contract.md)
 
@@ -44,13 +44,16 @@ Recorded by the owner on 2026-12-15 in [#2119](https://github.com/AiHub-Ecosyste
 - **Timeout budget:** a request through AIHUB against Writing Dev, with a test-only forced delay, whose provider timeout surfaces as `AI_SERVICE_TIMEOUT` within AIHUB's 45-second budget; plus Writing's effective Production timeout values. If Writing cannot force a delay, a captured provider `504` with its elapsed time replaces the through-AIHUB run. Dev replaces the "rollout environment" named in the first bullet above because forcing a timeout in Production is not practical.
 - The grading timeout hierarchy is tracked by [#1489](https://github.com/AiHub-Ecosystem/aihub-be/issues/1489), and the remaining practice-history gates by [ADR-0254](0254-persist-writing-practice-history-behind-an-embedded-iframe.md#before-production).
 
+Verified on 2026-12-17:
+
+- **Coalescing:** [Writing's evidence of 2026-12-16](https://github.com/AiHub-Ecosystem/aihub-be/issues/2119#issuecomment-7757265561) confirms the lease migration `20261201_micro_generation_lease` is present in Dev (`ac8320b`, deployed 2026-12-16) and Production (`a0615c3`, deployed 2026-12-03). On Dev, three concurrent requests returned byte-identical data with non-zero model usage on exactly one response. A request arriving after the first caller disconnected joined the existing generation and received the same data as a later cached read. A forced failure returned `504` to both the leader and follower, followed by one successful generation on retry.
+- **Timeout budget:** [AIHUB's 2026-12-17 captures](https://github.com/AiHub-Ecosystem/aihub-be/issues/2119#issuecomment-7791119422) confirm Writing Dev and Production use 35 s for creation, the deployed AIHUB revision `e4e46c3` uses a 45 s budget, and nginx has a 55 s read timeout. A synthetic request assigned to Writing Dev returned the provider's `504` in 35,373 ms. AIHUB returned `504 AI_SERVICE_TIMEOUT` as JSON through the Sandbox nginx HTTPS origin in 35,495 ms (`req_01MA0R3HTRJDEZ7NBX4FEXQS3R`), with zero billable requests. An earlier public-edge probe also reached AIHUB and recorded the expected error within the budget, but the client received a `504` without the AIHUB JSON envelope. The origin check verifies the ADR's timeout hierarchy and mapping. The public-edge envelope discrepancy remains recorded in #2119. Writing was notified to disable the Dev-only delay hook.
+- **Privacy inventory:** [Writing practice sessions (A6)](../privacy/personal-data-inventory.md) records the provider storage and retention boundary. Provider-backed erasure and the remaining practice-history requirements are tracked separately under ADR-0254.
+
 ### Open Production risk
 
-The route stays available in Production while the coalescing and timeout gates lack evidence. Until 2026-12-15, Production traffic on it came only from internal test Organizations. The accepted risk is that, if the lease migration is missing in Production, two concurrent requests for one exercise could produce two answer keys, so a learner could be graded against a key they never saw.
+On 2026-12-15, the owner accepted the temporary risk of keeping the route available in Production while the coalescing and timeout gates lacked evidence. Until that date, Production traffic on it came only from internal test Organizations. If the lease migration were missing in Production, two concurrent requests for one exercise could produce two answer keys, so a learner could be graded against a key they never saw.
 
-The acceptance ends, and Production refuses the operation before dispatch and quota reservation, at whichever comes first:
+The acceptance was bounded by 2027-01-15 or the first external customer Organization using the route in Production, whichever came first. The agreed fallback was to refuse the operation before dispatch and quota reservation if either trigger fired while evidence was missing.
 
-- 2027-01-15 without evidence for both gates;
-- the first external customer Organization using the route in Production.
-
-The refusal's design is deferred until one of these triggers fires. The Integration Guide and CHANGELOG change only when the gates close or the refusal ships.
+Both gates passed on 2026-12-17, so the temporary risk acceptance has ended and the existing creation route remains available in Production.

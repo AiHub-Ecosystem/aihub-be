@@ -322,6 +322,9 @@ supported during migration, with its published sunset on 2027-11-02.
   The response includes `planned_types`. A request that conflicts with the
   session's task, selected error, or planned indices returns
   `WRITING_SESSION_CONFLICT` with HTTP `409`.
+  Rollout evidence recorded on 2026-12-17 confirms provider coalescing and
+  the 35/45/55-second creation timeout hierarchy (ADR-0202, #2119).
+  The existing Production route remains available.
 
 ## [2.14.1] - 2026-11-29
 
