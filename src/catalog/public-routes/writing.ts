@@ -167,7 +167,7 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
     openApi: {
       summary: 'Submit a Writing practice-session attempt',
       description:
-        'Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained answer key and returns the verified score beside the separately stored reported score. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.',
+        'Stores one immutable attempt against a retained exercise owned by the same Organization, Environment and End-User ID. The server verifies the attempt from the retained exercise snapshot and answer key for every objective type and returns the verified score beside the separately stored reported score. `answers` is keyed by `questions_no`: a string for gap filling, choose-from-list and single choice; an array of option letters for multiple choice and reorder; an array of `{ start, end }` UTF-16 spans for annotation. A malformed answer, an unknown question number or an out-of-range value is `400 INVALID_REQUEST` with a field path. Unanswered questions stay in the denominator. Repeating the same Idempotency-Key and body replays the original attempt; reusing the key with another body is a conflict. Submitting spends no provider quota.',
       parameters: [
         {
           name: 'exercise_id',

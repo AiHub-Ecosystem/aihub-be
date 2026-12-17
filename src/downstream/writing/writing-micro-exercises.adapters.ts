@@ -27,6 +27,11 @@ import {
   stripControlCharacters,
 } from '@/downstream/model-text';
 import { requiredSpeakingIdentityHeaders } from '@/downstream/speaking/speaking-grading.adapter';
+import {
+  finiteChoiceAnswerKeyError,
+  isObjectiveExerciseType,
+  objectiveExerciseKeyError,
+} from '@/modules/writing/public/grading-policy';
 
 function jsonRequest(
   path: string,
@@ -94,38 +99,28 @@ function requireQuestionCount(data: {
   }
 }
 
+// #2229's membership check, run only by the general micro-exercise creation
+// path. Practice-session exercises validate their whole key instead.
 function requireFiniteChoiceAnswerKeys(data: MicroExerciseResponse): void {
+  const type = data.meta.type;
+  if (!isObjectiveExerciseType(type)) return;
   for (const item of data.exercise) {
     if (!('options' in item)) continue;
-    const { options, correct } = item;
-    if (Array.isArray(options)) {
-      if (
-        data.meta.type === 'choose_from_list' &&
-        typeof correct === 'string' &&
-        !options.includes(correct)
-      ) {
-        throw contractViolation(
-          'choose-from-list answer key is not one of the returned options',
-        );
-      }
-      continue;
-    }
-    if (typeof correct === 'string') {
-      if (!Object.hasOwn(options, correct)) {
-        throw contractViolation(
-          'single-choice answer key is not one of the returned option letters',
-        );
-      }
-    } else {
-      for (const key of correct) {
-        if (!Object.hasOwn(options, key)) {
-          throw contractViolation(
-            'multiple-choice answer key contains a letter that is not one of the returned options',
-          );
-        }
-      }
-    }
+    const reason = finiteChoiceAnswerKeyError(type, item.options, item.correct);
+    if (reason !== undefined) throw contractViolation(reason);
   }
+}
+
+/**
+ * A practice-session exercise is retained and later re-graded from this key,
+ * so an unusable key would make every attempt fail permanently. The provider
+ * sent it: refuse it here instead of storing it.
+ */
+function requireUsablePracticeAnswerKey(data: MicroExerciseResponse): void {
+  const type = data.meta.type;
+  if (!isObjectiveExerciseType(type)) return;
+  const reason = objectiveExerciseKeyError(type, data.exercise);
+  if (reason !== undefined) throw contractViolation(reason);
 }
 
 function requireOpenWritingGradeText(data: {
@@ -184,7 +179,6 @@ function parseMicroExerciseResponse(body: unknown): MicroExerciseResponse {
     ];
   const data = parseData(schema, body);
   requireQuestionCount(data);
-  requireFiniteChoiceAnswerKeys(data);
   requireOpenWritingGradeText(data);
   return data;
 }
@@ -242,7 +236,11 @@ export const createMicroExerciseAdapter: DownstreamAdapterFor<'writing.v2.micro-
       );
     },
 
-    parseResponse: (response) => parseMicroExerciseResponse(response.body),
+    parseResponse: (response) => {
+      const data = parseMicroExerciseResponse(response.body);
+      requireFiniteChoiceAnswerKeys(data);
+      return data;
+    },
     parseError: parseWritingExerciseError,
   };
 
@@ -293,6 +291,7 @@ export const createPracticeSessionExerciseAdapter: DownstreamAdapterFor<'writing
 
     parseResponse({ body }, input) {
       const data = parseMicroExerciseResponse(body);
+      requireUsablePracticeAnswerKey(data);
       const plan = isRecord(body) ? body['planned_types'] : undefined;
       if (!Value.Check(PlannedMicroExerciseTypesSchema, plan)) {
         throw contractViolation('response has an invalid micro-exercise plan');

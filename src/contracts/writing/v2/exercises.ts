@@ -1,15 +1,13 @@
 import { type Static, Type } from '@sinclair/typebox';
 
 import { CriterionIdSchema } from '@/contracts/writing/grading';
-import { WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH } from '@/modules/writing/public/grading-policy';
+import {
+  OBJECTIVE_EXERCISE_TYPES,
+  WRITING_EXERCISE_IMAGE_URL_MAX_LENGTH,
+} from '@/modules/writing/public/grading-policy';
 
 export const MICRO_EXERCISE_TYPES = [
-  'multiple_choice_single',
-  'multiple_choice_multiple',
-  'choose_from_list',
-  'gap_filling',
-  'annotation',
-  'reorder',
+  ...OBJECTIVE_EXERCISE_TYPES,
   'short_writing',
 ] as const;
 
@@ -396,16 +394,35 @@ const PracticeAttemptScoreSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/** One annotation highlight: UTF-16 offsets into `text_for_annotation`. */
+export const PracticeAnnotationSpanSchema = Type.Object(
+  {
+    start: Type.Integer({ minimum: 0 }),
+    end: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
 /**
  * Submitted answers keyed by `questions_no` as a decimal string (ADR-0254
- * decision 11 and the practice grading vectors). Gap-filling values are the
- * learner's strings; later objective types widen the value shape under a
- * new contract version rather than overloading this one silently.
+ * decision 11 and the practice grading vectors): a string for gap filling,
+ * choose-from-list and single choice, an array of letters for multiple
+ * choice and reorder, and an array of spans for annotation. The retained
+ * exercise decides which shape a question accepts; the server rejects any
+ * other with `400 INVALID_REQUEST` and a field path.
  */
 const PracticeAttemptAnswersSchema = Type.Record(
   Type.String({ pattern: '^[1-9][0-9]*$' }),
-  Type.String({ maxLength: 2_000 }),
-  { maxProperties: 200 },
+  Type.Union([
+    Type.String({ maxLength: 2_000 }),
+    Type.Array(Type.String({ minLength: 1, maxLength: 2 }), {
+      maxItems: 200,
+    }),
+    Type.Array(PracticeAnnotationSpanSchema, { maxItems: 200 }),
+  ]),
+  // Closed so a non-canonical key such as "01" is rejected with a field path
+  // instead of being silently dropped by parsing.
+  { additionalProperties: false, maxProperties: 200 },
 );
 
 /**

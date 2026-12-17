@@ -9,6 +9,36 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.27.0] - 2026-12-16
+
+### Changed
+
+- `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` now
+  accepts attempts for all six objective exercise types: multiple choice
+  (single and multiple), choose from list, gap filling, annotation and
+  reorder (#2413). The server verifies each attempt from the retained
+  exercise snapshot and answer key, keyed by `questions_no`. Only the new
+  objective types can carry array answers: `answers` values are an array of
+  option letters for multiple choice and reorder, and an array of
+  `{ start, end }` annotation spans for annotation. `gap_filling` answer
+  values and scoring are unchanged from 2.26.0, with the same normalization
+  and alternatives rule. Non-canonical question keys such as `"01"`, which
+  2.26.0 silently dropped, are now `400 INVALID_REQUEST` for every type
+  (ADR-0254 decision 11). Unanswered questions stay in the denominator, and a
+  malformed answer is `400 INVALID_REQUEST` with a field path. The response
+  `answers` value widened from a string to the same union; the change is
+  accepted under ADR-0254 because before this release the attempt route
+  refused every non-gap-filling type with `400`, so no client ever
+  received an array-valued answer.
+- Practice-session creation now refuses an objective answer key AIHUB
+  cannot grade: annotation phrases must occur exactly once as whole words
+  (#2410) and may not be missing, overlapping, padded or repeated; reorder
+  and multiple-choice keys must be valid; choose-from-list needs at least
+  two options; question numbers must be unique; and a `gap_filling` key
+  needs non-blank alternatives (2.26.0 accepted none or a blank one). An
+  attempt against a stored key with a blank alternative now fails with a
+  server error instead of grading an empty answer as correct.
+
 ## [2.26.0] - 2026-12-16
 
 ### Changed

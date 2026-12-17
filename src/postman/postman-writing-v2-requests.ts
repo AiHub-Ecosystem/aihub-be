@@ -238,7 +238,7 @@ export function writingV2Folder(): Record<string, unknown> {
           },
           url: '{{baseUrl}}/v2/ielts/writing/practice-exercises/{{$guid}}/attempts',
           description:
-            'Submits one immutable gap-filling attempt against a retained exercise. The server returns the verified score beside the reported one; repeating the same Idempotency-Key and body replays the original attempt.',
+            'Submits one immutable gap-filling attempt against a retained exercise. Every answer must use the exercise type\'s shape: a string for gap_filling and choose_from_list, option letters such as ["B", "D"] for multiple choice and reorder, and { start, end } spans for annotation. The server returns the verified score beside the reported one; repeating the same Idempotency-Key and body replays the original attempt.',
         },
         event: [
           {

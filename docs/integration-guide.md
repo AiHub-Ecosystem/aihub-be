@@ -1157,6 +1157,7 @@ active identity verification. See
 | `/v2/ielts/writing/micro-exercises`                                | Optional at start                              | Required          |   256 KB |           45s |
 | `/v2/ielts/writing/practice-sessions/{session_id}/micro-exercises` | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           45s |
 | `/v2/ielts/writing/practice-exercises/{exercise_id}`               | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+| `/v2/ielts/writing/practice-exercises/{exercise_id}/attempts`      | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           10s |
 | `/v2/ielts/writing/long-writing-exercises`                         | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                          | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/speaking/grading-jobs`                                  | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
@@ -1762,16 +1763,36 @@ one. `data.meta.id` remains the provider identifier and grants no access.
 Submit one immutable attempt per learner completion with
 `POST /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` and a
 required `Idempotency-Key`. The body carries `answers` keyed by
-`question_no` as a decimal string (for example `{ "1": "increases" }`), and
-optional `reported_score`, `duration_ms`, and `completed_at`. For `gap_filling`
-exercises the server verifies the score from the retained answer key and
-returns `verified_score` beside the separately stored `reported_score` and
-the server `server_receipt_time`; an answer for a question that is not in
-the exercise, or a duplicated `question_no`, is `400 INVALID_REQUEST`.
+`questions_no` as a decimal string, and optional `reported_score`,
+`duration_ms`, and `completed_at`. The value shape follows the exercise
+type: a string for `gap_filling`, `choose_from_list` and
+`multiple_choice_single` (for example `{ "1": "increases" }`); an array of
+option letters for `multiple_choice_multiple` and `reorder` (for example
+`{ "1": ["B", "D"] }`); and an array of `{ start, end }` UTF-16 spans into
+`text_for_annotation` for `annotation`. Only these new objective types can
+carry array answers; `gap_filling` answer values and scoring are unchanged
+from 2.26.0. A question key that is not a canonical decimal string (for
+example `"01"`) is now `400 INVALID_REQUEST` for every type; 2.26.0 silently
+dropped it. The server verifies the score from the retained exercise snapshot
+and answer key and returns `verified_score` beside the separately stored
+`reported_score` and the server `server_receipt_time`. Unanswered questions
+stay in the denominator. An answer for a question that is not in the
+exercise, a value of the wrong type, a letter or option text that is not
+offered, or an annotation span that is out of range, splits a surrogate
+pair or overlaps another is `400 INVALID_REQUEST` with a field path.
 Repeating the same key and body replays the original attempt; reusing the
 key with a changed body is `409 IDEMPOTENCY_CONFLICT`, and an intentional
 resubmission uses a new key. Submission spends no provider quota. Attempts
-against exercises of other types are not accepted yet.
+against `short_writing` exercises are not accepted; use the grade route.
+
+Practice-session creation also refuses an objective answer key AIHUB cannot
+grade: annotation phrases must occur exactly once as whole words (#2410) and
+may not be missing, overlapping, padded or repeated; reorder and
+multiple-choice keys must be valid; choose-from-list needs at least two
+options; question numbers must be unique; and a `gap_filling` key needs
+non-blank alternatives (2.26.0 accepted none or a blank one). An attempt
+against a stored key with a blank alternative now fails with a server error
+instead of grading an empty answer as correct.
 
 For the hosted iframe, register the parent page origins per Organization
 and Environment with your operator (origin registration is an audited

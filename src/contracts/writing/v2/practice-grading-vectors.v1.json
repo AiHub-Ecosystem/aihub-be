@@ -1,7 +1,7 @@
 {
   "contract": "ADR-0254 decisions 11, 12 and 17",
   "version": 1,
-  "notes": "Shared by AIHUB and the wispace-micro iframe. Each exercise `data` is a stored snapshot; `answers` is an attempt body keyed by question number. An expected `error` pins only the first violation's JSON pointer.",
+  "notes": "Shared by AIHUB and the wispace-micro iframe. Each exercise `data` is a stored snapshot; `answers` is an attempt body keyed by question number. An expected `error` pins only the first violation's JSON pointer. `invalid_keys` and `valid_keys` are checks AIHUB runs when it creates or retains an exercise; the iframe only needs to reproduce the objective attempt vectors.",
   "objective": [
     {
       "type": "multiple_choice_single",
@@ -324,6 +324,17 @@
             "total": 1,
             "questions": {
               "1": "incorrect"
+            }
+          }
+        },
+        {
+          "name": "unanswered stays in the denominator",
+          "answers": {},
+          "expect": {
+            "correct_count": 0,
+            "total": 1,
+            "questions": {
+              "1": "unanswered"
             }
           }
         },
@@ -796,7 +807,7 @@
           "difficulty": "medium",
           "topic": "Environment",
           "instruction": "Put the sentences in order.",
-          "number_of_questions": 1,
+          "number_of_questions": 2,
           "rationale_for_exercise": null,
           "type": "reorder",
           "error_code": "COH01"
@@ -814,6 +825,20 @@
               "Species lose their habitats."
             ],
             "correct": "B-A-D-C"
+          },
+          {
+            "questions_no": 2,
+            "question_text": "Order the steps from first to last.",
+            "question_image": null,
+            "explanation": "Five steps use letters A to E.",
+            "options": [
+              "Collect the data.",
+              "Check the data.",
+              "Publish the result.",
+              "Plan the study.",
+              "Write the analysis."
+            ],
+            "correct": "C-A-E-B-D"
           }
         ]
       },
@@ -825,9 +850,10 @@
           },
           "expect": {
             "correct_count": 1,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "correct"
+              "1": "correct",
+              "2": "unanswered"
             }
           }
         },
@@ -838,9 +864,10 @@
           },
           "expect": {
             "correct_count": 0,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "incorrect"
+              "1": "incorrect",
+              "2": "unanswered"
             }
           }
         },
@@ -849,9 +876,10 @@
           "answers": {},
           "expect": {
             "correct_count": 0,
-            "total": 1,
+            "total": 2,
             "questions": {
-              "1": "unanswered"
+              "1": "unanswered",
+              "2": "unanswered"
             }
           }
         },
@@ -890,6 +918,227 @@
           "expect": {
             "error": "/answers/1"
           }
+        },
+        {
+          "name": "five options: correct order names E",
+          "answers": {
+            "2": ["C", "A", "E", "B", "D"]
+          },
+          "expect": {
+            "correct_count": 1,
+            "total": 2,
+            "questions": {
+              "1": "unanswered",
+              "2": "correct"
+            }
+          }
+        },
+        {
+          "name": "five options: letter past the last option is F",
+          "answers": {
+            "2": ["C", "A", "E", "B", "F"]
+          },
+          "expect": {
+            "error": "/answers/2"
+          }
+        }
+      ]
+    }
+  ],
+  "invalid_keys": [
+    {
+      "name": "gap filling: no accepted answers",
+      "type": "gap_filling",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "It ___.",
+          "question_image": null,
+          "explanation": "Empty key.",
+          "correct": []
+        }
+      ]
+    },
+    {
+      "name": "annotation: no phrases",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Empty key.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": []
+        }
+      ]
+    },
+    {
+      "name": "annotation: phrase absent from the text",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "The phrase is not there.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": ["was falling"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: phrase occurs twice",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Ambiguous phrase.",
+          "text_for_annotation": "was rising, was rising",
+          "correct": ["was rising"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: empty phrase",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Empty phrase.",
+          "text_for_annotation": "Sales was rising.",
+          "correct": [""]
+        }
+      ]
+    },
+    {
+      "name": "annotation: phrase occurs only inside a longer word",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "aa has no whole-word occurrence in aaa.",
+          "text_for_annotation": "aaa",
+          "correct": ["aa"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: embedded-only match is not a whole word",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "is only appears inside issues.",
+          "text_for_annotation": "the issues remain",
+          "correct": ["is"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: a whole-word repeat is ambiguous",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "is appears twice as a whole word.",
+          "text_for_annotation": "there is an is",
+          "correct": ["is"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: combining mark continues the word",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "ca is followed by a combining accent (NFD).",
+          "text_for_annotation": "ca\u0300 phe",
+          "correct": ["ca"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: duplicate key phrases",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Spans cannot overlap.",
+          "text_for_annotation": "one and one",
+          "correct": ["one", "one"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: padded phrase can never match a trimmed selection",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Learner selections are trimmed.",
+          "text_for_annotation": "a big dog",
+          "correct": [" big"]
+        }
+      ]
+    },
+    {
+      "name": "annotation: one phrase nested inside another",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "The spans are ambiguous.",
+          "text_for_annotation": "a big dog",
+          "correct": ["big dog", "dog"]
+        }
+      ]
+    },
+    {
+      "name": "gap filling: blank alternative",
+      "type": "gap_filling",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "It ___.",
+          "question_image": null,
+          "explanation": "A blank alternative makes an empty answer correct.",
+          "correct": ["  "]
+        }
+      ]
+    }
+  ],
+  "valid_keys": [
+    {
+      "name": "annotation: a phrase embedded elsewhere but once as a whole word",
+      "type": "annotation",
+      "exercise": [
+        {
+          "questions_no": 1,
+          "question_text": "Highlight.",
+          "question_image": null,
+          "explanation": "Only whole-word occurrences count.",
+          "text_for_annotation": "there is a problem with the issues",
+          "correct": ["is"]
         }
       ]
     }

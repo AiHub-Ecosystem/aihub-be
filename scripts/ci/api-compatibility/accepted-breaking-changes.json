@@ -123,5 +123,15 @@
       "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `200`",
       "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `200`"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.26.0",
+    "candidateVersion": "2.27.0",
+    "decision": "docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md",
+    "changes": [
+      "response property `data/answers/patternProperties[^[1-9][0-9]*$]/` list-of-types was widened by adding types `array` to media type `application/json` of response `200`",
+      "the `data/answers/patternProperties[^[1-9][0-9]*$]/` response property's maxLength was unset from `2000` for the response status `200`"
+    ]
   }
 ]

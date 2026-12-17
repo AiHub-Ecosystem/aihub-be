@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { Pool } from 'pg';
 
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
@@ -84,6 +87,41 @@ function providerResult(questionText = 'It is ____.') {
         },
       ],
       planned_types: ['gap_filling', 'short_writing', 'reorder'],
+    },
+  };
+}
+
+const OBJECTIVE_VECTORS = JSON.parse(
+  readFileSync(
+    join(
+      process.cwd(),
+      'src/contracts/writing/v2/practice-grading-vectors.v1.json',
+    ),
+    'utf8',
+  ),
+) as {
+  objective: {
+    type: string;
+    data: {
+      meta: Record<string, unknown>;
+      exercise: Record<string, unknown>[];
+    };
+    attempts: {
+      name: string;
+      answers: Record<
+        string,
+        string | string[] | { start: number; end: number }[]
+      >;
+      expect: { error?: string; correct_count?: number; total?: number };
+    }[];
+  }[];
+};
+
+function vectorResult(vector: (typeof OBJECTIVE_VECTORS.objective)[number]) {
+  return {
+    data: {
+      ...vector.data,
+      planned_types: [vector.type, 'gap_filling', 'short_writing'],
     },
   };
 }
@@ -329,5 +367,243 @@ describe('writing practice exercises (real Postgres)', () => {
       [ORGANIZATION_ID],
     );
     expect(afterErase.rows).toEqual([]);
+  });
+
+  it.each(OBJECTIVE_VECTORS.objective.map((vector) => [vector.type, vector]))(
+    'stores a verified %s attempt from the retained key (#2413)',
+    async (_type, vector) => {
+      const prepared = await completionFor(
+        SESSION_ID,
+        1,
+        vectorResult(vector) as never,
+      );
+      await completeWith(
+        `objective-${vector.type}`,
+        'req-objective-1',
+        prepared,
+      );
+      const scored = vector.attempts.find(
+        (attempt) => attempt.expect.error === undefined,
+      ) as (typeof vector.attempts)[number];
+
+      const first = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-2',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(first.verified_score).toEqual({
+        correct_count: scored.expect.correct_count,
+        total: scored.expect.total,
+      });
+
+      // Same key and body: the stored result returns, no second row.
+      const replay = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-3',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(replay.attempt_id).toBe(first.attempt_id);
+
+      // A replay returns the stored result without recalculation: changing
+      // the retained key would change a fresh score.
+      const retained = await exercises.findByIdForOwner(
+        owner,
+        prepared.exerciseId,
+      );
+      if (retained === undefined) throw new Error('stored snapshot is missing');
+      await pool.query(
+        'UPDATE writing_practice_exercises SET exercise = $2::jsonb WHERE exercise_id = $1',
+        [
+          prepared.exerciseId,
+          JSON.stringify([
+            {
+              ...(retained.exercise[0] as Record<string, unknown>),
+              correct: [],
+            },
+            ...retained.exercise.slice(1),
+          ]),
+        ],
+      );
+      const replayAfterKeyChange = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}`,
+        requestId: 'req-objective-3b',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(replayAfterKeyChange).toEqual(replay);
+      await pool.query(
+        'UPDATE writing_practice_exercises SET exercise = $2::jsonb WHERE exercise_id = $1',
+        [prepared.exerciseId, JSON.stringify(retained.exercise)],
+      );
+
+      // A new intentional attempt leaves the earlier one untouched.
+      const second = await submitAttempt.execute({
+        owner,
+        exerciseId: prepared.exerciseId,
+        idempotencyKey: `objective-attempt-${vector.type}-again`,
+        requestId: 'req-objective-4',
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        timeoutMs: 10_000,
+        body: { answers: scored.answers },
+      });
+      expect(second.attempt_id).not.toBe(first.attempt_id);
+
+      const rows = await pool.query<{
+        attempt_id: string;
+        verified_score: { correct_count: number; total: number };
+      }>(
+        'SELECT attempt_id, verified_score FROM writing_practice_attempts WHERE organization_id = $1 ORDER BY attempt_id',
+        [ORGANIZATION_ID],
+      );
+      expect(rows.rows).toHaveLength(2);
+      const storedFirst = rows.rows.find(
+        (row) => row.attempt_id === first.attempt_id,
+      );
+      expect(storedFirst?.verified_score).toEqual(first.verified_score);
+    },
+  );
+
+  it('hides another owner attempt and refuses malformed submissions (#2413)', async () => {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      vectorResult(
+        OBJECTIVE_VECTORS.objective.find(
+          (vector) => vector.type === 'multiple_choice_single',
+        ) as (typeof OBJECTIVE_VECTORS.objective)[number],
+      ) as never,
+    );
+    await completeWith('objective-owner', 'req-owner-1', prepared);
+    const base = {
+      exerciseId: prepared.exerciseId,
+      requestId: 'req-owner-2',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+    };
+
+    await expect(
+      submitAttempt.execute({
+        ...base,
+        owner: { ...owner, endUserId: OTHER_END_USER_ID },
+        idempotencyKey: 'objective-foreign',
+        body: { answers: { '1': 'A' } },
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      submitAttempt.execute({
+        ...base,
+        owner,
+        idempotencyKey: 'objective-malformed',
+        body: { answers: { '1': 'E' } },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
+  });
+
+  // The transport schema owns the limits (exercises.spec.ts checks 200/201
+  // keys, 200/201 items and 2000/2001 characters); this proves the use case
+  // also refuses them when it is called directly, without the HTTP boundary.
+  it('refuses over-limit answers, keys and strings when called directly (#2413)', async () => {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      vectorResult(OBJECTIVE_VECTORS.objective[0] as never) as never,
+    );
+    await completeWith('objective-limit', 'req-limit-1', prepared);
+    const base = {
+      owner,
+      exerciseId: prepared.exerciseId,
+      requestId: 'req-limit-2',
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+    };
+    const tooManyKeys = Object.fromEntries(
+      Array.from({ length: 201 }, (_, index) => [String(index + 1), 'x']),
+    );
+    const tooManyItems = { '1': Array.from({ length: 201 }, () => 'A') };
+    const tooLongString = { '1': 'x'.repeat(2_001) };
+
+    for (const [index, answers] of [
+      tooManyKeys,
+      tooManyItems,
+      tooLongString,
+    ].entries()) {
+      await expect(
+        submitAttempt.execute({
+          ...base,
+          idempotencyKey: `objective-limit-${index}`,
+          body: { answers },
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    }
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
+  });
+
+  it('checks ownership before any per-type key or answer logic (#2413)', async () => {
+    // One exercise of each retained type, all owned by `owner`; every other
+    // owner must receive NOT_FOUND with no attempt stored, whatever the type.
+    const types = OBJECTIVE_VECTORS.objective.map((vector) => vector.type);
+    for (const [index, vector] of OBJECTIVE_VECTORS.objective.entries()) {
+      const prepared = await completionFor(
+        SESSION_ID,
+        index + 1,
+        vectorResult(vector) as never,
+      );
+      await completeWith(
+        `ownership-${vector.type}`,
+        `req-ownership-${index}`,
+        prepared,
+      );
+      for (const foreign of [
+        { ...owner, organizationId: OTHER_ORGANIZATION_ID },
+        { ...owner, endUserId: OTHER_END_USER_ID },
+        { ...owner, environment: 'production' },
+      ]) {
+        await expect(
+          submitAttempt.execute({
+            owner: foreign,
+            exerciseId: prepared.exerciseId,
+            idempotencyKey: `ownership-${vector.type}-${foreign.endUserId}-${foreign.organizationId}-${foreign.environment}`,
+            requestId: `req-foreign-${index}`,
+            signal: new AbortController().signal,
+            deadlineAt: new Date(Date.now() + 10_000),
+            timeoutMs: 10_000,
+            body: { answers: { '1': 'x' } },
+          }),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      }
+    }
+    expect(types).toHaveLength(6);
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toEqual([]);
   });
 });
