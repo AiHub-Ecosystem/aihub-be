@@ -129,19 +129,45 @@ function admitVerification(
   throw verificationOverloaded();
 }
 
+const ALTERNATE_TOKEN_PARAMETERS = new Set([
+  'access_token',
+  'accesstoken',
+  'authorization',
+  'token',
+]);
+
+function hasAlternateTokenParameter(source: unknown): boolean {
+  if (!isRecord(source)) return false;
+  for (const key in source) {
+    if (
+      Object.hasOwn(source, key) &&
+      ALTERNATE_TOKEN_PARAMETERS.has(key.toLowerCase())
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasAlternateTokenSource(request: FastifyRequest): boolean {
-  const sources = [
-    request.query,
-    (request as FastifyRequest & { readonly cookies?: unknown }).cookies,
-  ];
-  return sources.some((source) => {
-    if (!isRecord(source)) return false;
-    return Object.keys(source).some((key) =>
-      ['access_token', 'accesstoken', 'authorization', 'token'].includes(
-        key.toLowerCase(),
-      ),
-    );
-  });
+  const cookies = (request as FastifyRequest & { readonly cookies?: unknown })
+    .cookies;
+  return (
+    hasAlternateTokenParameter(request.query) ||
+    hasAlternateTokenParameter(cookies)
+  );
+}
+
+/** Counts the two separators of a three-part JWT without splitting it. */
+function hasThreeJwtSegments(token: string): boolean {
+  let separators = 0;
+  for (let index = 0; index < token.length; index += 1) {
+    if (token.charCodeAt(index) === 46) {
+      separators += 1;
+      if (separators > 2) return false;
+    }
+  }
+  return separators === 2;
 }
 
 @Injectable()
@@ -189,7 +215,8 @@ export class UserAccessJwtGuard implements CanActivate {
     if (
       parts.length !== 2 ||
       (scheme !== 'bearer' && !dpopScheme) ||
-      token?.split('.').length !== 3
+      token === undefined ||
+      !hasThreeJwtSegments(token)
     ) {
       challenge(context, failure);
       throw invalidUserAccessToken();

@@ -199,6 +199,103 @@ describe('UserAccessJwtGuard', () => {
     expect(response.header).toHaveBeenCalledWith('WWW-Authenticate', 'Bearer');
   });
 
+  it.each([
+    'access_token',
+    'accesstoken',
+    'authorization',
+    'token',
+    'ACCESS_TOKEN',
+  ])(
+    'rejects the forbidden %s parameter in query and cookies',
+    async (name) => {
+      const guard = makeGuard();
+      const source = { [name]: 'compact.token.value' };
+
+      for (const request of [
+        {
+          headers: { authorization: 'Bearer compact.token.value' },
+          query: source,
+        },
+        {
+          headers: { authorization: 'Bearer compact.token.value' },
+          cookies: source,
+        },
+      ]) {
+        await expect(guard.canActivate(context(request))).rejects.toMatchObject(
+          {
+            code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+            httpStatus: 401,
+          },
+        );
+      }
+    },
+  );
+
+  it('admits an unrelated query parameter beside the bearer token', async () => {
+    const guard = makeGuard();
+
+    await expect(
+      guard.canActivate(
+        context({
+          headers: { authorization: 'Bearer compact.token.value' },
+          query: { page: '2' },
+        }),
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('checks forbidden parameter names without allocating an Object.keys array', async () => {
+    const query = { token: 'compact.token.value' };
+    const keys = jest.spyOn(Object, 'keys');
+    try {
+      await expect(
+        makeGuard().canActivate(
+          context({
+            headers: { authorization: 'Bearer compact.token.value' },
+            query,
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'AUTH_USER_ACCESS_TOKEN_INVALID' });
+      expect(keys.mock.calls.some(([source]) => source === query)).toBe(false);
+    } finally {
+      keys.mockRestore();
+    }
+  });
+
+  it.each([
+    ['no separator', 'compacttokenvalue'],
+    ['one separator', 'compact.token'],
+    ['three separators', 'compact.token.value.extra'],
+  ])('rejects a token with %s before verification', async (_label, token) => {
+    const verify = jest.fn(async () => verified);
+    const guard = makeGuard({ verifier: { verify } });
+
+    await expect(
+      guard.canActivate(
+        context({ headers: { authorization: `Bearer ${token}` } }),
+      ),
+    ).rejects.toMatchObject({
+      code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+      httpStatus: 401,
+    });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it('validates the three-part token shape without splitting on dots', async () => {
+    const split = jest.spyOn(String.prototype, 'split');
+    try {
+      await expect(
+        makeGuard().canActivate(
+          context({ headers: { authorization: 'Bearer compact.token.value' } }),
+        ),
+      ).resolves.toBe(true);
+      const separators: unknown[] = split.mock.calls.map((call) => call[0]);
+      expect(separators).not.toContain('.');
+    } finally {
+      split.mockRestore();
+    }
+  });
+
   it('rejects a validly signed token when the durable account is no longer active', async () => {
     const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
     const guard = makeGuard({
