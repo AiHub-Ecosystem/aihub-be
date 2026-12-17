@@ -232,9 +232,9 @@ export class GradingOrchestrator<
           command.operation,
           def,
         ),
-        // The one documented exception to first-equals-replay (ADR-0254
-        // decisions 13 and 16; CHANGELOG 2.27.0): a replay reports no
-        // downstream work now.
+        // The one documented exception to first-equals-replay: the integration
+        // guide promises timing.downstream_ms: 0 on a replayed response
+        // (docs/integration-guide.md), because no downstream work happens now.
         downstreamMs: 0,
         idempotentReplay: true,
       };

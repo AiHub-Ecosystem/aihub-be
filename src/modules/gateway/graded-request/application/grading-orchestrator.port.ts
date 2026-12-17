@@ -68,7 +68,8 @@ export type CommandFor<
    * Builds the write of a side record in the same transaction as the
    * idempotency completion (#2411), or `undefined` for none. A non-undefined
    * return replaces the stored response body so the first response equals
-   * every replay; `undefined` keeps the body already stored.
+   * every replay in its data; the envelope's `meta.timing.downstream_ms` is
+   * `0` on a replay. `undefined` keeps the body already stored.
    */
   readonly completionWrite?: CompletionWriteFor;
   readonly completedReplay?: CompletedIdempotencyReplay;

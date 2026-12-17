@@ -401,6 +401,8 @@ describe('WritingExerciseController', () => {
   });
 
   it('refuses a 200 grade body whose outcome is not succeeded', async () => {
+    // Defensive only: the adapter always returns 'succeeded', so this guards a
+    // malformed 200 body; it is not evidence for d15's provider soft fail.
     const { controller, exercises, grades } = controllerWithDispatch({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
