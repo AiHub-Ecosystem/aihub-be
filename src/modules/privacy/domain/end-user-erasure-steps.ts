@@ -43,7 +43,7 @@ const RUNTIME = ['production', 'sandbox'] as const;
 
 export const END_USER_ERASURE_STEPS = [
   ...RUNTIME.flatMap(
-    (environment): StepDefinition[] =>
+    (environment) =>
       [
         { environment, name: 'drain', after: [] },
         { environment, name: 'writing_chart_uploads', after: ['drain'] },
@@ -74,9 +74,9 @@ export const END_USER_ERASURE_STEPS = [
             ...(environment === 'sandbox'
               ? ['writing_dev_provider', 'writing_practice_assignments']
               : []),
-          ],
+          ] as ErasureStepName[],
         },
-      ] as unknown as StepDefinition[],
+      ] satisfies StepDefinition[],
   ),
   // The Sandbox tier alone can read its assignments and holds the Writing Dev
   // credential (ADR-0244), so the Dev provider call is a Sandbox step.
@@ -101,6 +101,7 @@ export const HELD_BY: Readonly<
     'heldBy' in step ? [[step.name, step.heldBy]] : [],
   ),
 );
+
 /**
  * Predecessors per environment and step, as the one graph the claim SQL
  * reads: a step is claimable only when every earlier step in its environment
@@ -137,9 +138,17 @@ const RUNNABLE_STATUSES: readonly ErasureStepStatus[] = [
   'held',
 ];
 
-function isCompleted(steps: readonly StepState[], name: string): boolean {
+/** A step counts once it completed in the environment being evaluated. */
+function isCompleted(
+  steps: readonly StepState[],
+  name: string,
+  environment: ErasureEnvironment,
+): boolean {
   return steps.some(
-    (step) => step.name === name && step.status === 'completed',
+    (step) =>
+      step.environment === environment &&
+      step.name === name &&
+      step.status === 'completed',
   );
 }
 
@@ -154,15 +163,23 @@ export function runnableSteps(
   return END_USER_ERASURE_STEPS.filter(
     (definition) =>
       definition.environment === environment &&
-      (!('heldBy' in definition) || isCompleted(steps, definition.heldBy)) &&
+      (!('heldBy' in definition) ||
+        isCompleted(steps, definition.heldBy, 'control_plane')) &&
       definition.after.every((predecessor) =>
-        isCompleted(steps, predecessor),
+        isCompleted(steps, predecessor, environment),
       ) &&
       steps.some(
         (step) =>
           step.environment === environment &&
           step.name === definition.name &&
-          RUNNABLE_STATUSES.includes(step.status),
+          RUNNABLE_STATUSES.includes(step.status) &&
+          // A held step stays out until its holder completes; otherwise it
+          // would be claimed and re-held forever.
+          !(
+            step.status === 'held' &&
+            'heldBy' in definition &&
+            !isCompleted(steps, definition.heldBy, 'control_plane')
+          ),
       ),
   ).map((definition) => definition.name);
 }

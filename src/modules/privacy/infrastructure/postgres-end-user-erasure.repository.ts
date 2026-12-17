@@ -27,6 +27,7 @@ import {
 } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { mergeEvidence, outcomeMapping } from './end-user-erasure-evidence';
+import { markHeldSteps } from './end-user-erasure-held-steps';
 import type {
   ClaimRow,
   StatusStepRow,
@@ -166,6 +167,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
     limit: number,
   ): Promise<readonly StepClaim[]> {
     return erasureTransaction(this.client, async (transaction) => {
+      await markHeldSteps(transaction, environment);
       const operations = await queryRows<{ operation_id: string }>(
         transaction,
         `SELECT operation_id FROM end_user_erasure_workflows AS workflow
@@ -183,6 +185,7 @@ export class PostgresEndUserErasureRepository implements EndUserErasureStore {
                   OR EXISTS (
                     SELECT 1 FROM end_user_erasure_steps AS holder
                     WHERE holder.operation_id = step.operation_id
+                      AND holder.environment = 'control_plane'
                       AND holder.step_name = ($3::jsonb ->> step.step_name)
                       AND holder.status = 'completed'
                   )
