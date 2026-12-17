@@ -1,6 +1,6 @@
 # ADR-0218: AI Service Dispatch Fair Share
 
-- Status: Accepted; downshift shedding denominator and expired-demand coordination amended by [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md); shared-capacity extension proposed in [ADR-0255](0255-shared-capacity-across-organizations.md) (#398)
+- Status: Accepted; downshift shedding denominator and expired-demand coordination amended by [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md); shared-capacity extension accepted by [ADR-0255](0255-shared-capacity-across-organizations.md) (#398)
 - Date: 2026-12-02
 - Approval: User approval of the recommended options for Q1–Q16 in the local issue #1605 design discussion.
 - Related issue: [#1605](https://github.com/AiHub-Ecosystem/aihub-be/issues/1605)

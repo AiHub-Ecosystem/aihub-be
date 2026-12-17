@@ -1,9 +1,10 @@
 # ADR-0255: Shared capacity across Organizations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
-- Approval: The AIHUB owner confirmed the design-session recommendations
-  (Q1-Q31), including delivery as a Proposed ADR pending separate acceptance.
+- Approval: The AIHUB owner accepted this ADR as written on 2026-12-17,
+  including aggregate Organization RPM and unpartitioned CPU, disk, and
+  Postgres-pool contention.
 - Related issue: [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398)
 - Amends: [ADR-0218](0218-ai-service-dispatch-fair-share.md) — extends its
   scope from AI Service dispatch slots to every shared-capacity class below
@@ -45,7 +46,7 @@ guessed now.
 
 ## Decision
 
-The following policy is proposed. Existing controls are distinguished from
+The following policy is accepted. Existing controls are distinguished from
 planned changes; this record does not establish implementation or capacity
 evidence, and does not authorize a production rollout.
 
@@ -228,9 +229,9 @@ decision instead of restating a second share here.
 
 Implementation lands as sub-issues of #398 (RPM aggregation, Speaking v2
 and JWKS maxima, the pre-admission budget, the process-pressure hook, the
-capacity evidence), each with its own tests. #398 closes when this ADR is
-accepted, those slices are merged, the Decision 11 evidence is recorded,
-and the integration guide describes the refusal behaviour. #1669 (CI
+capacity evidence), each with its own tests. #398 closes when those slices
+are merged, the Decision 11 evidence is recorded, and the integration guide
+describes the refusal behaviour. #1669 (CI
 capacity gate) and #1272 (DRR scheduling evaluation) are follow-ups that do
 not block closure; #273 continues to own provider-side sizing.
 
@@ -250,5 +251,5 @@ not block closure; #273 continues to own provider-side sizing.
 - CPU, disk, and Postgres-pool contention remain unpartitioned and can
   degrade non-offending tenants; Decision 6 accepts that consequence with
   named guards instead of pretending a share exists.
-- The existing fair-share wait remains bounded at 2 seconds; this proposal
+- The existing fair-share wait remains bounded at 2 seconds; this decision
   adds no waiting queue.
