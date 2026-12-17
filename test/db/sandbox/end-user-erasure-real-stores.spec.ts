@@ -9,6 +9,8 @@ import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-us
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
 
+import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
+import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
 import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 import {
@@ -18,6 +20,7 @@ import {
   testDatabaseUrl,
 } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+import { ChartBucket } from '../writing/support/chart-bucket';
 
 // #2259: drives the real sweep over the real idempotency and workflow stores
 // for both tiers, with only the subject stores faked per step.
@@ -99,6 +102,11 @@ describe('end-user erasure sweep with real stores', () => {
     return endUserErasureStepExecutors(
       erasureStepFixture({
         idempotency: new PostgresIdempotencySubjectErasure(runtime),
+        chartUploads: new EraseWritingChartUploads(
+          new PostgresWritingChartUploadRepository(runtime),
+          new ChartBucket().storage(),
+          async () => new Date(),
+        ),
         databaseNow: async () => new Date(Date.now() + 600_000),
         ...overrides,
       }),
