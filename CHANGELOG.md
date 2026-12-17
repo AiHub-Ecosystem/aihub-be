@@ -75,11 +75,13 @@ first 2.27.0 response never carried it, so an older image can expose it on
 replay. It ignores the new table and never writes an attempt row. The widened
 `status`/`verified_score` constraints accept every value 2.26.0 writes.
 
-A same-key replay returns the stored `data` unchanged. Its `meta` is rebuilt
-per request (`request_id`, `total_ms` and `gateway_overhead_ms` differ), the
-subject stamp is stripped, and `meta.timing.downstream_ms` is reported as `0`
-as the integration guide promises, because no AI Service call happens in the
-replaying request.
+A same-key replay returns the stored `data` unchanged. For a graded-envelope
+response its `meta` is rebuilt per request (`request_id`, `total_ms` and
+`gateway_overhead_ms` differ), the subject stamp is stripped, and
+`meta.timing.downstream_ms` is reported as `0` as the integration guide
+promises, because no AI Service call happens in the replaying request. The
+attempt route's envelope carries only `meta.request_id`, itself rebuilt per
+request, so the subject stamp is the only other difference there.
 
 ## [2.26.0] - 2026-12-16
 
