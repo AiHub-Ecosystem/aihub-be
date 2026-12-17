@@ -207,12 +207,11 @@ describe('SubmitWritingPracticeAttempt', () => {
     const idempotency = new InMemoryIdempotencyRepository();
     // A completed record whose body is not a practice attempt, as an older
     // or broken writer could have stored: the replay must be refused.
-    idempotency.seedCompleted({
+    const reservation = {
       organizationId: owner.organizationId,
       operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
       actorScope: 'sandbox',
       idempotencyKey: 'attempt-key-1',
-      requestId: 'req-stored',
       fingerprintHex: createIdempotencyFingerprint({
         organizationId: owner.organizationId,
         operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
@@ -220,6 +219,12 @@ describe('SubmitWritingPracticeAttempt', () => {
         actorId: owner.endUserId,
         requestBody: { exercise_id: EXERCISE_ID, ...submission().body },
       }),
+      requestId: 'req-stored',
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await idempotency.reserve(reservation);
+    await idempotency.complete({
+      ...reservation,
       responseStatus: 200,
       responseBody: { attempt_id: 42 },
     });

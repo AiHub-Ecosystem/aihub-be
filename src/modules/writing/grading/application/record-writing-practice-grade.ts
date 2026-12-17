@@ -5,6 +5,7 @@ import { isRecord } from '@/common/is-record';
 import {
   type StoredExerciseGradeDispatchInput,
   type StoredPracticeGradeProviderResult,
+  type StoredPracticeGradeResponse,
 } from '@/contracts/writing/v2/practice-grades';
 import type { CompletionWriteFor } from '@/modules/idempotency/application/idempotency-repository.port';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
@@ -182,8 +183,13 @@ export class RecordWritingPracticeGrade {
       transaction,
       succeededGrade(input, storedRecord, graded.data),
     );
-    return {
-      ...graded,
+    const response: {
+      readonly data: StoredPracticeGradeResponse;
+      readonly operation: string;
+      readonly downstreamMs: number;
+    } = {
+      operation: 'writing.practiceExercises.grades.create',
+      downstreamMs: 0,
       data: {
         grade_id: stored.gradeId,
         exercise_id: stored.exerciseId,
@@ -195,6 +201,7 @@ export class RecordWritingPracticeGrade {
         outcome: 'succeeded',
       },
     };
+    return response;
   }
 
   private async recordFailureQuietly(
@@ -216,23 +223,23 @@ export interface StoredGradePreparation {
   readonly dispatchInput: StoredExerciseGradeDispatchInput;
 }
 
-/** The dispatch result a completion write receives, with its grade body. */
+/** The dispatch result a completion write receives, with its provider grade. */
 export function requireStoredGradeResult(result: unknown): {
-  readonly [key: string]: unknown;
   readonly data: StoredPracticeGradeProviderResult;
 } {
-  if (!isRecord(result) || !isRecord(result['data'])) {
+  if (!isRecord(result)) {
     throw internalError('Writing grade result is malformed');
   }
-  const data: Record<string, unknown> = result['data'];
+  // The adapter may answer the full stored-grade body (its catalog shape) or
+  // only the provider grade; the grade ID and commit time are always assigned
+  // here, from the stored row.
+  const data: Record<string, unknown> = isRecord(result['data'])
+    ? result['data']
+    : result;
   const score = data['score'];
   const feedback = data['feedback'];
-  if (
-    data['outcome'] !== 'succeeded' ||
-    typeof score !== 'number' ||
-    typeof feedback !== 'string'
-  ) {
+  if (typeof score !== 'number' || typeof feedback !== 'string') {
     throw internalError('Writing grade result is malformed');
   }
-  return { ...result, data: { score, feedback } };
+  return { data: { score, feedback } };
 }

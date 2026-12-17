@@ -34,3 +34,14 @@ export function withoutSubjectStamp(operation: string, body: unknown): unknown {
   const { end_user_id: _stamp, ...published } = body as Record<string, unknown>;
   return published;
 }
+
+/** A completed replay with the subject stamp removed from its stored body. */
+export function withoutSubjectStampReplay<T extends { responseBody: unknown }>(
+  operation: string,
+  completed: T,
+): T {
+  return {
+    ...completed,
+    responseBody: withoutSubjectStamp(operation, completed.responseBody),
+  };
+}

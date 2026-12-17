@@ -76,6 +76,32 @@ describe('IdempotencyService completion storage (#498)', () => {
     expect(replay).toEqual({ result: corrected, replay: true });
   });
 
+  it('reports a decode failure after the commit as a malformed body, not an unstored result', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const recorder = unstoredRecorder();
+    const service = new IdempotencyService(
+      repository,
+      Date.now,
+      Math.random,
+      storageLogger(),
+      recorder,
+    );
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_decode_failure', 5_000),
+          completionWrite: () => async () => ({ stored: true }),
+        },
+        async () => ({ stored: false }),
+        () => {
+          throw new Error('stored body is malformed');
+        },
+      ),
+    ).rejects.toThrow('stored body is malformed');
+    expect(recorder.recordUnstoredResult).not.toHaveBeenCalled();
+  });
+
   it('retries one transient completion failure and returns the result with work run once', async () => {
     const repository = new FlakyCompleteRepository(1);
     const service = new IdempotencyService(

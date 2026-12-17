@@ -124,17 +124,18 @@ export class CompletionStorage {
     );
     let lastError: unknown;
     let failures = 0;
+    let stored: unknown;
+    let committed = false;
     for (;;) {
       try {
         phase.attemptInFlight = true;
         try {
-          const replacement = await this.repository.complete(completeInput);
-          return replacement === undefined
-            ? result
-            : decodeStored(withoutSubjectStamp(input.operation, replacement));
+          stored = await this.repository.complete(completeInput);
+          committed = true;
         } finally {
           phase.attemptInFlight = false;
         }
+        break;
       } catch (error) {
         lastError = error;
         // Management-scope claims keep their single-attempt behaviour; the
@@ -159,6 +160,14 @@ export class CompletionStorage {
           break;
         }
       }
+    }
+    // The record is committed before its body is decoded: a decode failure is
+    // a malformed stored body, not a storage failure, so it must not mark the
+    // completed record failed or report the result as unstored.
+    if (committed) {
+      return stored === undefined
+        ? result
+        : decodeStored(withoutSubjectStamp(input.operation, stored));
     }
     if (input.scope !== 'management') {
       const reason: UnstoredResultReason = phase.background

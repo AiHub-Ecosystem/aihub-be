@@ -3,6 +3,7 @@ import { isRecord } from '@/common/is-record';
 import type { GradeMicroExerciseRequest } from '@/contracts/writing/v2/exercises';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import {
+  type GapFillingQuestion,
   SHORT_WRITING_ANSWER_MAX_LENGTH,
   type ShortWritingQuestion,
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
@@ -28,6 +29,17 @@ export function isShortWritingQuestion(
     typeof value['correct']['ai_grading_rubric'] === 'string' &&
     (typeof value['correct']['note'] === 'string' ||
       value['correct']['note'] === null)
+  );
+}
+
+export function isGapFillingQuestion(
+  value: unknown,
+): value is GapFillingQuestion {
+  return (
+    isRecord(value) &&
+    Number.isInteger(value['questions_no']) &&
+    Array.isArray(value['correct']) &&
+    value['correct'].every((entry) => typeof entry === 'string')
   );
 }
 

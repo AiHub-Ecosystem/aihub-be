@@ -32,13 +32,19 @@ import type {
   IdempotencyWorkContext,
 } from './idempotency-service.port';
 import type { IdempotencyStorageLoggerPort } from './idempotency-storage-logger.port';
-import { withoutSubjectStamp } from './subject-stamped-body';
+import {
+  withoutSubjectStamp,
+  withoutSubjectStampReplay,
+} from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
-type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
+type KeyedIdempotencyExecutionInput<T> = IdempotencyExecutionInput<T> & {
   readonly idempotencyKey: string;
   readonly actorScope: string;
 };
+
+/** The fields a background finish or failure reads; the result type is irrelevant. */
+type AnyKeyedExecutionInput = KeyedIdempotencyExecutionInput<never>;
 
 export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1_000;
 
@@ -163,22 +169,14 @@ export class IdempotencyService implements IdempotencyServicePort {
           requestBody: input.requestBody,
         }),
       });
-      return (
-        completed && {
-          ...completed,
-          responseBody: withoutSubjectStamp(
-            input.operation,
-            completed.responseBody,
-          ),
-        }
-      );
+      return completed && withoutSubjectStampReplay(input.operation, completed);
     } catch (error) {
       throw storageError(error);
     }
   }
 
   async execute<T>(
-    input: IdempotencyExecutionInput,
+    input: IdempotencyExecutionInput<T>,
     work: IdempotencyWork<T>,
     decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<IdempotencyExecution<T>> {
@@ -199,7 +197,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       throw missingKeyError();
     }
 
-    const keyedInput: KeyedIdempotencyExecutionInput = {
+    const keyedInput: KeyedIdempotencyExecutionInput<T> = {
       ...input,
       idempotencyKey: input.idempotencyKey,
       actorScope: actorScope(input),
@@ -269,7 +267,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async executeClaimed<T>(
-    input: KeyedIdempotencyExecutionInput,
+    input: KeyedIdempotencyExecutionInput<T>,
     requestId: string,
     work: IdempotencyWork<T>,
     decodeReplay: IdempotencyReplayDecoder<T>,
@@ -400,7 +398,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async finishInBackground<T>(
-    input: KeyedIdempotencyExecutionInput,
+    input: KeyedIdempotencyExecutionInput<T>,
     requestId: string,
     workPromise: Promise<T>,
     hardDeadline: Promise<never>,
@@ -444,7 +442,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async finishStorageInBackground(
-    input: KeyedIdempotencyExecutionInput,
+    input: AnyKeyedExecutionInput,
     stored: Promise<unknown>,
     controller: AbortController,
     hardTimer: ReturnType<typeof setTimeout>,
@@ -470,7 +468,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async settleBackground(
-    input: KeyedIdempotencyExecutionInput,
+    input: AnyKeyedExecutionInput,
     succeeded: boolean,
     storageError: CompletionStorageError | undefined,
     controller: AbortController,
@@ -500,7 +498,7 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async releaseAfterFailure(
-    input: KeyedIdempotencyExecutionInput,
+    input: AnyKeyedExecutionInput,
     requestId: string,
     error: unknown,
   ): Promise<void> {

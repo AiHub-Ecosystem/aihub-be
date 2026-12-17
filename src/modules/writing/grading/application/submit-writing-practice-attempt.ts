@@ -15,7 +15,10 @@ import {
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
-import { isShortWritingQuestion } from '@/modules/writing/grading/application/stored-exercise-grade';
+import {
+  isGapFillingQuestion,
+  isShortWritingQuestion,
+} from '@/modules/writing/grading/application/stored-exercise-grade';
 import type {
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,

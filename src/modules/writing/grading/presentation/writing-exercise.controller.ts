@@ -29,7 +29,7 @@ import {
 import {
   StoredExerciseGradePathSchema,
   StoredExerciseGradeRequestSchema,
-  type StoredPracticeGradeProviderResult,
+  type StoredPracticeGradeResponse,
 } from '@/contracts/writing/v2/practice-grades';
 import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
@@ -202,7 +202,7 @@ export class WritingExerciseController {
     @Param() params: unknown,
     @Body() body: unknown,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<DispatchResult<StoredPracticeGradeProviderResult>> {
+  ): Promise<DispatchResult<StoredPracticeGradeResponse>> {
     const idempotencyKey = request.headers['idempotency-key'];
     if (typeof idempotencyKey !== 'string') {
       throw internalError('Writing grade idempotency key is missing');
