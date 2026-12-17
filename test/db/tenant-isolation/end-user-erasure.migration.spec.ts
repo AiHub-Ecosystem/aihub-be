@@ -24,7 +24,7 @@ afterAll(async () => {
   await pool?.end();
 });
 
-describe('end-user erasure migration (0106)', () => {
+describe('end-user erasure migration (0107)', () => {
   it('creates both tables with the step primary key', async () => {
     await pool.query(WORKFLOW_SQL, ['eue_1', 'org_a', 'user_a', 'in_progress']);
     await pool.query(

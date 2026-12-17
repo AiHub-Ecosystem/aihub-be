@@ -43,7 +43,7 @@
 
 **Files:**
 
-- Create: `prisma/migrations/0106_end_user_erasure/migration.sql`
+- Create: `prisma/migrations/0107_end_user_erasure/migration.sql`
 - Modify: `prisma/schema.prisma` (models `EndUserErasureWorkflow`, `EndUserErasureStep`; `IdempotencyRecord.endUserId`)
 - Test: `test/db/tenant-isolation/end-user-erasure.migration.spec.ts`
 

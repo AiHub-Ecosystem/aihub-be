@@ -35,8 +35,8 @@ import {
   type SpeakingAudioAsset,
   type SpeakingAudioUploadIntent,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
-import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export function uploadUrlBody(response: { json(): unknown }) {

@@ -30,8 +30,8 @@ import {
 } from '@/modules/metering/public/quota-counter';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { interceptWritingTask1 } from '../gateway/graded-request-chain.spec-support';
-import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export const Task1FixtureSchema = Type.Object(

@@ -49,8 +49,8 @@ import {
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
 import { fixtureJson } from '../support/fixtures/json-fixtures';
-import { overrideOpenEndUserErasureFence } from '../support/privacy/end-user-erasure-fence.testing';
 import { registerTestHttpApplication } from '../support/http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../support/privacy/end-user-erasure-fence.testing';
 
 const task1 = fixtureJson('ai-writing', 'grade-task1.request.json') as {
   question: string;

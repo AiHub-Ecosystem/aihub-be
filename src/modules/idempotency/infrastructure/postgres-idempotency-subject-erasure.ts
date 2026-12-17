@@ -1,4 +1,4 @@
-import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/application/subject-erasure.port';
+import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/public/subject-erasure';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { PrismaClient } from '@prisma-client/client';

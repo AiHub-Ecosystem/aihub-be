@@ -1,6 +1,6 @@
 import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
 import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/application/subject-erasure.port';
+import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/public/subject-erasure';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
