@@ -17,6 +17,10 @@ export function deriveWritingPracticeExerciseId(
   sessionId: string,
   exerciseIndex: number,
 ): string {
+  // This digest is a deterministic exercise identifier, not a stored password
+  // hash, so it is intentionally not a slow KDF: the input is an authenticated
+  // API-key identity tuple, and the id must stay stable and cheap to recompute
+  // on every request.
   const digest = createHash('sha256')
     .update(
       JSON.stringify([

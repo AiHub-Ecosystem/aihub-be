@@ -46,6 +46,11 @@ CREATE INDEX writing_practice_grades_verification_idx
 CREATE INDEX writing_practice_grades_subject_idx
   ON writing_practice_grades (organization_id, end_user_id);
 
+-- The exercise_id foreign key is checked on every exercise delete; this
+-- index covers its referencing column.
+CREATE INDEX writing_practice_grades_exercise_idx
+  ON writing_practice_grades (exercise_id);
+
 ALTER TABLE writing_practice_attempts
   ADD COLUMN aggregate_tenths INTEGER -- squawk-ignore prefer-bigint-over-int -- a mean of 1-10 scores in tenths, bounded 10-100; approved: #2414
     CHECK (aggregate_tenths IS NULL OR aggregate_tenths BETWEEN 10 AND 100),

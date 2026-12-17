@@ -1042,6 +1042,7 @@ model WritingPracticeGrade {
 
   @@index([environment, organizationId, endUserId, exerciseId, questionNo, answerSha256, createdAt(sort: Desc), gradeId(sort: Desc)], map: "writing_practice_grades_verification_idx")
   @@index([organizationId, endUserId], map: "writing_practice_grades_subject_idx")
+  @@index([exerciseId], map: "writing_practice_grades_exercise_idx")
   @@map("writing_practice_grades")
 }
 
