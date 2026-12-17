@@ -9,6 +9,26 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.29.0] - 2026-12-17
+
+### Added
+
+- A request for an End-User whose erasure workflow is in progress now answers
+  `409 END_USER_ERASURE_IN_PROGRESS`, keeping new work out while the subject is
+  being erased (ADR-0231, #2259). The matching `/v1` change ships as 1.31.0.
+
+- `END_USER_ERASURE_IN_PROGRESS`
+
+## [1.31.0] - 2026-12-17
+
+### Added
+
+- A request for an End-User whose erasure workflow is in progress now answers
+  `409 END_USER_ERASURE_IN_PROGRESS` on the graded `/v1` routes, keeping new
+  work out while the subject is being erased (ADR-0231, #2259).
+
+- `END_USER_ERASURE_IN_PROGRESS`
+
 ## [2.28.0] - 2026-12-17
 
 ### Added
