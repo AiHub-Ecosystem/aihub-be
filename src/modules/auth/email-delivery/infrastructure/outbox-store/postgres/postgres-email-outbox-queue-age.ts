@@ -2,16 +2,10 @@ import type { EmailDeliveryKind } from '@/modules/auth/email-delivery/applicatio
 import type { EmailOutboxQueueAgePort } from '@/modules/auth/email-delivery/application/ports/email-outbox-backpressure.port';
 import type { EmailDeliveryBacklogRow } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
 
+import { monotonicNow } from '@/common/postgres/postgres-pool-backoff';
+
 /** How long one read of the queue serves every request that arrives meanwhile. */
 export const QUEUE_AGE_CACHE_MS = 10_000;
-
-/**
- * Monotonic milliseconds for the cache bound. Wall time still dates the backlog
- * query, but it can step, and a step must not stretch or cut the ten seconds.
- */
-function processElapsedMs(): number {
-  return Number(process.hrtime.bigint()) / 1_000_000;
-}
 
 interface BacklogReader {
   backlog(input: { now: Date }): Promise<readonly EmailDeliveryBacklogRow[]>;
@@ -22,6 +16,10 @@ interface BacklogReader {
  * reads. One read is shared by the requests of a short window, so admission
  * costs the sign-up path no query of its own at steady load; a failed read is
  * never cached and surfaces to the gate, which admits.
+ *
+ * Freshness is measured on the monotonic clock (ADR-0247): wall time still
+ * dates the backlog query, but a host clock step must neither extend nor cut
+ * the ten-second bound (#2199).
  */
 export class PostgresEmailOutboxQueueAge implements EmailOutboxQueueAgePort {
   private cached:
@@ -35,7 +33,7 @@ export class PostgresEmailOutboxQueueAge implements EmailOutboxQueueAgePort {
   constructor(
     private readonly store: BacklogReader,
     private readonly now: () => Date = () => new Date(),
-    private readonly elapsedMs: () => number = processElapsedMs,
+    private readonly elapsedMs: () => number = monotonicNow,
   ) {}
 
   async oldestQueuedAgeSeconds(
