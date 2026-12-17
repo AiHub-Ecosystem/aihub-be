@@ -167,13 +167,13 @@ describe('Redis keys lost under load', () => {
     const [seconds, micros] = await raw.time();
     const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
     const organizationId = ORGANIZATION_A;
-    let apiKeyId: string;
-    do {
-      apiKeyId = `ak_${randomUUID()}`;
-    } while (rateLimitWindow(organizationId, now).resetInMs < 30_000);
+    const windowNow =
+      now + rateLimitWindow(organizationId, now).resetInMs + 30_000;
+    expect(rateLimitWindow(organizationId, windowNow).resetInMs).toBe(30_000);
+    const apiKeyId = `ak_${randomUUID()}`;
     const fixedMinute = new RedisGradedAdmission(
       gatewayRedis,
-      () => now,
+      () => windowNow,
       Math.random,
       NOOP_LOGGER,
       new RedisQuotaSeeder(gatewayRedis, { billableCount: async () => 0 }),
