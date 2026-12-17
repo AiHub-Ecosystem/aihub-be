@@ -1,6 +1,6 @@
 # ADR-0228: Use Redis time for Gateway rate windows and gate the counter format cutover
 
-- Status: Accepted; implemented locally, production rollout pending
+- Status: Accepted; Organization RPM scope and counter key amended by [ADR-0255](0255-shared-capacity-across-organizations.md) (#2419); implementation locally, production rollout pending
 - Date: 2026-12-04
 - Approval: User approval of Q1–Q8 recommendations in the #2243 grill.
 - Related issue: [#2243](https://github.com/AiHub-Ecosystem/aihub-be/issues/2243)

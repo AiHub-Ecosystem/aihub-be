@@ -14,6 +14,7 @@ const authenticated: AuthenticatedApiKey = {
   environment: 'sandbox',
   scopes: ['speaking.grade'],
   rateLimitRpm: 60,
+  sandboxRateLimitRpm: 5,
   maxConcurrent: 3,
   monthlyRequestQuota: 500,
   hardStopOnQuota: true,
@@ -73,7 +74,7 @@ describe('SandboxApiKeyGuard', () => {
 
     await expect(guard().canActivate(context(value))).resolves.toBe(true);
     expect(value).toMatchObject({
-      aihubAuth: { ...authenticated, rateLimitRpm: 5 },
+      aihubAuth: authenticated,
     });
   });
 

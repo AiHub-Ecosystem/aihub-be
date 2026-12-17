@@ -15,15 +15,20 @@ sudo() { printf '%s\n' "${format_label:-}"; }
 format_label=
 assert_equals "$(rate_counter_format legacy)" 1 'unlabelled legacy format'
 format_label=2
-assert_equals "$(rate_counter_format current)" 2 'hash format'
+assert_equals "$(rate_counter_format current)" 2 'API-key hash format'
+format_label=3
+assert_equals "$(rate_counter_format current)" 3 'Organization hash format'
 format_label=garbage
 assert_fails rate_counter_format unknown
 AIHUB_RATE_FORMAT_MAINTENANCE=false
 assert_rate_transition_allowed production 1 1 || fail 'same-format blue-green'
 assert_fails assert_rate_transition_allowed production 1 2
+assert_fails assert_rate_transition_allowed production 2 3
 assert_fails assert_rate_transition_allowed sandbox 2 1
 AIHUB_RATE_FORMAT_MAINTENANCE=true
 assert_rate_transition_allowed production 1 2 || fail 'explicit maintenance'
+assert_rate_transition_allowed production 2 3 || fail 'Organization counter maintenance'
+assert_rate_transition_allowed production 3 2 || fail 'rollback counter maintenance'
 
 # The wait consumes observed Redis timestamps, never the application wall clock.
 rate_redis_time() {
@@ -138,7 +143,7 @@ for action in deploy rollback; do
     compose=(compose_stub)
     running=true candidate=false elapsed=false gated=false opened=false
     image_env_written=false
-    if [[ "$action" == deploy ]]; then FORMAT_OUT=1 FORMAT_IN=2; else FORMAT_OUT=2 FORMAT_IN=1; fi
+    if [[ "$action" == deploy ]]; then FORMAT_OUT=2 FORMAT_IN=3; else FORMAT_OUT=3 FORMAT_IN=2; fi
     printf 'now\tdeploy\tproduction\tb\t%s\ta\t%s\timage\n' "$old_sha" "$new_sha" >"$HISTORY_FILE"
     if [[ "$action" == deploy ]]; then command=(deploy_tier production); else command=(rollback production); fi
     AIHUB_RATE_FORMAT_MAINTENANCE=false

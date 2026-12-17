@@ -35,6 +35,7 @@ export const RETRY_BUDGET_OPERATIONS = [
 export interface AdmitGradedRequestInput {
   readonly apiKeyId: string;
   readonly rateLimitRpm: number;
+  readonly sandboxRateLimitRpm?: number;
   readonly organizationId: string;
   readonly requestId: string;
   readonly operation: OperationId;
@@ -99,6 +100,9 @@ export async function admitGradedRequest(
   return port.consume({
     apiKeyId: input.apiKeyId,
     rateLimitRpm: input.rateLimitRpm,
+    ...(input.sandboxRateLimitRpm === undefined
+      ? {}
+      : { sandboxRateLimitRpm: input.sandboxRateLimitRpm }),
     organizationId: input.organizationId,
     requestId: input.requestId,
     operation: input.operation,

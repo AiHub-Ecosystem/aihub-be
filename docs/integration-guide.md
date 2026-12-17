@@ -1029,13 +1029,16 @@ Organization, and an operator may replace it for a specific month; the global
 ceiling includes the demo Organization, so it may be exhausted before a
 Customer Organization uses its individual allowance. AIHUB returns
 `429 QUOTA_EXCEEDED` at either limit until the next UTC month. During normal
-operation, Sandbox also limits each key to 5 requests per minute, each
-Organization to one concurrent grading request, and the whole Environment to
-ten concurrent grading requests. The per-key rate limit is shared across AIHUB
-instances, so adding replicas does not multiply its 5 RPM allowance. Under the
-accepted multi-instance policy, if Redis cannot verify a rate-limit decision,
-AIHUB fails closed with `503 REDIS_UNAVAILABLE`; implementation and
-two-process verification are tracked in [#1571](https://github.com/AiHub-Ecosystem/aihub-be/issues/1571).
+operation, the commercial `rate_limit_rpm` is one allowance per Organization
+across all API keys and graded, upload, Sandbox, and job requests. Sandbox
+also has its separately owned 5-RPM cap per API key, in addition to that shared
+Organization allowance. A Sandbox request can reach its per-key cap while the
+Organization allowance still has requests remaining. Both controls are shared
+across AIHUB instances, so adding replicas does not multiply either allowance.
+Each Organization is limited to one concurrent grading request, and the whole
+Environment to ten. If Redis cannot verify a rate-limit decision, AIHUB fails
+closed with `503 REDIS_UNAVAILABLE`; the multi-instance implementation is
+tracked in [#1571](https://github.com/AiHub-Ecosystem/aihub-be/issues/1571).
 The durable monthly allowance remains the hard spending boundary. If the
 durable Sandbox quota store is unavailable, the gateway fails closed.
 
@@ -1389,8 +1392,8 @@ for example, an estimated 79.9 seconds gives `Retry-After: 80`. Estimates below
 running job receives 120, even if other Organizations fill the Environment.
 This advice does not reserve a place or guarantee acceptance on retry.
 
-API-key rate limits and the Organization retry budget still apply before a
-backlog refusal and keep their existing retry hints. If those checks pass, a
+The Organization rate limit, Sandbox API-key rate cap, and Organization retry
+budget still apply before a backlog refusal and keep their existing retry hints. If those checks pass, a
 backlog refusal precedes monthly quota refusal. Early refusal creates no job or
 reservation; a late capacity race loser creates no job or Job quota reservation
 and compensates any temporary Sandbox dispatch reservation. Crash or failed
@@ -2144,7 +2147,7 @@ come back at the same instant:
 
 | Refusal                                                                                  | `retry_after_ms`                                                                                                                                               |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RATE_LIMITED` (per-key rate)                                                            | Until your key's window resets, plus 0–999 ms                                                                                                                  |
+| `RATE_LIMITED` (Organization or Sandbox API-key rate)                                    | Until the exhausted Organization or Sandbox key window resets, plus 0–999 ms                                                                                   |
 | `RATE_LIMITED` (same-key retry budget)                                                   | 60 s, plus 0–999 ms                                                                                                                                            |
 | `RATE_LIMITED` (API key authentication failures)                                         | 5 minutes: the window of 20 failures                                                                                                                           |
 | `RATE_LIMITED` (Signed User Assertion verification failures)                             | Until the API key's 60-second failure window resets                                                                                                            |
@@ -2215,7 +2218,7 @@ separate table below.
 |  410 | `API_VERSION_RETIRED`              | The URI names a retired Public API major (`retryable: false`); a known route names `details.successor` or a null successor with `client_impact`, and an unknown method or path names the major documentation | Follow the published successor or client impact                                                                    |
 |  413 | `PAYLOAD_TOO_LARGE`                | Request body exceeded the operation's limit                                                                                                                                                                  | Reduce the essay or audio size to fit the route limit                                                              |
 |  422 | `AUDIO_UNREADABLE`                 | The Speaking audio could not be decoded (`retryable: false`)                                                                                                                                                 | Check the file is a real recording in a supported format, then send a new one; resending the same file fails again |
-|  429 | `RATE_LIMITED`                     | Request rate, Organization same-key retry budget, or API key authentication failures exceeded (distinct from your per-key request rate: 20 failed key attempts from one address in 5 minutes)                | Wait for `Retry-After` (the same wait as `retry_after_ms`) before retrying                                         |
+|  429 | `RATE_LIMITED`                     | Organization request rate, Sandbox API-key rate, Organization same-key retry budget, or API-key authentication failures exceeded (20 failed key attempts from one address in 5 minutes)                      | Wait for `Retry-After` (the same wait as `retry_after_ms`) before retrying                                         |
 |  429 | `CONCURRENCY_LIMIT`                | Too many requests in flight at once                                                                                                                                                                          | Reduce parallelism; retry after `Retry-After` (500–999 ms)                                                         |
 |  429 | `QUOTA_EXCEEDED`                   | Monthly quota exhausted                                                                                                                                                                                      | Wait for the reset or contact AIHUB about your quota                                                               |
 |  502 | `AI_SERVICE_ERROR`                 | AI service returned an error, including a request timeout it asks you to repeat                                                                                                                              | Retry later if `retryable` is true                                                                                 |
@@ -2282,38 +2285,41 @@ assertion and a matching API key may also win its first-use race.
 ### Rate-limit header fields
 
 Responses from a rate-limited route, `429` refusals included, describe your
-API key's per-minute limit in the `RateLimit-Policy` and `RateLimit` fields of
+Organization's commercial per-minute allowance in the `RateLimit-Policy` and `RateLimit` fields of
 [draft-ietf-httpapi-ratelimit-headers-11](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers-11):
 
 ```http
-RateLimit-Policy: "per-key";q=600;w=60
-RateLimit: "per-key";r=41;t=13
+RateLimit-Policy: "organization";q=600;w=60
+RateLimit: "organization";r=41;t=13
 ```
 
-- `q` is your key's limit per window, and `w` the window: 60 seconds.
-- This per-key limit is shared across AIHUB application instances; adding
-  replicas does not multiply `q`.
-- `r` is how many requests the key has left in the current window, and `t` the
+- `q` is your Organization's limit per window, and `w` the window: 60 seconds.
+- The Organization allowance is shared across all its API keys, graded,
+  upload, Sandbox, and job ingress, and AIHUB application instances.
+- `r` is how many requests the Organization has left in the current window, and `t` the
   whole seconds until that window resets.
-- Each key has a fixed one-minute window that starts at its own offset into the
-  minute, so different keys do not reset together. When `r` reaches `0`, a new
+- Each Organization has a fixed one-minute window at its own stable offset, so
+  different Organizations do not reset together. When `r` reaches `0`, a new
   window starts after `t` seconds.
-- On a `429` for the per-key rate, `Retry-After` can be one second later than
-  `t`: it adds jitter on top of the reset and is never earlier. Wait for
-  `Retry-After`.
-- A `429` for the same-key retry budget or the monthly quota also carries
-  these fields. There `r` can be above `0`, because that refusal was not about
-  the per-minute rate.
+- Sandbox retains a separate 5-RPM cap per API key. The headers still describe
+  the Organization allowance, so a Sandbox request can be refused while `r`
+  remains above `0`. `Retry-After` follows the exhausted scope's reset (the
+  later reset if both are exhausted), adds 0–999 ms of jitter, and is never
+  earlier than that reset.
+- A `429` for the same-key retry budget or monthly quota also carries these
+  fields. There `r` can be above `0`, because that refusal was not about the
+  Organization per-minute rate.
 
 The accepted multi-instance policy is to fail closed when Redis cannot verify
 a rate-limit decision: AIHUB returns retryable `503 REDIS_UNAVAILABLE` with
 `Retry-After` instead of applying a separate per-instance rate limit. The
 implementation and two-process verification are tracked in [#1571](https://github.com/AiHub-Ecosystem/aihub-be/issues/1571).
 
-The fields describe your own key only. They are advisory while the draft is not
-final, so the syntax may change with a later revision. Use them to slow down
-before you are refused. The monthly quota is not reported in these fields; a
-route for reading quota usage is tracked in #150.
+The fields describe your Organization's shared allowance, not another
+Organization's usage or the separate Sandbox key cap. They are advisory while
+the draft is not final, so the syntax may change with a later revision. Use
+them to slow down before you are refused. The monthly quota is not reported in
+these fields; a route for reading quota usage is tracked in #150.
 
 ### Rate limit and concurrency are different problems
 

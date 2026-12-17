@@ -7,6 +7,10 @@ import {
   RedisGradedAdmission,
   type RedisGradedAdmissionClient,
 } from './redis-graded-admission';
+import {
+  organizationRateLimitKey,
+  sandboxApiKeyRateLimitKey,
+} from './redis-rate-limiter';
 
 class FakeRedis implements RedisGradedAdmissionClient {
   readonly calls: {
@@ -15,8 +19,11 @@ class FakeRedis implements RedisGradedAdmissionClient {
     args: readonly (string | number)[];
   }[] = [];
   result = 0;
-  /** The per-key count the script reports alongside its result. */
+  /** The Organization count the script reports alongside its result. */
   rateCount = 1;
+  sandboxRateCount = 0;
+  sandboxResetInMs = 0;
+  retryResetInMs = 0;
   /** Results for the next calls, before falling back to `result`. */
   queued: number[] = [];
   failure: Error | undefined;
@@ -29,7 +36,17 @@ class FakeRedis implements RedisGradedAdmissionClient {
     this.calls.push({ script, numberOfKeys, args });
     if (this.failure !== undefined) throw this.failure;
     const result = this.queued.shift() ?? this.result;
-    return result === 5 ? [5, 0, 0] : [result, this.rateCount, 12_001];
+    return result === 5
+      ? [5, 0, 0, 0, 0, 0]
+      : [
+          result,
+          this.rateCount,
+          12_001,
+          this.sandboxRateCount,
+          this.sandboxResetInMs,
+          this.retryResetInMs ||
+            (result === 1 ? 12_001 : result === 6 ? this.sandboxResetInMs : 0),
+        ];
   }
 }
 
@@ -92,16 +109,17 @@ describe('RedisGradedAdmission', () => {
     expect(redis.calls).toHaveLength(1);
     expect(redis.calls[0]).toMatchObject({
       script: GRADED_ADMISSION_SCRIPT,
-      numberOfKeys: 5,
+      numberOfKeys: 6,
     });
-    expect(redis.calls[0]?.args.slice(0, 5)).toEqual([
-      'aihub:v2:rl:ak_1',
+    expect(redis.calls[0]?.args.slice(0, 6)).toEqual([
+      organizationRateLimitKey('org_1'),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:first$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:repeats$/),
       expect.stringMatching(/^aihub:v1:org-retry:\{[0-9a-f]{64}\}:seen$/),
       'aihub:v1:quota:org_1:2026-06',
+      sandboxApiKeyRateLimitKey('ak_1'),
     ]);
-    expect(redis.calls[0]?.args.slice(5)).toEqual([
+    expect(redis.calls[0]?.args.slice(6)).toEqual([
       '60',
       '1',
       expect.any(String),
@@ -113,6 +131,8 @@ describe('RedisGradedAdmission', () => {
       '86460',
       '0.1',
       '100',
+      String(stableOffsetMs('org_1', 60_000)),
+      '',
       String(stableOffsetMs('ak_1', 60_000)),
     ]);
   });
@@ -133,7 +153,7 @@ describe('RedisGradedAdmission', () => {
       },
     });
 
-    expect(redis.calls[0]?.args.slice(9, 15)).toEqual([
+    expect(redis.calls[0]?.args.slice(10, 16)).toEqual([
       '7',
       '45000',
       '90',
@@ -169,6 +189,31 @@ describe('RedisGradedAdmission', () => {
     await expect(
       new RedisGradedAdmission(redis, () => NOW).consume(request),
     ).resolves.toMatchObject({ rate: { limit: 60, remaining: 0 } });
+  });
+
+  it('refuses on the Sandbox key cap without changing the Organization standing', async () => {
+    const redis = new FakeRedis();
+    redis.result = 6;
+    redis.rateCount = 2;
+    redis.sandboxRateCount = 6;
+    redis.sandboxResetInMs = 20_001;
+    redis.retryResetInMs = 20_001;
+
+    await expect(
+      new RedisGradedAdmission(
+        redis,
+        () => NOW,
+        () => 0.5,
+      ).consume({
+        ...request,
+        rateLimitRpm: 60,
+        sandboxRateLimitRpm: 5,
+      }),
+    ).resolves.toMatchObject({
+      stage: 'rate_limit',
+      retryAfterMs: 20_501,
+      rate: { limit: 60, remaining: 58, resetInMs: 12_001 },
+    });
   });
 
   it('tells rate-limited callers refused in the same millisecond different instants, never before the window resets', async () => {
@@ -207,7 +252,7 @@ describe('RedisGradedAdmission', () => {
     });
 
     expect(redis.calls).toHaveLength(1);
-    expect(redis.calls[0]?.args.slice(5)).toEqual([
+    expect(redis.calls[0]?.args.slice(6)).toEqual([
       '60',
       '0',
       '',
@@ -218,6 +263,8 @@ describe('RedisGradedAdmission', () => {
       '86400000',
       '86460',
       '0.1',
+      '',
+      String(stableOffsetMs('org_1', 60_000)),
       '',
       String(stableOffsetMs('ak_1', 60_000)),
     ]);
@@ -282,7 +329,7 @@ describe('RedisGradedAdmission', () => {
         quotaUnverified: true,
       });
       expect(redis.calls).toHaveLength(2);
-      expect(redis.calls[1]?.args.at(-2)).toBe('');
+      expect(redis.calls[1]?.args[16]).toBe('');
     },
   );
 

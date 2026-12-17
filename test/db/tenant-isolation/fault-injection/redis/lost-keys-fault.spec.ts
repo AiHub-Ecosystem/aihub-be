@@ -4,6 +4,7 @@ import type { GradedAdmissionRequest } from '@/modules/gateway/admission/applica
 import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
 import { RedisConcurrencyLimiter } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import { organizationRateLimitKey } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
@@ -165,10 +166,11 @@ describe('Redis keys lost under load', () => {
   it('reopens one allowance when its retained rate key is deleted', async () => {
     const [seconds, micros] = await raw.time();
     const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+    const organizationId = ORGANIZATION_A;
     let apiKeyId: string;
     do {
       apiKeyId = `ak_${randomUUID()}`;
-    } while (rateLimitWindow(apiKeyId, now).resetInMs < 30_000);
+    } while (rateLimitWindow(organizationId, now).resetInMs < 30_000);
     const fixedMinute = new RedisGradedAdmission(
       gatewayRedis,
       () => now,
@@ -177,10 +179,11 @@ describe('Redis keys lost under load', () => {
       new RedisQuotaSeeder(gatewayRedis, { billableCount: async () => 0 }),
     );
     const limited = request({
+      organizationId,
       apiKeyId,
       rateLimitRpm: 10,
     });
-    const rateKey = `aihub:v2:rl:${limited.apiKeyId}`;
+    const rateKey = organizationRateLimitKey(organizationId);
 
     const admitted: string[] = [];
     for (let index = 0; index < 30; index += 1) {

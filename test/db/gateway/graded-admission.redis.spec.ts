@@ -7,6 +7,10 @@ import {
   GRADED_ADMISSION_SCRIPT,
   RedisGradedAdmission,
 } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
+import {
+  organizationRateLimitKey,
+  sandboxApiKeyRateLimitKey,
+} from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
@@ -231,9 +235,12 @@ describe('graded admission script on a real Redis', () => {
       code: 'REDIS_UNAVAILABLE',
     });
 
-    await expect(redis.keys(`aihub:v2:rl:${input.apiKeyId}`)).resolves.toEqual(
-      [],
-    );
+    await expect(
+      redis.exists(organizationRateLimitKey(input.organizationId)),
+    ).resolves.toBe(0);
+    await expect(
+      redis.exists(sandboxApiKeyRateLimitKey(input.apiKeyId)),
+    ).resolves.toBe(0);
     await expect(
       redis.exists(`${retryPrefix(input.organizationId)}:first`),
     ).resolves.toBe(0);
@@ -275,11 +282,12 @@ describe('graded admission retry ledger', () => {
   function scriptKeys(organizationId: string, apiKeyId: string): string[] {
     const prefix = retryPrefix(organizationId);
     return [
-      `aihub:v2:rl:${apiKeyId}`,
+      organizationRateLimitKey(organizationId),
       `${prefix}:first`,
       `${prefix}:repeats`,
       `${prefix}:seen`,
       quotaKey(organizationId),
+      sandboxApiKeyRateLimitKey(apiKeyId),
     ];
   }
 
@@ -292,7 +300,7 @@ describe('graded admission retry ledger', () => {
     const policy = ORGANIZATION_RETRY_BUDGET_POLICY;
     return client.evalNumbers(
       GRADED_ADMISSION_SCRIPT,
-      5,
+      6,
       ...keys,
       '1000',
       '1',
@@ -304,6 +312,8 @@ describe('graded admission retry ledger', () => {
       String(policy.retentionMs),
       String(policy.retentionTtlSeconds),
       String(policy.repeatAllowanceRatio),
+      '',
+      '0',
       '',
       '0',
     );

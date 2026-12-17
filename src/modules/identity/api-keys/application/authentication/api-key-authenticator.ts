@@ -9,6 +9,7 @@ import {
   entitlementOfScope,
   isApiKeyFormat,
 } from '@/modules/identity/api-keys/domain/api-key';
+import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import {
   API_KEY_LAST_USED_THROTTLE_MS,
   type ApiKeyAuthenticatorPort,
@@ -209,6 +210,14 @@ export class ApiKeyAuthenticator implements ApiKeyAuthenticatorPort {
       environment: credentials.environment,
       scopes: effectiveScopes(record),
       rateLimitRpm: record.rateLimitRpm,
+      ...(credentials.environment === 'sandbox'
+        ? {
+            sandboxRateLimitRpm: Math.min(
+              record.rateLimitRpm,
+              SANDBOX_API_KEY_RATE_LIMIT_RPM,
+            ),
+          }
+        : {}),
       maxConcurrent: record.maxConcurrent,
       monthlyRequestQuota: record.monthlyRequestQuota,
       hardStopOnQuota: record.hardStopOnQuota,

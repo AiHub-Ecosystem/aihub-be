@@ -6,19 +6,18 @@ import type { RateLimitDecision, RateLimitStanding } from './rate-limiter.port';
 export const RATE_WINDOW_MS = 60_000;
 
 export interface RateLimitWindow {
-  /** The fixed window's number. */
+  /** The fixed window's number for this rate-limit scope. */
   readonly index: number;
-  /** Time until this key's window resets, in `(0, RATE_WINDOW_MS]`. */
+  /** Time until this scope's window resets, in `(0, RATE_WINDOW_MS]`. */
   readonly resetInMs: number;
 }
 
 /**
- * Every API key keeps a fixed one-minute window, but each key's windows start
- * at its own offset into the minute, so keys do not all reset, and their
- * refused callers do not all return, at the top of the minute (#403).
+ * A rate-limit scope's fixed one-minute windows start at its own stable offset,
+ * so Organizations do not all reset, and return, at the top of the minute.
  */
-export function rateLimitWindow(keyId: string, now: number): RateLimitWindow {
-  const shifted = now - stableOffsetMs(keyId, RATE_WINDOW_MS);
+export function rateLimitWindow(scopeId: string, now: number): RateLimitWindow {
+  const shifted = now - stableOffsetMs(scopeId, RATE_WINDOW_MS);
   const index = Math.floor(shifted / RATE_WINDOW_MS);
   return {
     index,
@@ -26,7 +25,7 @@ export function rateLimitWindow(keyId: string, now: number): RateLimitWindow {
   };
 }
 
-/** What a key has left of its window after `count` requests in it. */
+/** What a rate-limit scope has left of its window after `count` requests. */
 export function rateLimitStanding(
   limit: number,
   count: number,

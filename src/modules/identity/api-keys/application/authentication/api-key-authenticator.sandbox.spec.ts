@@ -8,6 +8,32 @@ import {
 import { AUTH_FAILURE_LIMIT } from './api-key-authenticator';
 
 describe('ApiKeyAuthenticator', () => {
+  it('keeps the Organization RPM and exposes the Sandbox per-key cap separately', async () => {
+    const { authenticator } = createAuthenticator({
+      ...activeRecord,
+      allowedEnvironments: ['sandbox', 'production'],
+    });
+
+    await expect(
+      authenticator.authenticate({
+        value: VALID_KEY,
+        environment: 'sandbox',
+        clientIp: '203.0.113.10',
+      }),
+    ).resolves.toMatchObject({
+      rateLimitRpm: 600,
+      sandboxRateLimitRpm: 5,
+    });
+
+    const productionKey = await authenticator.authenticate({
+      value: VALID_KEY,
+      environment: 'production',
+      clientIp: '203.0.113.10',
+    });
+    expect(productionKey.rateLimitRpm).toBe(600);
+    expect(productionKey).not.toHaveProperty('sandboxRateLimitRpm');
+  });
+
   it('reads Sandbox keys from Postgres on every request without reading or populating the key cache', async () => {
     const { authenticator, repository, cache, failures } = createAuthenticator({
       ...activeRecord,

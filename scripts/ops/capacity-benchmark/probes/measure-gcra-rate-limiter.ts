@@ -14,7 +14,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import Redis from 'ioredis';
 
-import type { RateLimiterPort } from '@/modules/gateway/admission/application/rate-limiter.port';
+import type {
+  RateLimitRequest,
+  RateLimiterPort,
+} from '@/modules/gateway/admission/application/rate-limiter.port';
 import {
   GCRA_SCRIPT_RECOVERY_MIN_BUDGET_MS,
   REDIS_GCRA_RATE_LIMIT_SCRIPT_SHA,
@@ -25,6 +28,7 @@ import {
 import {
   type RedisRateLimitClient,
   RedisRateLimiter,
+  organizationRateLimitKey,
 } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import { integerArrayReply } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
@@ -34,6 +38,8 @@ const OWNED_PATTERNS = [
   'aihub:eval:gcra:rl:*',
   'aihub:v2:rl:gcra-eval:*',
   'aihub:v2:rl:p:*',
+  'aihub:v3:rl:org:gcra-eval:*',
+  'aihub:v3:rl:org:p:*',
 ] as const;
 
 const MEMORY_KEYS = 2_000;
@@ -95,6 +101,17 @@ function fixedWindowClient(redis: Redis): RedisRateLimitClient {
       integerArrayReply(
         await redis.eval(script, numberOfKeys, ...args.map(String)),
       ),
+  };
+}
+
+function requestForOrganization(
+  organizationId: string,
+  rateLimitRpm: number,
+): RateLimitRequest {
+  return {
+    organizationId,
+    apiKeyId: `ak_${organizationId}`,
+    rateLimitRpm,
   };
 }
 
@@ -189,12 +206,12 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
     const limiter = new RedisGcraRateLimiter(gcraClient(redis), () => 0);
     let lastRemaining = -1;
     for (let index = 0; index < 60; index += 1) {
-      const decision = await limiter.consume({ keyId, limit: 60 });
+      const decision = await limiter.consume(requestForOrganization(keyId, 60));
       check(decision.allowed, `burst request ${index} should be admitted`);
       lastRemaining = decision.standing?.remaining ?? -1;
     }
     check(lastRemaining === 0, 'burst should leave zero immediate capacity');
-    const refused = await limiter.consume({ keyId, limit: 60 });
+    const refused = await limiter.consume(requestForOrganization(keyId, 60));
     check(!refused.allowed, '61st request should be refused');
     check(
       refused.retryAfterMs !== undefined &&
@@ -216,7 +233,7 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
     );
     // real-timer-ok: the Redis clock advances one 1 s emission interval in real time
     await delay(1_050);
-    const afterWait = await limiter.consume({ keyId, limit: 60 });
+    const afterWait = await limiter.consume(requestForOrganization(keyId, 60));
     check(afterWait.allowed, 'request after one interval should be admitted');
     passed.push(
       'burst: 60 admitted, 61st refused with a wait inside one 1,000 ms interval, admitted again after 1,050 ms real time',
@@ -227,10 +244,22 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
   {
     const keyId = 'gcra-eval:trace:weighted';
     const limiter = new RedisGcraRateLimiter(gcraClient(redis), () => 0);
-    const first = await limiter.consume({ keyId, limit: 5, costUnits: 2 });
-    const second = await limiter.consume({ keyId, limit: 5, costUnits: 2 });
-    const third = await limiter.consume({ keyId, limit: 5, costUnits: 2 });
-    const fourth = await limiter.consume({ keyId, limit: 5, costUnits: 1 });
+    const first = await limiter.consume({
+      ...requestForOrganization(keyId, 5),
+      costUnits: 2,
+    });
+    const second = await limiter.consume({
+      ...requestForOrganization(keyId, 5),
+      costUnits: 2,
+    });
+    const third = await limiter.consume({
+      ...requestForOrganization(keyId, 5),
+      costUnits: 2,
+    });
+    const fourth = await limiter.consume({
+      ...requestForOrganization(keyId, 5),
+      costUnits: 1,
+    });
     check(first.allowed && second.allowed, 'two cost-2 requests should fit');
     check(
       !third.allowed &&
@@ -255,10 +284,10 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
       const second = new RedisGcraRateLimiter(gcraClient(secondRedis), () => 0);
       const decisions = await Promise.all([
         ...Array.from({ length: 100 }, async () =>
-          first.consume({ keyId, limit: 60 }),
+          first.consume(requestForOrganization(keyId, 60)),
         ),
         ...Array.from({ length: 100 }, async () =>
-          second.consume({ keyId, limit: 60 }),
+          second.consume(requestForOrganization(keyId, 60)),
         ),
       ]);
       const admitted = decisions.filter((decision) => decision.allowed).length;
@@ -275,10 +304,10 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
       );
       const fixedDecisions = await Promise.all([
         ...Array.from({ length: 100 }, async () =>
-          fixedFirst.consume({ keyId: fixedKeyId, limit: 60 }),
+          fixedFirst.consume(requestForOrganization(fixedKeyId, 60)),
         ),
         ...Array.from({ length: 100 }, async () =>
-          fixedSecond.consume({ keyId: fixedKeyId, limit: 60 }),
+          fixedSecond.consume(requestForOrganization(fixedKeyId, 60)),
         ),
       ]);
       const fixedAdmitted = fixedDecisions.filter(
@@ -305,7 +334,7 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
       !(await scriptLoaded(redis, REDIS_GCRA_RATE_LIMIT_SCRIPT_SHA)),
       'script cache should be empty after SCRIPT FLUSH',
     );
-    const recovered = await limiter.consume({ keyId, limit: 600 });
+    const recovered = await limiter.consume(requestForOrganization(keyId, 600));
     check(
       recovered.allowed,
       'request should recover from a flushed script cache',
@@ -319,8 +348,7 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
     let deadlineError: unknown;
     try {
       await limiter.consume({
-        keyId,
-        limit: 600,
+        ...requestForOrganization(keyId, 600),
         deadlineMs: Date.now() + GCRA_SCRIPT_RECOVERY_MIN_BUDGET_MS - 100,
       });
     } catch (error) {
@@ -337,7 +365,9 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
       !(await scriptLoaded(redis, REDIS_GCRA_RATE_LIMIT_SCRIPT_SHA)),
       'no recovery EVAL should run when the deadline budget is too small',
     );
-    const recoveredAgain = await limiter.consume({ keyId, limit: 600 });
+    const recoveredAgain = await limiter.consume(
+      requestForOrganization(keyId, 600),
+    );
     check(
       recoveredAgain.allowed,
       'a later request should recover without a deadline',
@@ -362,7 +392,9 @@ async function runTraceChecks(url: string, redis: Redis): Promise<string[]> {
       const limiter = new RedisGcraRateLimiter(gcraClient(deadRedis), () => 0);
       let unavailable: unknown;
       try {
-        await limiter.consume({ keyId: 'gcra-eval:trace:down', limit: 600 });
+        await limiter.consume(
+          requestForOrganization('gcra-eval:trace:down', 600),
+        );
       } catch (error) {
         unavailable = error;
       }
@@ -414,7 +446,9 @@ async function runSequentialPass(
   const started = performance.now();
   for (const keyId of keyIds) {
     const callStarted = performance.now();
-    const decision = await limiter.consume({ keyId, limit });
+    const decision = await limiter.consume(
+      requestForOrganization(keyId, limit),
+    );
     samples.push(performance.now() - callStarted);
     if (decision.allowed) allowed += 1;
     else refused += 1;
@@ -474,7 +508,9 @@ async function runConcurrentPass(
       const keyId = keyIds[index];
       if (keyId === undefined) return;
       const callStarted = performance.now();
-      const decision = await limiter.consume({ keyId, limit });
+      const decision = await limiter.consume(
+        requestForOrganization(keyId, limit),
+      );
       samples.push(performance.now() - callStarted);
       if (decision.allowed) allowed += 1;
       else refused += 1;
@@ -561,7 +597,7 @@ async function measureMemory(
     for (let count = 0; count < requests; count += 1) {
       // Limit 2 rpm (T = 30 s): a GCRA key with one request lives 30 s, long
       // enough to finish populating and measuring the whole key set.
-      await limiter.consume({ keyId: keyIdFor(index), limit: 2 });
+      await limiter.consume(requestForOrganization(keyIdFor(index), 2));
     }
   }
   const usedAfter = Number(
@@ -571,7 +607,9 @@ async function measureMemory(
   for (let index = 0; index < MEMORY_KEYS; index += 1) {
     const keyId = keyIdFor(index);
     const redisKey =
-      label === 'fixed' ? `aihub:v2:rl:${keyId}` : gcraRateLimitKey(keyId);
+      label === 'fixed'
+        ? organizationRateLimitKey(keyId)
+        : gcraRateLimitKey(keyId);
     pipeline.memory('USAGE', redisKey);
   }
   const replies = await pipeline.exec();
@@ -591,7 +629,7 @@ async function measureMemory(
   const sampleKeyId = keyIdFor(1);
   const sampleRedisKey =
     label === 'fixed'
-      ? `aihub:v2:rl:${sampleKeyId}`
+      ? organizationRateLimitKey(sampleKeyId)
       : gcraRateLimitKey(sampleKeyId);
   const sampleTtl = await redis.ttl(sampleRedisKey);
   return {

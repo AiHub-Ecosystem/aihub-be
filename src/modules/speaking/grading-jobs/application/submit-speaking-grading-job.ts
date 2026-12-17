@@ -134,6 +134,9 @@ export class SubmitSpeakingGradingJob {
     const admissionInput: AdmitGradedRequestInput = {
       apiKeyId: authenticated.apiKeyId,
       rateLimitRpm: authenticated.rateLimitRpm,
+      ...(authenticated.sandboxRateLimitRpm === undefined
+        ? {}
+        : { sandboxRateLimitRpm: authenticated.sandboxRateLimitRpm }),
       organizationId: owner.organizationId,
       requestId: context.requestId,
       operation: 'speaking.v2.question-grading',

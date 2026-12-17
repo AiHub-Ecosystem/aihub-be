@@ -20,9 +20,10 @@ describe('rate clock worker', () => {
       const command: unknown = JSON.parse(line);
       if (!Array.isArray(command)) throw new Error('Invalid worker command');
       const fields: readonly unknown[] = command;
-      const [keyId, path, clock] = fields;
+      const [organizationId, apiKeyId, path, clock] = fields;
       if (
-        typeof keyId !== 'string' ||
+        typeof organizationId !== 'string' ||
+        typeof apiKeyId !== 'string' ||
         typeof clock !== 'number' ||
         (path !== 'ordinary' && path !== 'graded')
       ) {
@@ -32,11 +33,15 @@ describe('rate clock worker', () => {
       try {
         const decision =
           path === 'ordinary'
-            ? await ordinary.consume({ keyId, limit: 4 })
-            : await graded.consume({
-                apiKeyId: keyId,
+            ? await ordinary.consume({
+                organizationId,
+                apiKeyId,
                 rateLimitRpm: 4,
-                organizationId: 'org_clock',
+              })
+            : await graded.consume({
+                apiKeyId,
+                rateLimitRpm: 4,
+                organizationId,
                 requestId: 'req_clock',
                 operation: 'writing.task1.grade',
                 monthlyRequestQuota: null,

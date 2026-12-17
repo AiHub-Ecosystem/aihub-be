@@ -53,19 +53,23 @@ describe('RedisGcraRateLimiter result boundary', () => {
     const client = new FakeScriptClient();
     const limiter = new RedisGcraRateLimiter(client, () => 0.5);
 
-    await expect(limiter.consume({ keyId: 'ak_1', limit: 5 })).resolves.toEqual(
-      {
-        allowed: true,
-        standing: { limit: 5, remaining: 4, resetInMs: 12_000 },
-      },
-    );
+    await expect(
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
+    ).resolves.toEqual({
+      allowed: true,
+      standing: { limit: 5, remaining: 4, resetInMs: 12_000 },
+    });
 
     expect(REDIS_GCRA_RATE_LIMIT_SCRIPT_SHA).toMatch(/^[0-9a-f]{40}$/u);
     expect(client.shaCalls).toEqual([
       {
         sha: REDIS_GCRA_RATE_LIMIT_SCRIPT_SHA,
         numberOfKeys: 1,
-        args: [gcraRateLimitKey('ak_1'), 12_000_000, 48_000_000, 1],
+        args: [gcraRateLimitKey('org_1'), 12_000_000, 48_000_000, 1],
       },
     ]);
     expect(client.evalCalls).toHaveLength(0);
@@ -77,7 +81,12 @@ describe('RedisGcraRateLimiter result boundary', () => {
     const limiter = new RedisGcraRateLimiter(client, () => 0.5);
 
     await expect(
-      limiter.consume({ keyId: 'ak_1', limit: 5, costUnits: 3 }),
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+        costUnits: 3,
+      }),
     ).resolves.toEqual({
       allowed: false,
       retryAfterMs: 12_500,
@@ -87,11 +96,19 @@ describe('RedisGcraRateLimiter result boundary', () => {
 
     const zero = new RedisGcraRateLimiter(client, () => 0);
     await expect(
-      zero.consume({ keyId: 'ak_1', limit: 5 }),
+      zero.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).resolves.toMatchObject({ retryAfterMs: 12_000 });
     const high = new RedisGcraRateLimiter(client, () => 0.999);
     await expect(
-      high.consume({ keyId: 'ak_1', limit: 5 }),
+      high.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).resolves.toMatchObject({ retryAfterMs: 12_999 });
   });
 
@@ -101,8 +118,9 @@ describe('RedisGcraRateLimiter result boundary', () => {
       const client = new FakeScriptClient();
       await expect(
         new RedisGcraRateLimiter(client).consume({
-          keyId: 'ak_1',
-          limit: 5,
+          organizationId: 'org_1',
+          apiKeyId: 'ak_1',
+          rateLimitRpm: 5,
           costUnits,
         }),
       ).rejects.toThrow(RangeError);
@@ -117,11 +135,23 @@ describe('RedisGcraRateLimiter result boundary', () => {
       [0, 1, 0, 1],
     ];
     const limiter = new RedisGcraRateLimiter(client, () => 0);
-    await expect(limiter.consume({ keyId: 'a', limit: 5 })).resolves.toEqual({
+    await expect(
+      limiter.consume({
+        organizationId: 'org_a',
+        apiKeyId: 'ak_a',
+        rateLimitRpm: 5,
+      }),
+    ).resolves.toEqual({
       allowed: true,
       standing: { limit: 5, remaining: 5, resetInMs: 60_000 },
     });
-    await expect(limiter.consume({ keyId: 'a', limit: 5 })).resolves.toEqual({
+    await expect(
+      limiter.consume({
+        organizationId: 'org_a',
+        apiKeyId: 'ak_a',
+        rateLimitRpm: 5,
+      }),
+    ).resolves.toEqual({
       allowed: false,
       retryAfterMs: 1,
       standing: { limit: 5, remaining: 0, resetInMs: 1 },
@@ -154,8 +184,9 @@ describe('RedisGcraRateLimiter result boundary', () => {
       client.defaultSha = reply;
       await expect(
         new RedisGcraRateLimiter(client, () => 0).consume({
-          keyId: 'ak_1',
-          limit: 5,
+          organizationId: 'org_1',
+          apiKeyId: 'ak_1',
+          rateLimitRpm: 5,
         }),
       ).rejects.toMatchObject({
         code: 'REDIS_UNAVAILABLE',
@@ -169,8 +200,9 @@ describe('RedisGcraRateLimiter result boundary', () => {
   it('fails closed when no Redis client is configured', async () => {
     await expect(
       new RedisGcraRateLimiter(undefined).consume({
-        keyId: 'ak_1',
-        limit: 5,
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
       }),
     ).rejects.toMatchObject({
       code: 'REDIS_UNAVAILABLE',
@@ -194,20 +226,28 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
     );
 
     await expect(
-      limiter.consume({ keyId: 'ak_1', limit: 5 }),
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).resolves.toMatchObject({ allowed: true });
     expect(client.shaCalls).toHaveLength(1);
     expect(client.evalCalls).toEqual([
       {
         script: REDIS_GCRA_RATE_LIMIT_SCRIPT,
         numberOfKeys: 1,
-        args: [gcraRateLimitKey('ak_1'), 12_000_000, 48_000_000, 1],
+        args: [gcraRateLimitKey('org_1'), 12_000_000, 48_000_000, 1],
       },
     ]);
     expect(logger.warn).not.toHaveBeenCalled();
 
     await expect(
-      limiter.consume({ keyId: 'ak_1', limit: 5 }),
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).resolves.toMatchObject({ allowed: true });
     expect(client.shaCalls).toHaveLength(2);
     expect(client.evalCalls).toHaveLength(1);
@@ -229,8 +269,9 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
           () => 0,
           () => now,
         ).consume({
-          keyId: 'ak_1',
-          limit: 5,
+          organizationId: 'org_1',
+          apiKeyId: 'ak_1',
+          rateLimitRpm: 5,
           deadlineMs: now + remaining,
         }),
       ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
@@ -249,8 +290,9 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
         () => 0,
         () => now,
       ).consume({
-        keyId: 'ak_1',
-        limit: 5,
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
         deadlineMs: now + GCRA_SCRIPT_RECOVERY_MIN_BUDGET_MS,
       }),
     ).resolves.toMatchObject({ allowed: true });
@@ -263,8 +305,9 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
     client.evalResults = [new Error('Connection is closed')];
     await expect(
       new RedisGcraRateLimiter(client, () => 0).consume({
-        keyId: 'ak_1',
-        limit: 5,
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
       }),
     ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
     expect(client.shaCalls).toHaveLength(1);
@@ -277,8 +320,9 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
     client.defaultEval = [1, 0, 1];
     await expect(
       new RedisGcraRateLimiter(client, () => 0).consume({
-        keyId: 'ak_1',
-        limit: 5,
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
       }),
     ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
     expect(client.evalCalls).toHaveLength(1);
@@ -295,8 +339,9 @@ describe('RedisGcraRateLimiter script-cache recovery', () => {
       client.shaResults = [failure];
       await expect(
         new RedisGcraRateLimiter(client, () => 0).consume({
-          keyId: 'ak_1',
-          limit: 5,
+          organizationId: 'org_1',
+          apiKeyId: 'ak_1',
+          rateLimitRpm: 5,
         }),
       ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
       expect(client.shaCalls).toHaveLength(1);
@@ -325,20 +370,32 @@ describe('RedisGcraRateLimiter health reporting', () => {
 
     for (let index = 0; index < 2; index += 1) {
       await expect(
-        limiter.consume({ keyId: 'ak_1', limit: 5 }),
+        limiter.consume({
+          organizationId: 'org_1',
+          apiKeyId: 'ak_1',
+          rateLimitRpm: 5,
+        }),
       ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
     }
     expect(logger.warn).toHaveBeenCalledTimes(1);
 
     unavailable = false;
     await expect(
-      limiter.consume({ keyId: 'ak_1', limit: 5 }),
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).resolves.toMatchObject({ allowed: true });
     expect(logger.log).toHaveBeenCalledTimes(1);
 
     unavailable = true;
     await expect(
-      limiter.consume({ keyId: 'ak_1', limit: 5 }),
+      limiter.consume({
+        organizationId: 'org_1',
+        apiKeyId: 'ak_1',
+        rateLimitRpm: 5,
+      }),
     ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
     expect(logger.warn).toHaveBeenCalledTimes(2);
   });

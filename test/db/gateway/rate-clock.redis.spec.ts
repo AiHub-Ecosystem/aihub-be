@@ -5,11 +5,17 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { rateLimitWindow } from '@/modules/gateway/admission/application/rate-limit-window';
+import { organizationRateLimitKey } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import { createSandboxTestRedis } from '../shared/database';
 
 async function startWorker(): Promise<{
   child: ChildProcess;
-  consume(key: string, path: string, clock: number): Promise<unknown>;
+  consume(
+    organizationId: string,
+    apiKeyId: string,
+    path: string,
+    clock: number,
+  ): Promise<unknown>;
 }> {
   const child = spawn(
     process.execPath,
@@ -58,7 +64,7 @@ async function startWorker(): Promise<{
   }
   return {
     child,
-    consume(key, path, clock) {
+    consume(organizationId, apiKeyId, path, clock) {
       return new Promise((resolve, reject) => {
         if (child.exitCode !== null || child.signalCode !== null) {
           reject(new Error('Rate worker is not running'));
@@ -77,7 +83,9 @@ async function startWorker(): Promise<{
           clearTimeout(timer);
           reject(error);
         };
-        child.stdin?.write(`${JSON.stringify([key, path, clock])}\n`);
+        child.stdin?.write(
+          `${JSON.stringify([organizationId, apiKeyId, path, clock])}\n`,
+        );
       });
     },
   };
@@ -93,17 +101,20 @@ describe('shared rate windows with divergent application clocks', () => {
     return Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
   }
 
-  async function keyInWindow(min: number, max = 60_000): Promise<string> {
+  async function organizationInWindow(
+    min: number,
+    max = 60_000,
+  ): Promise<string> {
     const now = await clock();
-    let key: string;
+    let organizationId: string;
     do {
-      key = `ak_clock_${randomUUID()}`;
+      organizationId = `org_clock_${randomUUID()}`;
     } while (
-      rateLimitWindow(key, now).resetInMs < min ||
-      rateLimitWindow(key, now).resetInMs > max
+      rateLimitWindow(organizationId, now).resetInMs < min ||
+      rateLimitWindow(organizationId, now).resetInMs > max
     );
-    keys.push(`aihub:v2:rl:${key}`);
-    return key;
+    keys.push(organizationRateLimitKey(organizationId));
+    return organizationId;
   }
 
   beforeAll(async () => {
@@ -127,14 +138,25 @@ describe('shared rate windows with divergent application clocks', () => {
     if (first === undefined || second === undefined)
       throw new Error('Workers missing');
     expect(first.child.pid).not.toBe(second.child.pid);
-    const key = await keyInWindow(30_000);
+    const organizationId = await organizationInWindow(30_000);
+    const apiKeyIds = [`ak_clock_${randomUUID()}`, `ak_clock_${randomUUID()}`];
     const now = await clock();
     const answers: unknown[] = [];
     for (let index = 0; index < 4; index += 1) {
       answers.push(
         ...(await Promise.all([
-          first.consume(key, 'ordinary', now - 180_000 + index * 60_000),
-          second.consume(key, 'graded', now + 180_000 - index * 60_000),
+          first.consume(
+            organizationId,
+            apiKeyIds[index % 2] ?? 'ak_clock_missing',
+            'ordinary',
+            now - 180_000 + index * 60_000,
+          ),
+          second.consume(
+            organizationId,
+            apiKeyIds[(index + 1) % 2] ?? 'ak_clock_missing',
+            'graded',
+            now + 180_000 - index * 60_000,
+          ),
         ])),
       );
     }
@@ -146,10 +168,19 @@ describe('shared rate windows with divergent application clocks', () => {
           ('stage' in answer && answer.stage === 'admitted')),
     );
     expect(admitted).toHaveLength(4);
+
+    await expect(
+      first.consume(organizationId, 'ak_clock_third', 'ordinary', now),
+    ).resolves.toMatchObject({ allowed: false });
+    const otherOrganization = await organizationInWindow(30_000);
+    await expect(
+      second.consume(otherOrganization, 'ak_clock_other', 'graded', now),
+    ).resolves.toMatchObject({ stage: 'admitted' });
   });
 
   it('returns Redis reset durations and additive refusal jitter on both paths', async () => {
-    const key = await keyInWindow(30_000);
+    const organizationId = await organizationInWindow(30_000);
+    const apiKeyId = `ak_clock_${randomUUID()}`;
     const refusals: { retry: number; reset: number }[] = [];
     for (let index = 0; index < 8; index += 1) {
       const worker = workers[index % 2];
@@ -157,7 +188,8 @@ describe('shared rate windows with divergent application clocks', () => {
       const path = index % 2 === 0 ? 'ordinary' : 'graded';
       const before = await clock();
       const answer = await worker.consume(
-        key,
+        organizationId,
+        apiKeyId,
         path,
         before + (index % 2 === 0 ? -180_000 : 180_000),
       );
@@ -178,10 +210,10 @@ describe('shared rate windows with divergent application clocks', () => {
       )
         throw new Error('Missing reset');
       expect(standing.resetInMs).toBeGreaterThanOrEqual(
-        rateLimitWindow(key, after).resetInMs,
+        rateLimitWindow(organizationId, after).resetInMs,
       );
       expect(standing.resetInMs).toBeLessThanOrEqual(
-        rateLimitWindow(key, before).resetInMs,
+        rateLimitWindow(organizationId, before).resetInMs,
       );
       if (index >= 4) {
         if (
@@ -203,23 +235,24 @@ describe('shared rate windows with divergent application clocks', () => {
   });
 
   it('opens the next allowance only after a real Redis boundary', async () => {
-    const key = await keyInWindow(1_500, 2_500);
+    const organizationId = await organizationInWindow(1_500, 2_500);
+    const apiKeyId = `ak_clock_${randomUUID()}`;
     const worker = workers[0];
     if (worker === undefined) throw new Error('Worker missing');
     const now = await clock();
     for (let index = 0; index < 4; index += 1) {
-      await expect(worker.consume(key, 'ordinary', now)).resolves.toMatchObject(
-        { allowed: true },
-      );
+      await expect(
+        worker.consume(organizationId, apiKeyId, 'ordinary', now),
+      ).resolves.toMatchObject({ allowed: true });
     }
     await expect(
-      worker.consume(key, 'graded', now + 600_000),
+      worker.consume(organizationId, apiKeyId, 'graded', now + 600_000),
     ).resolves.toMatchObject({ stage: 'rate_limit' });
-    const reset = rateLimitWindow(key, await clock()).resetInMs;
+    const reset = rateLimitWindow(organizationId, await clock()).resetInMs;
     // real-timer-ok: only elapsed Redis time can prove a genuine authoritative reset
     await new Promise((resolve) => setTimeout(resolve, reset + 25));
     await expect(
-      worker.consume(key, 'graded', now - 600_000),
+      worker.consume(organizationId, apiKeyId, 'graded', now - 600_000),
     ).resolves.toMatchObject({ stage: 'admitted', rate: { remaining: 3 } });
   });
 
@@ -228,13 +261,14 @@ describe('shared rate windows with divergent application clocks', () => {
     async (path) => {
       const worker = workers[0];
       if (worker === undefined) throw new Error('Worker missing');
-      const key = await keyInWindow(30_000);
-      const rateKey = `aihub:v2:rl:${key}`;
+      const organizationId = await organizationInWindow(30_000);
+      const apiKeyId = `ak_clock_${randomUUID()}`;
+      const rateKey = organizationRateLimitKey(organizationId);
       for (const count of ['bad', '-1', '0', '1.5', '9007199254740991']) {
         await redis.hset(rateKey, 'window', '1', 'count', count);
         await redis.expire(rateKey, 120);
         await expect(
-          worker.consume(key, path, await clock()),
+          worker.consume(organizationId, apiKeyId, path, await clock()),
         ).resolves.toMatchObject({
           code: 'REDIS_UNAVAILABLE',
           httpStatus: 503,
@@ -242,7 +276,7 @@ describe('shared rate windows with divergent application clocks', () => {
         });
         expect(await redis.hget(rateKey, 'count')).toBe(count);
       }
-      const window = rateLimitWindow(key, await clock()).index;
+      const window = rateLimitWindow(organizationId, await clock()).index;
       for (const state of [
         { fields: { window: String(window + 1), count: '1' }, ttl: true },
         { fields: { count: '1' }, ttl: true },
@@ -252,7 +286,7 @@ describe('shared rate windows with divergent application clocks', () => {
         await redis.hset(rateKey, state.fields);
         if (state.ttl) await redis.expire(rateKey, 120);
         await expect(
-          worker.consume(key, path, await clock()),
+          worker.consume(organizationId, apiKeyId, path, await clock()),
         ).resolves.toMatchObject({
           code: 'REDIS_UNAVAILABLE',
           retryable: true,
@@ -262,11 +296,11 @@ describe('shared rate windows with divergent application clocks', () => {
       await redis.del(rateKey);
       await redis.set(rateKey, 'wrong-type', 'EX', 120);
       await expect(
-        worker.consume(key, path, await clock()),
+        worker.consume(organizationId, apiKeyId, path, await clock()),
       ).resolves.toMatchObject({ code: 'REDIS_UNAVAILABLE', retryable: true });
       await redis.del(rateKey);
       await expect(
-        worker.consume(key, path, await clock()),
+        worker.consume(organizationId, apiKeyId, path, await clock()),
       ).resolves.toMatchObject(
         path === 'ordinary' ? { allowed: true } : { stage: 'admitted' },
       );

@@ -1,17 +1,18 @@
 # ADR-0269: Defer GCRA for Gateway rate limiting
 
-- Status: Accepted — GCRA deferred pending a measured boundary-burst need or a rate-limit state redesign
+- Status: Accepted — GCRA deferred pending a measured boundary-burst need or a rate-limit state redesign; fixed-window scope amended by ADR-0255 (#2419)
 - Date: 2026-12-16
 - Related issue: [#1032](https://github.com/AiHub-Ecosystem/aihub-be/issues/1032)
-- Related: [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0113](0113-organization-and-service-retry-budgets.md), [ADR-0116](0116-post-result-grading-completion-timing.md), [ADR-0192](0192-gateway-multi-instance-admission.md), [ADR-0228](0228-gateway-rate-window-clock-and-format-cutover.md), [#1216](https://github.com/AiHub-Ecosystem/aihub-be/issues/1216), [#1266](https://github.com/AiHub-Ecosystem/aihub-be/issues/1266), [GCRA evaluation](../operations/gcra-evaluation.md)
+- Related: [ADR-0057](0057-graded-request-order-is-a-declared-contract.md), [ADR-0113](0113-organization-and-service-retry-budgets.md), [ADR-0116](0116-post-result-grading-completion-timing.md), [ADR-0192](0192-gateway-multi-instance-admission.md), [ADR-0228](0228-gateway-rate-window-clock-and-format-cutover.md), [ADR-0255](0255-shared-capacity-across-organizations.md), [#1216](https://github.com/AiHub-Ecosystem/aihub-be/issues/1216), [#1266](https://github.com/AiHub-Ecosystem/aihub-be/issues/1266), [GCRA evaluation](../operations/gcra-evaluation.md)
 
 ## Context
 
-The Gateway rate limit uses a fixed 60-second window per API key, shifted by a
-stable per-key offset, evaluated against Redis `TIME` in one Lua execution
-(ADR-0192, ADR-0228). Requests can cluster around an individual key's window
-boundary, so up to twice the allowance can pass across adjacent windows; ADR-0228
-accepts that burst. Issue #1032 asked for an evaluation of Generic Cell Rate
+The Gateway commercial rate limit uses a fixed 60-second window per
+Organization, shifted by a stable per-Organization offset, evaluated against
+Redis `TIME` in one Lua execution (ADR-0192, ADR-0228, ADR-0255). Sandbox also
+keeps a separate 5-RPM cap per API key. Requests can cluster around an
+Organization's window boundary, so up to twice the allowance can pass across
+adjacent windows; ADR-0228 accepts that burst. Issue #1032 asked for an evaluation of Generic Cell Rate
 Algorithm (GCRA) scheduling as an alternative, with explicitly defined
 sustained-rate and burst semantics, deadline-safe Redis execution, deterministic
 traces and measurements against the current limiter before any customer-visible
@@ -31,7 +32,7 @@ defines GCRA in integer microseconds from Redis `TIME`: the emission interval is
 minute's `limit`, and a request of cost `c` is conforming only when
 `max(tat, now) + (c - 1) * T <= now + tolerance`. A refusal never advances the
 TAT, so repeated refusals cannot push out an admissible request. The Redis state
-is one string per API key holding the TAT, expiring at the TAT itself; once
+is one string per Organization holding the TAT, expiring at the TAT itself; once
 `now >= TAT` a missing key and a retained key evaluate identically, so expiry
 cannot reopen burst allowance early. Refusals keep the existing 0-999 ms jitter
 and retry hint shape.
@@ -70,7 +71,7 @@ Intel Xeon Platinum 8573C) against an isolated Redis 7.4.12 service container
   atomicity (200 concurrent requests admit exactly 60 for both formats),
   `NOSCRIPT` recovery, deadline refusal and fail-closed outage behaviour.
 
-The default burst `B = limit` preserves a key's ability to spend its full
+The default burst `B = limit` preserves an Organization's ability to spend its full
 one-minute allowance at once, the same instant capacity a fixed window has; it
 removes only the extra burst across a window boundary. A smoother steady pace
 would require lowering `B`, which would reduce customer-visible burst capacity

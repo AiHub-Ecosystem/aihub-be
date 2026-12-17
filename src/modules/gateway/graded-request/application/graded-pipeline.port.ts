@@ -21,6 +21,7 @@ export interface AuthenticatedApiKey {
   readonly environment: string;
   readonly scopes: readonly string[];
   readonly rateLimitRpm: number;
+  readonly sandboxRateLimitRpm?: number;
   readonly maxConcurrent: number;
   readonly monthlyRequestQuota: number | null;
   readonly hardStopOnQuota: boolean;

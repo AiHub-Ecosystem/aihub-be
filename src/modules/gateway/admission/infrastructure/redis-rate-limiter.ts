@@ -1,12 +1,15 @@
 import { Logger } from '@nestjs/common';
 
 import { AppError, internalError } from '@/common/errors/app-error';
-import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
+import {
+  jitteredRetryAfterMs,
+  outageRetryAfterMs,
+} from '@/common/errors/retry-jitter';
 import { stableOffsetMs } from '@/common/ids/stable-offset';
 import { RedisHealthReporter } from '@/common/redis/redis-health-reporter';
 import {
   RATE_WINDOW_MS,
-  rateLimitDecision,
+  rateLimitStanding,
 } from '@/modules/gateway/admission/application/rate-limit-window';
 import type {
   RateLimitDecision,
@@ -53,19 +56,35 @@ export class RedisRateLimiter implements RateLimiterPort {
 
     try {
       const reply = await client.evalNumbers(
-        `${REDIS_RATE_WINDOW}\nreturn {consume_rate(KEYS[1], tonumber(ARGV[1]))}`,
-        1,
-        rateLimitKey(request.keyId),
-        stableOffsetMs(request.keyId, RATE_WINDOW_MS),
+        REDIS_RATE_LIMIT_SCRIPT,
+        2,
+        organizationRateLimitKey(request.organizationId),
+        sandboxApiKeyRateLimitKey(request.apiKeyId),
+        String(stableOffsetMs(request.organizationId, RATE_WINDOW_MS)),
+        String(request.rateLimitRpm),
+        request.sandboxRateLimitRpm === undefined
+          ? ''
+          : String(request.sandboxRateLimitRpm),
+        String(stableOffsetMs(request.apiKeyId, RATE_WINDOW_MS)),
       );
-      const { count, resetInMs } = verifiedRateReply(reply);
+      const verified = verifiedStandaloneRateReply(reply, request);
       this.health.reportRecovered();
-      return rateLimitDecision(
-        request.limit,
-        count,
-        { resetInMs },
-        this.random,
-      );
+      return {
+        allowed: verified.retryReset === 0,
+        ...(verified.retryReset === 0
+          ? {}
+          : {
+              retryAfterMs: jitteredRetryAfterMs(
+                verified.retryReset,
+                this.random,
+              ),
+            }),
+        standing: rateLimitStanding(
+          request.rateLimitRpm,
+          verified.organizationCount,
+          { resetInMs: verified.organizationReset },
+        ),
+      };
     } catch (error) {
       this.health.reportDegraded(error);
       throw this.unavailableError(error);
@@ -117,8 +136,85 @@ local function consume_rate(key, offset)
 end
 `;
 
-export function rateLimitKey(keyId: string): string {
-  return `aihub:v2:rl:${keyId}`;
+export const REDIS_RATE_LIMIT_SCRIPT = `${REDIS_RATE_WINDOW}
+local organization_count, organization_reset = consume_rate(KEYS[1], tonumber(ARGV[1]))
+local sandbox_count = 0
+local sandbox_reset = 0
+local sandbox_limit = tonumber(ARGV[3])
+if sandbox_limit then
+  sandbox_count, sandbox_reset = consume_rate(KEYS[2], tonumber(ARGV[4]))
+end
+local retry_reset = 0
+if organization_count > tonumber(ARGV[2]) then
+  retry_reset = organization_reset
+end
+if sandbox_limit and sandbox_count > sandbox_limit and sandbox_reset > retry_reset then
+  retry_reset = sandbox_reset
+end
+return {organization_count, organization_reset, sandbox_count, sandbox_reset, retry_reset}
+`;
+
+export function organizationRateLimitKey(organizationId: string): string {
+  return `aihub:v3:rl:org:${organizationId}`;
+}
+
+/** Reuses the existing per-key bucket for the separate Sandbox ceiling. */
+export function sandboxApiKeyRateLimitKey(apiKeyId: string): string {
+  return `aihub:v2:rl:${apiKeyId}`;
+}
+
+function verifiedStandaloneRateReply(
+  reply: readonly number[],
+  request: RateLimitRequest,
+): {
+  organizationCount: number;
+  organizationReset: number;
+  retryReset: number;
+} {
+  const [
+    organizationCount,
+    organizationReset,
+    sandboxCount,
+    sandboxReset,
+    retryReset,
+  ] = reply;
+  if (
+    reply.length !== 5 ||
+    organizationCount === undefined ||
+    organizationReset === undefined ||
+    sandboxCount === undefined ||
+    sandboxReset === undefined ||
+    retryReset === undefined
+  ) {
+    throw internalError('Redis rate-window result is invalid');
+  }
+  const organization = verifiedRateReply([
+    organizationCount,
+    organizationReset,
+  ]);
+  let sandbox = { count: 0, resetInMs: 0 };
+  if (request.sandboxRateLimitRpm === undefined) {
+    if (sandboxCount !== 0 || sandboxReset !== 0) {
+      throw internalError('Unexpected Sandbox rate-window result');
+    }
+  } else {
+    sandbox = verifiedRateReply([sandboxCount, sandboxReset]);
+  }
+  const expectedRetryReset = Math.max(
+    organization.count > request.rateLimitRpm ? organization.resetInMs : 0,
+    request.sandboxRateLimitRpm !== undefined &&
+      sandbox.count > request.sandboxRateLimitRpm
+      ? sandbox.resetInMs
+      : 0,
+  );
+  if (retryReset !== expectedRetryReset) {
+    throw internalError('Redis rate-window result contradicts admission');
+  }
+  return {
+    organizationCount: organization.count,
+    organizationReset: organization.resetInMs,
+    retryReset,
+  };
 }
 
 export function verifiedRateReply(reply: readonly number[]): {

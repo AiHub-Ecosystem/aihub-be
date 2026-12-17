@@ -6,6 +6,7 @@ import type { RateLimitStanding } from './rate-limiter.port';
 export interface GradedAdmissionRequest {
   readonly apiKeyId: string;
   readonly rateLimitRpm: number;
+  readonly sandboxRateLimitRpm?: number;
   readonly organizationId: string;
   readonly requestId: string;
   readonly operation: OperationId;

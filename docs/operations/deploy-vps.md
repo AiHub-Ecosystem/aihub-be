@@ -3590,14 +3590,24 @@ Only use `rollback <tier>` after that tier has a successful blue-green deploy
 record in `releases.tsv`; the direct-Compose history above is not input to this
 helper.
 
-### Rate-counter format maintenance (#2243)
+### Rate-counter format maintenance (#2243, #2419)
 
 [ADR-0228](../adr/0228-gateway-rate-window-clock-and-format-cutover.md) changes
 Gateway rate counters from legacy per-window strings to stable hashes. Runtime
-images declare `io.aihub.rate-counter-format=2`; an unlabelled legacy image is
-format 1. Unknown labels are refused. Ordinary blue-green deployment and manual
-rollback refuse a format change unless the operator explicitly selects the
-maintenance procedure. Same-format releases keep the ordinary blue-green path.
+images declare `io.aihub.rate-counter-format`: format 1 is the unlabelled legacy
+counter, format 2 is the stable API-key hash, and format 3 is the stable
+Organization hash accepted by ADR-0255. The Sandbox 5-RPM key ceiling keeps its
+separate API-key bucket. Unknown labels are refused. Ordinary blue-green
+deployment and manual rollback refuse a format change unless the operator
+explicitly selects the maintenance procedure. Same-format releases keep the
+ordinary blue-green path.
+
+The format 2-to-3 transition does not merge old API-key counts: different keys
+have different window offsets, so their counts cannot be reconstructed as one
+Organization window. The gated 120-second Redis-time wait lets every outgoing
+counter expire before the new Organization bucket starts. Reopening therefore
+starts a fresh Organization window once; no manual Redis deletion or flush is
+part of the migration.
 
 After release authorization, sync both `blue-green-host.sh` and its sourced
 `rate-counter-cutover.sh`, together with the reviewed deployment inputs. From the

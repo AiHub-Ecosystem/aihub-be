@@ -190,6 +190,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       const requestedInput: AdmitGradedRequestInput = {
         apiKeyId: authenticated.apiKeyId,
         rateLimitRpm: authenticated.rateLimitRpm,
+        ...(authenticated.sandboxRateLimitRpm === undefined
+          ? {}
+          : { sandboxRateLimitRpm: authenticated.sandboxRateLimitRpm }),
         organizationId: authenticated.organizationId,
         requestId: context.requestId,
         operation,

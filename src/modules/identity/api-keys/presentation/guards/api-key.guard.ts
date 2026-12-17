@@ -34,7 +34,6 @@ import {
   forbidden,
   forwardedVisitorIp,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
-import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   REQUIRED_OPERATION_METADATA,
@@ -173,29 +172,19 @@ export class ApiKeyGuard implements CanActivate {
             : {}),
         },
       );
-      const authorized =
-        environment === 'sandbox'
-          ? {
-              ...authenticated,
-              rateLimitRpm: Math.min(
-                authenticated.rateLimitRpm,
-                SANDBOX_API_KEY_RATE_LIMIT_RPM,
-              ),
-            }
-          : authenticated;
-      request.aihubAuth = authorized;
+      request.aihubAuth = authenticated;
       stage = 'metering_evidence';
       openMeteringEvidence(request, {
         operation: operationId,
-        organizationId: authorized.organizationId,
-        apiKeyId: authorized.apiKeyId,
-        environment: authorized.environment,
+        organizationId: authenticated.organizationId,
+        apiKeyId: authenticated.apiKeyId,
+        environment: authenticated.environment,
       });
 
       stage = 'scope_authorization';
       if (
         ![operation.requiredScope, ...additionalScopes].some((scope) =>
-          authorized.scopes.includes(scope),
+          authenticated.scopes.includes(scope),
         )
       ) {
         throw forbidden();

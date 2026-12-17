@@ -28,7 +28,7 @@ import type {
  *
  * The Redis script reads Redis `TIME` in integer microseconds, validates the
  * retained TAT, and updates it in one execution. The state is one string key
- * per API key holding the TAT in microseconds, expiring at the TAT itself:
+ * per Organization holding the TAT in microseconds, expiring at the TAT itself:
  * once `now >= TAT` a missing key and a retained key evaluate identically, so
  * the expiry cannot reopen burst allowance early.
  */
@@ -120,10 +120,10 @@ function isNoScriptError(error: unknown): boolean {
   return error instanceof Error && /\bNOSCRIPT\b/u.test(error.message);
 }
 
-export function gcraRateLimitKey(keyId: string): string {
+export function gcraRateLimitKey(organizationId: string): string {
   // Evaluation namespace: keeps prototype state apart from the production
-  // `aihub:v2:rl:<keyId>` fixed-window hash.
-  return `aihub:eval:gcra:rl:${keyId}`;
+  // `aihub:v3:rl:org:<organizationId>` fixed-window hash.
+  return `aihub:eval:gcra:rl:org:${organizationId}`;
 }
 
 export interface VerifiedGcraReply {
@@ -183,7 +183,12 @@ export class RedisGcraRateLimiter implements RateLimiterPort {
   }
 
   async consume(request: GcraRateLimitRequest): Promise<RateLimitDecision> {
-    const parameters = gcraParameters(request.limit);
+    if (request.sandboxRateLimitRpm !== undefined) {
+      throw new RangeError(
+        'The GCRA evaluation does not enforce the Sandbox per-key cap',
+      );
+    }
+    const parameters = gcraParameters(request.rateLimitRpm);
     const costUnits = request.costUnits ?? 1;
     if (
       !Number.isSafeInteger(costUnits) ||
@@ -204,12 +209,12 @@ export class RedisGcraRateLimiter implements RateLimiterPort {
     try {
       const reply = await this.evaluate(
         client,
-        gcraRateLimitKey(request.keyId),
+        gcraRateLimitKey(request.organizationId),
         parameters,
         costUnits,
         request.deadlineMs,
       );
-      const verified = verifiedGcraReply(reply, request.limit);
+      const verified = verifiedGcraReply(reply, request.rateLimitRpm);
       this.health.reportRecovered();
       if (verified.allowed) {
         return { allowed: true, standing: verified.standing };

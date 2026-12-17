@@ -24,6 +24,7 @@ const AUTHENTICATED = {
   environment: 'sandbox',
   scopes: ['writing.grade'],
   rateLimitRpm: 600,
+  sandboxRateLimitRpm: 5,
   maxConcurrent: 3,
   monthlyRequestQuota: null,
   hardStopOnQuota: false,
@@ -109,7 +110,7 @@ describe('SandboxDemoKeyValidationGuard', () => {
     expect(authenticator.credentials).toEqual([]);
   });
 
-  it('clamps the validation rate limit without touching the key identity', async () => {
+  it('keeps the Organization allowance and Sandbox key cap separate', async () => {
     const authenticator = new RecordingAuthenticator();
     const value = request({ 'x-api-key': `aihub_sandbox_${'A'.repeat(43)}` });
 
@@ -117,7 +118,8 @@ describe('SandboxDemoKeyValidationGuard', () => {
 
     expect(value.aihubAuth).toMatchObject({
       apiKeyId: 'ak_01',
-      rateLimitRpm: 5,
+      rateLimitRpm: 600,
+      sandboxRateLimitRpm: 5,
     });
   });
 });

@@ -9,30 +9,30 @@ import {
 const NOW = 1_782_000_000_000;
 
 describe('rateLimitWindow', () => {
-  it('keeps one fixed one-minute window per key', () => {
-    const offset = stableOffsetMs('ak_1', RATE_WINDOW_MS);
+  it('keeps one fixed one-minute window per rate-limit scope', () => {
+    const offset = stableOffsetMs('org_1', RATE_WINDOW_MS);
     expect(offset).toBeGreaterThan(0);
-    expect(rateLimitWindow('ak_1', offset)).toEqual({
+    expect(rateLimitWindow('org_1', offset)).toEqual({
       index: 0,
       resetInMs: RATE_WINDOW_MS,
     });
 
-    const window = rateLimitWindow('ak_1', NOW);
+    const window = rateLimitWindow('org_1', NOW);
     const resetAt = NOW + window.resetInMs;
 
     expect(window.resetInMs).toBeGreaterThan(0);
     expect(window.resetInMs).toBeLessThanOrEqual(RATE_WINDOW_MS);
-    expect(rateLimitWindow('ak_1', resetAt - 1).index).toBe(window.index);
-    expect(rateLimitWindow('ak_1', resetAt)).toEqual({
+    expect(rateLimitWindow('org_1', resetAt - 1).index).toBe(window.index);
+    expect(rateLimitWindow('org_1', resetAt)).toEqual({
       index: window.index + 1,
       resetInMs: RATE_WINDOW_MS,
     });
   });
 
-  it('does not reset every key at the same instant', () => {
+  it('does not reset every Organization at the same instant', () => {
     const resets = new Set(
-      Array.from({ length: 20 }, (_, key) =>
-        String(NOW + rateLimitWindow(`ak_${key}`, NOW).resetInMs),
+      Array.from({ length: 20 }, (_, organization) =>
+        String(NOW + rateLimitWindow(`org_${organization}`, NOW).resetInMs),
       ),
     );
 

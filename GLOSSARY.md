@@ -129,7 +129,7 @@ decision.
 _Avoid_: kill switch, feature flag
 
 **Graded admission**:
-The single decision on a graded request that applies the API-key rate
+The single decision on a graded request that applies the Organization rate
 limit, then the Organization retry budget, then the monthly quota, in the order
 [ADR-0057](docs/adr/0057-graded-request-order-is-a-declared-contract.md)
 declares. It is distinct from Request admission and Organization admission; the
@@ -137,22 +137,25 @@ Concurrency permit is a separate step after it.
 _Avoid_: gateway check, quota check
 
 **Organization rate limit**:
-The proposed aggregate request allowance for one **Organization** across all
-of its **API key** credentials, pending adoption under ADR-0255.
-_Avoid_: API-key rate limit, per-key allowance, rolling 60-second allowance
+The commercial request allowance configured as `rate_limit_rpm`, enforced once
+per **Organization** across its API keys and graded and standalone ingress.
+Every request uses the same fixed 60-second window, shared across application
+instances. The separate Sandbox API-key rate cap remains an additional
+protection and does not multiply this allowance.
+_Avoid_: API-key commercial rate limit, per-key allowance, rolling 60-second allowance
 
-**API-key rate limit**:
-The current request allowance for one **API key**, shared across application
-instances. Each key has its own allowance, so multiple keys can multiply an
-**Organization**'s aggregate traffic.
-_Avoid_: Organization rate limit, per-instance allowance
+**Sandbox API-key rate cap**:
+The separate 5-RPM ceiling for each Sandbox **API key**, enforced in addition
+to its **Organization rate limit**. It preserves Sandbox protection without
+granting another commercial RPM allowance.
+_Avoid_: Organization rate limit, Production API-key rate limit
 
 **Bearer Request Rate Limit**:
 The maximum number of authenticated requests one AIHUB User Account may send
 across the Bearer boundary in a time window, whatever Organization they name.
 Every authenticated request counts, including one later denied or replayed;
 a request whose User Access JWT is not accepted has no User Account and is not
-counted. It is separate from the API-key rate limit in Graded admission and
+counted. It is separate from the Organization rate limit in Graded admission and
 from act-specific limits such as the Organization Invitation Send Limit.
 _Avoid_: per-user rate limit, account quota
 

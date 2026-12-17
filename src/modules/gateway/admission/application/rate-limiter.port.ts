@@ -1,9 +1,13 @@
 export interface RateLimitRequest {
-  readonly keyId: string;
-  readonly limit: number;
+  readonly organizationId: string;
+  readonly apiKeyId: string;
+  /** The Organization's commercial allowance across all API keys. */
+  readonly rateLimitRpm: number;
+  /** Sandbox-only ceiling retained per API key alongside the Organization bucket. */
+  readonly sandboxRateLimitRpm?: number;
 }
 
-/** Where a key stands in its current window, for the `RateLimit` header fields. */
+/** Where an Organization stands in its current window, for `RateLimit` headers. */
 export interface RateLimitStanding {
   readonly limit: number;
   readonly remaining: number;

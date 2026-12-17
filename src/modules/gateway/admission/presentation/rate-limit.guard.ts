@@ -17,14 +17,13 @@ import type { AuthenticatedRequest } from '@/modules/gateway/shared/presentation
 import { reportStanding } from './rate-limit-standing';
 
 /**
- * The plain per-key rate limit for routes outside the graded-request chain
- * (uploads, sandbox). Graded requests are admitted by `GradedPipelineEngine`,
- * which applies this same limit together with the retry budget and the quota.
+ * The Organization rate limit for routes outside the graded-request chain
+ * (uploads, Sandbox). Graded requests are admitted by `GradedPipelineEngine`,
+ * which applies the same allowance with the retry budget and quota.
  *
  * Lives in `gateway` rather than any one operation's module: rate limiting
- * applies to every operation, keyed on the identity `ApiKeyGuard` already
- * attached to the request, and the port it consumes (`RATE_LIMITER`) is
- * already owned here.
+ * applies across an Organization's API keys. Sandbox also carries its
+ * separately-owned per-key cap.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -38,8 +37,12 @@ export class RateLimitGuard implements CanActivate {
     const authenticated = getAuthenticatedApiKey(request);
 
     const decision = await this.limiter.consume({
-      keyId: authenticated.apiKeyId,
-      limit: authenticated.rateLimitRpm,
+      organizationId: authenticated.organizationId,
+      apiKeyId: authenticated.apiKeyId,
+      rateLimitRpm: authenticated.rateLimitRpm,
+      ...(authenticated.sandboxRateLimitRpm === undefined
+        ? {}
+        : { sandboxRateLimitRpm: authenticated.sandboxRateLimitRpm }),
     });
     reportStanding(
       context.switchToHttp().getResponse<FastifyReply>(),

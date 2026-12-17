@@ -14,7 +14,6 @@ import {
   authenticateApiKey,
   forbidden,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
-import { SANDBOX_API_KEY_RATE_LIMIT_RPM } from '@/modules/identity/shared/application/sandbox-api-key-rate-limit';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   type RequestEnvironmentConfig,
@@ -94,13 +93,7 @@ export class SandboxApiKeyGuard implements CanActivate {
       throw forbidden();
     }
 
-    request.aihubAuth = {
-      ...authenticated,
-      rateLimitRpm: Math.min(
-        authenticated.rateLimitRpm,
-        SANDBOX_API_KEY_RATE_LIMIT_RPM,
-      ),
-    };
+    request.aihubAuth = authenticated;
 
     return true;
   }

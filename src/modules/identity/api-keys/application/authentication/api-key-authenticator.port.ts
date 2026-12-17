@@ -14,7 +14,10 @@ export interface AuthenticatedApiKey {
   readonly trialUserId?: string;
   readonly environment: string;
   readonly scopes: readonly string[];
+  /** Organization's commercial allowance, shared by all of its API keys. */
   readonly rateLimitRpm: number;
+  /** Sandbox requests also spend this separate per-key cap. */
+  readonly sandboxRateLimitRpm?: number;
   readonly maxConcurrent: number;
   readonly monthlyRequestQuota: number | null;
   readonly hardStopOnQuota: boolean;

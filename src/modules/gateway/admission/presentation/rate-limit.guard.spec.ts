@@ -49,12 +49,41 @@ describe('RateLimitGuard', () => {
     await expect(guard.canActivate(contextFor())).resolves.toBe(true);
 
     expect(consume).toHaveBeenCalledWith({
-      keyId: authenticated.apiKeyId,
-      limit: authenticated.rateLimitRpm,
+      organizationId: authenticated.organizationId,
+      apiKeyId: authenticated.apiKeyId,
+      rateLimitRpm: authenticated.rateLimitRpm,
     });
   });
 
-  it('reports the per-key standing of an admitted request in the RateLimit fields', async () => {
+  it('keeps the Sandbox per-key cap separate from the Organization allowance', async () => {
+    const sandbox = {
+      ...authenticated,
+      environment: 'sandbox',
+      sandboxRateLimitRpm: 5,
+    } as const;
+    const consume = jest.fn<
+      ReturnType<RateLimiterPort['consume']>,
+      Parameters<RateLimiterPort['consume']>
+    >(async () => ({ allowed: true }));
+    const guard = new RateLimitGuard({ consume });
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ aihubAuth: sandbox }),
+        getResponse: () => ({ header: jest.fn() }),
+      }),
+    } as ExecutionContext;
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+
+    expect(consume).toHaveBeenCalledWith({
+      organizationId: sandbox.organizationId,
+      apiKeyId: sandbox.apiKeyId,
+      rateLimitRpm: sandbox.rateLimitRpm,
+      sandboxRateLimitRpm: 5,
+    });
+  });
+
+  it('reports the Organization standing in the RateLimit fields', async () => {
     const headers = new Map<string, string>();
     const guard = new RateLimitGuard({
       consume: async () => ({ allowed: true, standing }),
@@ -63,8 +92,8 @@ describe('RateLimitGuard', () => {
     await guard.canActivate(contextFor(headers));
 
     expect(Object.fromEntries(headers)).toEqual({
-      'RateLimit-Policy': '"per-key";q=600;w=60',
-      RateLimit: '"per-key";r=41;t=13',
+      'RateLimit-Policy': '"organization";q=600;w=60',
+      RateLimit: '"organization";r=41;t=13',
     });
   });
 
@@ -83,7 +112,7 @@ describe('RateLimitGuard', () => {
       code: 'RATE_LIMITED',
       retryAfterMs: 12_500,
     });
-    expect(headers.get('RateLimit')).toBe('"per-key";r=0;t=13');
+    expect(headers.get('RateLimit')).toBe('"organization";r=0;t=13');
     expect(await rejectedCount('rate_limit')).toBe(before + 1);
   });
 });

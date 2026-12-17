@@ -5,6 +5,7 @@ rate_counter_format() {
   case "$format" in
     '' | '<no value>' | 1) printf '1\n' ;;
     2) printf '2\n' ;;
+    3) printf '3\n' ;;
     *) printf 'unknown rate-counter format; refusing transition\n' >&2; return 1 ;;
   esac
 }

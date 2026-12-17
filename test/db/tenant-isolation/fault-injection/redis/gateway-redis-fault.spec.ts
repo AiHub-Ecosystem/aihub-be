@@ -13,7 +13,7 @@ import {
 import { RedisGradedAdmission } from '@/modules/gateway/admission/infrastructure/redis-graded-admission';
 import {
   RedisRateLimiter,
-  rateLimitKey,
+  organizationRateLimitKey,
 } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
 import type {
   DispatchResult,
@@ -310,12 +310,14 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
 
     it('fails closed for non-graded rate limits, then admits after recovery', async () => {
       const limiter = new RedisRateLimiter('', client, NOOP_LOGGER);
-      const keyId = `ak_${randomUUID()}`;
+      const organizationId = `org_${randomUUID()}`;
+      const apiKeyId = `ak_${randomUUID()}`;
       await redisAnswers(client);
       const before = await redisUnavailableCount('rate_limit');
 
       await proxy.setMode(mode);
-      const outage = await timed(() => limiter.consume({ keyId, limit: 2 }));
+      const request = { organizationId, apiKeyId, rateLimitRpm: 2 };
+      const outage = await timed(() => limiter.consume(request));
 
       expect(rejection(outage.result)).toMatchObject(REDIS_UNAVAILABLE);
       expect(outage.ms).toBeLessThan(FAIL_FAST_BOUND_MS);
@@ -323,11 +325,9 @@ describe.each<FaultMode>(['refuse', 'hang', 'slow'])(
 
       await proxy.setMode('normal');
       await redisAnswers(client);
-      await expect(limiter.consume({ keyId, limit: 2 })).resolves.toMatchObject(
-        {
-          allowed: true,
-        },
-      );
+      await expect(limiter.consume(request)).resolves.toMatchObject({
+        allowed: true,
+      });
     });
   },
 );
@@ -453,16 +453,21 @@ it.each([
 it('does not replay a rate-limit mutation when reconnect follows a lost reply', async () => {
   const [seconds, micros] = await raw.time();
   const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
-  let keyId: string;
+  let organizationId: string;
   do {
-    keyId = `ak_${randomUUID()}`;
-  } while (rateLimitWindow(keyId, now).resetInMs < 15_000);
-  const key = rateLimitKey(keyId);
+    organizationId = `org_${randomUUID()}`;
+  } while (rateLimitWindow(organizationId, now).resetInMs < 15_000);
+  const request = {
+    organizationId,
+    apiKeyId: `ak_${randomUUID()}`,
+    rateLimitRpm: 1,
+  };
+  const key = organizationRateLimitKey(organizationId);
   const limiter = new RedisRateLimiter('', client, NOOP_LOGGER);
   await raw.del(key);
 
   await proxy.setMode('slow');
-  const pending = timed(() => limiter.consume({ keyId, limit: 1 }));
+  const pending = timed(() => limiter.consume(request));
   await eventually(async () => (await raw.hget(key, 'count')) === '1');
   await proxy.setMode('refuse');
 
@@ -473,7 +478,7 @@ it('does not replay a rate-limit mutation when reconnect follows a lost reply', 
   await eventually(async () => (await client.ping()) === 'PONG');
 
   expect(await raw.hget(key, 'count')).toBe('1');
-  await expect(limiter.consume({ keyId, limit: 1 })).resolves.toMatchObject({
+  await expect(limiter.consume(request)).resolves.toMatchObject({
     allowed: false,
   });
 }, 10_000);

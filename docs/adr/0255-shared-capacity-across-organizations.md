@@ -8,6 +8,12 @@
 - Related issue: [#398](https://github.com/AiHub-Ecosystem/aihub-be/issues/398)
 - Amends: [ADR-0218](0218-ai-service-dispatch-fair-share.md) — extends its
   scope from AI Service dispatch slots to every shared-capacity class below
+- Amends: [ADR-0192](0192-gateway-multi-instance-admission.md) for aggregate
+  Organization RPM scope and counter key (#2419)
+- Amends: [ADR-0228](0228-gateway-rate-window-clock-and-format-cutover.md)
+  for the Organization-scoped RPM counter (#2419)
+- Amends: [ADR-0269](0269-defer-gcra-gateway-rate-limiting.md) for the
+  fixed-window scope evaluated by GCRA (#2419)
 - Builds on: [ADR-0185](0185-adaptive-concurrency-limit-for-ai-service-dispatch.md),
   [ADR-0218](0218-ai-service-dispatch-fair-share.md),
   [ADR-0227](0227-coordinate-adaptive-dispatch-and-fair-share.md),

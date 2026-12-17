@@ -108,8 +108,8 @@ describe('Sandbox assertion HTTP flow', () => {
       .useValue(authenticator)
       .overrideProvider(RATE_LIMITER)
       .useValue({
-        consume: async ({ limit }: { limit: number }) => ({
-          allowed: limit > 0,
+        consume: async ({ rateLimitRpm }: { rateLimitRpm: number }) => ({
+          allowed: rateLimitRpm > 0,
         }),
       })
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
