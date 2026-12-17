@@ -1,14 +1,9 @@
 import { createHmac } from 'node:crypto';
 
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
 import type { SandboxTrialResponse } from '@/contracts/sandbox/demo-trial-key';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
@@ -18,6 +13,7 @@ import {
   type SandboxTrialRecordPort,
 } from '@/modules/identity/sandbox-trial/application/issue-sandbox-trial';
 import { createSandboxTrialGrant } from '@/modules/identity/sandbox-trial/application/sandbox-trial-policy';
+import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 
 const WEB_SESSION_SECRET = 'test-bff-client-secret';
 const TRIAL_CREDENTIAL = createHmac('sha256', WEB_SESSION_SECRET)
@@ -55,12 +51,7 @@ describe('Sandbox trial issuance HTTP flow', () => {
       .useValue(issuer)
       .compile();
 
-    app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    registerSecurityHeaders(app.getHttpAdapter().getInstance());
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    app = await bootTestHttpApplication(moduleRef);
   });
 
   afterAll(async () => {

@@ -1,4 +1,3 @@
-import fastifyCookie from '@fastify/cookie';
 import { NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
@@ -6,14 +5,13 @@ import {
 } from '@nestjs/platform-fastify';
 
 import { AppModule } from '@/app.module';
-import { registerMetricsRoute } from '@/common/observability/metrics/metrics.route';
 import { generateRequestId } from '@/common/request-context/request-id';
 import {
   SHEDDING_LEVEL,
   type SheddingLevelPort,
 } from '@/modules/gateway/admission/application/shedding/shedding-level.port';
 import { recordTierOutcome } from '@/modules/gateway/admission/presentation/shedding-metrics';
-import { registerRequestHooks } from '@/register-request-hooks';
+import { registerTestHttpApplication } from '../../support/http/register-test-http-application';
 
 describe('AIHUB crash worker', () => {
   it('runs the full Nest application until its parent kills the process', async () => {
@@ -22,14 +20,13 @@ describe('AIHUB crash worker', () => {
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
     app.enableShutdownHooks();
-    const fastify = app.getHttpAdapter().getInstance();
-    registerRequestHooks(fastify, undefined, undefined, {
-      level: app.get<SheddingLevelPort>(SHEDDING_LEVEL, { strict: false }),
-      record: recordTierOutcome,
+    registerTestHttpApplication(app, {
+      shedding: {
+        level: app.get<SheddingLevelPort>(SHEDDING_LEVEL, { strict: false }),
+        record: recordTierOutcome,
+      },
     });
-    // As in main.ts, so the auth routes can read and clear their cookies.
-    await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
-    registerMetricsRoute(fastify);
+    const fastify = app.getHttpAdapter().getInstance();
     await app.init();
     await fastify.ready();
     await app.listen(0, '127.0.0.1');

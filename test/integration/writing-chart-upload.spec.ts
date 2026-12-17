@@ -9,8 +9,6 @@ import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import {
   WritingChartAssetResponseSchema,
@@ -51,6 +49,7 @@ import {
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 
 import { fixtureJson } from '../support/fixtures/json-fixtures';
+import { registerTestHttpApplication } from '../support/http/register-test-http-application';
 
 const task1 = fixtureJson('ai-writing', 'grade-task1.request.json') as {
   question: string;
@@ -409,9 +408,8 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
+    registerTestHttpApplication(app);
     const fastify = app.getHttpAdapter().getInstance();
-    registerRequestLifecycle(fastify);
-    registerSecurityHeaders(fastify);
     await app.init();
     await fastify.ready();
   });

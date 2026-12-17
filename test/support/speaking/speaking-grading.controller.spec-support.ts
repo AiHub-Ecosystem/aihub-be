@@ -13,9 +13,6 @@ import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { isRecord } from '@/common/is-record';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { SpeakingGradeResponseSchema } from '@/contracts/speaking/grading';
@@ -31,9 +28,8 @@ import {
   SPEAKING_AUDIO_ASSET_STORAGE,
   SPEAKING_AUDIO_UPLOAD_REPOSITORY,
 } from '@/modules/speaking/audio/application/speaking-audio-upload.port';
-import { registerSpeakingJsonBodyCancellation } from '@/modules/speaking/grading/presentation/fastify-speaking-json-body.hook';
-import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
 import { aiSpeakingFixture } from '../fixtures/json-fixtures';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import { FakeAudioRepository } from './speaking-grading-jobs.fixtures';
 
@@ -61,11 +57,7 @@ export function createSpeakingTestApp(
       genReqId: () => generateRequestId(),
     }),
   );
-  const instance = app.getHttpAdapter().getInstance();
-  registerSpeakingMultipartParser(instance);
-  registerBodySizeGuard(instance);
-  registerRequestLifecycle(instance);
-  registerSecurityHeaders(instance);
+  registerTestHttpApplication(app);
   return app;
 }
 
@@ -263,9 +255,6 @@ export class SpeakingGradingHarness {
     const moduleRef = await allowAllConcurrencyAndAdmission(builder).compile();
 
     this.app = createSpeakingTestApp(moduleRef);
-    registerSpeakingJsonBodyCancellation(
-      this.app.getHttpAdapter().getInstance(),
-    );
     this.app
       .getHttpAdapter()
       .getInstance()

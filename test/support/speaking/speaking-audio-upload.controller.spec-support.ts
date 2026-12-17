@@ -7,8 +7,6 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import {
   SpeakingAudioAssetResponseSchema,
   SpeakingAudioUploadUrlResponseSchema,
@@ -37,6 +35,7 @@ import {
   type SpeakingAudioAsset,
   type SpeakingAudioUploadIntent,
 } from '@/modules/speaking/audio/domain/speaking-audio-asset';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export function uploadUrlBody(response: { json(): unknown }) {
@@ -386,9 +385,7 @@ export class SpeakingAudioUploadHarness {
         genReqId: () => 'req_01J00000000000000000000000',
       }),
     );
-    const fastify = this.app.getHttpAdapter().getInstance();
-    registerRequestLifecycle(fastify);
-    registerSecurityHeaders(fastify);
+    registerTestHttpApplication(this.app);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
   }

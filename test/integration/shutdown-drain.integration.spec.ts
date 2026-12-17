@@ -13,10 +13,8 @@ import {
 } from '@opentelemetry/sdk-trace';
 
 import { AppModule } from '@/app.module';
-import { GracefulFastifyAdapter } from '@/common/http/transport/graceful-fastify-adapter';
-import { registerMetricsRoute } from '@/common/observability/metrics/metrics.route';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
+import { createHttpFastifyAdapter } from '@/create-http-application';
 import {
   CONCURRENCY_LIMITER,
   type ConcurrencyLimiterPort,
@@ -53,7 +51,7 @@ import {
   type UsageRecord,
   type UsageRepositoryPort,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import { registerRequestHooks } from '@/register-request-hooks';
+import { registerTestHttpApplication } from '../../test/support/http/register-test-http-application';
 
 const GRADE_PATH = '/v1/ielts/writing/task1/grade';
 const GRADE_BODY = {
@@ -259,14 +257,15 @@ describe('application shutdown drain', () => {
         .compile();
 
       const app = moduleRef.createNestApplication<NestFastifyApplication>(
-        new GracefulFastifyAdapter(
-          { genReqId: () => generateRequestId() },
-          () => sdk.shutdown(),
-        ),
+        createHttpFastifyAdapter({
+          trustedProxyIp: '127.0.0.1',
+          flushTelemetry: () => sdk.shutdown(),
+        }),
       );
+      registerTestHttpApplication(app, {
+        tracer: trace.getTracer('aihub.request.shutdown'),
+      });
       const fastify = app.getHttpAdapter().getInstance();
-      registerRequestHooks(fastify, trace.getTracer('aihub.request.shutdown'));
-      registerMetricsRoute(fastify);
       await app.init();
       await fastify.ready();
       await app.listen(0, '127.0.0.1');

@@ -1,16 +1,11 @@
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Type } from '@sinclair/typebox';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import type { RequestContext } from '@/common/request-context/request-context';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import {
@@ -46,6 +41,7 @@ import {
   type UserAssertionFailureBudgetRequest,
 } from '@/modules/identity/user-assertions/application/user-assertion-failure-budget.port';
 import { USER_ASSERTION_REPLAY_MARKER } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
+import { bootTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export const RequestIdEnvelopeSchema = Type.Object({
@@ -239,13 +235,7 @@ export class WritingUserIdentityHarness {
       .useValue(this.failureBudget)
       .compile();
 
-    this.app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    const fastify = this.app.getHttpAdapter().getInstance();
-    registerRequestLifecycle(fastify);
-    await this.app.init();
-    await fastify.ready();
+    this.app = await bootTestHttpApplication(moduleRef);
   }
 
   async close(): Promise<void> {

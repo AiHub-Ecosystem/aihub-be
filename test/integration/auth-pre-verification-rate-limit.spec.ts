@@ -1,5 +1,4 @@
 import { AppModule } from '@/app.module';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import {
   ConfirmMfaEnrollmentResponseSchema,
   ReadMfaStatusResponseSchema,
@@ -50,13 +49,13 @@ import {
 import { REFRESH_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/refresh/refresh-session-repository.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { WEB_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/web-session-repository.port';
-import fastifyCookie from '@fastify/cookie';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Value } from '@sinclair/typebox/value';
+import { registerTestHttpApplication } from '../support/http/register-test-http-application';
 
 const LOGIN = '/v1/auth/login';
 const MFA_BEGIN = '/v1/auth/mfa/enrollment';
@@ -153,9 +152,8 @@ describe('auth pre-verification rate limits over HTTP with Redis unavailable', (
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
+    registerTestHttpApplication(app);
     const fastify = app.getHttpAdapter().getInstance();
-    await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
-    registerSecurityHeaders(fastify);
     await app.init();
     await fastify.ready();
   });

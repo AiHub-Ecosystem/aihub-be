@@ -1,7 +1,4 @@
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -9,8 +6,6 @@ import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
 import type { ErrorEnvelope } from '@/common/errors/error-envelope';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { WritingV2GradeResponseSchema } from '@/contracts/writing/v2/grading';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
@@ -24,6 +19,7 @@ import { providerOrganizationId } from '../../../../../test/support/downstream/w
 import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures';
 import { withWritingErrorPriorityCapture } from '../../../../../test/support/fixtures/writing-error-priority-fixture';
 import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';
+import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const PROVIDER_URL = 'https://ai-writing.test';
@@ -175,12 +171,7 @@ describe('Writing /v2 grading HTTP flow', () => {
       .useValue({ consume: async () => ({ stage: 'admitted' }) })
       .compile();
 
-    app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    registerRequestLifecycle(app.getHttpAdapter().getInstance());
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    app = await bootTestHttpApplication(moduleRef);
   });
 
   afterAll(async () => {

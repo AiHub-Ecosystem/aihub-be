@@ -1,4 +1,3 @@
-import fastifyCookie from '@fastify/cookie';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -8,7 +7,6 @@ import type { FastifyInstance } from 'fastify';
 
 import { createAppFastifyProxyOptions } from '@/app-fastify-proxy-options';
 import { AppModule } from '@/app.module';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import {
   type RequestLogStream,
   createRequestLogging,
@@ -104,6 +102,7 @@ import {
   type RefreshTokenIssuerPort,
 } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
+import { registerTestHttpApplication } from '../../../../test/support/http/register-test-http-application';
 
 export const USER_ID = 'usr_01J00000000000000000000000';
 export const EMAIL = 'person@example.com';
@@ -588,8 +587,7 @@ export async function createLocalAuthTestContext(
     }),
   );
   const fastify = app.getHttpAdapter().getInstance();
-  await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
-  registerSecurityHeaders(fastify);
+  registerTestHttpApplication(app);
   configureFastify?.(fastify);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

@@ -1,4 +1,3 @@
-import fastifyCookie from '@fastify/cookie';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -7,7 +6,6 @@ import { Test } from '@nestjs/testing';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 
 import { AppModule } from '@/app.module';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { createRequestLogging } from '@/common/observability/logging/request-logger';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
@@ -48,6 +46,7 @@ import {
 } from '@/modules/auth/web-sessions/application/access-token/user-access-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { WEB_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/web-session-repository.port';
+import { registerTestHttpApplication } from '../../../../test/support/http/register-test-http-application';
 
 export const CLIENT_SECRET = 'bff-client-secret-value-that-must-not-leak';
 export const END_USER_IP = '203.0.113.10';
@@ -197,8 +196,7 @@ export async function createWebSessionTestContext(
     }),
   );
   const fastify = app.getHttpAdapter().getInstance();
-  await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
-  registerSecurityHeaders(fastify);
+  registerTestHttpApplication(app);
   registerRequestCompletionLog(fastify);
   await app.init();
   await fastify.ready();

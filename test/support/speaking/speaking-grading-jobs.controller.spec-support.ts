@@ -5,9 +5,6 @@ import {
 import { Test } from '@nestjs/testing';
 
 import { AppError } from '@/common/errors/app-error';
-import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import {
   GRADED_ADMISSION,
@@ -38,6 +35,7 @@ import {
 } from '@/modules/speaking/grading-jobs/application/speaking-grading-job.port';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 import {
   BACKLOG_BOUNDS,
   FakeAudioRepository,
@@ -192,9 +190,7 @@ export class SpeakingGradingJobsHarness {
         recordUndeliveredResponse: async () => undefined,
       } satisfies MeteringFinalizerPort),
     );
-    registerBodySizeGuard(this.app.getHttpAdapter().getInstance());
-    registerRequestLifecycle(this.app.getHttpAdapter().getInstance());
-    registerSecurityHeaders(this.app.getHttpAdapter().getInstance());
+    registerTestHttpApplication(this.app);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
   }

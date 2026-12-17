@@ -9,7 +9,6 @@ import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { GradeResponseSchema } from '@/contracts/writing/grading';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
@@ -31,6 +30,7 @@ import {
 } from '@/modules/metering/public/quota-counter';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { interceptWritingTask1 } from '../gateway/graded-request-chain.spec-support';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 
 export const Task1FixtureSchema = Type.Object(
@@ -281,7 +281,7 @@ export class WritingGradingHarness {
     this.app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
-    registerRequestLifecycle(this.app.getHttpAdapter().getInstance());
+    registerTestHttpApplication(this.app);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
   }

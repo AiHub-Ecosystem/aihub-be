@@ -27,7 +27,7 @@ import {
 import { writeRequestCompletion } from '@/modules/metering/public/http-hooks';
 import { QUOTA_COUNTER } from '@/modules/metering/public/quota-counter';
 import { RUNTIME_CONNECTION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
-import { registerRequestHooks } from '@/register-request-hooks';
+import { registerTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 
 // Booting AppModule exceeds Jest's five-second default on a busy machine.
 jest.setTimeout(60_000);
@@ -241,8 +241,8 @@ describe('framework and parser rejections use the public envelope', () => {
       }),
       { bufferLogs: true },
     );
+    registerTestHttpApplication(app);
     const fastify = app.getHttpAdapter().getInstance();
-    registerRequestHooks(fastify, undefined);
     await app.init();
     await fastify.ready();
     await app.listen(0, '127.0.0.1');

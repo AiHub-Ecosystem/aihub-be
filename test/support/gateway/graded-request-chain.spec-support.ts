@@ -1,15 +1,9 @@
-import fastifyCookie from '@fastify/cookie';
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { isRecord } from '@/common/is-record';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import { PASSWORD_HASHER } from '@/modules/auth/local-credentials/application/password-hasher.port';
 import { AUTH_MFA_SERVICE } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
@@ -54,6 +48,7 @@ import { InMemoryWritingEmbedConfigRepository } from '@/modules/writing/grading/
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { fixtureJson } from '../fixtures/json-fixtures';
+import { bootTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import {
   GRADED_REQUEST_GUARDS,
@@ -354,14 +349,7 @@ export class GradedRequestChainHarness {
       })
       .compile();
 
-    this.app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    const fastify = this.app.getHttpAdapter().getInstance();
-    await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
-    registerRequestLifecycle(fastify);
-    await this.app.init();
-    await fastify.ready();
+    this.app = await bootTestHttpApplication(moduleRef);
   }
 
   async close(): Promise<void> {

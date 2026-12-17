@@ -27,7 +27,6 @@ import {
 } from '@/modules/auth/verification/application/verification-token.port';
 import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/application/web-session-client-secret.port';
 import { WEB_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/web-session-repository.port';
-import fastifyCookie from '@fastify/cookie';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -35,6 +34,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
+import { registerTestHttpApplication } from '../support/http/register-test-http-application';
 
 const BASE = '/v1/auth/web-sessions';
 const SECRET = 'fake-bff-secret';
@@ -97,8 +97,8 @@ describe('Web Session HTTP rate limits with Redis unavailable', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
+    registerTestHttpApplication(app);
     const fastify = app.getHttpAdapter().getInstance();
-    await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
     await app.init();
     await fastify.ready();
     tokens = app.get<VerificationTokenPort>(VERIFICATION_TOKEN);

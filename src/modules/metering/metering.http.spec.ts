@@ -1,15 +1,8 @@
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import { OPERATION_DISPATCHER } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   IDEMPOTENCY_SERVICE,
@@ -23,6 +16,8 @@ import {
   METERING_FINALIZER,
   type MeteringFinalizeInput,
 } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import { bootTestHttpApplication } from '../../../test/support/http/register-test-http-application';
+import { allowAllConcurrencyAndAdmission } from '../../../test/support/speaking/speaking-grading.controller.spec-support';
 
 class FakeFinalizer {
   readonly inputs: MeteringFinalizeInput[] = [];
@@ -69,7 +64,7 @@ describe('authenticated metering HTTP boundary', () => {
       }),
     };
 
-    const moduleRef = await Test.createTestingModule({
+    const moduleBuilder = Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(appConfig.KEY)
@@ -79,24 +74,11 @@ describe('authenticated metering HTTP boundary', () => {
       .overrideProvider(OPERATION_DISPATCHER)
       .useValue(dispatcher)
       .overrideProvider(IDEMPOTENCY_SERVICE)
-      .useValue(idempotency)
-      .overrideProvider(GRADED_ADMISSION)
-      .useValue({ consume: async () => ({ stage: 'admitted' }) })
-      .overrideProvider(CONCURRENCY_LIMITER)
-      .useValue({
-        acquire: async () => ({
-          allowed: true,
-          lease: { release: async () => undefined },
-        }),
-      })
-      .compile();
+      .useValue(idempotency);
+    const moduleRef =
+      await allowAllConcurrencyAndAdmission(moduleBuilder).compile();
 
-    app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    registerRequestLifecycle(app.getHttpAdapter().getInstance());
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    app = await bootTestHttpApplication(moduleRef);
   });
 
   afterAll(async () => {

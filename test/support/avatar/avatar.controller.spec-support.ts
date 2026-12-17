@@ -7,8 +7,6 @@ import { Value } from '@sinclair/typebox/value';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { AvatarUploadResponseSchema } from '@/contracts/avatar/avatar';
 import { USER_ACCOUNT_REPOSITORY } from '@/modules/auth/accounts/application/user-account.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
@@ -38,6 +36,7 @@ import {
 import { isAvatarContentType } from '@/modules/avatar/domain/avatar';
 import { InMemoryAvatarRepository } from '@/modules/avatar/testing/in-memory-avatar.repository';
 import sharp from 'sharp';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 
 export const USER_ID = 'usr_01J00000000000000000000000';
 export const OTHER_USER_ID = 'usr_01J00000000000000000000009';
@@ -207,9 +206,7 @@ export class AvatarHarness {
     this.app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter({ genReqId: () => REQUEST_ID }),
     );
-    const fastify = this.app.getHttpAdapter().getInstance();
-    registerRequestLifecycle(fastify);
-    registerSecurityHeaders(fastify);
+    registerTestHttpApplication(this.app);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
   }

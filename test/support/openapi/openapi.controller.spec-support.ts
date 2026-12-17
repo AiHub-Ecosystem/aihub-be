@@ -23,7 +23,7 @@ import { USER_ACCESS_VERIFICATION_ADMISSION } from '@/modules/auth/web-sessions/
 import { UserAccessJwtGuard } from '@/modules/auth/web-sessions/presentation/guards/user-access-jwt.guard';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { OpenApiController } from '@/openapi/openapi.controller';
-import { registerRequestHooks } from '@/register-request-hooks';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 
 export class OpenApiControllerHarness {
   app!: NestFastifyApplication;
@@ -85,7 +85,7 @@ export class OpenApiControllerHarness {
     this.app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
-    registerRequestHooks(this.app.getHttpAdapter().getInstance(), undefined);
+    registerTestHttpApplication(this.app);
     // Model content coding by an intermediary after the controller's decision.
     this.app
       .getHttpAdapter()

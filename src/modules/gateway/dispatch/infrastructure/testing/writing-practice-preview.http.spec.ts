@@ -16,7 +16,6 @@ import { MockAgent } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
 import { AppError } from '@/common/errors/app-error';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { isRecord } from '@/common/is-record';
 import { getMetrics } from '@/common/observability/metrics/metrics';
 import { generateRequestId } from '@/common/request-context/request-id';
@@ -38,6 +37,7 @@ import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
 } from '../../../../../../test/support/gateway/cross-module-identity';
+import { registerTestHttpApplication } from '../../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../../test/support/runtime/test-runtime-configuration';
 import { fakeWritingPracticeRouting } from './writing-practice-routing.fake';
 
@@ -173,8 +173,8 @@ describe('Wispace Sandbox practice session HTTP pilot', () => {
         app = moduleRef.createNestApplication<NestFastifyApplication>(
           new FastifyAdapter({ genReqId: () => generateRequestId() }),
         );
+        registerTestHttpApplication(app);
         const fastify = app.getHttpAdapter().getInstance();
-        registerRequestLifecycle(fastify);
         await app.init();
         await fastify.ready();
 

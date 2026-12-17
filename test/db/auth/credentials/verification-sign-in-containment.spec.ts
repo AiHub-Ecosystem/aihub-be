@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 
-import fastifyCookie from '@fastify/cookie';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
@@ -53,6 +52,7 @@ import { WEB_SESSION_CLIENT_SECRET } from '@/modules/auth/web-sessions/applicati
 import { WEB_SESSION_REPOSITORY } from '@/modules/auth/web-sessions/application/web-session-repository.port';
 import { PostgresRefreshSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-refresh-session.repository';
 import { PostgresWebSessionRepository } from '@/modules/auth/web-sessions/infrastructure/postgres-web-session.repository';
+import { registerTestHttpApplication } from '../../../support/http/register-test-http-application';
 import {
   createTestPool,
   resetIdentityTables,
@@ -164,8 +164,7 @@ beforeAll(async () => {
   app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter({ genReqId: () => generateRequestId() }),
   );
-  const fastify = app.getHttpAdapter().getInstance();
-  await Reflect.apply(fastify.register, fastify, [fastifyCookie]);
+  registerTestHttpApplication(app);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
   status = new PostgresUserAccountStatusRepository(client);

@@ -23,7 +23,6 @@ import {
   createRequestLogging,
 } from '@/common/observability/logging/request-logger';
 import { getMetrics } from '@/common/observability/metrics/metrics';
-import { registerMetricsRoute } from '@/common/observability/metrics/metrics.route';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { appConfig } from '@/config/runtime-configuration';
 import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
@@ -57,7 +56,7 @@ import {
   USAGE_REPOSITORY,
   type UsageRecord,
 } from '@/modules/metering/usage-recording/application/ports/usage-repository.port';
-import { registerRequestHooks } from '@/register-request-hooks';
+import { registerTestHttpApplication } from '../http/register-test-http-application';
 
 export const GRADE_OPERATION = OPERATION_CATALOG['writing.task1.grade'];
 export const GRADE_URL = GRADE_OPERATION.path;
@@ -501,23 +500,19 @@ export async function createRequestCompletionHarness(): Promise<RequestCompletio
   );
   app.useLogger(app.get(PinoNestLogger));
 
-  // The same hooks, in the same order, as the application bootstrap.
   const fastify = app.getHttpAdapter().getInstance();
   const meteringFinalizer = app.get<MeteringFinalizerPort>(METERING_FINALIZER, {
     strict: false,
   });
-  registerRequestHooks(
-    fastify,
-    trace.getTracer('aihub.request.test'),
-    undefined,
-    undefined,
-    meteringFinalizer === undefined
-      ? undefined
-      : async (input) => {
-          await meteringFinalizer.recordUndeliveredResponse(input);
-        },
-  );
-  registerMetricsRoute(fastify);
+  registerTestHttpApplication(app, {
+    tracer: trace.getTracer('aihub.request.test'),
+    recordUndelivered:
+      meteringFinalizer === undefined
+        ? undefined
+        : async (input) => {
+            await meteringFinalizer.recordUndeliveredResponse(input);
+          },
+  });
 
   await app.init();
   await fastify.ready();

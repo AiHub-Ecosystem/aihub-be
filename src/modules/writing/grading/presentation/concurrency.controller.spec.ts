@@ -5,7 +5,6 @@ import {
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from '@/app.module';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import type { GradeResponse } from '@/contracts/writing/grading';
 import {
@@ -33,6 +32,7 @@ import {
   type ApiKeyCredential,
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { registerTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const VALID_API_KEY = `aihub_sk_${'C'.repeat(43)}`;
@@ -212,7 +212,7 @@ describe('Writing concurrency HTTP flow', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter({ genReqId: () => generateRequestId() }),
     );
-    registerRequestLifecycle(app.getHttpAdapter().getInstance());
+    registerTestHttpApplication(app);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

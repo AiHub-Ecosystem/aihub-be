@@ -8,6 +8,7 @@ import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { publicApiMajorV1 } from '../test/support/catalog/public-api-major-v1';
 
+import { registerTestHttpApplication } from '../test/support/http/register-test-http-application';
 import { AppModule } from './app.module';
 import { publicApiMajorOf } from './catalog/majors/public-api-major';
 import {
@@ -18,7 +19,6 @@ import { operationEntries } from './catalog/operations/operation-id';
 import { publicRouteEntries } from './catalog/public-routes';
 import { compatibleRoutePaths } from './catalog/route-compatibility';
 import { AppError } from './common/errors/app-error';
-import { registerBodySizeGuard } from './common/http/hooks/body-size.hook';
 import { isRecord } from './common/is-record';
 import { generateRequestId } from './common/request-context/request-id';
 import { USER_ACCOUNT_REPOSITORY } from './modules/auth/accounts/application/user-account.port';
@@ -167,7 +167,7 @@ describe('AppModule wiring', () => {
           registeredRoutes.push({ method, url: route.url });
         }
       });
-    registerBodySizeGuard(app.getHttpAdapter().getInstance());
+    registerTestHttpApplication(app);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

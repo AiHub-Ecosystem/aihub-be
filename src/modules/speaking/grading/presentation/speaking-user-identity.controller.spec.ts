@@ -1,20 +1,11 @@
 import providerResponse from '../../../../../test/fixtures/ai-speaking/grading.response.json';
 
-import {
-  FastifyAdapter,
-  type NestFastifyApplication,
-} from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { MockAgent, FormData as UndiciFormData } from 'undici/index.js';
 
 import { AppModule } from '@/app.module';
-import { registerBodySizeGuard } from '@/common/http/hooks/body-size.hook';
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
-import { registerSecurityHeaders } from '@/common/http/hooks/security-headers.hook';
 import { isRecord } from '@/common/is-record';
-import { generateRequestId } from '@/common/request-context/request-id';
-import { CONCURRENCY_LIMITER } from '@/modules/gateway/admission/application/concurrency-limiter.port';
-import { GRADED_ADMISSION } from '@/modules/gateway/admission/application/graded-admission.port';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -23,9 +14,10 @@ import {
 import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
-import { registerSpeakingMultipartParser } from '@/modules/speaking/grading/presentation/fastify-speaking-multipart.parser';
 import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';
+import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
+import { allowAllConcurrencyAndAdmission } from '../../../../../test/support/speaking/speaking-grading.controller.spec-support';
 
 const FIXTURE_URL = 'https://ai-speaking.test';
 const multipartUrl = '/v1/ielts/speaking/grading';
@@ -180,7 +172,7 @@ describe('Speaking user identity HTTP flow', () => {
       .useValue(authenticator)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
       .useValue({ findActiveByOrganizationId: async () => null });
-    const moduleRef = await overrideMockDownstreamHttpClient(
+    const moduleBuilder = overrideMockDownstreamHttpClient(
       builder,
       { 'ai-speaking': FIXTURE_URL, 'ai-writing': FIXTURE_URL },
       mockAgent,
@@ -192,27 +184,11 @@ describe('Speaking user identity HTTP flow', () => {
       },
     )
       .overrideProvider(DISPATCH_ATTEMPT_RECORD)
-      .useValue(noOpDispatchAttemptRecord)
-      .overrideProvider(GRADED_ADMISSION)
-      .useValue({ consume: async () => ({ stage: 'admitted' }) })
-      .overrideProvider(CONCURRENCY_LIMITER)
-      .useValue({
-        acquire: async () => ({
-          allowed: true,
-          lease: { release: async () => undefined },
-        }),
-      })
-      .compile();
+      .useValue(noOpDispatchAttemptRecord);
+    const moduleRef =
+      await allowAllConcurrencyAndAdmission(moduleBuilder).compile();
 
-    app = moduleRef.createNestApplication<NestFastifyApplication>(
-      new FastifyAdapter({ genReqId: () => generateRequestId() }),
-    );
-    registerSpeakingMultipartParser(app.getHttpAdapter().getInstance());
-    registerBodySizeGuard(app.getHttpAdapter().getInstance());
-    registerRequestLifecycle(app.getHttpAdapter().getInstance());
-    registerSecurityHeaders(app.getHttpAdapter().getInstance());
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    app = await bootTestHttpApplication(moduleRef);
   });
 
   afterAll(async () => {

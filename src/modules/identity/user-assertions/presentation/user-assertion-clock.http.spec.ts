@@ -5,7 +5,6 @@ import {
 import { Test } from '@nestjs/testing';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 
-import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { generateRequestId } from '@/common/request-context/request-id';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import {
@@ -22,6 +21,7 @@ import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/applicatio
 import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
+import { registerTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
 import { joseUserAssertionCrypto } from '../../../../../test/support/identity/user-assertion-verifier.spec-support';
 
 const START = 1_700_000_000;
@@ -146,7 +146,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
         recordUndeliveredResponse: async () => undefined,
       }),
     );
-    registerRequestLifecycle(app.getHttpAdapter().getInstance());
+    registerTestHttpApplication(app);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
