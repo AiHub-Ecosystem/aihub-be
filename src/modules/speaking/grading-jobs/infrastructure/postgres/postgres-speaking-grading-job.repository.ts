@@ -96,13 +96,7 @@ export class PostgresSpeakingGradingJobRepository
     });
   }
 
-  async eraseByEndUser(
-    input: {
-      readonly organizationId: string;
-      readonly endUserId: string;
-    },
-    limit: number,
-  ): Promise<number> {
+  async eraseByEndUser(input: ErasureSubject, limit: number): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       // DELETE and the dispatch mark lock the same row, so this sees which won.
       const erased = await transaction.$queryRawUnsafe<

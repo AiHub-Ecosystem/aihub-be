@@ -95,6 +95,18 @@ describe('end-user erasure across Production and Sandbox databases', () => {
       status?.steps.find((step) => step.stepName === 'speaking_grading_jobs')
         ?.status,
     ).toBe('held');
+    // markHeldSteps sets held from pending alone, so attempts 0 proves the
+    // claim never leased the step before its holder completed.
+    expect(
+      status?.steps
+        .filter(
+          (step) =>
+            step.environment === 'production' &&
+            (step.stepName === 'speaking_grading_jobs' ||
+              step.stepName === 'speaking_result_ownership'),
+        )
+        .every((step) => step.attempts === 0),
+    ).toBe(true);
     expect(
       status?.steps.find((step) => step.stepName === 'speaking_provider')
         ?.lastErrorCode,

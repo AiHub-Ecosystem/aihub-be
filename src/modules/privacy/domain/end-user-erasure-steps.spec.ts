@@ -117,4 +117,17 @@ describe('end-user erasure step graph', () => {
 
     expect(workflowStatusFor(statuses)).toBe('in_progress');
   });
+
+  it('keeps a held step with an action-required holder unclaimed', () => {
+    const held = withPending(['speaking_grading_jobs']).map((step) =>
+      step.name === 'speaking_provider'
+        ? { ...step, status: 'action_required' as const }
+        : step.name === 'speaking_grading_jobs'
+          ? { ...step, status: 'held' as const }
+          : step,
+    );
+
+    expect(runnableSteps(held, 'production')).toEqual([]);
+    expect(runnableSteps(held, 'sandbox')).toEqual([]);
+  });
 });

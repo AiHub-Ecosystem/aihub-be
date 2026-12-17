@@ -351,4 +351,39 @@ describe('end-user erasure sweep with real stores', () => {
     );
     expect(kept.rows).toEqual([{ actor_id: OTHER_USER.endUserId }]);
   });
+
+  it('erases a Sandbox chart upload through the sweep', async () => {
+    await store.start({
+      ...SUBJECT,
+      reason: 'chart-proof',
+      requestedBy: 'operator',
+    });
+    const bucket = new ChartBucket();
+    await sandboxPool.query(
+      `INSERT INTO writing_chart_uploads
+         (id, organization_id, end_user_id, environment, staging_key,
+          published_key, content_type, byte_size, status, created_at,
+          expires_at)
+       VALUES ('chart_sandbox_sweep', $1, $2, 'sandbox', 'staging_sandbox',
+         'published_sandbox', 'image/png', 1, 'open',
+         now() - interval '2 hours', now() - interval '1 hour')`,
+      [ORG, SUBJECT.endUserId],
+    );
+    bucket.staged.add('staging_sandbox');
+    const executors = (environment: ErasureEnvironment) =>
+      stepsFor(environment, {
+        chartUploads: new EraseWritingChartUploads(
+          new PostgresWritingChartUploadRepository(sandboxClient),
+          bucket.storage(),
+          async () => new Date(),
+        ),
+      });
+
+    await sweepRounds(executors('sandbox'), 'sandbox', 3);
+
+    const { rowCount } = await sandboxPool.query(
+      `SELECT 1 FROM writing_chart_uploads WHERE id = 'chart_sandbox_sweep'`,
+    );
+    expect(rowCount).toBe(0);
+  });
 });

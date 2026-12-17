@@ -14,9 +14,8 @@ type SqlClient = {
 export async function markHeldSteps(
   client: SqlClient,
   environment: ErasureEnvironment,
-  fallback?: SqlClient,
 ): Promise<void> {
-  await (fallback ?? client).$executeRawUnsafe(
+  await client.$executeRawUnsafe(
     `UPDATE end_user_erasure_steps AS step
      SET status = 'held', updated_at = now()
      WHERE step.environment = $1 AND step.status = 'pending'

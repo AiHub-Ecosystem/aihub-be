@@ -7,10 +7,6 @@ import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
-afterAll(async () => {
-  await client?.close();
-  await pool?.end();
-});
 
 // #2259 B-1: the claim scan must agree with the domain step graph per
 // environment and must not let a dead holder keep a workflow in the scan.
@@ -185,5 +181,6 @@ describe('end-user erasure claim scan', () => {
       'writing_practice_assignments',
     );
     for (const claim of claims) await executors[claim.stepName]?.(claim);
+    expect(erased).toEqual([]);
   });
 });

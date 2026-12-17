@@ -67,14 +67,17 @@ export const END_USER_ERASURE_STEPS = [
           environment,
           name: 'usage_records',
           after: [
-            'writing_chart_uploads',
-            'speaking_audio',
             'idempotency_records',
             'writing_practice_exercises',
+            'writing_chart_uploads',
+            'speaking_audio',
             ...(environment === 'sandbox'
-              ? ['writing_dev_provider', 'writing_practice_assignments']
+              ? ([
+                  'writing_dev_provider',
+                  'writing_practice_assignments',
+                ] as const)
               : []),
-          ] as ErasureStepName[],
+          ],
         },
       ] satisfies StepDefinition[],
   ),
@@ -172,18 +175,10 @@ export function runnableSteps(
         (step) =>
           step.environment === environment &&
           step.name === definition.name &&
-          RUNNABLE_STATUSES.includes(step.status) &&
-          // A held step stays out until its holder completes; otherwise it
-          // would be claimed and re-held forever.
-          !(
-            step.status === 'held' &&
-            'heldBy' in definition &&
-            !isCompleted(steps, definition.heldBy, 'control_plane')
-          ),
+          RUNNABLE_STATUSES.includes(step.status),
       ),
   ).map((definition) => definition.name);
 }
-
 export function workflowStatusFor(
   statuses: readonly ErasureStepStatus[],
 ): WorkflowStatus {

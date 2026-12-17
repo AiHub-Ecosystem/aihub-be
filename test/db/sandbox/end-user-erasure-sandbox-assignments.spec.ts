@@ -31,7 +31,8 @@ describe('Writing practice assignment erasure in Sandbox', () => {
       `INSERT INTO writing_practice_session_assignments
          (session_key, organization_id, end_user_id, use_dev)
        VALUES ('session_sandbox_subject', $1, $2, true),
-              ('session_sandbox_other', $1, 'learner-other', false)`,
+              ('session_sandbox_other', $1, 'learner-other', false)
+       ON CONFLICT (session_key) DO NOTHING`,
       [ORG, USER],
     );
   });
