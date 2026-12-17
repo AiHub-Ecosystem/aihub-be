@@ -150,12 +150,14 @@ export function endUserErasureStepExecutors(
       return { kind: 'completed', evidence: { erased } };
     },
     usage_records: async (claim) => {
-      // A completing Speaking worker writes its actor, so erase its jobs
-      // first and anonymize only once none can still write (fail closed).
-      const erased = await steps.speakingJobs.execute(claim.subject, batchSize);
+      // A completing Speaking worker writes its actor, so anonymize only once
+      // none can still write. Job erasure stays in its own held step.
       const live = await steps.speakingJobs.countLive(claim.subject);
-      if (live > 0 || erased >= batchSize) {
-        return { kind: 'progress', evidence: { live_speaking_jobs: live } };
+      if (live > 0) {
+        return {
+          kind: 'held',
+          notBefore: new Date((await steps.databaseNow()).getTime() + 60_000),
+        };
       }
       return await batched(batchSize, async (limit) =>
         steps.usage.anonymizeActorBatch(claim.subject, limit),

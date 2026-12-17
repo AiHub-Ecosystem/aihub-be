@@ -1,6 +1,9 @@
 import type { Pool } from 'pg';
 
+import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
+import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
+import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
@@ -85,5 +88,38 @@ describe('end-user erasure claim scan', () => {
     expect(claims.map((claim) => claim.operationId)).toContain(
       last.operationId,
     );
+  });
+
+  it('holds usage while a running Speaking job exists', async () => {
+    const endUserId = 'late-worker';
+    await start(endUserId);
+    await pool.query(
+      `INSERT INTO api_keys (id, organization_id, key_hash, key_prefix, name)
+       VALUES ($1, $2, sha256(convert_to($1, 'UTF8')), 'aihub_prod_x', $1)
+       ON CONFLICT DO NOTHING`,
+      [`ak_${ORG}`, ORG],
+    );
+    await pool.query(
+      `INSERT INTO speaking_grading_jobs
+         (job_id, organization_id, end_user_id, environment, identity_mode,
+          api_key_id, max_concurrent, quota_tracked, quota_unverified,
+          audio_asset_id, part, question_id, created_at)
+       VALUES ('sgj_01M9ZK0A1B2C3D4E5F6G7H8J9K', $1, $2, 'production',
+         'declared_id', $3, 2, false, false, 'aud_live', 1, 'question-1', now())`,
+      [ORG, endUserId, `ak_${ORG}`],
+    );
+    const usage = new PostgresUsageActorAnonymizationRepository(client);
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({ usage, databaseNow: async () => new Date() }),
+    );
+
+    const [claim] = await store.claim('production', 'worker', 20);
+    const outcome = await executors[claim!.stepName]?.(claim!);
+    expect(outcome).toMatchObject({ kind: 'held' });
+    const live = await pool.query<{ count: string }>(
+      `SELECT count(*) AS count FROM speaking_grading_jobs WHERE end_user_id = $1`,
+      [endUserId],
+    );
+    expect(live.rows[0]?.count).toBe('1');
   });
 });

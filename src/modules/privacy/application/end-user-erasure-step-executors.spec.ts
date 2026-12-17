@@ -104,6 +104,35 @@ describe('endUserErasureStepExecutors', () => {
     expect(calls).toEqual([true]);
   });
 
+  it('holds usage while a Speaking job is live and never erases it', async () => {
+    const erased: string[] = [];
+    const anonymized: string[] = [];
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        speakingJobs: {
+          execute: async () => {
+            erased.push('job');
+            return 0;
+          },
+          countLive: async () => 1,
+        },
+        usage: {
+          anonymizeActorBatch: async () => {
+            anonymized.push('actor');
+            return 0;
+          },
+        },
+      }),
+    );
+
+    await expect(
+      executors['usage_records']?.(claim('usage_records')),
+    ).resolves.toMatchObject({
+      kind: 'held',
+    });
+    expect(erased).toEqual([]);
+    expect(anonymized).toEqual([]);
+  });
   it('records the Speaking provider boundary as action required', async () => {
     const executors = endUserErasureStepExecutors(erasureStepFixture());
 
