@@ -1,3 +1,4 @@
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingGradingJobRepositoryPort } from './speaking-grading-job.port';
 
 export class EraseSpeakingGradingJobs {
@@ -18,10 +19,7 @@ export class EraseSpeakingGradingJobs {
     return this.repository.eraseByEndUser(input, limit);
   }
 
-  async countLive(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async countLive(input: ErasureSubject): Promise<number> {
     return this.repository.countLiveByEndUser(input);
   }
 }

@@ -98,10 +98,7 @@ export async function createOperatorEndUserErasureClient(
       createCliSpeakingAudioAssetStorage(),
       databaseNow,
     ),
-    speakingJobs: {
-      execute: speaking.jobs.execute.bind(speaking.jobs),
-      countLive: speaking.jobs.countLive.bind(speaking.jobs),
-    },
+    speakingJobs: speaking.jobs,
     speakingOwnership: speaking.ownership,
     usage: new PostgresUsageActorAnonymizationRepository(runtime.prisma),
     practice: new PostgresWritingPracticeRouting(runtime.prisma),

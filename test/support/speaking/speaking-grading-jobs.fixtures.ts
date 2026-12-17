@@ -1,4 +1,5 @@
 import { type AppError, internalError } from '@/common/errors/app-error';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
@@ -625,10 +626,7 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return deleted;
   }
 
-  async countLiveByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return [...this.jobs.values()].filter(
       (job) =>
         job.organizationId === input.organizationId &&

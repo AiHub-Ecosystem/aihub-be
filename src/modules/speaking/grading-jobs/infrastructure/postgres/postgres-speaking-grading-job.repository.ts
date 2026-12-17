@@ -2,6 +2,7 @@ import type { ReleaseSandboxDispatchReservationsPort } from '@/modules/gateway/p
 import type { StoredMeteringEvidence } from '@/modules/metering/public/metering-finalizer';
 import type { QuotaCounterPort } from '@/modules/metering/public/quota-counter';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 import type {
   NewSpeakingGradingJob,
@@ -145,10 +146,7 @@ export class PostgresSpeakingGradingJobRepository
     );
   }
 
-  async countLiveByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async countLiveByEndUser(input: ErasureSubject): Promise<number> {
     return this.scoped(input.organizationId, async (transaction) => {
       const [row] = await transaction.$queryRawUnsafe<
         readonly { readonly count: bigint }[]
