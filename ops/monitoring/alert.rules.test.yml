@@ -1613,7 +1613,7 @@ tests:
   - interval: 1m
     input_series:
       - series: 'aihub_jwks_resolver_full_total{job="aihub-production-app",instance="aihub-app"}'
-        values: "0 1x14"
+        values: "0+1x14"
     alert_rule_test:
       - eval_time: 12m
         alertname: AIHUBJwksResolverFull
