@@ -66,4 +66,4 @@ Production use stays blocked until a captured Dev run is posted (ADR-0254): the 
 
 ## Completion
 
-The workflow is `completed` only when every step is completed. A `held`, `unresolved`, or `action_required` step keeps the subject fenced and the workflow `action_required`. Do not report erasure as complete to the customer while the fence remains.
+The workflow is `completed` only when every step is completed. An `unresolved` or `action_required` step keeps the subject fenced and the workflow `action_required`; a `held` step (retention, another environment, or a live Speaking job) keeps the fence but leaves the workflow `in_progress` because the sweep re-evaluates it. Do not report erasure as complete to the customer while the fence remains.
