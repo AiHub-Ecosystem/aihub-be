@@ -116,10 +116,6 @@ function isClientError(error: unknown): boolean {
   );
 }
 
-function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): void {
-  if (timer !== undefined) clearTimeout(timer);
-}
-
 const NOOP_STORAGE_LOGGER: IdempotencyStorageLoggerPort = {
   unstoredResult: () => undefined,
 };
@@ -365,8 +361,8 @@ export class IdempotencyService implements IdempotencyServicePort {
         );
         throw timeoutError();
       }
-      clearTimer(responseTimer);
-      clearTimer(hardTimer);
+      clearTimeout(responseTimer);
+      clearTimeout(hardTimer);
       return { result: await stored, replay: false };
     } catch (error) {
       if (phase.background) {
@@ -388,8 +384,8 @@ export class IdempotencyService implements IdempotencyServicePort {
         throw timeoutError();
       }
 
-      clearTimer(responseTimer);
-      clearTimer(hardTimer);
+      clearTimeout(responseTimer);
+      clearTimeout(hardTimer);
       controller.abort();
       if (error instanceof CompletionStorageError) {
         throw error.publicError;
@@ -397,9 +393,9 @@ export class IdempotencyService implements IdempotencyServicePort {
       await this.releaseAfterFailure(input, requestId, error);
       throw error;
     } finally {
-      clearTimer(responseTimer);
+      clearTimeout(responseTimer);
       if (!background) {
-        clearTimer(hardTimer);
+        clearTimeout(hardTimer);
       }
     }
   }

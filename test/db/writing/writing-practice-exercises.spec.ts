@@ -713,7 +713,7 @@ describe('writing practice exercises (real Postgres)', () => {
       ...shortInput(exerciseId, answer, 'select-key'),
       requestId: 'req-select-replay',
     });
-    // ADR-0254 d18: the first response equals every replay for every data
+    // ADR-0254 decisions 13 and 16: the first response equals every replay for every data
     // field, and neither carries the subject stamp, which only the persisted
     // body holds. The envelope's downstream_ms is the documented exception.
     expect(first).not.toHaveProperty('end_user_id');

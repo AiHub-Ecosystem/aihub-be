@@ -13,10 +13,6 @@ export type AnyKeyedExecutionInput = IdempotencyExecutionInput<never> & {
   readonly actorScope: string;
 };
 
-function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): void {
-  if (timer !== undefined) clearTimeout(timer);
-}
-
 /**
  * Finishes work and completion storage that outlived the response, then
  * settles the request's background lifecycle (ADR-0256). Split from
@@ -119,7 +115,7 @@ export class BackgroundCompletion {
     } catch {
       // The request outcome is already stored; permit cleanup cannot rewrite it.
     }
-    clearTimer(hardTimer);
+    clearTimeout(hardTimer);
     controller.abort();
   }
 }

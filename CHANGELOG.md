@@ -75,9 +75,10 @@ first 2.27.0 response never carried it, so an older image can expose it on
 replay. It ignores the new table and never writes an attempt row. The widened
 `status`/`verified_score` constraints accept every value 2.26.0 writes.
 
-A same-key replay returns the stored body for every field except
-`meta.timing.downstream_ms`, which a replay reports as `0`: no AI Service call
-happens in the replaying request.
+A same-key replay returns the stored `data` unchanged. Its `meta` is rebuilt
+per request (`request_id`, `total_ms` and `gateway_overhead_ms` differ), the
+subject stamp is stripped, and `meta.timing.downstream_ms` is reported as `0`
+because no AI Service call happens in the replaying request.
 
 ## [2.26.0] - 2026-12-16
 
