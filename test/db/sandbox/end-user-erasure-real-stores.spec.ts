@@ -11,7 +11,12 @@ import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructu
 
 import { completedIdempotencyRecord } from '../../support/privacy/completed-idempotency-record';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
-import { createTestPool, testDatabaseUrl } from '../shared/database';
+import {
+  createSandboxTestPool,
+  createTestPool,
+  sandboxTestDatabaseUrl,
+  testDatabaseUrl,
+} from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
 
 // #2259: drives the real sweep over the real idempotency and workflow stores
@@ -29,11 +34,20 @@ const SAME_ID_OTHER_ORG = {
 describe('end-user erasure sweep with real stores', () => {
   const pool: Pool = createTestPool();
   const client = createFixturePrismaClient(testDatabaseUrl());
+  // The Sandbox tier sees only the Sandbox runtime database (ADR-0244).
+  const sandboxPool: Pool = createSandboxTestPool();
+  const sandboxClient = createFixturePrismaClient(sandboxTestDatabaseUrl());
   const store = new PostgresEndUserErasureRepository(client);
   const idempotency = new PostgresIdempotencyRepository(client);
   const idempotencyErasure = new PostgresIdempotencySubjectErasure(client);
 
   beforeAll(async () => {
+    await sandboxPool.query(
+      `INSERT INTO organizations (id, name, status)
+       VALUES ($1, $1, 'active'), ($2, $2, 'active')
+       ON CONFLICT DO NOTHING`,
+      [ORG, OTHER_ORG],
+    );
     await pool.query(
       `INSERT INTO organizations (id, name, status)
        VALUES ($1, $1, 'active'), ($2, $2, 'active')
@@ -63,20 +77,28 @@ describe('end-user erasure sweep with real stores', () => {
 
   afterAll(async () => {
     await client.close();
+    await sandboxClient.close();
     await pool.end();
+    await sandboxPool.end();
   });
 
   afterEach(async () => {
-    await pool.query(
-      `DELETE FROM usage_records WHERE organization_id = ANY($1)`,
-      [[ORG, OTHER_ORG]],
-    );
+    for (const target of [pool, sandboxPool]) {
+      await target.query(
+        `DELETE FROM usage_records WHERE organization_id = ANY($1)`,
+        [[ORG, OTHER_ORG]],
+      );
+    }
   });
 
-  function steps(overrides: Parameters<typeof erasureStepFixture>[0] = {}) {
+  function stepsFor(
+    environment: ErasureEnvironment,
+    overrides: Parameters<typeof erasureStepFixture>[0] = {},
+  ) {
+    const runtime = environment === 'sandbox' ? sandboxClient : client;
     return endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: idempotencyErasure,
+        idempotency: new PostgresIdempotencySubjectErasure(runtime),
         databaseNow: async () => new Date(Date.now() + 600_000),
         ...overrides,
       }),
@@ -84,7 +106,6 @@ describe('end-user erasure sweep with real stores', () => {
   }
 
   async function sweepAll(
-    executors: ReturnType<typeof steps>,
     environments: readonly ErasureEnvironment[] = [
       'production',
       'sandbox',
@@ -94,7 +115,7 @@ describe('end-user erasure sweep with real stores', () => {
   ): Promise<void> {
     for (let round = 0; round < rounds; round += 1) {
       for (const environment of environments) {
-        await new RunEndUserErasureSweep(store, executors).run(
+        await new RunEndUserErasureSweep(store, stepsFor(environment)).run(
           environment,
           'worker',
           20,
@@ -104,7 +125,7 @@ describe('end-user erasure sweep with real stores', () => {
   }
 
   async function sweepRounds(
-    executors: ReturnType<typeof steps>,
+    executors: ReturnType<typeof stepsFor>,
     environment: ErasureEnvironment,
     rounds: number,
   ): Promise<void> {
@@ -135,7 +156,7 @@ describe('end-user erasure sweep with real stores', () => {
       SAME_ID_OTHER_ORG,
     );
 
-    await sweepAll(steps());
+    await sweepAll();
 
     const rows = await pool.query<{ request_id: string }>(
       `SELECT request_id FROM idempotency_records
@@ -156,7 +177,7 @@ describe('end-user erasure sweep with real stores', () => {
     });
     await completedIdempotencyRecord(idempotency, 'req_retry', SUBJECT);
     let failures = 1;
-    const flaky = steps({
+    const flaky = stepsFor('production', {
       idempotency: {
         countPending: idempotencyErasure.countPending.bind(idempotencyErasure),
         eraseBatch: async (subject, limit) => {
@@ -169,7 +190,13 @@ describe('end-user erasure sweep with real stores', () => {
       },
     });
 
-    await sweepAll(flaky, ['production']);
+    for (let round = 0; round < 12; round += 1) {
+      await new RunEndUserErasureSweep(store, flaky).run(
+        'production',
+        'worker',
+        20,
+      );
+    }
     const rows = await pool.query(
       `SELECT 1 FROM idempotency_records WHERE organization_id = $1 AND end_user_id = $2`,
       [ORG, SUBJECT.endUserId],
@@ -194,7 +221,7 @@ describe('end-user erasure sweep with real stores', () => {
       [started.operationId, crashed.environment, crashed.stepName],
     );
 
-    await sweepAll(steps(), ['production']);
+    await sweepAll(['production']);
     const rows = await pool.query(
       `SELECT 1 FROM idempotency_records WHERE organization_id = $1 AND end_user_id = $2`,
       [ORG, SUBJECT.endUserId],
@@ -208,7 +235,7 @@ describe('end-user erasure sweep with real stores', () => {
       reason: 'unavailable-proof',
       requestedBy: 'operator',
     });
-    const unavailable = steps({
+    const unavailable = stepsFor('production', {
       idempotency: {
         countPending: async () => {
           throw databaseUnavailableError();
@@ -230,6 +257,22 @@ describe('end-user erasure sweep with real stores', () => {
           step.stepName === 'drain' && step.environment === 'production',
       )?.lastErrorCode,
     ).toBe('database_unavailable');
+
+    // The store returns: the same step finishes on the next sweeps.
+    for (let round = 0; round < 4; round += 1) {
+      await new RunEndUserErasureSweep(store, stepsFor('production')).run(
+        'production',
+        'worker',
+        20,
+      );
+    }
+    const recovered = await store.status(SUBJECT);
+    expect(
+      recovered?.steps.find(
+        (step) =>
+          step.stepName === 'drain' && step.environment === 'production',
+      )?.status,
+    ).toBe('completed');
   });
 
   it('anonymizes a late Speaking worker write that lands before the usage step', async () => {
@@ -245,7 +288,7 @@ describe('end-user erasure sweep with real stores', () => {
       [`ak_${ORG}`, ORG],
     );
     const usage = new PostgresUsageActorAnonymizationRepository(client);
-    const executors = steps({ usage });
+    const executors = stepsFor('production', { usage });
 
     // Speaking stays held without a provider contract.
     await sweepRounds(executors, 'production', 2);
@@ -294,7 +337,7 @@ describe('end-user erasure sweep with real stores', () => {
          'production', 'success', 200, 1, 'complete', 10, now())`,
       [ORG, `ak_${ORG}`, OTHER_USER.endUserId],
     );
-    await sweepAll(steps(), ['production']);
+    await sweepAll(['production']);
     const kept = await pool.query<{ actor_id: string | null }>(
       `SELECT actor_id FROM usage_records WHERE request_id = 'req_other_user'`,
     );
