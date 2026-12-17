@@ -7,6 +7,7 @@ import {
 const ROWS: readonly EmailDeliveryBacklogRow[] = [
   { kind: 'verification_email', queued: 3, oldestAgeSeconds: 120 },
 ];
+const DRAINED: readonly EmailDeliveryBacklogRow[] = [];
 
 function readerOf(
   results: readonly (readonly EmailDeliveryBacklogRow[] | Error)[],
@@ -38,19 +39,23 @@ describe('PostgresEmailOutboxQueueAge', () => {
   });
 
   it('serves concurrent and nearby requests from one read, then reads again', async () => {
-    let now = new Date('2026-10-23T12:00:00.000Z');
+    let elapsed = 0;
     const reader = readerOf([ROWS]);
-    const age = new PostgresEmailOutboxQueueAge(reader, () => now);
+    const age = new PostgresEmailOutboxQueueAge(
+      reader,
+      () => new Date('2026-10-23T12:00:00.000Z'),
+      () => elapsed,
+    );
 
     await Promise.all([
       age.oldestQueuedAgeSeconds('verification_email'),
       age.oldestQueuedAgeSeconds('verification_email'),
     ]);
-    now = new Date(now.getTime() + QUEUE_AGE_CACHE_MS - 1);
+    elapsed = QUEUE_AGE_CACHE_MS - 1;
     await age.oldestQueuedAgeSeconds('verification_email');
     expect(reader.calls).toBe(1);
 
-    now = new Date(now.getTime() + 1);
+    elapsed = QUEUE_AGE_CACHE_MS;
     await age.oldestQueuedAgeSeconds('verification_email');
     expect(reader.calls).toBe(2);
   });
@@ -65,5 +70,45 @@ describe('PostgresEmailOutboxQueueAge', () => {
     await expect(
       age.oldestQueuedAgeSeconds('verification_email'),
     ).resolves.toBe(120);
+  });
+
+  it('expires a cached refusal after ten seconds of elapsed time even when wall time steps back', async () => {
+    let now = new Date('2026-10-23T12:00:00.000Z');
+    let elapsed = 0;
+    const reader = readerOf([ROWS, DRAINED]);
+    const age = new PostgresEmailOutboxQueueAge(
+      reader,
+      () => now,
+      () => elapsed,
+    );
+
+    await expect(
+      age.oldestQueuedAgeSeconds('verification_email'),
+    ).resolves.toBe(120);
+
+    // The host clock moves back an hour; the cache must not stay fresh for it.
+    now = new Date(now.getTime() - 3_600_000);
+    elapsed = QUEUE_AGE_CACHE_MS;
+    await expect(
+      age.oldestQueuedAgeSeconds('verification_email'),
+    ).resolves.toBeUndefined();
+    expect(reader.calls).toBe(2);
+  });
+
+  it('keeps a cached sample across a forward wall step while elapsed time is short', async () => {
+    let now = new Date('2026-10-23T12:00:00.000Z');
+    let elapsed = 0;
+    const reader = readerOf([ROWS]);
+    const age = new PostgresEmailOutboxQueueAge(
+      reader,
+      () => now,
+      () => elapsed,
+    );
+
+    await age.oldestQueuedAgeSeconds('verification_email');
+    now = new Date(now.getTime() + 3_600_000);
+    elapsed = QUEUE_AGE_CACHE_MS - 1;
+    await age.oldestQueuedAgeSeconds('verification_email');
+    expect(reader.calls).toBe(1);
   });
 });

@@ -5,6 +5,14 @@ import type { EmailDeliveryBacklogRow } from '@/modules/auth/email-delivery/infr
 /** How long one read of the queue serves every request that arrives meanwhile. */
 export const QUEUE_AGE_CACHE_MS = 10_000;
 
+/**
+ * Monotonic milliseconds for the cache bound. Wall time still dates the backlog
+ * query, but it can step, and a step must not stretch or cut the ten seconds.
+ */
+function processElapsedMs(): number {
+  return Number(process.hrtime.bigint()) / 1_000_000;
+}
+
 interface BacklogReader {
   backlog(input: { now: Date }): Promise<readonly EmailDeliveryBacklogRow[]>;
 }
@@ -18,7 +26,7 @@ interface BacklogReader {
 export class PostgresEmailOutboxQueueAge implements EmailOutboxQueueAgePort {
   private cached:
     | {
-        readonly readAt: number;
+        readonly readAtElapsedMs: number;
         readonly rows: readonly EmailDeliveryBacklogRow[];
       }
     | undefined;
@@ -27,6 +35,7 @@ export class PostgresEmailOutboxQueueAge implements EmailOutboxQueueAgePort {
   constructor(
     private readonly store: BacklogReader,
     private readonly now: () => Date = () => new Date(),
+    private readonly elapsedMs: () => number = processElapsedMs,
   ) {}
 
   async oldestQueuedAgeSeconds(
@@ -38,16 +47,17 @@ export class PostgresEmailOutboxQueueAge implements EmailOutboxQueueAgePort {
 
   private async read(): Promise<readonly EmailDeliveryBacklogRow[]> {
     const now = this.now();
+    const elapsedMs = this.elapsedMs();
     if (
       this.cached !== undefined &&
-      now.getTime() - this.cached.readAt < QUEUE_AGE_CACHE_MS
+      elapsedMs - this.cached.readAtElapsedMs < QUEUE_AGE_CACHE_MS
     ) {
       return this.cached.rows;
     }
     this.pending ??= this.store
       .backlog({ now })
       .then((rows) => {
-        this.cached = { readAt: now.getTime(), rows };
+        this.cached = { readAtElapsedMs: elapsedMs, rows };
         return rows;
       })
       .finally(() => {
