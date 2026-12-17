@@ -123,5 +123,20 @@
       "response property `data/api_key` list-of-types was widened by adding types `null` to media type `application/json` of response `200`",
       "the `data/api_key` response's property pattern `^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$` was removed for the status `200`"
     ]
+  },
+  {
+    "major": 2,
+    "baseVersion": "2.27.0",
+    "candidateVersion": "2.28.0",
+    "decision": "docs/adr/0254-persist-writing-practice-history-behind-an-embedded-iframe.md",
+    "changes": [
+      "added `subschema #1, subschema #2` to the `data/status` response property `anyOf` list for the response status `200`",
+      "added `subschema #1, subschema #2, subschema #3` to the `data/verified_score` response property `anyOf` list for the response status `200`",
+      "the `status` response property const value `verified` was removed for the status `200`",
+      "the `data/status` response's property `type` changed from `string` to `any` for status `200`",
+      "the `data/verified_score` response's property `type` changed from `object` to `any` for status `200`",
+      "removed the required property `data/verified_score/correct_count` from the response with the `200` status",
+      "removed the required property `data/verified_score/total` from the response with the `200` status"
+    ]
   }
 ]

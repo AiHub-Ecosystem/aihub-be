@@ -15,10 +15,7 @@ import {
   resolveIdempotencyKey,
 } from '@/modules/idempotency/public/idempotency-operation';
 import { answerSha256 } from '@/modules/writing/grading/application/answer-digest';
-import {
-  isGapFillingQuestion,
-  isShortWritingQuestion,
-} from '@/modules/writing/grading/application/stored-exercise-grade';
+import { isShortWritingQuestion } from '@/modules/writing/grading/application/stored-exercise-grade';
 import type {
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
@@ -26,13 +23,9 @@ import type {
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import {
-  type GapFillingQuestion,
   SHORT_WRITING_ANSWER_MAX_LENGTH,
-  type ShortWritingQuestion,
-  gapFillingAnswerError,
   isObjectiveExerciseType,
   scoreObjectiveAttempt,
-  scoreGapFillingAttempt,
 } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { verifyShortWritingAttempt } from '@/modules/writing/grading/domain/writing-practice-verification';
@@ -128,19 +121,28 @@ function completedAtError(value: string | undefined): string | undefined {
 function answerHashes(
   answers: SubmitPracticeAttemptRequest['answers'],
 ): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(answers).map(([key, answer]) => [key, answerSha256(answer)]),
-  );
+  const hashes: Record<string, string> = {};
+  for (const [key, answer] of Object.entries(answers)) {
+    if (typeof answer !== 'string') {
+      throw invalidRequest(
+        undefined,
+        { [key]: 'a short-writing answer must be one string' },
+        key,
+      );
+    }
+    hashes[key] = answerSha256(answer);
+  }
+  return hashes;
 }
 
 /**
- * One immutable objective attempt (#2412, extended to every objective type by
- * #2413): verified server-side from the retained exercise snapshot and answer
- * key, reported evidence kept separate, and persisted in the same transaction
- * as its completed idempotency record. A replay of the same key and body
- * returns the original attempt without re-dispatch or a second row; the same
- * key with another body conflicts in the idempotency service before any work
- * runs.
+ * One immutable practice attempt (#2412, objective types from #2413,
+ * short-writing verification from #2414): verified server-side from the
+ * retained exercise snapshot and answer key or stored grades, reported
+ * evidence kept separate, and persisted in the same transaction as its
+ * completed idempotency record. A replay of the same key and body returns the
+ * original attempt without re-dispatch or a second row; the same key with
+ * another body conflicts in the idempotency service before any work runs.
  */
 export class SubmitWritingPracticeAttempt {
   constructor(
@@ -199,17 +201,43 @@ export class SubmitWritingPracticeAttempt {
         },
       },
       async () => {
-        const snapshot = await this.snapshots.get(owner, exerciseId);
         const type = snapshot.meta['type'];
         if (type === 'short_writing') {
-          const questions =
-            snapshot.exercise as unknown as GapFillingQuestion[];
-          const errorPath = practiceAnswerError(questions, body.answers);
-          if (errorPath !== undefined) {
+          for (const row of snapshot.exercise) {
+            if (!isShortWritingQuestion(row)) {
+              throw internalError('stored short-writing exercise is malformed');
+            }
+          }
+          const known = new Set(
+            snapshot.exercise
+              .filter(isShortWritingQuestion)
+              .map((question) => question.questions_no),
+          );
+          for (const [key, answer] of Object.entries(body.answers)) {
+            if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {
+              throw invalidRequest(
+                undefined,
+                { [`answers.${key}`]: 'invalid submitted answer' },
+                `answers.${key}`,
+              );
+            }
+            if (
+              typeof answer !== 'string' ||
+              answer.length > SHORT_WRITING_ANSWER_MAX_LENGTH
+            ) {
+              throw invalidRequest(
+                undefined,
+                { [`answers.${key}`]: 'invalid submitted answer' },
+                `answers.${key}`,
+              );
+            }
+          }
+          const completedAt = completedAtError(body.completed_at);
+          if (completedAt !== undefined) {
             throw invalidRequest(
               undefined,
-              { [errorPath]: 'invalid submitted answer' },
-              errorPath,
+              { completed_at: 'must be a valid timestamp' },
+              completedAt,
             );
           }
           return {
@@ -219,45 +247,18 @@ export class SubmitWritingPracticeAttempt {
             reported_score: body.reported_score ?? null,
             verified_score: null,
             aggregate_tenths: null,
-            grade_verification: {
-              selected_grade_ids: {},
-              reasons: {},
-            },
+            grade_verification: { selected_grade_ids: {}, reasons: {} },
             duration_ms: body.duration_ms ?? null,
             completed_at: body.completed_at ?? null,
-            server_receipt_time: serverReceiptTime.toISOString(),
-            grade_verification: {
-              selected_grade_ids:
-                verification.gradeVerification.selectedGradeIds,
-              reasons: verification.gradeVerification.reasons,
-            },
+            status: 'unverified',
           };
-          return verification.status === 'verified'
-            ? {
-                ...common,
-                verified_score: {
-                  correct_count: verification.aggregateTenths,
-                  total: 10,
-                },
-                aggregate_tenths: verification.aggregateTenths,
-                status: 'verified',
-              }
-            : {
-                ...common,
-                verified_score: null,
-                aggregate_tenths: null,
-                status: 'unverified',
-              };
         }
-        if (snapshot.meta.type !== 'gap_filling') {
+        if (!isObjectiveExerciseType(type)) {
           throw invalidRequest(
             undefined,
             { exercise_type: type },
             'attempts are supported only for objective exercises in this release',
           );
-        }
-        if (!isObjectiveExerciseType(type)) {
-          throw internalError('stored practice exercise has no objective type');
         }
         // The creation adapter validated the exercise before the snapshot
         // was stored; the scoring function re-checks the retained key anyway
@@ -279,17 +280,15 @@ export class SubmitWritingPracticeAttempt {
             outcome.path,
           );
         }
-        if (
-          body.completed_at !== undefined &&
-          Number.isNaN(Date.parse(body.completed_at))
-        ) {
+        const completedAt = completedAtError(body.completed_at);
+        if (completedAt !== undefined) {
           throw invalidRequest(
             undefined,
             { completed_at: 'must be a valid timestamp' },
-            'completed_at',
+            completedAt,
           );
         }
-        const attempt: PracticeAttemptResponseData = {
+        return {
           attempt_id: randomUUID(),
           exercise_id: exerciseId,
           answers: body.answers,
@@ -302,18 +301,50 @@ export class SubmitWritingPracticeAttempt {
           grade_verification: null,
           duration_ms: body.duration_ms ?? null,
           completed_at: body.completed_at ?? null,
-          server_receipt_time: clock().toISOString(),
           status: 'verified',
         };
-        return attempt;
       },
-      (value) => {
-        if (!isRecord(value) || typeof value['attempt_id'] !== 'string') {
-          throw internalError('stored practice attempt is malformed');
-        }
-        return value as PracticeAttemptResponseData;
-      },
+      (value) => Value.Parse(PracticeAttemptResponseDataSchema, value),
     );
-    return execution.result;
+    return attemptResponse(execution.result);
+  }
+
+  private async verify(
+    attempt: PracticeAttemptWorkResult,
+    snapshot: PracticeSessionExerciseResponse,
+    body: SubmitPracticeAttemptRequest,
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+    transaction: unknown,
+  ): Promise<PracticeAttemptWorkResult> {
+    if (snapshot.meta.type !== 'short_writing') return attempt;
+    const questionNumbers = snapshot.exercise
+      .filter(isShortWritingQuestion)
+      .map((question) => question.questions_no);
+    // The candidate select runs before the boundary read on purpose: see the
+    // ordering note in the completion write.
+    const candidates = await this.grades.findCandidatesForAttempt(
+      owner,
+      exerciseId,
+      transaction,
+    );
+    const verification = verifyShortWritingAttempt(
+      questionNumbers,
+      answerHashes(body.answers),
+      candidates,
+    );
+    return {
+      ...attempt,
+      aggregate_tenths: verification.aggregateTenths,
+      grade_verification: {
+        selected_grade_ids: verification.gradeVerification.selectedGradeIds,
+        reasons: verification.gradeVerification.reasons,
+      },
+      status: verification.status,
+      verified_score:
+        verification.status === 'verified'
+          ? { aggregate: verification.aggregateTenths / 10 }
+          : null,
+    };
   }
 }

@@ -415,7 +415,6 @@ function sortedAnswerKeys(answers: SubmittedAnswers): string[] {
 function firstAnswerKeyError(
   known: ReadonlySet<number>,
   answers: SubmittedAnswers,
-  maxLength?: number,
 ): string | undefined {
   for (const key of sortedAnswerKeys(answers)) {
     if (!/^[1-9]\d*$/.test(key) || !known.has(Number(key))) {

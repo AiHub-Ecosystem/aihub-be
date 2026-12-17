@@ -19,11 +19,11 @@ const owner: WritingPracticeExerciseOwner = {
 };
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const EXERCISE_ID = deriveWritingPracticeExerciseId(owner, SESSION_ID, 1);
-const NOW = new Date('2026-12-15T06:00:01.000Z');
 
 function setup(
   exerciseType = 'gap_filling',
   exerciseRows?: readonly unknown[],
+  idempotency = new InMemoryIdempotencyRepository(),
 ) {
   const exercises = new InMemoryWritingPracticeExerciseRepository();
   exercises.insert({
@@ -39,7 +39,19 @@ function setup(
             { questions_no: 1, correct: ['increases'] },
             { questions_no: 2, correct: ['organise', 'organize'] },
           ]
-        : [{ questions_no: 1, correct: { sample_answer: 'x' } }]),
+        : [
+            {
+              questions_no: 1,
+              question_text: 'Write one sentence.',
+              question_image: null,
+              hint: [],
+              correct: {
+                sample_answer: 'x',
+                ai_grading_rubric: 'Reward clarity.',
+                note: null,
+              },
+            },
+          ]),
     plannedTypes: ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
@@ -109,11 +121,13 @@ describe('SubmitWritingPracticeAttempt', () => {
     // persisted body (ADR-0254 d18).
     expect(first).not.toHaveProperty('end_user_id');
     expect(Object.keys(replay).sort()).toEqual([
+      'aggregate_tenths',
       'answers',
       'attempt_id',
       'completed_at',
       'duration_ms',
       'exercise_id',
+      'grade_verification',
       'reported_score',
       'server_receipt_time',
       'status',
@@ -230,7 +244,7 @@ describe('SubmitWritingPracticeAttempt', () => {
       responseStatus: 200,
       responseBody: { attempt_id: 42 },
     });
-    const { service } = setup('gap_filling', idempotency);
+    const { service } = setup('gap_filling', undefined, idempotency);
 
     await expect(service.execute(submission())).rejects.toMatchObject({
       code: 'INTERNAL_ERROR',

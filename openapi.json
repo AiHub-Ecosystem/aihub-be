@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.27.0"
+    "version": "2.28.0"
   },
   "servers": [
     {
@@ -5094,6 +5094,232 @@
                         },
                         "comment": {
                           "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "request_id",
+                        "service",
+                        "operation",
+                        "timing"
+                      ],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        },
+                        "correlation_id": {
+                          "type": "string"
+                        },
+                        "service": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "timing": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "downstream_ms",
+                            "gateway_overhead_ms",
+                            "total_ms"
+                          ],
+                          "properties": {
+                            "downstream_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "gateway_overhead_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "total_ms": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/v2/ielts/writing/practice-exercises/{exercise_id}/grades": {
+      "post": {
+        "operationId": "writing.practiceExercises.grades.create",
+        "summary": "Grade one question from a retained Writing exercise",
+        "x-required-scope": "writing.exercise",
+        "x-identity-scope": "user",
+        "x-idempotency": "required",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalUserIdentity"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Required. Trimmed and limited to 1–255 UTF-8 bytes. Scoped to (organization, operation, key); replays the stored result for a repeat call."
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["question_no", "user_answer"],
+                "properties": {
+                  "question_no": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "user_answer": {
+                    "minLength": 1,
+                    "maxLength": 1500,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotent-Replay": {
+                "description": "Present with value true when the completed business result was replayed for this key.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["true"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "grade_id",
+                        "exercise_id",
+                        "question_no",
+                        "score",
+                        "feedback",
+                        "created_at",
+                        "answer_sha256",
+                        "outcome"
+                      ],
+                      "properties": {
+                        "grade_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "exercise_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "question_no": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "score": {
+                          "minimum": 1,
+                          "maximum": 10,
+                          "type": "integer"
+                        },
+                        "feedback": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "answer_sha256": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "const": "succeeded",
                           "type": "string"
                         }
                       }
@@ -17022,19 +17248,38 @@
                           ]
                         },
                         "verified_score": {
-                          "additionalProperties": true,
-                          "type": "object",
-                          "required": ["correct_count", "total"],
-                          "properties": {
-                            "correct_count": {
-                              "minimum": 0,
-                              "type": "integer"
+                          "anyOf": [
+                            {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": ["correct_count", "total"],
+                              "properties": {
+                                "correct_count": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "total": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              }
                             },
-                            "total": {
-                              "minimum": 0,
-                              "type": "integer"
+                            {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": ["aggregate"],
+                              "properties": {
+                                "aggregate": {
+                                  "minimum": 1,
+                                  "maximum": 10,
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
                             }
-                          }
+                          ]
                         },
                         "duration_ms": {
                           "anyOf": [
@@ -17064,8 +17309,69 @@
                           "type": "string"
                         },
                         "status": {
-                          "const": "verified",
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "const": "verified",
+                              "type": "string"
+                            },
+                            {
+                              "const": "unverified",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "aggregate_tenths": {
+                          "anyOf": [
+                            {
+                              "minimum": 10,
+                              "maximum": 100,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "grade_verification": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": true,
+                              "type": "object",
+                              "required": ["selected_grade_ids", "reasons"],
+                              "properties": {
+                                "selected_grade_ids": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^(.*)$": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "additionalProperties": true
+                                },
+                                "reasons": {
+                                  "type": "object",
+                                  "patternProperties": {
+                                    "^(.*)$": {
+                                      "anyOf": [
+                                        {
+                                          "const": "missing_grade",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "grade_failed",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": true
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
