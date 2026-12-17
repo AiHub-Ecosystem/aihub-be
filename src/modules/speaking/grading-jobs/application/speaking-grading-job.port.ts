@@ -118,13 +118,7 @@ export interface SpeakingGradingJobRepositoryPort {
   ): Promise<SpeakingGradingJob | undefined>;
 
   /** Deletes every job for one Organization and End-User in this database. */
-  eraseByEndUser(
-    input: {
-      readonly organizationId: string;
-      readonly endUserId: string;
-    },
-    limit: number,
-  ): Promise<number>;
+  eraseByEndUser(input: ErasureSubject, limit: number): Promise<number>;
 
   /** Jobs of the subject still `queued` or `running`, whose worker may write an actor row. */
   countLiveByEndUser(input: ErasureSubject): Promise<number>;

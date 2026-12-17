@@ -40,7 +40,7 @@ export type StepOutcome =
 
 export interface ErasureStepStatusView {
   readonly environment: ErasureEnvironment;
-  readonly stepName: string;
+  readonly stepName: ErasureStepName;
   readonly status: ErasureStepStatus;
   readonly attempts: number;
   readonly lastErrorCode: string | null;

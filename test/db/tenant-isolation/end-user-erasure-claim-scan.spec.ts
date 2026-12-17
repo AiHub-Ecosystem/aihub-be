@@ -1,12 +1,16 @@
-import type { Pool } from 'pg';
-
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
 import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
+import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
+import type { Pool } from 'pg';
 import { erasureStepFixture } from '../../support/privacy/end-user-erasure-step-fixture';
 
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
+afterAll(async () => {
+  await client?.close();
+  await pool?.end();
+});
 
 // #2259 B-1: the claim scan must agree with the domain step graph per
 // environment and must not let a dead holder keep a workflow in the scan.
@@ -46,6 +50,14 @@ beforeEach(async () => {
 afterAll(async () => {
   await client?.close();
   await pool?.end();
+});
+
+afterEach(async () => {
+  await pool.query(
+    'DELETE FROM speaking_grading_jobs WHERE organization_id = $1',
+    [ORG],
+  );
+  await pool.query('DELETE FROM api_keys WHERE organization_id = $1', [ORG]);
 });
 
 describe('end-user erasure claim scan', () => {
@@ -109,17 +121,69 @@ describe('end-user erasure claim scan', () => {
       [ORG, endUserId, `ak_${ORG}`],
     );
     const usage = new PostgresUsageActorAnonymizationRepository(client);
+    const speakingJobs = new PostgresSpeakingGradingJobRepository(
+      client,
+      async () => undefined,
+      { read: async () => 0 },
+    );
     const executors = endUserErasureStepExecutors(
-      erasureStepFixture({ usage, databaseNow: async () => new Date() }),
+      erasureStepFixture({
+        usage,
+        speakingJobs: {
+          execute: speakingJobs.eraseByEndUser.bind(speakingJobs),
+          countLive: speakingJobs.countLiveByEndUser.bind(speakingJobs),
+        },
+        databaseNow: async () => new Date(),
+      }),
+    );
+
+    // Complete every earlier Production step so usage_records is the claim.
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'completed'
+       WHERE environment = 'production'
+         AND step_name NOT IN ('speaking_grading_jobs', 'speaking_result_ownership',
+           'usage_records')`,
     );
 
     const [claim] = await store.claim('production', 'worker', 20);
-    const outcome = await executors[claim!.stepName]?.(claim!);
+    if (claim === undefined) throw new Error('expected the usage claim');
+    expect(claim.stepName).toBe('usage_records');
+    const outcome = await executors[claim.stepName]?.(claim);
     expect(outcome).toMatchObject({ kind: 'held' });
     const live = await pool.query<{ count: string }>(
       `SELECT count(*) AS count FROM speaking_grading_jobs WHERE end_user_id = $1`,
       [endUserId],
     );
     expect(live.rows[0]?.count).toBe('1');
+  });
+
+  it('holds practice assignments until the Writing provider completes', async () => {
+    const endUserId = 'assignment-subject';
+    await start(endUserId);
+    await pool.query(
+      `UPDATE end_user_erasure_steps SET status = 'completed'
+       WHERE environment = 'sandbox' AND step_name = 'drain'`,
+    );
+    // The executor-level hold: the step is not runnable before its holder.
+    const erased: string[] = [];
+    const executors = endUserErasureStepExecutors(
+      erasureStepFixture({
+        practice: {
+          listSubjectUpstreams: async () => ({
+            upstreams: [],
+            truncated: false,
+          }),
+          eraseSubjectAssignments: async () => {
+            erased.push('assignment');
+            return 0;
+          },
+        },
+      }),
+    );
+    const claims = await store.claim('sandbox', 'worker', 20);
+    expect(claims.map((claim) => claim.stepName)).not.toContain(
+      'writing_practice_assignments',
+    );
+    for (const claim of claims) await executors[claim.stepName]?.(claim);
   });
 });
