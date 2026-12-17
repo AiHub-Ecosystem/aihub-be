@@ -30,6 +30,29 @@ assert_rate_transition_allowed production 1 2 || fail 'explicit maintenance'
 assert_rate_transition_allowed production 2 3 || fail 'Organization counter maintenance'
 assert_rate_transition_allowed production 3 2 || fail 'rollback counter maintenance'
 
+# One request can still reach an old nginx worker after the gate reload.
+curl() {
+  local count_file="$STATE_DIR/reload-attempts" n=0
+  [[ -f "$count_file" ]] && n="$(cat "$count_file")"
+  printf '%s\n' "$((n + 1))" >"$count_file"
+  if (( n == 0 )); then printf 'HTTP/1.1 404 Not Found\r\n'
+  else printf 'HTTP/1.1 503 Service Temporarily Unavailable\r\nX-AIHUB-Rate-Maintenance: true\r\n'; fi
+}
+sleep() { :; }
+production_host=api.test
+verify_rate_maintenance production || fail 'stale worker recovered on retry'
+assert_equals "$(cat "$STATE_DIR/reload-attempts")" 3 'one stale response then both gated paths'
+curl() {
+  local count_file="$STATE_DIR/reload-attempts" n=0
+  [[ -f "$count_file" ]] && n="$(cat "$count_file")"
+  printf '%s\n' "$((n + 1))" >"$count_file"
+  printf 'HTTP/1.1 404 Not Found\r\n'
+}
+: >"$STATE_DIR/reload-attempts"
+assert_fails verify_rate_maintenance production
+assert_equals "$(cat "$STATE_DIR/reload-attempts")" 5 'retry window is bounded'
+unset -f curl sleep
+
 # The wait consumes observed Redis timestamps, never the application wall clock.
 rate_redis_time() {
   local value

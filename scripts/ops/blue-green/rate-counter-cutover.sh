@@ -63,13 +63,24 @@ render_rate_maintenance() {
 }
 
 verify_rate_maintenance() {
-  local host="$production_host" path headers
+  local host="$production_host" path headers attempt=1 ok
   [[ "$1" != sandbox ]] || host="$sandbox_host"
-  for path in /v1/auth/session /v1/ielts/writing/task1/grade; do
-    headers="$(curl --silent --show-error --max-time 5 -D - -o /dev/null "https://$host$path")" || return 1
-    [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] || return 1
-    grep -qi '^x-aihub-rate-maintenance: true' <<<"$headers" || return 1
+  # A just-reloaded nginx can answer one request from an old worker before the
+  # maintenance gate is visible. Retry within a bounded window instead of
+  # failing a cutover on that race; a gate that never appears still fails.
+  while (( attempt <= 5 )); do
+    ok=true
+    for path in /v1/auth/session /v1/ielts/writing/task1/grade; do
+      headers="$(curl --silent --show-error --max-time 5 -D - -o /dev/null "https://$host$path")" || { ok=false; break; }
+      [[ "$headers" =~ ^HTTP/[0-9.]+\ 503 ]] || { ok=false; break; }
+      grep -qi '^x-aihub-rate-maintenance: true' <<<"$headers" || { ok=false; break; }
+    done
+    [[ "$ok" == true ]] && return 0
+    (( attempt >= 5 )) && break
+    sleep 1
+    (( attempt += 1 ))
   done
+  return 1
 }
 
 rate_redis_time() {
