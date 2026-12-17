@@ -370,20 +370,28 @@ describe('end-user erasure sweep with real stores', () => {
       [ORG, SUBJECT.endUserId],
     );
     bucket.staged.add('staging_sandbox');
-    const executors = (environment: ErasureEnvironment) =>
-      stepsFor(environment, {
-        chartUploads: new EraseWritingChartUploads(
-          new PostgresWritingChartUploadRepository(sandboxClient),
-          bucket.storage(),
-          async () => new Date(),
-        ),
-      });
+    bucket.published.add('published_sandbox');
+    try {
+      const executors = (environment: ErasureEnvironment) =>
+        stepsFor(environment, {
+          chartUploads: new EraseWritingChartUploads(
+            new PostgresWritingChartUploadRepository(sandboxClient),
+            bucket.storage(),
+            async () => new Date(),
+          ),
+        });
 
-    await sweepRounds(executors('sandbox'), 'sandbox', 3);
+      await sweepRounds(executors('sandbox'), 'sandbox', 3);
 
-    const { rowCount } = await sandboxPool.query(
-      `SELECT 1 FROM writing_chart_uploads WHERE id = 'chart_sandbox_sweep'`,
-    );
-    expect(rowCount).toBe(0);
+      const { rowCount } = await sandboxPool.query(
+        `SELECT 1 FROM writing_chart_uploads WHERE id = 'chart_sandbox_sweep'`,
+      );
+      expect(rowCount).toBe(0);
+    } finally {
+      await sandboxPool.query(
+        `DELETE FROM writing_chart_uploads WHERE id = 'chart_sandbox_sweep'`,
+      );
+    }
+    expect(bucket.published.has('published_sandbox')).toBe(false);
   });
 });

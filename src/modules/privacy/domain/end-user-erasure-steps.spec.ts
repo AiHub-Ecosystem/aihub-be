@@ -130,4 +130,16 @@ describe('end-user erasure step graph', () => {
     expect(runnableSteps(held, 'production')).toEqual([]);
     expect(runnableSteps(held, 'sandbox')).toEqual([]);
   });
+
+  it('does not let a Sandbox completion satisfy a Production predecessor', () => {
+    const steps = withPending(['drain', 'writing_chart_uploads']).map((step) =>
+      step.name === 'drain' && step.environment === 'sandbox'
+        ? { ...step, status: 'completed' as const }
+        : step,
+    );
+
+    expect(runnableSteps(steps, 'production')).not.toContain(
+      'writing_chart_uploads',
+    );
+  });
 });

@@ -66,6 +66,20 @@ describe('end-user erasure workflow', () => {
     expect(Number(steps.rows[0]?.count)).toBe(END_USER_ERASURE_STEPS.length);
   });
 
+  it('returns the same operation when a start request is retried', async () => {
+    const first = await start();
+    const [second, third] = await Promise.all([start(), start()]);
+
+    expect(second).toEqual({ operationId: first.operationId, created: false });
+    expect(third).toEqual({ operationId: first.operationId, created: false });
+    const workflows = await pool.query<{ count: string }>(
+      `SELECT count(*) FROM end_user_erasure_workflows
+       WHERE organization_id = $1 AND end_user_id = $2`,
+      [SUBJECT.organizationId, SUBJECT.endUserId],
+    );
+    expect(workflows.rows[0]?.count).toBe('1');
+  });
+
   it('keeps another subject and another Organization independent', async () => {
     const first = await start();
     const otherSubject = await start({ ...SUBJECT, endUserId: 'end-user-b' });

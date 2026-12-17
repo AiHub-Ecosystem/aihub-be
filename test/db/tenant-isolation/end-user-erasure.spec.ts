@@ -105,8 +105,11 @@ describe('end-user erasure across Production and Sandbox databases', () => {
             (step.stepName === 'speaking_grading_jobs' ||
               step.stepName === 'speaking_result_ownership'),
         )
-        .every((step) => step.attempts === 0),
-    ).toBe(true);
+        .map((step) => [step.stepName, step.attempts]),
+    ).toEqual([
+      ['speaking_grading_jobs', 0],
+      ['speaking_result_ownership', 0],
+    ]);
     expect(
       status?.steps.find((step) => step.stepName === 'speaking_provider')
         ?.lastErrorCode,
