@@ -54,6 +54,10 @@ const SEED_POOL_READINESS_TIMEOUT_MS = 750;
 const SUBSCRIBE_RETRY_DELAY_MS = 5_000;
 const SUBSCRIBE_MAX_ATTEMPTS = 5;
 
+// A pending unsubscribe waits in ioredis's offline queue while Redis is down;
+// bound it so shutdown does not outlive its grace period (#2033).
+export const REVOCATION_UNSUBSCRIBE_SHUTDOWN_TIMEOUT_MS = 1_000;
+
 function safeErrorDiagnostic(error: unknown): string {
   if (!(error instanceof Error)) {
     return 'type=UnknownError';
@@ -246,30 +250,41 @@ export class BloomFilterUserAccessTokenRevocationAdapter
       this.subscribeRetryTimer = undefined;
     }
     if (this.redisSubscriber) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        await this.redisSubscriber.unsubscribe(this.channel);
-        if (
-          'disconnect' in this.redisSubscriber &&
-          typeof (this.redisSubscriber as { disconnect?: () => void })
-            .disconnect === 'function'
-        ) {
-          (this.redisSubscriber as { disconnect: () => void }).disconnect();
-        }
-      } catch {
-        // Suppress unsubscribe error on shutdown
+        await Promise.race([
+          Promise.resolve()
+            .then(async () => this.redisSubscriber?.unsubscribe(this.channel))
+            .catch(() => undefined),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(
+              resolve,
+              REVOCATION_UNSUBSCRIBE_SHUTDOWN_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        // Disconnect independently of the unsubscribe outcome (#2033).
+        this.disconnectRedis(this.redisSubscriber);
       }
     }
     if (this.redisPublisher) {
+      this.disconnectRedis(this.redisPublisher);
+    }
+  }
+
+  private disconnectRedis(
+    client: RedisPublisherPort | RedisSubscriberPort,
+  ): void {
+    if (
+      'disconnect' in client &&
+      typeof (client as { disconnect?: unknown }).disconnect === 'function'
+    ) {
       try {
-        if (
-          'disconnect' in this.redisPublisher &&
-          typeof (this.redisPublisher as { disconnect?: () => void })
-            .disconnect === 'function'
-        ) {
-          (this.redisPublisher as { disconnect: () => void }).disconnect();
-        }
+        (client as { disconnect: () => void }).disconnect();
       } catch {
-        // Suppress disconnect error on shutdown
+        // Suppress disconnect error on shutdown.
       }
     }
   }

@@ -17,6 +17,7 @@ export interface DpopReplayRedis {
     condition: 'NX',
   ): Promise<'OK' | null>;
   quit(): Promise<unknown>;
+  disconnect(): void;
 }
 
 /**
@@ -49,7 +50,13 @@ export class RedisDpopReplayCache implements DpopReplayCachePort {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.redis.quit().catch(() => undefined);
+    try {
+      await this.redis.quit();
+    } catch {
+      // A quit that cannot reach Redis leaves ioredis reconnecting (#2033).
+    } finally {
+      this.redis.disconnect();
+    }
   }
 }
 

@@ -58,8 +58,11 @@ export class FakeRedisClient {
   private errorHandler?: (error: unknown) => void;
   private readyHandler?: () => void;
   subscribeGate?: Promise<void>;
+  unsubscribeGate?: Promise<void>;
   publishError?: Error | undefined;
   subscribeError?: Error | undefined;
+  unsubscribeError?: Error | undefined;
+  disconnects = 0;
 
   async publish(channel: string, message: string): Promise<number> {
     if (this.publishError) throw this.publishError;
@@ -75,9 +78,15 @@ export class FakeRedisClient {
   }
 
   async unsubscribe(channel: string): Promise<string> {
+    if (this.unsubscribeGate) await this.unsubscribeGate;
+    if (this.unsubscribeError) throw this.unsubscribeError;
     const idx = this.subscribedChannels.indexOf(channel);
     if (idx !== -1) this.subscribedChannels.splice(idx, 1);
     return 'OK';
+  }
+
+  disconnect(): void {
+    this.disconnects += 1;
   }
 
   on(event: string, handler: (...args: unknown[]) => void): void {

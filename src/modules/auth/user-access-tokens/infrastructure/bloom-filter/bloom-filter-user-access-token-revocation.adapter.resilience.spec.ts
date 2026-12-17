@@ -4,7 +4,10 @@ import {
   FakeRedisClient,
   RecordingRevocationAdapter,
 } from '../../../../../../test/support/auth/bloom-filter-user-access-token-revocation.adapter.spec-support';
-import { BloomFilterUserAccessTokenRevocationAdapter } from './bloom-filter-user-access-token-revocation.adapter';
+import {
+  BloomFilterUserAccessTokenRevocationAdapter,
+  REVOCATION_UNSUBSCRIBE_SHUTDOWN_TIMEOUT_MS,
+} from './bloom-filter-user-access-token-revocation.adapter';
 import { InProcessBloomFilter } from './in-process-bloom-filter';
 
 describe('BloomFilterUserAccessTokenRevocationAdapter', () => {
@@ -305,6 +308,47 @@ describe('BloomFilterUserAccessTokenRevocationAdapter', () => {
     } finally {
       await peer.close();
       logInfo.mockRestore();
+    }
+  });
+
+  it('disconnects both Redis clients when unsubscribe rejects', async () => {
+    const subscriber = new FakeRedisClient();
+    subscriber.unsubscribeError = new Error('redis down');
+    const publisher = new FakeRedisClient();
+    const closing = new BloomFilterUserAccessTokenRevocationAdapter({
+      underlying: harness.underlying,
+      bloomFilter: new InProcessBloomFilter(),
+      redisPublisher: publisher,
+      redisSubscriber: subscriber,
+    });
+
+    await expect(closing.close()).resolves.toBeUndefined();
+    expect(subscriber.disconnects).toBe(1);
+    expect(publisher.disconnects).toBe(1);
+  });
+
+  it('bounds a pending unsubscribe and still disconnects both clients', async () => {
+    jest.useFakeTimers();
+    const subscriber = new FakeRedisClient();
+    subscriber.unsubscribeGate = new Promise<void>(() => undefined);
+    const publisher = new FakeRedisClient();
+    const closing = new BloomFilterUserAccessTokenRevocationAdapter({
+      underlying: harness.underlying,
+      bloomFilter: new InProcessBloomFilter(),
+      redisPublisher: publisher,
+      redisSubscriber: subscriber,
+    });
+
+    try {
+      const closingPromise = closing.close();
+      await jest.advanceTimersByTimeAsync(
+        REVOCATION_UNSUBSCRIBE_SHUTDOWN_TIMEOUT_MS,
+      );
+      await expect(closingPromise).resolves.toBeUndefined();
+      expect(subscriber.disconnects).toBe(1);
+      expect(publisher.disconnects).toBe(1);
+    } finally {
+      jest.useRealTimers();
     }
   });
 });

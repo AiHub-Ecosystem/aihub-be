@@ -26,6 +26,7 @@ function fakeRedis(results: ('OK' | null)[]) {
         return results.shift() ?? null;
       },
       quit: async () => 'OK',
+      disconnect: () => undefined,
     },
   };
 }
@@ -57,11 +58,26 @@ describe('RedisDpopReplayCache', () => {
     const cache = new RedisDpopReplayCache({
       set: () => Promise.reject(failure),
       quit: async () => 'OK',
+      disconnect: () => undefined,
     });
     const before = await seamCount();
 
     await expect(cache.claim(KEY, 180)).rejects.toBe(failure);
 
     expect(await seamCount()).toBe(before + 1);
+  });
+
+  it('disconnects the client when quit cannot reach Redis', async () => {
+    const disconnect = jest.fn();
+    const cache = new RedisDpopReplayCache({
+      set: async () => null,
+      quit: async () => {
+        throw new Error('redis down');
+      },
+      disconnect,
+    });
+
+    await expect(cache.onModuleDestroy()).resolves.toBeUndefined();
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 });
