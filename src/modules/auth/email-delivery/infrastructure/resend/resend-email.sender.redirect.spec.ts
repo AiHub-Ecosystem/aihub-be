@@ -99,4 +99,40 @@ describe('ResendEmailSender redirect boundary', () => {
     });
     expect(calls).toBe(1);
   });
+
+  it('still parses the provider message ID from a direct 2xx response', async () => {
+    const sender = new ResendEmailSender(
+      { apiKey: 'resend-secret' },
+      'no-reply@example.com',
+      async () => ({
+        status: 200,
+        headers: { get: () => null },
+        text: async () => JSON.stringify({ id: 'provider-message-id' }),
+      }),
+    );
+
+    await expect(sender.send(message)).resolves.toEqual({
+      status: 200,
+      retryAfter: undefined,
+      providerMessageId: 'provider-message-id',
+    });
+  });
+
+  it('still returns a retryable non-success outcome for a direct 5xx response', async () => {
+    let calls = 0;
+    const sender = new ResendEmailSender(
+      { apiKey: 'resend-secret' },
+      'no-reply@example.com',
+      async () => {
+        calls += 1;
+        return { status: 503, headers: { get: () => '60' } };
+      },
+    );
+
+    await expect(sender.send(message)).resolves.toEqual({
+      status: 503,
+      retryAfter: '60',
+    });
+    expect(calls).toBe(1);
+  });
 });
