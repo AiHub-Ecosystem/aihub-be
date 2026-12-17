@@ -10,6 +10,11 @@ import {
 import { type Static, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
+import { isShuttingDown } from '@/common/http/runtime/background-work-drain';
+import {
+  backgroundWorkSettled,
+  backgroundWorkStarted,
+} from '@/common/http/runtime/background-work-tracker';
 import { recordRedisUnavailable } from '@/common/observability/metrics/redis-unavailable-metric';
 import { InProcessBloomFilter } from './in-process-bloom-filter';
 import { recordRevocationSubscriberState } from './revocation-subscriber-health-metric';
@@ -97,6 +102,7 @@ export class BloomFilterUserAccessTokenRevocationAdapter
   private subscribeAttempts = 0;
   private subscribeRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private seeded = false;
+  private stopped = false;
   private seedRetried = false;
   private seedReady: Promise<number> | undefined;
   private subscriberReady: Promise<void> | undefined;
@@ -162,12 +168,14 @@ export class BloomFilterUserAccessTokenRevocationAdapter
       }
       // The failure is usually a cold connection pool at boot; a bounded
       // retry restores filter synchronization without changing auth decisions.
-      this.scheduleSeedRetry();
+      // Not during shutdown: that would spend a store call after teardown.
+      if (!this.stopped && !isShuttingDown()) this.scheduleSeedRetry();
       return 0;
     }
   }
 
   private scheduleSeedRetry(): void {
+    if (this.stopped || isShuttingDown()) return;
     if (this.seedRetryTimer !== undefined) return;
     const delayMs = this.seedRetried
       ? SEED_RETRY_DELAY_MS
@@ -175,13 +183,18 @@ export class BloomFilterUserAccessTokenRevocationAdapter
     this.seedRetried = true;
     this.seedRetryTimer = setTimeout(() => {
       this.seedRetryTimer = undefined;
+      if (this.stopped || isShuttingDown()) return;
       void this.seed().catch(() => undefined);
     }, delayMs);
     this.seedRetryTimer.unref();
   }
 
   private async startSeed(): Promise<number> {
-    this.seedReady ??= this.seed();
+    if (this.seedReady !== undefined) return this.seedReady;
+    // Registered before the first await so shutdown drains a seed that is
+    // still using the authoritative store (#2286).
+    backgroundWorkStarted();
+    this.seedReady = this.seed().finally(backgroundWorkSettled);
     return this.seedReady;
   }
 
@@ -241,6 +254,8 @@ export class BloomFilterUserAccessTokenRevocationAdapter
   }
 
   async close(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
     if (this.seedRetryTimer !== undefined) {
       clearTimeout(this.seedRetryTimer);
       this.seedRetryTimer = undefined;
@@ -248,6 +263,11 @@ export class BloomFilterUserAccessTokenRevocationAdapter
     if (this.subscribeRetryTimer !== undefined) {
       clearTimeout(this.subscribeRetryTimer);
       this.subscribeRetryTimer = undefined;
+    }
+    // A seed already using the authoritative store must settle before the
+    // caller tears that store down (#2286).
+    if (this.seedReady !== undefined) {
+      await this.seedReady.catch(() => undefined);
     }
     if (this.redisSubscriber) {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -291,6 +311,12 @@ export class BloomFilterUserAccessTokenRevocationAdapter
 
   async onModuleDestroy(): Promise<void> {
     await this.close();
+  }
+
+  // A getter keeps the post-await check honest: TypeScript narrows a field
+  // after the entry guard, but close() can run while subscribe() is pending.
+  private get isStopped(): boolean {
+    return this.stopped;
   }
 
   private buildKey(issuer: string, jti: string): string {
@@ -340,11 +366,14 @@ export class BloomFilterUserAccessTokenRevocationAdapter
   }
 
   private async trySubscribe(): Promise<void> {
+    if (this.stopped || isShuttingDown()) return;
     if (!this.redisSubscriber || this.subscribed) return;
 
     this.subscribeAttempts += 1;
     try {
       await this.redisSubscriber.subscribe(this.channel);
+      // A subscription that lands after close must not revive the adapter.
+      if (this.isStopped || isShuttingDown()) return;
       this.subscribed = true;
       this.everSubscribed = true;
       recordRevocationSubscriberState(true);
@@ -360,6 +389,7 @@ export class BloomFilterUserAccessTokenRevocationAdapter
   }
 
   private scheduleSubscribeRetry(): void {
+    if (this.stopped || isShuttingDown()) return;
     if (this.subscribeRetryTimer !== undefined) return;
     if (this.subscribeAttempts >= SUBSCRIBE_MAX_ATTEMPTS) {
       this.logger.error(
@@ -369,6 +399,7 @@ export class BloomFilterUserAccessTokenRevocationAdapter
     }
     this.subscribeRetryTimer = setTimeout(() => {
       this.subscribeRetryTimer = undefined;
+      if (this.stopped || isShuttingDown()) return;
       void this.trySubscribe().catch(() => undefined);
     }, SUBSCRIBE_RETRY_DELAY_MS);
     this.subscribeRetryTimer.unref();
