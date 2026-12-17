@@ -182,34 +182,23 @@ export class RecordWritingPracticeGrade {
     if (typeof downstreamMs !== 'number' || !Number.isFinite(downstreamMs)) {
       throw internalError('Writing grade timing is malformed');
     }
-    const telemetry = isRecord(result) ? result : {};
     const storedRecord = deriveStoredGradeRecord(input, requestId);
     const stored = await this.grades.insertGrade(
       transaction,
       succeededGrade(input, storedRecord, graded.data),
     );
-    // The response is the published envelope, but the timing and telemetry are
-    // the dispatch's own measured values (docs/aihub_long_term_architecture.md
-    // §17.1: downstream_ms is the AI Service duration, never a synthetic 0).
+    // The response is the published envelope, but the timing is the dispatch's
+    // own measured value (docs/aihub_long_term_architecture.md §17.1:
+    // downstream_ms is the AI Service duration, never a synthetic 0). Usage,
+    // models and ai_processing_ms stay on the dispatch result, which metering
+    // reads; nothing consumes them from this completion body.
     const response: {
       readonly data: StoredPracticeGradeResponse;
       readonly operation: string;
       readonly downstreamMs: number;
-      readonly usage?: unknown;
-      readonly models?: unknown;
-      readonly aiProcessingMs?: number;
     } = {
       operation: 'writing.practiceExercises.grades.create',
       downstreamMs,
-      ...(telemetry['usage'] === undefined
-        ? {}
-        : { usage: telemetry['usage'] }),
-      ...(telemetry['models'] === undefined
-        ? {}
-        : { models: telemetry['models'] }),
-      ...(typeof telemetry['aiProcessingMs'] === 'number'
-        ? { aiProcessingMs: telemetry['aiProcessingMs'] }
-        : {}),
       data: {
         grade_id: stored.gradeId,
         exercise_id: stored.exerciseId,

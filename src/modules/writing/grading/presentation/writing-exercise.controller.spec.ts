@@ -27,6 +27,7 @@ function controllerWithDispatch(providerFailure?: {
   readonly code: string;
   readonly retryable: boolean;
   readonly malformedResult?: boolean;
+  readonly failedOutcome?: boolean;
   readonly failures?: number;
 }) {
   const calls: { operation: string; input: unknown }[] = [];
@@ -40,6 +41,7 @@ function controllerWithDispatch(providerFailure?: {
     if (
       providerFailure !== undefined &&
       providerFailure.malformedResult !== true &&
+      providerFailure.failedOutcome !== true &&
       attempts <= (providerFailure.failures ?? 1)
     ) {
       throw new AppError({
@@ -66,7 +68,10 @@ function controllerWithDispatch(providerFailure?: {
               feedback: 'Clear answer.',
               created_at: '2026-12-16T00:00:00.000Z',
               answer_sha256: 'ab'.repeat(32),
-              outcome: 'succeeded',
+              outcome:
+                providerFailure?.failedOutcome === true
+                  ? 'failed'
+                  : 'succeeded',
             },
     };
     const written = await hooks?.completionWrite?.(result)?.(
@@ -374,7 +379,7 @@ describe('WritingExerciseController', () => {
     expect(grades.gradeCount).toBe(2);
   });
 
-  it('records a failed grade when a 200 response breaks the grade contract', async () => {
+  it('refuses a malformed 200 grade response and records no grade', async () => {
     const { controller, exercises, grades } = controllerWithDispatch({
       code: 'AI_SERVICE_CONTRACT_VIOLATION',
       retryable: false,
@@ -391,6 +396,25 @@ describe('WritingExerciseController', () => {
       ),
       // The malformed 200 reaches requireStoredGradeResult, which refuses it
       // before anything is written.
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(grades.gradeCount).toBe(0);
+  });
+
+  it('refuses a 200 grade body whose outcome is not succeeded', async () => {
+    const { controller, exercises, grades } = controllerWithDispatch({
+      code: 'AI_SERVICE_CONTRACT_VIOLATION',
+      retryable: false,
+      failedOutcome: true,
+    });
+    const exerciseId = seedShortWritingExercise(exercises);
+
+    await expect(
+      controller.gradeStored(
+        request,
+        { exercise_id: exerciseId },
+        { question_no: 1, user_answer: 'Forests matter.' },
+        reply,
+      ),
     ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
     expect(grades.gradeCount).toBe(0);
   });
