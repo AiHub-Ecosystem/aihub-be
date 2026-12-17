@@ -7,6 +7,10 @@ import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
 import {
+  type AnyKeyedExecutionInput,
+  BackgroundCompletion,
+} from './background-completion';
+import {
   CompletionStorage,
   CompletionStorageError,
   storageError,
@@ -42,9 +46,6 @@ type KeyedIdempotencyExecutionInput<T> = IdempotencyExecutionInput<T> & {
   readonly idempotencyKey: string;
   readonly actorScope: string;
 };
-
-/** The fields a background finish or failure reads; the result type is irrelevant. */
-type AnyKeyedExecutionInput = KeyedIdempotencyExecutionInput<never>;
 
 export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1_000;
 
@@ -129,6 +130,7 @@ const NOOP_UNSTORED_RECORDER: UnstoredResultRecorderPort = {
 
 export class IdempotencyService implements IdempotencyServicePort {
   private readonly completionStorage: CompletionStorage;
+  private readonly background: BackgroundCompletion;
 
   constructor(
     private readonly repository: IdempotencyRepositoryPort,
@@ -142,6 +144,11 @@ export class IdempotencyService implements IdempotencyServicePort {
       this.now,
       storageLogger,
       unstoredRecorder,
+    );
+    this.background = new BackgroundCompletion(
+      this.completionStorage,
+      async (input, requestId, error) =>
+        this.releaseAfterFailure(input, requestId, error),
     );
   }
 
@@ -350,7 +357,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         phase.background = true;
         background = true;
         input.backgroundLifecycle?.started();
-        void this.finishStorageInBackground(
+        void this.background.finishStorage(
           input,
           stored,
           controller,
@@ -368,7 +375,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       if (error instanceof ResponseDeadlineReached) {
         background = true;
         input.backgroundLifecycle?.started();
-        void this.finishInBackground(
+        void this.background.finishWork(
           input,
           requestId,
           workPromise,
@@ -395,106 +402,6 @@ export class IdempotencyService implements IdempotencyServicePort {
         clearTimer(hardTimer);
       }
     }
-  }
-
-  private async finishInBackground<T>(
-    input: KeyedIdempotencyExecutionInput<T>,
-    requestId: string,
-    workPromise: Promise<T>,
-    hardDeadline: Promise<never>,
-    hardDeadlineAt: Date,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-    decodeReplay: IdempotencyReplayDecoder<T>,
-  ): Promise<void> {
-    let succeeded = false;
-    let storageError: CompletionStorageError | undefined;
-    try {
-      const result = await Promise.race([workPromise, hardDeadline]);
-      await this.completionStorage.store({
-        input,
-        requestId,
-        result,
-        responseDeadlineAt: input.deadlineAt,
-        hardDeadlineAt,
-        phase: {
-          background: true,
-          attemptInFlight: false,
-          storageStarted: false,
-        },
-        decodeStored: decodeReplay,
-      });
-      succeeded = true;
-    } catch (error) {
-      if (error instanceof CompletionStorageError) {
-        storageError = error;
-      } else {
-        await this.releaseAfterFailure(input, requestId, error);
-      }
-    }
-    await this.settleBackground(
-      input,
-      succeeded,
-      storageError,
-      controller,
-      hardTimer,
-    );
-  }
-
-  private async finishStorageInBackground(
-    input: AnyKeyedExecutionInput,
-    stored: Promise<unknown>,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-  ): Promise<void> {
-    let succeeded = false;
-    let storageError: CompletionStorageError | undefined;
-    try {
-      await stored;
-      succeeded = true;
-    } catch (error) {
-      // Counting, logging, and markFailed already happened in the retry loop.
-      if (error instanceof CompletionStorageError) {
-        storageError = error;
-      }
-    }
-    await this.settleBackground(
-      input,
-      succeeded,
-      storageError,
-      controller,
-      hardTimer,
-    );
-  }
-
-  private async settleBackground(
-    input: AnyKeyedExecutionInput,
-    succeeded: boolean,
-    storageError: CompletionStorageError | undefined,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-  ): Promise<void> {
-    if (succeeded) {
-      try {
-        await input.backgroundLifecycle?.completed?.();
-      } catch {
-        // A listener failing must not turn a stored result into a failed one.
-      }
-    } else if (storageError !== undefined) {
-      try {
-        await input.backgroundLifecycle?.failed?.(storageError.publicError);
-      } catch {
-        // The unstored result is already counted and logged; a listener
-        // failing cannot rewrite that, only lose its own record.
-      }
-    }
-    try {
-      await input.backgroundLifecycle?.settled();
-    } catch {
-      // The request outcome is already stored; permit cleanup cannot rewrite it.
-    }
-    clearTimer(hardTimer);
-    controller.abort();
   }
 
   private async releaseAfterFailure(

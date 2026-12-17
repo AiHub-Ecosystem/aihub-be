@@ -1,5 +1,6 @@
 import { isSubjectScopedReplay } from '@/catalog/subject-scoped-replay';
 import { internalError } from '@/common/errors/app-error';
+import type { CompletedIdempotencyReplay } from './idempotency-repository.port';
 
 /**
  * The body as persisted for a subject-scoped replay: it names the End-User so
@@ -36,10 +37,10 @@ export function withoutSubjectStamp(operation: string, body: unknown): unknown {
 }
 
 /** A completed replay with the subject stamp removed from its stored body. */
-export function withoutSubjectStampReplay<T extends { responseBody: unknown }>(
+export function withoutSubjectStampReplay(
   operation: string,
-  completed: T,
-): T {
+  completed: CompletedIdempotencyReplay,
+): CompletedIdempotencyReplay {
   return {
     ...completed,
     responseBody: withoutSubjectStamp(operation, completed.responseBody),

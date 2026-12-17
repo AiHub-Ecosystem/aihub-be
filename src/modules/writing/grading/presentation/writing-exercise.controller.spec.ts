@@ -39,6 +39,7 @@ function controllerWithDispatch(providerFailure?: {
     attempts += 1;
     if (
       providerFailure !== undefined &&
+      providerFailure.malformedResult !== true &&
       attempts <= (providerFailure.failures ?? 1)
     ) {
       throw new AppError({
@@ -51,34 +52,30 @@ function controllerWithDispatch(providerFailure?: {
       });
     }
     const hooks = context.resultHooksFor?.(input);
-    if (
-      hooks?.completionWrite !== undefined &&
-      providerFailure?.malformedResult === true
-    ) {
-      await hooks.completionWrite({
-        operation: context.operation,
-        downstreamMs: 1,
-        data: { grade_id: 'grade_1' },
-      })(undefined, 'reservation-1');
-    } else if (hooks?.completionWrite !== undefined) {
-      await hooks.completionWrite({
-        operation: context.operation,
-        downstreamMs: 1,
-        data: {
-          grade_id: 'grade_1',
-          exercise_id: 'exercise_1',
-          question_no: 1,
-          score: 8,
-          feedback: 'Clear answer.',
-          created_at: '2026-12-16T00:00:00.000Z',
-          answer_sha256: 'ab'.repeat(32),
-          outcome: 'succeeded',
-        },
-      })(undefined, 'reservation-1');
-    }
+    const result: Record<string, unknown> = {
+      operation: context.operation,
+      downstreamMs: 1,
+      data:
+        providerFailure?.malformedResult === true
+          ? { grade_id: 'grade_1' }
+          : {
+              grade_id: 'grade_1',
+              exercise_id: 'exercise_1',
+              question_no: 1,
+              score: 8,
+              feedback: 'Clear answer.',
+              created_at: '2026-12-16T00:00:00.000Z',
+              answer_sha256: 'ab'.repeat(32),
+              outcome: 'succeeded',
+            },
+    };
+    const written = await hooks?.completionWrite?.(result)?.(
+      undefined,
+      'reservation-1',
+    );
     return {
       operation: context.operation,
-      data: {} as never,
+      data: (written ?? {}) as never,
       downstreamMs: 1,
     };
   };
@@ -392,8 +389,10 @@ describe('WritingExerciseController', () => {
         { question_no: 1, user_answer: 'Forests matter.' },
         reply,
       ),
-    ).rejects.toMatchObject({ code: 'AI_SERVICE_CONTRACT_VIOLATION' });
-    expect(grades.gradeCount).toBe(1);
+      // The malformed 200 reaches requireStoredGradeResult, which refuses it
+      // before anything is written.
+    ).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(grades.gradeCount).toBe(0);
   });
 
   it('records nothing for an error that never reached the provider', async () => {

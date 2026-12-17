@@ -178,18 +178,38 @@ export class RecordWritingPracticeGrade {
   ): Promise<unknown> {
     const { input } = prepared;
     const graded = requireStoredGradeResult(result);
+    const downstreamMs = isRecord(result) ? result['downstreamMs'] : undefined;
+    if (typeof downstreamMs !== 'number' || !Number.isFinite(downstreamMs)) {
+      throw internalError('Writing grade timing is malformed');
+    }
+    const telemetry = isRecord(result) ? result : {};
     const storedRecord = deriveStoredGradeRecord(input, requestId);
     const stored = await this.grades.insertGrade(
       transaction,
       succeededGrade(input, storedRecord, graded.data),
     );
+    // The response is the published envelope, but the timing and telemetry are
+    // the dispatch's own measured values (docs/aihub_long_term_architecture.md
+    // §17.1: downstream_ms is the AI Service duration, never a synthetic 0).
     const response: {
       readonly data: StoredPracticeGradeResponse;
       readonly operation: string;
       readonly downstreamMs: number;
+      readonly usage?: unknown;
+      readonly models?: unknown;
+      readonly aiProcessingMs?: number;
     } = {
       operation: 'writing.practiceExercises.grades.create',
-      downstreamMs: 0,
+      downstreamMs,
+      ...(telemetry['usage'] === undefined
+        ? {}
+        : { usage: telemetry['usage'] }),
+      ...(telemetry['models'] === undefined
+        ? {}
+        : { models: telemetry['models'] }),
+      ...(typeof telemetry['aiProcessingMs'] === 'number'
+        ? { aiProcessingMs: telemetry['aiProcessingMs'] }
+        : {}),
       data: {
         grade_id: stored.gradeId,
         exercise_id: stored.exerciseId,
@@ -227,18 +247,19 @@ export interface StoredGradePreparation {
 export function requireStoredGradeResult(result: unknown): {
   readonly data: StoredPracticeGradeProviderResult;
 } {
-  if (!isRecord(result)) {
+  if (!isRecord(result) || !isRecord(result['data'])) {
     throw internalError('Writing grade result is malformed');
   }
-  // The adapter may answer the full stored-grade body (its catalog shape) or
-  // only the provider grade; the grade ID and commit time are always assigned
-  // here, from the stored row.
-  const data: Record<string, unknown> = isRecord(result['data'])
-    ? result['data']
-    : result;
+  // The adapter answers the full stored-grade body (its catalog shape); the
+  // grade ID and commit time are always assigned here, from the stored row.
+  const data: Record<string, unknown> = result['data'];
   const score = data['score'];
   const feedback = data['feedback'];
-  if (typeof score !== 'number' || typeof feedback !== 'string') {
+  if (
+    data['outcome'] !== 'succeeded' ||
+    typeof score !== 'number' ||
+    typeof feedback !== 'string'
+  ) {
     throw internalError('Writing grade result is malformed');
   }
   return { data: { score, feedback } };

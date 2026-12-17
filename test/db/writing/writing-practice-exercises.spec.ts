@@ -953,7 +953,11 @@ describe('writing practice exercises (real Postgres)', () => {
     const requestBody = { exercise_id: exerciseId, question_no: 1 };
     const attempt = async (
       result:
-        | { data: { outcome: 'succeeded'; score: number; feedback: string } }
+        | {
+            operation: string;
+            downstreamMs: number;
+            data: { outcome: 'succeeded'; score: number; feedback: string };
+          }
         | Error,
     ) =>
       recorder.run(
@@ -998,6 +1002,8 @@ describe('writing practice exercises (real Postgres)', () => {
     ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
     await expect(
       attempt({
+        operation: 'writing.practiceExercises.grades.create',
+        downstreamMs: 120,
         data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
       }),
     ).resolves.toMatchObject({ result: { data: { outcome: 'succeeded' } } });
@@ -1049,6 +1055,8 @@ describe('writing practice exercises (real Postgres)', () => {
               completionWrite,
             },
             async () => ({
+              operation: 'writing.practiceExercises.grades.create',
+              downstreamMs: 120,
               data: { outcome: 'succeeded' as const, score: 8, feedback },
             }),
             (value) => value,

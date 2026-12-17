@@ -161,6 +161,8 @@ describe('SubmitWritingPracticeAttempt', () => {
       },
       async (_prepared, completionWrite) =>
         completionWrite({
+          operation: 'writing.practiceExercises.grades.create',
+          downstreamMs: 120,
           data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
         })(undefined, 'reservation-1'),
     );
