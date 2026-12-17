@@ -50,8 +50,9 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeDevAttempt           | gateway     | 2       |
 | WritingChartUpload                  | writing     | 15      |
 | WritingChartRevocationAudit         | writing     | 10      |
-| WritingPracticeExercise             | writing     | 11      |
-| WritingPracticeAttempt              | writing     | 14      |
+| WritingPracticeExercise             | writing     | 12      |
+| WritingPracticeAttempt              | writing     | 16      |
+| WritingPracticeGrade                | writing     | 14      |
 | WritingEmbedConfig                  | writing     | 6       |
 | UsageRecord                         | metering    | 22      |
 | UndeliveredResponse                 | metering    | 4       |
@@ -797,6 +798,7 @@ Owner: `writing`
 | plannedTypes   | Json                     | @map("planned_types")                                 |
 | createdAt      | DateTime                 | @default(now()) @map("created_at") @db.Timestamptz(6) |
 | attempts       | WritingPracticeAttempt[] |                                                       |
+| grades         | WritingPracticeGrade[]   |                                                       |
 
 ## WritingPracticeAttempt
 
@@ -813,11 +815,34 @@ Owner: `writing`
 | answersFormat     | String                  | @map("answers_format")                                                                           |
 | answers           | Json                    |                                                                                                  |
 | reportedScore     | Json?                   | @map("reported_score")                                                                           |
-| verifiedScore     | Json                    | @map("verified_score")                                                                           |
+| verifiedScore     | Json?                   | @map("verified_score")                                                                           |
+| aggregateTenths   | Int?                    | @map("aggregate_tenths")                                                                         |
+| gradeVerification | Json?                   | @map("grade_verification")                                                                       |
 | durationMs        | Int?                    | @map("duration_ms")                                                                              |
 | completedAt       | String?                 | @map("completed_at")                                                                             |
 | serverReceiptTime | DateTime                | @map("server_receipt_time") @db.Timestamptz(6)                                                   |
 | status            | String                  |                                                                                                  |
+
+## WritingPracticeGrade
+
+Owner: `writing`
+
+| Column         | Type                    | Attributes                                                                                       |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| gradeId        | String                  | @id @map("grade_id")                                                                             |
+| exerciseId     | String                  | @map("exercise_id")                                                                              |
+| exercise       | WritingPracticeExercise | @relation(fields: [exerciseId], references: [exerciseId], onDelete: Cascade, onUpdate: NoAction) |
+| environment    | String                  |                                                                                                  |
+| organizationId | String                  | @map("organization_id")                                                                          |
+| endUserId      | String                  | @map("end_user_id")                                                                              |
+| questionNo     | Int                     | @map("question_no")                                                                              |
+| answerSha256   | String                  | @map("answer_sha256")                                                                            |
+| outcome        | String                  |                                                                                                  |
+| score          | Int?                    |                                                                                                  |
+| feedback       | String?                 |                                                                                                  |
+| errorCode      | String?                 | @map("error_code")                                                                               |
+| errorRetryable | Boolean?                | @map("error_retryable")                                                                          |
+| createdAt      | DateTime                | @map("created_at") @db.Timestamptz(6)                                                            |
 
 ## WritingEmbedConfig
 

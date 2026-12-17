@@ -9,6 +9,52 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.28.0] - 2026-12-17
+
+### Added
+
+- `POST /v2/ielts/writing/practice-exercises/{exercise_id}/grades` grades one
+  question of a retained practice exercise and returns an immutable AIHUB
+  grade record (`grade_id`, `score` 1–10, `feedback`, `created_at`,
+  `answer_sha256`, `outcome`). The exercise belongs to the calling
+  Organization, Environment and End-User; a foreign or missing one is
+  `404`. The retained instruction, question, hints, sample answer, rubric
+  and note are the only grading inputs, an `Idempotency-Key` is required,
+  and a same-key retry replays the original grade (#2414, ADR-0254
+  decisions 11 and 14–18).
+- Practice attempt responses add verification evidence (ADR-0254
+  decision 17, #2414): `status` can now be `unverified` with
+  `verified_score: null`, `grade_verification` names the selected grade per
+  question with a reason for each unselected one, and `aggregate_tenths`
+  carries the half-up mean of the selected scores in tenths. Only
+  `short_writing` attempts can be unverified: before 2.27.0 the attempt route
+  accepted only `gap_filling`, so no client received one. Edited answers,
+  unanswered questions and unavailable grades never produce an aggregate,
+  while `reported_score` stays separate.
+
+This release ships in one step (no reader-first split): the grade route, the
+`writing_practice_grades` table, the attempt columns and the replay fields are
+all new, so no older reader exists that could misread them. Rollback: a 2.26.0
+image has no route that reads attempt rows, but it does replay stored
+idempotency bodies, and its attempt replay decoder checks only `attempt_id`
+before passing the body through verbatim. A same-key replay of a 2.27.0
+attempt within the 24-hour idempotency window therefore returns the stored
+2.27.0 body unchanged, including `status: unverified`, `verified_score: null`,
+`aggregate_tenths`, `grade_verification` and `end_user_id`; the older image
+neither validates nor strips them. Most of that body was returned to the
+client before, but `end_user_id` is stored only for subject erasure and the
+first 2.27.0 response never carried it, so an older image can expose it on
+replay. It ignores the new table and never writes an attempt row. The widened
+`status`/`verified_score` constraints accept every value 2.26.0 writes.
+
+A same-key replay returns the stored `data` unchanged. For a graded-envelope
+response its `meta` is rebuilt per request (`request_id`, `total_ms` and
+`gateway_overhead_ms` differ), the subject stamp is stripped, and
+`meta.timing.downstream_ms` is reported as `0` as the integration guide
+promises, because no AI Service call happens in the replaying request. The
+attempt route's envelope carries only `meta.request_id`, itself rebuilt per
+request, so the subject stamp is the only other difference there.
+
 ## [2.27.0] - 2026-12-16
 
 ### Changed

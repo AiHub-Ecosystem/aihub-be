@@ -137,6 +137,12 @@ export interface PublicRouteDef {
    */
   readonly publishedIdentityScope: 'user' | 'none' | 'organization' | null;
   readonly idempotency: IdempotencyMode;
+  /**
+   * The stored replay body names the End-User, so subject erasure can find it
+   * by `end_user_id` (docs/privacy/personal-data-inventory.md, #2259). Set for
+   * routes whose replay carries learner content.
+   */
+  readonly subjectScopedReplay?: true;
   /** `null` for a route that takes no body, not an optional field. */
   readonly requestSchema: TSchema | null;
   /**

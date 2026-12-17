@@ -7,6 +7,7 @@ import {
   type DispatchResult,
   type ObserveAiServiceAttempt,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import type { CompletionWriteFor } from '@/modules/idempotency/application/idempotency-repository.port';
 import type { IdempotencyBackgroundLifecycle } from '@/modules/idempotency/application/idempotency-service.port';
 import type { CompletedIdempotencyReplay } from '@/modules/idempotency/public/idempotency-operation';
 import type { MeteringResultSnapshot } from '@/modules/metering/public/stored-metering-evidence';
@@ -65,11 +66,12 @@ export type CommandFor<
   ) => Promise<void>;
   /**
    * Builds the write of a side record in the same transaction as the
-   * idempotency completion (#2411), or `undefined` for none.
+   * idempotency completion (#2411), or `undefined` for none. A non-undefined
+   * return replaces the stored response body so the first response equals
+   * every replay in its data; the envelope's `meta.timing.downstream_ms` is
+   * `0` on a replay. `undefined` keeps the body already stored.
    */
-  readonly completionWrite?: (
-    result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  readonly completionWrite?: CompletionWriteFor;
   readonly completedReplay?: CompletedIdempotencyReplay;
 };
 

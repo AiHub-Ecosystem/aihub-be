@@ -43,10 +43,12 @@ import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/applicat
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import { WRITING_PRACTICE_ATTEMPT_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { WRITING_PRACTICE_EXERCISE_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-exercise.port';
+import { WRITING_PRACTICE_GRADE_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import { InMemoryWritingEmbedBundleStorage } from '@/modules/writing/grading/testing/in-memory-writing-embed-bundle.storage';
 import { InMemoryWritingEmbedConfigRepository } from '@/modules/writing/grading/testing/in-memory-writing-embed-config.repository';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { bootTestHttpApplication } from '../http/register-test-http-application';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
@@ -221,6 +223,7 @@ export class GradedRequestChainHarness {
   >();
   readonly practiceExercises = new InMemoryWritingPracticeExerciseRepository();
   readonly practiceAttempts = new InMemoryWritingPracticeAttemptRepository();
+  readonly practiceGrades = new InMemoryWritingPracticeGradeRepository();
   readonly embedConfigs = new InMemoryWritingEmbedConfigRepository();
   readonly embedBundle = new InMemoryWritingEmbedBundleStorage();
   readonly idempotencyRepository = new InMemoryIdempotencyRepository();
@@ -291,6 +294,8 @@ export class GradedRequestChainHarness {
       .useValue(this.practiceExercises)
       .overrideProvider(WRITING_PRACTICE_ATTEMPT_REPOSITORY)
       .useValue(this.practiceAttempts)
+      .overrideProvider(WRITING_PRACTICE_GRADE_REPOSITORY)
+      .useValue(this.practiceGrades)
       .overrideProvider(WRITING_EMBED_CONFIG_REPOSITORY)
       .useValue(this.embedConfigs)
       .overrideProvider(WRITING_EMBED_BUNDLE_STORAGE)
@@ -363,6 +368,7 @@ export class GradedRequestChainHarness {
     this.authState.reset();
     this.practiceExercises.clear();
     this.practiceAttempts.clear();
+    this.practiceGrades.clear();
     this.embedConfigs.clear();
     this.embedBundle.clear();
   }

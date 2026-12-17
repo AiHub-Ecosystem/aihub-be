@@ -445,26 +445,66 @@ export type SubmitPracticeAttemptRequest = Static<
   typeof SubmitPracticeAttemptRequestSchema
 >;
 
+const GradeVerificationReasons = Type.Record(
+  Type.String(),
+  Type.Union([Type.Literal('missing_grade'), Type.Literal('grade_failed')]),
+);
+
+// No multipleOf: TypeBox and Ajv reject exact tenths like 6.5 on float
+// precision, and aggregate_tenths already carries the exact integer value.
+const AggregateScore = Type.Object(
+  { aggregate: Type.Number({ minimum: 1, maximum: 10 }) },
+  { additionalProperties: false },
+);
+
+const GradeVerification = Type.Object(
+  {
+    selected_grade_ids: Type.Record(Type.String(), Type.String()),
+    reasons: GradeVerificationReasons,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * The 2.26.0 shape plus #2414's verification additions (ADR-0254 decision
+ * 17). Only a short_writing attempt can be `unverified`; before 2.27.0 the
+ * attempt route accepted only gap_filling, so no client received one.
+ */
 export const PracticeAttemptResponseDataSchema = Type.Object(
   {
     attempt_id: Type.String({ minLength: 1 }),
     exercise_id: Type.String({ minLength: 1 }),
     answers: PracticeAttemptAnswersSchema,
     reported_score: Type.Union([PracticeAttemptScoreSchema, Type.Null()]),
-    verified_score: PracticeAttemptScoreSchema,
+    verified_score: Type.Union([
+      PracticeAttemptScoreSchema,
+      AggregateScore,
+      Type.Null(),
+    ]),
     duration_ms: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
     completed_at: Type.Union([
       Type.String({ minLength: 1, maxLength: 64 }),
       Type.Null(),
     ]),
     server_receipt_time: Type.String({ minLength: 1 }),
-    status: Type.Literal('verified'),
+    status: Type.Union([Type.Literal('verified'), Type.Literal('unverified')]),
+    /** Additions (#2414): absent on attempts recorded before 2.27.0. */
+    aggregate_tenths: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 10, maximum: 100 }), Type.Null()]),
+    ),
+    grade_verification: Type.Optional(
+      Type.Union([GradeVerification, Type.Null()]),
+    ),
   },
   { additionalProperties: false },
 );
 
 export type PracticeAttemptResponseData = Static<
   typeof PracticeAttemptResponseDataSchema
+>;
+
+export type PracticeAttemptResponseEnvelope = Static<
+  typeof PracticeAttemptResponseEnvelopeSchema
 >;
 
 /** The submitted-attempt response in the standard success envelope. */
@@ -478,10 +518,6 @@ export const PracticeAttemptResponseEnvelopeSchema = Type.Object(
   },
   { additionalProperties: false },
 );
-
-export type PracticeAttemptResponseEnvelope = Static<
-  typeof PracticeAttemptResponseEnvelopeSchema
->;
 
 /** The embed entry's own query contract (#2412): both values are optional
  * at the schema level because every malformed combination is the same 404. */

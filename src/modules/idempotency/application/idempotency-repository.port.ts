@@ -36,8 +36,23 @@ export interface CompleteIdempotencyInput {
    * or the whole completion rolls back. The repository passes its
    * transaction client opaquely; the feature owns what it writes with it.
    */
-  readonly inCompletionTransaction?: (transaction: unknown) => Promise<void>;
+  readonly inCompletionTransaction?: CompletionWrite;
 }
+
+/**
+ * A feature write inside the completion transaction. A non-undefined return
+ * replaces the stored response body, so the first response equals every
+ * replay; `undefined` keeps the body already stored. The second argument is
+ * the completing reservation's request ID: it is fresh whenever the record
+ * was reclaimed after expiry, so a side record's identity can include it.
+ */
+export type CompletionWrite = (
+  transaction: unknown,
+  requestId: string,
+) => Promise<unknown>;
+
+/** Builds a completion write from the typed result being stored. */
+export type CompletionWriteFor<T = unknown> = (result: T) => CompletionWrite;
 
 export interface IdempotencyAttemptInput {
   /** Null for an Account Idempotency Scope, which names no Organization. */
@@ -66,7 +81,7 @@ export interface IdempotencyRepositoryPort {
     input: HasCompletedIdempotencyMatchInput,
   ): Promise<CompletedIdempotencyReplay | undefined>;
   reserve(input: ReserveIdempotencyInput): Promise<IdempotencyReservation>;
-  complete(input: CompleteIdempotencyInput): Promise<void>;
+  complete(input: CompleteIdempotencyInput): Promise<unknown>;
   markFailed(input: IdempotencyAttemptInput): Promise<void>;
   delete(input: IdempotencyAttemptInput): Promise<void>;
   cleanupExpired(cutoff?: Date): Promise<number>;

@@ -60,6 +60,7 @@ import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastruc
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
+import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './grading/application/submit-writing-practice-attempt';
 import {
   WRITING_EMBED_BUNDLE_STORAGE,
@@ -70,7 +71,6 @@ import {
   type WritingEmbedConfigRepositoryPort,
 } from './grading/application/writing-embed-config.port';
 import {
-  WRITING_PRACTICE_ATTEMPT_CLOCK,
   WRITING_PRACTICE_ATTEMPT_REPOSITORY,
   type WritingPracticeAttemptRepositoryPort,
 } from './grading/application/writing-practice-attempt.port';
@@ -82,9 +82,14 @@ import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from './grading/application/writing-practice-exercise.service';
+import {
+  WRITING_PRACTICE_GRADE_REPOSITORY,
+  type WritingPracticeGradeRepositoryPort,
+} from './grading/application/writing-practice-grade.port';
 import { PostgresWritingEmbedConfigRepository } from './grading/infrastructure/postgres-writing-embed-config.repository';
 import { PostgresWritingPracticeAttemptRepository } from './grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from './grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from './grading/infrastructure/postgres-writing-practice-grade.repository';
 import { S3WritingEmbedBundleStorage } from './grading/infrastructure/s3-writing-embed-bundle.storage';
 import { WritingEmbedController } from './grading/presentation/writing-embed.controller';
 import { WritingExerciseController } from './grading/presentation/writing-exercise.controller';
@@ -135,12 +140,31 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     },
     {
       provide: WRITING_PRACTICE_ATTEMPT_REPOSITORY,
-      useFactory: (): WritingPracticeAttemptRepositoryPort =>
-        new PostgresWritingPracticeAttemptRepository(),
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingPracticeAttemptRepositoryPort =>
+        new PostgresWritingPracticeAttemptRepository(runtime.prisma),
     },
     {
-      provide: WRITING_PRACTICE_ATTEMPT_CLOCK,
-      useValue: () => new Date(),
+      provide: WRITING_PRACTICE_GRADE_REPOSITORY,
+      inject: [RUNTIME_PRISMA_CLIENT],
+      useFactory: (
+        runtime: PrismaClientHolder,
+      ): WritingPracticeGradeRepositoryPort =>
+        new PostgresWritingPracticeGradeRepository(runtime.prisma),
+    },
+    {
+      provide: RecordWritingPracticeGrade,
+      inject: [
+        WRITING_PRACTICE_GRADE_REPOSITORY,
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+      ],
+      useFactory: (
+        grades: WritingPracticeGradeRepositoryPort,
+        snapshots: WritingPracticeExerciseSnapshots,
+      ): RecordWritingPracticeGrade =>
+        new RecordWritingPracticeGrade(grades, snapshots),
     },
     {
       provide: WRITING_EMBED_CONFIG_REPOSITORY,
@@ -179,19 +203,19 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         IDEMPOTENCY_SERVICE,
         WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
         WRITING_PRACTICE_ATTEMPT_REPOSITORY,
-        WRITING_PRACTICE_ATTEMPT_CLOCK,
+        WRITING_PRACTICE_GRADE_REPOSITORY,
       ],
       useFactory: (
         idempotency: IdempotencyServicePort,
         snapshots: WritingPracticeExerciseSnapshots,
         attempts: WritingPracticeAttemptRepositoryPort,
-        clock: () => Date,
+        grades: WritingPracticeGradeRepositoryPort,
       ) =>
         new SubmitWritingPracticeAttempt(
           idempotency,
           snapshots,
           attempts,
-          clock,
+          grades,
         ),
     },
     {

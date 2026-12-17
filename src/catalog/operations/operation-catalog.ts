@@ -56,6 +56,12 @@ interface OperationDefBase {
    * provider can raise is not advertised on every graded route.
    */
   readonly namedDownstreamErrors?: readonly ErrorCode[];
+  /**
+   * The stored replay body names the End-User, so subject erasure can find it
+   * by `end_user_id` (docs/privacy/personal-data-inventory.md, #2259). Set
+   * where the operation's replay carries learner content.
+   */
+  readonly subjectScopedReplay?: true;
 }
 
 export type OperationDef = OperationDefBase &

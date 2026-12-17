@@ -1163,6 +1163,7 @@ active identity verification. See
 | `/v2/ielts/writing/practice-exercises/{exercise_id}/attempts`      | Required; plain ID or JWT by Organization mode | Required          |   256 KB |           10s |
 | `/v2/ielts/writing/long-writing-exercises`                         | Optional at start                              | Required          |   256 KB |           35s |
 | `/v2/ielts/writing/micro-exercises/grade`                          | Optional at start                              | Required          |   256 KB |           20s |
+| `/v2/ielts/writing/practice-exercises/{exercise_id}/grades`        | Optional at start                              | Required          |   256 KB |           20s |
 | `/v2/ielts/speaking/grading-jobs`                                  | Required; plain ID or JWT by Organization mode | Optional          |   256 KB |           10s |
 | `/v2/ielts/speaking/grading-jobs/{job_id}`                         | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/speaking/questions/grade`                               | Optional at start                              | None              |   26 MiB |          300s |
@@ -1171,6 +1172,24 @@ active identity verification. See
 | `/v2/ielts/speaking/responses/{response_id}`                       | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/speaking/parts/{part_result_id}`                        | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
 | `/v2/ielts/speaking/tests/{test_id}`                               | Required; plain ID or JWT by Organization mode | None              |     0 KB |           30s |
+
+`POST /v2/ielts/writing/practice-exercises/{exercise_id}/grades` grades one
+question (`question_no`, `user_answer`) of an exercise AIHUB retained for this
+Organization, Environment and End-User. The path ID must belong to the caller:
+a missing or foreign exercise is `404 NOT_FOUND`, and a question number the
+exercise does not have, or an answer past the stored exercise's limit, is
+`400 INVALID_REQUEST`. Instructions, question content, hints, sample answer,
+rubric and note come only from the retained exercise; the body cannot override
+them. An `Idempotency-Key` is required: the same key replays the original
+grade, and a new key creates a new grade record. The response is the immutable
+grade: `grade_id`, `exercise_id`, `question_no`, `score` (1–10 practice score),
+`feedback`, `created_at`, `answer_sha256` (SHA-256 of the exact UTF-8 answer)
+and `outcome`. Practice attempt responses can be `unverified` (only for
+`short_writing`, which this route refused with `400` before 2.27.0) with
+`verified_score: null`, and add `grade_verification` (the selected grade per
+question and a reason for each unselected one) and `aggregate_tenths` (the
+half-up mean of the selected scores in tenths); `reported_score` is never
+used as evidence.
 
 These routes are not grading operations and appear here only so the list is
 complete:

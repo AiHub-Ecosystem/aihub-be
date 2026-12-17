@@ -222,6 +222,7 @@ describe('IdempotencyService', () => {
       responseStatus: 200,
       responseBody: { env: 'sandbox-result' },
     });
+
     await expect(
       service.findCompletedReplay({
         organizationId: 'org_acme',
@@ -257,6 +258,29 @@ describe('IdempotencyService', () => {
         requestBody: { answer: 'hello' },
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it('drops the subject stamp from a completed replay body', async () => {
+    const repository = new FakeRepository();
+    const service = new IdempotencyService(repository, () => 1_000);
+    repository.completedMatch = {
+      responseStatus: 200,
+      responseBody: { value: 'graded', end_user_id: 'user_1' },
+    };
+
+    await expect(
+      service.findCompletedReplay({
+        organizationId: 'org_acme',
+        operation: 'writing.v2.practice-sessions.micro-exercises.create',
+        environment: 'sandbox',
+        actorId: 'user_1',
+        idempotencyKey: 'shared-key-1',
+        requestBody: { answer: 'hello' },
+      }),
+    ).resolves.toEqual({
+      responseStatus: 200,
+      responseBody: { value: 'graded' },
+    });
   });
 
   it('completes a first attempt and replays the stored result without running work again', async () => {

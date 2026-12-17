@@ -1,15 +1,21 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Pool } from 'pg';
 
+import { AppError } from '@/common/errors/app-error';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
+import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
+import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
+import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/public/grading';
 import { createTestPool, testDatabaseUrl } from '../shared/database';
 import { createFixturePrismaClient } from '../shared/fixture-prisma-client';
@@ -50,8 +56,8 @@ beforeAll(() => {
   submitAttempt = new SubmitWritingPracticeAttempt(
     new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
-    new PostgresWritingPracticeAttemptRepository(),
-    () => new Date('2026-12-15T06:00:01.000Z'),
+    new PostgresWritingPracticeAttemptRepository(client),
+    new PostgresWritingPracticeGradeRepository(client),
   );
 });
 
@@ -72,19 +78,33 @@ beforeEach(async () => {
 });
 
 function providerResult(questionText = 'It is ____.') {
+  const shortWriting = questionText === 'short_writing';
   return {
     data: {
       meta: {
         id: 'provider-1',
-        type: 'gap_filling',
-        instruction: 'Fill the gaps.',
+        type: shortWriting ? 'short_writing' : 'gap_filling',
+        instruction: shortWriting ? 'Rewrite the sentence.' : 'Fill the gaps.',
       },
       exercise: [
-        {
-          questions_no: 1,
-          question_text: questionText,
-          correct: ['increasing'],
-        },
+        shortWriting
+          ? {
+              questions_no: 1,
+              question_text: 'Forests are important.',
+              question_image: null,
+              explanation: 'Use the target collocation.',
+              hint: ['play a vital role'],
+              correct: {
+                sample_answer: 'Forests play a vital role.',
+                ai_grading_rubric: 'Reward accurate collocation.',
+                note: null,
+              },
+            }
+          : {
+              questions_no: 1,
+              question_text: questionText,
+              correct: ['increasing'],
+            },
       ],
       planned_types: ['gap_filling', 'short_writing', 'reorder'],
     },
@@ -605,5 +625,491 @@ describe('writing practice exercises (real Postgres)', () => {
       [ORGANIZATION_ID],
     );
     expect(rows.rows).toEqual([]);
+  });
+  async function prepareShortExercise(): Promise<string> {
+    const prepared = await completionFor(
+      SESSION_ID,
+      1,
+      providerResult('short_writing'),
+    );
+    await completeWith('short-exercise', 'req-short-exercise', prepared);
+    return prepared.exerciseId;
+  }
+
+  async function insertGrade(
+    exerciseId: string,
+    gradeId: string,
+    answer: string,
+    createdAt: string,
+    overrides: { outcome?: string; score?: number | null } = {},
+  ): Promise<void> {
+    const outcome = overrides.outcome ?? 'succeeded';
+    await pool.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, error_code,
+         error_retryable, created_at
+       ) VALUES ($1, $2, 'sandbox', $3, $4, 1, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        gradeId,
+        exerciseId,
+        ORGANIZATION_ID,
+        END_USER_ID,
+        createHash('sha256').update(answer, 'utf8').digest('hex'),
+        outcome,
+        overrides.score === undefined ? 8 : overrides.score,
+        outcome === 'succeeded' ? 'Clear answer.' : null,
+        outcome === 'succeeded' ? null : 'AI_SERVICE_TIMEOUT',
+        outcome === 'succeeded' ? null : true,
+        createdAt,
+      ],
+    );
+  }
+
+  function shortInput(exerciseId: string, answer: string, key: string) {
+    return {
+      owner,
+      exerciseId,
+      idempotencyKey: key,
+      requestId: `req-${key}`,
+      signal: new AbortController().signal,
+      deadlineAt: new Date(Date.now() + 10_000),
+      timeoutMs: 10_000,
+      body: { answers: { '1': answer } },
+    };
+  }
+
+  it('selects the newest eligible grade and replays the same key', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    await insertGrade(
+      exerciseId,
+      'grade-old',
+      answer,
+      '2020-01-01T00:00:00.000Z',
+      {
+        score: 6,
+      },
+    );
+    await insertGrade(
+      exerciseId,
+      'grade-new',
+      answer,
+      '2020-01-02T00:00:00.000Z',
+      {
+        score: 8,
+      },
+    );
+
+    const first = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'select-key'),
+    );
+    expect(first).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 80,
+      grade_verification: { selected_grade_ids: { '1': 'grade-new' } },
+    });
+
+    const replay = await submitAttempt.execute({
+      ...shortInput(exerciseId, answer, 'select-key'),
+      requestId: 'req-select-replay',
+    });
+    // ADR-0254 decisions 13 and 16: the first response equals every replay for every data
+    // field, and neither carries the subject stamp, which only the persisted
+    // body holds. The envelope's downstream_ms is the documented exception.
+    expect(first).not.toHaveProperty('end_user_id');
+    expect(replay).toEqual(first);
+  });
+
+  it('keeps the End-User ID in a stored grade replay body', async () => {
+    const service = new IdempotencyService(idempotency);
+    const result = await service.execute(
+      {
+        organizationId: ORGANIZATION_ID,
+        operation: 'writing.practiceExercises.grades.create',
+        environment: 'sandbox',
+        idempotencyKey: 'grade-replay-subject',
+        actorId: END_USER_ID,
+        requestBody: { exercise_id: 'exercise-1' },
+        requestId: 'req-grade-replay',
+        timeoutMs: 10_000,
+        signal: new AbortController().signal,
+        deadlineAt: new Date(Date.now() + 10_000),
+        completionWrite: () => () =>
+          Promise.resolve({ data: { outcome: 'succeeded' } }),
+      },
+      () => Promise.resolve({ data: { outcome: 'succeeded' } }),
+      () => ({ data: { outcome: 'succeeded' } }),
+    );
+    expect(result.replay).toBe(false);
+
+    // Subject erasure finds this replay by response_body ->> 'end_user_id'
+    // (docs/privacy/personal-data-inventory.md, #2259).
+    const stored = await pool.query<{ response_body: unknown }>(
+      `SELECT response_body FROM idempotency_records
+        WHERE organization_id = $1 AND idempotency_key = $2`,
+      [ORGANIZATION_ID, 'grade-replay-subject'],
+    );
+    expect(stored.rows[0]?.response_body).toMatchObject({
+      end_user_id: END_USER_ID,
+    });
+  });
+
+  it('creates a new attempt for a new key and selects a newer grade', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    await insertGrade(
+      exerciseId,
+      'grade-first',
+      answer,
+      '2020-01-01T00:00:00.000Z',
+      {
+        score: 6,
+      },
+    );
+    const first = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'regrade-1'),
+    );
+    await insertGrade(
+      exerciseId,
+      'grade-second',
+      answer,
+      '2020-01-02T00:00:00.000Z',
+      {
+        score: 10,
+      },
+    );
+    const second = await submitAttempt.execute(
+      shortInput(exerciseId, answer, 'regrade-2'),
+    );
+
+    expect(first.attempt_id).not.toBe(second.attempt_id);
+    expect(first.grade_verification).toMatchObject({
+      selected_grade_ids: { '1': 'grade-first' },
+    });
+    expect(second.grade_verification).toMatchObject({
+      selected_grade_ids: { '1': 'grade-second' },
+    });
+    expect(second.aggregate_tenths).toBe(100);
+
+    const rows = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(rows.rows).toHaveLength(2);
+  });
+
+  it('is unverified after an edited answer or a failed newest grade', async () => {
+    const exerciseId = await prepareShortExercise();
+    await insertGrade(
+      exerciseId,
+      'grade-edited',
+      'original answer',
+      '2020-01-01T00:00:00.000Z',
+    );
+    const edited = await submitAttempt.execute(
+      shortInput(exerciseId, 'edited answer', 'edited-key'),
+    );
+    expect(edited).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: { reasons: { '1': 'missing_grade' } },
+    });
+
+    await insertGrade(
+      exerciseId,
+      'grade-failed',
+      'edited answer',
+      '2020-01-02T00:00:00.000Z',
+      { outcome: 'failed', score: null },
+    );
+    const failed = await submitAttempt.execute(
+      shortInput(exerciseId, 'edited answer', 'failed-key'),
+    );
+    expect(failed).toMatchObject({
+      status: 'unverified',
+      grade_verification: { reasons: { '1': 'grade_failed' } },
+    });
+  });
+
+  it('does not select a grade committed after the attempt transaction', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    // A second transaction writes the matching grade and holds it
+    // uncommitted while the attempt runs: a row the attempt cannot see is a
+    // row it cannot select (ADR-0254 decision 16).
+    const writer = await pool.connect();
+    await writer.query('BEGIN');
+    await writer.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, created_at
+       ) VALUES ('grade-concurrent', $1, 'sandbox', $2, $3, 1, $4,
+         'succeeded', 8, 'Clear answer.', clock_timestamp())`,
+      [
+        exerciseId,
+        ORGANIZATION_ID,
+        END_USER_ID,
+        createHash('sha256').update(answer, 'utf8').digest('hex'),
+      ],
+    );
+    try {
+      const result = await submitAttempt.execute(
+        shortInput(exerciseId, answer, 'concurrent-key'),
+      );
+      expect(result.status).toBe('unverified');
+      expect(result.grade_verification).toMatchObject({
+        selected_grade_ids: {},
+        reasons: { '1': 'missing_grade' },
+      });
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
+  });
+
+  it('does not select a grade that commits before the candidate select but after the old boundary point', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const answerSha256 = createHash('sha256')
+      .update(answer, 'utf8')
+      .digest('hex');
+    const realGrades = new PostgresWritingPracticeGradeRepository(client);
+    const realAttempts = new PostgresWritingPracticeAttemptRepository(client);
+    let boundaryRead = false;
+    let boundarySeen!: () => void;
+    const boundarySignal = new Promise<void>((resolve) => {
+      boundarySeen = resolve;
+    });
+    let lateGradeCommitted!: () => void;
+    const lateGrade = new Promise<void>((resolve) => {
+      lateGradeCommitted = resolve;
+    });
+    // The barrier is at the port: the clock signals once it has read the
+    // boundary, and a candidate select that runs after that read waits for
+    // the late grade to commit. A select that runs first (the fixed order)
+    // never waits, so the test discriminates by ordering, not by timing.
+    const grades: WritingPracticeGradeRepositoryPort = {
+      insertGrade: (transaction, grade) =>
+        realGrades.insertGrade(transaction, grade),
+      recordFailedGrade: (grade) => realGrades.recordFailedGrade(grade),
+      findCandidatesForAttempt: async (owner, exercise, transaction) => {
+        if (boundaryRead) await lateGrade;
+        return realGrades.findCandidatesForAttempt(
+          owner,
+          exercise,
+          transaction,
+        );
+      },
+    };
+    const attempts: WritingPracticeAttemptRepositoryPort = {
+      insertAttempt: (transaction, attempt) =>
+        realAttempts.insertAttempt(transaction, attempt),
+      now: async (transaction) => {
+        const value = await realAttempts.now(transaction);
+        boundaryRead = true;
+        boundarySeen();
+        return value;
+      },
+    };
+    const service = new SubmitWritingPracticeAttempt(
+      new IdempotencyService(idempotency),
+      new WritingPracticeExerciseSnapshots(exercises),
+      attempts,
+      grades,
+    );
+
+    const submission = service.execute(
+      shortInput(exerciseId, answer, 'boundary-key'),
+    );
+    await boundarySignal;
+    // Commits after the boundary read; the old order selects it next.
+    await pool.query(
+      `INSERT INTO writing_practice_grades (
+         grade_id, exercise_id, environment, organization_id, end_user_id,
+         question_no, answer_sha256, outcome, score, feedback, created_at
+       ) VALUES ('grade-late', $1, 'sandbox', $2, $3, 1, $4,
+         'succeeded', 8, 'Clear answer.', clock_timestamp())`,
+      [exerciseId, ORGANIZATION_ID, END_USER_ID, answerSha256],
+    );
+    lateGradeCommitted();
+
+    const result = await submission;
+    expect(result.status).toBe('unverified');
+    expect(result.grade_verification).toMatchObject({
+      selected_grade_ids: {},
+      reasons: { '1': 'missing_grade' },
+    });
+  });
+
+  it('grades a failed key again and stores the success through real idempotency', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const grades = new PostgresWritingPracticeGradeRepository(client);
+    const recorder = new RecordWritingPracticeGrade(
+      grades,
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const key = 'db-fail-then-success';
+    const requestBody = { exercise_id: exerciseId, question_no: 1 };
+    const attempt = async (
+      result:
+        | {
+            operation: string;
+            downstreamMs: number;
+            data: { outcome: 'succeeded'; score: number; feedback: string };
+          }
+        | Error,
+    ) =>
+      recorder.run(
+        {
+          owner,
+          exerciseId,
+          questionNo: 1,
+          userAnswer: answer,
+          idempotencyKey: key,
+        },
+        (_prepared, completionWrite) =>
+          new IdempotencyService(idempotency).execute(
+            {
+              organizationId: ORGANIZATION_ID,
+              operation: 'writing.practiceExercises.grades.create',
+              environment: 'sandbox',
+              idempotencyKey: key,
+              actorId: END_USER_ID,
+              requestBody,
+              requestId: 'req-fail-then-success',
+              timeoutMs: 10_000,
+              signal: new AbortController().signal,
+              deadlineAt: new Date(Date.now() + 10_000),
+              completionWrite,
+            },
+            () =>
+              result instanceof Error
+                ? Promise.reject(result)
+                : Promise.resolve(result),
+            (value) => value,
+          ),
+      );
+
+    await expect(
+      attempt(
+        new AppError({
+          code: 'AI_SERVICE_TIMEOUT',
+          message: 'provider timed out',
+          retryable: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'AI_SERVICE_TIMEOUT' });
+    await expect(
+      attempt({
+        operation: 'writing.practiceExercises.grades.create',
+        downstreamMs: 120,
+        data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
+      }),
+    ).resolves.toMatchObject({ result: { data: { outcome: 'succeeded' } } });
+
+    const rows = await pool.query<{
+      outcome: string;
+      error_code: string | null;
+    }>(
+      `SELECT outcome, error_code FROM writing_practice_grades
+        WHERE exercise_id = $1 ORDER BY outcome`,
+      [exerciseId],
+    );
+    expect(rows.rows).toEqual([
+      { outcome: 'failed', error_code: 'AI_SERVICE_TIMEOUT' },
+      { outcome: 'succeeded', error_code: null },
+    ]);
+  });
+
+  it('creates a second grade when a key is reused after its record expired', async () => {
+    const exerciseId = await prepareShortExercise();
+    const answer = 'A complete sentence.';
+    const recorder = new RecordWritingPracticeGrade(
+      new PostgresWritingPracticeGradeRepository(client),
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    const key = 'db-expired-key';
+    const gradeWith = (feedback: string, requestId: string) =>
+      recorder.run(
+        {
+          owner,
+          exerciseId,
+          questionNo: 1,
+          userAnswer: answer,
+          idempotencyKey: key,
+        },
+        (_prepared, completionWrite) =>
+          new IdempotencyService(idempotency).execute(
+            {
+              organizationId: ORGANIZATION_ID,
+              operation: 'writing.practiceExercises.grades.create',
+              environment: 'sandbox',
+              idempotencyKey: key,
+              actorId: END_USER_ID,
+              requestBody: { exercise_id: exerciseId, question_no: 1 },
+              requestId,
+              timeoutMs: 10_000,
+              signal: new AbortController().signal,
+              deadlineAt: new Date(Date.now() + 10_000),
+              completionWrite,
+            },
+            async () => ({
+              operation: 'writing.practiceExercises.grades.create',
+              downstreamMs: 120,
+              data: { outcome: 'succeeded' as const, score: 8, feedback },
+            }),
+            (value) => value,
+          ),
+      );
+
+    await gradeWith('First answer.', 'req-expired-1');
+    // The 24-hour retention window has passed: the next reuse reclaims the
+    // record and dispatches again, so its grade must not collide with the
+    // first one's ID.
+    await pool.query(
+      `UPDATE idempotency_records SET expires_at = now() - interval '1 second'
+        WHERE organization_id = $1 AND idempotency_key = $2`,
+      [ORGANIZATION_ID, key],
+    );
+    await expect(
+      gradeWith('Regraded answer.', 'req-expired-2'),
+    ).resolves.toMatchObject({
+      result: { data: { outcome: 'succeeded' } },
+    });
+
+    const rows = await pool.query<{ grade_id: string; feedback: string }>(
+      `SELECT grade_id, feedback FROM writing_practice_grades
+        WHERE exercise_id = $1 ORDER BY created_at`,
+      [exerciseId],
+    );
+    expect(rows.rows).toHaveLength(2);
+    expect(rows.rows.map((row) => row.feedback)).toEqual([
+      'First answer.',
+      'Regraded answer.',
+    ]);
+  });
+
+  it('denies another owner and stores nothing', async () => {
+    const exerciseId = await prepareShortExercise();
+    const attemptsBefore = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+
+    await expect(
+      submitAttempt.execute({
+        ...shortInput(exerciseId, 'answer', 'foreign-key'),
+        owner: { ...owner, organizationId: OTHER_ORGANIZATION_ID },
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const attemptsAfter = await pool.query(
+      'SELECT attempt_id FROM writing_practice_attempts WHERE organization_id = $1',
+      [ORGANIZATION_ID],
+    );
+    expect(attemptsAfter.rows).toEqual(attemptsBefore.rows);
   });
 });

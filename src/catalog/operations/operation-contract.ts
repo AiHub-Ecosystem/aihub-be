@@ -36,6 +36,10 @@ import type {
   WritingV2GradeTask1Request,
   WritingV2GradeTask2Request,
 } from '@/contracts/writing/v2/grading';
+import type {
+  StoredExerciseGradeDispatchInput,
+  StoredPracticeGradeResponse,
+} from '@/contracts/writing/v2/practice-grades';
 
 import type { OperationId } from './operation-id';
 
@@ -97,6 +101,10 @@ export type OperationContractMap = {
   readonly 'writing.v2.micro-exercises.grade': {
     readonly input: GradeMicroExerciseRequest;
     readonly output: Static<typeof MicroExerciseGradeResponseSchema>;
+  };
+  readonly 'writing.practiceExercises.grades.create': {
+    readonly input: StoredExerciseGradeDispatchInput;
+    readonly output: StoredPracticeGradeResponse;
   };
   readonly 'speaking.grading': {
     readonly input: SpeakingGradeInput;

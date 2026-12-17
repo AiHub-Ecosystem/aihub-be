@@ -19,6 +19,11 @@ import {
   WritingV2GradeTask1RequestSchema,
   WritingV2GradeTask2RequestSchema,
 } from '@/contracts/writing/v2/grading';
+import {
+  StoredExerciseGradePathSchema,
+  StoredExerciseGradeRequestSchema,
+  StoredPracticeGradeResponseSchema,
+} from '@/contracts/writing/v2/practice-grades';
 // The most response body AIHUB reads from an AI Service for one operation. An
 // AI Service answer is untrusted input and the container is small, so a body
 // past the limit is cancelled and refused as AI_SERVICE_CONTRACT_VIOLATION
@@ -148,6 +153,7 @@ export const WRITING_OPERATIONS = {
     requestSchema: CreatePracticeSessionExerciseRequestSchema,
     pathParamsSchema: WritingPracticeSessionPathSchema,
     responseContract: PracticeSessionExerciseResponseSchema,
+    subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST', 'WRITING_SESSION_CONFLICT'],
   },
   'writing.v2.long-writing-exercises.create': {
@@ -188,6 +194,28 @@ export const WRITING_OPERATIONS = {
     downstreamPath: '/v2/grading-micro-exercise',
     requestSchema: GradeMicroExerciseRequestSchema,
     responseContract: MicroExerciseGradeResponseSchema,
+    namedDownstreamErrors: ['INVALID_REQUEST'],
+  },
+  'writing.practiceExercises.grades.create': {
+    openApi: { summary: 'Grade one question from a retained Writing exercise' },
+    method: 'POST',
+    path: '/v2/ielts/writing/practice-exercises/{exercise_id}/grades',
+    requiredScope: 'writing.exercise',
+    identityScope: 'user',
+    execution: 'sync',
+    contentType: 'application/json',
+    idempotency: 'required',
+    family: 'writing',
+    meteringMode: 'model',
+    maxBodyBytes: 256 * 1024,
+    timeoutMs: 20_000,
+    maxResponseBytes: WRITING_RESPONSE_MAX_BYTES,
+    downstream: 'ai-writing',
+    downstreamPath: '/v2/grading-micro-exercise',
+    requestSchema: StoredExerciseGradeRequestSchema,
+    pathParamsSchema: StoredExerciseGradePathSchema,
+    responseContract: StoredPracticeGradeResponseSchema,
+    subjectScopedReplay: true,
     namedDownstreamErrors: ['INVALID_REQUEST'],
   },
 } as const;

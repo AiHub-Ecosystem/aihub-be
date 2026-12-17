@@ -14,7 +14,7 @@ import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { internalError } from '@/common/errors/app-error';
 import { invalidRequest } from '@/common/errors/invalid-request';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
-import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
+import { parseRequestParams } from '@/common/http/parsing/parse-request-params';
 import {
   CreateLongWritingExerciseRequestSchema,
   CreateMicroExerciseRequestSchema,
@@ -26,6 +26,11 @@ import {
   type PracticeSessionExerciseResponse,
   WritingPracticeSessionPathSchema,
 } from '@/contracts/writing/v2/exercises';
+import {
+  StoredExerciseGradePathSchema,
+  StoredExerciseGradeRequestSchema,
+  type StoredPracticeGradeResponse,
+} from '@/contracts/writing/v2/practice-grades';
 import type { DispatchResult } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
 import {
   GRADED_PIPELINE_ENGINE,
@@ -34,10 +39,8 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
-import {
-  type AuthenticatedRequest,
-  getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { type AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
@@ -46,12 +49,14 @@ import {
   isValidWritingExerciseError,
   isValidWritingExerciseImage,
 } from '@/modules/writing/grading/domain/writing-exercise-request.policy';
+import { ownerOf } from '@/modules/writing/grading/presentation/writing-practice-owner';
 
 const MICRO_CREATE = 'writing.v2.micro-exercises.create' as const;
 const SESSION_EXERCISE_CREATE =
   'writing.v2.practice-sessions.micro-exercises.create' as const;
 const LONG_CREATE = 'writing.v2.long-writing-exercises.create' as const;
 const MICRO_GRADE = 'writing.v2.micro-exercises.grade' as const;
+const STORED_GRADE = 'writing.practiceExercises.grades.create' as const;
 
 @Controller()
 @GradedRequest()
@@ -61,6 +66,7 @@ export class WritingExerciseController {
     private readonly gradedRequest: GradedPipelineEnginePort,
     @Inject(WRITING_PRACTICE_EXERCISE_SNAPSHOTS)
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
+    private readonly practiceGradeRecords: RecordWritingPracticeGrade,
   ) {}
 
   @Post(OPERATION_CATALOG[MICRO_CREATE].path)
@@ -106,7 +112,7 @@ export class WritingExerciseController {
         reply,
         SESSION_EXERCISE_CREATE,
         () => {
-          const { session_id } = parseRequestQuery(
+          const { session_id } = parseRequestParams(
             WritingPracticeSessionPathSchema,
             params,
           );
@@ -127,21 +133,7 @@ export class WritingExerciseController {
         },
         undefined,
         (input) => {
-          const authenticated = getAuthenticatedApiKey(request);
-          const identity = request.aihubIdentity;
-          if (identity === undefined) {
-            throw internalError(
-              'writing practice exercise identity is missing',
-            );
-          }
-          return this.practiceSnapshots.hooksFor(
-            {
-              environment: authenticated.environment,
-              organizationId: authenticated.organizationId,
-              endUserId: identity.userId,
-            },
-            input,
-          );
+          return this.practiceSnapshots.hooksFor(ownerOf(request), input);
         },
       ),
     );
@@ -194,6 +186,56 @@ export class WritingExerciseController {
         }
         return { input };
       }),
+    );
+  }
+
+  @Post(
+    OPERATION_CATALOG[STORED_GRADE].path.replace(
+      '{exercise_id}',
+      ':exercise_id',
+    ),
+  )
+  @HttpCode(200)
+  @RequireOperation(STORED_GRADE)
+  async gradeStored(
+    @Req() request: AuthenticatedRequest,
+    @Param() params: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<DispatchResult<StoredPracticeGradeResponse>> {
+    const idempotencyKey = request.headers['idempotency-key'];
+    if (typeof idempotencyKey !== 'string') {
+      throw internalError('Writing grade idempotency key is missing');
+    }
+    const { exercise_id } = parseRequestParams(
+      StoredExerciseGradePathSchema,
+      params,
+    );
+    const gradeBody = parseRequestBody(
+      StoredExerciseGradeRequestSchema,
+      body,
+      request,
+    );
+    const owner = ownerOf(request);
+    return this.practiceGradeRecords.run(
+      {
+        owner,
+        exerciseId: exercise_id,
+        questionNo: gradeBody.question_no,
+        userAnswer: gradeBody.user_answer,
+        idempotencyKey,
+      },
+      async (prepared, completionWrite) =>
+        this.gradedRequest.execute(
+          createGradedPipelineContext(
+            request,
+            reply,
+            STORED_GRADE,
+            () => ({ input: prepared.dispatchInput }),
+            undefined,
+            () => ({ completionWrite }),
+          ),
+        ),
     );
   }
 }

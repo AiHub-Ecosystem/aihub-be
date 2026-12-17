@@ -7,6 +7,10 @@ import { isDownstreamFault } from '@/common/errors/downstream-fault';
 import { jitteredRetryAfterMs } from '@/common/errors/retry-jitter';
 import { backgroundHardDeadlineMs } from '@/common/http/runtime/shutdown-budget';
 import {
+  type AnyKeyedExecutionInput,
+  BackgroundCompletion,
+} from './background-completion';
+import {
   CompletionStorage,
   CompletionStorageError,
   storageError,
@@ -18,6 +22,7 @@ import {
 } from './idempotency-fingerprint';
 import { idempotencyMode } from './idempotency-operation';
 import type {
+  CompletedIdempotencyReplay,
   IdempotencyAttemptInput,
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
@@ -31,9 +36,13 @@ import type {
   IdempotencyWorkContext,
 } from './idempotency-service.port';
 import type { IdempotencyStorageLoggerPort } from './idempotency-storage-logger.port';
+import {
+  withoutSubjectStamp,
+  withoutSubjectStampReplay,
+} from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
-type KeyedIdempotencyExecutionInput = IdempotencyExecutionInput & {
+type KeyedIdempotencyExecutionInput<T> = IdempotencyExecutionInput<T> & {
   readonly idempotencyKey: string;
   readonly actorScope: string;
 };
@@ -107,10 +116,6 @@ function isClientError(error: unknown): boolean {
   );
 }
 
-function clearTimer(timer: ReturnType<typeof setTimeout>): void {
-  clearTimeout(timer);
-}
-
 const NOOP_STORAGE_LOGGER: IdempotencyStorageLoggerPort = {
   unstoredResult: () => undefined,
 };
@@ -121,6 +126,7 @@ const NOOP_UNSTORED_RECORDER: UnstoredResultRecorderPort = {
 
 export class IdempotencyService implements IdempotencyServicePort {
   private readonly completionStorage: CompletionStorage;
+  private readonly background: BackgroundCompletion;
 
   constructor(
     private readonly repository: IdempotencyRepositoryPort,
@@ -135,11 +141,16 @@ export class IdempotencyService implements IdempotencyServicePort {
       storageLogger,
       unstoredRecorder,
     );
+    this.background = new BackgroundCompletion(
+      this.completionStorage,
+      async (input, requestId, error) =>
+        this.releaseAfterFailure(input, requestId, error),
+    );
   }
 
   async findCompletedReplay(
     input: CompletedReplayLookupInput,
-  ): ReturnType<NonNullable<IdempotencyServicePort['findCompletedReplay']>> {
+  ): Promise<CompletedIdempotencyReplay | undefined> {
     if (
       this.repository.findCompletedMatch === undefined ||
       idempotencyMode(input.operation) === 'none'
@@ -148,7 +159,7 @@ export class IdempotencyService implements IdempotencyServicePort {
     }
 
     try {
-      return await this.repository.findCompletedMatch({
+      const completed = await this.repository.findCompletedMatch({
         organizationId: input.organizationId,
         operation: input.operation,
         actorScope: actorScope(input),
@@ -161,13 +172,14 @@ export class IdempotencyService implements IdempotencyServicePort {
           requestBody: input.requestBody,
         }),
       });
+      return completed && withoutSubjectStampReplay(input.operation, completed);
     } catch (error) {
       throw storageError(error);
     }
   }
 
   async execute<T>(
-    input: IdempotencyExecutionInput,
+    input: IdempotencyExecutionInput<T>,
     work: IdempotencyWork<T>,
     decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<IdempotencyExecution<T>> {
@@ -188,7 +200,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       throw missingKeyError();
     }
 
-    const keyedInput: KeyedIdempotencyExecutionInput = {
+    const keyedInput: KeyedIdempotencyExecutionInput<T> = {
       ...input,
       idempotencyKey: input.idempotencyKey,
       actorScope: actorScope(input),
@@ -228,13 +240,23 @@ export class IdempotencyService implements IdempotencyServicePort {
       }
 
       try {
-        return { result: decodeReplay(reservation.responseBody), replay: true };
+        return {
+          result: decodeReplay(
+            withoutSubjectStamp(input.operation, reservation.responseBody),
+          ),
+          replay: true,
+        };
       } catch (error) {
         throw malformedReplayError(error);
       }
     }
 
-    return this.executeClaimed(keyedInput, reservation.requestId, work);
+    return this.executeClaimed(
+      keyedInput,
+      reservation.requestId,
+      work,
+      decodeReplay,
+    );
   }
 
   private async reserve(
@@ -248,9 +270,10 @@ export class IdempotencyService implements IdempotencyServicePort {
   }
 
   private async executeClaimed<T>(
-    input: KeyedIdempotencyExecutionInput,
+    input: KeyedIdempotencyExecutionInput<T>,
     requestId: string,
     work: IdempotencyWork<T>,
+    decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<IdempotencyExecution<T>> {
     const remainingResponseMs = input.deadlineAt.getTime() - this.now();
     if (remainingResponseMs <= 0) {
@@ -312,6 +335,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         responseDeadlineAt: input.deadlineAt,
         hardDeadlineAt,
         phase,
+        decodeStored: decodeReplay,
       });
       const storedOutcome = stored.then(
         () => ({ kind: 'stored' }) as const,
@@ -329,7 +353,7 @@ export class IdempotencyService implements IdempotencyServicePort {
         phase.background = true;
         background = true;
         input.backgroundLifecycle?.started();
-        void this.finishStorageInBackground(
+        void this.background.finishStorage(
           input,
           stored,
           controller,
@@ -337,11 +361,9 @@ export class IdempotencyService implements IdempotencyServicePort {
         );
         throw timeoutError();
       }
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
-      clearTimer(hardTimer);
-      return { result, replay: false };
+      clearTimeout(responseTimer);
+      clearTimeout(hardTimer);
+      return { result: await stored, replay: false };
     } catch (error) {
       if (phase.background) {
         throw error;
@@ -349,7 +371,7 @@ export class IdempotencyService implements IdempotencyServicePort {
       if (error instanceof ResponseDeadlineReached) {
         background = true;
         input.backgroundLifecycle?.started();
-        void this.finishInBackground(
+        void this.background.finishWork(
           input,
           requestId,
           workPromise,
@@ -357,14 +379,13 @@ export class IdempotencyService implements IdempotencyServicePort {
           hardDeadlineAt,
           controller,
           hardTimer,
+          decodeReplay,
         );
         throw timeoutError();
       }
 
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
-      clearTimer(hardTimer);
+      clearTimeout(responseTimer);
+      clearTimeout(hardTimer);
       controller.abort();
       if (error instanceof CompletionStorageError) {
         throw error.publicError;
@@ -372,115 +393,15 @@ export class IdempotencyService implements IdempotencyServicePort {
       await this.releaseAfterFailure(input, requestId, error);
       throw error;
     } finally {
-      if (responseTimer !== undefined) {
-        clearTimer(responseTimer);
-      }
+      clearTimeout(responseTimer);
       if (!background) {
-        clearTimer(hardTimer);
+        clearTimeout(hardTimer);
       }
     }
-  }
-
-  private async finishInBackground<T>(
-    input: KeyedIdempotencyExecutionInput,
-    requestId: string,
-    workPromise: Promise<T>,
-    hardDeadline: Promise<never>,
-    hardDeadlineAt: Date,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-  ): Promise<void> {
-    let succeeded = false;
-    let storageError: CompletionStorageError | undefined;
-    try {
-      const result = await Promise.race([workPromise, hardDeadline]);
-      await this.completionStorage.store({
-        input,
-        requestId,
-        result,
-        responseDeadlineAt: input.deadlineAt,
-        hardDeadlineAt,
-        phase: {
-          background: true,
-          attemptInFlight: false,
-          storageStarted: false,
-        },
-      });
-      succeeded = true;
-    } catch (error) {
-      if (error instanceof CompletionStorageError) {
-        storageError = error;
-      } else {
-        await this.releaseAfterFailure(input, requestId, error);
-      }
-    }
-    await this.settleBackground(
-      input,
-      succeeded,
-      storageError,
-      controller,
-      hardTimer,
-    );
-  }
-
-  private async finishStorageInBackground(
-    input: KeyedIdempotencyExecutionInput,
-    stored: Promise<void>,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-  ): Promise<void> {
-    let succeeded = false;
-    let storageError: CompletionStorageError | undefined;
-    try {
-      await stored;
-      succeeded = true;
-    } catch (error) {
-      // Counting, logging, and markFailed already happened in the retry loop.
-      if (error instanceof CompletionStorageError) {
-        storageError = error;
-      }
-    }
-    await this.settleBackground(
-      input,
-      succeeded,
-      storageError,
-      controller,
-      hardTimer,
-    );
-  }
-
-  private async settleBackground(
-    input: KeyedIdempotencyExecutionInput,
-    succeeded: boolean,
-    storageError: CompletionStorageError | undefined,
-    controller: AbortController,
-    hardTimer: ReturnType<typeof setTimeout>,
-  ): Promise<void> {
-    if (succeeded) {
-      try {
-        await input.backgroundLifecycle?.completed?.();
-      } catch {
-        // A listener failing must not turn a stored result into a failed one.
-      }
-    } else if (storageError !== undefined) {
-      try {
-        await input.backgroundLifecycle?.failed?.(storageError.publicError);
-      } catch {
-        // The unstored result is already counted and logged; a listener
-        // failing cannot rewrite that, only lose its own record.
-      }
-    }
-    try {
-      await input.backgroundLifecycle?.settled();
-    } catch {
-      // The request outcome is already stored; permit cleanup cannot rewrite it.
-    }
-    clearTimer(hardTimer);
-    controller.abort();
   }
 
   private async releaseAfterFailure(
-    input: KeyedIdempotencyExecutionInput,
+    input: AnyKeyedExecutionInput,
     requestId: string,
     error: unknown,
   ): Promise<void> {

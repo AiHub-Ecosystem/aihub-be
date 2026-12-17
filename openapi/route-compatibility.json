@@ -2155,6 +2155,20 @@
     "flowDependencies": []
   },
   {
+    "major": 2,
+    "routeId": "writing.practiceExercises.grades.create",
+    "method": "POST",
+    "path": "/v2/ielts/writing/practice-exercises/{exercise_id}/grades",
+    "successor": null,
+    "clientImpact": null,
+    "callerType": "api-key",
+    "openApiLocation": "/openapi/v2.json",
+    "integrationGuideSection": "docs/integration-guide.md#3d-writing-task-1-chart-uploads",
+    "customerWebDependency": "unknown-until-customer-web-manifest",
+    "rollbackTarget": null,
+    "flowDependencies": []
+  },
+  {
     "major": 1,
     "routeId": "speaking.grading",
     "method": "POST",

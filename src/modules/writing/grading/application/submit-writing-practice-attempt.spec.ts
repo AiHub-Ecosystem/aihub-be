@@ -1,9 +1,13 @@
+import { createIdempotencyFingerprint } from '@/modules/idempotency/application/idempotency-fingerprint';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
+import { PRACTICE_ATTEMPT_CREATE_OPERATION } from '@/modules/idempotency/public/idempotency-operation';
 import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-memory-idempotency.repository';
 
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-attempt.repository';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
+import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
+import { RecordWritingPracticeGrade } from './record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
 import { deriveWritingPracticeExerciseId } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
@@ -15,11 +19,11 @@ const owner: WritingPracticeExerciseOwner = {
 };
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const EXERCISE_ID = deriveWritingPracticeExerciseId(owner, SESSION_ID, 1);
-const NOW = new Date('2026-12-15T06:00:01.000Z');
 
 function setup(
   exerciseType = 'gap_filling',
   exerciseRows?: readonly unknown[],
+  idempotency = new InMemoryIdempotencyRepository(),
 ) {
   const exercises = new InMemoryWritingPracticeExerciseRepository();
   exercises.insert({
@@ -35,17 +39,30 @@ function setup(
             { questions_no: 1, correct: ['increases'] },
             { questions_no: 2, correct: ['organise', 'organize'] },
           ]
-        : [{ questions_no: 1, correct: { sample_answer: 'x' } }]),
+        : [
+            {
+              questions_no: 1,
+              question_text: 'Write one sentence.',
+              question_image: null,
+              hint: [],
+              correct: {
+                sample_answer: 'x',
+                ai_grading_rubric: 'Reward clarity.',
+                note: null,
+              },
+            },
+          ]),
     plannedTypes: ['gap_filling'],
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
+  const grades = new InMemoryWritingPracticeGradeRepository();
   const service = new SubmitWritingPracticeAttempt(
-    new IdempotencyService(new InMemoryIdempotencyRepository()),
+    new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
     attempts,
-    () => NOW,
+    grades,
   );
-  return { attempts, service };
+  return { attempts, exercises, grades, service };
 }
 
 function submission(overrides: Record<string, unknown> = {}) {
@@ -93,6 +110,90 @@ describe('SubmitWritingPracticeAttempt', () => {
     expect(attempts.attemptCount).toBe(1);
   });
 
+  it('keeps the gap_filling replay to the 2.26.0 key set', async () => {
+    const { service } = setup();
+    const input = submission();
+
+    const first = await service.execute(input);
+    const replay = await service.execute({ ...input, requestId: 'req-2' });
+
+    // Neither response carries the subject stamp: it belongs only to the
+    // persisted body (ADR-0254 d18).
+    expect(first).not.toHaveProperty('end_user_id');
+    expect(Object.keys(replay).sort()).toEqual([
+      'aggregate_tenths',
+      'answers',
+      'attempt_id',
+      'completed_at',
+      'duration_ms',
+      'exercise_id',
+      'grade_verification',
+      'reported_score',
+      'server_receipt_time',
+      'status',
+      'verified_score',
+    ]);
+  });
+
+  it('reports a missing grade for an answered short-writing question', async () => {
+    const { service } = setup('short_writing');
+
+    const first = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(first).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: {
+        selected_grade_ids: {},
+        reasons: { '1': 'missing_grade' },
+      },
+    });
+    const replay = await service.execute(
+      submission({
+        answers: { '1': 'A complete sentence.' },
+      }),
+    );
+    expect(replay).toEqual(first);
+  });
+
+  it('selects a stored grade through the in-memory wiring', async () => {
+    const { exercises, grades, service } = setup('short_writing');
+    const recorder = new RecordWritingPracticeGrade(
+      grades,
+      new WritingPracticeExerciseSnapshots(exercises),
+    );
+    await recorder.run(
+      {
+        owner,
+        exerciseId: EXERCISE_ID,
+        questionNo: 1,
+        userAnswer: 'A complete sentence.',
+        idempotencyKey: 'grade-key-1',
+      },
+      async (_prepared, completionWrite) =>
+        completionWrite({
+          operation: 'writing.practiceExercises.grades.create',
+          downstreamMs: 120,
+          data: { outcome: 'succeeded', score: 8, feedback: 'Clear answer.' },
+        })(undefined, 'reservation-1'),
+    );
+
+    const result = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'verified',
+      aggregate_tenths: 80,
+    });
+    expect(result.grade_verification?.selected_grade_ids['1']).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
+  });
+
   it('replays the same attempt for the same key and body', async () => {
     const { attempts, service } = setup();
     const input = submission();
@@ -116,6 +217,38 @@ describe('SubmitWritingPracticeAttempt', () => {
       ),
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
     expect(attempts.attemptCount).toBe(1);
+  });
+
+  it('refuses a malformed stored replay instead of returning it', async () => {
+    const idempotency = new InMemoryIdempotencyRepository();
+    // A completed record whose body is not a practice attempt, as an older
+    // or broken writer could have stored: the replay must be refused.
+    const reservation = {
+      organizationId: owner.organizationId,
+      operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+      actorScope: 'sandbox',
+      idempotencyKey: 'attempt-key-1',
+      fingerprintHex: createIdempotencyFingerprint({
+        organizationId: owner.organizationId,
+        operation: PRACTICE_ATTEMPT_CREATE_OPERATION,
+        environment: 'sandbox',
+        actorId: owner.endUserId,
+        requestBody: { exercise_id: EXERCISE_ID, ...submission().body },
+      }),
+      requestId: 'req-stored',
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await idempotency.reserve(reservation);
+    await idempotency.complete({
+      ...reservation,
+      responseStatus: 200,
+      responseBody: { attempt_id: 42 },
+    });
+    const { service } = setup('gap_filling', undefined, idempotency);
+
+    await expect(service.execute(submission())).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
   });
 
   it('answers 404 for a foreign owner and stores nothing', async () => {
@@ -146,10 +279,20 @@ describe('SubmitWritingPracticeAttempt', () => {
   it('rejects attempts against a short-writing exercise, which uses the grade route', async () => {
     const { attempts, service } = setup('short_writing');
 
-    await expect(service.execute(submission())).rejects.toMatchObject({
-      code: 'INVALID_REQUEST',
+    const result = await service.execute(
+      submission({ answers: { '1': 'A complete sentence.' } }),
+    );
+
+    expect(result).toMatchObject({
+      status: 'unverified',
+      verified_score: null,
+      aggregate_tenths: null,
+      grade_verification: {
+        selected_grade_ids: {},
+        reasons: {},
+      },
     });
-    expect(attempts.attemptCount).toBe(0);
+    expect(attempts.attemptCount).toBe(1);
   });
 
   it.each([

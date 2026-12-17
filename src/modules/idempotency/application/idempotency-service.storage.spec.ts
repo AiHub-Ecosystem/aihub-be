@@ -41,6 +41,67 @@ class FlakyCompleteRepository extends FakeRepository {
 }
 
 describe('IdempotencyService completion storage (#498)', () => {
+  it('returns the body a completion write replaces in the same transaction', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const service = new IdempotencyService(
+      repository,
+      Date.now,
+      Math.random,
+      storageLogger(),
+      unstoredRecorder(),
+    );
+    const original = { status: 'placeholder' };
+    const corrected = { status: 'verified', score: 80 };
+
+    const first = await service.execute(
+      {
+        ...input('req_replacement', 5_000),
+        completionWrite: () => async () => corrected,
+      },
+      async () => original,
+      (value) => value as never,
+    );
+    const replay = await service.execute(
+      {
+        ...input('req_replacement', 5_000),
+        completionWrite: () => async () => corrected,
+      },
+      async () => {
+        throw new Error('replay must not run the work');
+      },
+      (value) => value as never,
+    );
+
+    expect(first).toEqual({ result: corrected, replay: false });
+    expect(replay).toEqual({ result: corrected, replay: true });
+  });
+
+  it('reports a decode failure after the commit as a malformed body, not an unstored result', async () => {
+    const repository = new InMemoryIdempotencyRepository();
+    const recorder = unstoredRecorder();
+    const service = new IdempotencyService(
+      repository,
+      Date.now,
+      Math.random,
+      storageLogger(),
+      recorder,
+    );
+
+    await expect(
+      service.execute(
+        {
+          ...input('req_decode_failure', 5_000),
+          completionWrite: () => async () => ({ stored: true }),
+        },
+        async () => ({ stored: false }),
+        () => {
+          throw new Error('stored body is malformed');
+        },
+      ),
+    ).rejects.toThrow('stored body is malformed');
+    expect(recorder.recordUnstoredResult).not.toHaveBeenCalled();
+  });
+
   it('retries one transient completion failure and returns the result with work run once', async () => {
     const repository = new FlakyCompleteRepository(1);
     const service = new IdempotencyService(
@@ -202,7 +263,7 @@ describe('IdempotencyService completion storage (#498)', () => {
 
         override async complete(
           completeInput: CompleteIdempotencyInput,
-        ): Promise<void> {
+        ): Promise<unknown> {
           await new Promise<void>((resolve) => {
             this.release = resolve;
           });

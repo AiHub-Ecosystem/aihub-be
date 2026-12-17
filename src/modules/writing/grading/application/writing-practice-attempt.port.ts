@@ -1,5 +1,6 @@
 import type { SubmittedAnswers } from '@/modules/writing/grading/domain/writing-practice-attempt';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import type { GradeVerificationEvidence } from '@/modules/writing/grading/domain/writing-practice-verification';
 
 export interface PracticeAttemptScore {
   readonly correctCount: number;
@@ -12,11 +13,13 @@ export interface StoredPracticeAttempt extends WritingPracticeExerciseOwner {
   readonly answersFormat: 'by-question-number';
   readonly answers: SubmittedAnswers;
   readonly reportedScore: PracticeAttemptScore | null;
-  readonly verifiedScore: PracticeAttemptScore;
+  readonly verifiedScore: PracticeAttemptScore | null;
+  readonly aggregateTenths?: number | null;
+  readonly gradeVerification?: GradeVerificationEvidence | null;
   readonly durationMs: number | null;
   readonly completedAt: string | null;
   readonly serverReceiptTime: string;
-  readonly status: 'verified';
+  readonly status: 'verified' | 'unverified';
 }
 
 export interface WritingPracticeAttemptRepositoryPort {
@@ -28,12 +31,13 @@ export interface WritingPracticeAttemptRepositoryPort {
     transaction: unknown,
     attempt: StoredPracticeAttempt,
   ): Promise<void>;
+  /**
+   * The database clock, read inside the same transaction as the grade rows,
+   * so the submission boundary and the grade commit times are comparable.
+   */
+  now(transaction?: unknown): Promise<Date>;
 }
 
 export const WRITING_PRACTICE_ATTEMPT_REPOSITORY = Symbol(
   'WRITING_PRACTICE_ATTEMPT_REPOSITORY',
-);
-
-export const WRITING_PRACTICE_ATTEMPT_CLOCK = Symbol(
-  'WRITING_PRACTICE_ATTEMPT_CLOCK',
 );

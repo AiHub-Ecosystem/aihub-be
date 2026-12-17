@@ -1,7 +1,10 @@
 import type { AppError } from '@/common/errors/app-error';
 import type { IdempotencyEnvironment } from './idempotency-fingerprint';
 import type { IdempotencyOperation } from './idempotency-operation';
-import type { CompletedIdempotencyReplay } from './idempotency-repository.port';
+import type {
+  CompletedIdempotencyReplay,
+  CompletionWriteFor,
+} from './idempotency-repository.port';
 
 type IdempotencyScopeFields =
   | {
@@ -13,7 +16,7 @@ type IdempotencyScopeFields =
       readonly environment?: never;
     };
 
-export type IdempotencyExecutionInput = IdempotencyScopeFields & {
+export type IdempotencyExecutionInput<T = unknown> = IdempotencyScopeFields & {
   /** Null for an Account Idempotency Scope, which names no Organization. */
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
@@ -40,9 +43,7 @@ export type IdempotencyExecutionInput = IdempotencyScopeFields & {
    * idempotency completion (#2411). Called once, at completion, with the
    * result being stored; `undefined` means no side record.
    */
-  readonly completionWrite?: (
-    result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  readonly completionWrite?: CompletionWriteFor<T>;
 };
 
 export type MeteringEvidenceCompletion = 'foreground' | 'background_completion';
@@ -101,7 +102,7 @@ export interface IdempotencyServicePort {
     input: CompletedReplayLookupInput,
   ): Promise<CompletedIdempotencyReplay | undefined>;
   execute<T>(
-    input: IdempotencyExecutionInput,
+    input: IdempotencyExecutionInput<T>,
     work: IdempotencyWork<T>,
     decodeReplay: IdempotencyReplayDecoder<T>,
   ): Promise<IdempotencyExecution<T>>;

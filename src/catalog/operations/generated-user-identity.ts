@@ -9,6 +9,7 @@ const GENERATED_IDENTITY_ROUTES: ReadonlySet<string> = new Set([
   'writing.v2.micro-exercises.create',
   'writing.v2.long-writing-exercises.create',
   'writing.v2.micro-exercises.grade',
+  'writing.practiceExercises.grades.create',
   'writing.chartUploads.create',
   'speaking.grading',
   'speaking.grading-json',

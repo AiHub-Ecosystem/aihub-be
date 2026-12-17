@@ -26,6 +26,7 @@ import {
   createMicroExerciseAdapter,
   createPracticeSessionExerciseAdapter,
   gradeMicroExerciseAdapter,
+  gradeStoredExerciseAdapter,
 } from '@/downstream/writing/writing-micro-exercises.adapters';
 import type {
   OperationSuspensionPort,
@@ -66,6 +67,7 @@ export const PRODUCTION_ADAPTERS = [
   createPracticeSessionExerciseAdapter,
   createLongWritingExerciseAdapter,
   gradeMicroExerciseAdapter,
+  gradeStoredExerciseAdapter,
   speakingGradingAdapter,
   speakingGradingJsonAdapter,
   speakingV2QuestionGradingAdapter,

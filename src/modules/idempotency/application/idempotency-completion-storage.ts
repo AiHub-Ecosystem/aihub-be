@@ -1,5 +1,4 @@
-import { AppError, internalError } from '@/common/errors/app-error';
-import { isRecord } from '@/common/is-record';
+import { AppError } from '@/common/errors/app-error';
 import {
   databaseUnavailableError,
   isPostgresUnavailable,
@@ -7,6 +6,7 @@ import {
 import type { IdempotencyOperation } from './idempotency-operation';
 import type {
   CompleteIdempotencyInput,
+  CompletionWriteFor,
   IdempotencyRepositoryPort,
 } from './idempotency-repository.port';
 import type {
@@ -17,6 +17,7 @@ import type {
   IdempotencyStorageLoggerPort,
   UnstoredResultReason,
 } from './idempotency-storage-logger.port';
+import { withSubjectStamp, withoutSubjectStamp } from './subject-stamped-body';
 import type { UnstoredResultRecorderPort } from './unstored-result-recorder.port';
 
 export class CompletionStorageError extends Error {
@@ -51,7 +52,7 @@ async function sleep(ms: number): Promise<void> {
 const COMPLETION_RETRY_BASE_MS = 25;
 const COMPLETION_RETRY_MAX_MS = 250;
 
-export interface CompletionStorageInput {
+export interface CompletionStorageInput<T = unknown> {
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
   readonly actorScope: string;
@@ -60,9 +61,7 @@ export interface CompletionStorageInput {
   readonly responseStatus?: number;
   readonly scope?: 'gateway' | 'management';
   readonly storeMeteringEvidence?: StoreMeteringEvidence;
-  readonly completionWrite?: (
-    result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  readonly completionWrite?: CompletionWriteFor<T>;
 }
 
 /**
@@ -79,12 +78,14 @@ export interface CompletionStoragePhase {
 }
 
 export interface CompletionStorageRequest<T> {
-  readonly input: CompletionStorageInput;
+  readonly input: CompletionStorageInput<T>;
   readonly requestId: string;
   readonly result: T;
   readonly responseDeadlineAt: Date;
   readonly hardDeadlineAt: Date;
   readonly phase: CompletionStoragePhase;
+  /** Reads a stored body the repository returned back into T. */
+  readonly decodeStored: (value: unknown) => T;
 }
 
 /**
@@ -101,7 +102,7 @@ export class CompletionStorage {
     private readonly unstoredRecorder: UnstoredResultRecorderPort,
   ) {}
 
-  async store<T>(request: CompletionStorageRequest<T>): Promise<void> {
+  async store<T>(request: CompletionStorageRequest<T>): Promise<T> {
     const {
       input,
       requestId,
@@ -109,6 +110,7 @@ export class CompletionStorage {
       responseDeadlineAt,
       hardDeadlineAt,
       phase,
+      decodeStored,
     } = request;
     phase.storageStarted = true;
     const completion: MeteringEvidenceCompletion = phase.background
@@ -122,15 +124,18 @@ export class CompletionStorage {
     );
     let lastError: unknown;
     let failures = 0;
+    let stored: unknown;
+    let committed = false;
     for (;;) {
       try {
         phase.attemptInFlight = true;
         try {
-          await this.repository.complete(completeInput);
-          return;
+          stored = await this.repository.complete(completeInput);
+          committed = true;
         } finally {
           phase.attemptInFlight = false;
         }
+        break;
       } catch (error) {
         lastError = error;
         // Management-scope claims keep their single-attempt behaviour; the
@@ -156,6 +161,14 @@ export class CompletionStorage {
         }
       }
     }
+    // The record is committed before its body is decoded: a decode failure is
+    // a malformed stored body, not a storage failure, so it must not mark the
+    // completed record failed or report the result as unstored.
+    if (committed) {
+      return stored === undefined
+        ? result
+        : decodeStored(withoutSubjectStamp(input.operation, stored));
+    }
     if (input.scope !== 'management') {
       const reason: UnstoredResultReason = phase.background
         ? 'background_retries_exhausted'
@@ -170,9 +183,9 @@ export class CompletionStorage {
     throw new CompletionStorageError(storageError(lastError));
   }
 
-  private recordUnstored(
+  private recordUnstored<T>(
     reason: UnstoredResultReason,
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     requestId: string,
   ): void {
     this.storageLogger.unstoredResult({
@@ -184,19 +197,11 @@ export class CompletionStorage {
   }
 
   private completionInputFor<T>(
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     requestId: string,
     result: T,
     completion: MeteringEvidenceCompletion,
   ): CompleteIdempotencyInput {
-    let responseBody: unknown = result;
-    if (
-      input.operation === 'writing.v2.practice-sessions.micro-exercises.create'
-    ) {
-      if (!isRecord(result))
-        throw internalError('Invalid practice-session replay');
-      responseBody = { ...result, end_user_id: input.actorId };
-    }
     return {
       organizationId: input.organizationId,
       operation: input.operation,
@@ -204,9 +209,9 @@ export class CompletionStorage {
       idempotencyKey: input.idempotencyKey,
       requestId,
       responseStatus: input.responseStatus ?? 200,
-      responseBody,
+      responseBody: withSubjectStamp(input.operation, result, input.actorId),
       ...this.meteringEvidenceFor(input, result, completion),
-      ...this.completionWriteFor(input, result),
+      ...this.completionWritesFor(input, result),
     };
   }
 
@@ -222,16 +227,27 @@ export class CompletionStorage {
    * builder failure fails completion rather than storing a result whose
    * side record is missing.
    */
-  private completionWriteFor<T>(
-    input: CompletionStorageInput,
+  private completionWritesFor<T>(
+    input: CompletionStorageInput<T>,
     result: T,
   ): Pick<CompleteIdempotencyInput, 'inCompletionTransaction'> {
     if (input.completionWrite === undefined) return {};
-    return { inCompletionTransaction: input.completionWrite(result) };
+    const write = input.completionWrite(result);
+    return {
+      inCompletionTransaction: async (
+        transaction: unknown,
+        requestId: string,
+      ) =>
+        withSubjectStamp(
+          input.operation,
+          await write(transaction, requestId),
+          input.actorId,
+        ),
+    };
   }
 
   private meteringEvidenceFor<T>(
-    input: CompletionStorageInput,
+    input: CompletionStorageInput<T>,
     result: T,
     completion: MeteringEvidenceCompletion,
   ): Pick<CompleteIdempotencyInput, 'meteringEvidence'> {

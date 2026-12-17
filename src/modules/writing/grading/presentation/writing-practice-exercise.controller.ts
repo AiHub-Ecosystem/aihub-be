@@ -23,30 +23,14 @@ import {
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
-import {
-  type AuthenticatedRequest,
-  getAuthenticatedApiKey,
-} from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
+import { type AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
 } from '@/modules/writing/grading/application/writing-practice-exercise.service';
-import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
-
-function ownerOf(request: AuthenticatedRequest): WritingPracticeExerciseOwner {
-  const authenticated = getAuthenticatedApiKey(request);
-  const identity = request.aihubIdentity;
-  if (identity === undefined) {
-    throw internalError('writing practice exercise identity is missing');
-  }
-  return {
-    environment: authenticated.environment,
-    organizationId: authenticated.organizationId,
-    endUserId: identity.userId,
-  };
-}
+import { ownerOf } from '@/modules/writing/grading/presentation/writing-practice-owner';
 
 @Controller()
 @UseGuards(ApiKeyGuard, UserIdentityGuard)
