@@ -178,6 +178,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
           ? { diagnostic: exception.diagnostic }
           : {}),
       });
+    } else if (
+      envelope.error.code === 'IDENTITY_JWKS_SOURCE_UNAVAILABLE' &&
+      exception instanceof AppError &&
+      exception.diagnostic !== undefined
+    ) {
+      // The capacity refusal carries a bounded diagnostic (ADR-0255 section 8),
+      // so an operator can tell it from a customer's broken JWKS endpoint.
+      this.logger.warn({
+        event: 'jwks_source_unavailable',
+        request_id: requestId,
+        diagnostic: exception.diagnostic,
+      });
     }
 
     // A request whose id never validated cannot be identified, so there is

@@ -64,6 +64,18 @@ groups:
 
   - name: aihub-process
     rules:
+      - alert: AIHUBJwksResolverFull
+        expr: sum by (job, instance) (increase(aihub_jwks_resolver_full_total{job=~"aihub-(production|sandbox)-app"}[10m])) >= 3
+        for: 5m
+        labels:
+          severity: warning
+          owner: aihub-operations
+          service: aihub
+        annotations:
+          summary: "AIHUB JWKS resolver hit its process-wide ceiling"
+          description: "{{ $labels.instance }} of {{ $labels.job }} refused JWKS resolutions three or more times in ten minutes because all 8 resolver slots were held (ADR-0255 section 8). This is local capacity, not a customer endpoint failure: the caller received a retryable 503 IDENTITY_JWKS_SOURCE_UNAVAILABLE and the log line carries diagnostic identity:jwks_resolver_full. Check which customer JWKS sources are slow to answer and hold slots. Threshold is provisional pending #903 and #2423 calibration."
+          runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity
+
       - alert: AIHUBProcessCpuNearLimit
         expr: rate(aihub_process_cpu_seconds_total{job=~"aihub-(production|sandbox)-app"}[5m]) >= 1.2
         for: 5m
@@ -294,7 +306,7 @@ groups:
       - record: aihub:alert_rules_fingerprint
         expr: vector(1)
         labels:
-          rules_sha256: "b9cd167d8246512b122d4276c22d8b711bdf101bdf717f2d8504df31ad69e4c6"
+          rules_sha256: "9db45e5f1a64968d1c75c3e27de39069e82c3ff7bbd42b1c31732836948404d8"
 
   - name: aihub-speaking-grading-jobs
     rules:

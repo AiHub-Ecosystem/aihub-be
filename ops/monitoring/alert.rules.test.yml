@@ -1600,3 +1600,31 @@ tests:
               summary: "AIHUB Redis used more than 75% of its maxmemory"
               description: "production Redis memory is above 75% of its own maxmemory (spec 04-redis F.6). It runs noeviction, so writes fail when it is full."
               runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#redis
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_jwks_resolver_full_total{job="aihub-production-app",instance="aihub-app"}'
+        values: "0x12"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AIHUBJwksResolverFull
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'aihub_jwks_resolver_full_total{job="aihub-production-app",instance="aihub-app"}'
+        values: "0 1x14"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AIHUBJwksResolverFull
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              owner: aihub-operations
+              service: aihub
+              job: aihub-production-app
+              instance: aihub-app
+            exp_annotations:
+              summary: "AIHUB JWKS resolver hit its process-wide ceiling"
+              description: "aihub-app of aihub-production-app refused JWKS resolutions three or more times in ten minutes because all 8 resolver slots were held (ADR-0255 section 8). This is local capacity, not a customer endpoint failure: the caller received a retryable 503 IDENTITY_JWKS_SOURCE_UNAVAILABLE and the log line carries diagnostic identity:jwks_resolver_full. Check which customer JWKS sources are slow to answer and hold slots. Threshold is provisional pending #903 and #2423 calibration."
+              runbook_url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/operations/aihub-observability.md#jwks-resolver-capacity

@@ -8,6 +8,15 @@ const jwksRefreshFailuresTotal = new Counter({
   registers: [registry],
 });
 
+// ADR-0255 section 8/13: a process-wide resolver ceiling refusal is not a
+// customer's broken JWKS endpoint, so it has its own bounded kind with no
+// Organization, kid, URL or credential label.
+const jwksResolverFullTotal = new Counter({
+  name: 'aihub_jwks_resolver_full_total',
+  help: 'JWKS resolutions that hit the process-wide resolver ceiling.',
+  registers: [registry],
+});
+
 const identityCacheCoalescedWaitsTotal = new Counter({
   name: 'aihub_identity_cache_coalesced_waits_total',
   help: 'Identity cache requests that joined in-flight work by cache kind.',
@@ -19,6 +28,14 @@ export type IdentityCacheKind = 'api_key' | 'jwks';
 
 export function recordJwksRefreshFailure(): void {
   jwksRefreshFailuresTotal.inc();
+}
+
+export function recordJwksResolverFull(): void {
+  try {
+    jwksResolverFullTotal.inc();
+  } catch {
+    // Metrics must not change an assertion decision.
+  }
 }
 
 export function recordIdentityCacheCoalescedWait(

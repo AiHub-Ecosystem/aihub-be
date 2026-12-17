@@ -40,6 +40,7 @@
     "measure:gcra-rate-limiter": "bun --no-env-file scripts/ops/capacity-benchmark/probes/measure-gcra-rate-limiter.ts",
     "measure:user-access-verification-admission": "bun --no-env-file scripts/ops/capacity-benchmark/probes/measure-user-access-verification-admission.ts",
     "measure:public-api-major-usage-buffer": "node --expose-gc scripts/ops/capacity-benchmark/probes/measure-public-api-major-usage-buffer.mjs",
+    "measure:jwks-key-set": "bun --no-env-file scripts/ops/capacity-benchmark/probes/measure-jwks-key-set.ts",
     "vault:provision": "node ops/vault/provision-runtime-secrets.mjs",
     "vault:smoke": "node ops/vault/vault-smoke.mjs",
     "test": "node scripts/generate/generate-prisma-client.mjs --runtime && node scripts/cli/run-bun-test.mjs",

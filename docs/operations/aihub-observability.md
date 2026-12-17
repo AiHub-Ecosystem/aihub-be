@@ -554,6 +554,12 @@ read Redis keeps its last known peer level for the key's lifetime and an
 outage alone never sheds;
 `aihub_redis_unavailable_total{seam="shedding_level"}` counts those reads.
 
+### JWKS resolver capacity
+
+`aihub_jwks_resolver_full_total` counts JWKS resolutions that hit the process-wide resolver ceiling of 8 concurrent Organizations (ADR-0255 section 8; #2421). It has no labels: an Organization ID, `kid`, URL, or credential never appears there. `aihub_jwks_refresh_failures_total` stays the broader counter of failed refreshes, and a resolver-full refusal increments it too, because the refresh it was waiting for did not happen.
+
+A resolver-full refusal answers the caller the same retryable `503 IDENTITY_JWKS_SOURCE_UNAVAILABLE` as an unreachable customer source, so the two are told apart in the log, not the envelope: the refusal line carries `diagnostic: identity:jwks_resolver_full`, while a customer endpoint failure carries none. Read the counter first, then the `jwks_source_unavailable` log lines by that diagnostic, then the downstream concurrency gauges. A rising counter with healthy sources means this process's 8 resolver slots are saturated: check for slow customer JWKS endpoints holding slots, and do not raise the ceiling without the measurement in `docs/operations/capacity-benchmark.md`.
+
 ### Web Session client-secret rejections
 
 `aihub_auth_web_session_client_secret_failures_total` counts requests the Customer Web BFF routes (`/v1/auth/web-sessions/*` and the optional-secret auth routes) refused for a missing or wrong `x-aihub-client-secret` (#437 TM-04). It carries no secret, no caller address, and no token. `AIHUBWebSessionClientSecretRejected` fires when a Production or Sandbox process refuses at least three in five minutes for two minutes. A single refusal is a misconfigured client and stays quiet.

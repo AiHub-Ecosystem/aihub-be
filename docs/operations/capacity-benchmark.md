@@ -152,6 +152,14 @@ host details with any baseline shared with issues #268, #273, #328, #398, or
 and its recorded runner; it is not an exact capacity claim for the shared
 2-vCPU Production host.
 
+## JWKS key-set cardinality
+
+`bun run measure:jwks-key-set` is a separate, hermetic probe for the JWKS key-count bound (#2421, ADR-0255 section 8). It runs the real `UserAssertionVerifier` and the real jose crypto over key sets of 1, 2, 4, 8, and 16 keys and reports, per cardinality, verification p50/p95/p99 and process CPU per verification. A `selection-only` row uses a crypto stand-in that keeps the verifier's own work (header decode, key-count bound, candidate scan) so the linear-scan cost is visible apart from key import and signature verification.
+
+It prints a `provenance` block with the commit, Bun version, platform, CPU model, core count, and sample count, so a result can be reproduced and compared. Set `PROBE_CARDINALITIES` and `PROBE_SAMPLES` to change the sweep. The bound is 16 keys because that is the largest set a supported rotation overlap needs; the probe exists to show what the verifier pays at that bound, and a run on a shared machine is relative evidence about the growth curve, never host capacity.
+
+A recorded run on 2026-12-17 (commit `2cca4676e`, Bun 1.4.6, Windows x64, Intel i5-12450H, 12 logical cores, 200 samples per row) kept verification p50 between 0.15 and 0.22 ms and p95 at or below 0.30 ms from 1 through 16 keys with a valid RS256 assertion, while the selection-only rows stayed under 0.01 ms p50. The set size did not raise the verify cost in that range: the signature check dominates, and the scan is linear in a set the 16-key bound keeps short. That is a workstation run, so it is evidence about the shape of the curve, not a Production number; rerun it on the target host before quoting a latency there.
+
 ## When to rerun
 
 The benchmark has no schedule. It is rerun by hand, with the `Capacity

@@ -1,5 +1,6 @@
 import { AppError } from '@/common/errors/app-error';
 import { outageRetryAfterMs } from '@/common/errors/retry-jitter';
+import { recordJwksResolverFull } from '@/common/observability/metrics/metrics';
 import type {
   OrganizationIdentityConfig,
   PublicJsonWebKeySet,
@@ -11,6 +12,13 @@ import type { JwksCacheEntry } from '@/modules/identity/user-assertions/applicat
 export const JWKS_MAX_CONCURRENT_ORGANIZATIONS = 8;
 export const JWKS_COLD_FAILURE_TTL_MS = 30 * 1_000;
 const MAX_LOCAL_JWKS_COOLDOWNS = 256;
+
+/**
+ * The bounded diagnostic of a resolver-capacity refusal (ADR-0255 section 8).
+ * It is written for the log, never the client envelope, and names no
+ * Organization, kid, URL or credential.
+ */
+export const JWKS_RESOLVER_FULL_DIAGNOSTIC = 'identity:jwks_resolver_full';
 
 export function remainingCooldown(
   cooldowns: Map<string, number>,
@@ -34,12 +42,20 @@ export function setCooldown(
   putBounded(cooldowns, key, retryAt, MAX_LOCAL_JWKS_COOLDOWNS);
 }
 
+/**
+ * The resolver ceiling refused this organization: local capacity, not the
+ * customer's JWKS endpoint. It keeps the retryable 503 contract and carries the
+ * bounded `jwks_resolver_full` diagnostic so an operator can tell it apart from
+ * a source failure in the log, while the metric counts it once here.
+ */
 export class JwksCapacityError extends AppError {
   constructor() {
+    recordJwksResolverFull();
     super({
       code: 'IDENTITY_JWKS_SOURCE_UNAVAILABLE',
       message: 'JWKS source is unavailable',
       retryable: true,
+      diagnostic: JWKS_RESOLVER_FULL_DIAGNOSTIC,
     });
   }
 }

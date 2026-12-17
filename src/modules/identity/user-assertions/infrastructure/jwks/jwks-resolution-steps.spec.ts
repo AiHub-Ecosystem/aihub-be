@@ -5,9 +5,11 @@ import {
   remoteConfig,
 } from '@/modules/identity/testing/jwks-key-provider.spec-support';
 import type { JwksCacheEntry } from '@/modules/identity/user-assertions/application/jwks-cache.port';
+import { sample } from '../../../../../../test/support/metrics/metric-sample';
 import {
   JWKS_COLD_FAILURE_TTL_MS,
   JWKS_MAX_CONCURRENT_ORGANIZATIONS,
+  JWKS_RESOLVER_FULL_DIAGNOSTIC,
   JwksCapacityError,
   checkJwksCapacity,
   checkJwksCooldown,
@@ -196,7 +198,10 @@ describe('JwksKeyProvider named resolution step units (#1339)', () => {
       ).toEqual(jwks);
     });
 
-    it('throws JwksCapacityError when capacity is exhausted without usable stale keys', () => {
+    it('throws JwksCapacityError when capacity is exhausted without usable stale keys', async () => {
+      const before = Number(
+        (await sample('aihub_jwks_resolver_full_total')) ?? 0,
+      );
       const activeFlights = new Map(
         Array.from({ length: JWKS_MAX_CONCURRENT_ORGANIZATIONS }, (_, i) => [
           `org_${i}`,
@@ -212,6 +217,22 @@ describe('JwksKeyProvider named resolution step units (#1339)', () => {
           now,
         }),
       ).toThrow(JwksCapacityError);
+      expect(Number(await sample('aihub_jwks_resolver_full_total'))).toBe(
+        before + 1,
+      );
+    });
+
+    it('keeps the customer source failure distinct from a resolver-full refusal', () => {
+      const capacity = expectThrows(() =>
+        translateJwksFetchError(new JwksCapacityError(), undefined, now),
+      ) as AppError;
+      const source = expectThrows(() =>
+        translateJwksFetchError(new Error('provider down'), undefined, now),
+      ) as AppError;
+
+      expect(capacity.diagnostic).toBe(JWKS_RESOLVER_FULL_DIAGNOSTIC);
+      expect(source.code).toBe('IDENTITY_PROVIDER_UNAVAILABLE');
+      expect(source.diagnostic).toBeUndefined();
     });
   });
 
@@ -258,13 +279,14 @@ describe('JwksKeyProvider named resolution step units (#1339)', () => {
       },
     );
 
-    it('rethrows JwksCapacityError as IDENTITY_JWKS_SOURCE_UNAVAILABLE', () => {
+    it('rethrows JwksCapacityError as IDENTITY_JWKS_SOURCE_UNAVAILABLE with its bounded diagnostic', () => {
       expect(
         expectThrows(() =>
           translateJwksFetchError(new JwksCapacityError(), undefined, now),
         ),
       ).toMatchObject({
         code: 'IDENTITY_JWKS_SOURCE_UNAVAILABLE',
+        diagnostic: JWKS_RESOLVER_FULL_DIAGNOSTIC,
       });
     });
 

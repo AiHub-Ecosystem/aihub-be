@@ -486,4 +486,29 @@ describe('HttpExceptionFilter for a retired Public API major', () => {
       warn.mockRestore();
     }
   });
+
+  it('names a resolver-capacity refusal on the log line, never the envelope', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+    try {
+      const { body } = await catchException(
+        new AppError({
+          code: 'IDENTITY_JWKS_SOURCE_UNAVAILABLE',
+          message: 'JWKS source is unavailable',
+          retryable: true,
+          diagnostic: 'identity:jwks_resolver_full',
+        }),
+      );
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'jwks_source_unavailable',
+          diagnostic: 'identity:jwks_resolver_full',
+        }),
+      );
+      expect(JSON.stringify(body)).not.toContain('jwks_resolver_full');
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

@@ -40,6 +40,7 @@ export { JWKS_MAX_RESPONSE_BYTES } from './jwks-remote-fetch';
 export {
   JWKS_COLD_FAILURE_TTL_MS,
   JWKS_MAX_CONCURRENT_ORGANIZATIONS,
+  JWKS_RESOLVER_FULL_DIAGNOSTIC,
   JwksCapacityError,
   checkJwksCapacity,
   checkJwksCooldown,

@@ -9,6 +9,7 @@ import {
   recordDispatchCancelledByDeadline,
   recordIdentityCacheCoalescedWait,
   recordJwksRefreshFailure,
+  recordJwksResolverFull,
   setDispatchAttemptUnresolvedSource,
   setDownstreamPoolQueuedSource,
   setPostgresPoolStatsSource,
@@ -231,6 +232,21 @@ describe('identity cache metrics', () => {
     ).toBeGreaterThanOrEqual(1);
     expect(await getMetrics()).not.toMatch(
       /aihub_(?:jwks_refresh_failures|identity_cache_coalesced_waits)[^\n]*\b(?:org|key|user)_id=/,
+    );
+  });
+
+  it('counts resolver-full refusals under their own bounded kind', async () => {
+    const before = Number(
+      (await sample('aihub_jwks_resolver_full_total')) ?? 0,
+    );
+
+    recordJwksResolverFull();
+
+    expect(Number(await sample('aihub_jwks_resolver_full_total'))).toBe(
+      before + 1,
+    );
+    expect(await getMetrics()).not.toMatch(
+      /aihub_jwks_resolver_full_total\{[^}]+\}/,
     );
   });
 });
