@@ -21,6 +21,8 @@ export type ErasureStepName =
   | 'speaking_grading_jobs'
   | 'speaking_result_ownership'
   | 'idempotency_records'
+  | 'writing_practice_attempts'
+  | 'writing_practice_grades'
   | 'writing_practice_exercises'
   | 'usage_records'
   | 'writing_dev_provider'
@@ -61,14 +63,31 @@ export const END_USER_ERASURE_STEPS = [
           heldBy: 'speaking_provider',
         },
         { environment, name: 'idempotency_records', after: ['drain'] },
-        // Attempts cascade from the exercise row.
-        { environment, name: 'writing_practice_exercises', after: ['drain'] },
+        // Attempts and grades delete in bounded batches before the exercise
+        // cascade; a crash between batches leaves rows the next sweep finds.
+        {
+          environment,
+          name: 'writing_practice_attempts',
+          after: ['drain'],
+        },
+        {
+          environment,
+          name: 'writing_practice_grades',
+          after: ['writing_practice_attempts'],
+        },
+        {
+          environment,
+          name: 'writing_practice_exercises',
+          after: ['writing_practice_grades'],
+        },
         {
           environment,
           name: 'usage_records',
           after: [
             'idempotency_records',
             'writing_practice_exercises',
+            'writing_practice_attempts',
+            'writing_practice_grades',
             'writing_chart_uploads',
             'speaking_audio',
             ...(environment === 'sandbox'

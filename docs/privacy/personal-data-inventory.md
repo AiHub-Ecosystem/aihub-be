@@ -199,8 +199,9 @@ each applicable runtime database, and the Writing team deletes sessions by
 Organization and End-User ID and confirms deletion of their exercise items.
 Since #2412, submitted practice attempts (answers and scores) are retained in
 `writing_practice_attempts` beside their exercise in the same runtime
-database until erasure; deleting the subject's exercises cascades to their
-attempts.
+database until erasure. Since #2415 the workflow erases the subject's
+attempts in bounded batches before the exercise rows, so an interrupted
+sweep leaves the rest for the next one instead of relying on the cascade.
 Since #2414, the immutable practice grades of stored-exercise grading are
 retained in `writing_practice_grades` in the same runtime database, owned by
 the same Environment, Organization and End-User triple: the AIHUB grade ID,
@@ -209,7 +210,8 @@ pseudonymous identifier of the answer, not the answer itself), the 1-10
 practice score, the provider feedback, the safe error code and retryability
 of a failed grade, and the server commit time. They serve attempt
 verification and history and are kept until erasure; deleting the subject's
-exercises cascades to their grades, so the procedure above covers them. The
+grades runs as its own bounded step before the exercise delete, after the
+attempts step, so the procedure above covers them. The
 completed replay body of `writing.practiceExercises.grades.create`
 also holds the feedback and the resolved `end_user_id`, like the create
 operation, so scoping `idempotency_records` by `response_body ->> 'end_user_id'`

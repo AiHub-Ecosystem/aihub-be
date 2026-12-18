@@ -8,6 +8,7 @@ import {
   PracticeExerciseResponseEnvelopeSchema,
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
+import { PracticeAttemptListResponseEnvelopeSchema } from '@/contracts/writing/v2/practice-attempt-history';
 
 export const WRITING_PUBLIC_ROUTES = {
   'writing.chartUploads.create': {
@@ -197,5 +198,45 @@ export const WRITING_PRACTICE_PUBLIC_ROUTES = {
     requestSchema: SubmitPracticeAttemptRequestSchema,
     responseSchema: PracticeAttemptResponseEnvelopeSchema,
     errorStatuses: [400, 401, 403, 404, 409, 413, 429, 500, 503],
+  },
+  'writing.practiceExercises.attempts.list': {
+    cacheControl: {
+      value: 'no-store',
+      description:
+        'Attempt history contains learner answers and must not be cached.',
+    },
+    openApi: {
+      summary: 'List a retained Writing practice-session attempt history',
+      description:
+        'Returns the immutable attempts of one retained exercise for the same Organization, Environment and End-User ID that owns it; any other owner receives 404. Attempts are newest-first by the server receipt time that AIHUB stamped at submission, with the attempt ID as tie-breaker. `completed_at` is stored informational client data and never orders the page. Each attempt carries the reported score the client sent, the verified score AIHUB established at submission, the selected grade evidence and any grading failure state; later grading never changes an earlier attempt. Cursor pagination accepts `limit` 1-200 (default 20); a cursor is bound to its owner and exercise and cannot be replayed elsewhere. Reading spends no provider quota.',
+      parameters: [
+        {
+          name: 'exercise_id',
+          in: 'path',
+          required: true,
+          description:
+            'The AIHUB exercise_id returned when the exercise was created.',
+          schema: {
+            type: 'string',
+            pattern:
+              '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          },
+        },
+      ],
+      successDescription:
+        'One page of the exercise attempt history and the next cursor.',
+    },
+    method: 'GET',
+    timeoutMs: 30_000,
+    path: '/v2/ielts/writing/practice-exercises/:exerciseId/attempts',
+    callerAuth: 'api-key',
+    requiredScope: 'writing.exercise',
+    organizationResolution: 'caller',
+    successStatus: 200,
+    publishedIdentityScope: 'user',
+    idempotency: 'none',
+    requestSchema: null,
+    responseSchema: PracticeAttemptListResponseEnvelopeSchema,
+    errorStatuses: [400, 401, 403, 404, 429, 500, 503],
   },
 } as const;

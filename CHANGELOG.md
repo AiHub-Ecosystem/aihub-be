@@ -9,9 +9,30 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
-## [2.29.0] - 2026-12-17
+## [2.29.0] - 2026-12-18
 
 ### Added
+
+- `GET /v2/ielts/writing/practice-exercises/{exercise_id}/attempts` returns
+  the immutable attempt history of one retained practice exercise for the
+  same Organization, Environment and End-User ID that owns it; any other
+  owner receives `404`. Attempts are newest-first by the server receipt time
+  stamped at submission, ties broken by attempt ID, with cursor pagination
+  (`limit` 1-200, default 20). `completed_at` is stored informational client
+  data and never orders the page. Each attempt keeps the reported score, the
+  verified score, the selected grade evidence and any grading failure state,
+  so later grading never changes an earlier attempt. A cursor is bound to its
+  owner and exercise and cannot be replayed against another. Reading spends
+  no provider quota (#2415, ADR-0254 decision 21).
+
+This release ships in one step (no reader-first split): the route and its
+response schema are new, and no older reader exists that could misread them.
+Rollback: a 2.28.0 image has no route that serves attempt history, ignores
+the new catalogue entry, and reads and writes the same attempt rows as
+before. The erasure workflow change adds bounded attempt and grade delete
+steps ahead of the existing exercise delete; a 2.28.0 sweep still finishes
+the erasure through the exercise cascade, so no erased data becomes reachable
+again.
 
 - A request for an End-User whose erasure workflow is in progress now answers
   `409 END_USER_ERASURE_IN_PROGRESS`, keeping new work out while the subject is

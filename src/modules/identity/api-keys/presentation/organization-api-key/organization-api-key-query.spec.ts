@@ -1,3 +1,4 @@
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   type ListOrganizationApiKeysQuery,
@@ -7,7 +8,6 @@ import {
   DEFAULT_COLLECTION_PAGE_SIZE,
   MAX_COLLECTION_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   isApiKeyCursorPosition,
   parseOrganizationApiKeyQuery,

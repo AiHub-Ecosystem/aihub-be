@@ -1,6 +1,6 @@
 import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import { AppError } from '@/common/errors/app-error';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import {
   ORGANIZATION_ROSTER_PATH,
   OrganizationMembershipHarness,

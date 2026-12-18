@@ -1,9 +1,11 @@
 import { internalError } from '@/common/errors/app-error';
 import { canonicalJson } from '@/common/serialization/canonical-json';
 import type {
+  PracticeAttemptPosition,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
 /** Test double for the durable attempt store, shared by the HTTP specs. */
 export class InMemoryWritingPracticeAttemptRepository
@@ -51,5 +53,65 @@ export class InMemoryWritingPracticeAttemptRepository
       JSON.parse(JSON.stringify(attempt)) as StoredPracticeAttempt,
     );
     return Promise.resolve();
+  }
+
+  listForExercise(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+    after: PracticeAttemptPosition | undefined,
+    limit: number,
+  ): Promise<readonly StoredPracticeAttempt[]> {
+    const ordered = [...this.byId.values()]
+      .filter(
+        (attempt) =>
+          attempt.environment === owner.environment &&
+          attempt.organizationId === owner.organizationId &&
+          attempt.endUserId === owner.endUserId &&
+          attempt.exerciseId === exerciseId,
+      )
+      .sort((left, right) => {
+        const byTime =
+          Date.parse(right.serverReceiptTime) -
+          Date.parse(left.serverReceiptTime);
+        return byTime !== 0
+          ? byTime
+          : right.attemptId.localeCompare(left.attemptId);
+      })
+      .filter(
+        (attempt) =>
+          after === undefined ||
+          attempt.serverReceiptTime < after.receiptTime ||
+          (attempt.serverReceiptTime === after.receiptTime &&
+            attempt.attemptId < after.attemptId),
+      );
+    return Promise.resolve(
+      ordered
+        .slice(0, limit)
+        .map(
+          (attempt) =>
+            JSON.parse(JSON.stringify(attempt)) as StoredPracticeAttempt,
+        ),
+    );
+  }
+
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    let erased = 0;
+    for (const [attemptId, attempt] of this.byId) {
+      if (erased === limit) break;
+      if (
+        attempt.organizationId === subject.organizationId &&
+        attempt.endUserId === subject.endUserId
+      ) {
+        this.byId.delete(attemptId);
+        erased += 1;
+      }
+    }
+    return Promise.resolve(erased);
   }
 }

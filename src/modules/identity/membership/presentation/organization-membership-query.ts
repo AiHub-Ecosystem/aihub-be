@@ -1,8 +1,8 @@
+import { decodeCursor } from '@/common/http/pagination/cursor-codec';
+import { parsePageLimit } from '@/common/http/pagination/page-limit';
 import { isRecord } from '@/common/is-record';
 import type { OrganizationMembershipListQuery } from '@/contracts/organization/membership';
 import type { OrganizationMembershipStatus } from '@/modules/identity/membership/application/organization-membership.port';
-import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
-import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
 export interface MemberCursorPosition {
   readonly username: string;

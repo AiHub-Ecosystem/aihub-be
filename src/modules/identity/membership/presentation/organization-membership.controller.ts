@@ -39,8 +39,8 @@ import {
 } from '@/modules/identity/membership/application/organization-membership.port';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 import { parseOrganizationMembershipQuery } from './organization-membership-query';
 import {

@@ -1,11 +1,11 @@
+import { decodeCursor } from '@/common/http/pagination/cursor-codec';
+import { parsePageLimit } from '@/common/http/pagination/page-limit';
 import { isRecord } from '@/common/is-record';
 import type { OrganizationRosterQuery } from '@/contracts/organization/membership';
 import {
   DEFAULT_ROSTER_PAGE_SIZE,
   MAX_ROSTER_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
-import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
 export interface RosterCursorPosition {
   readonly organizationId: string;
