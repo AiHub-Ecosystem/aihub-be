@@ -38,6 +38,14 @@ export interface WritingPracticeGradeRepositoryPort {
     exerciseId: string,
     transaction: unknown,
   ): Promise<readonly CandidateGrade[]>;
+  /** Deletes up to `limit` grades of one subject; returns the count. */
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number>;
 }
 
 export const WRITING_PRACTICE_GRADE_REPOSITORY = Symbol(

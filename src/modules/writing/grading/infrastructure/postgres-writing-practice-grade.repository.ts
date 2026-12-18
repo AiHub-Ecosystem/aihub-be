@@ -181,4 +181,26 @@ export class PostgresWritingPracticeGradeRepository
   async recordFailedGrade(grade: StoredPracticeGrade): Promise<void> {
     await this.insertGrade(this.client, grade);
   }
+
+  async eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    const rows = await this.client.writingPracticeGrade.findMany({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+      select: { gradeId: true },
+      take: limit,
+    });
+    if (rows.length === 0) return 0;
+    const result = await this.client.writingPracticeGrade.deleteMany({
+      where: { gradeId: { in: rows.map((row) => row.gradeId) } },
+    });
+    return result.count;
+  }
 }

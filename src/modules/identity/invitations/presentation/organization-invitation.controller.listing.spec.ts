@@ -1,4 +1,4 @@
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import {
   INVITE_URL,
   ORGANIZATION_ID,

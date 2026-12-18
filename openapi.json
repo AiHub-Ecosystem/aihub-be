@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.29.0"
+    "version": "2.30.0"
   },
   "servers": [
     {
@@ -17420,6 +17420,399 @@
             "$ref": "#/components/responses/Error503"
           }
         }
+      },
+      "get": {
+        "operationId": "writing.practiceExercises.attempts.list",
+        "summary": "List a retained Writing practice-session attempt history",
+        "description": "Returns the immutable attempts of one retained exercise for the same Organization, Environment and End-User ID that owns it; any other owner receives 404. Attempts are newest-first by the server receipt time that AIHUB stamped at submission, with the attempt ID as tie-breaker. `completed_at` is stored informational client data and never orders the page. Each attempt carries the reported score the client sent, the verified score AIHUB established at submission, the selected grade evidence and any grading failure state; later grading never changes an earlier attempt. Cursor pagination accepts `limit` 1-200 (default 20); a cursor is bound to its owner and exercise and cannot be replayed elsewhere. Reading spends no provider quota.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "description": "The AIHUB exercise_id returned when the exercise was created.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the exercise attempt history and the next cursor.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Attempt history contains learner answers and must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["attempts", "next_cursor"],
+                      "properties": {
+                        "attempts": {
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": [
+                              "attempt_id",
+                              "exercise_id",
+                              "answers",
+                              "reported_score",
+                              "verified_score",
+                              "duration_ms",
+                              "completed_at",
+                              "server_receipt_time",
+                              "status"
+                            ],
+                            "properties": {
+                              "attempt_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "exercise_id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "answers": {
+                                "additionalProperties": true,
+                                "maxProperties": 200,
+                                "type": "object",
+                                "patternProperties": {
+                                  "^[1-9][0-9]*$": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 2000,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "maxItems": 200,
+                                        "type": "array",
+                                        "items": {
+                                          "minLength": 1,
+                                          "maxLength": 2,
+                                          "type": "string"
+                                        }
+                                      },
+                                      {
+                                        "maxItems": 200,
+                                        "type": "array",
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": ["start", "end"],
+                                          "properties": {
+                                            "start": {
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "end": {
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "reported_score": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": ["correct_count", "total"],
+                                    "properties": {
+                                      "correct_count": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "total": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "verified_score": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": ["correct_count", "total"],
+                                    "properties": {
+                                      "correct_count": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "total": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": ["aggregate"],
+                                    "properties": {
+                                      "aggregate": {
+                                        "minimum": 1,
+                                        "maximum": 10,
+                                        "type": "number"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "duration_ms": {
+                                "anyOf": [
+                                  {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "completed_at": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "server_receipt_time": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "status": {
+                                "anyOf": [
+                                  {
+                                    "const": "verified",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unverified",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "aggregate_tenths": {
+                                "anyOf": [
+                                  {
+                                    "minimum": 10,
+                                    "maximum": 100,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "grade_verification": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "required": [
+                                      "selected_grade_ids",
+                                      "reasons"
+                                    ],
+                                    "properties": {
+                                      "selected_grade_ids": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^(.*)$": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "additionalProperties": true
+                                      },
+                                      "reasons": {
+                                        "type": "object",
+                                        "patternProperties": {
+                                          "^(.*)$": {
+                                            "anyOf": [
+                                              {
+                                                "const": "missing_grade",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "grade_failed",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "additionalProperties": true
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "next_cursor": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "head": {
+        "operationId": "writing.practiceExercises.attempts.list.head",
+        "summary": "Retrieve response headers",
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-identity-scope": "user",
+        "x-required-scope": "writing.exercise",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "$ref": "#/components/parameters/UserIdentity"
+          },
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "description": "The AIHUB exercise_id returned when the exercise was created.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Attempt history contains learner answers and must not be cached.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Same status as GET, without a response body."
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "404": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "x-internal": true
       }
     },
     "/v2/ielts/speaking/questions": {

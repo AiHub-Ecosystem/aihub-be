@@ -260,6 +260,23 @@ describe('graded request chain', () => {
     };
   }
 
+  interface PracticeAttemptBody {
+    readonly attempt_id: string;
+    readonly exercise_id: string;
+    readonly reported_score: unknown;
+    readonly verified_score: unknown;
+    readonly grade_verification: unknown;
+    readonly completed_at: string | null;
+    readonly server_receipt_time: string;
+  }
+
+  interface PracticeAttemptHistoryBody {
+    readonly data: {
+      readonly attempts: readonly PracticeAttemptBody[];
+      readonly next_cursor: string | null;
+    };
+  }
+
   const practiceCreate = (sessionId: string, idempotencyKey: string) => ({
     method: 'POST' as const,
     url: `/v2/ielts/writing/practice-sessions/${sessionId}/micro-exercises`,
@@ -496,6 +513,210 @@ describe('graded request chain', () => {
       expect(response.statusCode).toBe(404);
     }
     expect(harness.practiceAttempts.attemptCount).toBe(0);
+  });
+
+  describe('practice attempt history', () => {
+    // One declared subject: an attempt request without a header may derive a
+    // per-key generated identity, which would look like another owner.
+    const learner = 'learner_history';
+    const headers = (key?: string): Record<string, string> => ({
+      'x-user-identity': learner,
+      ...(key === undefined ? {} : { 'idempotency-key': key }),
+    });
+
+    async function createExercise(
+      sessionId: string,
+      key: string,
+    ): Promise<string> {
+      harness.mockAgent
+        .get('https://ai-writing.test')
+        .intercept({ method: 'POST', path: '/v3/create-micro-exercise' })
+        .reply(200, gapFillingReply());
+      const created = await harness.app.inject({
+        ...practiceCreate(sessionId, key),
+        headers: headers(key),
+      });
+      expect(created.statusCode).toBe(200);
+      return created.json<PracticeCreateBody>().data.meta.exercise_id;
+    }
+
+    function submit(exerciseId: string, key: string) {
+      return harness.app.inject({
+        method: 'POST',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: headers(key),
+        payload: { answers: { '1': 'increases', '2': 'organise' } },
+      });
+    }
+
+    function history(exerciseId: string, query = '') {
+      return harness.app.inject({
+        method: 'GET',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts${query}`,
+        headers: headers(),
+      });
+    }
+
+    async function seedAttempts(
+      exerciseId: string,
+      keyPrefix: string,
+    ): Promise<string[]> {
+      // Server receipt time governs the page; the client completed_at is
+      // stamped in reverse so a page ordered by it would be visibly wrong.
+      const times = [
+        '2026-12-15T06:00:02.000Z',
+        '2026-12-15T06:00:01.000Z',
+        '2026-12-15T06:00:01.000Z',
+        '2026-12-15T06:00:03.000Z',
+      ];
+      const ids: string[] = [];
+      for (const [index, time] of times.entries()) {
+        harness.practiceAttempts.setNow(new Date(time));
+        const response = await submit(exerciseId, `${keyPrefix}-${index}`);
+        expect(response.statusCode).toBe(200);
+        ids.push(
+          response.json<{ data: PracticeAttemptBody }>().data.attempt_id,
+        );
+      }
+      return ids;
+    }
+
+    it('pages newest-first by server receipt time and survives cursor boundaries', async () => {
+      const exerciseId = await createExercise(
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        'history-create-a',
+      );
+      const [second, first, third, newest] = await seedAttempts(
+        exerciseId,
+        'history-a',
+      );
+      // The two 06:00:01 attempts tie; the larger attempt ID comes first.
+      const tied = [first!, third!]
+        .sort((x, y) => x.localeCompare(y))
+        .reverse();
+
+      const all = await history(exerciseId);
+      expect(all.statusCode).toBe(200);
+      expect(
+        all
+          .json<PracticeAttemptHistoryBody>()
+          .data.attempts.map((attempt) => attempt.attempt_id),
+      ).toEqual([newest, second, ...tied]);
+
+      const walked: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = await history(
+          exerciseId,
+          `?limit=2${cursor === null ? '' : `&cursor=${cursor}`}`,
+        );
+        expect(page.statusCode).toBe(200);
+        const body = page.json<PracticeAttemptHistoryBody>().data;
+        walked.push(...body.attempts.map((attempt) => attempt.attempt_id));
+        cursor = body.next_cursor;
+      } while (cursor !== null);
+      expect(walked).toEqual([newest, second, ...tied]);
+    });
+
+    it('bounds the page size and refuses a cursor from another scope', async () => {
+      const exerciseId = await createExercise(
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        'history-create-b',
+      );
+      const otherExerciseId = await createExercise(
+        'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'history-create-c',
+      );
+      await seedAttempts(exerciseId, 'history-b');
+
+      for (const limit of ['0', '201', 'ten']) {
+        const refused = await history(exerciseId, `?limit=${limit}`);
+        expect(refused.statusCode).toBe(400);
+        expect(refused.json()).toMatchObject({
+          error: { code: 'INVALID_REQUEST' },
+        });
+      }
+      for (const limit of ['1', '200']) {
+        expect((await history(exerciseId, `?limit=${limit}`)).statusCode).toBe(
+          200,
+        );
+      }
+
+      const first = await history(exerciseId, '?limit=1');
+      const cursor = first.json<PracticeAttemptHistoryBody>().data.next_cursor;
+      if (cursor === null) throw new Error('expected a next cursor');
+
+      const elsewhere = await history(otherExerciseId, `?cursor=${cursor}`);
+      expect(elsewhere.statusCode).toBe(400);
+      expect(elsewhere.json()).toMatchObject({
+        error: { code: 'INVALID_REQUEST' },
+      });
+
+      const anotherSubject = await history(exerciseId, `?cursor=${cursor}`);
+      expect(anotherSubject.statusCode).toBe(200);
+
+      const foreign = await harness.app.inject({
+        method: 'GET',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts?cursor=${cursor}`,
+        headers: { 'x-user-identity': 'another-learner' },
+      });
+      // Another subject never sees the exercise the cursor was minted for.
+      expect(foreign.statusCode).toBe(404);
+    });
+
+    it('hides another subject history behind 404', async () => {
+      const exerciseId = await createExercise(
+        'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'history-create-d',
+      );
+      await seedAttempts(exerciseId, 'history-d');
+
+      const other = await harness.app.inject({
+        method: 'GET',
+        url: `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
+        headers: { 'x-user-identity': 'another-learner' },
+      });
+      expect(other.statusCode).toBe(404);
+      expect(other.json()).toMatchObject({
+        error: { code: 'NOT_FOUND', retryable: false },
+      });
+    });
+
+    it('refuses a retried create and attempt while the subject is fenced', async () => {
+      const sessionId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      const exerciseId = await createExercise(
+        sessionId,
+        'history-fence-create',
+      );
+      const attempt = await submit(exerciseId, 'history-fence-attempt');
+      expect(attempt.statusCode).toBe(200);
+      const storedAttemptId = attempt.json<{ data: PracticeAttemptBody }>().data
+        .attempt_id;
+      const attemptCount = harness.practiceAttempts.attemptCount;
+
+      harness.fenced = true;
+
+      // The old caller session UUID and idempotency keys are replayed after
+      // the fence opens: neither can recreate work for the erased subject.
+      const createRetry = await harness.app.inject({
+        ...practiceCreate(sessionId, 'history-fence-create'),
+        headers: headers('history-fence-create'),
+      });
+      expect(createRetry.statusCode).toBe(409);
+      expect(createRetry.json()).toMatchObject({
+        error: { code: 'END_USER_ERASURE_IN_PROGRESS', retryable: false },
+      });
+
+      const attemptRetry = await submit(exerciseId, 'history-fence-attempt');
+      expect(attemptRetry.statusCode).toBe(409);
+      expect(attemptRetry.json()).toMatchObject({
+        error: { code: 'END_USER_ERASURE_IN_PROGRESS' },
+      });
+      expect(harness.practiceAttempts.attemptCount).toBe(attemptCount);
+      expect(
+        harness.practiceAttempts.attemptById(storedAttemptId),
+      ).toBeDefined();
+    });
   });
 
   describe.each(OBJECTIVE_VECTORS)('$type', (vector) => {

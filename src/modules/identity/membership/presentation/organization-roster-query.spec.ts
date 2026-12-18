@@ -1,9 +1,9 @@
 import { AppError } from '@/common/errors/app-error';
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import {
   DEFAULT_ROSTER_PAGE_SIZE,
   MAX_ROSTER_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 
 import {
   parseOrganizationRosterQuery,

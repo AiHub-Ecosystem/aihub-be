@@ -16,6 +16,10 @@ export function erasureStepFixture(
       eraseSubjectAssignments: async () => 0,
     },
     practiceExercises: { execute: async () => ({ erased: 0 }) },
+    practiceAttempts: {
+      eraseAttempts: async () => 0,
+      eraseGrades: async () => 0,
+    },
     writingProvider: async () => ({ kind: 'completed', evidence: {} }),
     databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
     ...overrides,

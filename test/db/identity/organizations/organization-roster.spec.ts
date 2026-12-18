@@ -1,8 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Pool } from 'pg';
 
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import { rosterCursorScope } from '@/modules/identity/membership/presentation/organization-roster-query';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 
 import { MembershipFixture, bearer } from '../support/membership-fixture';
 

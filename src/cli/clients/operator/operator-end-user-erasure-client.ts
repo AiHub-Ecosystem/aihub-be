@@ -20,8 +20,11 @@ import {
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
 import { EraseWritingPracticeExercises } from '@/modules/writing/grading/application/lifecycle/erase-writing-practice-exercises';
+import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
 import { PostgresWritingPracticeExerciseRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-exercise.repository';
+import { PostgresWritingPracticeGradeRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-grade.repository';
 import { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
+import { EraseWritingPracticeAttempts } from '@/modules/writing/public/grading';
 
 import { operatorPostgresApplicationName } from './operator-postgres-application-name';
 import { createOperatorSpeakingAudioClient } from './operator-speaking-audio-client';
@@ -104,6 +107,10 @@ export async function createOperatorEndUserErasureClient(
     practice: new PostgresWritingPracticeRouting(runtime.prisma),
     practiceExercises: new EraseWritingPracticeExercises(
       new PostgresWritingPracticeExerciseRepository(runtime.prisma),
+    ),
+    practiceAttempts: new EraseWritingPracticeAttempts(
+      new PostgresWritingPracticeAttemptRepository(runtime.prisma),
+      new PostgresWritingPracticeGradeRepository(runtime.prisma),
     ),
     writingProvider: async ({ useDev, subject }) => {
       const setting = useDev

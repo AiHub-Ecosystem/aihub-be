@@ -60,6 +60,7 @@ import { PostgresWritingChartUploadRepository } from './chart-uploads/infrastruc
 import { S3WritingChartUploadStorage } from './chart-uploads/infrastructure/s3-writing-chart-upload.storage';
 import { WritingChartUploadController } from './chart-uploads/presentation/writing-chart-upload.controller';
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
+import { ListWritingPracticeAttempts } from './grading/application/list-writing-practice-attempts';
 import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './grading/application/submit-writing-practice-attempt';
 import {
@@ -217,6 +218,17 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
           attempts,
           grades,
         ),
+    },
+    {
+      provide: ListWritingPracticeAttempts,
+      inject: [
+        WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
+        WRITING_PRACTICE_ATTEMPT_REPOSITORY,
+      ],
+      useFactory: (
+        snapshots: WritingPracticeExerciseSnapshots,
+        attempts: WritingPracticeAttemptRepositoryPort,
+      ) => new ListWritingPracticeAttempts(snapshots, attempts),
     },
     {
       provide: WRITING_CHART_UPLOAD_REPOSITORY,

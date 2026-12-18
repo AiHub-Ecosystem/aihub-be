@@ -22,6 +22,12 @@ export interface StoredPracticeAttempt extends WritingPracticeExerciseOwner {
   readonly status: 'verified' | 'unverified';
 }
 
+/** One keyset position in the newest-first attempt history. */
+export interface PracticeAttemptPosition {
+  readonly receiptTime: string;
+  readonly attemptId: string;
+}
+
 export interface WritingPracticeAttemptRepositoryPort {
   /**
    * Writes the immutable attempt inside the caller's completion
@@ -31,6 +37,26 @@ export interface WritingPracticeAttemptRepositoryPort {
     transaction: unknown,
     attempt: StoredPracticeAttempt,
   ): Promise<void>;
+  /**
+   * At most `limit` attempts of one owner and exercise, newest-first by the
+   * server receipt time with the attempt ID as tie-breaker (ADR-0254
+   * decision 21). The caller passes `limit + 1` to learn whether a next page
+   * exists.
+   */
+  listForExercise(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+    after: PracticeAttemptPosition | undefined,
+    limit: number,
+  ): Promise<readonly StoredPracticeAttempt[]>;
+  /** Deletes up to `limit` attempts of one subject; returns the count. */
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number>;
   /**
    * The database clock, read inside the same transaction as the grade rows,
    * so the submission boundary and the grade commit times are comparable.

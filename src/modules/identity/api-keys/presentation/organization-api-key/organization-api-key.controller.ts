@@ -17,6 +17,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { PUBLIC_ROUTES } from '@/catalog/public-routes';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { internalError } from '@/common/errors/app-error';
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { isRecord } from '@/common/is-record';
@@ -42,7 +43,6 @@ import {
 } from '@/modules/idempotency/public/idempotency-operation';
 import type { MintedOrganizationApiKey } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { OrganizationIdPipe } from '@/modules/identity/shared/presentation/organization-id.pipe';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import { SandboxManagementGuard } from '@/modules/identity/shared/presentation/sandbox-management.guard';
 import { bearerRequestContext } from '@/modules/identity/shared/presentation/user-identity/bearer-request-context';
 import { parseOrganizationApiKeyQuery } from './organization-api-key-query';

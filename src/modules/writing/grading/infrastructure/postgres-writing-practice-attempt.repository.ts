@@ -3,9 +3,16 @@ import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
 import type {
+  PracticeAttemptPosition,
   StoredPracticeAttempt,
   WritingPracticeAttemptRepositoryPort,
 } from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import type { SubmittedAnswers } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
+import type {
+  GradeVerificationEvidence,
+  GradeVerificationReason,
+} from '@/modules/writing/grading/domain/writing-practice-verification';
 
 const INSERT_ATTEMPT_SQL = `
   INSERT INTO writing_practice_attempts (
@@ -129,4 +136,112 @@ export class PostgresWritingPracticeAttemptRepository
       throw internalError('stored practice attempt differs from the result');
     }
   }
+
+  async listForExercise(
+    owner: WritingPracticeExerciseOwner,
+    exerciseId: string,
+    after: PracticeAttemptPosition | undefined,
+    limit: number,
+  ): Promise<readonly StoredPracticeAttempt[]> {
+    const rows = await this.client.writingPracticeAttempt.findMany({
+      where: {
+        environment: owner.environment,
+        organizationId: owner.organizationId,
+        endUserId: owner.endUserId,
+        exerciseId,
+        ...(after === undefined
+          ? {}
+          : {
+              OR: [
+                { serverReceiptTime: { lt: new Date(after.receiptTime) } },
+                {
+                  serverReceiptTime: new Date(after.receiptTime),
+                  attemptId: { lt: after.attemptId },
+                },
+              ],
+            }),
+      },
+      orderBy: [{ serverReceiptTime: 'desc' }, { attemptId: 'desc' }],
+      take: limit,
+    });
+    return rows.map((row) => ({
+      attemptId: row.attemptId,
+      exerciseId: row.exerciseId,
+      environment: row.environment,
+      organizationId: row.organizationId,
+      endUserId: row.endUserId,
+      answersFormat: 'by-question-number',
+      answers: parseAnswers(row.answers),
+      reportedScore: parseScore(row.reportedScore),
+      verifiedScore: parseScore(row.verifiedScore),
+      aggregateTenths: row.aggregateTenths,
+      gradeVerification: parseVerification(row.gradeVerification),
+      durationMs: row.durationMs,
+      completedAt: row.completedAt,
+      serverReceiptTime: row.serverReceiptTime.toISOString(),
+      status: row.status === 'unverified' ? 'unverified' : 'verified',
+    }));
+  }
+
+  async eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    const rows = await this.client.writingPracticeAttempt.findMany({
+      where: {
+        organizationId: subject.organizationId,
+        endUserId: subject.endUserId,
+      },
+      select: { attemptId: true },
+      take: limit,
+    });
+    if (rows.length === 0) return 0;
+    const result = await this.client.writingPracticeAttempt.deleteMany({
+      where: { attemptId: { in: rows.map((row) => row.attemptId) } },
+    });
+    return result.count;
+  }
+}
+
+function parseScore(value: unknown): StoredPracticeAttempt['reportedScore'] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const score = value as Record<string, unknown>;
+  return typeof score['correct_count'] === 'number' &&
+    typeof score['total'] === 'number'
+    ? { correctCount: score['correct_count'], total: score['total'] }
+    : null;
+}
+
+function parseAnswers(value: unknown): SubmittedAnswers {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw internalError('stored practice attempt answers are invalid');
+  }
+  const answers: Record<string, string | readonly unknown[]> = {};
+  for (const [questionNo, answer] of Object.entries(value)) {
+    if (typeof answer !== 'string' && !Array.isArray(answer)) {
+      throw internalError('stored practice attempt answer is invalid');
+    }
+    answers[questionNo] = answer;
+  }
+  return answers;
+}
+
+function parseVerification(value: unknown): GradeVerificationEvidence | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const verification = value as Record<string, unknown>;
+  return {
+    selectedGradeIds: verification['selected_grade_ids'] as Readonly<
+      Record<string, string>
+    >,
+    reasons: verification['reasons'] as Readonly<
+      Record<string, GradeVerificationReason>
+    >,
+  };
 }

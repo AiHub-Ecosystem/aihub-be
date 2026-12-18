@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -15,16 +16,22 @@ import { compatibleRoutePaths } from '@/catalog/route-compatibility';
 import { internalError } from '@/common/errors/app-error';
 import { getRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import { parseRequestBody } from '@/common/http/parsing/parse-request-body';
+import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import {
   type PracticeAttemptResponseEnvelope,
   type PracticeExerciseResponseEnvelope,
   SubmitPracticeAttemptRequestSchema,
 } from '@/contracts/writing/v2/exercises';
+import {
+  PracticeAttemptListQuerySchema,
+  type PracticeAttemptListResponseEnvelope,
+} from '@/contracts/writing/v2/practice-attempt-history';
 import { RateLimitGuard } from '@/modules/gateway/admission/presentation/rate-limit.guard';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/presentation/guards/api-key.guard';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import { type AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
+import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
@@ -40,6 +47,8 @@ export class WritingPracticeExerciseController {
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
     @Inject(SubmitWritingPracticeAttempt)
     private readonly submitAttempt: SubmitWritingPracticeAttempt,
+    @Inject(ListWritingPracticeAttempts)
+    private readonly listAttempts: ListWritingPracticeAttempts,
   ) {}
 
   @Get(compatibleRoutePaths('writing.practiceExercises.get'))
@@ -53,6 +62,29 @@ export class WritingPracticeExerciseController {
     @Param('exerciseId') exerciseId: string,
   ): Promise<PracticeExerciseResponseEnvelope> {
     const data = await this.practiceSnapshots.get(ownerOf(request), exerciseId);
+    return {
+      data,
+      meta: { request_id: String(request.id) },
+    };
+  }
+
+  @Get(compatibleRoutePaths('writing.practiceExercises.attempts.list'))
+  @RequireOperation('writing.v2.practice-sessions.micro-exercises.create')
+  @UseGuards(RateLimitGuard)
+  @HttpCode(
+    PUBLIC_ROUTES['writing.practiceExercises.attempts.list'].successStatus,
+  )
+  async list(
+    @Req() request: AuthenticatedRequest,
+    @Param('exerciseId') exerciseId: string,
+    @Query() query: unknown,
+  ): Promise<PracticeAttemptListResponseEnvelope> {
+    const parsed = parseRequestQuery(PracticeAttemptListQuerySchema, query);
+    const data = await this.listAttempts.execute(
+      ownerOf(request),
+      exerciseId,
+      parsed,
+    );
     return {
       data,
       meta: { request_id: String(request.id) },
