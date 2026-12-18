@@ -1,8 +1,8 @@
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import { isWritingChartErasurePending } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.policy';
 import type {
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
-  WritingChartErasureSubject,
   WritingChartUploadStoragePort,
 } from '@/modules/writing/chart-uploads/application/upload/writing-chart-upload.port';
 
@@ -25,16 +25,20 @@ export class EraseWritingChartUploads {
       WritingChartUploadStoragePort,
       'deleteStagingObject' | 'deletePublishedObject'
     >,
-    private readonly clock: () => Date,
+    private readonly clock: () => Promise<Date>,
   ) {}
 
   async execute(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
+    limit: number,
   ): Promise<WritingChartErasureResult> {
-    const now = this.clock();
+    const now = await this.clock();
     let erased = 0;
     let pending = 0;
-    for (const upload of await this.repository.erasureCandidates(subject)) {
+    for (const upload of await this.repository.erasureCandidates(
+      subject,
+      limit,
+    )) {
       if (
         isWritingChartErasurePending(upload, now) ||
         !(await this.deleteObjects(upload))

@@ -356,6 +356,36 @@ const writingEmbedOriginRemoveDescriptor = cliRunnerDescriptor(
   'runWritingEmbedOriginRemoveCommand',
   'Writing embed origin remove command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/sweeps/end-user-erasure-sweep').runEndUserErasureSweepCommand>} */
+const endUserErasureSweepDescriptor = cliRunnerDescriptor(
+  'sweeps/end-user-erasure-sweep',
+  'runEndUserErasureSweepCommand',
+  'end-user erasure sweep command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/privacy/end-user-erasure').runStartEndUserErasureCommand>} */
+const endUserErasureStartDescriptor = cliRunnerDescriptor(
+  'commands/privacy/end-user-erasure',
+  'runStartEndUserErasureCommand',
+  'end-user erasure command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/privacy/end-user-erasure').runEndUserErasureStatusCommand>} */
+const endUserErasureStatusDescriptor = cliRunnerDescriptor(
+  'commands/privacy/end-user-erasure',
+  'runEndUserErasureStatusCommand',
+  'end-user erasure status command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/privacy/end-user-erasure').runResumeEndUserErasureCommand>} */
+const endUserErasureResumeDescriptor = cliRunnerDescriptor(
+  'commands/privacy/end-user-erasure',
+  'runResumeEndUserErasureCommand',
+  'end-user erasure resume command is unavailable',
+);
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/privacy/end-user-erasure').runAbandonEndUserErasureCommand>} */
+const endUserErasureAbandonDescriptor = cliRunnerDescriptor(
+  'commands/privacy/end-user-erasure',
+  'runAbandonEndUserErasureCommand',
+  'end-user erasure abandon command is unavailable',
+);
 
 /** @template {CliRunner} T @param {CliRunnerDescriptor<T>} descriptor @param {Parameters<T>} args */
 async function runCliCommand(descriptor, ...args) {
@@ -1856,6 +1886,167 @@ async function revokeWritingChartCommand(options) {
   }
 }
 
+/** @param {string} command @param {CliOptions} options */
+async function endUserErasureCommand(command, options) {
+  /**
+   * The scripts program does not load src/ types, so the client's fields read
+   * as error types; this typed boundary gives them their declared shapes.
+   * @param {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} client
+   */
+  const storesOf = (client) => ({
+    store:
+      /** @type {import('../../src/modules/privacy/application/end-user-erasure.port').EndUserErasureStore} */ (
+        client.store
+      ),
+    steps:
+      /** @type {import('../../src/modules/privacy/application/end-user-erasure-step-executors').EndUserErasureStoreSteps} */ (
+        client.steps
+      ),
+    organizations:
+      /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient['organizations']} */ (
+        client.organizations
+      ),
+  });
+  const openClient = async () => {
+    /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClientInput} */
+    const input = {
+      controlPlaneDatabaseUrl: controlPlaneDatabaseUrl(),
+      runtimeDatabaseUrl: process.env.DATABASE_URL ?? '',
+      runtimeScope: /** @type {'production' | 'sandbox'} */ (
+        runtimeDatabaseScope()
+      ),
+    };
+    const module =
+      /** @type {typeof import('../../src/cli/clients/operator/operator-end-user-erasure-client')} */ (
+        await import(
+          '../../src/cli/clients/operator/operator-end-user-erasure-client.ts'
+        )
+      );
+    return /** @type {import('../../src/cli/clients/operator/operator-end-user-erasure-client').OperatorEndUserErasureClient} */ (
+      await module.createOperatorEndUserErasureClient(input)
+    );
+  };
+
+  if (command === 'end-user:erase-sweep') {
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('end-user:erase-sweep', options),
+    );
+    if (safety.previewed) return;
+    const client = await openClient();
+    try {
+      const deployment = safety.target.deployment;
+      const environment =
+        /** @type {import('../../src/modules/privacy/domain/end-user-erasure-steps').ErasureEnvironment} */ (
+          deployment === 'test' ? runtimeDatabaseScope() : deployment
+        );
+      const sweep = await loadCliRunner(endUserErasureSweepDescriptor);
+      const { store, steps } = storesOf(client);
+      await sweep({
+        environment,
+        worker: `cli:${process.pid}`,
+        store,
+        steps,
+      });
+      if (deployment === 'production') {
+        await sweep({
+          environment: 'control_plane',
+          worker: `cli:${process.pid}`,
+          store,
+          steps,
+        });
+      }
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+
+  const organizationId = requiredOption(options, 'organization');
+  const endUserId = requiredOption(options, 'end-user');
+
+  if (command === 'end-user:erase') {
+    if (!booleanOption(options, 'reviewed')) usageError();
+    const reason = requiredOption(options, 'reason');
+    const actor = requiredOption(options, 'actor');
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('end-user:erase', options),
+    );
+    if (safety.previewed) return;
+    const client = await openClient();
+    try {
+      const start = await loadCliRunner(endUserErasureStartDescriptor);
+      await start({
+        store: storesOf(client).store,
+        subject: { organizationId, endUserId },
+        reason,
+        actor,
+        reviewed: true,
+        organizationIsActive: async (organizationId) =>
+          await storesOf(client).organizations.isActive(organizationId),
+      });
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+  if (command === 'end-user:erase-resume') {
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('end-user:erase-resume', options),
+    );
+    if (safety.previewed) return;
+    const actor = requiredOption(options, 'actor');
+    const reason = requiredOption(options, 'reason');
+    const client = await openClient();
+    try {
+      const resume = await loadCliRunner(endUserErasureResumeDescriptor);
+      await resume({
+        store: storesOf(client).store,
+        subject: { organizationId, endUserId },
+        actor,
+        reason,
+      });
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+  if (command === 'end-user:erasure-status') {
+    if (options.has('dry-run')) usageError();
+    const client = await openClient();
+    try {
+      const status = await loadCliRunner(endUserErasureStatusDescriptor);
+      await status({
+        store: storesOf(client).store,
+        subject: { organizationId, endUserId },
+      });
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+  if (command === 'end-user:erase-abandon') {
+    const reason = requiredOption(options, 'reason');
+    const actor = requiredOption(options, 'actor');
+    const safety = requireOperatorSafety(
+      await prepareOperatorMutation('end-user:erase-abandon', options),
+    );
+    if (safety.previewed) return;
+    const client = await openClient();
+    try {
+      const abandon = await loadCliRunner(endUserErasureAbandonDescriptor);
+      await abandon({
+        store: storesOf(client).store,
+        subject: { organizationId, endUserId },
+        reason,
+        actor,
+      });
+    } finally {
+      await client.close();
+    }
+    return;
+  }
+}
+
 /** @param {CliOptions} options */
 async function pruneUsageCommand(options) {
   const dryRun = booleanOption(options, 'dry-run');
@@ -2098,6 +2289,16 @@ async function main() {
   }
   if (command === 'user:erasure-status') {
     await userAccountErasureStatusCommand(options);
+    return;
+  }
+  if (
+    command === 'end-user:erase' ||
+    command === 'end-user:erase-resume' ||
+    command === 'end-user:erase-abandon' ||
+    command === 'end-user:erasure-status' ||
+    command === 'end-user:erase-sweep'
+  ) {
+    await endUserErasureCommand(command, options);
     return;
   }
   if (command === 'email:undeliverable:list') {

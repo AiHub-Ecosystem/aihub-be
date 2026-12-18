@@ -32,6 +32,7 @@ import {
   CONTROL_PLANE_READ_PRISMA_CLIENT,
   type PrismaClientHolder,
 } from '@/modules/persistence/persistence.module';
+import { PrivacyModule } from '@/modules/privacy/privacy.module';
 import {
   RUNTIME_CONNECTION_CONFIGURATION,
   type RuntimeConnectionConfigurationPort,
@@ -232,6 +233,7 @@ type IdentityTransactionClient = ReturnType<
     GatewayModule,
     SandboxTrialDispatchModule,
     IdempotencyModule,
+    PrivacyModule,
   ],
   controllers: [
     SandboxAssertionController,
@@ -729,6 +731,9 @@ type IdentityTransactionClient = ReturnType<
   ],
   exports: [
     AuthModule,
+    // Writing and Speaking controllers use the user-identity guards, which
+    // inject the erasure fence, so this re-export is their seam.
+    PrivacyModule,
     IDENTITY_POSTGRES_READINESS,
     API_KEY_AUTHENTICATOR,
     ApiKeyGuard,

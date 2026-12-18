@@ -541,10 +541,11 @@ assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' chart-upload-sweep"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' speaking-upload-sweep"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' notification-sweep"
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' registration-sweep"
+assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' end-user-erase-sweep"
 assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-ops-job.sh'
 assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-avatar-sweep.sh'
 [[ "$(grep -c '^# BEGIN AIHUB MANAGED JOBS$' "$FAKE_CRONTAB_FILE")" == 1 ]]
-[[ "$(grep -c 'host-scheduled-job.sh' "$FAKE_CRONTAB_FILE")" == 9 ]]
+[[ "$(grep -c 'host-scheduled-job.sh' "$FAKE_CRONTAB_FILE")" == 10 ]]
 # A second install keeps one separator line instead of adding another.
 [[ "$(grep -c '^$' "$FAKE_CRONTAB_FILE")" == 1 ]]
 

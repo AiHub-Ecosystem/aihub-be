@@ -98,11 +98,34 @@ function erasure(bucket: ChartBucket, now: Date = NOW) {
   return new EraseWritingChartUploads(
     database().repository,
     bucket.storage(),
-    () => now,
+    async () => now,
   );
 }
 
 describe('Writing chart erasure', () => {
+  it('erases one bounded batch at a time', async () => {
+    const bucket = new ChartBucket();
+    const uploads = [
+      await storeUpload(bucket, { status: 'published' }),
+      await storeUpload(bucket, { status: 'published' }),
+      await storeUpload(bucket, { status: 'published' }),
+    ];
+    const subject = { organizationId: ORGANIZATION_ID, endUserId: END_USER_ID };
+
+    await expect(erasure(bucket).execute(subject, 2)).resolves.toEqual({
+      erased: 2,
+      pending: 0,
+    });
+    const remaining = await Promise.all(
+      uploads.map((upload) => rowExists(upload.assetId)),
+    );
+    expect(remaining.filter(Boolean)).toHaveLength(1);
+    await expect(erasure(bucket).execute(subject, 2)).resolves.toEqual({
+      erased: 1,
+      pending: 0,
+    });
+  });
+
   it('erases every upload of the pair in both environment values and leaves every other pair alone', async () => {
     const bucket = new ChartBucket();
     const targets = [
@@ -124,10 +147,13 @@ describe('Writing chart erasure', () => {
       }),
     ];
 
-    const result = await erasure(bucket).execute({
-      organizationId: ORGANIZATION_ID,
-      endUserId: END_USER_ID,
-    });
+    const result = await erasure(bucket).execute(
+      {
+        organizationId: ORGANIZATION_ID,
+        endUserId: END_USER_ID,
+      },
+      500,
+    );
 
     expect(result).toEqual({ erased: 2, pending: 0 });
     for (const upload of targets) {
@@ -147,7 +173,7 @@ describe('Writing chart erasure', () => {
     bucket.failingDeletes.add(stuck.publishedKey);
     const subject = { organizationId: ORGANIZATION_ID, endUserId: END_USER_ID };
 
-    await expect(erasure(bucket).execute(subject)).resolves.toEqual({
+    await expect(erasure(bucket).execute(subject, 500)).resolves.toEqual({
       erased: 0,
       pending: 1,
     });
@@ -155,14 +181,14 @@ describe('Writing chart erasure', () => {
     expect(bucket.published.has(stuck.publishedKey)).toBe(true);
 
     bucket.failingDeletes.clear();
-    await expect(erasure(bucket).execute(subject)).resolves.toEqual({
+    await expect(erasure(bucket).execute(subject, 500)).resolves.toEqual({
       erased: 1,
       pending: 0,
     });
     expect(await rowExists(stuck.assetId)).toBe(false);
     expect(objectsExist(bucket, stuck)).toBe(false);
 
-    await expect(erasure(bucket).execute(subject)).resolves.toEqual({
+    await expect(erasure(bucket).execute(subject, 500)).resolves.toEqual({
       erased: 0,
       pending: 0,
     });
@@ -190,7 +216,7 @@ describe('Writing chart erasure', () => {
     const uploads = [publishing, open, published];
     const subject = { organizationId: ORGANIZATION_ID, endUserId: END_USER_ID };
 
-    await expect(erasure(bucket).execute(subject)).resolves.toEqual({
+    await expect(erasure(bucket).execute(subject, 500)).resolves.toEqual({
       erased: 0,
       pending: 3,
     });
@@ -202,7 +228,7 @@ describe('Writing chart erasure', () => {
 
     const pastLeaseAndUrl = new Date(urlOpen.getTime() + URL_TTL_MS + 1);
     await expect(
-      erasure(bucket, pastLeaseAndUrl).execute(subject),
+      erasure(bucket, pastLeaseAndUrl).execute(subject, 500),
     ).resolves.toEqual({ erased: 3, pending: 0 });
     for (const upload of uploads) {
       expect(await rowExists(upload.assetId)).toBe(false);
@@ -249,11 +275,14 @@ describe('Writing chart erasure', () => {
       new EraseWritingChartUploads(
         database().repository,
         racing,
-        () => NOW,
-      ).execute({
-        organizationId: ORGANIZATION_ID,
-        endUserId: END_USER_ID,
-      }),
+        async () => NOW,
+      ).execute(
+        {
+          organizationId: ORGANIZATION_ID,
+          endUserId: END_USER_ID,
+        },
+        500,
+      ),
     ).resolves.toEqual({ erased: 0, pending: 1 });
     // The row survives, so a later call still finds the rewritten object.
     expect(await rowExists(stale.assetId)).toBe(true);

@@ -9,6 +9,8 @@ import type { FastifyReply } from 'fastify';
 
 import { allowsGeneratedUserIdentity } from '@/catalog/operations/generated-user-identity';
 import { compatibleRoutePaths } from '@/catalog/route-compatibility';
+import { endUserErasureInProgress } from '@/common/errors/end-user-erasure-in-progress';
+import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
 import {
   API_KEY_AUTHENTICATOR,
   type ApiKeyAuthenticatorPort,
@@ -18,6 +20,10 @@ import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
 } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
+import {
+  END_USER_ERASURE_FENCE,
+  type EndUserErasureFencePort,
+} from '@/modules/privacy/public/end-user-erasure-fence';
 import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 import {
@@ -41,6 +47,8 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
     private readonly resolver: UserIdentityResolverPort,
     @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
     private readonly configuration: RequestEnvironmentConfig,
+    @Inject(END_USER_ERASURE_FENCE)
+    private readonly fence: EndUserErasureFencePort,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -76,6 +84,19 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
       this.resolver,
       starts ? 'upload' : undefined,
     );
+    let fenced: boolean;
+    try {
+      fenced = await this.fence.isFenced({
+        organizationId: request.aihubIdentity.organizationId,
+        endUserId: request.aihubIdentity.userId,
+      });
+    } catch (error) {
+      throw databaseUnavailableError(
+        error,
+        'End-user erasure fence unavailable',
+      );
+    }
+    if (fenced) throw endUserErasureInProgress();
     return true;
   }
 }

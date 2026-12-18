@@ -5,6 +5,8 @@ export interface ReserveIdempotencyInput {
   readonly organizationId: string | null;
   readonly operation: IdempotencyOperation;
   readonly actorScope?: string;
+  /** Gateway request owner; the erasure drain reads it back by subject. */
+  readonly endUserId?: string;
   readonly idempotencyKey: string;
   readonly fingerprintHex: string;
   readonly requestId: string;

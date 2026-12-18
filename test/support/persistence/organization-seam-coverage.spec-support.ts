@@ -15,6 +15,7 @@ import { PostgresOrganizationIdentityConfigRepository } from '@/modules/identity
 import { PostgresDispatchAttemptRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-dispatch-attempt.repository';
 import { PostgresUsageRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage.repository';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
+import { PostgresSpeakingAudioErasureRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-erasure.repository';
 import { PostgresSpeakingAudioUploadRepository } from '@/modules/speaking/audio/infrastructure/postgres-speaking-audio-upload.repository';
 import { PostgresSpeakingGradingJobRepository } from '@/modules/speaking/grading-jobs/infrastructure/postgres/postgres-speaking-grading-job.repository';
 import { PostgresWritingChartUploadRepository } from '@/modules/writing/chart-uploads/infrastructure/postgres-writing-chart-upload.repository';
@@ -283,10 +284,26 @@ export const groups: readonly Group[] = [
           expiredBefore: NOW,
           claimId: 'claim_1',
         }),
+      removeErasedAudio: (client) =>
+        new PostgresSpeakingAudioErasureRepository(client).removeErasedAudio(
+          {
+            kind: 'intent',
+            assetId: speakingIntent.assetId,
+            organizationId: ORG,
+            endUserId: speakingIntent.endUserId,
+            environment: speakingIntent.environment,
+            objectKey: speakingIntent.objectKey,
+            status: 'open',
+            expiresAt: speakingIntent.expiresAt,
+            publicationLeaseExpiresAt: null,
+          },
+          NOW,
+        ),
     },
     unscoped: {
       listCleanupCandidates: SWEEP,
       listDurableCleanupCandidates: SWEEP,
+      erasureCandidates: SWEEP,
       removeCleanupCandidate: SWEEP,
       findAsset: HELPER,
       transaction: HELPER,
@@ -327,10 +344,13 @@ export const groups: readonly Group[] = [
           NOW,
         ),
       erasureCandidates: (client) =>
-        new PostgresWritingChartUploadRepository(client).erasureCandidates({
-          organizationId: ORG,
-          endUserId: chartIntent.endUserId,
-        }),
+        new PostgresWritingChartUploadRepository(client).erasureCandidates(
+          {
+            organizationId: ORG,
+            endUserId: chartIntent.endUserId,
+          },
+          500,
+        ),
       removeErasedUpload: (client) =>
         new PostgresWritingChartUploadRepository(client).removeErasedUpload(
           { ...chartIntent, publicationStartedAt: null },
@@ -362,10 +382,13 @@ export const groups: readonly Group[] = [
       findOwned: (client) =>
         speakingGradingJobs(client).findOwned(gradingOwner, gradingJob.jobId),
       eraseByEndUser: (client) =>
-        speakingGradingJobs(client).eraseByEndUser({
-          organizationId: ORG,
-          endUserId: gradingJob.endUserId,
-        }),
+        speakingGradingJobs(client).eraseByEndUser(
+          {
+            organizationId: ORG,
+            endUserId: gradingJob.endUserId,
+          },
+          500,
+        ),
       findByIdempotencyKey: (client) =>
         speakingGradingJobs(client).findByIdempotencyKey({
           organizationId: ORG,
@@ -377,6 +400,11 @@ export const groups: readonly Group[] = [
         speakingGradingJobs(client).countInFlight({
           organizationId: ORG,
           environment: 'production',
+        }),
+      countLiveByEndUser: (client) =>
+        speakingGradingJobs(client).countLiveByEndUser({
+          organizationId: ORG,
+          endUserId: gradingJob.endUserId,
         }),
       settleQuotaReservation: (client) =>
         speakingGradingJobs(client).settleQuotaReservation({

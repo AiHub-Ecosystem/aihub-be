@@ -1,6 +1,6 @@
 # ADR-0231: Run Cross-Store Erasure Through Durable Forward Recovery
 
-- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407)
+- Status: Accepted — approved by AIHUB owner @lengocanh2005it on 2026-12-05 in [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407); Amended 2026-12-15 by #2259
 - Date: 2026-12-05
 - Related issues: [#407](https://github.com/AiHub-Ecosystem/aihub-be/issues/407), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288), [#287](https://github.com/AiHub-Ecosystem/aihub-be/issues/287), [#70](https://github.com/AiHub-Ecosystem/aihub-be/issues/70), [#72](https://github.com/AiHub-Ecosystem/aihub-be/issues/72), [#511](https://github.com/AiHub-Ecosystem/aihub-be/issues/511), [#876](https://github.com/AiHub-Ecosystem/aihub-be/issues/876), [#386](https://github.com/AiHub-Ecosystem/aihub-be/issues/386), [#875](https://github.com/AiHub-Ecosystem/aihub-be/issues/875), [#601](https://github.com/AiHub-Ecosystem/aihub-be/issues/601), [#1991](https://github.com/AiHub-Ecosystem/aihub-be/issues/1991)
 - Related ADRs: [ADR-0074](0074-transactional-email-outbox.md), [ADR-0159](0159-async-speaking-grading-job-on-v2-with-bullmq.md), [ADR-0208](0208-speaking-result-ownership-erasure-and-job-completion.md), [ADR-0209](0209-user-account-closure.md), [ADR-0213](0213-resumable-user-account-erasure.md), [ADR-0214](0214-erase-closed-account-avatars-at-origin.md), [ADR-0216](0216-redact-ownership-transfer-audit-detail.md)
@@ -233,3 +233,29 @@ This record is Accepted by the AIHUB owner in #407. Implementation, the #288
 consumer linkage, architecture-guidance links and release approval remain
 separate work. Until the provider and object-backup facts are verified, this
 ADR does not claim complete erasure guarantees or implementation evidence.
+
+## Amendment (2026-12-15, #2259)
+
+Customer End-User erasure (#2259) amends this record as follows; the owner
+accepted decisions D1–D8 and D4′ in the implementation session on 2026-12-15.
+
+- **Preflight per dependency (D5)** refines section 3: a destructive step waits
+  only on unresolved provider steps that need its data. Speaking jobs and
+  result ownership wait on a Speaking provider contract; independent steps
+  run. The workflow never reports `completed` while any required step is
+  unresolved or held.
+- **Postgres-clock leases (D3)** for the End-User workflow: lease write and
+  reclaim both use Postgres `now()` in SQL, with a claim token fencing stale
+  workers. Each tier sweeps only its own environment; the Production tier
+  also runs control-plane steps.
+- **Subject-scoped drain (D4′):** `idempotency_records` gains a nullable
+  `end_user_id`, written at insert for user-scoped gateway operations. A
+  runtime drain step completes only when the fence is older than the maximum
+  request deadline **and** no `pending` record remains for the subject in that
+  database.
+- **`usage_records.actor_id` nulling (D7):** `actor_id` becomes `NULL` for the
+  subject; rows stay for the 13-month billing window. Organization billing
+  totals must be unchanged (test-proven).
+- **Logs retention:** the `logs` step completes 30 days after
+  `fence_started_at` with the retention evidence from the personal data
+  inventory, while the fence holds until then.

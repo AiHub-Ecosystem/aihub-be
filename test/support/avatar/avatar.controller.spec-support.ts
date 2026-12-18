@@ -37,6 +37,7 @@ import { isAvatarContentType } from '@/modules/avatar/domain/avatar';
 import { InMemoryAvatarRepository } from '@/modules/avatar/testing/in-memory-avatar.repository';
 import sharp from 'sharp';
 import { registerTestHttpApplication } from '../http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 
 export const USER_ID = 'usr_01J00000000000000000000000';
 export const OTHER_USER_ID = 'usr_01J00000000000000000000009';
@@ -188,7 +189,9 @@ export class AvatarHarness {
       },
     };
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(AUTH_RATE_LIMITER)
       .useValue(ALLOW_ALL_AUTH_RATE_LIMITER)
       .overrideProvider(AVATAR_STORAGE)

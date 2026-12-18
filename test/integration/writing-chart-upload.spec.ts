@@ -50,6 +50,7 @@ import {
 
 import { fixtureJson } from '../support/fixtures/json-fixtures';
 import { registerTestHttpApplication } from '../support/http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../support/privacy/end-user-erasure-fence.testing';
 
 const task1 = fixtureJson('ai-writing', 'grade-task1.request.json') as {
   question: string;
@@ -372,7 +373,9 @@ describe('Writing Task 1 chart upload HTTP flow', () => {
     };
     repository = new FakeRepository();
     storage = new FakeStorage();
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue(authenticator)
       .overrideProvider(USER_IDENTITY_RESOLVER)

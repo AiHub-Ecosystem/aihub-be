@@ -1,4 +1,5 @@
 import type { RequestContext } from '@/common/request-context/request-context';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   WritingChartAsset,
   WritingChartContentType,
@@ -61,12 +62,6 @@ export interface WritingChartUploadRepositoryPort {
   ): Promise<boolean>;
 }
 
-/** One Organization and End-User ID pair whose chart uploads are erased. */
-export interface WritingChartErasureSubject {
-  readonly organizationId: string;
-  readonly endUserId: string;
-}
-
 export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
   readonly stagingKey: string;
   readonly publishedKey: string;
@@ -79,7 +74,8 @@ export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
 export interface WritingChartErasureRepositoryPort {
   /** Every upload of the pair, whatever its `environment` value. */
   erasureCandidates(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
+    limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]>;
   /**
    * Deletes the row once its objects are gone. Under the publication lock it

@@ -1,0 +1,111 @@
+# Customer End-User erasure workflow (#2259)
+
+- Date: 2026-12-15
+- Issue: [#2259](https://github.com/AiHub-Ecosystem/aihub-be/issues/2259), parent [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288)
+- Governing decision: [ADR-0231](../../adr/0231-durable-cross-store-erasure-recovery.md), amended by this work (preflight per dependency, Postgres-clock leases, subject-scoped idempotency drain)
+- Approval: the owner accepted decisions D1–D8 and D4' in the implementation session on 2026-12-15.
+
+## Goal
+
+Erase one `(organization_id, end_user_id)` subject across every AIHUB-owned store in both runtime databases, with durable per-step progress, a subject admission fence, bounded batches, automatic recovery, and honest `action_required` reporting for every boundary AIHUB cannot yet confirm.
+
+Out of scope: a customer-facing route (follow-up issue; needs Customer Web), User Account erasure (already implemented), provider contracts that do not exist yet.
+
+## Topology facts
+
+- The control-plane database is `aihub`, shared by both tiers. Production runtime data also lives in `aihub`; Sandbox runtime data lives in `aihub_sandbox`.
+- Each tier's Operator CLI reaches the control plane and only its own runtime database (ADR-0244).
+- Runtime tables are Organization-scoped through `organizationTransaction` (RLS backstop).
+- Gateway idempotency records carry `actor_scope` `''` or `sandbox`, not the End-User ID; pending records carry no subject.
+
+## Decisions
+
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | Entry point is the Operator CLI: `end-user:erase` (start), `end-user:erasure-status`, `end-user:erase-resume`, `end-user:erase-abandon`. Start requires `--organization`, `--end-user`, `--reason` (support reference), `--actor`, `--reviewed true` and the usual `--target`.                                                                                                                                           |
+| D2  | Workflow and step tables live in the control plane. A non-terminal workflow is the admission fence for its subject in both tiers.                                                                                                                                                                                                                                                                                        |
+| D3  | Each tier runs `end-user:erase-sweep` from the host crontab every 5 minutes and executes only steps for its own environment (plus control-plane steps on the Production tier). Leases use Postgres `now()` for both write and reclaim; a claim token fences stale workers.                                                                                                                                               |
+| D4' | `idempotency_records` gains a nullable `end_user_id`, written at insert for user-scoped gateway operations. A runtime drain step completes only when the fence is older than the maximum request deadline **and** no `pending` record remains for the subject in that database.                                                                                                                                          |
+| D5  | Preflight is per dependency: a destructive step waits only on unresolved provider steps that need its data. Speaking jobs and result ownership wait on a Speaking provider contract; independent steps run. The workflow never reports `completed` while any required step is unresolved.                                                                                                                                |
+| D6  | Every delete or update runs in bounded keyset batches (default 500 rows) and records per-batch counts in step evidence. The three existing primitives gain a batch limit.                                                                                                                                                                                                                                                |
+| D7  | `usage_records.actor_id` becomes `NULL` for the subject; rows stay for the 13-month billing window. A test proves Organization billing totals are unchanged.                                                                                                                                                                                                                                                             |
+| D8  | Writing provider erasure calls `DELETE /v1/privacy/user-data` with a dedicated optional credential. Missing credential or `401` → `action_required`, no retry. A `503` with `Retry-After` is retried; one without is the non-retryable `erasure_disabled` answer and becomes `action_required` (`provider_disabled`). The body is never read. Speaking provider, logs and backups are recorded dispositions (see Steps). |
+
+## Data model
+
+Control plane (migration 0107):
+
+```
+end_user_erasure_workflows
+  operation_id     text PK            -- eue_<ulid>
+  organization_id  text NOT NULL
+  end_user_id      text NOT NULL
+  status           text NOT NULL      -- in_progress | action_required | completed | abandoned
+  reason           text NOT NULL      -- support reference, <= 500 chars
+  requested_by     text NOT NULL      -- Operator user account id
+  fence_started_at timestamptz NOT NULL DEFAULT now()
+  created_at, updated_at, completed_at
+  UNIQUE (organization_id, end_user_id) WHERE status IN ('in_progress','action_required')
+
+end_user_erasure_steps
+  operation_id   text FK -> workflows ON DELETE CASCADE
+  environment    text   -- production | sandbox | control_plane
+  step_name      text
+  status         text   -- pending | running | completed | unresolved | action_required | held
+  attempts, last_error_code, completion_evidence jsonb, cursor jsonb,
+  claim_token bigint, claimed_by, lease_expires_at, not_before timestamptz,
+  created_at, updated_at
+  PK (operation_id, environment, step_name)
+  INDEX (environment, status, lease_expires_at)
+```
+
+Runtime databases (same migration, applied to both): `idempotency_records.end_user_id text NULL` and a concurrently built partial index on `(organization_id, end_user_id) WHERE end_user_id IS NOT NULL`.
+
+Evidence JSON never holds request bodies, essays, audio, credentials or raw downstream responses: only counts, safe codes, timestamps and provider status codes.
+
+## Steps
+
+Order is per environment; a step starts only after its predecessors in the same environment completed (or, for D5 holds, the step stays `held`).
+
+| Environment         | Step                           | Effect / evidence                                                                                                                                                          |
+| ------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| production, sandbox | `drain`                        | Fence age ≥ the longest route deadline (300 s) and no `pending` idempotency row for the subject. Evidence: checked-at.                                                     |
+| production, sandbox | `writing_chart_uploads`        | Existing `EraseWritingChartUploads`; repeats until `pending = 0`.                                                                                                          |
+| production, sandbox | `speaking_audio`               | New primitive: open/expired intents and accepted assets with their private objects; objects first, pending while an upload URL or publication lease is live.               |
+| production, sandbox | `speaking_grading_jobs`        | Existing primitive, batched. `held` until the Speaking provider step has a contract.                                                                                       |
+| production, sandbox | `speaking_result_ownership`    | Existing primitive, batched, after jobs. `held` like jobs.                                                                                                                 |
+| sandbox             | `writing_practice_assignments` | Batched delete, after `writing_provider` confirms for every upstream the subject used.                                                                                     |
+| sandbox             | `writing_dev_provider`         | D8 call for Writing Dev when the subject has Sandbox Dev assignments; a Sandbox step because only that tier reads its assignments and holds the Dev credential (ADR-0244). |
+| production, sandbox | `writing_practice_exercises`   | Existing `EraseWritingPracticeExercises`; one atomic delete per subject pair; attempts cascade from the exercise row.                                                      |
+| production, sandbox | `idempotency_records`          | Batched delete by `end_user_id`, by `metering_evidence->>'actorId'`, and practice replays by `response_body->>'end_user_id'`.                                              |
+| production, sandbox | `usage_records`                | Batched `actor_id = NULL`; waits for Speaking job steps, then runs only when no queued or running Speaking job remains for the subject (fail-closed).                      |
+| control_plane       | `writing_provider`             | D8 call for Writing Production.                                                                                                                                            |
+| control_plane       | `speaking_provider`            | `action_required` with `no_provider_contract`.                                                                                                                             |
+| control_plane       | `logs`                         | Completes 30 days after `fence_started_at` with the retention evidence from the personal data inventory (A8).                                                              |
+| control_plane       | `backups`                      | Completes when the erasure record is present for restore replay (the workflow row itself, #876); records the 365-day dump bound.                                           |
+
+The workflow is `completed` only when every step is `completed`; any `unresolved` or `action_required` step makes it `action_required`, while a `held` step leaves it `in_progress` because the sweep re-evaluates it. Completion and abandonment release the fence; `action_required` keeps it.
+
+## Components
+
+- `src/modules/privacy/` (new single-capability module, flat layers): workflow domain rules (step graph, status derivation, holds), application service (`StartEndUserErasure`, `RunEndUserErasureSweep`, `ReadEndUserErasureStatus`, `AbandonEndUserErasure`), ports for each store step, Postgres workflow repository.
+- Store steps stay with their owners behind `public/` facades: Speaking (audio primitive, batched jobs/ownership), Writing (charts, practice assignments), Idempotency (subject erasure + drain probe), Metering (usage anonymization).
+- Fence: an `EndUserErasureFencePort` read in `UserIdentityGuard` after the End-User ID resolves; refusal is `409 END_USER_ERASURE_IN_PROGRESS`, `retryable: false`, before dispatch, quota and idempotency.
+- Writing provider adapter: CLI-side HTTP client in `src/cli/clients/`, configured with `AIHUB_WRITING_PRIVACY_ERASURE_URL`/`_TOKEN_FILE` for Production and Dev.
+- CLI: handlers under `src/cli/commands/privacy/`, dispatch in `scripts/cli/cli.mjs`; crontab entry `end-user-erase-sweep`.
+
+## Error handling
+
+- Database outage in a step → step `unresolved` with `database_unavailable`, retried next sweep.
+- Object delete failure → upload/asset stays pending; step stays `running→pending` with counts.
+- Provider uncertain outcome (timeout after send) → `unresolved`; retried only because the Writing delete is idempotent by contract.
+- Stale claim → `recordStep` refuses; the late result is logged as evidence only.
+
+## Testing
+
+- Unit: step graph, status derivation, hold rules, batch cursor logic, fence refusal mapping, Writing response classification.
+- `test/db/`: one subject erased across Production and Sandbox databases while another Organization and another End-User with the same ID stay intact; retry; crash between batch and progress; late Speaking worker completion after jobs erasure; unavailable store; billing totals unchanged after anonymization; drain blocked by a pending idempotency row.
+- CLI specs for the four commands and the sweep.
+- Deferred to [#2280](https://github.com/AiHub-Ecosystem/aihub-be/issues/2280): a spec with one session key shared by two subjects. `writing_practice_session_assignments.session_key` is the primary key today, so the row cannot exist twice; the assignment DELETE already carries the Organization and End-User predicate for when it can.
+- Unmet part of the AC: a test against a real object store. CI and the local test setup start only Postgres and Redis (SeaweedFS exists only in `docker-compose.production.yml`), so the chart and audio steps use the in-memory bucket; the PR body repeats this.
+- Two-database proof today: `test/db/sandbox/end-user-erasure-real-stores.spec.ts` sweeps with the Sandbox tier on the Sandbox database for chart rows (objects stay in the in-memory bucket), while idempotency and usage run on the Production client, so idempotency is proven on Production only; `test/db/writing/end-user-erasure-two-databases.spec.ts` adds direct chart and usage primitives there. Practice assignments are proven per store in `test/db/sandbox/end-user-erasure-sandbox-assignments.spec.ts`, and Speaking audio rows in `test/db/speaking/speaking-audio-erasure.spec.ts`, not inside one both-environment sweep.

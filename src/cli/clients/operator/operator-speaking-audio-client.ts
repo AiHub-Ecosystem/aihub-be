@@ -1,5 +1,7 @@
 import {
+  type SpeakingAudioErasureRepositoryPort,
   type SpeakingAudioUploadRepositoryPort,
+  createOperatorSpeakingAudioErasureRepository,
   createOperatorSpeakingAudioUploadRepository,
 } from '@/modules/speaking/public/speaking-audio-upload-sweep';
 
@@ -7,7 +9,10 @@ import { operatorPostgresApplicationName } from './operator-postgres-application
 
 export async function createOperatorSpeakingAudioClient(
   databaseUrl: string,
-): Promise<SpeakingAudioUploadRepositoryPort & { close(): Promise<void> }> {
+): Promise<
+  SpeakingAudioUploadRepositoryPort &
+    SpeakingAudioErasureRepositoryPort & { close(): Promise<void> }
+> {
   const { createOperatorPrismaClient } = await import(
     '@/modules/persistence/infrastructure/prisma-client'
   );
@@ -18,6 +23,7 @@ export async function createOperatorSpeakingAudioClient(
   );
   return Object.assign(
     createOperatorSpeakingAudioUploadRepository(holder.prisma),
+    createOperatorSpeakingAudioErasureRepository(holder.prisma),
     { close: async () => holder.close() },
   );
 }

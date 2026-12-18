@@ -2,7 +2,7 @@ import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 
 // #392 fixes one transport-wide receive bound, so the catalog is the source
 // for the operations this listener serves, not Speaking-specific policy.
-const LONGEST_ROUTE_DEADLINE_MS = Math.max(
+export const LONGEST_ROUTE_DEADLINE_MS = Math.max(
   ...Object.values(OPERATION_CATALOG).map((operation) => operation.timeoutMs),
 );
 const LARGEST_UPLOAD_BYTES = Math.max(

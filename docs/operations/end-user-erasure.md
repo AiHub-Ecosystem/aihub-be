@@ -1,0 +1,69 @@
+# Customer end-user erasure
+
+This runbook covers erasure of one `(organization_id, end_user_id)` subject across AIHUB's stores in both runtime databases. It is the Operator workflow for #2259 under [ADR-0231](../adr/0231-durable-cross-store-erasure-recovery.md). It does not close an AIHUB User Account and does not ban the End-User ID permanently.
+
+## Before starting
+
+- Confirm the customer's support reference and the exact Organization and End-User ID. Both are required for every subject operation.
+- The workflow fences the subject in `UserIdentityGuard` as soon as it starts. New requests for that subject receive `409 END_USER_ERASURE_IN_PROGRESS` with `retryable: false`.
+- Run every command against the tier whose runtime data is being erased. `--target production` and `--target sandbox` must name the database's actual deployment.
+- The Production tier also runs the control-plane steps. A Sandbox invocation executes only Sandbox steps.
+
+## Start
+
+Review the mutation preview first:
+
+```sh
+bun run cli end-user:erase --organization <org_id> --end-user <end_user_id> --reason <support_reference> --actor <operator> --reviewed true --target production --dry-run true
+```
+
+After reviewing it, repeat the same command without `--dry-run true`. `--reviewed true` is required, and the Organization must exist and be active. Starting the same active subject again returns the existing operation rather than creating a second one.
+
+## Status
+
+```sh
+bun run cli end-user:erasure-status --organization <org_id> --end-user <end_user_id> --target production
+```
+
+The output has one coarse workflow line (`in_progress`, `action_required`, `completed`, or `abandoned`) and one row per step with its environment, status, attempts, safe error code, and update time. It never prints request bodies, tokens, object keys, or provider responses.
+
+## Resume
+
+```sh
+bun run cli end-user:erase-resume --organization <org_id> --end-user <end_user_id> --actor <operator> --target production
+```
+
+Resume re-arms `unresolved` and `action_required` steps. It cannot turn an unresolved provider boundary into a completed one.
+
+## Abandon
+
+```sh
+bun run cli end-user:erase-abandon --organization <org_id> --end-user <end_user_id> --reason <support_reference> --actor <operator> --target production
+```
+
+Abandon stops automatic retries and releases the admission fence, but keeps the workflow and step evidence. Use it only when the remaining risk has been reviewed; it is not evidence that erasure completed.
+
+## Scheduled sweep
+
+The host crontab runs `end-user-erase-sweep` every five minutes on each tier. The sweep claims leased steps for its own environment, executes them, and records the outcome. Leases use the Postgres clock, so a stale worker cannot overwrite a replacement claim.
+
+## Writing provider credentials
+
+The Writing provider erasure call is optional and separate from grading credentials:
+
+- Production: `AIHUB_WRITING_PRIVACY_ERASURE_URL` and `AIHUB_WRITING_PRIVACY_ERASURE_TOKEN_FILE`
+- Writing Dev: `AIHUB_WRITING_PRIVACY_ERASURE_DEV_URL` and `AIHUB_WRITING_PRIVACY_ERASURE_DEV_TOKEN_FILE`
+
+The call is `DELETE /v1/privacy/user-data` with the Organization and End-User IDs in `X-AIHUB-Organization-Id` and `X-AIHUB-User-Id`. A missing credential or `401` leaves the step `action_required`. A `503` carrying `Retry-After` is retried; a `503` without it is the non-retryable `erasure_disabled` answer and leaves the step `action_required`. The body is never read. A `2xx` is the only completed outcome.
+
+Production use stays blocked until a captured Dev run is posted (ADR-0254): the Dev token must be delivered and the endpoint deployed on Production. Until then, provider deletion is manual by Organization and End-User ID.
+
+## Speaking, logs and backups
+
+- Speaking jobs and result ownership stay held until a Speaking provider erasure contract exists. The Speaking provider step is `action_required` with `no_provider_contract`, so the workflow remains fenced.
+- The `logs` step completes only after the 30-day retention bound from the fence start. The fence holds until then.
+- The `backups` step records that the workflow row is available for restore replay and that database dumps have a 365-day bound. Object-backup scope remains unresolved.
+
+## Completion
+
+The workflow is `completed` only when every step is completed. An `unresolved` or `action_required` step keeps the subject fenced and the workflow `action_required`; a `held` step (retention, another environment, or a live Speaking job) keeps the fence but leaves the workflow `in_progress` because the sweep re-evaluates it. Do not report erasure as complete to the customer while the fence remains.

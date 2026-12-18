@@ -20,6 +20,7 @@ import type {
   PrismaClient,
 } from '@prisma-client/client';
 import { PostgresSpeakingAudioCleanupRepository } from './postgres-speaking-audio-cleanup.repository';
+
 import { PostgresSpeakingAudioPublicationRepository } from './postgres-speaking-audio-publication.repository';
 import {
   LOCK_INTENT_SQL,

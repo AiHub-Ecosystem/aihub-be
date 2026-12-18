@@ -20,6 +20,7 @@ import { fixtureJson } from '../../../../../test/support/fixtures/json-fixtures'
 import { withWritingErrorPriorityCapture } from '../../../../../test/support/fixtures/writing-error-priority-fixture';
 import { overrideMockDownstreamHttpClient } from '../../../../../test/support/gateway/mock-downstream-http-client.testing';
 import { bootTestHttpApplication } from '../../../../../test/support/http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../../../../../test/support/privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../../../../../test/support/runtime/test-runtime-configuration';
 
 const PROVIDER_URL = 'https://ai-writing.test';
@@ -120,7 +121,9 @@ describe('Writing /v2 grading HTTP flow', () => {
     mockAgent.disableNetConnect();
 
     const moduleRef = await overrideMockDownstreamHttpClient(
-      Test.createTestingModule({ imports: [AppModule] }),
+      overrideOpenEndUserErasureFence(
+        Test.createTestingModule({ imports: [AppModule] }),
+      ),
       PROVIDER_URL,
       mockAgent,
     )

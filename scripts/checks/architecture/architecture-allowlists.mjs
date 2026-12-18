@@ -54,6 +54,10 @@ export const DIRECT_TRANSACTION_ALLOWED = new Map([
     'src/modules/metering/usage-recording/infrastructure/postgres/postgres-unmetered-result-recovery.repository.ts',
     'fleet-wide recovery sweep across Organizations; the transaction only holds the advisory lock, writes go through organizationTransaction (#510, ADR-0257)',
   ],
+  [
+    'src/modules/privacy/infrastructure/postgres-end-user-erasure.repository.ts',
+    'Operator erasure sweep and workflow store across Organizations; claims are scoped to one operation_id and every subject predicate carries organization_id and end_user_id (#2259)',
+  ],
 ]);
 
 /**

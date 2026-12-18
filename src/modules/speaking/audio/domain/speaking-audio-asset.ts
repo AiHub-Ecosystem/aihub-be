@@ -19,6 +19,9 @@ export const SPEAKING_AUDIO_MIN_BYTES = 100;
  */
 export const SPEAKING_AUDIO_MAX_BYTES = 25 * 1024 * 1024;
 export const SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS = 5 * 60;
+/** The last signed upload URL stays usable this long after intent expiry. */
+export const SPEAKING_AUDIO_UPLOAD_URL_TTL_MS =
+  SPEAKING_AUDIO_UPLOAD_URL_TTL_SECONDS * 1_000;
 export const SPEAKING_AUDIO_UPLOAD_INTENT_TTL_MS = 60 * 60 * 1000;
 export const SPEAKING_AUDIO_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 export const SPEAKING_AUDIO_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;

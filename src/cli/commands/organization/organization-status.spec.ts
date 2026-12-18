@@ -22,6 +22,10 @@ class OrganizationStatusFake implements OrganizationStatusPort {
     return this.result;
   }
 
+  async isActive(): Promise<boolean> {
+    return true;
+  }
+
   async close(): Promise<void> {
     this.closed = true;
   }

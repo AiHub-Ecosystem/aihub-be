@@ -1,5 +1,6 @@
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import {
   WRITING_CHART_ORG_HOURLY_LIMIT,
   WRITING_CHART_PUBLICATION_LEASE_MS,
@@ -12,7 +13,6 @@ import type {
   WritingChartCleanupCandidate,
   WritingChartErasureCandidate,
   WritingChartErasureRepositoryPort,
-  WritingChartErasureSubject,
   WritingChartUploadLookup,
   WritingChartUploadOwner,
   WritingChartUploadRepositoryPort,
@@ -360,11 +360,9 @@ export class PostgresWritingChartUploadRepository
   }
 
   async erasureCandidates(
-    subject: WritingChartErasureSubject,
+    subject: ErasureSubject,
+    limit: number,
   ): Promise<readonly WritingChartErasureCandidate[]> {
-    // ponytail: one read per pair; uploads are capped at 5 an hour per
-    // Organization and live about 48 hours. Page on (created_at, id) if
-    // either limit grows.
     const rows = await writingChartErasureTransaction(
       this.client,
       subject.organizationId,
@@ -375,6 +373,7 @@ export class PostgresWritingChartUploadRepository
             endUserId: subject.endUserId,
           },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: limit,
         }),
     );
     return rows.map(mapErasureCandidate);

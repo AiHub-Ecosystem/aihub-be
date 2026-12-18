@@ -116,6 +116,16 @@ describe('COMMAND_OPTIONS', () => {
 // fall back to a default — e.g. `--env` on key:create issuing a Production
 // key the operator meant to scope to Sandbox.
 describe('operator CLI unknown options', () => {
+  it('starts the end-user erasure sweep with only its target', async () => {
+    const result = await runCli([
+      'end-user:erase-sweep',
+      '--target',
+      'production',
+    ]);
+    expect(result.stderr).not.toContain('Invalid CLI arguments');
+    expect(result.stderr).toContain('database');
+  }, 30_000);
+
   it.each([
     ['org:create', '--name', 'Acme', '--entitlement', 'writing'],
     ['org:create', '--name', 'Acme', '--monthly-quotas', '100'],
@@ -610,6 +620,10 @@ describe('operator CLI safety', () => {
         'billing:statement',
         'email:undeliverable:remove',
         'email:undeliverable:rekey',
+        'end-user:erase',
+        'end-user:erase-abandon',
+        'end-user:erase-resume',
+        'end-user:erase-sweep',
         'idempotency:cleanup',
         'identity:cache-purge',
         'identity:release',

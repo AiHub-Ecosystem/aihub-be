@@ -47,8 +47,9 @@ describe('Speaking v2 result ownership in PostgreSQL', () => {
       }
     }
 
-    await expect(repository.eraseByEndUser(target)).resolves.toBe(6);
-    await expect(repository.eraseByEndUser(target)).resolves.toBe(0);
+    await expect(repository.eraseByEndUser(target, 4)).resolves.toBe(4);
+    await expect(repository.eraseByEndUser(target, 4)).resolves.toBe(2);
+    await expect(repository.eraseByEndUser(target, 4)).resolves.toBe(0);
     for (const owner of [target, ...others]) {
       for (const environment of ['production', 'sandbox']) {
         for (const kind of kinds) {

@@ -5,6 +5,7 @@
 45 1 * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' ttl-audit >/dev/null 2>&1
 30 3 * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' avatar-sweep >/dev/null 2>&1
 10,25,40,55 * * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' chart-upload-sweep >/dev/null 2>&1
+1-59/5 * * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' end-user-erase-sweep >/dev/null 2>&1
 20 4 * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' speaking-upload-sweep >/dev/null 2>&1
 15 1 * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' notification-sweep >/dev/null 2>&1
 35 1 * * * '@AIHUB_APP_DIR@/scripts/ops/host-jobs/host-scheduled-job.sh' registration-sweep >/dev/null 2>&1

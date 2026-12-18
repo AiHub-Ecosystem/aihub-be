@@ -51,6 +51,7 @@ import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/gra
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import { fixtureJson } from '../fixtures/json-fixtures';
 import { bootTestHttpApplication } from '../http/register-test-http-application';
+import { overrideOpenEndUserErasureFence } from '../privacy/end-user-erasure-fence.testing';
 import { useTestRuntimeConfiguration } from '../runtime/test-runtime-configuration';
 import {
   GRADED_REQUEST_GUARDS,
@@ -263,7 +264,9 @@ export class GradedRequestChainHarness {
       .persist();
 
     this.authState = createInMemoryAuthState();
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await overrideOpenEndUserErasureFence(
+      Test.createTestingModule({ imports: [AppModule] }),
+    )
       .overrideProvider(USER_ACCOUNT_REPOSITORY)
       .useValue(new InMemoryUserAccountAdapter(this.authState))
       .overrideProvider(PASSWORD_HASHER)

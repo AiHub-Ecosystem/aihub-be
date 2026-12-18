@@ -24,7 +24,9 @@ beforeAll(() => {
     (pool.options as { connectionString?: string }).connectionString ?? '';
   client = createPostgresIdentityClient(url);
   apiKeyStore = createPostgresIdentityClient(url);
-  repository = new PostgresOrganizationStatusRepository(client);
+  repository = new PostgresOrganizationStatusRepository(client, () =>
+    client.close(),
+  );
   apiKeys = new PostgresApiKeyRepository(apiKeyStore, apiKeyStore);
 });
 

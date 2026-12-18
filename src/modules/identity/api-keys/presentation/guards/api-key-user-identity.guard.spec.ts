@@ -13,6 +13,7 @@ import type {
   UserIdentityInput,
   UserIdentityResolverPort,
 } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
+import type { EndUserErasureFencePort } from '@/modules/privacy/application/end-user-erasure-fence.port';
 
 import { ApiKeyUserIdentityGuard } from './api-key-user-identity.guard';
 
@@ -72,6 +73,7 @@ function guard(
   options: {
     readonly authenticator?: ApiKeyAuthenticatorPort;
     readonly resolver?: UserIdentityResolverPort;
+    readonly fence?: EndUserErasureFencePort;
   } = {},
 ) {
   return new ApiKeyUserIdentityGuard(
@@ -87,6 +89,7 @@ function guard(
       AIHUB_DEVELOPMENT_HOST: undefined,
       AIHUB_SANDBOX_HOST: undefined,
     } satisfies RequestEnvironmentConfig,
+    options.fence ?? { isFenced: async () => false },
   );
 }
 
@@ -152,6 +155,49 @@ describe('ApiKeyUserIdentityGuard', () => {
         failureBudgetLimit: 60,
       },
     ]);
+  });
+
+  it('refuses a fenced subject and lets another End-User ID through', async () => {
+    const fenced = request();
+    await expect(
+      guard({
+        fence: {
+          isFenced: async (subject) => subject.endUserId === 'student-123',
+        },
+      }).canActivate(context(fenced)),
+    ).rejects.toMatchObject({
+      code: 'END_USER_ERASURE_IN_PROGRESS',
+      httpStatus: 409,
+      retryable: false,
+    });
+    expect(fenced).not.toHaveProperty('meteringEvidence');
+
+    const other = request({ 'x-user-identity': 'student-456' });
+    await expect(
+      guard({
+        resolver: {
+          resolve: async () => ({ ...resolved, userId: 'student-456' }),
+        },
+        fence: {
+          isFenced: async (subject) => subject.endUserId === 'student-123',
+        },
+      }).canActivate(context(other)),
+    ).resolves.toBe(true);
+  });
+
+  it('fails closed when the fence read fails', async () => {
+    await expect(
+      guard({
+        fence: {
+          isFenced: async () => {
+            throw new Error('connection refused');
+          },
+        },
+      }).canActivate(context(request())),
+    ).rejects.toMatchObject({
+      code: 'DATABASE_UNAVAILABLE',
+      httpStatus: 503,
+    });
   });
 
   it('refuses a request with no X-User-Identity header', async () => {

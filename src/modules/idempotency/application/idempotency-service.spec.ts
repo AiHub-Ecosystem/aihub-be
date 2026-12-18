@@ -73,6 +73,31 @@ describe('IdempotencyService', () => {
     });
   });
 
+  it('records the End-User ID for a gateway reservation and none for a management one', async () => {
+    const gateway = new FakeRepository();
+    await new IdempotencyService(gateway, () => 1_000).execute(
+      { ...input('req_gateway'), deadlineAt: new Date(1_050) },
+      async () => ({ ok: true }),
+      () => ({ ok: true }),
+    );
+    expect(gateway.reserved[0]?.endUserId).toBe('user_1');
+
+    const management = new FakeRepository();
+    const { environment: _environment, ...managementInput } =
+      input('req_management');
+    await new IdempotencyService(management, () => 1_000).execute(
+      {
+        ...managementInput,
+        scope: 'management',
+        operation: 'organizations.create',
+        deadlineAt: new Date(1_050),
+      },
+      async () => ({ ok: true }),
+      () => ({ ok: true }),
+    );
+    expect(management.reserved[0]).not.toHaveProperty('endUserId');
+  });
+
   it('fails completion instead of storing a result when the evidence snapshot throws', async () => {
     const repository = new FakeRepository();
     const service = new IdempotencyService(repository, () => 1_700);

@@ -17,7 +17,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | AuthRegistrationAttemptCounter      | auth        | 5       |
 | EmailDailySendBudget                | auth        | 7       |
 | EmailVerificationToken              | auth        | 12      |
-| IdempotencyRecord                   | idempotency | 13      |
+| IdempotencyRecord                   | idempotency | 14      |
 | OrganizationAuditEvent              | identity    | 14      |
 | OrganizationIdentityConfig          | identity    | 13      |
 | OrganizationInvitation              | identity    | 11      |
@@ -29,6 +29,8 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UserAccountStatusAudit              | auth        | 10      |
 | UserAccountErasureWorkflow          | auth        | 8       |
 | UserAccountErasureWorkflowStep      | auth        | 12      |
+| EndUserErasureWorkflow              | privacy     | 15      |
+| EndUserErasureStep                  | privacy     | 15      |
 | SandboxDispatchReservation          | gateway     | 8       |
 | SandboxAllowanceDefault             | gateway     | 2       |
 | SandboxAllowanceOverride            | gateway     | 3       |
@@ -273,6 +275,7 @@ Owner: `idempotency`
 | completedAt        | DateTime? | @map("completed_at") @db.Timestamptz(6)               |
 | expiresAt          | DateTime  | @map("expires_at") @db.Timestamptz(6)                 |
 | actorScope         | String    | @default("") @map("actor_scope")                      |
+| endUserId          | String?   | @map("end_user_id")                                   |
 
 ## OrganizationAuditEvent
 
@@ -466,6 +469,50 @@ Owner: `auth`
 | createdAt          | DateTime                   | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                                             |
 | updatedAt          | DateTime                   | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                                             |
 | workflow           | UserAccountErasureWorkflow | @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction, map: "user_account_erasure_steps_workflow_fk") |
+
+## EndUserErasureWorkflow
+
+Owner: `privacy`
+
+| Column         | Type                 | Attributes                                                  |
+| -------------- | -------------------- | ----------------------------------------------------------- |
+| operationId    | String               | @id @map("operation_id")                                    |
+| organizationId | String               | @map("organization_id")                                     |
+| endUserId      | String               | @map("end_user_id")                                         |
+| status         | String               | @default("in_progress")                                     |
+| reason         | String               |                                                             |
+| requestedBy    | String               | @map("requested_by")                                        |
+| fenceStartedAt | DateTime             | @default(now()) @map("fence_started_at") @db.Timestamptz(6) |
+| createdAt      | DateTime             | @default(now()) @map("created_at") @db.Timestamptz(6)       |
+| updatedAt      | DateTime             | @default(now()) @map("updated_at") @db.Timestamptz(6)       |
+| completedAt    | DateTime?            | @map("completed_at") @db.Timestamptz(6)                     |
+| abandonActor   | String?              | @map("abandon_actor")                                       |
+| abandonReason  | String?              | @map("abandon_reason")                                      |
+| resumeActor    | String?              | @map("resume_actor")                                        |
+| resumeReason   | String?              | @map("resume_reason")                                       |
+| steps          | EndUserErasureStep[] |                                                             |
+
+## EndUserErasureStep
+
+Owner: `privacy`
+
+| Column             | Type                   | Attributes                                                                                                                                    |
+| ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| operationId        | String                 | @map("operation_id")                                                                                                                          |
+| environment        | String                 |                                                                                                                                               |
+| stepName           | String                 | @map("step_name")                                                                                                                             |
+| status             | String                 | @default("pending")                                                                                                                           |
+| attempts           | Int                    | @default(0)                                                                                                                                   |
+| lastErrorCode      | String?                | @map("last_error_code")                                                                                                                       |
+| completionEvidence | Json?                  | @map("completion_evidence")                                                                                                                   |
+| cursor             | Json?                  |                                                                                                                                               |
+| claimToken         | BigInt                 | @default(0) @map("claim_token")                                                                                                               |
+| claimedBy          | String?                | @map("claimed_by")                                                                                                                            |
+| leaseExpiresAt     | DateTime?              | @map("lease_expires_at") @db.Timestamptz(6)                                                                                                   |
+| notBefore          | DateTime?              | @map("not_before") @db.Timestamptz(6)                                                                                                         |
+| createdAt          | DateTime               | @default(now()) @map("created_at") @db.Timestamptz(6)                                                                                         |
+| updatedAt          | DateTime               | @default(now()) @map("updated_at") @db.Timestamptz(6)                                                                                         |
+| workflow           | EndUserErasureWorkflow | @relation(fields: [operationId], references: [operationId], onDelete: Cascade, onUpdate: NoAction, map: "end_user_erasure_steps_workflow_fk") |
 
 ## SandboxDispatchReservation
 

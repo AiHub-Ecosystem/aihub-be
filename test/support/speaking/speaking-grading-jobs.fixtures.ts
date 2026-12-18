@@ -1,4 +1,5 @@
 import { type AppError, internalError } from '@/common/errors/app-error';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 
 import type { SpeakingV2QuestionResult } from '@/contracts/speaking/v2/question-result';
 import { IDEMPOTENCY_RETENTION_MS } from '@/modules/idempotency/public/idempotency-key';
@@ -604,21 +605,34 @@ export class FakeJobRepository implements SpeakingGradingJobRepositoryPort {
     return deleted;
   }
 
-  async eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number> {
+  async eraseByEndUser(
+    input: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
     let deleted = 0;
     for (const [jobId, job] of this.jobs) {
       if (
         job.organizationId === input.organizationId &&
-        job.endUserId === input.endUserId
+        job.endUserId === input.endUserId &&
+        deleted < limit
       ) {
         this.jobs.delete(jobId);
         deleted += 1;
       }
     }
     return deleted;
+  }
+
+  async countLiveByEndUser(input: ErasureSubject): Promise<number> {
+    return [...this.jobs.values()].filter(
+      (job) =>
+        job.organizationId === input.organizationId &&
+        job.endUserId === input.endUserId &&
+        (job.status === 'queued' || job.status === 'running'),
+    ).length;
   }
 }
 

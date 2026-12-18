@@ -244,8 +244,8 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       expect(expired.map((job) => job.jobId)).not.toContain(acceptedByB.jobId);
     } finally {
       await Promise.all([
-        repository.eraseByEndUser(owner(firstBacklogJob)),
-        repository.eraseByEndUser(owner(acceptedByB)),
+        repository.eraseByEndUser(owner(firstBacklogJob), 500),
+        repository.eraseByEndUser(owner(acceptedByB), 500),
       ]);
     }
   });
@@ -290,8 +290,8 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       );
     } finally {
       await Promise.all([
-        repository.eraseByEndUser(owner(first)),
-        repository.eraseByEndUser(owner(second)),
+        repository.eraseByEndUser(owner(first), 500),
+        repository.eraseByEndUser(owner(second), 500),
       ]);
     }
   });
@@ -341,8 +341,8 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       ).resolves.toMatchObject({ status: 'queued' });
     } finally {
       await Promise.all([
-        repository.eraseByEndUser(owner(runningA)),
-        repository.eraseByEndUser(owner(queuedB)),
+        repository.eraseByEndUser(owner(runningA), 500),
+        repository.eraseByEndUser(owner(queuedB), 500),
       ]);
     }
   });
@@ -380,7 +380,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         repository.findOwned(owner(queued), queued.jobId),
       ).resolves.toMatchObject({ status: 'queued' });
     } finally {
-      await repository.eraseByEndUser(owner(running));
+      await repository.eraseByEndUser(owner(running), 500);
     }
   });
 
@@ -412,10 +412,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
         sandbox: sandbox.createdAt,
       });
     } finally {
-      await repository.eraseByEndUser({
-        organizationId: production.organizationId,
-        endUserId: production.endUserId,
-      });
+      await repository.eraseByEndUser(
+        {
+          organizationId: production.organizationId,
+          endUserId: production.endUserId,
+        },
+        500,
+      );
     }
   });
 
@@ -477,7 +480,7 @@ describe('Speaking grading job repository in PostgreSQL', () => {
           completedAt: NOW,
           meteringEvidence: meteringEvidenceForJob(job),
         });
-      const erase = () => repository.eraseByEndUser(owner(job));
+      const erase = () => repository.eraseByEndUser(owner(job), 500);
       const blocker = await observerPool.connect();
       const attempts: Promise<boolean | number>[] = [];
       try {
@@ -503,9 +506,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       await expect(Promise.all(attempts)).resolves.toEqual(
         first === 'settlement' ? [true, 1] : [1, false],
       );
-      await expect(ownership.eraseByEndUser(owner(job))).resolves.toBe(
-        first === 'settlement' ? 2 : 0,
-      );
+      // Settlement and erasure are serialized on the job row. Ownership exists
+      // only when settlement committed, and one bounded erase removes it.
+      for (let remaining = first === 'settlement' ? 2 : 0; remaining > 0; ) {
+        const erased = await ownership.eraseByEndUser(owner(job), 1);
+        expect(erased).toBeGreaterThan(0);
+        remaining -= erased;
+      }
       await expect(
         repository.findOwned(owner(job), job.jobId),
       ).resolves.toBeUndefined();
@@ -1694,8 +1701,8 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     );
 
     const subject = { organizationId, endUserId };
-    await expect(repository.eraseByEndUser(subject)).resolves.toBe(2);
-    await expect(repository.eraseByEndUser(subject)).resolves.toBe(0);
+    await expect(repository.eraseByEndUser(subject, 500)).resolves.toBe(2);
+    await expect(repository.eraseByEndUser(subject, 500)).resolves.toBe(0);
     await expect(
       repository.findOwned(owner(production), production.jobId),
     ).resolves.toBeUndefined();
@@ -1722,10 +1729,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     await claimJobForWorker(job);
 
     await expect(
-      repository.eraseByEndUser({
-        organizationId: job.organizationId,
-        endUserId: job.endUserId,
-      }),
+      repository.eraseByEndUser(
+        {
+          organizationId: job.organizationId,
+          endUserId: job.endUserId,
+        },
+        500,
+      ),
     ).resolves.toBe(1);
     await expect(
       workerRepository.markDispatchStarted(job.jobId, NOW),
@@ -1768,8 +1778,12 @@ describe('Speaking grading job repository in PostgreSQL', () => {
       workerRepository.markDispatchStarted(dispatched.jobId, NOW),
     ).resolves.toBe(true);
 
-    await expect(repository.eraseByEndUser(owner(queued))).resolves.toBe(3);
-    await expect(repository.eraseByEndUser(owner(queued))).resolves.toBe(0);
+    await expect(repository.eraseByEndUser(owner(queued), 500)).resolves.toBe(
+      3,
+    );
+    await expect(repository.eraseByEndUser(owner(queued), 500)).resolves.toBe(
+      0,
+    );
     const reservations = await client.sandboxDispatchReservation.findMany({
       where: { organizationId },
     });
@@ -1796,10 +1810,13 @@ describe('Speaking grading job repository in PostgreSQL', () => {
     ).resolves.toBe(true);
 
     await expect(
-      repository.eraseByEndUser({
-        organizationId: job.organizationId,
-        endUserId: job.endUserId,
-      }),
+      repository.eraseByEndUser(
+        {
+          organizationId: job.organizationId,
+          endUserId: job.endUserId,
+        },
+        500,
+      ),
     ).resolves.toBe(1);
     await expect(
       workerRepository.succeed({

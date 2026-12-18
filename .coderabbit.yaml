@@ -23,7 +23,7 @@ knowledge_base:
       - files: ".claude/agents/auth.md"
         applyTo: "src/modules/auth/**, src/modules/auth/*/{application,domain,public}/**, src/modules/auth/shared/application/**, src/modules/auth/public/**, src/modules/auth/testing/**, src/modules/auth/auth.module.ts"
       - files: ".claude/agents/business-modules.md"
-        applyTo: "src/modules/avatar/**, src/modules/content-proxy/**, src/modules/idempotency/**, src/modules/persistence/**, src/modules/secrets/**, src/modules/speaking/**, src/modules/uploads/**, src/modules/writing/**"
+        applyTo: "src/modules/avatar/**, src/modules/content-proxy/**, src/modules/idempotency/**, src/modules/persistence/**, src/modules/privacy/**, src/modules/secrets/**, src/modules/speaking/**, src/modules/uploads/**, src/modules/writing/**"
       - files: ".claude/agents/downstream.md"
         applyTo: "src/downstream/**, src/modules/gateway/**"
       - files: ".claude/agents/identity.md"

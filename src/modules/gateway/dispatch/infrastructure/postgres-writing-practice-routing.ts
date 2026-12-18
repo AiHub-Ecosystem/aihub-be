@@ -5,6 +5,7 @@ import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable
 import type {
   WritingPracticeAssignmentKey,
   WritingPracticeRoutingPort,
+  WritingPracticeSubjectUpstreams,
 } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
 import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
@@ -83,5 +84,63 @@ export class PostgresWritingPracticeRouting
     await this.prisma.writingPracticeDevAttempt.deleteMany({
       where: { id: attemptId },
     });
+  }
+
+  async listSubjectUpstreams(key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+    readonly limit: number;
+  }): Promise<WritingPracticeSubjectUpstreams> {
+    return organizationTransaction(
+      this.prisma,
+      key.organizationId,
+      async (transaction) => {
+        const rows =
+          await transaction.writingPracticeSessionAssignment.findMany({
+            where: {
+              organizationId: key.organizationId,
+              endUserId: key.endUserId,
+            },
+            select: { useDev: true },
+            orderBy: { sessionKey: 'asc' },
+            take: key.limit + 1,
+          });
+        return {
+          upstreams: rows.slice(0, key.limit).map(({ useDev }) => useDev),
+          truncated: rows.length > key.limit,
+        };
+      },
+    );
+  }
+
+  async eraseSubjectAssignments(
+    key: { readonly organizationId: string; readonly endUserId: string },
+    limit: number,
+  ): Promise<number> {
+    return organizationTransaction(
+      this.prisma,
+      key.organizationId,
+      async (transaction) => {
+        const rows = await transaction.$queryRawUnsafe<
+          readonly { session_key: string }[]
+        >(
+          `WITH candidates AS (
+             SELECT session_key FROM writing_practice_session_assignments
+             WHERE organization_id = $1 AND end_user_id = $2
+             ORDER BY session_key
+             LIMIT $3
+           )
+           DELETE FROM writing_practice_session_assignments AS assignment
+           USING candidates
+           WHERE assignment.session_key = candidates.session_key
+             AND assignment.organization_id = $1 AND assignment.end_user_id = $2
+           RETURNING assignment.session_key`,
+          key.organizationId,
+          key.endUserId,
+          limit,
+        );
+        return rows.length;
+      },
+    );
   }
 }

@@ -21,10 +21,13 @@ describe('Organization seam coverage (#785, ADR-0109)', () => {
       prisma.client(),
     );
 
-    await repository.eraseByEndUser({
-      organizationId: ORG,
-      endUserId: 'Learner-A',
-    });
+    await repository.eraseByEndUser(
+      {
+        organizationId: ORG,
+        endUserId: 'Learner-A',
+      },
+      500,
+    );
 
     expect(seamViolations(prisma)).toEqual([]);
   });

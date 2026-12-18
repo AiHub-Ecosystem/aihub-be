@@ -1,6 +1,7 @@
 import type { AppError } from '@/common/errors/app-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type { SpeakingAudio } from '@/contracts/speaking/grading';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type {
   SpeakingAudioAsset,
   SpeakingAudioContentType,
@@ -197,6 +198,32 @@ export interface SpeakingAudioAssetStoragePort {
     },
     signal?: AbortSignal,
   ): Promise<void>;
+}
+
+/** One stored audio row a subject erasure may remove (#2259). */
+export interface SpeakingAudioErasureCandidate {
+  readonly kind: 'intent' | 'asset';
+  readonly assetId: string;
+  readonly organizationId: string;
+  readonly endUserId: string;
+  readonly environment: SpeakingAudioEnvironment;
+  readonly objectKey: string;
+  readonly status: 'open' | 'rejected' | 'accepted';
+  readonly expiresAt: Date;
+  readonly publicationLeaseExpiresAt: Date | null;
+}
+
+/** Subject-scoped audio erasure over one connected runtime database. */
+export interface SpeakingAudioErasureRepositoryPort {
+  erasureCandidates(
+    subject: ErasureSubject,
+    limit: number,
+  ): Promise<readonly SpeakingAudioErasureCandidate[]>;
+  /** Removes the row only if it is still the candidate the caller erased. */
+  removeErasedAudio(
+    candidate: SpeakingAudioErasureCandidate,
+    now: Date,
+  ): Promise<boolean>;
 }
 
 /**

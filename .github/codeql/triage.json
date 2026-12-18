@@ -185,6 +185,12 @@
       "path": "src/modules/writing/grading/application/writing-practice-exercise-identity.ts",
       "fingerprint": "1c5a9d3559627e35:1",
       "reason": "Derives a deterministic exercise identifier from the owner triple, session UUID and index (ADR-0254 decision 3); the digest is a public identifier, not a stored or compared secret."
+    },
+    {
+      "ruleId": "js/file-access-to-http",
+      "path": "src/cli/clients/writing/writing-privacy-erasure-client.ts",
+      "fingerprint": "5f409b5b2a3d469a:1",
+      "reason": "Intended operator-configured provider call: the Writing URL and token come from deployment configuration, never from learner data, and the client logs neither."
     }
   ]
 }

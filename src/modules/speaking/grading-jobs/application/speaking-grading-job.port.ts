@@ -4,6 +4,7 @@ import type {
   MeteringStatus,
   StoredMeteringEvidence,
 } from '@/modules/metering/public/metering-finalizer';
+import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
 import type { SpeakingAudioEnvironment } from '@/modules/speaking/audio/domain/speaking-audio-asset';
 
 import type {
@@ -117,10 +118,10 @@ export interface SpeakingGradingJobRepositoryPort {
   ): Promise<SpeakingGradingJob | undefined>;
 
   /** Deletes every job for one Organization and End-User in this database. */
-  eraseByEndUser(input: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number>;
+  eraseByEndUser(input: ErasureSubject, limit: number): Promise<number>;
+
+  /** Jobs of the subject still `queued` or `running`, whose worker may write an actor row. */
+  countLiveByEndUser(input: ErasureSubject): Promise<number>;
 
   /**
    * `queued` -> `running` with a lease; `undefined` when another worker owns it

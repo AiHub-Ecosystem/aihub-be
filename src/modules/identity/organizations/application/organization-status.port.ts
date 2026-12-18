@@ -30,6 +30,9 @@ export type SetOrganizationStatusResult =
   | { readonly kind: 'actor_invalid' };
 
 export interface OrganizationStatusPort {
+  /** Whether the Organization exists and is active (read-only). */
+  isActive(organizationId: string): Promise<boolean>;
+  close(): Promise<void>;
   /**
    * Sets the status and records `organization.suspended` or
    * `organization.restored` in one durable act, or changes nothing when the
@@ -38,5 +41,4 @@ export interface OrganizationStatusPort {
   setOrganizationStatus(
     input: SetOrganizationStatusInput,
   ): Promise<SetOrganizationStatusResult>;
-  close(): Promise<void>;
 }
