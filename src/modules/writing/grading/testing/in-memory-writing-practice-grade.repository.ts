@@ -90,4 +90,25 @@ export class InMemoryWritingPracticeGradeRepository
     this.insert({ ...grade, createdAt: this.clock.toISOString() });
     return Promise.resolve();
   }
+
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number> {
+    let erased = 0;
+    for (const [gradeId, grade] of this.byId) {
+      if (erased === limit) break;
+      if (
+        grade.organizationId === subject.organizationId &&
+        grade.endUserId === subject.endUserId
+      ) {
+        this.byId.delete(gradeId);
+        erased += 1;
+      }
+    }
+    return Promise.resolve(erased);
+  }
 }

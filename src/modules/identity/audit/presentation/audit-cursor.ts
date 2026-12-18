@@ -1,13 +1,13 @@
+import {
+  computeScopeHash,
+  encodeCursor,
+  tryDecodeCursor,
+} from '@/common/http/pagination/cursor-codec';
 import { isRecord } from '@/common/is-record';
 import type {
   OrganizationAuditEventFilter,
   OrganizationAuditEventPosition,
 } from '@/modules/identity/audit/application/organization-audit-event-read.port';
-import {
-  computeScopeHash,
-  encodeCursor,
-  tryDecodeCursor,
-} from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 
 /** The version the audit trail wrote before it moved to the shared codec. */
 const LEGACY_CURSOR_VERSION = 1;

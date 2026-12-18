@@ -1,9 +1,9 @@
+import { decodeCursor } from '@/common/http/pagination/cursor-codec';
+import { parsePageLimit } from '@/common/http/pagination/page-limit';
 import { isRecord } from '@/common/is-record';
 import type { ListOrganizationApiKeysQuery } from '@/contracts/organization/api-key';
 import type { OrganizationApiKeyCursorPosition } from '@/modules/identity/api-keys/application/manage/list-organization-api-keys';
 import type { ApiKeyListPosition } from '@/modules/identity/api-keys/application/organization-api-key.port';
-import { decodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
-import { parsePageLimit } from '@/modules/identity/shared/presentation/pagination/page-limit';
 
 /** The server mints `createdAt` with `toISOString`, so only that exact form is a position. */
 function isMintedTimestamp(value: unknown): value is string {

@@ -22,7 +22,9 @@ function executors(
     writing_chart_uploads: noop,
     writing_dev_provider: noop,
     writing_practice_assignments: noop,
+    writing_practice_attempts: noop,
     writing_practice_exercises: noop,
+    writing_practice_grades: noop,
     writing_provider: noop,
     ...overrides,
   };

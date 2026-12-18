@@ -39,6 +39,7 @@ import { InMemoryIdempotencyRepository } from '@/modules/idempotency/testing/in-
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
+import { END_USER_ERASURE_FENCE } from '@/modules/privacy/application/end-user-erasure-fence.port';
 import { WRITING_EMBED_BUNDLE_STORAGE } from '@/modules/writing/grading/application/writing-embed-bundle.port';
 import { WRITING_EMBED_CONFIG_REPOSITORY } from '@/modules/writing/grading/application/writing-embed-config.port';
 import { WRITING_PRACTICE_ATTEMPT_REPOSITORY } from '@/modules/writing/grading/application/writing-practice-attempt.port';
@@ -228,6 +229,8 @@ export class GradedRequestChainHarness {
   readonly embedConfigs = new InMemoryWritingEmbedConfigRepository();
   readonly embedBundle = new InMemoryWritingEmbedBundleStorage();
   readonly idempotencyRepository = new InMemoryIdempotencyRepository();
+  /** Set while an erasure workflow is open for every subject in the harness. */
+  fenced = false;
 
   async init(): Promise<void> {
     useTestRuntimeConfiguration({
@@ -267,6 +270,8 @@ export class GradedRequestChainHarness {
     const moduleRef = await overrideOpenEndUserErasureFence(
       Test.createTestingModule({ imports: [AppModule] }),
     )
+      .overrideProvider(END_USER_ERASURE_FENCE)
+      .useValue({ isFenced: async () => this.fenced })
       .overrideProvider(USER_ACCOUNT_REPOSITORY)
       .useValue(new InMemoryUserAccountAdapter(this.authState))
       .overrideProvider(PASSWORD_HASHER)
@@ -374,5 +379,6 @@ export class GradedRequestChainHarness {
     this.practiceGrades.clear();
     this.embedConfigs.clear();
     this.embedBundle.clear();
+    this.fenced = false;
   }
 }

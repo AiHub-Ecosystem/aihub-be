@@ -7,7 +7,10 @@ import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audi
 import type { EraseSpeakingGradingJobs } from '@/modules/speaking/public/speaking-grading-job-erasure';
 import type { EraseSpeakingResultOwnership } from '@/modules/speaking/public/speaking-result-ownership-erasure';
 import type { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
-import type { EraseWritingPracticeExercises } from '@/modules/writing/public/grading';
+import type {
+  EraseWritingPracticeAttempts,
+  EraseWritingPracticeExercises,
+} from '@/modules/writing/public/grading';
 import type {
   EndUserErasureStore,
   StepClaim,
@@ -66,6 +69,16 @@ export interface EndUserErasureStoreSteps {
     ): Promise<number>;
   };
   readonly practiceExercises: Pick<EraseWritingPracticeExercises, 'execute'>;
+  readonly practiceAttempts: {
+    eraseAttempts(
+      subject: ErasureSubject,
+      limit: number,
+    ): ReturnType<EraseWritingPracticeAttempts['eraseAttempts']>;
+    eraseGrades(
+      subject: ErasureSubject,
+      limit: number,
+    ): ReturnType<EraseWritingPracticeAttempts['eraseGrades']>;
+  };
   readonly writingProvider: (input: {
     readonly useDev: boolean;
     readonly subject: ErasureSubject;
@@ -144,6 +157,14 @@ export function endUserErasureStepExecutors(
     idempotency_records: async (claim) =>
       await batched(batchSize, async (limit) =>
         steps.idempotency.eraseBatch(claim.subject, limit),
+      ),
+    writing_practice_attempts: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.practiceAttempts.eraseAttempts(claim.subject, limit),
+      ),
+    writing_practice_grades: async (claim) =>
+      await batched(batchSize, async (limit) =>
+        steps.practiceAttempts.eraseGrades(claim.subject, limit),
       ),
     writing_practice_exercises: async (claim) => {
       const { erased } = await steps.practiceExercises.execute(claim.subject);

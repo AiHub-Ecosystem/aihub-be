@@ -1,11 +1,11 @@
 import { AppError } from '@/common/errors/app-error';
+import { encodeCursor } from '@/common/http/pagination/cursor-codec';
 import { parseRequestQuery } from '@/common/http/parsing/parse-request-query';
 import { ListOpenOrganizationInvitationsQuerySchema } from '@/contracts/organization/invitation';
 import {
   DEFAULT_COLLECTION_PAGE_SIZE,
   MAX_COLLECTION_PAGE_SIZE,
 } from '@/contracts/organization/pagination';
-import { encodeCursor } from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   isInvitationCursorPosition,
   parseOrganizationInvitationQuery,

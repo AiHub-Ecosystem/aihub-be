@@ -4,6 +4,10 @@ import { Test } from '@nestjs/testing';
 import { Value } from '@sinclair/typebox/value';
 
 import { AppModule } from '@/app.module';
+import {
+  decodeCursor,
+  encodeCursor,
+} from '@/common/http/pagination/cursor-codec';
 import { ListOrganizationApiKeysResponseSchema } from '@/contracts/organization/api-key';
 import {
   type ListOrganizationApiKeysInput,
@@ -13,10 +17,6 @@ import {
 } from '@/modules/identity/api-keys/application/organization-api-key.port';
 import { isApiKeyCursorPosition } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key-query';
 import { ListOrganizationApiKeysQuery } from '@/modules/identity/api-keys/presentation/organization-api-key/organization-api-key.cqrs';
-import {
-  decodeCursor,
-  encodeCursor,
-} from '@/modules/identity/shared/presentation/pagination/cursor-codec';
 import {
   OrganizationAdmissionHarness,
   applyOrganizationAdmissionModuleOverrides,
