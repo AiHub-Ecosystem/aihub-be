@@ -10,7 +10,7 @@ import {
   createTestPool,
   resetIdentityTables,
   sandboxTestRedisUrl,
-  testDatabaseUrl,
+  testDatabaseUrlForRequestRole,
 } from '../shared/database';
 
 const ROOT = join(__dirname, '../../..');
@@ -52,8 +52,8 @@ function runCli(extraEnv: Record<string, string>, args: string[]) {
     timeout: 60_000,
     env: {
       ...process.env,
-      DATABASE_URL: testDatabaseUrl(),
-      CONTROL_PLANE_DATABASE_URL: testDatabaseUrl(),
+      DATABASE_URL: testDatabaseUrlForRequestRole(),
+      CONTROL_PLANE_DATABASE_URL: testDatabaseUrlForRequestRole(),
       // Empty unless a test passes its own, so a revocation reports an unset
       // cache instead of reaching a Redis this lane does not own.
       ...extraEnv,

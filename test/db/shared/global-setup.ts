@@ -22,6 +22,10 @@ import {
   migrationFingerprint,
 } from './database-template';
 import { timeDatabasePhase } from './lane-timing';
+import {
+  dropTenantIsolationTestRoles,
+  prepareTenantIsolationTestRoles,
+} from './tenant-isolation-test-roles';
 
 const MIGRATIONS_DIR = join(__dirname, '../../../prisma/migrations');
 
@@ -232,18 +236,24 @@ export default async function globalSetup(): Promise<void> {
             `CREATE DATABASE ${name} TEMPLATE ${DATABASE_LANE_TEMPLATE_NAME}`,
           );
         }
+        if (TEST_DATABASE_NAME === 'aihub_tenant_isolation_lane') {
+          await prepareTenantIsolationTestRoles(admin);
+        }
       });
     });
   } catch (error) {
     if (!testDatabaseCreationStarted) throw error;
     try {
       const adminDatabaseName = new URL(adminDatabaseUrl()).pathname.slice(1);
-      await withOwnedPostgresDatabase(admin, adminDatabaseName, async () =>
-        timeDatabasePhase(
+      await withOwnedPostgresDatabase(admin, adminDatabaseName, async () => {
+        await timeDatabasePhase(
           'test database cleanup after setup failure',
           async () => dropTestDatabases(admin),
-        ),
-      );
+        );
+        if (TEST_DATABASE_NAME === 'aihub_tenant_isolation_lane') {
+          await dropTenantIsolationTestRoles(admin);
+        }
+      });
     } catch (cleanupError) {
       throw new AggregateError(
         [error, cleanupError],

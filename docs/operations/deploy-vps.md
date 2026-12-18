@@ -1623,6 +1623,55 @@ pg_stat_statements` lines and every `aihub_monitoring`
    on `aihub-db` (Q12). Rotating `aihub_admin` belongs to the cluster owner
    as a follow-up issue, because other applications use it.
 
+### Organization Identity Configuration row-level security (#786)
+
+Deploy this in two releases so the previous image remains compatible with the
+schema during each cutover (ADR-0270).
+
+`bun run migrate` applies every pending migration in its source revision.
+Release N must therefore use a migration source containing `0107` but not
+`0108`; Release N+1 is the first source revision that contains `0108`.
+
+1. **Release N:** include migration `0107_organization_identity_readiness_function`
+   and the application change that reads roster readiness through its narrow
+   function. Confirm `organization_identity_configs` still has RLS disabled.
+   Deploy Release N to both Production and Sandbox and verify `identity:set`,
+   `identity:release`, the membership roster, and grading with an active
+   identity configuration.
+2. **Release N+1:** only after Release N is running in both tiers, apply
+   migration `0108_organization_identity_configs_rls` through the
+   `database-migration` bundle for each database. It enables RLS without
+   `FORCE ROW LEVEL SECURITY`. Confirm the installed state as the database
+   owner:
+
+   ```sql
+   SELECT relrowsecurity, relforcerowsecurity
+   FROM pg_class
+   WHERE oid = 'public.organization_identity_configs'::regclass;
+
+   SELECT policyname, cmd, roles, qual, with_check
+   FROM pg_policies
+   WHERE schemaname = 'public'
+     AND tablename = 'organization_identity_configs';
+   ```
+
+   Expect `relrowsecurity = true`, `relforcerowsecurity = false`, and one
+   `FOR ALL` policy whose `USING` and `WITH CHECK` call
+   `aihub_current_organization()`.
+
+3. **Production check:** send one real grading request for an Organization
+   with an active identity configuration and confirm a Signed User Assertion
+   is still required. Watch for `identity outage` errors for 24 hours before
+   closing #786. Run the same signed-assertion smoke in Sandbox.
+4. **Rollback:** in each affected database, run the following as the owner
+   through its `database-migration` bundle, then add and apply a new forward
+   migration recording the rollback. The policy and functions remain in place
+   and can be re-enabled with one statement.
+
+   ```sql
+   ALTER TABLE public.organization_identity_configs DISABLE ROW LEVEL SECURITY;
+   ```
+
 ### PostgreSQL password rotation
 
 PostgreSQL accepts one password per role, so there is no dual-password

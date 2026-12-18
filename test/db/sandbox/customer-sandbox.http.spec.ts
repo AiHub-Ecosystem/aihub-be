@@ -210,6 +210,10 @@ beforeAll(async () => {
        jwks_cache_version)
      ON organization_identity_configs TO ${controlPlaneReaderRole}`,
   );
+  await controlPlane.query(
+    `GRANT EXECUTE ON FUNCTION public.aihub_current_organization()
+     TO ${controlPlaneReaderRole}`,
+  );
   const controlPlaneReaderUrl = new URL(testDatabaseUrl());
   controlPlaneReaderUrl.username = controlPlaneReaderRole;
   controlPlaneReaderUrl.password = controlPlaneReaderPassword;

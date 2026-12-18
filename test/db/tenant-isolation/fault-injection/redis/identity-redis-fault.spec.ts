@@ -18,7 +18,10 @@ import { UserIdentityResolver } from '@/modules/identity/user-assertions/applica
 import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
 import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
-import { createTestPool, testDatabaseUrl } from '../../../shared/database';
+import {
+  createTestPool,
+  testDatabaseUrlForRequestRole,
+} from '../../../shared/database';
 import {
   ORGANIZATION_A,
   ORGANIZATION_B,
@@ -83,7 +86,9 @@ function redisIdentityClient(
 
 beforeAll(async () => {
   pool = createTestPool();
-  identityClient = createPostgresIdentityClient(testDatabaseUrl());
+  identityClient = createPostgresIdentityClient(
+    testDatabaseUrlForRequestRole(),
+  );
   raw = createTenantIsolationRedis();
   const target = await redisThroughProxy();
   proxy = target.proxy;

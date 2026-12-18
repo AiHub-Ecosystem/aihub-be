@@ -16,6 +16,7 @@ let callerId: string;
 interface RosterOrganization {
   readonly organization_id: string;
   readonly status: string;
+  readonly identity_configured: boolean;
   readonly member_count: number;
   readonly members: readonly { username: string; role: string }[];
 }
@@ -91,6 +92,39 @@ beforeEach(async () => {
 });
 
 describe('Organization roster pagination over HTTP and PostgreSQL', () => {
+  it('reads identity readiness through the active-membership projection', async () => {
+    for (const organizationId of [
+      'org_roster_identity_active',
+      'org_roster_identity_disabled',
+      'org_roster_identity_absent',
+    ]) {
+      await seedOrganization(organizationId);
+      await joinCaller(organizationId);
+    }
+    await pool.query(
+      `INSERT INTO organization_identity_configs
+         (organization_id, issuer, jwks_url, status)
+       VALUES ($1, 'https://active.example.test', 'https://active.example.test/jwks', 'active'),
+              ($2, 'https://disabled.example.test', 'https://disabled.example.test/jwks', 'disabled')`,
+      ['org_roster_identity_active', 'org_roster_identity_disabled'],
+    );
+
+    const page = await rosterPage(callerId);
+
+    expect(
+      page.data.organizations.map(
+        ({ organization_id, identity_configured }) => [
+          organization_id,
+          identity_configured,
+        ],
+      ),
+    ).toEqual([
+      ['org_roster_identity_absent', false],
+      ['org_roster_identity_active', true],
+      ['org_roster_identity_disabled', false],
+    ]);
+  });
+
   it('cuts pages between Organizations and never splits one', async () => {
     const other = await seedAccount('other');
     const third = await seedAccount('third');

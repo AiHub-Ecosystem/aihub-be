@@ -35,16 +35,16 @@ export const LIST_ROSTER_SQL = `
       organization.name AS organization_name,
       organization.status AS organization_status,
       organization.entitlements AS organization_entitlements,
-      identity_config.status AS identity_config_status,
+      identity_readiness.status AS identity_config_status,
       caller.role AS caller_role
-    FROM organization_members AS caller
+    FROM organization_identity_readiness_for_account($1) AS identity_readiness
+    INNER JOIN organization_members AS caller
+      ON caller.organization_id = identity_readiness.organization_id
+      AND caller.user_account_id = $1
+      AND caller.status = 'active'
     INNER JOIN organizations AS organization
       ON organization.id = caller.organization_id
-    LEFT JOIN organization_identity_configs AS identity_config
-      ON identity_config.organization_id = caller.organization_id
-    WHERE caller.user_account_id = $1
-      AND caller.status = 'active'
-      AND ($2::text IS NULL OR caller.organization_id > $2)
+    WHERE ($2::text IS NULL OR caller.organization_id > $2)
     ORDER BY caller.organization_id ASC
     LIMIT $3
   )

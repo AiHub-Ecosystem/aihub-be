@@ -10,6 +10,7 @@ import {
   testDatabaseUrl,
 } from './database';
 import { timeDatabasePhase } from './lane-timing';
+import { dropTenantIsolationTestRoles } from './tenant-isolation-test-roles';
 
 function databaseUrls(): string[] {
   return databaseUrlsForLane(
@@ -42,6 +43,9 @@ export default async function globalTeardown(): Promise<void> {
           await timeDatabasePhase(`test database cleanup (${name})`, async () =>
             admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`),
           );
+        }
+        if (TEST_DATABASE_NAME === 'aihub_tenant_isolation_lane') {
+          await dropTenantIsolationTestRoles(admin);
         }
       },
     );

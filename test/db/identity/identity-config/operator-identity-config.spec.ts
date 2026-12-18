@@ -19,7 +19,7 @@ import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructu
 import {
   createTestPool,
   resetIdentityTables,
-  testDatabaseUrl,
+  testDatabaseUrlForRequestRole,
 } from '../../shared/database';
 
 let pool: Pool;
@@ -33,7 +33,7 @@ let newJwks: PublicJsonWebKeySet;
 
 beforeAll(async () => {
   pool = createTestPool();
-  client = createPostgresIdentityClient(testDatabaseUrl());
+  client = createPostgresIdentityClient(testDatabaseUrlForRequestRole());
   repository = new PostgresOrganizationIdentityConfigRepository(client);
   oldKeys = await generateKeyPair('ES256');
   const replacement = await generateKeyPair('ES256');
@@ -113,7 +113,7 @@ function fixture() {
     overrides: Partial<Parameters<typeof runSetIdentityConfigCommand>[0]> = {},
   ) =>
     runSetIdentityConfigCommand({
-      databaseUrl: testDatabaseUrl(),
+      databaseUrl: testDatabaseUrlForRequestRole(),
       redisUrl: undefined,
       organizationId,
       actorUsername: 'ops-alice',

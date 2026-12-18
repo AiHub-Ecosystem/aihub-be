@@ -15,7 +15,10 @@ import { UserIdentityResolver } from '@/modules/identity/user-assertions/applica
 import { JoseUserAssertionCrypto } from '@/modules/identity/user-assertions/infrastructure/jose-user-assertion-crypto';
 import { JwksKeyProvider } from '@/modules/identity/user-assertions/infrastructure/jwks/jwks-key-provider';
 
-import { createTestPool, testDatabaseUrl } from '../shared/database';
+import {
+  createTestPool,
+  testDatabaseUrlForRequestRole,
+} from '../../shared/database';
 
 import {
   ORGANIZATION_A,
@@ -28,7 +31,7 @@ import {
   resetTenantIsolation,
   seedTenantIsolation,
   signUserAssertion,
-} from './fixtures';
+} from '../fixtures';
 
 let pool: ReturnType<typeof createTestPool>;
 let redisClients: TenantIsolationRedisClients;
@@ -47,7 +50,9 @@ function nowSeconds(): number {
 beforeAll(() => {
   pool = createTestPool();
   redisClients = createTenantIsolationRedisClients();
-  identityClient = createPostgresIdentityClient(testDatabaseUrl());
+  identityClient = createPostgresIdentityClient(
+    testDatabaseUrlForRequestRole(),
+  );
   configRepository = new PostgresOrganizationIdentityConfigRepository(
     identityClient,
   );

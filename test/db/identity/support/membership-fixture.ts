@@ -12,7 +12,7 @@ import { createPostgresIdentityClient } from '@/modules/identity/shared/infrastr
 import {
   createTestPool,
   resetIdentityTables,
-  testDatabaseUrl,
+  testDatabaseUrlForRequestRole,
 } from '../../shared/database';
 import { PausingIdentityClient } from '../../shared/fixtures/pausing-identity-client';
 import { buildIdentityApp } from './identity-app';
@@ -51,7 +51,7 @@ export class MembershipFixture {
   async boot(): Promise<void> {
     this.pool = createTestPool();
     this.identityClient = new PausingIdentityClient(
-      createPostgresIdentityClient(testDatabaseUrl()),
+      createPostgresIdentityClient(testDatabaseUrlForRequestRole()),
     );
     const membership = new PostgresOrganizationMembershipRepository(
       this.identityClient.asPrisma(),

@@ -1,6 +1,6 @@
 # ADR-0109: Adopt PostgreSQL row-level security as a tenant-isolation backstop
 
-- Status: Accepted; the #298 prerequisite closed 2026-12-09 (ADR-0246), and implementation is tracked by #80
+- Status: Accepted; the #298 prerequisite closed 2026-12-09 (ADR-0246), and implementation is tracked by #80. The `organization_identity_configs` slice is amended by ADR-0270.
 - Date: 2026-10-18
 - Decided by: AIHUB owner `@lengocanh2005it`, 2026-10-18
 - Related issues: [#469](https://github.com/AiHub-Ecosystem/aihub-be/issues/469) (this decision), [#80](https://github.com/AiHub-Ecosystem/aihub-be/issues/80) (implementation), [#298](https://github.com/AiHub-Ecosystem/aihub-be/issues/298) (prerequisite), [#81](https://github.com/AiHub-Ecosystem/aihub-be/issues/81), [#79](https://github.com/AiHub-Ecosystem/aihub-be/issues/79), [#349](https://github.com/AiHub-Ecosystem/aihub-be/issues/349), [#705](https://github.com/AiHub-Ecosystem/aihub-be/issues/705)

@@ -15,7 +15,7 @@ import { Pool } from 'pg';
  * Override it with `DB_LANE_ADMIN_URL` to point the lane elsewhere.
  */
 const DEFAULT_ADMIN_URL = 'postgres://aihub:change-me@localhost:5432/aihub';
-const DEFAULT_TEST_DATABASE_NAME = 'aihub_db_lane';
+export const DEFAULT_TEST_DATABASE_NAME = 'aihub_db_lane';
 export const SANDBOX_TEST_DATABASE_NAME = 'aihub_sandbox_db_lane';
 export const DATABASE_LANE_POSTGRES_TIMEOUTS = {
   connectionTimeoutMillis: 10_000,
@@ -59,6 +59,24 @@ export function testDatabaseUrl(): string {
   const admin = new URL(adminDatabaseUrl());
   admin.pathname = `/${TEST_DATABASE_NAME}`;
   return admin.toString();
+}
+
+export type TenantIsolationDatabaseRole =
+  | 'aihub_production_runtime'
+  | 'aihub_sandbox_reader';
+
+export function testDatabaseUrlAsRole(
+  role: TenantIsolationDatabaseRole,
+): string {
+  const url = new URL(testDatabaseUrl());
+  url.searchParams.set('options', `-c role=${role}`);
+  return url.toString();
+}
+
+export function testDatabaseUrlForRequestRole(): string {
+  return TEST_DATABASE_NAME === 'aihub_tenant_isolation_lane'
+    ? testDatabaseUrlAsRole('aihub_production_runtime')
+    : testDatabaseUrl();
 }
 
 export function sandboxTestDatabaseUrl(): string {
