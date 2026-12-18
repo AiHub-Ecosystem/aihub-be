@@ -182,11 +182,11 @@ export function runnableSteps(
   steps: readonly StepState[],
   environment: ErasureEnvironment,
 ): readonly string[] {
-  return END_USER_ERASURE_STEPS.filter(
-    (definition) =>
+  return END_USER_ERASURE_STEPS.filter((definition) => {
+    const heldBy = HELD_BY[definition.name];
+    return (
       definition.environment === environment &&
-      (!('heldBy' in definition) ||
-        isCompleted(steps, definition.heldBy, 'control_plane')) &&
+      (heldBy === undefined || isCompleted(steps, heldBy, 'control_plane')) &&
       definition.after.every((predecessor) =>
         isCompleted(steps, predecessor, environment),
       ) &&
@@ -195,8 +195,9 @@ export function runnableSteps(
           step.environment === environment &&
           step.name === definition.name &&
           RUNNABLE_STATUSES.includes(step.status),
-      ),
-  ).map((definition) => definition.name);
+      )
+    );
+  }).map((definition) => definition.name);
 }
 export function workflowStatusFor(
   statuses: readonly ErasureStepStatus[],

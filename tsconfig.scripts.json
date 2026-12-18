@@ -18,7 +18,9 @@
     },
     "types": ["node"],
     "skipLibCheck": false,
-    "strict": true
+    "strict": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   },
   "include": [
     "scripts/**/*.mjs",
