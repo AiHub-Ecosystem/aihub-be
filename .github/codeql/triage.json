@@ -74,6 +74,12 @@
     },
     {
       "ruleId": "js/insufficient-password-hash",
+      "path": "src/common/http/pagination/cursor-codec.ts",
+      "fingerprint": "c54dd357360dcaa0:1",
+      "reason": "computeScopeHash digests only non-secret cursor-scope identifiers (organization id, end-user id, environment, exercise id, filter values) from the authenticated request; no API key, token or password reaches it, and the client already holds and can forge the cursor, so the digest is a mismatch detector, not a security boundary."
+    },
+    {
+      "ruleId": "js/insufficient-password-hash",
       "path": "src/modules/identity/api-keys/application/organization-api-key-generator.ts",
       "fingerprint": "c7cbfae55707f9c1:1",
       "reason": "SHA-256 of a 256-bit random API key, not a user-chosen password; a slow password hash adds nothing to a high-entropy secret."
