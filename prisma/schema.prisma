@@ -582,6 +582,8 @@ model EndUserErasureWorkflow {
   completedAt     DateTime?               @map("completed_at") @db.Timestamptz(6)
   abandonActor    String?                 @map("abandon_actor")
   abandonReason   String?                 @map("abandon_reason")
+  resumeActor     String?                 @map("resume_actor")
+  resumeReason    String?                 @map("resume_reason")
   steps           EndUserErasureStep[]
 
   @@unique([organizationId, endUserId], map: "end_user_erasure_workflows_active_subject_key", where: raw("(status = ANY (ARRAY['in_progress'::text, 'action_required'::text]))"))

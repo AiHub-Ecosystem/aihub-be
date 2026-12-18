@@ -22,7 +22,10 @@ CREATE UNIQUE INDEX end_user_erasure_workflows_active_subject_key
   WHERE status IN ('in_progress', 'action_required');
 
 CREATE TABLE end_user_erasure_steps (
-  operation_id        text NOT NULL REFERENCES end_user_erasure_workflows (operation_id) ON DELETE CASCADE,
+  operation_id        text NOT NULL,
+  CONSTRAINT end_user_erasure_steps_workflow_fk
+    FOREIGN KEY (operation_id) REFERENCES end_user_erasure_workflows (operation_id)
+    ON DELETE CASCADE,
   environment         text NOT NULL CHECK (environment IN ('production', 'sandbox', 'control_plane')),
   step_name           text NOT NULL,
   status              text NOT NULL DEFAULT 'pending'

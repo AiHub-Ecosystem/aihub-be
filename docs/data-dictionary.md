@@ -29,7 +29,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | UserAccountStatusAudit              | auth        | 10      |
 | UserAccountErasureWorkflow          | auth        | 8       |
 | UserAccountErasureWorkflowStep      | auth        | 12      |
-| EndUserErasureWorkflow              | privacy     | 13      |
+| EndUserErasureWorkflow              | privacy     | 15      |
 | EndUserErasureStep                  | privacy     | 15      |
 | SandboxDispatchReservation          | gateway     | 8       |
 | SandboxAllowanceDefault             | gateway     | 2       |
@@ -488,6 +488,8 @@ Owner: `privacy`
 | completedAt    | DateTime?            | @map("completed_at") @db.Timestamptz(6)                     |
 | abandonActor   | String?              | @map("abandon_actor")                                       |
 | abandonReason  | String?              | @map("abandon_reason")                                      |
+| resumeActor    | String?              | @map("resume_actor")                                        |
+| resumeReason   | String?              | @map("resume_reason")                                       |
 | steps          | EndUserErasureStep[] |                                                             |
 
 ## EndUserErasureStep
