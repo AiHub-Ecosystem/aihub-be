@@ -10,7 +10,6 @@ import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastruct
 import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
-import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
 import { PostgresWritingPracticeAttemptRepository } from '@/modules/writing/grading/infrastructure/postgres-writing-practice-attempt.repository';
@@ -148,7 +147,7 @@ function vectorResult(vector: (typeof OBJECTIVE_VECTORS.objective)[number]) {
 
 interface PreparedCompletion {
   readonly exerciseId: string;
-  readonly write: (transaction: unknown) => Promise<void>;
+  readonly write: (transaction: unknown) => Promise<unknown>;
 }
 
 async function completionFor(
@@ -164,10 +163,9 @@ async function completionFor(
   });
   if (runHook) await hooks.beforeResultStored(result);
   return {
-    exerciseId: deriveWritingPracticeExerciseId(
-      owner,
-      sessionId,
-      exerciseIndex,
+    // The id is drawn by the hook, so read it back from the result it stamped.
+    exerciseId: String(
+      (result.data.meta as Record<string, unknown>)['exercise_id'],
     ),
     write: hooks.completionWrite(result),
   };
@@ -253,7 +251,8 @@ describe('writing practice exercises (real Postgres)', () => {
       providerResult('A different question.'),
       false,
     );
-    expect(divergent.exerciseId).toBe(prepared.exerciseId);
+    // Without the hook the id is drawn fresh; the stored row wins the race.
+    expect(divergent.exerciseId).not.toBe(prepared.exerciseId);
 
     await expect(
       completeWith('divergent-second', 'req-divergent-2', divergent),

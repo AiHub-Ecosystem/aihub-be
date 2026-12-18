@@ -2,10 +2,7 @@ import { AppError } from '@/common/errors/app-error';
 
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
-import {
-  deriveWritingPracticeExerciseId,
-  practiceExerciseContentEqual,
-} from './writing-practice-exercise-identity';
+import { practiceExerciseContentEqual } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
 
 const owner: WritingPracticeExerciseOwner = {
@@ -174,29 +171,54 @@ describe('WritingPracticeExerciseSnapshots', () => {
   });
 });
 
-describe('deriveWritingPracticeExerciseId', () => {
-  it('is deterministic for the same owner, session and index', () => {
-    const first = deriveWritingPracticeExerciseId(owner, 'session-a', 2);
-    const second = deriveWritingPracticeExerciseId(
-      { ...owner },
-      'SESSION-A',
-      2,
+describe('exercise identity', () => {
+  it('draws a UUID for a new exercise and keeps it on reopen', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+    const input = {
+      session_id: '11111111-1111-4111-8111-111111111111',
+      exercise_index: 1,
+    };
+    const first = providerResult();
+    const firstHooks = snapshots.hooksFor(owner, input);
+    await firstHooks.beforeResultStored?.(first);
+    const firstId = exerciseIdOf(first);
+    expect(firstId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
+    await firstHooks.completionWrite(first)(undefined);
 
-    expect(first).toBe(second);
-    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    const reopened = providerResult();
+    const reopenedHooks = snapshots.hooksFor(owner, input);
+    await reopenedHooks.beforeResultStored?.(reopened);
+    expect(exerciseIdOf(reopened)).toBe(firstId);
+    // The completion answers the envelope a replay serves, carrying the
+    // stored id.
+    await reopenedHooks.completionWrite(reopened)(undefined);
+    expect(exerciseIdOf(reopened)).toBe(firstId);
   });
 
-  it.each([
-    ['environment', { ...owner, environment: 'production' }, 'session-a', 2],
-    ['organization', { ...owner, organizationId: 'org_other' }, 'session-a', 2],
-    ['end user', { ...owner, endUserId: 'learner_43' }, 'session-a', 2],
-    ['session', owner, 'session-b', 2],
-    ['index', owner, 'session-a', 3],
-  ] as const)('changes with the %s', (_label, other, sessionId, index) => {
-    expect(deriveWritingPracticeExerciseId(other, sessionId, index)).not.toBe(
-      deriveWritingPracticeExerciseId(owner, 'session-a', 2),
-    );
+  it('converges on the stored id when two requests race', async () => {
+    const repository = new InMemoryWritingPracticeExerciseRepository();
+    const snapshots = new WritingPracticeExerciseSnapshots(repository);
+    const input = {
+      session_id: '22222222-2222-4222-8222-222222222222',
+      exercise_index: 1,
+    };
+    // Both hooks resolve before either stores, as two concurrent requests do.
+    const winner = providerResult();
+    const loser = providerResult();
+    const winnerHooks = snapshots.hooksFor(owner, input);
+    const loserHooks = snapshots.hooksFor(owner, input);
+    await winnerHooks.beforeResultStored?.(winner);
+    await loserHooks.beforeResultStored?.(loser);
+    const winnerId = exerciseIdOf(winner);
+    expect(exerciseIdOf(loser)).not.toBe(winnerId);
+
+    await winnerHooks.completionWrite(winner)(undefined);
+    await loserHooks.completionWrite(loser)(undefined);
+    expect(exerciseIdOf(loser)).toBe(winnerId);
+    expect(repository.snapshotById(winnerId)).toBeDefined();
   });
 });
 

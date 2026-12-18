@@ -1,5 +1,5 @@
 import { internalError } from '@/common/errors/app-error';
-import { canonicalJson } from '@/common/serialization/canonical-json';
+import { practiceExerciseContentEqual } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import type {
   WritingPracticeExerciseOwner,
   WritingPracticeExerciseRepositoryPort,
@@ -45,24 +45,20 @@ export class InMemoryWritingPracticeExerciseRepository
   insertSnapshot(
     _transaction: unknown,
     snapshot: WritingPracticeExerciseSnapshot,
-  ): Promise<void> {
-    const existing = this.byId.get(snapshot.exerciseId);
-    if (
-      existing !== undefined &&
-      (existing.environment !== snapshot.environment ||
-        existing.organizationId !== snapshot.organizationId ||
-        existing.endUserId !== snapshot.endUserId ||
-        existing.sessionId !== snapshot.sessionId ||
-        existing.exerciseIndex !== snapshot.exerciseIndex ||
-        canonicalJson(existing.meta) !== canonicalJson(snapshot.meta) ||
-        canonicalJson(existing.exercise) !== canonicalJson(snapshot.exercise))
-    ) {
-      throw internalError(
-        'stored practice exercise differs from the completed result',
-      );
+  ): Promise<string> {
+    const existing = this.byIdentity.get(
+      InMemoryWritingPracticeExerciseRepository.identityKey(snapshot),
+    );
+    if (existing !== undefined) {
+      if (!practiceExerciseContentEqual(existing, snapshot)) {
+        throw internalError(
+          'stored practice exercise differs from the completed result',
+        );
+      }
+      return Promise.resolve(existing.exerciseId);
     }
     this.insert(snapshot);
-    return Promise.resolve();
+    return Promise.resolve(snapshot.exerciseId);
   }
 
   private static identityKey(

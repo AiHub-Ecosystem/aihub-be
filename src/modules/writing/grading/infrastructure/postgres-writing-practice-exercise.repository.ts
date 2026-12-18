@@ -1,8 +1,8 @@
 import { internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import { canonicalJson } from '@/common/serialization/canonical-json';
 import type { Prisma, PrismaClient } from '@prisma-client/client';
 
+import { practiceExerciseContentEqual } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import type {
   WritingPracticeExerciseOwner,
   WritingPracticeExerciseRepositoryPort,
@@ -57,7 +57,7 @@ const INSERT_SNAPSHOT_SQL = `
     planned_types
   )
   VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)
-  ON CONFLICT (exercise_id) DO NOTHING
+  ON CONFLICT DO NOTHING
   RETURNING exercise_id
 `;
 
@@ -69,7 +69,7 @@ export class PostgresWritingPracticeExerciseRepository
   async insertSnapshot(
     transaction: unknown,
     snapshot: WritingPracticeExerciseSnapshot,
-  ): Promise<void> {
+  ): Promise<string> {
     const client = transaction as Prisma.TransactionClient;
     const inserted = await client.$queryRawUnsafe<{ exercise_id: string }[]>(
       INSERT_SNAPSHOT_SQL,
@@ -83,24 +83,37 @@ export class PostgresWritingPracticeExerciseRepository
       JSON.stringify(snapshot.exercise),
       JSON.stringify(snapshot.plannedTypes),
     );
-    if (inserted.length > 0) return;
-    const existing = await client.writingPracticeExercise.findUnique({
-      where: { exerciseId: snapshot.exerciseId },
+    const insertedRow = inserted[0];
+    if (insertedRow !== undefined) return insertedRow.exercise_id;
+    // A concurrent request stored this owner/session/index first: the unique
+    // owner-session constraint decided, and both callers answer with its id.
+    const existing = await client.writingPracticeExercise.findFirst({
+      where: {
+        environment: snapshot.environment,
+        organizationId: snapshot.organizationId,
+        endUserId: snapshot.endUserId,
+        sessionId: snapshot.sessionId,
+        exerciseIndex: snapshot.exerciseIndex,
+      },
     });
     if (
       existing === null ||
-      existing.environment !== snapshot.environment ||
-      existing.organizationId !== snapshot.organizationId ||
-      existing.endUserId !== snapshot.endUserId ||
-      existing.sessionId !== snapshot.sessionId ||
-      existing.exerciseIndex !== snapshot.exerciseIndex ||
-      canonicalJson(existing.meta) !== canonicalJson(snapshot.meta) ||
-      canonicalJson(existing.exercise) !== canonicalJson(snapshot.exercise)
+      !practiceExerciseContentEqual(
+        {
+          meta: isRecord(existing.meta) ? existing.meta : {},
+          exercise: Array.isArray(existing.exercise) ? existing.exercise : [],
+          plannedTypes: Array.isArray(existing.plannedTypes)
+            ? existing.plannedTypes
+            : [],
+        },
+        snapshot,
+      )
     ) {
       throw internalError(
         'stored practice exercise differs from the completed result',
       );
     }
+    return existing.exerciseId;
   }
 
   async findByOwnerAndSessionIndex(

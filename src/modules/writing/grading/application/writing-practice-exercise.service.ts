@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { AppError, internalError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
 import type { PracticeSessionExerciseResponse } from '@/contracts/writing/v2/exercises';
@@ -5,10 +7,7 @@ import {
   type WritingPracticeExerciseOwner,
   isWritingPracticeExerciseId,
 } from '@/modules/writing/grading/domain/writing-practice-exercise';
-import {
-  deriveWritingPracticeExerciseId,
-  practiceExerciseContentEqual,
-} from './writing-practice-exercise-identity';
+import { practiceExerciseContentEqual } from './writing-practice-exercise-identity';
 import type {
   WritingPracticeExerciseRepositoryPort,
   WritingPracticeExerciseSnapshot,
@@ -44,15 +43,22 @@ function practiceExerciseData(result: unknown): PracticeExerciseData {
 
 /**
  * The snapshot hooks for one practice-session creation (ADR-0254 decisions 3,
- * 7 and 8): assign the derived `exercise_id`, refuse a provider response that
- * diverges from the stored snapshot, and describe the row the idempotency
- * completion must write in the same transaction.
+ * 7 and 8, as amended by #2462): assign the drawn `exercise_id`, refuse a
+ * provider response that diverges from the stored snapshot, and describe the
+ * row the idempotency completion must write in the same transaction.
+ *
+ * The id is drawn, not derived from the owner/session/index tuple: a hash of
+ * API-key-derived values reads as a password hash to CodeQL, and nothing needs
+ * it recomputed -- a reopen names the stored id, and a concurrent completion
+ * finds the row through the owner-session unique constraint. The first
+ * request stores its UUID; a concurrent one inserts nothing, finds that row in
+ * the same transaction, and both answer with the stored id.
  */
 export interface WritingPracticeExerciseHooks {
   readonly beforeResultStored: (result: unknown) => Promise<void>;
   readonly completionWrite: (
     result: unknown,
-  ) => (transaction: unknown) => Promise<void>;
+  ) => (transaction: unknown) => Promise<unknown>;
 }
 
 export class WritingPracticeExerciseSnapshots {
@@ -66,20 +72,17 @@ export class WritingPracticeExerciseSnapshots {
   ): WritingPracticeExerciseHooks {
     const sessionId = input.session_id.toLowerCase();
     const exerciseIndex = input.exercise_index;
-    const exerciseId = deriveWritingPracticeExerciseId(
-      owner,
-      sessionId,
-      exerciseIndex,
-    );
+    let exerciseId: string | undefined;
     return {
       beforeResultStored: async (result: unknown): Promise<void> => {
-        const data = practiceExerciseData(result);
-        data.meta['exercise_id'] = exerciseId;
         const existing = await this.repository.findByOwnerAndSessionIndex(
           owner,
           sessionId,
           exerciseIndex,
         );
+        exerciseId = existing?.exerciseId ?? randomUUID();
+        const data = practiceExerciseData(result);
+        data.meta['exercise_id'] = exerciseId;
         if (
           existing !== undefined &&
           !practiceExerciseContentEqual(existing, {
@@ -99,7 +102,10 @@ export class WritingPracticeExerciseSnapshots {
       },
       completionWrite:
         (result: unknown) =>
-        async (transaction: unknown): Promise<void> => {
+        async (transaction: unknown): Promise<unknown> => {
+          if (exerciseId === undefined) {
+            throw internalError('practice exercise id was not assigned');
+          }
           const data = practiceExerciseData(result);
           const snapshot: WritingPracticeExerciseSnapshot = {
             ...owner,
@@ -110,7 +116,14 @@ export class WritingPracticeExerciseSnapshots {
             exercise: data.exercise,
             plannedTypes: data.planned_types,
           };
-          await this.repository.insertSnapshot(transaction, snapshot);
+          const storedId = await this.repository.insertSnapshot(
+            transaction,
+            snapshot,
+          );
+          // The stored body is what a replay serves, so it carries the id the
+          // row actually holds, not the one this request drew.
+          data.meta['exercise_id'] = storedId;
+          return result;
         },
     };
   }

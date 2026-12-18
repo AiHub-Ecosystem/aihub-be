@@ -18,12 +18,14 @@ export interface WritingPracticeExerciseRepositoryPort {
    * transaction. `transaction` is opaque here: the Postgres adapter receives
    * the idempotency completion's transaction client, the in-memory adapter
    * ignores it. An already-stored identical snapshot is success; different
-   * content for the same exercise refuses the write.
+   * content for the same exercise refuses the write. The returned id is the
+   * stored row's: the snapshot's own id, or the id of the row a concurrent
+   * request stored first for the same owner, session and index.
    */
   insertSnapshot(
     transaction: unknown,
     snapshot: WritingPracticeExerciseSnapshot,
-  ): Promise<void>;
+  ): Promise<string>;
   findByOwnerAndSessionIndex(
     owner: WritingPracticeExerciseOwner,
     sessionId: string,

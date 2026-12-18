@@ -8,7 +8,6 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
-import { deriveWritingPracticeExerciseId } from '@/modules/writing/grading/application/writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
@@ -111,11 +110,7 @@ const owner = {
 function seedShortWritingExercise(
   exercises: InMemoryWritingPracticeExerciseRepository,
 ): string {
-  const exerciseId = deriveWritingPracticeExerciseId(
-    owner,
-    '11111111-1111-4111-8111-111111111111',
-    1,
-  );
+  const exerciseId = '44444444-4444-4444-8444-444444444444';
   exercises.insert({
     ...owner,
     exerciseId,
@@ -262,11 +257,7 @@ describe('WritingExerciseController', () => {
       organizationId: 'org_acme',
       endUserId: 'learner_42',
     };
-    const exerciseId = deriveWritingPracticeExerciseId(
-      owner,
-      '11111111-1111-4111-8111-111111111111',
-      1,
-    );
+    const exerciseId = '55555555-5555-4555-8555-555555555555';
     exercises.insert({
       ...owner,
       exerciseId,

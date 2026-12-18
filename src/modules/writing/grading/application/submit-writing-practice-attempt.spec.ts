@@ -9,7 +9,6 @@ import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/gra
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import { RecordWritingPracticeGrade } from './record-writing-practice-grade';
 import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
-import { deriveWritingPracticeExerciseId } from './writing-practice-exercise-identity';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
 
 const owner: WritingPracticeExerciseOwner = {
@@ -18,7 +17,7 @@ const owner: WritingPracticeExerciseOwner = {
   endUserId: 'learner_42',
 };
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
-const EXERCISE_ID = deriveWritingPracticeExerciseId(owner, SESSION_ID, 1);
+const EXERCISE_ID = '66666666-6666-4666-8666-666666666666';
 
 function setup(
   exerciseType = 'gap_filling',
