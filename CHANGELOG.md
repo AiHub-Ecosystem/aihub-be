@@ -9,7 +9,7 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
-## [2.29.0] - 2026-12-18
+## [2.30.0] - 2026-12-18
 
 ### Added
 
