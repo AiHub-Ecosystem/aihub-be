@@ -48,6 +48,15 @@ describe('Speaking audio erasure', () => {
     await pool.end();
   });
 
+  // The audio tables have no foreign key to organizations, so
+  // resetIdentityTables' CASCADE cannot clear rows an earlier spec left
+  // behind; the assertion below reads the whole table.
+  beforeEach(async () => {
+    await pool.query(
+      'TRUNCATE TABLE speaking_audio_assets, speaking_audio_upload_intents',
+    );
+  });
+
   async function intent(
     organizationId: string,
     endUserId: string,
