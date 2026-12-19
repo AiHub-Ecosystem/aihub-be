@@ -1107,13 +1107,21 @@ security gate in #376.
    The request event also fences the upload from publishing again (#1206).
    From then on, completion, refresh, and lookup answer `NOT_FOUND` for the
    asset. A publisher that has already written the object removes it itself.
+   The command deletes every key a publication of the asset could have
+   written: the public key and the attempt's own generation key under
+   `writing-charts/<asset>/published/<generation>`, which is where a
+   publication writes before it copies to the public key.
    `publicationPending: true` means a publication began within the last 30
-   seconds and may still write the object. Rerun the same command after 30
-   seconds and expect `publicationPending: false`. If the edge serves the
-   object again after a run reported `origin: deleted` and
-   `publicationPending: false`, that is a new origin write, not propagation:
-   rerun the command and escalate. A stale edge copy instead shows up as
-   `propagationPending: true` on the run that deleted the origin object.
+   seconds, or an object write ended without a known outcome and may still
+   land at the origin, so the revocation cannot yet be reported complete.
+   Rerun the same command after 30 seconds and expect `publicationPending:
+false`. If the edge serves the object again after a run reported
+   `origin: deleted` and `publicationPending: false`, that is a new origin
+   write, not propagation: rerun the command and escalate. A stale edge copy
+   instead shows up as `propagationPending: true` on the run that deleted the
+   origin object. To tell the two apart, compare what the origin holds now
+   with an `s3.wispace.app` GET of the exact key: a key present at the origin
+   is a new write, a key absent there but served by the edge is propagation.
 
 5. The per-environment internal audit appends a request event before deletion,
    then a completion event with the result. It records asset ID, operator

@@ -295,6 +295,44 @@ describe('Writing chart publication after an operator revocation', () => {
     });
   });
 
+  it('keeps the accepted publication authoritative when an older attempt writes late', async () => {
+    // Audit v29 (#1206): A's client promise rejected while its origin write was
+    // pending; B then published. Each attempt writes its own key, so A's late
+    // write can only land on A's key, never on B's or the public one.
+    const bucket = new Bucket();
+    const { assetId } = await openUpload(bucket);
+    const keyA = `writing-charts/${assetId}/published/attempt-a`;
+    const keyB = `writing-charts/${assetId}/published/attempt-b`;
+    const publicKey = `writing-charts/${assetId}/published`;
+    bucket.published.add(keyB);
+    bucket.published.add(publicKey);
+
+    let finishAWrite: () => void = () => undefined;
+    bucket.holdOriginWrite = new Promise<void>((resolve) => {
+      finishAWrite = resolve;
+    });
+    bucket.rejectClientWrite = true;
+    const writeA = bucket.storage().publishObject(
+      {
+        environment: 'production',
+        stagingKey: `writing-charts/${assetId}/staging`,
+        publishedKey: keyA,
+        contentType: 'image/png',
+        bytes: new Uint8Array(CHART_PNG),
+      },
+      new AbortController().signal,
+    );
+    await expect(writeA).rejects.toThrow('connection reset after the write');
+
+    finishAWrite();
+    await bucket.originWriteSettled;
+
+    // A's late write left only A's own key; what B published is untouched.
+    expect(bucket.published.has(keyA)).toBe(true);
+    expect(bucket.published.has(keyB)).toBe(true);
+    expect(bucket.published.has(publicKey)).toBe(true);
+  });
+
   it('does not let an old release or mark replace a newer publication reservation', async () => {
     const bucket = new Bucket();
     const { assetId } = await openUpload(bucket);
