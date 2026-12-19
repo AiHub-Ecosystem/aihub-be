@@ -502,6 +502,29 @@ spend this permission. Only a **Verification Sign-in** spends it; a password
 reset, password change, operator disable or restore, or **Account closure**
 cancels it.
 
+<a id="email-verification-proof"></a>
+
+**Email Verification Proof**:
+The durable evidence that an **AIHUB User Account** accepted a **Verification
+Token** for its email, recorded on the account as `email_verified_at`. It is
+what makes an account eligible to be `active`: an operator disable preserves
+it, and a restore requires it. A status is not proof, because disabling
+collapses verified and unverified accounts into the same `disabled` state.
+_Avoid_: verified status, email confirmed flag
+
+**Unproven account**:
+A `disabled` **AIHUB User Account** that holds no **Email Verification Proof**.
+It cannot be restored to `active`; the operator recovery reopens verification
+instead, and only accepting a new **Verification Token** makes it provable.
+_Avoid_: unverified active account
+
+**Account recovery for verification**:
+The operator act that reopens a **disabled** **Unproven account** to
+`pending_verification` and queues one new verification email. It is the support
+path for an account whose verification history cannot be established, and it is
+separate from restore, which returns a proven account to `active`.
+_Avoid_: force restore, manual activation
+
 **Account closure**:
 The one-way act that ends an **AIHUB User Account**, stops sign-in, and ends
 every session. It begins **Account erasure**, which can finish after the account

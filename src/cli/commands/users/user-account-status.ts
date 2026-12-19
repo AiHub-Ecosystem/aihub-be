@@ -1,12 +1,24 @@
+import process from 'node:process';
 import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
+import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
+import { internalError } from '@/common/errors/app-error';
 import { postgresTimeoutKind } from '@/common/postgres/postgres-timeout-error';
+import {
+  type IssuedOpaqueToken,
+  OPAQUE_TOKEN_BINDINGS,
+  opaqueTokenIssuer,
+} from '@/common/security/opaque-token-issuer';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { createOperatorEmailOutbox } from '@/modules/auth/public/email-outbox';
 import { createOperatorUserAccountStatusRepository } from '@/modules/auth/public/user-account-status';
 import type {
   DisableUserAccountResult,
   InvalidateAllOneTimeTokensResult,
+  ReopenVerificationResult,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsResult,
+  UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
 
@@ -149,10 +161,202 @@ export async function runRestoreUserAccountCommand(
     );
     return result.kind;
   }
+  if (result.kind === 'unverified') {
+    emit(
+      `User Account ${result.username} (${result.userId}) has no Email Verification Proof and cannot be restored to active; nothing was recorded. Run user:resend-verification.`,
+    );
+    return result.kind;
+  }
 
   emit(
     `Restored User Account ${result.username} (${result.userId}) to active without restoring revoked sessions, and cancelled ${result.verificationSignIns} verification sign-ins; recorded as ${requestId}.`,
   );
+  return result.kind;
+}
+
+export interface ReopenVerificationCliInput {
+  readonly databaseUrl: string;
+  readonly user: string;
+  readonly actorUsername: string;
+  /** Mints the replacement Verification Token; defaults to the runtime's opaque issuer. */
+  readonly issueToken?: (now: Date) => IssuedOpaqueToken;
+  /**
+   * Whether accepting the token needs the registration password (ADR-0123).
+   * Defaults to `AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD`, like registration
+   * and resend, so recovery cannot hand out a weaker credential than they do.
+   */
+  readonly requiresPassword?: boolean;
+  readonly repository?: UserAccountStatusPort;
+  readonly emailOutbox?: EmailOutboxPort;
+  readonly emit?: (line: string) => void;
+  readonly now?: () => Date;
+}
+
+export type ReopenVerificationCliOutcome = ReopenVerificationResult['kind'];
+
+/**
+ * Opens the client, binds the Email Outbox the recovery needs, and runs the
+ * repository in one operator context. Unlike the other status commands, this
+ * one queues an email, so its composition takes the outbox secrets.
+ */
+async function prepareRecoveryCommand(
+  input: ReopenVerificationCliInput,
+): Promise<{
+  readonly repository: UserAccountStatusPort;
+  readonly emailOutbox: EmailOutboxPort;
+  readonly emit: (line: string) => void;
+}> {
+  const emit = input.emit ?? console.log;
+  if (input.repository !== undefined) {
+    if (input.emailOutbox === undefined) {
+      throw internalError('Verification recovery requires an Email Outbox');
+    }
+    return {
+      repository: input.repository,
+      emailOutbox: input.emailOutbox,
+      emit,
+    };
+  }
+
+  const prisma = await createOperatorAuthClient(input.databaseUrl);
+  const emailOutbox =
+    input.emailOutbox ??
+    createOperatorEmailOutbox(
+      prisma,
+      createCliRuntimeSecretProvider().getSnapshot().emailOutbox,
+    );
+  return {
+    emit,
+    emailOutbox,
+    repository: createOperatorUserAccountStatusRepository(prisma),
+  };
+}
+
+/**
+ * ADR-0272 recovery for a disabled account with no Email Verification Proof.
+ * The token is minted here; the repository reopens the account and queues its
+ * email in one transaction.
+ */
+export async function runReopenVerificationCommand(
+  input: ReopenVerificationCliInput,
+): Promise<ReopenVerificationCliOutcome> {
+  const { repository, emailOutbox, emit } = await prepareRecoveryCommand(input);
+  const tokenIssuer =
+    input.issueToken === undefined
+      ? opaqueTokenIssuer(
+          OPAQUE_TOKEN_BINDINGS.verification.prefix,
+          OPAQUE_TOKEN_BINDINGS.verification.ttlMs,
+        )
+      : { issue: input.issueToken };
+  const execution = await runOperatorCommand(
+    repository,
+    input.now,
+    async ({ requestId, occurredAt }) =>
+      // The same backlog gate registration and resend run: a 24-hour
+      // credential is not queued into an already congested outbox.
+      emailOutbox.withAdmission('verification_email', async () => {
+        const token = tokenIssuer.issue(occurredAt);
+        return repository.reopenVerification(
+          {
+            user: input.user,
+            actorUsername: input.actorUsername,
+            requestId,
+            occurredAt,
+            token,
+            requiresPassword:
+              input.requiresPassword ??
+              process.env['AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD'] ===
+                'true',
+          },
+          emailOutbox,
+        );
+      }),
+  );
+  const { result, context } = execution;
+  const requestId = context.requestId;
+
+  if (result.kind === 'user_not_found') {
+    emit(`User Account ${input.user} was not found.`);
+    return result.kind;
+  }
+  if (result.kind === 'actor_invalid') {
+    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
+    return result.kind;
+  }
+  if (result.kind === 'already_verified') {
+    emit(
+      `User Account ${result.username} (${result.userId}) already holds Email Verification Proof; use user:restore. Nothing was recorded.`,
+    );
+    return result.kind;
+  }
+  if (result.kind === 'not_disabled') {
+    emit(
+      `User Account ${result.username} (${result.userId}) is ${result.status}, not disabled, and cannot be reopened for verification; nothing was recorded.`,
+    );
+    return result.kind;
+  }
+  if (result.kind === 'identity_missing') {
+    emit(
+      `User Account ${result.username} (${result.userId}) has no password identity to send a verification email to; nothing was recorded.`,
+    );
+    return result.kind;
+  }
+  if (result.kind === 'email_suppressed') {
+    emit(
+      `The recipient's email budget refused a new verification email for User Account ${result.username} (${result.userId}); nothing was recorded.`,
+    );
+    return result.kind;
+  }
+
+  emit(
+    `Reopened verification for User Account ${result.username} (${result.userId}): it is pending_verification again and a new verification email was queued; recorded as ${requestId}.`,
+  );
+  return result.kind;
+}
+
+export interface VerificationReportCliInput {
+  readonly databaseUrl: string;
+  readonly actorUsername: string;
+  readonly limit?: number;
+  readonly repository?: UserAccountStatusPort;
+  readonly emit?: (line: string) => void;
+}
+
+export type VerificationReportCliOutcome = UnprovenActiveAccountsResult['kind'];
+
+/** The default page size; the report is bounded like every operator listing. */
+const VERIFICATION_REPORT_LIMIT = 200;
+
+/**
+ * Read-only report of the accounts an old restore left active without proof
+ * (ADR-0272). It prints only the opaque id and the public username.
+ */
+export async function runVerificationReportCommand(
+  input: VerificationReportCliInput,
+): Promise<VerificationReportCliOutcome> {
+  const { repository, emit } = await prepareStatusCommand(input);
+  const execution = await runOperatorCommand(repository, undefined, async () =>
+    repository.listUnprovenActiveAccounts({
+      actorUsername: input.actorUsername,
+      limit: input.limit ?? VERIFICATION_REPORT_LIMIT,
+    }),
+  );
+  const { result } = execution;
+
+  if (result.kind === 'actor_invalid') {
+    emit(`${input.actorUsername} is not an active AIHUB User Account.`);
+    return result.kind;
+  }
+  if (result.accounts.length === 0) {
+    emit('No active User Account is missing Email Verification Proof.');
+    return result.kind;
+  }
+  emit(
+    `${result.accounts.length} active User Accounts hold no Email Verification Proof:`,
+  );
+  for (const account of result.accounts) {
+    emit(`${account.userId} ${account.username}`);
+  }
   return result.kind;
 }
 

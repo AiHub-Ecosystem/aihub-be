@@ -103,6 +103,8 @@ describe('PostgresUserAccountClosureRepository', () => {
         actorSource: 'self_declared_operator',
         action: 'user_account.closed',
         reason: 'subject_request',
+        fromStatus: 'disabled',
+        toStatus: 'closed',
         requestId: 'req_close_01',
       },
     });

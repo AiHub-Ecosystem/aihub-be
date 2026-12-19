@@ -1,3 +1,8 @@
+import type {
+  EmailOutboxPort,
+  QueueEmailDeliveryRequestInput,
+} from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresUserAccountStatusRepository } from './postgres-user-account-status.repository';
 
@@ -165,6 +170,8 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['actorUserAccountId']).toBe(ACTOR_ID);
       expect(auditData['action']).toBe('user_account.disabled');
       expect(auditData['actorSource']).toBe('self_declared_operator');
+      expect(auditData['fromStatus']).toBe('active');
+      expect(auditData['toStatus']).toBe('disabled');
       expect(auditData['requestId']).toBe(REQUEST_ID);
       expect(auditData['occurredAt']).toBe(NOW);
 
@@ -284,11 +291,50 @@ describe('PostgresUserAccountStatusRepository', () => {
       },
     );
 
+    it('refuses to restore a disabled account with no Email Verification Proof', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+      ];
+      const repository = new PostgresUserAccountStatusRepository(
+        script.client(),
+      );
+
+      const result = await repository.restoreUserAccount({
+        user: TARGET_USERNAME,
+        actorUsername: ACTOR_USERNAME,
+        requestId: REQUEST_ID,
+        occurredAt: NOW,
+      });
+
+      expect(result).toEqual({
+        kind: 'unverified',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements).toHaveLength(2);
+    });
+
     it('restores user to active without reviving any session, in one transaction', async () => {
       const script = new ScriptedPrisma();
       script.inside = [
         [{ id: ACTOR_ID }],
-        [{ id: TARGET_USER_ID, username: TARGET_USERNAME, status: 'disabled' }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ],
         { id: TARGET_USER_ID, status: 'active' }, // userAccount.update
         { count: 2 }, // unused Verification Sign-ins
         { id: 'uasa_456' }, // userAccountStatusAudit.create
@@ -326,6 +372,228 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['userAccountId']).toBe(TARGET_USER_ID);
       expect(auditData['actorUserAccountId']).toBe(ACTOR_ID);
       expect(auditData['action']).toBe('user_account.restored');
+      expect(auditData['fromStatus']).toBe('disabled');
+      expect(auditData['toStatus']).toBe('active');
+    });
+  });
+
+  describe('reopenVerification', () => {
+    const TOKEN = {
+      id: 'evt_01J00000000000000000000001',
+      hash: 'a'.repeat(64),
+      raw: 'opaque-verification-token',
+      expiresAt: new Date('2026-11-09T12:00:00.000Z'),
+    };
+    const RESEND_INPUT = {
+      user: TARGET_USERNAME,
+      actorUsername: ACTOR_USERNAME,
+      requestId: REQUEST_ID,
+      occurredAt: NOW,
+      token: TOKEN,
+      requiresPassword: false,
+    };
+
+    function repositoryOver(
+      script: ScriptedPrisma,
+    ): PostgresUserAccountStatusRepository {
+      return new PostgresUserAccountStatusRepository(script.client());
+    }
+
+    it('reopens a disabled account without proof to pending verification and queues one verification email', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        { canonicalEmail: 'target@example.com' }, // authIdentity.findFirst
+        { id: TARGET_USER_ID, status: 'pending_verification' }, // userAccount.update
+        { count: 1 }, // emailVerificationToken.updateMany
+        { id: TOKEN.id }, // emailVerificationToken.create
+        { id: 'uasa_600' }, // userAccountStatusAudit.create
+      ];
+      const queued: QueueEmailDeliveryRequestInput[] = [];
+      const emailOutbox: EmailOutboxPort = {
+        ...UNUSED_EMAIL_OUTBOX,
+        queue: async (_transaction, request) => {
+          queued.push(request);
+          return 'edr_queued';
+        },
+      };
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        emailOutbox,
+      );
+
+      expect(result).toEqual({
+        kind: 'reopened',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.opened).toBe(1);
+      expect(
+        script.statements.every(({ transaction }) => transaction === 1),
+      ).toBe(true);
+
+      const transition = script.statements.find(
+        ({ name }) => name === 'userAccount.update',
+      );
+      if (transition === undefined) throw new Error('transition expected');
+      expect(transition.args[0]).toMatchObject({
+        where: { id: TARGET_USER_ID },
+        data: { status: 'pending_verification' },
+      });
+
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        kind: 'verification_email',
+        payload: {
+          email: 'target@example.com',
+          token: TOKEN.raw,
+          expiresAt: TOKEN.expiresAt.toISOString(),
+        },
+        credentialId: TOKEN.id,
+      });
+
+      const auditCreate = script.statements.find(
+        (s) => s.name === 'userAccountStatusAudit.create',
+      );
+      if (auditCreate === undefined) throw new Error('auditCreate expected');
+      const auditData = (
+        auditCreate.args[0] as { data: Record<string, unknown> }
+      ).data;
+      expect(auditData['action']).toBe('user_account.verification_reopened');
+      expect(auditData['fromStatus']).toBe('disabled');
+      expect(auditData['toStatus']).toBe('pending_verification');
+    });
+
+    it('reports a missing password identity instead of a missing account', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        null, // authIdentity.findFirst: no password identity
+      ];
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
+
+      expect(result).toEqual({
+        kind: 'identity_missing',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements.map(({ name }) => name)).not.toContain(
+        'userAccount.update',
+      );
+    });
+
+    it('changes nothing when the recipient email budget refuses', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        { canonicalEmail: 'target@example.com' },
+      ];
+      const emailOutbox: EmailOutboxPort = {
+        ...UNUSED_EMAIL_OUTBOX,
+        reserveAuthenticationEmailRecipient: async () => false,
+      };
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        emailOutbox,
+      );
+
+      expect(result).toEqual({
+        kind: 'email_suppressed',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements.map(({ name }) => name)).not.toContain(
+        'userAccount.update',
+      );
+    });
+
+    it('refuses an account that already holds Email Verification Proof', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ],
+      ];
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
+
+      expect(result).toEqual({
+        kind: 'already_verified',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements).toHaveLength(2);
+    });
+
+    it('refuses any other status', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'closed',
+            email_verified_at: null,
+          },
+        ],
+      ];
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
+
+      expect(result).toEqual({
+        kind: 'not_disabled',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+        status: 'closed',
+      });
     });
   });
 

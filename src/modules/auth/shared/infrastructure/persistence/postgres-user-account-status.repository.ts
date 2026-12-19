@@ -1,5 +1,8 @@
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import {
   disableDecision,
+  reopenVerificationDecision,
   restoreDecision,
 } from '@/modules/auth/shared/application/user-account-status.policy';
 import type {
@@ -7,12 +10,16 @@ import type {
   DisableUserAccountResult,
   InvalidateAllOneTimeTokensInput,
   InvalidateAllOneTimeTokensResult,
+  ReopenVerificationInput,
+  ReopenVerificationResult,
   RestoreUserAccountInput,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
   RevokeAllRefreshSessionsResult,
+  UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
   authQueryRows,
@@ -75,6 +82,8 @@ export class PostgresUserAccountStatusRepository
           userAccountId: target.id,
           actorUserAccountId: actorId,
           action: 'user_account.disabled',
+          fromStatus: target.status,
+          toStatus: 'disabled',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
@@ -97,7 +106,7 @@ export class PostgresUserAccountStatusRepository
       input,
       async (transaction, { actorId, target }) => {
         const { status } = target;
-        const decision = restoreDecision(status);
+        const decision = restoreDecision(status, target.emailVerifiedAt);
         if (decision === 'unchanged') {
           return {
             kind: 'unchanged',
@@ -111,6 +120,13 @@ export class PostgresUserAccountStatusRepository
             userId: target.id,
             username: target.username,
             status,
+          };
+        }
+        if (decision === 'unverified') {
+          return {
+            kind: 'unverified',
+            userId: target.id,
+            username: target.username,
           };
         }
 
@@ -129,6 +145,8 @@ export class PostgresUserAccountStatusRepository
           userAccountId: target.id,
           actorUserAccountId: actorId,
           action: 'user_account.restored',
+          fromStatus: status,
+          toStatus: 'active',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
@@ -141,6 +159,156 @@ export class PostgresUserAccountStatusRepository
         };
       },
     );
+  }
+
+  /**
+   * ADR-0272 recovery: a disabled account with no Email Verification Proof is
+   * reopened to pending verification and given one fresh Verification Token,
+   * whose email is queued in the same transaction, so the ordinary verify flow
+   * can prove the email. Nothing here marks the account verified; only
+   * consuming that token does.
+   */
+  async reopenVerification(
+    input: ReopenVerificationInput,
+    emailOutbox: EmailOutboxPort,
+  ): Promise<ReopenVerificationResult> {
+    return withLockedActorAndTarget(
+      this.client,
+      input,
+      async (transaction, { actorId, target }) => {
+        const decision = reopenVerificationDecision(
+          target.status,
+          target.emailVerifiedAt,
+        );
+        if (decision === 'refuse') {
+          return target.status !== 'disabled'
+            ? {
+                kind: 'not_disabled',
+                userId: target.id,
+                username: target.username,
+                status: target.status,
+              }
+            : {
+                kind: 'already_verified',
+                userId: target.id,
+                username: target.username,
+              };
+        }
+
+        // The address is read under the same lock the transition uses. No
+        // identity means there is nobody to mail, so the account keeps its
+        // state and the operator learns why.
+        const identity = await transaction.authIdentity.findFirst({
+          where: { userAccountId: target.id, provider: 'password' },
+          select: { canonicalEmail: true },
+        });
+        if (identity === null) {
+          return {
+            kind: 'identity_missing',
+            userId: target.id,
+            username: target.username,
+          };
+        }
+        // The same prologue every other verification email runs: recipient
+        // budget first, and a refused reservation changes nothing.
+        const { token } = input;
+        const reserved = await emailOutbox.reserveAuthenticationEmailRecipient(
+          createEmailDeliveryTransaction(transaction),
+          { email: identity.canonicalEmail, now: input.occurredAt },
+        );
+        if (!reserved) {
+          return {
+            kind: 'email_suppressed',
+            userId: target.id,
+            username: target.username,
+          };
+        }
+
+        await transaction.userAccount.update({
+          where: { id: target.id },
+          data: { status: 'pending_verification', updatedAt: input.occurredAt },
+        });
+        await transaction.emailVerificationToken.updateMany({
+          where: { userAccountId: target.id, consumedAt: null },
+          data: { consumedAt: input.occurredAt, consumedReason: 'superseded' },
+        });
+        await transaction.emailVerificationToken.create({
+          data: {
+            id: token.id,
+            userAccountId: target.id,
+            tokenHash: token.hash,
+            expiresAt: token.expiresAt,
+            createdAt: input.occurredAt,
+            browserBindingHash: null,
+            requiresPassword: input.requiresPassword,
+          },
+        });
+        await insertEmailDelivery(transaction, emailOutbox, {
+          kind: 'verification_email',
+          payload: {
+            email: identity.canonicalEmail,
+            token: token.raw,
+            expiresAt: token.expiresAt.toISOString(),
+          },
+          createdAt: input.occurredAt,
+          credentialId: token.id,
+        });
+        await recordStatusAudit(transaction, {
+          userAccountId: target.id,
+          actorUserAccountId: actorId,
+          action: 'user_account.verification_reopened',
+          fromStatus: target.status,
+          toStatus: 'pending_verification',
+          requestId: input.requestId,
+          occurredAt: input.occurredAt,
+        });
+
+        return {
+          kind: 'reopened',
+          userId: target.id,
+          username: target.username,
+        };
+      },
+    );
+  }
+
+  /**
+   * Read-only report of the legacy hole: accounts an old restore left active
+   * without ever proving their email (ADR-0272). Bounded and ordered so the
+   * operator sees one deterministic page; it writes nothing.
+   */
+  async listUnprovenActiveAccounts(input: {
+    readonly actorUsername: string;
+    readonly limit: number;
+  }): Promise<UnprovenActiveAccountsResult> {
+    try {
+      return await authTransaction(this.client, async (transaction) => {
+        const actorId = await findActiveActorId(
+          transaction,
+          input.actorUsername,
+        );
+        if (actorId === undefined) return { kind: 'actor_invalid' };
+
+        const rows = await authQueryRows<{ id: string; username: string }>(
+          transaction,
+          `SELECT id, username
+           FROM user_accounts
+           WHERE status = 'active' AND email_verified_at IS NULL
+           ORDER BY id
+           LIMIT $1`,
+          [input.limit],
+        );
+        return {
+          kind: 'listed',
+          accounts: rows.map((row) => ({
+            userId: row.id,
+            username: row.username,
+          })),
+        };
+      });
+    } catch (error) {
+      rethrowDatabaseFailure(error);
+    }
   }
 
   async revokeAllRefreshSessions(

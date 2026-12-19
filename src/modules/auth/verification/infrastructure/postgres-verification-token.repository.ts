@@ -255,7 +255,9 @@ export class PostgresVerificationTokenRepository
 
     const activated = await transaction.userAccount.updateMany({
       where: { id: accountId, status: 'pending_verification' },
-      data: { status: 'active', updatedAt: now },
+      // The proof lands with the activation, so no later status change can
+      // leave an account active without it (ADR-0272, #2216).
+      data: { status: 'active', emailVerifiedAt: now, updatedAt: now },
     });
     return activated.count > 0;
   }

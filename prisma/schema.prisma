@@ -518,6 +518,8 @@ model UserAccountStatusAudit {
   actorSource        String       @default("legacy_unknown") @map("actor_source")
   action             String
   reason             String?
+  fromStatus         String?      @map("from_status")
+  toStatus           String?      @map("to_status")
   requestId          String       @map("request_id")
   occurredAt         DateTime     @map("occurred_at") @db.Timestamptz(6)
   userAccount        UserAccount? @relation("target_status_audits", fields: [userAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1180,11 +1182,15 @@ model UndeliveredResponse {
 /// A person. Every identity record is scoped by its id.
 ///
 /// `CHECK` constraints on id, username, and status are owned by migration 0006.
+/// `email_verified_at` is the durable Email Verification Proof: it is set when
+/// a verification token activates the account and is never cleared by an
+/// operator status change (ADR-0272, #2216).
 /// @owner auth
 model UserAccount {
   id                String                      @id
   username          String                      @unique(map: "user_accounts_username_key")
   status            String
+  emailVerifiedAt   DateTime?                   @map("email_verified_at") @db.Timestamptz(6)
   createdAt         DateTime                    @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                    @map("updated_at") @db.Timestamptz(6)
   authIdentities    AuthIdentity[]

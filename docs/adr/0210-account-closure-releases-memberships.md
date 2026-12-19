@@ -1,6 +1,6 @@
 # ADR-0210: Account closure releases memberships in its own transaction
 
-- Status: Accepted; implemented by #650
+- Status: Accepted; implemented by #650. ADR-0272 amends decision 6: restore now also requires durable Email Verification Proof, not only a disabled status.
 - Date: 2026-11-30
 - Related issues: [#650](https://github.com/AiHub-Ecosystem/aihub-be/issues/650), [#651](https://github.com/AiHub-Ecosystem/aihub-be/issues/651), [#288](https://github.com/AiHub-Ecosystem/aihub-be/issues/288)
 - Amends: [ADR-0209](0209-user-account-closure.md), decisions 3, 6, and 8

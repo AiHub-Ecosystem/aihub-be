@@ -38,7 +38,7 @@ const FIND_ACTIVE_ACTOR_SQL = `
 `;
 
 const LOCK_USER_ACCOUNT_SQL = `
-  SELECT id, username, status
+  SELECT id, username, status, email_verified_at
   FROM user_accounts
   WHERE id = $1 OR username = $1
   FOR UPDATE
@@ -77,6 +77,8 @@ interface LockedTarget {
   readonly id: string;
   readonly username: string;
   readonly status: LocalAccountStatus;
+  /** The durable Email Verification Proof; NULL means the account never proved its email (ADR-0272). */
+  readonly emailVerifiedAt: Date | null;
 }
 
 /**
@@ -98,17 +100,23 @@ export async function lockActorAndTarget(
   const actorId = await findActiveActorId(transaction, input.actorUsername);
   if (actorId === undefined) return { kind: 'actor_invalid' };
   const row = (
-    await authQueryRows<{ id: string; username: string; status: string }>(
-      transaction,
-      LOCK_USER_ACCOUNT_SQL,
-      [input.user],
-    )
+    await authQueryRows<{
+      id: string;
+      username: string;
+      status: string;
+      email_verified_at: Date | null;
+    }>(transaction, LOCK_USER_ACCOUNT_SQL, [input.user])
   )[0];
   if (row === undefined) return { kind: 'user_not_found' };
   return {
     kind: 'found',
     actorId,
-    target: { ...row, status: accountStatus(row.status) },
+    target: {
+      id: row.id,
+      username: row.username,
+      status: accountStatus(row.status),
+      emailVerifiedAt: row.email_verified_at,
+    },
   };
 }
 
@@ -138,24 +146,40 @@ export async function withLockedActorAndTarget<T>(
   }
 }
 
+type StatusAuditTransition = {
+  readonly userAccountId: string;
+  readonly actorUserAccountId: string;
+  readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
+  readonly action:
+    | 'user_account.disabled'
+    | 'user_account.restored'
+    | 'user_account.closed'
+    | 'user_account.verification_reopened';
+  readonly reason?: UserAccountClosureReason;
+  /** The status the act found and the status it wrote; required for every per-account act (ADR-0272). */
+  readonly fromStatus: LocalAccountStatus;
+  readonly toStatus: LocalAccountStatus;
+  readonly requestId: string;
+  readonly occurredAt: Date;
+};
+
+type GlobalStatusAudit = {
+  readonly userAccountId: null;
+  readonly actorUserAccountId: string;
+  readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
+  readonly action:
+    | 'refresh_session.revoked_all'
+    | 'one_time_token.invalidated_all';
+  readonly requestId: string;
+  readonly occurredAt: Date;
+};
+
 export async function recordStatusAudit(
   transaction: AuthTransactionClient,
-  input: {
-    readonly userAccountId: string | null;
-    readonly actorUserAccountId: string;
-    readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
-    readonly action:
-      | 'user_account.disabled'
-      | 'user_account.restored'
-      | 'user_account.closed'
-      | 'refresh_session.revoked_all'
-      | 'one_time_token.invalidated_all';
-    readonly reason?: UserAccountClosureReason;
-    readonly requestId: string;
-    readonly occurredAt: Date;
-  },
+  input: StatusAuditTransition | GlobalStatusAudit,
 ): Promise<void> {
   const auditId = `uasa_${ulid()}`;
+  const transition = 'fromStatus' in input ? input : undefined;
   await transaction.userAccountStatusAudit.create({
     data: {
       id: auditId,
@@ -163,7 +187,9 @@ export async function recordStatusAudit(
       actorUserAccountId: input.actorUserAccountId,
       actorSource: input.actorSource ?? 'self_declared_operator',
       action: input.action,
-      reason: input.reason ?? null,
+      reason: transition?.reason ?? null,
+      fromStatus: transition?.fromStatus ?? null,
+      toStatus: transition?.toStatus ?? null,
       requestId: input.requestId,
       occurredAt: input.occurredAt,
     },

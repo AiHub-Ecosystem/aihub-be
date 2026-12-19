@@ -4,6 +4,7 @@ import type {
   CloseOwnAccountTransactionResult,
 } from '@/modules/auth/accounts/application/close-own-account.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import type {
   CloseUserAccountInput,
   CloseUserAccountResult,
@@ -87,6 +88,7 @@ export class PostgresUserAccountClosureRepository
             actorSource: 'self_declared_operator',
             requestId: input.requestId,
             occurredAt: input.occurredAt,
+            fromStatus: target.status,
           },
           input.reason,
         );
@@ -191,6 +193,7 @@ export class PostgresUserAccountClosureRepository
             actorSource: 'authenticated_user',
             requestId: input.requestId,
             occurredAt,
+            fromStatus: 'active',
           },
           'subject_request',
         );
@@ -214,10 +217,16 @@ export class PostgresUserAccountClosureRepository
 
   private async closeLockedAccount(
     transaction: AuthTransactionClient,
-    input: ReleaseClosingAccountMembershipsInput,
+    input: ReleaseClosingAccountMembershipsInput & {
+      readonly fromStatus: LocalAccountStatus;
+    },
     reason: UserAccountClosureReason,
   ) {
-    const release = await this.releaseMemberships(transaction, input);
+    const { fromStatus, ...membershipRelease } = input;
+    const release = await this.releaseMemberships(
+      transaction,
+      membershipRelease,
+    );
     if (release.kind === 'sole_owner') return release;
     await transaction.userAccount.update({
       where: { id: input.userAccountId },
@@ -229,9 +238,11 @@ export class PostgresUserAccountClosureRepository
       input.occurredAt,
     );
     await recordStatusAudit(transaction, {
-      ...input,
+      ...membershipRelease,
       reason,
       action: 'user_account.closed',
+      fromStatus,
+      toStatus: 'closed',
     });
     return {
       kind: 'closed',

@@ -1,24 +1,32 @@
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
   InvalidateAllOneTimeTokensInput,
   InvalidateAllOneTimeTokensResult,
+  ReopenVerificationInput,
+  ReopenVerificationResult,
   RestoreUserAccountInput,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
   RevokeAllRefreshSessionsResult,
+  UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import {
   runDisableUserAccountCommand,
   runInvalidateAllOneTimeTokensCommand,
+  runReopenVerificationCommand,
   runRestoreUserAccountCommand,
   runRevokeAllRefreshSessionsCommand,
+  runVerificationReportCommand,
 } from './user-account-status';
 
 class UserAccountStatusFake implements UserAccountStatusPort {
   disableCalls: DisableUserAccountInput[] = [];
   restoreCalls: RestoreUserAccountInput[] = [];
+  reopenCalls: ReopenVerificationInput[] = [];
   revokeAllCalls: RevokeAllRefreshSessionsInput[] = [];
   invalidateAllCalls: InvalidateAllOneTimeTokensInput[] = [];
   closed = false;
@@ -53,6 +61,11 @@ class UserAccountStatusFake implements UserAccountStatusPort {
       verificationTokens: 5,
       invitations: 2,
     },
+    private readonly reopenResult: ReopenVerificationResult = {
+      kind: 'reopened',
+      userId: 'usr_target',
+      username: 'targetuser',
+    },
   ) {}
 
   async disableUserAccount(
@@ -67,6 +80,18 @@ class UserAccountStatusFake implements UserAccountStatusPort {
   ): Promise<RestoreUserAccountResult> {
     this.restoreCalls.push(input);
     return this.restoreResult;
+  }
+
+  async reopenVerification(
+    input: ReopenVerificationInput,
+    _emailOutbox: EmailOutboxPort,
+  ): Promise<ReopenVerificationResult> {
+    this.reopenCalls.push(input);
+    return this.reopenResult;
+  }
+
+  async listUnprovenActiveAccounts(): Promise<UnprovenActiveAccountsResult> {
+    return { kind: 'listed', accounts: [] };
   }
 
   async revokeAllRefreshSessions(
@@ -264,6 +289,180 @@ describe('closed and unverified accounts', () => {
     expect(lines[0]).toBe(
       'User Account targetuser (usr_target) is pending_verification, not disabled, and cannot be restored; nothing was recorded.',
     );
+  });
+
+  it('refuses to restore a disabled account with no Email Verification Proof', async () => {
+    const lines: string[] = [];
+    const outcome = await runRestoreUserAccountCommand({
+      databaseUrl: 'postgres://unused',
+      user: 'targetuser',
+      actorUsername: 'operator_alice',
+      repository: new UserAccountStatusFake(undefined, {
+        kind: 'unverified',
+        userId: 'usr_target',
+        username: 'targetuser',
+      }),
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('unverified');
+    expect(lines[0]).toBe(
+      'User Account targetuser (usr_target) has no Email Verification Proof and cannot be restored to active; nothing was recorded. Run user:resend-verification.',
+    );
+  });
+});
+
+describe('runReopenVerificationCommand', () => {
+  const issued = {
+    id: 'evt_01J00000000000000000000001',
+    raw: 'opaque-verification-token',
+    hash: 'a'.repeat(64),
+    expiresAt: new Date('2026-11-09T12:00:00.000Z'),
+  };
+  const input = {
+    databaseUrl: 'postgres://unused',
+    user: 'targetuser',
+    actorUsername: 'operator_alice',
+    issueToken: () => issued,
+  };
+
+  it('reopens verification and reports the request ID', async () => {
+    const repository = new UserAccountStatusFake();
+    const lines: string[] = [];
+    const outcome = await runReopenVerificationCommand({
+      ...input,
+      repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('reopened');
+    expect(repository.reopenCalls).toHaveLength(1);
+    expect(repository.reopenCalls[0]).toMatchObject({
+      token: {
+        id: issued.id,
+        hash: issued.hash,
+        raw: issued.raw,
+        expiresAt: issued.expiresAt,
+      },
+    });
+    expect(repository.closed).toBe(true);
+    expect(lines[0]).toMatch(
+      /Reopened verification for User Account targetuser \(usr_target\): it is pending_verification again and a new verification email was queued; recorded as req_/,
+    );
+  });
+
+  it('carries the verification-password requirement into the token', async () => {
+    const repository = new UserAccountStatusFake();
+    await runReopenVerificationCommand({
+      ...input,
+      repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
+      requiresPassword: true,
+      emit: () => undefined,
+    });
+
+    expect(repository.reopenCalls[0]?.requiresPassword).toBe(true);
+  });
+
+  it('refuses an account that already holds proof', async () => {
+    const repository = new UserAccountStatusFake(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        kind: 'already_verified',
+        userId: 'usr_target',
+        username: 'targetuser',
+      },
+    );
+    const lines: string[] = [];
+    const outcome = await runReopenVerificationCommand({
+      ...input,
+      repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('already_verified');
+    expect(lines[0]).toBe(
+      'User Account targetuser (usr_target) already holds Email Verification Proof; use user:restore. Nothing was recorded.',
+    );
+  });
+
+  it('refuses any other status', async () => {
+    const repository = new UserAccountStatusFake(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        kind: 'not_disabled',
+        userId: 'usr_target',
+        username: 'targetuser',
+        status: 'closed',
+      },
+    );
+    const lines: string[] = [];
+    const outcome = await runReopenVerificationCommand({
+      ...input,
+      repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('not_disabled');
+    expect(lines[0]).toBe(
+      'User Account targetuser (usr_target) is closed, not disabled, and cannot be reopened for verification; nothing was recorded.',
+    );
+  });
+});
+
+describe('runVerificationReportCommand', () => {
+  it('lists active accounts without proof and closes the repository', async () => {
+    const repository = new UserAccountStatusFake();
+    repository.listUnprovenActiveAccounts = async () => ({
+      kind: 'listed',
+      accounts: [
+        { userId: 'usr_a', username: 'alice' },
+        { userId: 'usr_b', username: 'bob' },
+      ],
+    });
+    const lines: string[] = [];
+    const outcome = await runVerificationReportCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'operator_alice',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('listed');
+    expect(lines).toEqual([
+      '2 active User Accounts hold no Email Verification Proof:',
+      'usr_a alice',
+      'usr_b bob',
+    ]);
+    expect(repository.closed).toBe(true);
+  });
+
+  it('says so when none are found', async () => {
+    const repository = new UserAccountStatusFake();
+    repository.listUnprovenActiveAccounts = async () => ({
+      kind: 'listed',
+      accounts: [],
+    });
+    const lines: string[] = [];
+    await runVerificationReportCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'operator_alice',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(lines).toEqual([
+      'No active User Account is missing Email Verification Proof.',
+    ]);
   });
 });
 

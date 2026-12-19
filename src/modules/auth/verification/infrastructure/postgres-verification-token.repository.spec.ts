@@ -147,6 +147,39 @@ describe('PostgresVerificationTokenRepository', () => {
     expect(allArgs(script)).not.toContain(refreshToken.hash);
   });
 
+  it('records the Email Verification Proof when a pending account is activated', async () => {
+    const script = new ScriptedPrisma();
+    script.inside = [
+      [{ id: USER_ID, status: 'pending_verification' }],
+      [openToken({ consumed_at: null, consumed_reason: null })],
+      { count: 1 }, // emailVerificationToken.updateMany
+      { count: 1 }, // userAccount.updateMany
+    ];
+
+    await expect(
+      repositoryOver(script).consumeVerificationToken({
+        tokenHash: input.tokenHash,
+        signInSession: {
+          kind: 'refresh',
+          token: refreshToken,
+          issuedAt: input.now,
+        },
+        now: input.now,
+      }),
+    ).resolves.toEqual({ kind: 'verified' });
+
+    // The proof is durable evidence on the account, not a property of the
+    // token, which disable and closure consume: restore reads it later.
+    const activation = script.statements.find(
+      ({ name }) => name === 'userAccount.updateMany',
+    );
+    if (activation === undefined) throw new Error('activation expected');
+    expect(activation.args[0]).toMatchObject({
+      where: { id: USER_ID, status: 'pending_verification' },
+      data: { status: 'active', emailVerifiedAt: input.now },
+    });
+  });
+
   it('commits the Verification Sign-in claim and its Refresh Session in one transaction', async () => {
     const script = new ScriptedPrisma();
     script.inside = [
