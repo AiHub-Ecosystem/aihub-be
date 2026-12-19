@@ -1,5 +1,8 @@
 import { LogicalReplicationService } from 'pg-logical-replication';
 
+import { EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
+import { RECONNECT_DELAY_MS } from './email-outbox-wal.admission';
+
 import {
   events,
   ACKED_LSN,
@@ -17,6 +20,69 @@ describe('email outbox WAL standby-status heartbeat', () => {
   const ctx = new HeartbeatTestContext();
   registerHeartbeatLifecycle(ctx);
 
+  it.each([
+    { stage: 'authentication', description: 'authentication' },
+    { stage: 'settings-query', description: 'sender-timeout setup query' },
+  ])('bounds a stalled WAL $description and retries', async ({ stage }) => {
+    if (stage === 'authentication')
+      ctx.harness.hangingAuthenticationAttempts = 1;
+    else ctx.harness.hangingSenderTimeoutQueryAttempts = 1;
+    ctx.harness.begin();
+    await pumpUntil(
+      () =>
+        ctx.harness.clients.length === 1 &&
+        (stage === 'authentication'
+          ? ctx.harness.client.connectCalls === 1
+          : ctx.harness.senderTimeoutReads === 1),
+    );
+    const failedClient = ctx.harness.client;
+    expect(failedClient.connectionTimeoutMillis).toBe(
+      EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
+    );
+    expect(ctx.harness.senderTimeoutQueryTimeouts).toEqual(
+      stage === 'settings-query' ? [EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS] : [],
+    );
+
+    await jest.advanceTimersByTimeAsync(
+      EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS - 1,
+    );
+    await pump();
+    expect(
+      events(ctx.errors, 'email_outbox_wal_connection_failed'),
+    ).toHaveLength(0);
+    expect(ctx.harness.clients).toHaveLength(1);
+    expect(ctx.harness.queuedIdsCalls).toHaveLength(0);
+
+    await jest.advanceTimersByTimeAsync(1);
+    await pumpUntil(
+      () =>
+        events(ctx.errors, 'email_outbox_wal_connection_failed').length === 1,
+    );
+    await pumpUntil(() => failedClient.ended);
+    expect(jest.getTimerCount()).toBe(1);
+    expect(ctx.harness.clients).toHaveLength(1);
+    expect(failedClient.started).toBe(false);
+    expect(ctx.harness.queuedIdsCalls).toHaveLength(0);
+
+    await jest.advanceTimersByTimeAsync(RECONNECT_DELAY_MS - 1);
+    await pump();
+    expect(ctx.harness.clients).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await pumpUntil(
+      () => ctx.harness.clients.length === 2 && ctx.harness.client.started,
+    );
+    await pumpUntil(() => ctx.harness.queuedIdsCalls.length > 0);
+    const expectedQueryReads = stage === 'settings-query' ? 2 : 1;
+    expect(ctx.harness.senderTimeoutQueryTimeouts).toEqual(
+      Array.from(
+        { length: expectedQueryReads },
+        () => EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
+      ),
+    );
+    expect(ctx.harness.clients[1]?.connectionTimeoutMillis).toBe(
+      EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
+    );
+  });
   async function deliverWithFailingAcknowledge(
     mode: 'false' | 'throw',
   ): Promise<void> {
@@ -92,9 +158,6 @@ describe('email outbox WAL standby-status heartbeat', () => {
     expect(jest.getTimerCount()).toBe(1);
 
     await ctx.reconnect();
-    await pumpUntil(
-      () => ctx.harness.clients.length === 2 && ctx.harness.client.started,
-    );
     await jest.advanceTimersByTimeAsync(2_000);
     await pump();
     expect(ctx.harness.clients[1]?.connection.acks).toEqual([ACKED_LSN]);

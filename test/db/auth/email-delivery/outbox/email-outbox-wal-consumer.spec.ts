@@ -449,6 +449,7 @@ describe('email outbox WAL consumer', () => {
     });
     sender.delays.set(slowId, 5_000);
     await startConsumer();
+    const confirmedBeforeDisconnect = await confirmedLsn();
     // One provider call is in flight, for five seconds, when the reconnect starts.
     expect(await waitFor(() => sender.received.has(slowId), 5_000)).toBe(true);
     await pool.query(
@@ -456,6 +457,8 @@ describe('email outbox WAL consumer', () => {
        WHERE slot_name = $1`,
       [walSlot],
     );
+    expect(await waitFor(async () => !(await slotActive()), 5_000)).toBe(true);
+    expect(await confirmedLsn()).toBe(confirmedBeforeDisconnect);
 
     // The reset becomes eligible while the consumer is reconnecting.
     let resetId = '';
@@ -477,6 +480,12 @@ describe('email outbox WAL consumer', () => {
       backlog.every((row) => row.status === 'queued' && row.attempts === 1),
     ).toBe(true);
     expect(new Set(sender.idempotencyKeys)).toEqual(new Set([slowId, resetId]));
+    expect(sender.idempotencyKeys.filter((id) => id === slowId)).toHaveLength(
+      1,
+    );
+    expect(sender.idempotencyKeys.filter((id) => id === resetId)).toHaveLength(
+      1,
+    );
 
     // Once the one-minute retry delay passes, the backlog drains through the
     // provider, each request handed off once.
@@ -491,6 +500,9 @@ describe('email outbox WAL consumer', () => {
     expect(drained).toBe(true);
     expect(sender.idempotencyKeys).toHaveLength(452);
     expect(new Set(sender.idempotencyKeys).size).toBe(452);
+    expect(
+      await waitFor(() => acknowledgedPast(confirmedBeforeDisconnect), 5_000),
+    ).toBe(true);
   }, 240_000);
 
   it('keeps one sender through sender-timeout windows while admission backpressure holds', async () => {
