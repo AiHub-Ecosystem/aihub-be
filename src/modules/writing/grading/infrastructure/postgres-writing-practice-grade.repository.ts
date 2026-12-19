@@ -151,6 +151,8 @@ export class PostgresWritingPracticeGradeRepository
     // Known limit: created_at is the INSERT time (clock_timestamp()), not the
     // commit time, so two racing successes can order differently from their
     // commits. The boundary check above still excludes the later commit.
+    // No ORDER BY on purpose: the domain owns which grade wins
+    // (selectNewestGrade), so the store returns candidates in any order.
     const rows = await client.writingPracticeGrade.findMany({
       where: {
         environment: owner.environment,
@@ -158,7 +160,6 @@ export class PostgresWritingPracticeGradeRepository
         endUserId: owner.endUserId,
         exerciseId,
       },
-      orderBy: [{ createdAt: 'desc' }, { gradeId: 'desc' }],
       select: {
         gradeId: true,
         questionNo: true,

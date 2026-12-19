@@ -32,6 +32,21 @@ function newest(left: CandidateGrade, right: CandidateGrade): CandidateGrade {
   return right.gradeId > left.gradeId ? right : left;
 }
 
+/**
+ * The newest of these grades (ADR-0254 decision 16): latest commit time,
+ * ties broken by the greatest grade ID. This is the one owner of the
+ * ordering; a store returns candidates in any order.
+ */
+export function selectNewestGrade(
+  grades: readonly CandidateGrade[],
+): CandidateGrade | undefined {
+  let selected: CandidateGrade | undefined;
+  for (const grade of grades) {
+    selected = selected === undefined ? grade : newest(selected, grade);
+  }
+  return selected;
+}
+
 function succeeded(grade: CandidateGrade): boolean {
   return grade.outcome === 'succeeded' && grade.score !== null;
 }
@@ -54,28 +69,19 @@ export function verifyShortWritingAttempt(
   for (const questionNo of questionNumbers) {
     const key = String(questionNo);
     const answerHash = answerHashes[key];
-    let newestMatch: CandidateGrade | undefined;
-    let newestSuccess: CandidateGrade | undefined;
-    if (answerHash !== undefined) {
-      for (const grade of grades) {
-        if (
-          grade.questionNo !== questionNo ||
-          grade.answerSha256 !== answerHash
-        ) {
-          continue;
-        }
-        newestMatch =
-          newestMatch === undefined ? grade : newest(newestMatch, grade);
-        if (succeeded(grade)) {
-          newestSuccess =
-            newestSuccess === undefined ? grade : newest(newestSuccess, grade);
-        }
-      }
-    }
+    const matching =
+      answerHash === undefined
+        ? []
+        : grades.filter(
+            (grade) =>
+              grade.questionNo === questionNo &&
+              grade.answerSha256 === answerHash,
+          );
+    const newestSuccess = selectNewestGrade(matching.filter(succeeded));
     if (newestSuccess !== undefined && newestSuccess.score !== null) {
       selectedGradeIds[key] = newestSuccess.gradeId;
       scores.push(newestSuccess.score);
-    } else if (newestMatch === undefined) {
+    } else if (matching.length === 0) {
       reasons[key] = 'missing_grade';
     } else {
       reasons[key] = 'grade_failed';

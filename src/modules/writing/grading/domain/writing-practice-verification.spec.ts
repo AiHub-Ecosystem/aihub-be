@@ -1,5 +1,6 @@
 import {
   type CandidateGrade,
+  selectNewestGrade,
   verifyShortWritingAttempt,
 } from './writing-practice-verification';
 
@@ -188,5 +189,25 @@ describe('verifyShortWritingAttempt', () => {
     );
 
     expect(result.aggregateTenths).toBe(tenths);
+  });
+});
+
+describe('selectNewestGrade', () => {
+  it('returns undefined for no candidates', () => {
+    expect(selectNewestGrade([])).toBeUndefined();
+  });
+
+  it('picks the latest commit time regardless of input order', () => {
+    const older = grade({ gradeId: 'older', createdAt: new Date(0) });
+    const newer = grade({ gradeId: 'newer', createdAt: new Date(2) });
+    expect(selectNewestGrade([older, newer])).toBe(newer);
+    expect(selectNewestGrade([newer, older])).toBe(newer);
+  });
+
+  it('breaks a timestamp tie by the greatest grade ID', () => {
+    const a = grade({ gradeId: 'grade-a' });
+    const b = grade({ gradeId: 'grade-b' });
+    expect(selectNewestGrade([a, b])).toBe(b);
+    expect(selectNewestGrade([b, a])).toBe(b);
   });
 });
