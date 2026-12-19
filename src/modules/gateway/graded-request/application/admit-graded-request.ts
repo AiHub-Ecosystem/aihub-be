@@ -150,7 +150,5 @@ export function gradedAdmissionRefusal(
       );
     case 'quota':
       return quotaExceededError(now(), organizationId);
-    case 'production_access':
-      return productionAccessRequired();
   }
 }

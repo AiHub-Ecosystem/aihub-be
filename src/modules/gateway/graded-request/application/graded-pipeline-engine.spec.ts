@@ -254,7 +254,9 @@ describe('GradedPipelineEngine', () => {
     });
     expect(count).not.toHaveBeenCalled();
     expect(consume).not.toHaveBeenCalled();
-    expect(context.prepareInput).not.toHaveBeenCalled();
+    // The body is parsed once only to look for a confirmed completed replay,
+    // as at the quota stage; nothing was dispatched.
+    expect(context.prepareInput).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Sandbox grading for a zero-quota Organization', async () => {
@@ -442,6 +444,9 @@ describe('GradedPipelineEngine', () => {
         authenticated: {
           ...pipelineContext().authenticated,
           environment: testCase.environment,
+          ...(testCase.label === 'zero quota'
+            ? { monthlyRequestQuota: 0 }
+            : {}),
         },
       });
 

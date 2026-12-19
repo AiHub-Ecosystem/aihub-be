@@ -30,7 +30,6 @@ import {
   type AdmitGradedRequestInput,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
-  hasNoProductionAccess,
   productionAccessRequired,
 } from './admit-graded-request';
 import { findCompletedWritingReplay } from './completed-writing-replay';
@@ -225,26 +224,38 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       );
       context.onRateLimitStanding?.(decision.rate);
       if (decision.kind === 'refused') {
-        if (decision.stage === 'concurrency') {
-          recordRejected('concurrency');
-          throw concurrencyLimited(decision.retryAfterMs);
+        // The gate's refusal union includes `production_access`, which the
+        // public refusal mapping does not know; everything else maps as before.
+        switch (decision.stage) {
+          case 'concurrency':
+            recordRejected('concurrency');
+            throw concurrencyLimited(decision.retryAfterMs);
+          case 'production_access':
+            throw productionAccessRequired();
+          case 'rate_limit':
+            context.markAdmission();
+            recordRejected('rate_limit');
+            throw gradedAdmissionRefusal(
+              { stage: 'rate_limit', retryAfterMs: decision.retryAfterMs },
+              authenticated.organizationId,
+              () => this.now(),
+            );
+          case 'retry_budget':
+            context.markAdmission();
+            throw gradedAdmissionRefusal(
+              { stage: 'retry_budget', retryAfterMs: decision.retryAfterMs },
+              authenticated.organizationId,
+              () => this.now(),
+            );
+          case 'quota':
+            context.markAdmission();
+            recordRejected('quota');
+            throw gradedAdmissionRefusal(
+              { stage: 'quota', quota: decision.quota },
+              authenticated.organizationId,
+              () => this.now(),
+            );
         }
-        if (decision.stage === 'rate_limit') {
-          context.markAdmission();
-          recordRejected('rate_limit');
-        } else if (decision.stage === 'retry_budget') {
-          context.markAdmission();
-        } else if (decision.stage === 'production_access') {
-          throw productionAccessRequired();
-        } else {
-          context.markAdmission();
-          recordRejected('quota');
-        }
-        throw gradedAdmissionRefusal(
-          decision,
-          authenticated.organizationId,
-          () => this.now(),
-        );
       }
 
       metering.addEvidence({ quotaTracked: policy.quotaTracked });
