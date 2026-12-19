@@ -6,10 +6,12 @@ import { ulid } from 'ulid';
 
 import { PostgresUserAccountRepository } from '@/modules/auth/accounts/infrastructure/postgres-user-account.repository';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { ARGON2ID_DUMMY_HASH } from '@/modules/auth/local-credentials/application/argon2id-parameters';
 import { PostgresPasswordResetTokenRepository } from '@/modules/auth/password-reset/infrastructure/postgres-password-reset-token.repository';
 import { PostgresUserAccountStatusRepository } from '@/modules/auth/shared/infrastructure/persistence/postgres-user-account-status.repository';
 import { ALLOW_ALL_AUTH_RATE_LIMITER } from '@/modules/auth/testing/stubs/allow-all-auth-rate-limiter';
 import { PostgresUserAccessTokenRevocationRepository } from '@/modules/auth/user-access-tokens/infrastructure/postgres-user-access-token-revocation.repository';
+import { PostgresVerificationTokenRepository } from '@/modules/auth/verification/infrastructure/postgres-verification-token.repository';
 import type {
   UserAccessTokenVerifierPort,
   VerifiedUserAccessToken,
@@ -91,20 +93,37 @@ beforeEach(async () => {
 describe('User Account status and session revocation against PostgreSQL (Issue #367)', () => {
   async function seedAccount(
     username: string,
-    status: 'active' | 'disabled' = 'active',
+    status: 'active' | 'disabled' | 'pending_verification' = 'active',
+    options: {
+      readonly emailVerified?: boolean;
+      readonly email?: string;
+    } = {},
   ): Promise<string> {
     const id = `usr_${ulid()}`;
     await pool.query(
-      `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $4)`,
-      [id, username, status, NOW],
+      `INSERT INTO user_accounts (id, username, status, email_verified_at, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $5)`,
+      [id, username, status, options.emailVerified === true ? NOW : null, NOW],
     );
+    if (options.email !== undefined) {
+      await pool.query(
+        `INSERT INTO auth_identities (
+           id, user_account_id, provider, canonical_email, password_hash,
+           created_at, updated_at
+         ) VALUES ($1, $2, 'password', $3, $4, $5, $5)`,
+        [`auth_${ulid()}`, id, options.email, ARGON2ID_DUMMY_HASH, NOW],
+      );
+    }
     return id;
   }
 
   it('disables account, revokes all sessions/tokens in 1 tx, refuses next Bearer and refresh, records audit, and preserves residual window on restore', async () => {
     const operatorId = await seedAccount('operator_alice', 'active');
-    const targetUserId = await seedAccount('target_bob', 'active');
+    // The account proved its email before an operator ever touched it: the
+    // durable proof is what restore reads, not the status a disable overwrote.
+    const targetUserId = await seedAccount('target_bob', 'active', {
+      emailVerified: true,
+    });
 
     // Seed Refresh Session
     const refresh = newRefreshToken();
@@ -549,5 +568,158 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
     ).rows[0];
     expect(audit?.user_account_id).toBeNull();
     expect(audit?.actor).toBe(operatorId);
+  });
+
+  it('refuses to restore a disabled account with no Email Verification Proof and records the transition it saw', async () => {
+    const operatorId = await seedAccount('operator_alice', 'active');
+    // Disabled by the operator path: the pending status it overwrote is gone.
+    const targetUserId = await seedAccount(
+      'target_carol',
+      'pending_verification',
+    );
+    const disableResult = await statusRepository.disableUserAccount({
+      user: 'target_carol',
+      actorUsername: 'operator_alice',
+      requestId: 'req_disable_02',
+      occurredAt: NOW,
+    });
+    expect(disableResult.kind).toBe('disabled');
+
+    const restoreResult = await statusRepository.restoreUserAccount({
+      user: 'target_carol',
+      actorUsername: 'operator_alice',
+      requestId: 'req_restore_02',
+      occurredAt: new Date(NOW.getTime() + 1000),
+    });
+    expect(restoreResult).toEqual({
+      kind: 'unverified',
+      userId: targetUserId,
+      username: 'target_carol',
+    });
+
+    const account = (
+      await pool.query<{ status: string; email_verified_at: Date | null }>(
+        'SELECT status, email_verified_at FROM user_accounts WHERE id = $1',
+        [targetUserId],
+      )
+    ).rows[0];
+    expect(account?.status).toBe('disabled');
+    expect(account?.email_verified_at).toBeNull();
+
+    const audits = (
+      await pool.query<{
+        action: string;
+        from_status: string | null;
+        to_status: string | null;
+        actor: string;
+      }>(
+        `SELECT action, from_status, to_status, actor_user_account_id AS actor
+         FROM user_account_status_audits WHERE user_account_id = $1 ORDER BY occurred_at`,
+        [targetUserId],
+      )
+    ).rows;
+    expect(audits).toEqual([
+      {
+        action: 'user_account.disabled',
+        from_status: 'pending_verification',
+        to_status: 'disabled',
+        actor: operatorId,
+      },
+    ]);
+  });
+
+  it('reopens a disabled unverified account for verification, mails one link, and activates it on verify', async () => {
+    await seedAccount('operator_alice', 'active');
+    const targetUserId = await seedAccount('target_dana', 'disabled', {
+      email: 'dana@example.com',
+    });
+
+    const queued: unknown[] = [];
+    const emailOutbox: EmailOutboxPort = {
+      withAdmission: async (_kind, op) => op(),
+      reserveAuthenticationEmailRecipient: async () => true,
+      queue: async (_transaction, request) => {
+        queued.push(request);
+        return 'edr_queued';
+      },
+      withdraw: async () => undefined,
+    };
+    const recoveryRepository = new PostgresUserAccountStatusRepository(
+      client,
+      emailOutbox,
+    );
+
+    const tokenId = `evt_${ulid()}`;
+    const tokenHash = createHash('sha256')
+      .update(randomBytes(32))
+      .digest('hex');
+    const result = await recoveryRepository.reopenVerification({
+      user: 'target_dana',
+      actorUsername: 'operator_alice',
+      requestId: 'req_reopen_01',
+      occurredAt: NOW,
+      tokenId,
+      tokenHash,
+      tokenRaw: 'opaque-verification-token',
+      tokenExpiresAt: new Date(NOW.getTime() + DAY),
+    });
+    expect(result).toEqual({
+      kind: 'reopened',
+      userId: targetUserId,
+      username: 'target_dana',
+    });
+
+    const reopened = (
+      await pool.query<{ status: string }>(
+        'SELECT status FROM user_accounts WHERE id = $1',
+        [targetUserId],
+      )
+    ).rows[0];
+    expect(reopened?.status).toBe('pending_verification');
+    expect(queued).toHaveLength(1);
+
+    const audit = (
+      await pool.query<{
+        action: string;
+        from_status: string;
+        to_status: string;
+      }>(
+        `SELECT action, from_status, to_status FROM user_account_status_audits
+         WHERE user_account_id = $1 AND action = 'user_account.verification_reopened'`,
+        [targetUserId],
+      )
+    ).rows[0];
+    expect(audit).toEqual({
+      action: 'user_account.verification_reopened',
+      from_status: 'disabled',
+      to_status: 'pending_verification',
+    });
+
+    // The mailed link is the ordinary verify flow: consuming it activates the
+    // account and leaves the durable proof restore later reads.
+    const verificationTokens = new PostgresVerificationTokenRepository(
+      client,
+      emailOutbox,
+    );
+    await expect(
+      verificationTokens.consumeVerificationToken({
+        tokenHash,
+        signInSession: {
+          kind: 'refresh',
+          token: newRefreshToken(),
+          issuedAt: new Date(NOW.getTime() + 2000),
+        },
+        now: new Date(NOW.getTime() + 2000),
+      }),
+    ).resolves.toEqual({ kind: 'verified' });
+
+    const verified = (
+      await pool.query<{ status: string; email_verified_at: Date | null }>(
+        'SELECT status, email_verified_at FROM user_accounts WHERE id = $1',
+        [targetUserId],
+      )
+    ).rows[0];
+    expect(verified?.status).toBe('active');
+    expect(verified?.email_verified_at).not.toBeNull();
   });
 });

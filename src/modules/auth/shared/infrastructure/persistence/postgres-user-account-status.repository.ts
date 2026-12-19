@@ -1,5 +1,8 @@
+import { internalError } from '@/common/errors/app-error';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   disableDecision,
+  reopenVerificationDecision,
   restoreDecision,
 } from '@/modules/auth/shared/application/user-account-status.policy';
 import type {
@@ -7,12 +10,15 @@ import type {
   DisableUserAccountResult,
   InvalidateAllOneTimeTokensInput,
   InvalidateAllOneTimeTokensResult,
+  ReopenVerificationInput,
+  ReopenVerificationResult,
   RestoreUserAccountInput,
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
   RevokeAllRefreshSessionsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
   authQueryRows,
@@ -42,6 +48,8 @@ export class PostgresUserAccountStatusRepository
     private readonly client: AuthRepositoryClient & {
       close?(): Promise<void>;
     },
+    /** Only the recovery act queues email; every other status act needs none. */
+    private readonly emailOutbox?: EmailOutboxPort,
   ) {}
 
   async disableUserAccount(
@@ -75,6 +83,8 @@ export class PostgresUserAccountStatusRepository
           userAccountId: target.id,
           actorUserAccountId: actorId,
           action: 'user_account.disabled',
+          fromStatus: target.status,
+          toStatus: 'disabled',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
@@ -97,7 +107,7 @@ export class PostgresUserAccountStatusRepository
       input,
       async (transaction, { actorId, target }) => {
         const { status } = target;
-        const decision = restoreDecision(status);
+        const decision = restoreDecision(status, target.emailVerifiedAt);
         if (decision === 'unchanged') {
           return {
             kind: 'unchanged',
@@ -111,6 +121,13 @@ export class PostgresUserAccountStatusRepository
             userId: target.id,
             username: target.username,
             status,
+          };
+        }
+        if (decision === 'unverified') {
+          return {
+            kind: 'unverified',
+            userId: target.id,
+            username: target.username,
           };
         }
 
@@ -129,6 +146,8 @@ export class PostgresUserAccountStatusRepository
           userAccountId: target.id,
           actorUserAccountId: actorId,
           action: 'user_account.restored',
+          fromStatus: status,
+          toStatus: 'active',
           requestId: input.requestId,
           occurredAt: input.occurredAt,
         });
@@ -138,6 +157,101 @@ export class PostgresUserAccountStatusRepository
           userId: target.id,
           username: target.username,
           verificationSignIns,
+        };
+      },
+    );
+  }
+
+  /**
+   * ADR-0272 recovery: a disabled account with no Email Verification Proof is
+   * reopened to pending verification and given one fresh Verification Token,
+   * whose email is queued in the same transaction, so the ordinary verify flow
+   * can prove the email. Nothing here marks the account verified; only
+   * consuming that token does.
+   */
+  async reopenVerification(
+    input: ReopenVerificationInput,
+  ): Promise<ReopenVerificationResult> {
+    const emailOutbox = this.emailOutbox;
+    if (emailOutbox === undefined) {
+      throw internalError(
+        'Verification recovery requires the Email Outbox composition',
+      );
+    }
+    return withLockedActorAndTarget(
+      this.client,
+      input,
+      async (transaction, { actorId, target }) => {
+        const decision = reopenVerificationDecision(
+          target.status,
+          target.emailVerifiedAt,
+        );
+        if (decision === 'refuse') {
+          return target.status !== 'disabled'
+            ? {
+                kind: 'not_disabled',
+                userId: target.id,
+                username: target.username,
+                status: target.status,
+              }
+            : {
+                kind: 'already_verified',
+                userId: target.id,
+                username: target.username,
+              };
+        }
+
+        // The address is read under the same lock the transition uses: a
+        // missing identity means no email can be sent, so nothing changes.
+        const identity = await transaction.authIdentity.findFirst({
+          where: { userAccountId: target.id, provider: 'password' },
+          select: { canonicalEmail: true },
+        });
+        if (identity === null) return { kind: 'user_not_found' };
+
+        await transaction.userAccount.update({
+          where: { id: target.id },
+          data: { status: 'pending_verification', updatedAt: input.occurredAt },
+        });
+        await transaction.emailVerificationToken.updateMany({
+          where: { userAccountId: target.id, consumedAt: null },
+          data: { consumedAt: input.occurredAt, consumedReason: 'superseded' },
+        });
+        await transaction.emailVerificationToken.create({
+          data: {
+            id: input.tokenId,
+            userAccountId: target.id,
+            tokenHash: input.tokenHash,
+            expiresAt: input.tokenExpiresAt,
+            createdAt: input.occurredAt,
+            browserBindingHash: null,
+            requiresPassword: false,
+          },
+        });
+        await insertEmailDelivery(transaction, emailOutbox, {
+          kind: 'verification_email',
+          payload: {
+            email: identity.canonicalEmail,
+            token: input.tokenRaw,
+            expiresAt: input.tokenExpiresAt.toISOString(),
+          },
+          createdAt: input.occurredAt,
+          credentialId: input.tokenId,
+        });
+        await recordStatusAudit(transaction, {
+          userAccountId: target.id,
+          actorUserAccountId: actorId,
+          action: 'user_account.verification_reopened',
+          fromStatus: target.status,
+          toStatus: 'pending_verification',
+          requestId: input.requestId,
+          occurredAt: input.occurredAt,
+        });
+
+        return {
+          kind: 'reopened',
+          userId: target.id,
+          username: target.username,
         };
       },
     );

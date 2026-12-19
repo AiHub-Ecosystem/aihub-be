@@ -290,6 +290,12 @@ const restoreUserAccountDescriptor = cliRunnerDescriptor(
   'runRestoreUserAccountCommand',
   'restore user account command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runReopenVerificationCommand>} */
+const reopenVerificationDescriptor = cliRunnerDescriptor(
+  'commands/users/user-account-status',
+  'runReopenVerificationCommand',
+  'reopen verification command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>} */
 const revokeAllRefreshSessionsDescriptor = cliRunnerDescriptor(
   'commands/users/user-account-status',
@@ -411,6 +417,11 @@ async function runDisableUserAccount(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRestoreUserAccountCommand>[0]} input */
 async function runRestoreUserAccount(input) {
   return runCliCommand(restoreUserAccountDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runReopenVerificationCommand>[0]} input */
+async function runReopenVerification(input) {
+  return runCliCommand(reopenVerificationDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
@@ -1423,6 +1434,31 @@ async function userAccountStatusCommand(options, status) {
   }
 }
 
+// ADR-0272 recovery: a disabled account with no Email Verification Proof is
+// reopened to pending verification and mailed a fresh verification link.
+/** @param {CliOptions} options */
+async function userResendVerificationCommand(options) {
+  const user = requiredOption(options, 'user');
+  const actorUsername = requiredOption(options, 'actor');
+  const safety = await prepareOperatorMutation(
+    'user:resend-verification',
+    options,
+  );
+  if (safety?.previewed === true) return;
+
+  const outcome = await runReopenVerification({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    user,
+    actorUsername,
+  });
+  if (outcome === 'user_not_found' || outcome === 'actor_invalid') {
+    usageError();
+  }
+  if (outcome === 'already_verified' || outcome === 'not_disabled') {
+    throw new Error('user:resend-verification refused; nothing was changed');
+  }
+}
+
 const CLOSURE_REASONS = new Set(['subject_request', 'operator_decision']);
 
 // Account closure is terminal (ADR-0209, ADR-0210). `--reason` says why:
@@ -2277,6 +2313,10 @@ async function main() {
   }
   if (command === 'user:restore') {
     await userAccountStatusCommand(options, 'active');
+    return;
+  }
+  if (command === 'user:resend-verification') {
+    await userResendVerificationCommand(options);
     return;
   }
   if (command === 'user:close') {

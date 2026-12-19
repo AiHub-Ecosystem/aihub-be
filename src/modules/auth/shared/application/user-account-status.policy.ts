@@ -15,10 +15,17 @@ export function disableDecision(status: LocalAccountStatus): StatusActDecision {
 /**
  * Restore reverses a disable and nothing else: a `pending_verification`
  * account has not proven its email, and restoring it would skip that proof.
+ * A disabled account is restorable only when it holds Email Verification
+ * Proof: status alone is not evidence, since a disable collapses verified
+ * and unverified accounts alike (ADR-0272, #2216).
  */
-export function restoreDecision(status: LocalAccountStatus): StatusActDecision {
+export function restoreDecision(
+  status: LocalAccountStatus,
+  emailVerifiedAt: Date | null,
+): 'apply' | 'unchanged' | 'refuse' | 'unverified' {
   if (status === 'active') return 'unchanged';
-  return status === 'disabled' ? 'apply' : 'refuse';
+  if (status !== 'disabled') return 'refuse';
+  return emailVerifiedAt === null ? 'unverified' : 'apply';
 }
 
 export type CloseDecision = 'close' | 'unchanged' | 'refuse_own_account';
@@ -33,4 +40,17 @@ export function closeDecision(target: {
 }): CloseDecision {
   if (target.isActor) return 'refuse_own_account';
   return target.status === 'closed' ? 'unchanged' : 'close';
+}
+
+/**
+ * The recovery path for a disabled account with no Email Verification Proof:
+ * only such an account is reopened to pending verification, where the ordinary
+ * resend and verify flow can prove the email. An account that already holds
+ * proof belongs to restore, and a closed one is terminal (ADR-0272).
+ */
+export function reopenVerificationDecision(
+  status: LocalAccountStatus,
+  emailVerifiedAt: Date | null,
+): 'apply' | 'refuse' {
+  return status === 'disabled' && emailVerifiedAt === null ? 'apply' : 'refuse';
 }

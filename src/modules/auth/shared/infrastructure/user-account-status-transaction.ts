@@ -38,7 +38,7 @@ const FIND_ACTIVE_ACTOR_SQL = `
 `;
 
 const LOCK_USER_ACCOUNT_SQL = `
-  SELECT id, username, status
+  SELECT id, username, status, email_verified_at
   FROM user_accounts
   WHERE id = $1 OR username = $1
   FOR UPDATE
@@ -77,6 +77,8 @@ interface LockedTarget {
   readonly id: string;
   readonly username: string;
   readonly status: LocalAccountStatus;
+  /** The durable Email Verification Proof; NULL means the account never proved its email (ADR-0272). */
+  readonly emailVerifiedAt: Date | null;
 }
 
 /**
@@ -98,17 +100,23 @@ export async function lockActorAndTarget(
   const actorId = await findActiveActorId(transaction, input.actorUsername);
   if (actorId === undefined) return { kind: 'actor_invalid' };
   const row = (
-    await authQueryRows<{ id: string; username: string; status: string }>(
-      transaction,
-      LOCK_USER_ACCOUNT_SQL,
-      [input.user],
-    )
+    await authQueryRows<{
+      id: string;
+      username: string;
+      status: string;
+      email_verified_at: Date | null;
+    }>(transaction, LOCK_USER_ACCOUNT_SQL, [input.user])
   )[0];
   if (row === undefined) return { kind: 'user_not_found' };
   return {
     kind: 'found',
     actorId,
-    target: { ...row, status: accountStatus(row.status) },
+    target: {
+      id: row.id,
+      username: row.username,
+      status: accountStatus(row.status),
+      emailVerifiedAt: row.email_verified_at,
+    },
   };
 }
 
@@ -148,9 +156,13 @@ export async function recordStatusAudit(
       | 'user_account.disabled'
       | 'user_account.restored'
       | 'user_account.closed'
+      | 'user_account.verification_reopened'
       | 'refresh_session.revoked_all'
       | 'one_time_token.invalidated_all';
     readonly reason?: UserAccountClosureReason;
+    /** The status the act found and the status it wrote; both are required for the three per-account acts (ADR-0272). */
+    readonly fromStatus?: LocalAccountStatus;
+    readonly toStatus?: LocalAccountStatus;
     readonly requestId: string;
     readonly occurredAt: Date;
   },
@@ -164,6 +176,8 @@ export async function recordStatusAudit(
       actorSource: input.actorSource ?? 'self_declared_operator',
       action: input.action,
       reason: input.reason ?? null,
+      fromStatus: input.fromStatus ?? null,
+      toStatus: input.toStatus ?? null,
       requestId: input.requestId,
       occurredAt: input.occurredAt,
     },
