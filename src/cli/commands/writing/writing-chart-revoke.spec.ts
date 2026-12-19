@@ -155,6 +155,23 @@ describe('runWritingChartRevokeCommand', () => {
     }
   });
 
+  it('deletes the known keys and reports failure when the generation listing fails', async () => {
+    const { input, storage, deletePublishedObjectIfPresent } = setup();
+    Object.assign(storage, {
+      listPublishedKeysUnder: jest
+        .fn()
+        .mockRejectedValue(new Error('listing unavailable')),
+    });
+
+    await expect(runWritingChartRevokeCommand(input)).resolves.toMatchObject({
+      origin: 'failed',
+    });
+
+    expect(deletePublishedObjectIfPresent).toHaveBeenCalledWith(
+      expect.objectContaining({ publishedKey: PUBLISHED_KEY }),
+    );
+  });
+
   it('deletes only the selected tier key, probes separately, and stores safe audit metadata', async () => {
     const {
       input,

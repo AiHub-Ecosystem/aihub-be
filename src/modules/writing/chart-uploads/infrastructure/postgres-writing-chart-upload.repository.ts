@@ -320,9 +320,8 @@ export class PostgresWritingChartUploadRepository
       owner.organizationId,
       async (client) => {
         await lockWritingChart(client, advisoryKey(owner, 'publications'));
-        const status = (await isRevoked(client, owner.assetId))
-          ? 'rejected'
-          : 'open';
+        const revoked = await isRevoked(client, owner.assetId);
+        const status = revoked ? 'rejected' : 'open';
         await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(owner),
@@ -337,6 +336,20 @@ export class PostgresWritingChartUploadRepository
             ...(unresolved ? { publicationUnresolvedAt: new Date() } : {}),
           },
         });
+        if (unresolved && revoked) {
+          // A revoke may have moved this attempt's row to `rejected` while its
+          // write was still in flight; the update above then matches nothing,
+          // but the unknown write still needs its marker. The row is not
+          // reopened.
+          await client.writingChartUpload.updateMany({
+            where: {
+              ...ownerWhere(owner),
+              status: 'rejected',
+              publicationStartedAt,
+            },
+            data: { publicationUnresolvedAt: new Date() },
+          });
+        }
       },
     );
   }
