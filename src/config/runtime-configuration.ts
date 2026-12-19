@@ -272,14 +272,6 @@ const fields = {
   AIHUB_DEVELOPMENT_HOST: { kind: 'string', format: 'hostname' },
   AIHUB_SANDBOX_HOST: { kind: 'string', format: 'hostname' },
   AIHUB_SANDBOX_ORG_IDS: { kind: 'string' },
-  AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: {
-    kind: 'number',
-    defaultValue: 100,
-    minValue: 1,
-    // organizations.monthly_request_quota is a Postgres Int (Int4); a value
-    // past this bound would boot fine and fail every self-serve creation.
-    maxValue: 2_147_483_647,
-  },
   DATABASE_URL: {
     kind: 'string',
     secret: true,
@@ -563,7 +555,6 @@ const runtimeFieldGroups = defineRuntimeFieldGroups({
     'AIHUB_SANDBOX_ORG_IDS',
   ],
   connections: [
-    'AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA',
     'AIHUB_POSTGRES_POOL_MAX_RUNTIME',
     'AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE',
     'AIHUB_POSTGRES_POOL_MAX_CONTROL_PLANE_READ',

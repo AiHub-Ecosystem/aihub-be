@@ -2121,6 +2121,13 @@ are not.
 
 ### Monthly request quota
 
+A new Self-serve Organization starts with a Production monthly request quota of
+`0`, which means no Production access: every Production graded request answers
+`403 PRODUCTION_ACCESS_REQUIRED` (`retryable: false`) until AIHUB enables it.
+Sandbox grading is unaffected, so build and test there first, then contact
+AIHUB to enable Production access. This refusal is separate from an exhausted
+quota and is never retried automatically.
+
 When your Organization has a monthly request quota, AIHUB refuses graded
 requests with `429 QUOTA_EXCEEDED` once the month's usage reaches it. That
 refusal protects you and AIHUB on a best-effort basis. Requests already in
@@ -2244,6 +2251,7 @@ separate table below.
 |  401 | `INVALID_USER_IDENTITY`            | Declared User ID breaks the rule, or the Signed User Assertion failed verification or was already used                                                                                                       | Declared: fix the value. Signed: mint a fresh assertion; check issuer, `kid`, and JWKS                             |
 |  403 | `FORBIDDEN`                        | Key lacks the scope for this operation                                                                                                                                                                       | Ask your Organization owner or AIHUB support to enable the scope and issue an appropriate key                      |
 |  403 | `ENVIRONMENT_NOT_ALLOWED`          | Key is not valid for this environment                                                                                                                                                                        | Use the key issued for that environment                                                                            |
+|  403 | `PRODUCTION_ACCESS_REQUIRED`       | The Organization has no Production access (its monthly request quota is `0`; a new Self-serve Organization starts this way, `retryable: false`)                                                              | Grade in Sandbox, or contact AIHUB to enable Production access                                                     |
 |  404 | `NOT_FOUND`                        | No such route, or a method the route does not accept; a v2 stored-result ID is unknown or belongs to another End-User                                                                                        | Check path and method; for v2 reads, verify the ID and User Identity                                               |
 |  409 | `IDEMPOTENCY_CONFLICT`             | Writing reused a key with a different body, or an identical Writing request is still running                                                                                                                 | Different body: use a new key; in-flight request: wait for `Retry-After`, then retry the same key and body         |
 |  409 | `WRITING_SESSION_CONFLICT`         | A Writing practice-session request changes the selected error or task, or skips beyond the next unplanned exercise                                                                                           | Use the session's original task and error code and request an index within the plan or the next index              |

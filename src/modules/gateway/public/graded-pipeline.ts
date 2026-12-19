@@ -10,6 +10,7 @@ export {
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  productionAccessRequired,
   type AdmitGradedRequestInput,
 } from '@/modules/gateway/graded-request/application/admit-graded-request';
 export {

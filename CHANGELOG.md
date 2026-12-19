@@ -9,6 +9,19 @@ such as `` `PRECONDITION_FAILED` ``, under `Added` in the dated entry that
 introduced it. `pnpm check:api-compatibility` refuses a release that leaves one
 out.
 
+## [2.31.0] - 2026-12-19
+
+### Added
+
+- A Production graded request from an Organization whose monthly request quota
+  is `0` now answers `403 PRODUCTION_ACCESS_REQUIRED` (non-retryable) instead
+  of `429 QUOTA_EXCEEDED`: a zero quota means the Organization has no
+  Production access until AIHUB enables it, so waiting does not help. A new
+  Self-serve Organization starts this way, and Sandbox grading is unchanged
+  (#370, ADR-0271).
+
+- `PRODUCTION_ACCESS_REQUIRED`
+
 ## [2.30.0] - 2026-12-18
 
 ### Added
@@ -39,6 +52,17 @@ again.
   being erased (ADR-0231, #2259). The matching `/v1` change ships as 1.31.0.
 
 - `END_USER_ERASURE_IN_PROGRESS`
+
+## [1.32.0] - 2026-12-19
+
+### Added
+
+- A Production graded request from an Organization whose monthly request quota
+  is `0` now answers `403 PRODUCTION_ACCESS_REQUIRED` (non-retryable) instead
+  of `429 QUOTA_EXCEEDED`; a new Self-serve Organization starts with no
+  Production access, and Sandbox grading is unchanged (#370, ADR-0271).
+
+- `PRODUCTION_ACCESS_REQUIRED`
 
 ## [1.31.0] - 2026-12-17
 

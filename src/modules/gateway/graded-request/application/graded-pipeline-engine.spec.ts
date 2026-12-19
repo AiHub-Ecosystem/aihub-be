@@ -233,6 +233,47 @@ describe('GradedPipelineEngine', () => {
     });
   });
 
+  it('refuses a zero-quota Production Organization before reservations or admission', async () => {
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const count = jest.fn(async () => 0);
+    const context = pipelineContext();
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+    });
+
+    await expect(
+      engine.execute({
+        ...context,
+        authenticated: { ...context.authenticated, monthlyRequestQuota: 0 },
+      }),
+    ).rejects.toMatchObject({
+      code: 'PRODUCTION_ACCESS_REQUIRED',
+      httpStatus: 403,
+      retryable: false,
+    });
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(context.prepareInput).not.toHaveBeenCalled();
+  });
+
+  it('keeps Sandbox grading for a zero-quota Organization', async () => {
+    const count = jest.fn(async () => 0);
+    const context = pipelineContext();
+    const { engine } = engineWith({ reservations: { count } });
+
+    await engine.execute({
+      ...context,
+      authenticated: {
+        ...context.authenticated,
+        environment: 'sandbox',
+        monthlyRequestQuota: 0,
+      },
+    });
+
+    expect(count).not.toHaveBeenCalled();
+  });
+
   it('admits as quota-unverified when the reservation count is unavailable', async () => {
     const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
     const { engine } = engineWith({

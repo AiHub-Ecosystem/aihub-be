@@ -22,20 +22,18 @@ export interface CreatedOrganization {
 }
 
 /**
- * Self-serve Organizations start with every currently available capability;
- * the hard-stopped quota still caps usage under the default commercial terms.
- * The quota is deployment configuration (`AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA`):
- * the configuration schema refuses zero and non-integers at boot, so a mistyped
- * value cannot create an Organization unable to answer a single request.
+ * Self-serve Organizations start with every currently available capability,
+ * but no Production access: the Production quota is fixed at 0, and an operator
+ * grants access by raising it (ADR-0271). Sandbox is unaffected, since it has
+ * its own dispatch ceilings. The quota is not deployment configuration, so no
+ * environment variable can reopen the path.
  */
-export function selfServeOrganizationTerms(
-  monthlyRequestQuota: number,
-): SelfServeOrganizationTerms {
+export function selfServeOrganizationTerms(): SelfServeOrganizationTerms {
   return {
     entitlements: ['writing', 'speaking'],
     rateLimitRpm: 60,
     maxConcurrent: 5,
-    monthlyRequestQuota,
+    monthlyRequestQuota: 0,
     hardStopOnQuota: true,
   };
 }

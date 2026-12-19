@@ -94,9 +94,10 @@ describe('admitGradedRequest', () => {
 
     await admitGradedRequest(port, { ...input, monthlyRequestQuota: 0 });
 
+    // The zero-quota Production veto is the engine's, from the stored quota;
+    // this layer only maps the quota it is given.
     expect(calls[0]?.monthlyRequestQuota).toBe(0);
   });
-
   it('applies the retry budget to a Writing grade operation only', async () => {
     const { port, calls } = portReturning({ stage: 'admitted' });
 

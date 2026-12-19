@@ -17,6 +17,7 @@ import {
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  productionAccessRequired,
   requireOperationEnabled,
 } from '@/modules/gateway/public/graded-pipeline';
 import {
@@ -120,6 +121,16 @@ export class SubmitSpeakingGradingJob {
       context.apiKeyId !== authenticated.apiKeyId
     ) {
       throw internalError('Speaking grading job identity is inconsistent');
+    }
+    // A zero Production quota means no Production access (ADR-0271): refuse
+    // new work before suspension, admission, reservation or queue, from the
+    // stored quota alone. An already-accepted job keeps running; a confirmed
+    // replay below is still served.
+    if (
+      owner.environment === 'production' &&
+      authenticated.monthlyRequestQuota === 0
+    ) {
+      throw productionAccessRequired();
     }
     await requireOperationEnabled(
       this.operationSuspension,

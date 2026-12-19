@@ -1,6 +1,6 @@
 import { retryBudgetOperations } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
-import type { AppError } from '@/common/errors/app-error';
+import { AppError } from '@/common/errors/app-error';
 
 import type {
   GradedAdmissionDecision,
@@ -103,6 +103,19 @@ export async function admitGradedRequest(
     monthlyRequestQuota: policy.quota,
     hardStopOnQuota: input.hardStopOnQuota,
     retryBudgetPolicy: policy.retryBudgetPolicy,
+  });
+}
+
+/**
+ * No Production access for this Organization. Distinct from QUOTA_EXCEEDED on
+ * purpose: waiting does not help, only an operator grant does.
+ */
+export function productionAccessRequired(): AppError {
+  return new AppError({
+    code: 'PRODUCTION_ACCESS_REQUIRED',
+    message:
+      'Production access is not enabled for this Organization. Contact AIHUB to enable it.',
+    retryable: false,
   });
 }
 

@@ -61,7 +61,7 @@ describe('runtime configuration', () => {
     );
   });
 
-  it('refuses a self-serve monthly request quota its Int4 column cannot store', () => {
+  it('no longer accepts a deployment-configured self-serve monthly request quota', () => {
     const base = {
       NODE_ENV: 'test',
       AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
@@ -71,37 +71,14 @@ describe('runtime configuration', () => {
       AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
     } as const;
 
-    let caught: unknown;
-    try {
-      loadRuntimeConfiguration({
-        ...base,
-        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '3000000000',
-      });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(RuntimeConfigurationError);
-    expect((caught as RuntimeConfigurationError).variableNames).toContain(
-      'AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA',
-    );
-
-    let overByOne: unknown;
-    try {
-      loadRuntimeConfiguration({
-        ...base,
-        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '2147483648',
-      });
-    } catch (error) {
-      overByOne = error;
-    }
-    expect(overByOne).toBeInstanceOf(RuntimeConfigurationError);
-
+    // The quota is fixed at 0 for every new Self-serve Organization (#370,
+    // ADR-0271), so the variable is no longer part of the runtime schema.
     expect(
       loadRuntimeConfiguration({
         ...base,
-        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '2147483647',
-      }).AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA,
-    ).toBe(2147483647);
+        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '100',
+      }),
+    ).not.toHaveProperty('AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA');
   });
 
   it('requires an explicit trusted-proxy IP literal in every runtime mode', () => {

@@ -269,19 +269,49 @@ Redis URLs. Serving the hostname is a separate nginx change described in
 [The public edge](#the-public-edge). Leaving the sandbox flag false keeps the
 sandbox host and container absent.
 
-`AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA` sets the monthly request quota, in
-requests, that a new Organization starts on when a customer creates one through
-`POST /v1/organizations` (ADR-0041). It has no default in Compose: leaving it
-blank uses the built-in value of 100. It must be a positive integer — zero and
-fractions stop the process at boot rather than starting an Organization that
-could not answer a single request, and "no limit" is a quota of NULL set on the
-Organization itself. It is also capped at 2147483647, the largest value the
-`organizations.monthly_request_quota` column can store; a larger value refuses
-boot with the variable named. The value applies only to Organizations created after the
-restart; an existing Organization keeps the quota already stored on it, and
-raising one is an operator SQL or CLI act, not this variable. The full set of
-terms is an Organization's own row, so this setting never retrofits existing
-tenants.
+### Production access for an Organization
+
+A Self-serve Organization is created with Production monthly request quota `0`,
+which means no Production access: every Production graded request answers
+`403 PRODUCTION_ACCESS_REQUIRED` (ADR-0271). Sandbox is separate and keeps its
+own dispatch ceilings. The quota is not deployment configuration, so no
+environment variable can change it.
+
+Grant Production access by raising the Organization's quota. The operator
+command for commercial terms (#146) does not exist yet, so the interim step is
+this SQL, run by an operator against the control-plane database:
+
+```sql
+BEGIN;
+UPDATE organizations
+   SET monthly_request_quota = <new quota>,
+       hard_stop_on_quota = true
+ WHERE id = '<org_id>'
+RETURNING id, monthly_request_quota, hard_stop_on_quota;
+COMMIT;
+```
+
+- The `WHERE id` names exactly one Organization and `RETURNING` prints the row
+  that changed; check it before committing.
+- The gateway reads the key through the identity cache, so it sees the change
+  within that cache's ceiling (at most 60 seconds), not immediately.
+- This statement records **no audit event**, a temporary exception to
+  [ADR-0260](../adr/0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md)
+  that ends when #146 ships. Record the operator, Organization and time in an
+  ops log.
+- Setting the quota back to `0` removes Production access again.
+
+To review the existing Self-serve Organizations, largest quota first:
+
+```sql
+SELECT o.id, o.monthly_request_quota, o.hard_stop_on_quota, o.created_at
+  FROM organizations o
+ WHERE o.monthly_request_quota IS NOT NULL
+ ORDER BY o.monthly_request_quota DESC, o.created_at;
+```
+
+Recognised ones keep an explicit quota; the rest are set to `0` with the
+statement above, one at a time.
 
 Point the gateway at AIHUB's own PostgreSQL (ADR-0246) over the `backend`
 network; until the cutover below, the URLs still name the shared `aihub-db`.

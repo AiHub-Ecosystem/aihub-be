@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AIHUB API",
-    "version": "2.30.0"
+    "version": "2.31.0"
   },
   "servers": [
     {
@@ -194,7 +194,7 @@
         }
       },
       "Error403": {
-        "description": "FORBIDDEN | ENVIRONMENT_NOT_ALLOWED",
+        "description": "FORBIDDEN | ENVIRONMENT_NOT_ALLOWED | PRODUCTION_ACCESS_REQUIRED",
         "content": {
           "application/json": {
             "schema": {
@@ -210,7 +210,8 @@
                     "code": {
                       "x-extensible-enum": [
                         "FORBIDDEN",
-                        "ENVIRONMENT_NOT_ALLOWED"
+                        "ENVIRONMENT_NOT_ALLOWED",
+                        "PRODUCTION_ACCESS_REQUIRED"
                       ],
                       "type": "string"
                     },

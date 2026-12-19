@@ -38,6 +38,28 @@ describe('Writing user identity HTTP flow', () => {
     expect(next.headers['x-user-identity']).not.toBe(issued);
   });
 
+  it('refuses a zero-quota Production Organization with PRODUCTION_ACCESS_REQUIRED and no dispatch', async () => {
+    harness.environment = 'production';
+    harness.identityConfigMissing = true;
+    harness.monthlyRequestQuota = 0;
+    harness.hardStopOnQuota = true;
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v1/ielts/writing/task1/grade',
+      headers: { ...harness.apiKeyHeaders(), 'idempotency-key': 'no-access-1' },
+      payload: gradePayload,
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json<unknown>()).toMatchObject({
+      error: { code: 'PRODUCTION_ACCESS_REQUIRED' },
+    });
+    expect(harness.admissions).toBe(0);
+    expect(harness.concurrencyPermits).toBe(0);
+    expect(harness.capturedContext).toBeUndefined();
+  });
+
   it('still requires an assertion in production when verification is active', async () => {
     harness.environment = 'production';
     const response = await harness.app.inject({
