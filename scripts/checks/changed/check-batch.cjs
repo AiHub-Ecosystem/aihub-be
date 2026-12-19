@@ -62,6 +62,8 @@ const BATCHED_GATES = [
   'check:declaration-registry',
   'check:tmp-scratch',
   'test:tmp-scratch',
+  'check:marker-ledger',
+  'test:marker-ledger',
 ];
 
 const VERIFY_GATES = [

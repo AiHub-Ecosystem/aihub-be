@@ -261,6 +261,27 @@ const pathCases = [
     ],
   },
   {
+    // #2429: the marker ledger and its gate select each other.
+    path: 'scripts/checks/structure/check-marker-ledger.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'check:marker-ledger',
+      'lint',
+      'test:marker-ledger',
+    ],
+  },
+  {
+    path: 'scripts/checks/structure/check-marker-ledger.spec.mjs',
+    gates: [
+      'check:doc-drift',
+      'check:folder-entries',
+      'check:marker-ledger',
+      'lint',
+      'test:marker-ledger',
+    ],
+  },
+  {
     path: 'scripts/checks/hooks/lint-staged-config.spec.mjs',
     gates: [
       'check:doc-drift',

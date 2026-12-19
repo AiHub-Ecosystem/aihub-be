@@ -123,6 +123,8 @@ export const GATE_COMMANDS = {
   'test:log-redaction': 'test:log-redaction',
   'check:tmp-scratch': 'check:tmp-scratch',
   'test:tmp-scratch': 'test:tmp-scratch',
+  'check:marker-ledger': 'check:marker-ledger',
+  'test:marker-ledger': 'test:marker-ledger',
   'test:issue-triage': 'test:issue-triage',
   'test:duplication-register': 'test:duplication-register',
   'test:duplication': 'test:duplication',
@@ -555,6 +557,11 @@ function classifyPathGates(p) {
   // doc-drift and log-redaction pairs do.
   if (path.includes('check-tmp-scratch')) {
     return ['check:tmp-scratch', 'lint', 'test:tmp-scratch'];
+  }
+  // #2429: the marker ledger and its gate select each other, like the pairs
+  // above, so weakening either cannot produce a green run.
+  if (path.includes('check-marker-ledger') || path.includes('marker-ledger')) {
+    return ['check:marker-ledger', 'lint', 'test:marker-ledger'];
   }
   if (path.includes('lint-staged-config')) {
     return ['lint', 'test:lint-staged'];
