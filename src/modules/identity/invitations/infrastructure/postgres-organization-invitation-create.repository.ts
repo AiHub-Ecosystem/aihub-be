@@ -9,6 +9,7 @@ import type {
   OrganizationInvitationCreationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
 import { organizationSuspensionClosesSurface } from '@/modules/identity/membership/public/organization-admission';
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   identityStoreUnavailable,
   invalidIdentityData,
@@ -19,7 +20,6 @@ import {
   auditStamp,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,

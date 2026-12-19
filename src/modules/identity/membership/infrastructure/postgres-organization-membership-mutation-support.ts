@@ -21,6 +21,10 @@ import type {
   OrganizationMembershipMutationResult,
 } from '@/modules/identity/membership/application/organization-membership.port';
 import {
+  type OrganizationContextPolicy,
+  isOrganizationContextAllowed,
+} from '@/modules/identity/shared/application/organization-context-policy';
+import {
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
@@ -31,10 +35,6 @@ import {
   auditStamp,
   recordOrganizationAuditDenial,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
-import {
-  type OrganizationContextPolicy,
-  isOrganizationContextAllowed,
-} from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,

@@ -4,11 +4,11 @@ import type {
   OpenOrganizationInvitationRecord,
   OpenOrganizationInvitationRecordPort,
 } from '@/modules/identity/invitations/application/organization-invitation.port';
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   identityStoreUnavailable,
   invalidIdentityData,
 } from '@/modules/identity/shared/infrastructure/identity-row';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityTransaction,

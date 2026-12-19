@@ -16,6 +16,7 @@ import type {
 } from '@/modules/identity/audit/domain/organization-audit-event';
 
 import { isRecord } from '@/common/is-record';
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   dateValue,
   identityStoreError,
@@ -23,7 +24,6 @@ import {
   invalidIdentityData,
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,

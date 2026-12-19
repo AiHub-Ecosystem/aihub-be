@@ -11,12 +11,12 @@ import type {
   OrganizationRosterPage,
   ResolveMembershipInput,
 } from '@/modules/identity/membership/application/organization-membership.port';
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   identityStoreError,
   identityStoreUnavailable,
   invalidIdentityData,
 } from '@/modules/identity/shared/infrastructure/identity-row';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,

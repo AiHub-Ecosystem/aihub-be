@@ -28,6 +28,7 @@ import {
   stringValue,
 } from '@/modules/identity/shared/infrastructure/identity-row';
 
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   INVENTORY_SELECT,
   LOCK_API_KEY_FOR_REVOKE_SQL,
@@ -38,7 +39,6 @@ import {
   auditStamp,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,

@@ -11,6 +11,7 @@ import {
   forbidden,
   organizationSuspensionClosesSurface,
 } from '@/modules/identity/membership/public/organization-admission';
+import { isOrganizationContextAllowed } from '@/modules/identity/shared/application/organization-context-policy';
 import {
   dateValue,
   identityStoreUnavailable,
@@ -24,7 +25,6 @@ import {
   recordOrganizationAuditDenial,
   recordOrganizationAuditEvent,
 } from '@/modules/identity/shared/infrastructure/organization-audit-event.store';
-import { isOrganizationContextAllowed } from '@/modules/identity/shared/infrastructure/organization-context-policy';
 import {
   type IdentityRepositoryClient,
   identityRows,
