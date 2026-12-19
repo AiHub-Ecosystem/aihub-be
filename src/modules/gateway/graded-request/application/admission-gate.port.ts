@@ -1,3 +1,4 @@
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import {
   type ConcurrencyLease,
@@ -14,6 +15,7 @@ import { requireModelOperationEnabled } from '@/modules/gateway/admission/applic
 import {
   type AdmitGradedRequestInput,
   admitGradedRequest,
+  hasNoProductionAccess,
 } from './admit-graded-request';
 
 /** Everything one request must settle before it may dispatch. */
@@ -44,20 +46,19 @@ export type AdmissionGateDecision =
     }
   | {
       readonly kind: 'refused';
-      readonly stage: 'rate_limit' | 'retry_budget';
+      readonly stage: 'rate_limit' | 'retry_budget' | 'concurrency';
       readonly retryAfterMs: number;
+      readonly rate?: RateLimitStanding;
+    }
+  | {
+      readonly kind: 'refused';
+      readonly stage: 'production_access';
       readonly rate?: RateLimitStanding;
     }
   | {
       readonly kind: 'refused';
       readonly stage: 'quota';
       readonly quota: number;
-      readonly rate?: RateLimitStanding;
-    }
-  | {
-      readonly kind: 'refused';
-      readonly stage: 'concurrency';
-      readonly retryAfterMs: number;
       readonly rate?: RateLimitStanding;
     };
 
@@ -101,10 +102,26 @@ export function createAdmissionGate(
         request.environment,
         dependencies.recordSuspensionRefusal,
       );
+      // A zero Production quota is not an exhausted quota that next month
+      // refills: the Organization has no Production access until an operator
+      // grants it. Decided from the stored quota before reservations, rate
+      // limiting or the quota counter, so no Redis state changes it
+      // (ADR-0271). Only an operation that calls a model is refused, and a
+      // confirmed completed replay is still served (ADR-0260), so the replay
+      // callback decides as it does at the quota stage.
+      const noProductionAccess =
+        OPERATION_CATALOG[request.operation].meteringMode === 'model' &&
+        hasNoProductionAccess({
+          environment: request.environment,
+          monthlyRequestQuota: request.requestedInput.monthlyRequestQuota,
+        });
+      if (noProductionAccess && !((await onQuotaExhausted?.()) ?? false)) {
+        return { kind: 'refused', stage: 'production_access' };
+      }
       // An unreadable count admits as quota-unverified, never as zero.
       let reservationsUnverified = false;
       let reserved = 0;
-      if (request.quota !== null) {
+      if (request.quota !== null && !noProductionAccess) {
         try {
           reserved = await request.countReserved();
         } catch {

@@ -1,6 +1,6 @@
 import { retryBudgetOperations } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
-import type { AppError } from '@/common/errors/app-error';
+import { AppError } from '@/common/errors/app-error';
 
 import type {
   GradedAdmissionDecision,
@@ -104,6 +104,34 @@ export async function admitGradedRequest(
     hardStopOnQuota: input.hardStopOnQuota,
     retryBudgetPolicy: policy.retryBudgetPolicy,
   });
+}
+
+/**
+ * No Production access for this Organization. Distinct from QUOTA_EXCEEDED on
+ * purpose: waiting does not help, only an operator grant does.
+ */
+export function productionAccessRequired(): AppError {
+  return new AppError({
+    code: 'PRODUCTION_ACCESS_REQUIRED',
+    message:
+      'Production access is not enabled for this Organization. Contact AIHUB to enable it.',
+    retryable: false,
+  });
+}
+
+/**
+ * Whether this request must be refused as having no Production access: a
+ * Production request whose Organization's *stored* quota is 0. The stored
+ * quota, never the counter or the quota left after reservations, is what
+ * decides it, so Redis state cannot turn it into a 503 or a quota refusal.
+ * One predicate, so the gateway pipeline and the Speaking job submission
+ * cannot drift (ADR-0271).
+ */
+export function hasNoProductionAccess(input: {
+  readonly environment: 'production' | 'sandbox';
+  readonly monthlyRequestQuota: number | null;
+}): boolean {
+  return input.environment === 'production' && input.monthlyRequestQuota === 0;
 }
 
 /** The one mapping from a refusal stage to its public error. */

@@ -163,7 +163,6 @@ globalThis.fetch = (input, init) => originalFetch(
     PORT: String(port),
     NODE_EXTRA_CA_CERTS: '/run/secrets/aihub/resend-ca.crt',
     NODE_OPTIONS: '--require=/run/secrets/aihub/resend-fetch-stub.cjs',
-    AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: '100',
     AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD:
       process.env['AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD'] ?? 'false',
     DOWNSTREAM_AI_WRITING_URL: 'http://127.0.0.1:18080',

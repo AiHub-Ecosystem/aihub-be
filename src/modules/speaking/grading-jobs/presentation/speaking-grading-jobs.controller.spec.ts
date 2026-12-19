@@ -59,6 +59,20 @@ describe('Speaking grading jobs HTTP flow', () => {
     expect(harness.queue.enqueued).toHaveLength(0);
   });
 
+  it('refuses a zero-quota Production Organization with 403 and creates no job', async () => {
+    harness.monthlyQuota = 0;
+
+    const response = await harness.submit();
+
+    expect(response.statusCode).toBe(403);
+    expect(json(response)).toMatchObject({
+      error: { code: 'PRODUCTION_ACCESS_REQUIRED' },
+    });
+    expect(harness.repository.jobs.size).toBe(0);
+    expect(harness.queue.enqueued).toHaveLength(0);
+    expect(harness.admissionCalls).toEqual([]);
+  });
+
   it('passes the full quota to pre-lock admission and refuses against locked reservations', async () => {
     const now = new Date();
     harness.repository.seed({

@@ -1,12 +1,12 @@
 import { selfServeOrganizationTerms } from './create-organization';
 
 describe('selfServeOrganizationTerms', () => {
-  it('carries the quota with the other default terms', () => {
-    expect(selfServeOrganizationTerms(1_000_000)).toEqual({
+  it('gives a self-serve Organization no Production quota and keeps Sandbox terms', () => {
+    expect(selfServeOrganizationTerms()).toEqual({
       entitlements: ['writing', 'speaking'],
       rateLimitRpm: 60,
       maxConcurrent: 5,
-      monthlyRequestQuota: 1_000_000,
+      monthlyRequestQuota: 0,
       hardStopOnQuota: true,
     });
   });

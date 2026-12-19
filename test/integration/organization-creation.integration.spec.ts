@@ -237,7 +237,7 @@ describe('Self-serve Organization creation over HTTP', () => {
         entitlements: ['writing', 'speaking'],
         rateLimitRpm: 60,
         maxConcurrent: 5,
-        monthlyRequestQuota: 100,
+        monthlyRequestQuota: 0,
         hardStopOnQuota: true,
       },
     });
@@ -349,7 +349,7 @@ describe('Self-serve Organization terms from injected configuration', () => {
     }
   });
 
-  async function boot(monthlyRequestQuota: number): Promise<void> {
+  async function boot(): Promise<void> {
     const verifier: UserAccessTokenVerifierPort = {
       verify: async (token: string) => {
         if (token === OWNER_TOKEN) {
@@ -362,10 +362,7 @@ describe('Self-serve Organization terms from injected configuration', () => {
       imports: [AppModule],
     })
       .overrideProvider(appConfig.KEY)
-      .useValue({
-        ...appConfig(),
-        AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: monthlyRequestQuota,
-      })
+      .useValue(appConfig())
       .overrideProvider(ORGANIZATION_CREATION_RECORD)
       .useValue(creation)
       .overrideProvider(IDEMPOTENCY_REPOSITORY)
@@ -385,8 +382,8 @@ describe('Self-serve Organization terms from injected configuration', () => {
     await app.getHttpAdapter().getInstance().ready();
   }
 
-  it('starts an Organization on the configured quota', async () => {
-    await boot(1_000_000);
+  it('starts an Organization with no Production access', async () => {
+    await boot();
 
     const response = await app!.inject({
       method: 'POST',
@@ -396,19 +393,22 @@ describe('Self-serve Organization terms from injected configuration', () => {
     });
 
     expect(response.statusCode).toBe(201);
-    expect(creation.created[0]?.terms.monthlyRequestQuota).toBe(1_000_000);
+    // Production access is an operator act (#370, ADR-0271).
+    expect(creation.created[0]?.terms.monthlyRequestQuota).toBe(0);
+    expect(creation.created[0]?.terms.hardStopOnQuota).toBe(true);
   });
 
-  it('rejects a quota that is not a positive integer at config load', () => {
-    expect(() =>
+  it('no longer accepts a self-serve quota from configuration', () => {
+    expect(
       loadRuntimeConfiguration({
         NODE_ENV: 'test',
         AIHUB_RUNTIME_SECRET_SOURCE: 'agent-file',
         AIHUB_RUNTIME_SECRETS_FILE: 'runtime-secrets.json',
+        AIHUB_AUTH_MFA_SECRETS_FILE: 'auth-mfa-secrets.json',
         AIHUB_USER_ACCESS_ISSUER: 'https://api.test.invalid',
         AIHUB_TRUSTED_PROXY_IP: '127.0.0.1',
         AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA: 'not-a-number',
       }),
-    ).toThrow(/AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA/);
+    ).not.toHaveProperty('AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA');
   });
 });

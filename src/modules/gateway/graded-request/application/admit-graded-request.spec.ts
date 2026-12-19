@@ -12,6 +12,7 @@ import {
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  hasNoProductionAccess,
 } from './admit-graded-request';
 
 const now = () => new Date('2026-10-15T00:00:00.000Z');
@@ -94,9 +95,10 @@ describe('admitGradedRequest', () => {
 
     await admitGradedRequest(port, { ...input, monthlyRequestQuota: 0 });
 
+    // The zero-quota Production veto is the engine's, from the stored quota;
+    // this layer only maps the quota it is given.
     expect(calls[0]?.monthlyRequestQuota).toBe(0);
   });
-
   it('applies the retry budget to a Writing grade operation only', async () => {
     const { port, calls } = portReturning({ stage: 'admitted' });
 
@@ -152,6 +154,24 @@ describe('gradedAdmissionPolicy', () => {
     expect(
       gradedAdmissionPolicy({ ...input, environment: 'sandbox' }),
     ).toMatchObject({ quota: null, quotaTracked: false });
+  });
+});
+
+describe('hasNoProductionAccess', () => {
+  it('is exactly a production request with a stored quota of zero', () => {
+    expect(
+      hasNoProductionAccess({
+        environment: 'production',
+        monthlyRequestQuota: 0,
+      }),
+    ).toBe(true);
+    for (const input of [
+      { environment: 'production' as const, monthlyRequestQuota: null },
+      { environment: 'production' as const, monthlyRequestQuota: 1 },
+      { environment: 'sandbox' as const, monthlyRequestQuota: 0 },
+    ]) {
+      expect(hasNoProductionAccess(input)).toBe(false);
+    }
   });
 });
 

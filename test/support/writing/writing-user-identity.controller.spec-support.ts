@@ -121,6 +121,8 @@ export class WritingUserIdentityHarness {
   providerUnavailable = false;
   configStoreDown = false;
   environment = authenticatedApiKey.environment;
+  monthlyRequestQuota: number | null = authenticatedApiKey.monthlyRequestQuota;
+  hardStopOnQuota = authenticatedApiKey.hardStopOnQuota;
   readonly configRepository = {
     findActiveByOrganizationId: async () => {
       if (this.configStoreDown) {
@@ -150,6 +152,8 @@ export class WritingUserIdentityHarness {
       ...authenticatedApiKey,
       environment: this.environment,
       rateLimitRpm: this.rateLimitRpm,
+      monthlyRequestQuota: this.monthlyRequestQuota,
+      hardStopOnQuota: this.hardStopOnQuota,
     }),
   };
   readonly dispatcher: OperationDispatcherPort = {
@@ -248,6 +252,8 @@ export class WritingUserIdentityHarness {
   reset(): void {
     this.environment = authenticatedApiKey.environment;
     this.rateLimitRpm = authenticatedApiKey.rateLimitRpm;
+    this.monthlyRequestQuota = authenticatedApiKey.monthlyRequestQuota;
+    this.hardStopOnQuota = authenticatedApiKey.hardStopOnQuota;
     this.capturedContext = undefined;
     this.identityConfigMissing = false;
     this.providerUnavailable = false;

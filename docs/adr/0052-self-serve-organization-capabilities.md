@@ -1,6 +1,6 @@
 # Self-serve Organizations receive all current capabilities
 
-- Status: accepted
+- Status: accepted; the monthly request quota amended by [ADR-0271](0271-a-zero-production-quota-means-no-production-access.md)
 
 Date: 2026-09-25
 

@@ -366,17 +366,9 @@ type IdentityTransactionClient = ReturnType<
     },
     {
       provide: CREATE_ORGANIZATION,
-      useFactory: (
-        organizations: OrganizationCreationRecordPort,
-        configuration: ConfigType<typeof appConfig>,
-      ) =>
-        new CreateOrganization(
-          organizations,
-          selfServeOrganizationTerms(
-            configuration.AIHUB_SELF_SERVE_MONTHLY_REQUEST_QUOTA,
-          ),
-        ),
-      inject: [ORGANIZATION_CREATION_RECORD, appConfig.KEY],
+      inject: [ORGANIZATION_CREATION_RECORD],
+      useFactory: (organizations: OrganizationCreationRecordPort) =>
+        new CreateOrganization(organizations, selfServeOrganizationTerms()),
     },
     {
       provide: ORGANIZATION_RENAME_RECORD,

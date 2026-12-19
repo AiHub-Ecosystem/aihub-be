@@ -233,6 +233,49 @@ describe('GradedPipelineEngine', () => {
     });
   });
 
+  it('refuses a zero-quota Production Organization before reservations or admission', async () => {
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const count = jest.fn(async () => 0);
+    const context = pipelineContext();
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+    });
+
+    await expect(
+      engine.execute({
+        ...context,
+        authenticated: { ...context.authenticated, monthlyRequestQuota: 0 },
+      }),
+    ).rejects.toMatchObject({
+      code: 'PRODUCTION_ACCESS_REQUIRED',
+      httpStatus: 403,
+      retryable: false,
+    });
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    // The body is parsed once only to look for a confirmed completed replay,
+    // as at the quota stage; nothing was dispatched.
+    expect(context.prepareInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Sandbox grading for a zero-quota Organization', async () => {
+    const count = jest.fn(async () => 0);
+    const context = pipelineContext();
+    const { engine } = engineWith({ reservations: { count } });
+
+    await engine.execute({
+      ...context,
+      authenticated: {
+        ...context.authenticated,
+        environment: 'sandbox',
+        monthlyRequestQuota: 0,
+      },
+    });
+
+    expect(count).not.toHaveBeenCalled();
+  });
+
   it('admits as quota-unverified when the reservation count is unavailable', async () => {
     const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
     const { engine } = engineWith({
@@ -364,7 +407,7 @@ describe('GradedPipelineEngine', () => {
     });
   });
 
-  it('allows only a confirmed completed Writing replay through exhausted quota', async () => {
+  it('serves a confirmed completed Writing replay through an exhausted or zero quota', async () => {
     const replay = {
       responseStatus: 200,
       responseBody: { operation, data: { accepted: true } },
@@ -380,43 +423,46 @@ describe('GradedPipelineEngine', () => {
         return { operation: command.operation, data: {}, downstreamMs: 1 };
       },
     } as unknown as GradingOrchestratorPort;
-    const { engine } = engineWith({
-      admission: { consume: async () => ({ stage: 'quota', quota: 10 }) },
-      idempotency: { findCompletedReplay } as unknown as IdempotencyServicePort,
-      orchestrator,
-    });
 
-    const result = await engine.execute(pipelineContext());
-
-    expect(findCompletedReplay).toHaveBeenCalledWith({
-      organizationId: 'org_acme',
-      operation,
-      environment: 'production',
-      actorId: 'user_acme',
-      idempotencyKey: 'key-1',
-      requestBody: input,
-    });
-    expect(completedReplay).toEqual(replay);
-    await completeGradedPipelineResponse(result);
-
-    findCompletedReplay.mockClear();
-    const sandboxResult = await engine.execute(
-      pipelineContext({
+    for (const testCase of [
+      { label: 'exhausted quota', quota: 10, environment: 'production' },
+      { label: 'zero quota', quota: 0, environment: 'production' },
+      { label: 'sandbox', quota: 10, environment: 'sandbox' },
+    ] as const) {
+      findCompletedReplay.mockClear();
+      completedReplay = undefined;
+      const { engine } = engineWith({
+        admission: {
+          consume: async () => ({ stage: 'quota', quota: testCase.quota }),
+        },
+        idempotency: {
+          findCompletedReplay,
+        } as unknown as IdempotencyServicePort,
+        orchestrator,
+      });
+      const context = pipelineContext({
         authenticated: {
           ...pipelineContext().authenticated,
-          environment: 'sandbox',
+          environment: testCase.environment,
+          ...(testCase.label === 'zero quota'
+            ? { monthlyRequestQuota: 0 }
+            : {}),
         },
-      }),
-    );
-    expect(findCompletedReplay).toHaveBeenCalledWith({
-      organizationId: 'org_acme',
-      operation,
-      environment: 'sandbox',
-      actorId: 'user_acme',
-      idempotencyKey: 'key-1',
-      requestBody: input,
-    });
-    await completeGradedPipelineResponse(sandboxResult);
+      });
+
+      const result = await engine.execute(context);
+
+      expect(findCompletedReplay).toHaveBeenCalledWith({
+        organizationId: 'org_acme',
+        operation,
+        environment: testCase.environment,
+        actorId: 'user_acme',
+        idempotencyKey: 'key-1',
+        requestBody: input,
+      });
+      expect(completedReplay).toEqual(replay);
+      await completeGradedPipelineResponse(result);
+    }
   });
 
   it('releases a lease when input preparation fails after admission', async () => {

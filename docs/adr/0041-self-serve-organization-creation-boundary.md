@@ -1,6 +1,6 @@
 # Self-serve Organization creation boundary
 
-- Status: accepted; the Organization name rule amended by [ADR-0121](0121-organization-name-in-invitation-email.md)
+- Status: accepted; the Organization name rule amended by [ADR-0121](0121-organization-name-in-invitation-email.md); the monthly request quota amended by [ADR-0271](0271-a-zero-production-quota-means-no-production-access.md)
 
 Date: 2026-09-22; related issue: [#133](https://github.com/AiHub-Ecosystem/aihub-be/issues/133)
 
