@@ -66,6 +66,11 @@ export class ChartBucket {
           throw new Error('connection reset after the write');
         }
       },
+      promoteObject: async (input) => {
+        if (this.published.has(input.sourceKey)) {
+          this.published.add(input.publishedKey);
+        }
+      },
       publicUrl: (input) =>
         `https://s3.wispace.app/${BUCKET}/${input.publishedKey}`,
       deleteStagingObject: async (input) => {

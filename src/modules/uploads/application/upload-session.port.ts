@@ -22,6 +22,8 @@ export interface UploadSessionPublicationReservation {
   readonly kind: 'started';
   readonly reservationId: string;
   readonly publishedKey: string;
+  /** The attempt's own object key, when the feature uses generation keys. */
+  readonly generationKey?: string;
 }
 
 export interface UploadSessionRepositoryPort<
@@ -141,6 +143,19 @@ export interface UploadSessionStoragePort<
     readonly environment: E;
     readonly publishedKey: string;
   }): string;
+  /**
+   * Copies a generation object to the public key server-side after the
+   * publication is committed (#1206). A feature without generation keys
+   * omits it, and the service then publishes straight to the public key.
+   */
+  promoteObject?(
+    input: {
+      readonly environment: E;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** Features with more than one staged key replace the refusal cleanup here. */
   deleteRefusedObject?(
     intent: UploadSessionIntent<C, E>,

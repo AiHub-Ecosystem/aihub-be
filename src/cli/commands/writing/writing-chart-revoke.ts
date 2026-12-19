@@ -172,9 +172,12 @@ async function requestRevocation(
   target: WritingChartRevokeTarget,
   actorUserAccountId: string,
   occurredAt: Date,
-): Promise<boolean> {
+): Promise<{
+  readonly publicationPending: boolean;
+  readonly objectKeys: readonly string[];
+}> {
   try {
-    const result = await audit.requestRevocation(
+    return await audit.requestRevocation(
       {
         assetId: target.assetId,
         actorUserAccountId,
@@ -187,25 +190,36 @@ async function requestRevocation(
       },
       new Date(occurredAt.getTime() - WRITING_CHART_PUBLICATION_LEASE_MS),
     );
-    return result.publicationPending;
   } catch {
     throw new WritingChartRevokeError('DATABASE_FAILURE');
   }
 }
 
+/**
+ * Deletes every key the asset's publication could have written, the public
+ * key first. A key that was never written answers absent, so the outcome
+ * reports `deleted` when any delete happened.
+ */
 async function deletePublishedObject(
   storage: WritingChartRevocationStoragePort,
   input: WritingChartRevokeCliInput,
   target: WritingChartRevokeTarget,
+  objectKeys: readonly string[],
 ): Promise<'deleted' | 'already_absent' | 'failed'> {
-  try {
-    return await storage.deletePublishedObjectIfPresent({
-      environment: input.environment,
-      publishedKey: target.publishedKey,
-    });
-  } catch {
-    return 'failed';
+  const keys = [...new Set([target.publishedKey, ...objectKeys])];
+  let outcome: 'deleted' | 'already_absent' = 'already_absent';
+  for (const key of keys) {
+    try {
+      const deleted = await storage.deletePublishedObjectIfPresent({
+        environment: input.environment,
+        publishedKey: key,
+      });
+      if (deleted === 'deleted') outcome = 'deleted';
+    } catch {
+      return 'failed';
+    }
   }
+  return outcome;
 }
 
 async function probePublicChart(
@@ -255,13 +269,18 @@ async function revokeWritingChartTarget(
   );
   const occurredAt = currentTime(input);
   // A publication inside its lease may still write the object (#1206).
-  const publicationPending = await requestRevocation(
+  const { publicationPending, objectKeys } = await requestRevocation(
     audit,
     target,
     actorUserAccountId,
     occurredAt,
   );
-  const origin = await deletePublishedObject(storage, input, target);
+  const origin = await deletePublishedObject(
+    storage,
+    input,
+    target,
+    objectKeys,
+  );
   const edge = await probePublicChart(input, target);
   const completedAt = currentTime(input);
   await appendCompletionAudit(

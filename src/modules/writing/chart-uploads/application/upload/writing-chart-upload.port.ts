@@ -35,7 +35,20 @@ export interface WritingChartUploadRepositoryPort {
   beginPublication(input: {
     readonly owner: WritingChartUploadOwner;
     readonly now: Date;
-  }): Promise<'started' | 'published' | 'limited' | 'in_progress' | 'missing'>;
+  }): Promise<
+    | 'published'
+    | 'limited'
+    | 'in_progress'
+    | 'missing'
+    | {
+        readonly kind: 'started';
+        /** The attempt's key, also its reservation identity. */
+        readonly reservationId: string;
+        /** The stable public key the attempt's object is copied to. */
+        readonly publishedKey: string;
+        readonly generationKey: string;
+      }
+  >;
   /**
    * `revoked` when an operator revoked the asset after its reservation: the
    * row is rejected and the caller removes the object it wrote (#1206).
@@ -133,6 +146,19 @@ export interface WritingChartUploadStoragePort {
     readonly environment: WritingChartEnvironment;
     readonly publishedKey: string;
   }): string;
+  /**
+   * Copies a generation object to the public key server-side, once the
+   * publication is committed and still not revoked (#1206). Optional so the
+   * shared uploads core can drive a feature without it.
+   */
+  promoteObject?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
   deleteStagingObject(
     input: {
       readonly environment: WritingChartEnvironment;

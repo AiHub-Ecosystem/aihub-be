@@ -10,6 +10,12 @@
 ALTER TABLE writing_chart_uploads
   ADD COLUMN IF NOT EXISTS publication_unresolved_at timestamptz(6);
 
+-- The key one publication attempt writes. The public key is a server-side
+-- copy made from it after the publication commits, so a late origin write from
+-- an old attempt cannot land on the public key (#1206).
+ALTER TABLE writing_chart_uploads
+  ADD COLUMN IF NOT EXISTS generation_key text;
+
 -- The revoke command and the sweep look for assets with an unresolved write.
 CREATE INDEX IF NOT EXISTS writing_chart_uploads_unresolved_idx -- squawk-ignore require-concurrent-index-creation -- partial index over the few rows with an unresolved write; approved: #1206
   ON writing_chart_uploads (id)

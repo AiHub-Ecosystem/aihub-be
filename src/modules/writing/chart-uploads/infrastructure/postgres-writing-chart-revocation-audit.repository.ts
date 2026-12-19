@@ -61,7 +61,10 @@ export class PostgresWritingChartRevocationAuditRepository
   async requestRevocation(
     record: Extract<WritingChartRevocationAuditRecord, { phase: 'requested' }>,
     publishingSince: Date,
-  ): Promise<{ readonly publicationPending: boolean }> {
+  ): Promise<{
+    readonly publicationPending: boolean;
+    readonly objectKeys: readonly string[];
+  }> {
     return this.client.$transaction(async (transaction) => {
       const upload = await transaction.writingChartUpload.findUnique({
         where: { id: record.assetId },
@@ -85,6 +88,8 @@ export class PostgresWritingChartRevocationAuditRepository
               where: { id: record.assetId },
               select: {
                 status: true,
+                publishedKey: true,
+                generationKey: true,
                 publicationStartedAt: true,
                 publicationUnresolvedAt: true,
               },
@@ -119,6 +124,15 @@ export class PostgresWritingChartRevocationAuditRepository
       }
       return {
         publicationPending,
+        // A publication may have written either key: the public one (older
+        // attempts, or a completed copy) and the attempt's own one (#1206).
+        objectKeys: [
+          ...new Set(
+            [current?.publishedKey, current?.generationKey].filter(
+              (key): key is string => key !== undefined && key !== null,
+            ),
+          ),
+        ],
       };
     });
   }

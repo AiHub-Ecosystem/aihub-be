@@ -56,7 +56,7 @@ function setup(includeProbe = true) {
   const requestRevocation = jest.fn(
     async (record: WritingChartRevocationAuditRecord, _since: Date) => {
       records.push(record);
-      return { publicationPending: publication.pending };
+      return { publicationPending: publication.pending, objectKeys: [] };
     },
   );
   const audit: WritingChartRevocationAuditRepositoryPort & {

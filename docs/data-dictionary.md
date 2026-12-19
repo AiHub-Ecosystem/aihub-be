@@ -50,7 +50,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeSessionAssignment    | gateway     | 4       |
 | WritingPracticeDevControl           | gateway     | 2       |
 | WritingPracticeDevAttempt           | gateway     | 2       |
-| WritingChartUpload                  | writing     | 16      |
+| WritingChartUpload                  | writing     | 17      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | WritingPracticeExercise             | writing     | 12      |
 | WritingPracticeAttempt              | writing     | 16      |
@@ -811,6 +811,7 @@ Owner: `writing`
 | retentionExpiresAt      | DateTime? | @map("retention_expires_at") @db.Timestamptz(6)                               |
 | publicationStartedAt    | DateTime? | @map("publication_started_at") @db.Timestamptz(6)                             |
 | publicationUnresolvedAt | DateTime? | @map("publication_unresolved_at") @db.Timestamptz(6)                          |
+| generationKey           | String?   | @map("generation_key")                                                        |
 
 ## WritingChartRevocationAudit
 

@@ -990,6 +990,8 @@ model WritingChartUpload {
   publicationStartedAt DateTime? @map("publication_started_at") @db.Timestamptz(6)
   /// Set when the object write rejected without a known outcome, so a revoke cannot read it as settled (#1206).
   publicationUnresolvedAt DateTime? @map("publication_unresolved_at") @db.Timestamptz(6)
+  /// The key the last publication attempt writes; the public key is copied from it after the publication commits (#1206).
+  generationKey String? @map("generation_key")
 
   @@index([organizationId, endUserId], map: "writing_chart_uploads_org_end_user_idx")
   @@index([organizationId, environment, createdAt], map: "writing_chart_uploads_org_created_idx")

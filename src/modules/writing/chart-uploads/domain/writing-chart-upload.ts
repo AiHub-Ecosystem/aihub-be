@@ -66,3 +66,15 @@ export function writingChartStagingKey(assetId: string): string {
 export function writingChartPublishedKey(assetId: string): string {
   return `writing-charts/${assetId}/published`;
 }
+
+/**
+ * The key one publication attempt writes before it is promoted. It is unique
+ * per attempt, so a late origin write from an old attempt can never land on
+ * the published key or on a newer attempt's object (#1206).
+ */
+export function writingChartGenerationKey(
+  assetId: string,
+  generation: string,
+): string {
+  return `writing-charts/${assetId}/published/${generation}`;
+}

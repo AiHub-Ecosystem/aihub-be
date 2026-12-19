@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -269,6 +270,47 @@ export class S3WritingChartUploadStorage
       'published',
     );
     await this.delete(client, bucket, input.publishedKey, signal);
+  }
+
+  /**
+   * Copies an attempt's generation object to the public key server-side. No
+   * bytes pass through the application, and a caller that lost the race still
+   * cannot overwrite the public object with a stale generation.
+   */
+  async promoteObject(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal = objectStorageSignal(),
+  ): Promise<void> {
+    this.require(input.environment, input.sourceKey, 'published');
+    const target = this.require(
+      input.environment,
+      input.publishedKey,
+      'published',
+    );
+    try {
+      await target.client.send(
+        new CopyObjectCommand({
+          Bucket: target.bucket,
+          Key: input.publishedKey,
+          CopySource: `${target.bucket}/${input.sourceKey}`,
+          MetadataDirective: 'COPY',
+          CacheControl: 'public, max-age=300, must-revalidate',
+          ContentDisposition: 'inline',
+        }),
+        { abortSignal: signal },
+      );
+    } catch (error) {
+      throw objectStorageUnavailable(
+        'WRITING_CHART_STORAGE_UNAVAILABLE',
+        'Writing chart storage is unavailable',
+        error,
+        signal,
+      );
+    }
   }
 
   async deletePublishedObjectIfPresent(input: {
