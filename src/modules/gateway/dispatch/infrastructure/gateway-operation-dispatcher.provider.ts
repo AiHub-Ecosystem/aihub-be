@@ -57,26 +57,40 @@ import type { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infra
 import type { DispatchAttemptRecordPort } from '@/modules/metering/public/dispatch-attempts';
 import type { RuntimeSecretProvider } from '@/modules/secrets/application/runtime-secret-provider.port';
 
-/** The one production adapter registry, consumed by `OPERATION_DISPATCHER`. */
-export const PRODUCTION_ADAPTERS = [
-  task1GradeAdapter,
-  task2GradeAdapter,
-  writingV3Task1GradeAdapter,
-  writingV3Task2GradeAdapter,
-  createMicroExerciseAdapter,
-  createPracticeSessionExerciseAdapter,
-  createLongWritingExerciseAdapter,
-  gradeMicroExerciseAdapter,
-  gradeStoredExerciseAdapter,
-  speakingGradingAdapter,
-  speakingGradingJsonAdapter,
-  speakingV2QuestionGradingAdapter,
-  speakingV2PartGradingAdapter,
-  speakingV2TestGradingAdapter,
-  speakingV2ResponseGetAdapter,
-  speakingV2PartGetAdapter,
-  speakingV2TestGetAdapter,
-] satisfies readonly DownstreamAdapterFor<OperationId>[];
+/**
+ * The one production adapter registry, keyed by operation: a missing, extra or
+ * duplicated operation is a compile error through the mapped type, so no
+ * runtime assertion is needed. `satisfies` keeps each key's adapter type
+ * correlated to that key's contract entry (#2260).
+ */
+type AdapterRegistry = {
+  readonly [K in OperationId]: DownstreamAdapterFor<K>;
+};
+
+export const PRODUCTION_ADAPTERS = {
+  'writing.task1.grade': task1GradeAdapter,
+  'writing.task2.grade': task2GradeAdapter,
+  'writing.v2.task1.grade': writingV3Task1GradeAdapter,
+  'writing.v2.task2.grade': writingV3Task2GradeAdapter,
+  'writing.v2.micro-exercises.create': createMicroExerciseAdapter,
+  'writing.v2.practice-sessions.micro-exercises.create':
+    createPracticeSessionExerciseAdapter,
+  'writing.v2.long-writing-exercises.create': createLongWritingExerciseAdapter,
+  'writing.v2.micro-exercises.grade': gradeMicroExerciseAdapter,
+  'writing.practiceExercises.grades.create': gradeStoredExerciseAdapter,
+  'speaking.grading': speakingGradingAdapter,
+  'speaking.grading-json': speakingGradingJsonAdapter,
+  'speaking.v2.question-grading': speakingV2QuestionGradingAdapter,
+  'speaking.v2.part-grading': speakingV2PartGradingAdapter,
+  'speaking.v2.test-grading': speakingV2TestGradingAdapter,
+  'speaking.v2.response-get': speakingV2ResponseGetAdapter,
+  'speaking.v2.part-get': speakingV2PartGetAdapter,
+  'speaking.v2.test-get': speakingV2TestGetAdapter,
+} satisfies AdapterRegistry;
+
+/** The registry in the array form the transport takes its lookup from. */
+export const PRODUCTION_ADAPTER_LIST: readonly DownstreamAdapterFor<OperationId>[] =
+  Object.values(PRODUCTION_ADAPTERS);
 
 export function createGuardedOperationDispatcher(
   httpClient: DownstreamHttpClient,
@@ -118,7 +132,7 @@ export function createGuardedOperationDispatcher(
   const transport = new HttpOperationTransport(
     httpClient,
     tokenIssuer,
-    PRODUCTION_ADAPTERS,
+    PRODUCTION_ADAPTER_LIST,
     circuitBreakers,
     undefined,
     {

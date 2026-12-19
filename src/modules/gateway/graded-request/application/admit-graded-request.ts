@@ -1,3 +1,4 @@
+import { retryBudgetOperations } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import type { AppError } from '@/common/errors/app-error';
 
@@ -16,22 +17,13 @@ import {
 
 /**
  * The operations whose same-key repeats count against the Organization retry
- * budget. A Writing AI operation that takes an Idempotency-Key must be listed here
- * (a spec compares this with the catalog), or its repeats would escape the
- * budget.
+ * budget, read from the catalog's `retryBudget` membership flag. The flag is
+ * declared per operation because it is not a function of `idempotency`:
+ * `speaking.v2.question-grading` takes no Idempotency-Key yet is admitted with
+ * the grading-jobs create key.
  */
-export const RETRY_BUDGET_OPERATIONS = [
-  'speaking.v2.question-grading',
-  'writing.task1.grade',
-  'writing.task2.grade',
-  'writing.v2.task1.grade',
-  'writing.v2.task2.grade',
-  'writing.v2.micro-exercises.create',
-  'writing.v2.practice-sessions.micro-exercises.create',
-  'writing.v2.long-writing-exercises.create',
-  'writing.v2.micro-exercises.grade',
-  'writing.practiceExercises.grades.create',
-] as const satisfies readonly OperationId[];
+export const RETRY_BUDGET_OPERATIONS: readonly OperationId[] =
+  retryBudgetOperations();
 
 export interface AdmitGradedRequestInput {
   readonly apiKeyId: string;
@@ -71,9 +63,7 @@ export function gradedAdmissionPolicy(
     'operation' | 'idempotencyKey' | 'environment' | 'monthlyRequestQuota'
   >,
 ): GradedAdmissionPolicy {
-  const retryBudgetKey = (
-    RETRY_BUDGET_OPERATIONS as readonly OperationId[]
-  ).includes(input.operation)
+  const retryBudgetKey = RETRY_BUDGET_OPERATIONS.includes(input.operation)
     ? input.idempotencyKey
     : undefined;
   const quota =

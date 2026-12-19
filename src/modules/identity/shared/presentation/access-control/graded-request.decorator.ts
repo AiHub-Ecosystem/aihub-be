@@ -1,38 +1,18 @@
 import { UseGuards, UseInterceptors } from '@nestjs/common';
 
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { gradedOperations } from '@/catalog/operations/operation-catalog';
 import { SuccessEnvelopeInterceptor } from '@/modules/gateway/graded-request/presentation/success-envelope.interceptor';
 import { ApiKeyGuard } from '@/modules/identity/api-keys/public/api-key-guards';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
 
 /**
- * The operations that run the graded-request chain. Declared separately from
- * the Operation Catalog on purpose: "every public operation" and "every
- * operation that runs the graded chain" are different sets that happen to
- * coincide today, and deriving one from the other would be wrong the moment a
- * non-graded operation is added. The satisfies clause ties each id to a real
- * catalog operation at compile time without making the catalog the source of
- * this list.
+ * The operations that run the graded-request chain, read from the catalog's
+ * explicit `graded` membership flag (ADR-0057). The flag is declared per
+ * operation on purpose: "every public operation" and "every operation that
+ * runs the graded chain" are different sets that happen to coincide today, so
+ * this is never derived from route publication.
  */
-export const GRADED_REQUEST_OPERATIONS = [
-  'writing.task1.grade',
-  'writing.task2.grade',
-  'writing.v2.task1.grade',
-  'writing.v2.task2.grade',
-  'writing.v2.micro-exercises.create',
-  'writing.v2.practice-sessions.micro-exercises.create',
-  'writing.v2.long-writing-exercises.create',
-  'writing.v2.micro-exercises.grade',
-  'writing.practiceExercises.grades.create',
-  'speaking.grading',
-  'speaking.grading-json',
-  'speaking.v2.question-grading',
-  'speaking.v2.part-grading',
-  'speaking.v2.test-grading',
-  'speaking.v2.response-get',
-  'speaking.v2.part-get',
-  'speaking.v2.test-get',
-] as const satisfies readonly (keyof typeof OPERATION_CATALOG)[];
+export const GRADED_REQUEST_OPERATIONS = gradedOperations();
 
 /**
  * Authentication stays in the Nest chain. The pipeline engine handles the

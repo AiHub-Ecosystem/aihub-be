@@ -62,6 +62,24 @@ interface OperationDefBase {
    * where the operation's replay carries learner content.
    */
   readonly subjectScopedReplay?: true;
+  /**
+   * Runs the graded-request chain (ADR-0057). Declared per operation on
+   * purpose: "every public operation" and "every operation that runs the
+   * graded chain" are different sets that happen to coincide today, so this is
+   * an explicit membership flag, never derived from route publication.
+   */
+  readonly graded?: true;
+  /**
+   * Same-key repeats count against the Organization retry budget. Not derived
+   * from `idempotency`: `speaking.v2.question-grading` takes no
+   * Idempotency-Key but is admitted with the grading-jobs create key.
+   */
+  readonly retryBudget?: true;
+  /**
+   * A confirmed completed replay bypasses exhausted quota without another
+   * dispatch or charge. Set where replaying a stored result is safe.
+   */
+  readonly completedReplaySkipsQuota?: true;
 }
 
 export type OperationDef = OperationDefBase &
@@ -111,4 +129,35 @@ export function publishedEntitlements(): readonly string[] {
         .filter(Boolean),
     ),
   ];
+}
+
+type OperationId = keyof typeof OPERATION_CATALOG;
+
+/** Every catalog operation carrying `flag`, in catalog order. */
+function flaggedOperations(
+  flag: 'graded' | 'retryBudget' | 'completedReplaySkipsQuota',
+): readonly OperationId[] {
+  const flagged: OperationId[] = [];
+  for (const [id, operation] of Object.entries(OPERATION_CATALOG) as readonly [
+    OperationId,
+    OperationDef,
+  ][]) {
+    if (operation[flag] === true) flagged.push(id);
+  }
+  return flagged;
+}
+
+/** The operations that run the graded-request chain (ADR-0057). */
+export function gradedOperations(): readonly OperationId[] {
+  return flaggedOperations('graded');
+}
+
+/** The operations whose same-key repeats count against the retry budget. */
+export function retryBudgetOperations(): readonly OperationId[] {
+  return flaggedOperations('retryBudget');
+}
+
+/** The operations whose completed replay may bypass exhausted quota. */
+export function completedReplayOperations(): readonly OperationId[] {
+  return flaggedOperations('completedReplaySkipsQuota');
 }

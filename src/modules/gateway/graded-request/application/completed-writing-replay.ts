@@ -1,3 +1,4 @@
+import { completedReplayOperations } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import type { IdempotencyServicePort } from '@/modules/idempotency/application/idempotency-service.port';
 import type {
@@ -5,17 +6,14 @@ import type {
   IdempotencyEnvironment,
 } from '@/modules/idempotency/public/idempotency-operation';
 
-const WRITING_REPLAY_OPERATIONS = new Set<OperationId>([
-  'writing.task1.grade',
-  'writing.task2.grade',
-  'writing.v2.task1.grade',
-  'writing.v2.task2.grade',
-  'writing.v2.micro-exercises.create',
-  'writing.v2.practice-sessions.micro-exercises.create',
-  'writing.v2.long-writing-exercises.create',
-  'writing.v2.micro-exercises.grade',
-  'writing.practiceExercises.grades.create',
-]);
+/**
+ * The operations whose confirmed completed replay bypasses exhausted quota,
+ * read from the catalog's `completedReplaySkipsQuota` membership flag. Replay
+ * is a read of a stored result, so it never dispatches or charges again.
+ */
+const WRITING_REPLAY_OPERATIONS: ReadonlySet<OperationId> = new Set(
+  completedReplayOperations(),
+);
 
 export interface CompletedWritingReplayAttempt {
   readonly organizationId: string;
