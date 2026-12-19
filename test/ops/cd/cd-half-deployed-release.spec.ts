@@ -42,6 +42,30 @@ function remoteScript(stepText: string): string {
     .join('\n');
 }
 
+describe('CD SSH connection setup', () => {
+  const configureSsh = step('Configure SSH', 'Download the tested predecessor');
+
+  it('allows a slow connection and retries bounded transient network failures', () => {
+    expect(configureSsh).toContain("printf '  ConnectTimeout 20\\n'");
+    expect(configureSsh).toContain('for attempt in 1 2 3; do');
+    expect(configureSsh).toContain(
+      '(kex|ssh)_exchange_identification:.*(connection reset|connection closed)',
+    );
+    expect(configureSsh).toContain(
+      'connect to host .*: (connection timed out|operation timed out)',
+    );
+    expect(configureSsh).toContain(
+      'SSH setup failed after 3 attempts (class=%s, status=%s)',
+    );
+  });
+
+  it('reports a sanitized failure class without exposing SSH stderr', () => {
+    expect(configureSsh).toContain('failure_class=non_retryable_ssh_error');
+    expect(configureSsh).toContain('class=%s, status=%s');
+    expect(configureSsh).not.toContain('cat "$error_file"');
+  });
+});
+
 const TARGET = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
 

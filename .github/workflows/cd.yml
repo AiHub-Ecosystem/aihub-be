@@ -233,7 +233,7 @@ jobs:
             printf '  ControlMaster auto\n'
             printf '  ControlPath %s/%%C\n' "$ssh_dir"
             printf '  ControlPersist 60m\n'
-            printf '  ConnectTimeout 10\n'
+            printf '  ConnectTimeout 20\n'
             printf '  ServerAliveInterval 15\n'
             printf '  ServerAliveCountMax 3\n'
           } > "$ssh_config"
@@ -248,18 +248,27 @@ jobs:
             else
               status=$?
             fi
-            if [[ "$status" -ne 255 ]] || ! grep -Eiq '(kex|ssh)_exchange_identification:.*(connection reset|connection closed)' "$error_file"; then
+
+            failure_class=non_retryable_ssh_error
+            if [[ "$status" -eq 255 ]]; then
+              if grep -Eiq '(kex|ssh)_exchange_identification:.*(connection reset|connection closed)' "$error_file"; then
+                failure_class=connection_reset_or_closed
+              elif grep -Eiq 'connect to host .*: (connection timed out|operation timed out)' "$error_file"; then
+                failure_class=connection_timeout
+              fi
+            fi
+            if [[ "$failure_class" == non_retryable_ssh_error ]]; then
               rm -f "$error_file"
-              printf 'SSH connection setup failed before deployment commands; not retrying.\n' >&2
+              printf 'SSH setup failed before deployment commands (class=%s, status=%s); not retrying.\n' "$failure_class" "$status" >&2
               exit "$status"
             fi
             if [[ "$attempt" -eq 3 ]]; then
               rm -f "$error_file"
-              printf 'SSH pre-authentication connection failed after 3 attempts.\n' >&2
+              printf 'SSH setup failed after 3 attempts (class=%s, status=%s).\n' "$failure_class" "$status" >&2
               exit 255
             fi
             delay="$attempt"
-            printf 'SSH pre-authentication reset; retrying connection setup (%s/3).\n' "$attempt"
+            printf 'SSH setup retryable failure (class=%s, attempt=%s/3); retrying after %ss.\n' "$failure_class" "$attempt" "$delay"
             sleep "$delay"
           done
 
