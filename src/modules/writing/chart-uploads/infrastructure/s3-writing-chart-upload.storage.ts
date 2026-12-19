@@ -332,17 +332,39 @@ export class S3WritingChartUploadStorage
       'published',
     );
     try {
-      const response = await client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: input.prefix,
-          MaxKeys: 1_000,
-        }),
-        { abortSignal: signal },
-      );
-      return (response.Contents ?? []).flatMap((object) =>
-        object.Key === undefined ? [] : [object.Key],
-      );
+      const keys: string[] = [];
+      let continuationToken: string | undefined;
+      do {
+        const response = await client.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: input.prefix,
+            MaxKeys: 1_000,
+            ...(continuationToken === undefined
+              ? {}
+              : { ContinuationToken: continuationToken }),
+          }),
+          { abortSignal: signal },
+        );
+        for (const object of response.Contents ?? []) {
+          if (object.Key !== undefined) keys.push(object.Key);
+        }
+        // An incomplete listing must not let the caller remove the row, or
+        // the rest of the objects become unfindable (#1206).
+        continuationToken =
+          response.IsTruncated === true
+            ? response.NextContinuationToken
+            : undefined;
+        if (response.IsTruncated === true && continuationToken === undefined) {
+          throw objectStorageUnavailable(
+            'WRITING_CHART_STORAGE_UNAVAILABLE',
+            'Writing chart storage is unavailable',
+            undefined,
+            signal,
+          );
+        }
+      } while (continuationToken !== undefined);
+      return keys;
     } catch (error) {
       throw objectStorageUnavailable(
         'WRITING_CHART_STORAGE_UNAVAILABLE',

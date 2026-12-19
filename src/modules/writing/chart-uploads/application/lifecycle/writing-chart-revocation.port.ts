@@ -52,16 +52,6 @@ export interface WritingChartRevocationAuditRepositoryPort {
     readonly objectKeys: readonly string[];
   }>;
   append(record: WritingChartRevocationAuditRecord): Promise<void>;
-  /**
-   * A revoke confirmed the named keys are absent after deleting them, so an
-   * unresolved write from an earlier attempt can no longer land and its
-   * marker is cleared. A later revoke can then report completion instead of
-   * staying pending for the whole retention period (#1206).
-   */
-  settleUnresolved?(
-    assetId: string,
-    objectKeys: readonly string[],
-  ): Promise<void>;
   pruneExpired(cutoff: Date, batchSize: number): Promise<number>;
   countExpired(cutoff: Date): Promise<number>;
   close?(): Promise<void>;
