@@ -273,6 +273,18 @@ export class PostgresWritingChartUploadRepository
           });
           return 'revoked';
         }
+        const before = await client.writingChartUpload.findFirst({
+          where: ownerWhere(input.owner),
+          select: { publicationUnresolvedAttemptAt: true },
+        });
+        // A committed publication settles this attempt's write, and only this
+        // one: a marker an earlier attempt left is kept until that write is
+        // fenced or confirmed (#1206).
+        const unresolvedIsOlder =
+          before?.publicationUnresolvedAttemptAt !== null &&
+          before?.publicationUnresolvedAttemptAt !== undefined &&
+          before.publicationUnresolvedAttemptAt.getTime() !==
+            input.publicationStartedAt.getTime();
         const marked = await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(input.owner),
@@ -281,8 +293,12 @@ export class PostgresWritingChartUploadRepository
           },
           data: {
             publicationStartedAt: null,
-            // A committed publication settles any earlier unknown write.
-            publicationUnresolvedAt: null,
+            ...(unresolvedIsOlder
+              ? {}
+              : {
+                  publicationUnresolvedAt: null,
+                  publicationUnresolvedAttemptAt: null,
+                }),
             status: 'published',
             publishedAt: input.now,
             retentionExpiresAt: new Date(
@@ -333,7 +349,14 @@ export class PostgresWritingChartUploadRepository
             publicationStartedAt: null,
             // A write whose outcome is unknown keeps a durable marker: the
             // release must not let a revoke read it as settled (#1206).
-            ...(unresolved ? { publicationUnresolvedAt: new Date() } : {}),
+            ...(unresolved
+              ? {
+                  publicationUnresolvedAt: new Date(),
+                  // Which attempt it was, so a later success of another
+                  // attempt does not clear it.
+                  publicationUnresolvedAttemptAt: publicationStartedAt,
+                }
+              : {}),
           },
         });
         if (unresolved && revoked) {
@@ -347,7 +370,10 @@ export class PostgresWritingChartUploadRepository
               status: 'rejected',
               publicationStartedAt,
             },
-            data: { publicationUnresolvedAt: new Date() },
+            data: {
+              publicationUnresolvedAt: new Date(),
+              publicationUnresolvedAttemptAt: publicationStartedAt,
+            },
           });
         }
       },

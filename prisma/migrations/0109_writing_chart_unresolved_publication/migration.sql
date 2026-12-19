@@ -10,6 +10,11 @@
 ALTER TABLE writing_chart_uploads
   ADD COLUMN IF NOT EXISTS publication_unresolved_at timestamptz(6);
 
+-- Which attempt left the marker (its publication_started_at). A later
+-- successful publication of another attempt must not clear it (#1206).
+ALTER TABLE writing_chart_uploads
+  ADD COLUMN IF NOT EXISTS publication_unresolved_attempt_at timestamptz(6);
+
 -- The key one publication attempt writes. The public key is a server-side
 -- copy made from it after the publication commits, so a late origin write from
 -- an old attempt cannot land on the public key (#1206).
