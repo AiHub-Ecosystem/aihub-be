@@ -11,7 +11,9 @@ import {
   type EndUserErasureStepExecutors,
   type EndUserErasureStore,
   type EndUserErasureStoreSteps,
+  countedErasureStep,
   endUserErasureStepExecutors,
+  reportedErasureStep,
   writingProviderOutcome,
 } from '@/modules/privacy/public/end-user-erasure';
 import {
@@ -89,28 +91,79 @@ export async function createOperatorEndUserErasureClient(
     runtime.prisma,
     releaseSandboxDispatchReservations,
   );
+  const idempotencyErasure = new PostgresIdempotencySubjectErasure(
+    runtime.prisma,
+  );
   const steps: EndUserErasureStoreSteps = {
-    idempotency: new PostgresIdempotencySubjectErasure(runtime.prisma),
-    chartUploads: new EraseWritingChartUploads(
-      new PostgresWritingChartUploadRepository(runtime.prisma),
-      createCliWritingChartStorage(input.runtimeScope),
-      databaseNow,
+    idempotencyRecords: countedErasureStep(
+      async (subject, limit) =>
+        await idempotencyErasure.eraseBatch(subject, limit),
     ),
-    speakingAudio: new EraseSpeakingAudio(
-      audioClient,
-      createCliSpeakingAudioAssetStorage(),
-      databaseNow,
+    pendingIdempotency: async (subject) =>
+      await idempotencyErasure.countPending(subject),
+    writingChartUploads: countedErasureStep(
+      async (subject, limit) =>
+        (
+          await new EraseWritingChartUploads(
+            new PostgresWritingChartUploadRepository(runtime.prisma),
+            createCliWritingChartStorage(input.runtimeScope),
+            databaseNow,
+          ).execute(subject, limit)
+        ).erased,
     ),
-    speakingJobs: speaking.jobs,
-    speakingOwnership: speaking.ownership,
-    usage: new PostgresUsageActorAnonymizationRepository(runtime.prisma),
-    practice: new PostgresWritingPracticeRouting(runtime.prisma),
-    practiceExercises: new EraseWritingPracticeExercises(
-      new PostgresWritingPracticeExerciseRepository(runtime.prisma),
+    speakingAudio: reportedErasureStep(
+      async (subject, limit) =>
+        await new EraseSpeakingAudio(
+          audioClient,
+          createCliSpeakingAudioAssetStorage(),
+          databaseNow,
+        ).execute(subject, limit),
     ),
-    practiceAttempts: new EraseWritingPracticeAttempts(
-      new PostgresWritingPracticeAttemptRepository(runtime.prisma),
-      new PostgresWritingPracticeGradeRepository(runtime.prisma),
+    speakingGradingJobs: countedErasureStep(
+      async (subject, limit) => await speaking.jobs.execute(subject, limit),
+    ),
+    speakingResultOwnership: countedErasureStep(
+      async (subject, limit) =>
+        await speaking.ownership.execute(subject, limit),
+    ),
+    liveSpeakingJobs: async (subject) => await speaking.jobs.countLive(subject),
+    usageRecords: countedErasureStep(
+      async (subject, limit) =>
+        await new PostgresUsageActorAnonymizationRepository(
+          runtime.prisma,
+        ).anonymizeActorBatch(subject, limit),
+    ),
+    practiceUpstreams: async (key) =>
+      await new PostgresWritingPracticeRouting(
+        runtime.prisma,
+      ).listSubjectUpstreams(key),
+    writingPracticeAssignments: countedErasureStep(
+      async (subject, limit) =>
+        await new PostgresWritingPracticeRouting(
+          runtime.prisma,
+        ).eraseSubjectAssignments(subject, limit),
+    ),
+    writingPracticeExercises: countedErasureStep(
+      async (subject) =>
+        (
+          await new EraseWritingPracticeExercises(
+            new PostgresWritingPracticeExerciseRepository(runtime.prisma),
+          ).execute(subject)
+        ).erased,
+    ),
+    writingPracticeAttempts: countedErasureStep(
+      async (subject, limit) =>
+        await new EraseWritingPracticeAttempts(
+          new PostgresWritingPracticeAttemptRepository(runtime.prisma),
+          new PostgresWritingPracticeGradeRepository(runtime.prisma),
+        ).eraseAttempts(subject, limit),
+    ),
+    writingPracticeGrades: countedErasureStep(
+      async (subject, limit) =>
+        await new EraseWritingPracticeAttempts(
+          new PostgresWritingPracticeAttemptRepository(runtime.prisma),
+          new PostgresWritingPracticeGradeRepository(runtime.prisma),
+        ).eraseGrades(subject, limit),
     ),
     writingProvider: async ({ useDev, subject }) => {
       const setting = useDev

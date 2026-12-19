@@ -1,16 +1,7 @@
 import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeouts';
-import type { WritingPracticeRoutingPort } from '@/modules/gateway/dispatch/application/writing-practice-routing.port';
-import type { IdempotencySubjectErasurePort } from '@/modules/idempotency/public/subject-erasure';
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
-import type { EraseSpeakingAudio } from '@/modules/speaking/public/speaking-audio-upload-sweep';
-import type { EraseSpeakingGradingJobs } from '@/modules/speaking/public/speaking-grading-job-erasure';
-import type { EraseSpeakingResultOwnership } from '@/modules/speaking/public/speaking-result-ownership-erasure';
-import type { EraseWritingChartUploads } from '@/modules/writing/public/chart-uploads';
-import type {
-  EraseWritingPracticeAttempts,
-  EraseWritingPracticeExercises,
-} from '@/modules/writing/public/grading';
+
 import type {
   EndUserErasureStore,
   StepClaim,
@@ -25,99 +16,115 @@ export type EndUserErasureStepExecutors = Readonly<{
   [Name in ErasureStepName]: EndUserErasureStepExecutor;
 }>;
 
-export interface EndUserErasureSweepStore {
-  claim: EndUserErasureStore['claim'];
-  record: EndUserErasureStore['record'];
+/** What one bounded erasure pass over a store reports back to the workflow. */
+export interface ErasureBatch {
+  readonly erased: number;
+  readonly pending: number;
 }
 
+/**
+ * The one capability the workflow needs from each owning store: erase at most
+ * `limit` subject-owned rows and say how many it saw but must leave for a
+ * later pass (a live lease, a pending upload). A store that cannot promise
+ * this shape does not belong in the steps below.
+ */
+export interface ErasureStoreStep {
+  eraseBatch(subject: ErasureSubject, limit: number): Promise<ErasureBatch>;
+}
+
+/** Adapts a store primitive that reports only the rows it erased. */
+export function countedErasureStep(
+  erase: (subject: ErasureSubject, limit: number) => Promise<number>,
+): ErasureStoreStep {
+  return {
+    eraseBatch: async (subject, limit) => ({
+      erased: await erase(subject, limit),
+      pending: 0,
+    }),
+  };
+}
+
+/** Adapts a store primitive that already reports erased and pending rows. */
+export function reportedErasureStep(
+  erase: (subject: ErasureSubject, limit: number) => Promise<ErasureBatch>,
+): ErasureStoreStep {
+  return { eraseBatch: erase };
+}
+
+/** One bounded page of upstreams a subject's practice assignments still use. */
+export interface PracticeUpstreamsPage {
+  readonly upstreams: readonly boolean[];
+  readonly truncated: boolean;
+}
+
+/**
+ * Every store and probe the workflow's steps are bound to. Each erase member
+ * has the same shape, so the workflow has one completion rule; the three
+ * probes read state without erasing it, and `writingProvider` is an external
+ * call rather than a store.
+ */
 export interface EndUserErasureStoreSteps {
-  readonly idempotency: {
-    countPending: IdempotencySubjectErasurePort['countPending'];
-    eraseBatch: IdempotencySubjectErasurePort['eraseBatch'];
-  };
-  readonly chartUploads: {
-    execute: EraseWritingChartUploads['execute'];
-  };
-  readonly speakingAudio: {
-    execute: EraseSpeakingAudio['execute'];
-  };
-  readonly speakingJobs: {
-    execute(
-      subject: ErasureSubject,
-      limit: number,
-    ): ReturnType<EraseSpeakingGradingJobs['execute']>;
-    /** Erases what it can, then reports jobs whose worker may still write. */
-    countLive(subject: ErasureSubject): Promise<number>;
-  };
-  readonly speakingOwnership: {
-    execute(
-      subject: ErasureSubject,
-      limit: number,
-    ): ReturnType<EraseSpeakingResultOwnership['execute']>;
-  };
-  readonly usage: {
-    anonymizeActorBatch(
-      subject: ErasureSubject,
-      limit: number,
-    ): Promise<number>;
-  };
-  readonly practice: {
-    listSubjectUpstreams: WritingPracticeRoutingPort['listSubjectUpstreams'];
-    eraseSubjectAssignments(
-      subject: ErasureSubject,
-      limit: number,
-    ): Promise<number>;
-  };
-  readonly practiceExercises: Pick<EraseWritingPracticeExercises, 'execute'>;
-  readonly practiceAttempts: {
-    eraseAttempts(
-      subject: ErasureSubject,
-      limit: number,
-    ): ReturnType<EraseWritingPracticeAttempts['eraseAttempts']>;
-    eraseGrades(
-      subject: ErasureSubject,
-      limit: number,
-    ): ReturnType<EraseWritingPracticeAttempts['eraseGrades']>;
-  };
+  readonly writingChartUploads: ErasureStoreStep;
+  readonly speakingAudio: ErasureStoreStep;
+  readonly speakingGradingJobs: ErasureStoreStep;
+  readonly speakingResultOwnership: ErasureStoreStep;
+  readonly idempotencyRecords: ErasureStoreStep;
+  readonly writingPracticeAttempts: ErasureStoreStep;
+  readonly writingPracticeGrades: ErasureStoreStep;
+  readonly writingPracticeExercises: ErasureStoreStep;
+  readonly usageRecords: ErasureStoreStep;
+  readonly writingPracticeAssignments: ErasureStoreStep;
+  /** In-flight idempotency rows the drain waits for instead of erasing. */
+  readonly pendingIdempotency: (subject: ErasureSubject) => Promise<number>;
+  /** Speaking jobs whose worker may still write the subject's usage. */
+  readonly liveSpeakingJobs: (subject: ErasureSubject) => Promise<number>;
+  readonly practiceUpstreams: (key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+    readonly limit: number;
+  }) => Promise<PracticeUpstreamsPage>;
   readonly writingProvider: (input: {
     readonly useDev: boolean;
     readonly subject: ErasureSubject;
   }) => Promise<StepOutcome>;
   /** Postgres clock for fence age and retry deadlines (D3). */
   readonly databaseNow: () => Promise<Date>;
+}
+
+export interface EndUserErasureExecutorOptions {
   readonly batchSize?: number;
+}
+
+/** The workflow-store operations a sweep needs, without the operator surface. */
+export interface EndUserErasureSweepStore {
+  claim: EndUserErasureStore['claim'];
+  record: EndUserErasureStore['record'];
 }
 
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
 
-async function batched(
+/**
+ * One pass over a store: complete once the store has nothing pending and the
+ * pass was short; otherwise there is more to erase.
+ */
+async function batchedStep(
   batchSize: number,
-  erase: (limit: number) => Promise<number>,
+  step: ErasureStoreStep,
+  subject: ErasureSubject,
 ): Promise<StepOutcome> {
-  const erased = await erase(batchSize);
-  return erased < batchSize
-    ? { kind: 'completed', evidence: { erased } }
-    : { kind: 'progress', evidence: { erased } };
-}
-
-/** A store batch that also reports what a later call still has to see. */
-async function batchedStore(
-  batchSize: number,
-  erase: (
-    limit: number,
-  ) => Promise<{ readonly erased: number; readonly pending: number }>,
-): Promise<StepOutcome> {
-  const result = await erase(batchSize);
+  const result = await step.eraseBatch(subject, batchSize);
+  const evidence: Record<string, unknown> = { ...result };
   return result.pending === 0 && result.erased < batchSize
-    ? { kind: 'completed', evidence: result }
-    : { kind: 'progress', evidence: result };
+    ? { kind: 'completed', evidence }
+    : { kind: 'progress', evidence };
 }
 
-/** Binds the workflow's step names to existing store-owned primitives. */
+/** Binds the workflow's step names to the stores and probes they run on. */
 export function endUserErasureStepExecutors(
   steps: EndUserErasureStoreSteps,
+  options: EndUserErasureExecutorOptions = {},
 ): EndUserErasureStepExecutors {
-  const batchSize = steps.batchSize ?? 500;
+  const batchSize = options.batchSize ?? 500;
   return {
     drain: async (claim) => {
       const databaseNow = await steps.databaseNow();
@@ -128,7 +135,7 @@ export function endUserErasureStepExecutors(
         // The normal wait for in-flight requests, not a human decision.
         return { kind: 'held', notBefore: deadline };
       }
-      const pending = await steps.idempotency.countPending(claim.subject);
+      const pending = await steps.pendingIdempotency(claim.subject);
       return pending === 0
         ? {
             kind: 'completed',
@@ -136,60 +143,51 @@ export function endUserErasureStepExecutors(
           }
         : { kind: 'progress', evidence: { pending } };
     },
-    writing_chart_uploads: async (claim) => {
-      return await batchedStore(batchSize, async (limit) =>
-        steps.chartUploads.execute(claim.subject, limit),
-      );
-    },
-    speaking_audio: async (claim) => {
-      return await batchedStore(batchSize, async (limit) =>
-        steps.speakingAudio.execute(claim.subject, limit),
-      );
-    },
+    writing_chart_uploads: async (claim) =>
+      await batchedStep(batchSize, steps.writingChartUploads, claim.subject),
+    speaking_audio: async (claim) =>
+      await batchedStep(batchSize, steps.speakingAudio, claim.subject),
     speaking_grading_jobs: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.speakingJobs.execute(claim.subject, limit),
-      ),
+      await batchedStep(batchSize, steps.speakingGradingJobs, claim.subject),
     speaking_result_ownership: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.speakingOwnership.execute(claim.subject, limit),
+      await batchedStep(
+        batchSize,
+        steps.speakingResultOwnership,
+        claim.subject,
       ),
     idempotency_records: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.idempotency.eraseBatch(claim.subject, limit),
-      ),
+      await batchedStep(batchSize, steps.idempotencyRecords, claim.subject),
     writing_practice_attempts: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.practiceAttempts.eraseAttempts(claim.subject, limit),
+      await batchedStep(
+        batchSize,
+        steps.writingPracticeAttempts,
+        claim.subject,
       ),
     writing_practice_grades: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.practiceAttempts.eraseGrades(claim.subject, limit),
+      await batchedStep(batchSize, steps.writingPracticeGrades, claim.subject),
+    writing_practice_exercises: async (claim) =>
+      await batchedStep(
+        batchSize,
+        steps.writingPracticeExercises,
+        claim.subject,
       ),
-    writing_practice_exercises: async (claim) => {
-      const { erased } = await steps.practiceExercises.execute(claim.subject);
-      return { kind: 'completed', evidence: { erased } };
-    },
     usage_records: async (claim) => {
       // A completing Speaking worker writes its actor, so anonymize only once
       // none can still write. Job erasure stays in its own held step.
-      const live = await steps.speakingJobs.countLive(claim.subject);
+      const live = await steps.liveSpeakingJobs(claim.subject);
       if (live > 0) {
         return {
           kind: 'held',
           notBefore: new Date((await steps.databaseNow()).getTime() + 60_000),
         };
       }
-      return await batched(batchSize, async (limit) =>
-        steps.usage.anonymizeActorBatch(claim.subject, limit),
-      );
+      return await batchedStep(batchSize, steps.usageRecords, claim.subject);
     },
     writing_dev_provider: async (claim) => {
-      const { upstreams, truncated } =
-        await steps.practice.listSubjectUpstreams({
-          ...claim.subject,
-          limit: batchSize,
-        });
+      const { upstreams, truncated } = await steps.practiceUpstreams({
+        ...claim.subject,
+        limit: batchSize,
+      });
       // A truncated page may hide a Dev assignment, so it counts as unknown.
       if (!truncated && !upstreams.includes(true)) {
         return { kind: 'completed', evidence: { used_dev: false } };
@@ -199,8 +197,10 @@ export function endUserErasureStepExecutors(
     writing_provider: async (claim) =>
       steps.writingProvider({ useDev: false, subject: claim.subject }),
     writing_practice_assignments: async (claim) =>
-      await batched(batchSize, async (limit) =>
-        steps.practice.eraseSubjectAssignments(claim.subject, limit),
+      await batchedStep(
+        batchSize,
+        steps.writingPracticeAssignments,
+        claim.subject,
       ),
     speaking_provider: async () => ({
       kind: 'action_required',

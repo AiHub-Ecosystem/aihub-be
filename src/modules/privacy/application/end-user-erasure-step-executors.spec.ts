@@ -20,7 +20,7 @@ describe('endUserErasureStepExecutors', () => {
   it('keeps drain pending while an idempotency row remains', async () => {
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: { countPending: async () => 1, eraseBatch: async () => 0 },
+        pendingIdempotency: async () => 1,
         databaseNow: async () => new Date('2026-12-15T12:10:00Z'),
       }),
     );
@@ -50,12 +50,14 @@ describe('endUserErasureStepExecutors', () => {
     });
   });
 
-  it('keeps a chart batch runnable after a full batch even with nothing pending', async () => {
+  it('keeps a store step runnable after a full batch even with nothing pending', async () => {
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        batchSize: 2,
-        chartUploads: { execute: async () => ({ erased: 2, pending: 0 }) },
+        writingChartUploads: {
+          eraseBatch: async () => ({ erased: 2, pending: 0 }),
+        },
       }),
+      { batchSize: 2 },
     );
 
     await expect(
@@ -63,12 +65,14 @@ describe('endUserErasureStepExecutors', () => {
     ).resolves.toMatchObject({ kind: 'progress' });
   });
 
-  it('completes a chart step once a short batch has nothing pending', async () => {
+  it('completes a store step once a short batch has nothing pending', async () => {
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        batchSize: 2,
-        chartUploads: { execute: async () => ({ erased: 1, pending: 0 }) },
+        writingChartUploads: {
+          eraseBatch: async () => ({ erased: 1, pending: 0 }),
+        },
       }),
+      { batchSize: 2 },
     );
 
     await expect(
@@ -89,10 +93,7 @@ describe('endUserErasureStepExecutors', () => {
     const calls: boolean[] = [];
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        practice: {
-          listSubjectUpstreams: async () => page,
-          eraseSubjectAssignments: async () => 0,
-        },
+        practiceUpstreams: async () => page,
         writingProvider: async ({ useDev }) => {
           calls.push(useDev);
           return { kind: 'completed', evidence: {} };
@@ -109,17 +110,17 @@ describe('endUserErasureStepExecutors', () => {
     const anonymized: string[] = [];
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        speakingJobs: {
-          execute: async () => {
+        speakingGradingJobs: {
+          eraseBatch: async () => {
             erased.push('job');
-            return 0;
+            return { erased: 0, pending: 0 };
           },
-          countLive: async () => 1,
         },
-        usage: {
-          anonymizeActorBatch: async () => {
+        liveSpeakingJobs: async () => 1,
+        usageRecords: {
+          eraseBatch: async () => {
             anonymized.push('actor');
-            return 0;
+            return { erased: 0, pending: 0 };
           },
         },
       }),
@@ -133,6 +134,7 @@ describe('endUserErasureStepExecutors', () => {
     expect(erased).toEqual([]);
     expect(anonymized).toEqual([]);
   });
+
   it('records the Speaking provider boundary as action required', async () => {
     const executors = endUserErasureStepExecutors(erasureStepFixture());
 

@@ -4,22 +4,21 @@ import type { EndUserErasureStoreSteps } from '@/modules/privacy/application/end
 export function erasureStepFixture(
   overrides: Partial<EndUserErasureStoreSteps> = {},
 ): EndUserErasureStoreSteps {
+  const erased = async () => ({ erased: 0, pending: 0 });
   return {
-    idempotency: { countPending: async () => 0, eraseBatch: async () => 0 },
-    chartUploads: { execute: async () => ({ erased: 0, pending: 0 }) },
-    speakingAudio: { execute: async () => ({ erased: 0, pending: 0 }) },
-    speakingJobs: { execute: async () => 0, countLive: async () => 0 },
-    speakingOwnership: { execute: async () => 0 },
-    usage: { anonymizeActorBatch: async () => 0 },
-    practice: {
-      listSubjectUpstreams: async () => ({ upstreams: [], truncated: false }),
-      eraseSubjectAssignments: async () => 0,
-    },
-    practiceExercises: { execute: async () => ({ erased: 0 }) },
-    practiceAttempts: {
-      eraseAttempts: async () => 0,
-      eraseGrades: async () => 0,
-    },
+    writingChartUploads: { eraseBatch: erased },
+    speakingAudio: { eraseBatch: erased },
+    speakingGradingJobs: { eraseBatch: erased },
+    speakingResultOwnership: { eraseBatch: erased },
+    idempotencyRecords: { eraseBatch: erased },
+    writingPracticeAttempts: { eraseBatch: erased },
+    writingPracticeGrades: { eraseBatch: erased },
+    writingPracticeExercises: { eraseBatch: erased },
+    usageRecords: { eraseBatch: erased },
+    writingPracticeAssignments: { eraseBatch: erased },
+    pendingIdempotency: async () => 0,
+    liveSpeakingJobs: async () => 0,
+    practiceUpstreams: async () => ({ upstreams: [], truncated: false }),
     writingProvider: async () => ({ kind: 'completed', evidence: {} }),
     databaseNow: async () => new Date('2026-12-15T12:02:00Z'),
     ...overrides,

@@ -72,7 +72,14 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     );
     const steps = endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: idempotencyErasure,
+        idempotencyRecords: {
+          eraseBatch: async (subject, limit) => ({
+            erased: await idempotencyErasure.eraseBatch(subject, limit),
+            pending: 0,
+          }),
+        },
+        pendingIdempotency:
+          idempotencyErasure.countPending.bind(idempotencyErasure),
         databaseNow: async () => new Date(Date.now() + 600_000),
       }),
     );
@@ -139,11 +146,8 @@ describe('end-user erasure across Production and Sandbox databases', () => {
     });
     const unavailable = endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: {
-          countPending: async () => {
-            throw databaseUnavailableError();
-          },
-          eraseBatch: async () => 0,
+        pendingIdempotency: async () => {
+          throw databaseUnavailableError();
         },
         databaseNow: async () => new Date(Date.now() + 600_000),
       }),

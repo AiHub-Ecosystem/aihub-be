@@ -4,7 +4,11 @@ import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable
 import { PostgresIdempotencySubjectErasure } from '@/modules/idempotency/infrastructure/postgres-idempotency-subject-erasure';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { PostgresUsageActorAnonymizationRepository } from '@/modules/metering/usage-recording/infrastructure/postgres/postgres-usage-actor-anonymization.repository';
-import { endUserErasureStepExecutors } from '@/modules/privacy/application/end-user-erasure-step-executors';
+import {
+  countedErasureStep,
+  endUserErasureStepExecutors,
+  reportedErasureStep,
+} from '@/modules/privacy/application/end-user-erasure-step-executors';
 import { RunEndUserErasureSweep } from '@/modules/privacy/application/run-end-user-erasure-sweep';
 import type { ErasureEnvironment } from '@/modules/privacy/domain/end-user-erasure-steps';
 import { PostgresEndUserErasureRepository } from '@/modules/privacy/infrastructure/postgres-end-user-erasure.repository';
@@ -101,11 +105,22 @@ describe('end-user erasure sweep with real stores', () => {
     const runtime = environment === 'sandbox' ? sandboxClient : client;
     return endUserErasureStepExecutors(
       erasureStepFixture({
-        idempotency: new PostgresIdempotencySubjectErasure(runtime),
-        chartUploads: new EraseWritingChartUploads(
-          new PostgresWritingChartUploadRepository(runtime),
-          new ChartBucket().storage(),
-          async () => new Date(),
+        idempotencyRecords: countedErasureStep(
+          async (subject, limit) =>
+            await new PostgresIdempotencySubjectErasure(runtime).eraseBatch(
+              subject,
+              limit,
+            ),
+        ),
+        pendingIdempotency: (subject) =>
+          new PostgresIdempotencySubjectErasure(runtime).countPending(subject),
+        writingChartUploads: reportedErasureStep(
+          async (subject, limit) =>
+            await new EraseWritingChartUploads(
+              new PostgresWritingChartUploadRepository(runtime),
+              new ChartBucket().storage(),
+              async () => new Date(),
+            ).execute(subject, limit),
         ),
         databaseNow: async () => new Date(Date.now() + 600_000),
         ...overrides,
@@ -186,14 +201,16 @@ describe('end-user erasure sweep with real stores', () => {
     await completedIdempotencyRecord(idempotency, 'req_retry', SUBJECT);
     let failures = 1;
     const flaky = stepsFor('production', {
-      idempotency: {
-        countPending: idempotencyErasure.countPending.bind(idempotencyErasure),
+      idempotencyRecords: {
         eraseBatch: async (subject, limit) => {
           if (failures > 0) {
             failures -= 1;
             throw databaseUnavailableError();
           }
-          return await idempotencyErasure.eraseBatch(subject, limit);
+          return {
+            erased: await idempotencyErasure.eraseBatch(subject, limit),
+            pending: 0,
+          };
         },
       },
     });
@@ -244,11 +261,8 @@ describe('end-user erasure sweep with real stores', () => {
       requestedBy: 'operator',
     });
     const unavailable = stepsFor('production', {
-      idempotency: {
-        countPending: async () => {
-          throw databaseUnavailableError();
-        },
-        eraseBatch: async () => 0,
+      pendingIdempotency: async () => {
+        throw databaseUnavailableError();
       },
     });
 
@@ -296,7 +310,14 @@ describe('end-user erasure sweep with real stores', () => {
       [`ak_${ORG}`, ORG],
     );
     const usage = new PostgresUsageActorAnonymizationRepository(client);
-    const executors = stepsFor('production', { usage });
+    const executors = stepsFor('production', {
+      usageRecords: {
+        eraseBatch: async (subject, limit) => ({
+          erased: await usage.anonymizeActorBatch(subject, limit),
+          pending: 0,
+        }),
+      },
+    });
 
     // Speaking stays held without a provider contract.
     await sweepRounds(executors, 'production', 2);
@@ -374,10 +395,13 @@ describe('end-user erasure sweep with real stores', () => {
     try {
       const executors = (environment: ErasureEnvironment) =>
         stepsFor(environment, {
-          chartUploads: new EraseWritingChartUploads(
-            new PostgresWritingChartUploadRepository(sandboxClient),
-            bucket.storage(),
-            async () => new Date(),
+          writingChartUploads: reportedErasureStep(
+            async (subject, limit) =>
+              await new EraseWritingChartUploads(
+                new PostgresWritingChartUploadRepository(sandboxClient),
+                bucket.storage(),
+                async () => new Date(),
+              ).execute(subject, limit),
           ),
         });
 

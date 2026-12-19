@@ -124,11 +124,19 @@ describe('end-user erasure claim scan', () => {
     );
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        usage,
-        speakingJobs: {
-          execute: speakingJobs.eraseByEndUser.bind(speakingJobs),
-          countLive: speakingJobs.countLiveByEndUser.bind(speakingJobs),
+        usageRecords: {
+          eraseBatch: async (subject, limit) => ({
+            erased: await usage.anonymizeActorBatch(subject, limit),
+            pending: 0,
+          }),
         },
+        speakingGradingJobs: {
+          eraseBatch: async (subject, limit) => ({
+            erased: await speakingJobs.eraseByEndUser(subject, limit),
+            pending: 0,
+          }),
+        },
+        liveSpeakingJobs: speakingJobs.countLiveByEndUser.bind(speakingJobs),
         databaseNow: async () => new Date(),
       }),
     );
@@ -164,14 +172,14 @@ describe('end-user erasure claim scan', () => {
     const erased: string[] = [];
     const executors = endUserErasureStepExecutors(
       erasureStepFixture({
-        practice: {
-          listSubjectUpstreams: async () => ({
-            upstreams: [],
-            truncated: false,
-          }),
-          eraseSubjectAssignments: async () => {
+        practiceUpstreams: async () => ({
+          upstreams: [],
+          truncated: false,
+        }),
+        writingPracticeAssignments: {
+          eraseBatch: async () => {
             erased.push('assignment');
-            return 0;
+            return { erased: 0, pending: 0 };
           },
         },
       }),
