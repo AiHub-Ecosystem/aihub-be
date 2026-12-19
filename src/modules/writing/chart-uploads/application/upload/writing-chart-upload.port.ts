@@ -35,7 +35,20 @@ export interface WritingChartUploadRepositoryPort {
   beginPublication(input: {
     readonly owner: WritingChartUploadOwner;
     readonly now: Date;
-  }): Promise<'started' | 'published' | 'limited' | 'in_progress' | 'missing'>;
+  }): Promise<
+    | 'published'
+    | 'limited'
+    | 'in_progress'
+    | 'missing'
+    | {
+        readonly kind: 'started';
+        /** The attempt's key, also its reservation identity. */
+        readonly reservationId: string;
+        /** The stable public key the attempt's object is copied to. */
+        readonly publishedKey: string;
+        readonly generationKey: string;
+      }
+  >;
   /**
    * `revoked` when an operator revoked the asset after its reservation: the
    * row is rejected and the caller removes the object it wrote (#1206).
@@ -50,6 +63,10 @@ export interface WritingChartUploadRepositoryPort {
   releasePublication(
     owner: WritingChartUploadOwner,
     publicationStartedAt: Date,
+    reservationId?: string,
+    beforeStorageWrite?: boolean,
+    /** The object write has no known outcome; keep it discoverable (#1206). */
+    unresolved?: boolean,
   ): Promise<void>;
   cleanupCandidates(input: {
     readonly now: Date;
@@ -65,6 +82,8 @@ export interface WritingChartUploadRepositoryPort {
 export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
   readonly stagingKey: string;
   readonly publishedKey: string;
+  /** The last attempt's own key, which erasure must delete too (#1206). */
+  readonly generationKey: string | null;
   readonly status: WritingChartUploadIntent['status'] | 'published';
   readonly expiresAt: Date;
   readonly publicationStartedAt: Date | null;
@@ -129,6 +148,27 @@ export interface WritingChartUploadStoragePort {
     readonly environment: WritingChartEnvironment;
     readonly publishedKey: string;
   }): string;
+  /**
+   * Copies a generation object to the public key server-side, once the
+   * publication is committed and still not revoked (#1206). Optional so the
+   * shared uploads core can drive a feature without it.
+   */
+  promoteObject?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** Keys under a published prefix, for sweeping unnamed leftovers (#1206). */
+  listPublishedKeysUnder?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly prefix: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
   deleteStagingObject(
     input: {
       readonly environment: WritingChartEnvironment;

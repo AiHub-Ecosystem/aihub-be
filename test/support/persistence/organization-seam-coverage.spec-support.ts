@@ -353,7 +353,7 @@ export const groups: readonly Group[] = [
         ),
       removeErasedUpload: (client) =>
         new PostgresWritingChartUploadRepository(client).removeErasedUpload(
-          { ...chartIntent, publicationStartedAt: null },
+          { ...chartIntent, generationKey: null, publicationStartedAt: null },
           NOW,
         ),
     },

@@ -140,19 +140,23 @@ describe('Writing chart publication after an operator revocation', () => {
 
   it('keeps a revoked key absent when completion is retried after an ambiguous write', async () => {
     const bucket = new Bucket();
-    const { service, assetId, publishedKey, url } = await openUpload(bucket);
+    const { service, assetId, url } = await openUpload(bucket);
 
     bucket.loseNextAck = true;
     await expect(
       service.complete({ context: context(), assetId }),
     ).rejects.toThrow('connection reset after the write');
-    expect(bucket.published.has(publishedKey)).toBe(true);
+    // The attempt wrote its own key; the public key is a copy made only after
+    // the publication commits (#1206).
+    expect(bucket.published.size).toBe(1);
     expect(await uploadStatus(assetId)).toBe('open');
 
     await expect(bucket.revoke(url)).resolves.toMatchObject({
       origin: 'deleted',
       edge: { state: 'not_serving', status: 404 },
-      publicationPending: false,
+      // A lost acknowledgement is not proof the origin write settled, so the
+      // revoke reports it pending until a later revoke confirms absence.
+      publicationPending: true,
     });
 
     await expect(
@@ -160,7 +164,7 @@ describe('Writing chart publication after an operator revocation', () => {
     ).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
-    expect(bucket.published.has(publishedKey)).toBe(false);
+    expect(bucket.published.size).toBe(0);
     expect(bucket.publishes).toBe(1);
   });
 
@@ -291,6 +295,44 @@ describe('Writing chart publication after an operator revocation', () => {
     });
   });
 
+  it('keeps the accepted publication authoritative when an older attempt writes late', async () => {
+    // Audit v29 (#1206): A's client promise rejected while its origin write was
+    // pending; B then published. Each attempt writes its own key, so A's late
+    // write can only land on A's key, never on B's or the public one.
+    const bucket = new Bucket();
+    const { assetId } = await openUpload(bucket);
+    const keyA = `writing-charts/${assetId}/published/attempt-a`;
+    const keyB = `writing-charts/${assetId}/published/attempt-b`;
+    const publicKey = `writing-charts/${assetId}/published`;
+    bucket.published.add(keyB);
+    bucket.published.add(publicKey);
+
+    let finishAWrite: () => void = () => undefined;
+    bucket.holdOriginWrite = new Promise<void>((resolve) => {
+      finishAWrite = resolve;
+    });
+    bucket.rejectClientWrite = true;
+    const writeA = bucket.storage().publishObject(
+      {
+        environment: 'production',
+        stagingKey: `writing-charts/${assetId}/staging`,
+        publishedKey: keyA,
+        contentType: 'image/png',
+        bytes: new Uint8Array(CHART_PNG),
+      },
+      new AbortController().signal,
+    );
+    await expect(writeA).rejects.toThrow('connection reset after the write');
+
+    finishAWrite();
+    await bucket.originWriteSettled;
+
+    // A's late write left only A's own key; what B published is untouched.
+    expect(bucket.published.has(keyA)).toBe(true);
+    expect(bucket.published.has(keyB)).toBe(true);
+    expect(bucket.published.has(publicKey)).toBe(true);
+  });
+
   it('does not let an old release or mark replace a newer publication reservation', async () => {
     const bucket = new Bucket();
     const { assetId } = await openUpload(bucket);
@@ -307,7 +349,7 @@ describe('Writing chart publication after an operator revocation', () => {
 
     await expect(
       first.beginPublication({ owner, now: firstStartedAt }),
-    ).resolves.toBe('started');
+    ).resolves.toMatchObject({ kind: 'started' });
     await expect(
       second.beginPublication({
         owner,
@@ -316,7 +358,7 @@ describe('Writing chart publication after an operator revocation', () => {
     ).resolves.toBe('in_progress');
     await expect(
       second.beginPublication({ owner, now: secondStartedAt }),
-    ).resolves.toBe('started');
+    ).resolves.toMatchObject({ kind: 'started' });
 
     await first.releasePublication(owner, firstStartedAt);
     await expect(
@@ -424,6 +466,43 @@ describe('Writing chart publication after an operator revocation', () => {
     await expect(
       service.complete({ context: context(), assetId }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(bucket.revoke(url)).resolves.toMatchObject({
+      origin: 'deleted',
+      edge: { state: 'not_serving', status: 404 },
+    });
+    expect(bucket.published.has(publishedKey)).toBe(false);
+  });
+
+  it('keeps an origin write with no known outcome discoverable after its client promise rejected', async () => {
+    // Audit v29 (#1206): the SDK promise rejects while the origin-side PUT is
+    // still pending. A revoke through the operator must not read that as
+    // settled, and the late write must not silently outlive the record.
+    const bucket = new Bucket();
+    const { service, assetId, publishedKey, url } = await openUpload(bucket);
+    let finishOriginWrite: () => void = () => undefined;
+    bucket.holdOriginWrite = new Promise<void>((resolve) => {
+      finishOriginWrite = resolve;
+    });
+    bucket.rejectClientWrite = true;
+
+    await expect(
+      service.complete({ context: context(), assetId }),
+    ).rejects.toThrow('connection reset after the write');
+
+    await expect(bucket.revoke(url)).resolves.toMatchObject({
+      publicationPending: true,
+    });
+
+    // The origin write finishes after the revoke's delete and edge 404. It
+    // lands on the attempt's own generation key, never on the published key.
+    finishOriginWrite();
+    await bucket.originWriteSettled;
+    expect([...bucket.published].filter((key) => key === publishedKey)).toEqual(
+      [],
+    );
+
+    // A second revoke sees the generation object and removes it, and the
+    // public key stays absent.
     await expect(bucket.revoke(url)).resolves.toMatchObject({
       origin: 'deleted',
       edge: { state: 'not_serving', status: 404 },

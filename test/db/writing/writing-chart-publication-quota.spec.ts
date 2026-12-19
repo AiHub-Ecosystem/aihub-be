@@ -164,7 +164,9 @@ describe('Writing chart publication limit during a concurrent publish', () => {
       ),
     );
 
-    expect(outcomes.filter((outcome) => outcome === 'started')).toHaveLength(1);
+    expect(
+      outcomes.filter((outcome) => typeof outcome === 'object'),
+    ).toHaveLength(1);
     expect(outcomes.filter((outcome) => outcome === 'limited')).toHaveLength(2);
   });
 });

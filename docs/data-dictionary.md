@@ -50,7 +50,7 @@ Generated from `prisma/schema.prisma`. Do not edit by hand; run `bun run generat
 | WritingPracticeSessionAssignment    | gateway     | 4       |
 | WritingPracticeDevControl           | gateway     | 2       |
 | WritingPracticeDevAttempt           | gateway     | 2       |
-| WritingChartUpload                  | writing     | 15      |
+| WritingChartUpload                  | writing     | 17      |
 | WritingChartRevocationAudit         | writing     | 10      |
 | WritingPracticeExercise             | writing     | 12      |
 | WritingPracticeAttempt              | writing     | 16      |
@@ -793,23 +793,25 @@ Owner: `gateway`
 
 Owner: `writing`
 
-| Column               | Type      | Attributes                                                                    |
-| -------------------- | --------- | ----------------------------------------------------------------------------- |
-| id                   | String    | @id                                                                           |
-| organizationId       | String    | @map("organization_id")                                                       |
-| endUserId            | String    | @map("end_user_id")                                                           |
-| environment          | String    |                                                                               |
-| stagingKey           | String    | @unique(map: "writing_chart_uploads_staging_key_key") @map("staging_key")     |
-| publishedKey         | String    | @unique(map: "writing_chart_uploads_published_key_key") @map("published_key") |
-| contentType          | String    | @map("content_type")                                                          |
-| byteSize             | Int       | @map("byte_size")                                                             |
-| status               | String    | @default("open")                                                              |
-| imageUrl             | String?   | @map("image_url")                                                             |
-| createdAt            | DateTime  | @map("created_at") @db.Timestamptz(6)                                         |
-| expiresAt            | DateTime  | @map("expires_at") @db.Timestamptz(6)                                         |
-| publishedAt          | DateTime? | @map("published_at") @db.Timestamptz(6)                                       |
-| retentionExpiresAt   | DateTime? | @map("retention_expires_at") @db.Timestamptz(6)                               |
-| publicationStartedAt | DateTime? | @map("publication_started_at") @db.Timestamptz(6)                             |
+| Column                  | Type      | Attributes                                                                    |
+| ----------------------- | --------- | ----------------------------------------------------------------------------- |
+| id                      | String    | @id                                                                           |
+| organizationId          | String    | @map("organization_id")                                                       |
+| endUserId               | String    | @map("end_user_id")                                                           |
+| environment             | String    |                                                                               |
+| stagingKey              | String    | @unique(map: "writing_chart_uploads_staging_key_key") @map("staging_key")     |
+| publishedKey            | String    | @unique(map: "writing_chart_uploads_published_key_key") @map("published_key") |
+| contentType             | String    | @map("content_type")                                                          |
+| byteSize                | Int       | @map("byte_size")                                                             |
+| status                  | String    | @default("open")                                                              |
+| imageUrl                | String?   | @map("image_url")                                                             |
+| createdAt               | DateTime  | @map("created_at") @db.Timestamptz(6)                                         |
+| expiresAt               | DateTime  | @map("expires_at") @db.Timestamptz(6)                                         |
+| publishedAt             | DateTime? | @map("published_at") @db.Timestamptz(6)                                       |
+| retentionExpiresAt      | DateTime? | @map("retention_expires_at") @db.Timestamptz(6)                               |
+| publicationStartedAt    | DateTime? | @map("publication_started_at") @db.Timestamptz(6)                             |
+| publicationUnresolvedAt | DateTime? | @map("publication_unresolved_at") @db.Timestamptz(6)                          |
+| generationKey           | String?   | @map("generation_key")                                                        |
 
 ## WritingChartRevocationAudit
 

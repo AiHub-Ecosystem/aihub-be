@@ -20,6 +20,12 @@ export interface WritingChartUploadIntent {
   readonly createdAt: Date;
   readonly expiresAt: Date;
   readonly status: 'open' | 'rejected' | 'publishing';
+  /**
+   * When an object write rejected without a known outcome. While set, the
+   * origin may still apply that write, so a revoke cannot read it as settled
+   * (#1206).
+   */
+  readonly publicationUnresolvedAt?: Date | null;
 }
 
 export type WritingChartAsset = Omit<WritingChartUploadIntent, 'status'> & {
@@ -59,4 +65,16 @@ export function writingChartStagingKey(assetId: string): string {
 
 export function writingChartPublishedKey(assetId: string): string {
   return `writing-charts/${assetId}/published`;
+}
+
+/**
+ * The key one publication attempt writes before it is promoted. It is unique
+ * per attempt, so a late origin write from an old attempt can never land on
+ * the published key or on a newer attempt's object (#1206).
+ */
+export function writingChartGenerationKey(
+  assetId: string,
+  generation: string,
+): string {
+  return `writing-charts/${assetId}/published/${generation}`;
 }

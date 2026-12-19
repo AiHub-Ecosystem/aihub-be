@@ -26,7 +26,7 @@ export class UploadSessionSweep {
     >,
     private readonly storage: Pick<
       UploadSessionStoragePort,
-      'deleteStagingObject' | 'deletePublishedObject'
+      'deleteStagingObject' | 'deletePublishedObject' | 'listPublishedKeysUnder'
     >,
     private readonly policy: Pick<UploadSessionPolicy, 'orphanGraceMs'>,
     private readonly deletionCeiling?: number,
@@ -129,6 +129,36 @@ export class UploadSessionSweep {
       });
     } catch {
       failed = true;
+    }
+    if (claimed.extraPublishedKey !== undefined) {
+      try {
+        await this.storage.deletePublishedObject({
+          environment: claimed.environment,
+          publishedKey: claimed.extraPublishedKey,
+        });
+      } catch {
+        failed = true;
+      }
+    }
+    if (this.storage.listPublishedKeysUnder !== undefined) {
+      // Objects an interrupted attempt left under the asset's published
+      // prefix, which no row names any more (#1206).
+      const prefix = `${claimed.publishedKey}/`;
+      try {
+        const leftovers = await this.storage.listPublishedKeysUnder({
+          environment: claimed.environment,
+          prefix,
+        });
+        for (const key of leftovers) {
+          if (key === claimed.extraPublishedKey) continue;
+          await this.storage.deletePublishedObject({
+            environment: claimed.environment,
+            publishedKey: key,
+          });
+        }
+      } catch {
+        failed = true;
+      }
     }
     if (failed) return 'failed';
     try {

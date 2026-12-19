@@ -150,7 +150,18 @@ class FakeRepository implements WritingChartUploadRepositoryPort {
       WritingChartUploadRepositoryPort['findUpload']
     >[0];
     readonly now: Date;
-  }): Promise<'started' | 'published' | 'limited' | 'in_progress' | 'missing'> {
+  }): Promise<
+    | 'published'
+    | 'limited'
+    | 'in_progress'
+    | 'missing'
+    | {
+        readonly kind: 'started';
+        readonly reservationId: string;
+        readonly publishedKey: string;
+        readonly generationKey: string;
+      }
+  > {
     const found = await this.findUpload(input.owner);
     if (found.kind === 'asset') return 'published';
     if (
@@ -173,7 +184,13 @@ class FakeRepository implements WritingChartUploadRepositoryPort {
       status: 'publishing',
     });
     this.publicationStartedAt.set(found.intent.assetId, input.now);
-    return 'started';
+    const generationKey = `${found.intent.publishedKey}/test-generation`;
+    return {
+      kind: 'started',
+      reservationId: generationKey,
+      publishedKey: found.intent.publishedKey,
+      generationKey,
+    };
   }
 
   async markPublished(input: {
