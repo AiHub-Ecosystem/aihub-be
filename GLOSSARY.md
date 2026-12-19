@@ -817,6 +817,13 @@ answers, the score reported by the client, and any score AIHUB verifies.
 It is an immutable historical record; a later submission creates another
 attempt.
 
+**Practice attempt recorder**:
+The module that records one **Practice attempt**: it verifies a short-writing
+attempt against stored grades in the same transaction that stores the attempt,
+and stamps the attempt's server receipt time. Its ordering is part of its
+interface, not a caller's concern.
+_Avoid_: attempt service, attempt handler
+
 **Exercise snapshot**:
 The immutable exercise data AIHUB retains for one **Micro-exercise**, including
 the questions and the answer key needed to reproduce the learner view and

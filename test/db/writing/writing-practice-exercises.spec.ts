@@ -8,7 +8,7 @@ import { AppError } from '@/common/errors/app-error';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
 import { PostgresIdempotencyRepository } from '@/modules/idempotency/infrastructure/postgres-idempotency.repository';
 import { RecordWritingPracticeGrade } from '@/modules/writing/grading/application/record-writing-practice-grade';
-import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
+import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
 import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeGradeRepositoryPort } from '@/modules/writing/grading/application/writing-practice-grade.port';
@@ -45,14 +45,14 @@ let pool: Pool;
 let client: ReturnType<typeof createFixturePrismaClient>;
 let exercises: PostgresWritingPracticeExerciseRepository;
 let idempotency: PostgresIdempotencyRepository;
-let submitAttempt: SubmitWritingPracticeAttempt;
+let submitAttempt: WritingPracticeAttemptRecorder;
 
 beforeAll(() => {
   client = createFixturePrismaClient(testDatabaseUrl());
   pool = createTestPool();
   exercises = new PostgresWritingPracticeExerciseRepository(client);
   idempotency = new PostgresIdempotencyRepository(client);
-  submitAttempt = new SubmitWritingPracticeAttempt(
+  submitAttempt = new WritingPracticeAttemptRecorder(
     new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
     new PostgresWritingPracticeAttemptRepository(client),
@@ -924,7 +924,7 @@ describe('writing practice exercises (real Postgres)', () => {
         return value;
       },
     };
-    const service = new SubmitWritingPracticeAttempt(
+    const service = new WritingPracticeAttemptRecorder(
       new IdempotencyService(idempotency),
       new WritingPracticeExerciseSnapshots(exercises),
       attempts,

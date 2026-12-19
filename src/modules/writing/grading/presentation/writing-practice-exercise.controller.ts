@@ -32,7 +32,7 @@ import { RequireOperation } from '@/modules/identity/shared/presentation/access-
 import { type AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import { UserIdentityGuard } from '@/modules/identity/shared/presentation/user-identity/user-identity.guard';
 import { ListWritingPracticeAttempts } from '@/modules/writing/grading/application/list-writing-practice-attempts';
-import { SubmitWritingPracticeAttempt } from '@/modules/writing/grading/application/submit-writing-practice-attempt';
+import { WritingPracticeAttemptRecorder } from '@/modules/writing/grading/application/writing-practice-attempt-recorder';
 import {
   WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
   WritingPracticeExerciseSnapshots,
@@ -45,8 +45,8 @@ export class WritingPracticeExerciseController {
   constructor(
     @Inject(WRITING_PRACTICE_EXERCISE_SNAPSHOTS)
     private readonly practiceSnapshots: WritingPracticeExerciseSnapshots,
-    @Inject(SubmitWritingPracticeAttempt)
-    private readonly submitAttempt: SubmitWritingPracticeAttempt,
+    @Inject(WritingPracticeAttemptRecorder)
+    private readonly submitAttempt: WritingPracticeAttemptRecorder,
     @Inject(ListWritingPracticeAttempts)
     private readonly listAttempts: ListWritingPracticeAttempts,
   ) {}

@@ -8,7 +8,7 @@ import { InMemoryWritingPracticeAttemptRepository } from '@/modules/writing/grad
 import { InMemoryWritingPracticeExerciseRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-exercise.repository';
 import { InMemoryWritingPracticeGradeRepository } from '@/modules/writing/grading/testing/in-memory-writing-practice-grade.repository';
 import { RecordWritingPracticeGrade } from './record-writing-practice-grade';
-import { SubmitWritingPracticeAttempt } from './submit-writing-practice-attempt';
+import { WritingPracticeAttemptRecorder } from './writing-practice-attempt-recorder';
 import { WritingPracticeExerciseSnapshots } from './writing-practice-exercise.service';
 
 const owner: WritingPracticeExerciseOwner = {
@@ -55,7 +55,7 @@ function setup(
   });
   const attempts = new InMemoryWritingPracticeAttemptRepository();
   const grades = new InMemoryWritingPracticeGradeRepository();
-  const service = new SubmitWritingPracticeAttempt(
+  const service = new WritingPracticeAttemptRecorder(
     new IdempotencyService(idempotency),
     new WritingPracticeExerciseSnapshots(exercises),
     attempts,
@@ -83,7 +83,7 @@ function submission(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe('SubmitWritingPracticeAttempt', () => {
+describe('WritingPracticeAttemptRecorder', () => {
   it('stores the verified attempt with reported evidence kept separate', async () => {
     const { attempts, service } = setup();
 

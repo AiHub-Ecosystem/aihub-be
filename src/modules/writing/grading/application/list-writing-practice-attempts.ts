@@ -5,10 +5,8 @@ import {
 import { parsePageLimit } from '@/common/http/pagination/page-limit';
 import { isRecord } from '@/common/is-record';
 import type { PracticeAttemptResponseData } from '@/contracts/writing/v2/exercises';
-import type {
-  StoredPracticeAttempt,
-  WritingPracticeAttemptRepositoryPort,
-} from '@/modules/writing/grading/application/writing-practice-attempt.port';
+import { practiceAttemptResponse } from '@/modules/writing/grading/application/writing-practice-attempt-mapping';
+import type { WritingPracticeAttemptRepositoryPort } from '@/modules/writing/grading/application/writing-practice-attempt.port';
 import type { WritingPracticeExerciseSnapshots } from '@/modules/writing/grading/application/writing-practice-exercise.service';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
 
@@ -37,47 +35,6 @@ function isAttemptCursorPosition(
     typeof value['attemptId'] === 'string' &&
     value['attemptId'].length > 0
   );
-}
-
-function attemptResponse(
-  attempt: StoredPracticeAttempt,
-): PracticeAttemptResponseData {
-  const aggregateTenths = attempt.aggregateTenths;
-  const verifiedScore =
-    attempt.verifiedScore !== null
-      ? {
-          correct_count: attempt.verifiedScore.correctCount,
-          total: attempt.verifiedScore.total,
-        }
-      : aggregateTenths !== null && aggregateTenths !== undefined
-        ? { aggregate: aggregateTenths / 10 }
-        : null;
-  return {
-    attempt_id: attempt.attemptId,
-    exercise_id: attempt.exerciseId,
-    answers: attempt.answers as PracticeAttemptResponseData['answers'],
-    reported_score:
-      attempt.reportedScore === null
-        ? null
-        : {
-            correct_count: attempt.reportedScore.correctCount,
-            total: attempt.reportedScore.total,
-          },
-    verified_score: verifiedScore,
-    aggregate_tenths: aggregateTenths ?? null,
-    grade_verification:
-      attempt.gradeVerification === null ||
-      attempt.gradeVerification === undefined
-        ? null
-        : {
-            selected_grade_ids: attempt.gradeVerification.selectedGradeIds,
-            reasons: attempt.gradeVerification.reasons,
-          },
-    duration_ms: attempt.durationMs,
-    completed_at: attempt.completedAt,
-    server_receipt_time: attempt.serverReceiptTime,
-    status: attempt.status,
-  };
 }
 
 /**
@@ -123,7 +80,7 @@ export class ListWritingPracticeAttempts {
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     return {
-      attempts: page.map(attemptResponse),
+      attempts: page.map(practiceAttemptResponse),
       next_cursor:
         rows.length > limit && last !== undefined
           ? encodeCursor(

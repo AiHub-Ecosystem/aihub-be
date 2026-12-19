@@ -62,7 +62,6 @@ import { WritingChartUploadController } from './chart-uploads/presentation/writi
 import { EraseWritingPracticeExercises } from './grading/application/lifecycle/erase-writing-practice-exercises';
 import { ListWritingPracticeAttempts } from './grading/application/list-writing-practice-attempts';
 import { RecordWritingPracticeGrade } from './grading/application/record-writing-practice-grade';
-import { SubmitWritingPracticeAttempt } from './grading/application/submit-writing-practice-attempt';
 import {
   WRITING_EMBED_BUNDLE_STORAGE,
   type WritingEmbedBundleStoragePort,
@@ -71,6 +70,7 @@ import {
   WRITING_EMBED_CONFIG_REPOSITORY,
   type WritingEmbedConfigRepositoryPort,
 } from './grading/application/writing-embed-config.port';
+import { WritingPracticeAttemptRecorder } from './grading/application/writing-practice-attempt-recorder';
 import {
   WRITING_PRACTICE_ATTEMPT_REPOSITORY,
   type WritingPracticeAttemptRepositoryPort,
@@ -199,7 +199,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         ),
     },
     {
-      provide: SubmitWritingPracticeAttempt,
+      provide: WritingPracticeAttemptRecorder,
       inject: [
         IDEMPOTENCY_SERVICE,
         WRITING_PRACTICE_EXERCISE_SNAPSHOTS,
@@ -212,7 +212,7 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
         attempts: WritingPracticeAttemptRepositoryPort,
         grades: WritingPracticeGradeRepositoryPort,
       ) =>
-        new SubmitWritingPracticeAttempt(
+        new WritingPracticeAttemptRecorder(
           idempotency,
           snapshots,
           attempts,

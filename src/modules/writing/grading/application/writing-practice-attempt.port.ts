@@ -1,26 +1,14 @@
-import type { SubmittedAnswers } from '@/modules/writing/grading/domain/writing-practice-attempt';
+import type { PracticeAttemptRecord } from '@/modules/writing/grading/domain/writing-practice-attempt-record';
 import type { WritingPracticeExerciseOwner } from '@/modules/writing/grading/domain/writing-practice-exercise';
-import type { GradeVerificationEvidence } from '@/modules/writing/grading/domain/writing-practice-verification';
 
-export interface PracticeAttemptScore {
-  readonly correctCount: number;
-  readonly total: number;
-}
-
-export interface StoredPracticeAttempt extends WritingPracticeExerciseOwner {
-  readonly attemptId: string;
-  readonly exerciseId: string;
-  readonly answersFormat: 'by-question-number';
-  readonly answers: SubmittedAnswers;
-  readonly reportedScore: PracticeAttemptScore | null;
-  readonly verifiedScore: PracticeAttemptScore | null;
-  readonly aggregateTenths?: number | null;
-  readonly gradeVerification?: GradeVerificationEvidence | null;
-  readonly durationMs: number | null;
-  readonly completedAt: string | null;
-  readonly serverReceiptTime: string;
-  readonly status: 'verified' | 'unverified';
-}
+/**
+ * One stored attempt: the durable record, the owner it belongs to, and the
+ * answers-format marker the row carries for future formats.
+ */
+export type StoredPracticeAttempt = PracticeAttemptRecord &
+  WritingPracticeExerciseOwner & {
+    readonly answersFormat: 'by-question-number';
+  };
 
 /** One keyset position in the newest-first attempt history. */
 export interface PracticeAttemptPosition {
