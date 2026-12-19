@@ -140,19 +140,42 @@ class FakeReplicationClient {
   static harness: WalHarness | undefined;
 
   readonly connection = new FakeConnection();
+  readonly connectionTimeoutMillis: number | undefined;
   started = false;
+  connectCalls = 0;
+  ended = false;
   private readonly errorHandlers: Array<(error: Error) => void> = [];
   private subscription:
     | { resolve: () => void; reject: (error: Error) => void }
     | undefined;
-  private ended = false;
+  private connectTimer: NodeJS.Timeout | undefined;
+  private connectReject: ((error: Error) => void) | undefined;
+  private readonly pendingSetupQueries = new Map<
+    (error: Error) => void,
+    NodeJS.Timeout | undefined
+  >();
 
-  constructor(_config: unknown) {
+  constructor(config: { connectionTimeoutMillis?: number }) {
+    this.connectionTimeoutMillis = config.connectionTimeoutMillis;
     FakeReplicationClient.instances.push(this);
   }
 
   async connect(): Promise<void> {
-    return Promise.resolve();
+    this.connectCalls += 1;
+    const harness = FakeReplicationClient.harness;
+    if (harness === undefined || harness.hangingAuthenticationAttempts === 0) {
+      return;
+    }
+    harness.hangingAuthenticationAttempts -= 1;
+    return new Promise<void>((_resolve, reject) => {
+      this.connectReject = reject;
+      if (this.connectionTimeoutMillis === undefined) return;
+      this.connectTimer = setTimeout(() => {
+        this.connectTimer = undefined;
+        this.connectReject = undefined;
+        reject(new Error('timeout expired'));
+      }, this.connectionTimeoutMillis);
+    });
   }
 
   on(_event: string, handler: (error: Error) => void): void {
@@ -166,6 +189,15 @@ class FakeReplicationClient {
   async end(): Promise<void> {
     if (this.ended) return;
     this.ended = true;
+    if (this.connectTimer !== undefined) clearTimeout(this.connectTimer);
+    this.connectTimer = undefined;
+    this.connectReject?.(new Error('Connection terminated unexpectedly'));
+    this.connectReject = undefined;
+    for (const [reject, timer] of this.pendingSetupQueries) {
+      if (timer !== undefined) clearTimeout(timer);
+      reject(new Error('Connection terminated unexpectedly'));
+    }
+    this.pendingSetupQueries.clear();
     this.subscription?.resolve();
   }
 
@@ -176,13 +208,38 @@ class FakeReplicationClient {
     this.subscription?.reject(error);
   }
 
-  query(sql: string): Promise<unknown> {
+  query(
+    query: string | { text: string; query_timeout?: number },
+  ): Promise<unknown> {
+    const sql = typeof query === 'string' ? query : query.text;
     if (!sql.startsWith('START_REPLICATION')) {
       const harness = FakeReplicationClient.harness;
       if (harness === undefined) {
         return Promise.reject(new Error('no replication harness'));
       }
       harness.senderTimeoutReads += 1;
+      const queryTimeout =
+        typeof query === 'string' ? undefined : query.query_timeout;
+      harness.senderTimeoutQueryTimeouts.push(queryTimeout);
+      if (harness.hangingSenderTimeoutQueryAttempts > 0) {
+        harness.hangingSenderTimeoutQueryAttempts -= 1;
+        return new Promise((_resolve, reject) => {
+          let timer: NodeJS.Timeout | undefined;
+          const fail = (error: Error): void => {
+            if (timer !== undefined) clearTimeout(timer);
+            this.pendingSetupQueries.delete(fail);
+            reject(error);
+          };
+          this.pendingSetupQueries.set(fail, timer);
+          if (queryTimeout !== undefined && queryTimeout > 0) {
+            timer = setTimeout(
+              () => fail(new Error('Query read timeout')),
+              queryTimeout,
+            );
+            this.pendingSetupQueries.set(fail, timer);
+          }
+        });
+      }
       if (harness.senderTimeoutError !== undefined) {
         return Promise.reject(harness.senderTimeoutError);
       }
@@ -253,6 +310,9 @@ export class WalHarness {
   confirmedLsn: string | null = CONFIRMED_LSN;
   senderTimeoutMs = 60_000;
   senderTimeoutError: Error | undefined;
+  hangingAuthenticationAttempts = 0;
+  hangingSenderTimeoutQueryAttempts = 0;
+  readonly senderTimeoutQueryTimeouts: Array<number | undefined> = [];
   rejectSubscription = false;
   /** How many upcoming standby status writes throw instead of sending. */
   ackThrows = 0;

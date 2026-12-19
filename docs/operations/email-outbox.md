@@ -1061,6 +1061,25 @@ An active connection is not dispatch progress. Keeping the slot's consumer
 alive does not release WAL retained by unfinished requests; the queue-age and
 retained-byte signals above still describe delivery progress.
 
+### Replication setup timeouts (#2378)
+
+The direct replication client gives TCP/TLS/startup/authentication up to three
+seconds to connect. After connecting, the query that reads `wal_sender_timeout`
+before `START_REPLICATION` has its own three-second query timeout; it does not
+change timeouts for the streaming session. Either setup failure closes that
+client before the existing five-second reconnect delay, and the consumer logs
+`email_outbox_wal_connection_failed`.
+
+Every successful stream reads the slot's current `confirmed_flush_lsn` and
+runs startup reconciliation before processing streamed messages. A queued row
+may therefore be found by both reconciliation and replay. The durable row
+lease and stable Resend idempotency key keep the handoff duplicate-safe. If
+both setup stages use nearly all of their deadlines, the next attempt starts about
+11 seconds after the failed attempt began, plus timer and scheduler overhead.
+This is a retry-start bound, not a guarantee that the provider handoff finishes
+within 11 seconds; the 12-second handoff alert above remains an observed p95
+signal.
+
 #### Password-reset handoff latency
 
 `aihub_email_outbox_first_handoff_seconds{kind}` records one sample per

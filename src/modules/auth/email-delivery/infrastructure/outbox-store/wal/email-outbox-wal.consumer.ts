@@ -23,6 +23,7 @@ import {
 import type { EmailDispatchWalReadPort } from '@/modules/auth/email-delivery/application/ports/email-dispatch-store.port';
 import {
   EMAIL_DELIVERY_WAL_MESSAGE_PREFIX,
+  EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
   isWalLsn,
 } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-wal.constants';
 import { EmailOutboxPollerScheduler } from '@/modules/auth/email-delivery/infrastructure/poller-scheduler/email-outbox-poller.scheduler';
@@ -124,6 +125,7 @@ export class EmailOutboxWalConsumer
         application_name:
           'aihub-be:' + this.options.applicationScope + ':email-wal',
         keepAlive: true,
+        connectionTimeoutMillis: EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS,
       };
       const service = new LogicalReplicationService(clientConfig, {
         acknowledge: { auto: false, timeoutSeconds: 0 },

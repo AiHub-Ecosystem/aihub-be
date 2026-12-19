@@ -1,5 +1,7 @@
 export const EMAIL_DELIVERY_WAL_MESSAGE_PREFIX = 'aihub_email_delivery';
 export const EMAIL_DELIVERY_WAL_PUBLICATION = 'aihub_email_delivery';
+// Bounds each startup stage so a stalled WAL connection returns to reconnect.
+export const EMAIL_DELIVERY_WAL_SETUP_TIMEOUT_MS = 3_000;
 
 export function emailDeliveryWalSlot(databaseScope: string): string {
   return databaseScope === 'sandbox'
