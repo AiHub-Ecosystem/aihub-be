@@ -124,16 +124,16 @@ export class RecordWritingPracticeGrade {
   ) {}
 
   /**
-   * Runs one stored grade: the retained exercise is validated and the grade
-   * record derived once, `execute` runs the graded pipeline with that
-   * preparation and its completion write, and a provider failure is recorded
-   * with safe evidence and rethrown. A failure to record it never replaces
-   * the original error.
+   * Runs one stored grade: the retained exercise is validated and the
+   * dispatch input derived once, `dispatch` runs the graded pipeline with that
+   * input and the completion write this module builds, and a provider failure
+   * is recorded with safe evidence and rethrown. A failure to record it never
+   * replaces the original error.
    */
   async run<T>(
     request: StoredGradeInput,
-    execute: (
-      prepared: StoredGradePreparation,
+    dispatch: (
+      input: StoredExerciseGradeDispatchInput,
       completionWrite: CompletionWriteFor,
     ) => Promise<T>,
   ): Promise<T> {
@@ -146,37 +146,32 @@ export class RecordWritingPracticeGrade {
         user_answer: request.userAnswer,
       },
     );
-    const input: StoredGradeInput = request;
-    const prepared: StoredGradePreparation = {
-      input,
-      dispatchInput: {
-        exercise_id: request.exerciseId,
-        question_no: request.questionNo,
-        user_answer: request.userAnswer,
-        grade_request: gradeRequest,
-        answer_sha256: answerSha256(request.userAnswer),
-      },
+    const dispatchInput: StoredExerciseGradeDispatchInput = {
+      exercise_id: request.exerciseId,
+      question_no: request.questionNo,
+      user_answer: request.userAnswer,
+      grade_request: gradeRequest,
+      answer_sha256: answerSha256(request.userAnswer),
     };
     const completionWrite: CompletionWriteFor =
       (result) => async (transaction, requestId) =>
-        this.writeGrade(prepared, transaction, requestId, result);
+        this.writeGrade(request, transaction, requestId, result);
     try {
-      return await execute(prepared, completionWrite);
+      return await dispatch(dispatchInput, completionWrite);
     } catch (error) {
       if (isProviderFailure(error)) {
-        await this.recordFailureQuietly(input, error);
+        await this.recordFailureQuietly(request, error);
       }
       throw error;
     }
   }
 
   private async writeGrade(
-    prepared: StoredGradePreparation,
+    input: StoredGradeInput,
     transaction: unknown,
     requestId: string,
     result: unknown,
   ): Promise<unknown> {
-    const { input } = prepared;
     const graded = requireStoredGradeResult(result);
     const downstreamMs = isRecord(result) ? result['downstreamMs'] : undefined;
     if (typeof downstreamMs !== 'number' || !Number.isFinite(downstreamMs)) {
@@ -224,12 +219,6 @@ export class RecordWritingPracticeGrade {
       // is recorded by the request log and must not replace it.
     }
   }
-}
-
-/** What preparing one stored grade yields: the record and the dispatch input. */
-export interface StoredGradePreparation {
-  readonly input: StoredGradeInput;
-  readonly dispatchInput: StoredExerciseGradeDispatchInput;
 }
 
 /** The dispatch result a completion write receives, with its provider grade. */

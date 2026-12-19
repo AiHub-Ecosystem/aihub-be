@@ -981,7 +981,7 @@ describe('writing practice exercises (real Postgres)', () => {
           userAnswer: answer,
           idempotencyKey: key,
         },
-        (_prepared, completionWrite) =>
+        (_dispatchInput, completionWrite) =>
           new IdempotencyService(idempotency).execute(
             {
               organizationId: ORGANIZATION_ID,
@@ -1052,7 +1052,7 @@ describe('writing practice exercises (real Postgres)', () => {
           userAnswer: answer,
           idempotencyKey: key,
         },
-        (_prepared, completionWrite) =>
+        (_dispatchInput, completionWrite) =>
           new IdempotencyService(idempotency).execute(
             {
               organizationId: ORGANIZATION_ID,

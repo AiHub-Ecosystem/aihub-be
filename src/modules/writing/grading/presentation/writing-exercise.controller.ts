@@ -225,13 +225,13 @@ export class WritingExerciseController {
         userAnswer: gradeBody.user_answer,
         idempotencyKey,
       },
-      async (prepared, completionWrite) =>
+      async (dispatchInput, completionWrite) =>
         this.gradedRequest.execute(
           createGradedPipelineContext(
             request,
             reply,
             STORED_GRADE,
-            () => ({ input: prepared.dispatchInput }),
+            () => ({ input: dispatchInput }),
             undefined,
             () => ({ completionWrite }),
           ),
