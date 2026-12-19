@@ -20,6 +20,12 @@ export interface WritingChartUploadIntent {
   readonly createdAt: Date;
   readonly expiresAt: Date;
   readonly status: 'open' | 'rejected' | 'publishing';
+  /**
+   * When an object write rejected without a known outcome. While set, the
+   * origin may still apply that write, so a revoke cannot read it as settled
+   * (#1206).
+   */
+  readonly publicationUnresolvedAt?: Date | null;
 }
 
 export type WritingChartAsset = Omit<WritingChartUploadIntent, 'status'> & {

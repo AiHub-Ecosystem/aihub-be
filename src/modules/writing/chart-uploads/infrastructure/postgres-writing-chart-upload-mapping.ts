@@ -40,6 +40,7 @@ export function mapIntent(
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     status: row.status,
+    publicationUnresolvedAt: row.publicationUnresolvedAt,
   };
 }
 

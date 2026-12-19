@@ -83,15 +83,22 @@ export class PostgresWritingChartRevocationAuditRepository
           ? null
           : await transaction.writingChartUpload.findUnique({
               where: { id: record.assetId },
-              select: { status: true, publicationStartedAt: true },
+              select: {
+                status: true,
+                publicationStartedAt: true,
+                publicationUnresolvedAt: true,
+              },
             });
       const publicationPending =
-        current?.status === 'publishing'
-          ? current.publicationStartedAt === null ||
-            current.publicationStartedAt > publishingSince
-          : current?.status === 'rejected' &&
-            current.publicationStartedAt !== null &&
-            current.publicationStartedAt > publishingSince;
+        current?.publicationUnresolvedAt !== null &&
+        current?.publicationUnresolvedAt !== undefined
+          ? true
+          : current?.status === 'publishing'
+            ? current.publicationStartedAt === null ||
+              current.publicationStartedAt > publishingSince
+            : current?.status === 'rejected' &&
+              current.publicationStartedAt !== null &&
+              current.publicationStartedAt > publishingSince;
       if (current?.status === 'open' || current?.status === 'publishing') {
         await transaction.writingChartUpload.updateMany({
           where: {

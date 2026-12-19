@@ -152,7 +152,9 @@ describe('Writing chart publication after an operator revocation', () => {
     await expect(bucket.revoke(url)).resolves.toMatchObject({
       origin: 'deleted',
       edge: { state: 'not_serving', status: 404 },
-      publicationPending: false,
+      // A lost acknowledgement is not proof the origin write settled, so the
+      // revoke reports it pending until a later revoke confirms absence.
+      publicationPending: true,
     });
 
     await expect(
@@ -424,6 +426,39 @@ describe('Writing chart publication after an operator revocation', () => {
     await expect(
       service.complete({ context: context(), assetId }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(bucket.revoke(url)).resolves.toMatchObject({
+      origin: 'deleted',
+      edge: { state: 'not_serving', status: 404 },
+    });
+    expect(bucket.published.has(publishedKey)).toBe(false);
+  });
+
+  it('keeps an origin write with no known outcome discoverable after its client promise rejected', async () => {
+    // Audit v29 (#1206): the SDK promise rejects while the origin-side PUT is
+    // still pending. A revoke through the operator must not read that as
+    // settled, and the late write must not silently outlive the record.
+    const bucket = new Bucket();
+    const { service, assetId, publishedKey, url } = await openUpload(bucket);
+    let finishOriginWrite: () => void = () => undefined;
+    bucket.holdOriginWrite = new Promise<void>((resolve) => {
+      finishOriginWrite = resolve;
+    });
+    bucket.rejectClientWrite = true;
+
+    await expect(
+      service.complete({ context: context(), assetId }),
+    ).rejects.toThrow('connection reset after the write');
+
+    await expect(bucket.revoke(url)).resolves.toMatchObject({
+      publicationPending: true,
+    });
+
+    // The origin write finishes after the revoke's delete and edge 404.
+    finishOriginWrite();
+    await bucket.originWriteSettled;
+    expect(bucket.published.has(publishedKey)).toBe(true);
+
+    // A second revoke sees the object again and removes it.
     await expect(bucket.revoke(url)).resolves.toMatchObject({
       origin: 'deleted',
       edge: { state: 'not_serving', status: 404 },

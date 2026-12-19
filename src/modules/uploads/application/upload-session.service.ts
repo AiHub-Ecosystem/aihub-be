@@ -324,6 +324,9 @@ export class UploadSessionService<
         publicationStartedAt,
         reservationId,
         imageUrl === undefined,
+        // A rejected object write has no proven outcome: the origin may still
+        // apply it later, so the release marks it unresolved (#1206).
+        !(error instanceof UploadSessionVerificationRefusal),
       );
       if (error instanceof UploadSessionVerificationRefusal) {
         await this.rejectRefused(intent, signal);

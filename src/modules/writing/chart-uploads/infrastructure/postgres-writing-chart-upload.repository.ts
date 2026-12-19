@@ -243,6 +243,8 @@ export class PostgresWritingChartUploadRepository
           },
           data: {
             publicationStartedAt: null,
+            // A committed publication settles any earlier unknown write.
+            publicationUnresolvedAt: null,
             status: 'published',
             publishedAt: input.now,
             retentionExpiresAt: new Date(
@@ -263,6 +265,9 @@ export class PostgresWritingChartUploadRepository
   async releasePublication(
     owner: WritingChartUploadOwner,
     publicationStartedAt: Date,
+    _reservationId?: string,
+    _beforeStorageWrite?: boolean,
+    unresolved = false,
   ): Promise<void> {
     await writingChartTransaction(
       this.client,
@@ -278,7 +283,13 @@ export class PostgresWritingChartUploadRepository
             status: 'publishing',
             publicationStartedAt,
           },
-          data: { status, publicationStartedAt: null },
+          data: {
+            status,
+            publicationStartedAt: null,
+            // A write whose outcome is unknown keeps a durable marker: the
+            // release must not let a revoke read it as settled (#1206).
+            ...(unresolved ? { publicationUnresolvedAt: new Date() } : {}),
+          },
         });
       },
     );

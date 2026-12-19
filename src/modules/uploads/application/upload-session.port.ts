@@ -72,6 +72,12 @@ export interface UploadSessionRepositoryPort<
     publicationStartedAt: Date,
     reservationId?: string,
     beforeStorageWrite?: boolean,
+    /**
+     * The object write's outcome is unknown (it rejected, it did not prove it
+     * wrote nothing): the release keeps a durable marker instead of reading
+     * as settled (#1206).
+     */
+    unresolved?: boolean,
   ): Promise<void>;
   cleanupCandidates(input: {
     readonly now: Date;

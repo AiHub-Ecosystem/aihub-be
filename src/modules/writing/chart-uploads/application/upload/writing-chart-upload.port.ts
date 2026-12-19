@@ -50,6 +50,10 @@ export interface WritingChartUploadRepositoryPort {
   releasePublication(
     owner: WritingChartUploadOwner,
     publicationStartedAt: Date,
+    reservationId?: string,
+    beforeStorageWrite?: boolean,
+    /** The object write has no known outcome; keep it discoverable (#1206). */
+    unresolved?: boolean,
   ): Promise<void>;
   cleanupCandidates(input: {
     readonly now: Date;

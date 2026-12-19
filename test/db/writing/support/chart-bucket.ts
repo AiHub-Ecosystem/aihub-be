@@ -18,6 +18,14 @@ export class ChartBucket {
   readonly failingDeletes = new Set<string>();
   /** Holds the next public write until released. */
   gate: Promise<void> | undefined;
+  /**
+   * Models an origin write whose client promise rejects while the write is
+   * still pending: the object appears only when this resolves, after the
+   * caller already saw the rejection (audit v29, #1206).
+   */
+  holdOriginWrite: Promise<void> | undefined;
+  rejectClientWrite = false;
+  originWriteSettled: Promise<void> = Promise.resolve();
   private reportPublishStarted: (() => void) | undefined;
   readonly publishStarted = new Promise<void>((resolve) => {
     this.reportPublishStarted = resolve;
@@ -38,6 +46,19 @@ export class ChartBucket {
       publishObject: async (input) => {
         this.reportPublishStarted?.();
         await this.gate;
+        if (this.holdOriginWrite !== undefined) {
+          const origin = this.holdOriginWrite;
+          this.originWriteSettled = origin.then(() => {
+            this.publishes += 1;
+            this.published.add(input.publishedKey);
+            return undefined;
+          });
+          if (this.rejectClientWrite) {
+            throw new Error('connection reset after the write');
+          }
+          await origin;
+          return;
+        }
         this.publishes += 1;
         this.published.add(input.publishedKey);
         if (this.loseNextAck) {
