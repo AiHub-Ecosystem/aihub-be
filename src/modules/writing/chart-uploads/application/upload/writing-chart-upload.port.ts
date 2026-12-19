@@ -159,6 +159,14 @@ export interface WritingChartUploadStoragePort {
     },
     signal?: AbortSignal,
   ): Promise<void>;
+  /** Keys under a published prefix, for sweeping unnamed leftovers (#1206). */
+  listPublishedKeysUnder?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly prefix: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
   deleteStagingObject(
     input: {
       readonly environment: WritingChartEnvironment;

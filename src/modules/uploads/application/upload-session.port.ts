@@ -169,6 +169,14 @@ export interface UploadSessionStoragePort<
     input: { readonly environment: E; readonly publishedKey: string },
     signal?: AbortSignal,
   ): Promise<void>;
+  /**
+   * Keys stored under a prefix, for sweeping objects a row no longer names
+   * (#1206). A feature that never writes extra keys omits it.
+   */
+  listPublishedKeysUnder?(
+    input: { readonly environment: E; readonly prefix: string },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
 }
 
 export interface UploadSessionServicePort<

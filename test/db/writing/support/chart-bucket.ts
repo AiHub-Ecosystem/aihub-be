@@ -85,6 +85,8 @@ export class ChartBucket {
         }
         this.published.delete(input.publishedKey);
       },
+      listPublishedKeysUnder: async (input) =>
+        [...this.published].filter((key) => key.startsWith(input.prefix)),
     };
   }
 }

@@ -393,6 +393,9 @@ export class PostgresWritingChartUploadRepository
         environment: row.environment,
         stagingKey: row.stagingKey,
         publishedKey: row.publishedKey,
+        ...(row.generationKey === null
+          ? {}
+          : { extraPublishedKey: row.generationKey }),
         createdAt: row.createdAt,
       };
     });

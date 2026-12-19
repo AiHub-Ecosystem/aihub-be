@@ -124,44 +124,45 @@ describe('Writing chart upload sweep', () => {
 
   it('deletes the published object of an expired publishing row', async () => {
     const bucket = new ChartBucket();
-    const { owner, assetId, stagingKey, publishedKey } =
-      await openUpload(bucket);
+    const { owner, assetId, stagingKey } = await openUpload(bucket);
     // The process stopped after the object was written and before it was marked.
-    await expect(
-      repository.beginPublication({ owner, now: new Date() }),
-    ).resolves.toBe('started');
-    bucket.published.add(publishedKey);
+    const reservation = await repository.beginPublication({
+      owner,
+      now: new Date(),
+    });
+    if (typeof reservation !== 'object')
+      throw new Error('expected a reservation');
+    bucket.published.add(reservation.generationKey);
     expect(await uploadStatus(assetId)).toBe('publishing');
 
     await sweepAt(bucket, new Date(Date.now() + PAST_THE_GRACE_PERIOD_MS));
 
-    expect(bucket.published.has(publishedKey)).toBe(false);
+    expect(bucket.published.has(reservation.generationKey)).toBe(false);
     expect(bucket.staged.has(stagingKey)).toBe(false);
     expect(await uploadStatus(assetId)).toBeUndefined();
   });
 
   it('deletes the published object of an expired row returned to open after a lost acknowledgement', async () => {
     const bucket = new ChartBucket();
-    const { service, assetId, stagingKey, publishedKey } =
-      await openUpload(bucket);
+    const { service, assetId, stagingKey } = await openUpload(bucket);
     bucket.loseNextAck = true;
     await expect(
       service.complete({ context: context(), assetId }),
     ).rejects.toThrow('connection reset after the write');
-    expect(bucket.published.has(publishedKey)).toBe(true);
+    const attempted = [...bucket.published];
+    expect(attempted).toHaveLength(1);
     expect(await uploadStatus(assetId)).toBe('open');
 
     await sweepAt(bucket, new Date(Date.now() + PAST_THE_GRACE_PERIOD_MS));
 
-    expect(bucket.published.has(publishedKey)).toBe(false);
+    for (const key of attempted) expect(bucket.published.has(key)).toBe(false);
     expect(bucket.staged.has(stagingKey)).toBe(false);
     expect(await uploadStatus(assetId)).toBeUndefined();
   });
 
   it('leaves a row that has not expired, and its published object, alone', async () => {
     const bucket = new ChartBucket();
-    const { service, assetId, stagingKey, publishedKey } =
-      await openUpload(bucket);
+    const { service, assetId, stagingKey } = await openUpload(bucket);
     bucket.loseNextAck = true;
     await expect(
       service.complete({ context: context(), assetId }),
@@ -169,9 +170,32 @@ describe('Writing chart upload sweep', () => {
 
     await sweepAt(bucket, new Date());
 
-    expect(bucket.published.has(publishedKey)).toBe(true);
+    expect(bucket.published.size).toBe(1);
     expect(bucket.staged.has(stagingKey)).toBe(true);
     expect(await uploadStatus(assetId)).toBe('open');
+  });
+
+  it('removes a leftover generation object of a row it deletes', async () => {
+    const bucket = new ChartBucket();
+    const { service, assetId } = await openUpload(bucket);
+    await expect(
+      service.complete({ context: context(), assetId }),
+    ).resolves.toMatchObject({ status: 'published' });
+    // The process died after the public copy and before removing the
+    // attempt's own object; only the public key is still on the row (#1206).
+    const orphan = `writing-charts/${assetId}/published/orphan-attempt`;
+    bucket.published.add(orphan);
+    await pool.query(
+      `UPDATE writing_chart_uploads
+       SET retention_expires_at = now() - interval '1 day'
+       WHERE id = $1`,
+      [assetId],
+    );
+
+    await sweepAt(bucket, new Date());
+
+    expect(bucket.published.size).toBe(0);
+    expect(await uploadStatus(assetId)).toBeUndefined();
   });
 
   it('keeps the row of an object storage could not delete mid-run, and deletes it on the next run', async () => {
