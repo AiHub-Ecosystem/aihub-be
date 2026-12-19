@@ -13,6 +13,7 @@ import { MeteringService } from '@/modules/metering/usage-recording/application/
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
 import { FakeRepository } from '../../../../../test/support/idempotency/idempotency-service.spec-support';
 import { FakeUsageRepository } from '../../../../../test/support/metering/metering.service.spec-support';
+import { createAdmissionGate } from './admission-gate.port';
 import { GradedPipelineEngine } from './graded-pipeline-engine';
 import {
   type GradedPipelineContext,
@@ -92,6 +93,18 @@ function engineWith(
   } = {},
 ) {
   const release = jest.fn(async () => undefined);
+  const gate = createAdmissionGate({
+    admission: options.admission ?? {
+      consume: async () => ({ stage: 'admitted' }),
+    },
+    concurrencyLimiter: options.concurrency ?? {
+      acquire: async () => ({ allowed: true, lease: { release } }),
+    },
+    operationSuspension: options.suspension ?? {
+      isSuspended: async () => false,
+    },
+    recordSuspensionRefusal: options.recordSuspensionRefusal ?? jest.fn(),
+  });
   const engine = new GradedPipelineEngine(
     options.orchestrator ??
       // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- partial orchestrator fixture
@@ -107,14 +120,9 @@ function engineWith(
       ({
         finalize: jest.fn(async () => undefined),
       } as unknown as MeteringFinalizerPort),
-    options.admission ?? { consume: async () => ({ stage: 'admitted' }) },
-    options.concurrency ?? {
-      acquire: async () => ({ allowed: true, lease: { release } }),
-    },
+    gate,
     options.idempotency ?? ({} as IdempotencyServicePort),
     options.reservations ?? { count: async () => 0 },
-    options.suspension ?? { isSuspended: async () => false },
-    options.recordSuspensionRefusal ?? jest.fn(),
     options.now ?? (() => new Date()),
   );
   return { engine, release };

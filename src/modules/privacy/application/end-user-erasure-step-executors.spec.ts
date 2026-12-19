@@ -2,7 +2,10 @@ import { LONGEST_ROUTE_DEADLINE_MS } from '@/common/http/transport/server-timeou
 import { erasureStepFixture } from '../../../../test/support/privacy/end-user-erasure-step-fixture';
 
 import type { ErasureStepName } from '@/modules/privacy/domain/end-user-erasure-steps';
-import { endUserErasureStepExecutors } from './end-user-erasure-step-executors';
+import {
+  ERASURE_STEP_GATES,
+  endUserErasureStepExecutors,
+} from './end-user-erasure-step-executors';
 import type { StepClaim } from './end-user-erasure.port';
 
 const claim = (name: ErasureStepName): StepClaim => ({
@@ -144,5 +147,15 @@ describe('endUserErasureStepExecutors', () => {
       kind: 'action_required',
       errorCode: 'no_provider_contract',
     });
+  });
+
+  it('declares every dynamic gate by step name in one map', () => {
+    // The gates are the ordering rules the static graph cannot express; a
+    // rule that exists only inside a body is invisible to this map.
+    expect(Object.keys(ERASURE_STEP_GATES).sort()).toEqual([
+      'logs',
+      'usage_records',
+      'writing_dev_provider',
+    ]);
   });
 });

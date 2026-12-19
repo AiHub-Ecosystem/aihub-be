@@ -8,6 +8,7 @@ import {
   CONCURRENCY_RENEWAL_INTERVAL_MS,
   CONCURRENCY_STALE_LEASE_MS,
 } from '@/modules/gateway/admission/infrastructure/redis-concurrency-limiter';
+import { createAdmissionGate } from '@/modules/gateway/graded-request/application/admission-gate.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
 import { IdempotencyService } from '@/modules/idempotency/application/idempotency-service';
@@ -89,8 +90,12 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
       finalize: async () => undefined,
       recordUndeliveredResponse: async () => undefined,
     },
-    { consume: async () => ({ stage: 'admitted' }) },
-    limiter,
+    createAdmissionGate({
+      admission: { consume: async () => ({ stage: 'admitted' }) },
+      concurrencyLimiter: limiter,
+      operationSuspension: { isSuspended: async () => false },
+      recordSuspensionRefusal: () => undefined,
+    }),
     idempotency,
     { count: async () => 0 },
   );

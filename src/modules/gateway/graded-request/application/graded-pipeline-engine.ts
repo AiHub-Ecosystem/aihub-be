@@ -11,17 +11,8 @@ import {
   invalidDeclaredUserId,
   isEndUserId,
 } from '@/common/security/end-user-id';
-import type {
-  ConcurrencyLease,
-  ConcurrencyLimiterPort,
-} from '@/modules/gateway/admission/application/concurrency-limiter.port';
-import type { GradedAdmissionPort } from '@/modules/gateway/admission/application/graded-admission.port';
-import type {
-  OperationEnvironment,
-  OperationSuspensionPort,
-  OperationSuspensionRefusalRecorder,
-} from '@/modules/gateway/admission/application/operation-suspension.port';
-import { requireOperationEnabled } from '@/modules/gateway/admission/application/require-operation-enabled';
+import type { ConcurrencyLease } from '@/modules/gateway/admission/application/concurrency-limiter.port';
+import type { OperationEnvironment } from '@/modules/gateway/admission/application/operation-suspension.port';
 import type {
   RequestFor,
   ResponseFor,
@@ -34,9 +25,9 @@ import { resolveIdempotencyKey } from '@/modules/idempotency/public/idempotency-
 import { billBackgroundCompletion } from '@/modules/metering/public/background-completion-billing';
 import { storeMeteringEvidenceForRequest } from '@/modules/metering/public/stored-metering-evidence';
 import type { MeteringFinalizerPort } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
+import type { AdmissionGatePort } from './admission-gate.port';
 import {
   type AdmitGradedRequestInput,
-  admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
 } from './admit-graded-request';
@@ -52,11 +43,6 @@ import {
 } from './graded-pipeline.port';
 import type { GradingOrchestratorPort } from './grading-orchestrator.port';
 import type { OutstandingQuotaReservationsPort } from './outstanding-quota-reservations';
-
-const OPERATION_ALWAYS_ENABLED: OperationSuspensionPort = {
-  isSuspended: async () => false,
-};
-const IGNORE_SUSPENSION_REFUSAL: OperationSuspensionRefusalRecorder = () => {};
 
 interface ConcurrencyPermitLifecycle extends IdempotencyBackgroundLifecycle {
   requestFinished(): Promise<void>;
@@ -143,12 +129,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
   constructor(
     private readonly orchestrator: GradingOrchestratorPort,
     private readonly finalizer: MeteringFinalizerPort,
-    private readonly admission: GradedAdmissionPort,
-    private readonly concurrencyLimiter: ConcurrencyLimiterPort,
+    private readonly gate: AdmissionGatePort,
     private readonly idempotency: IdempotencyServicePort,
     private readonly reservations: OutstandingQuotaReservationsPort,
-    private readonly operationSuspension: OperationSuspensionPort = OPERATION_ALWAYS_ENABLED,
-    private readonly recordSuspensionRefusal: OperationSuspensionRefusalRecorder = IGNORE_SUSPENSION_REFUSAL,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -159,9 +142,12 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
     let prepared: PreparedGradedInput<RequestFor<K>> | undefined;
     let permit: ConcurrencyPermitLifecycle | undefined;
     let idempotencyKey: string | undefined;
-    let completedReplay: Awaited<
-      ReturnType<typeof findCompletedWritingReplay>
-    > = undefined;
+    // A holder, not a local: the replay is resolved inside the gate's quota
+    // callback, which TypeScript does not count as an assignment when it
+    // narrows the local to `undefined`.
+    const replay: {
+      completed?: Awaited<ReturnType<typeof findCompletedWritingReplay>>;
+    } = {};
     let releaseTransferred = false;
 
     try {
@@ -174,14 +160,6 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       }
       const requestEnvironment: OperationEnvironment =
         authenticated.environment === 'sandbox' ? 'sandbox' : 'production';
-      if (OPERATION_CATALOG[operation].meteringMode === 'model') {
-        await requireOperationEnabled(
-          this.operationSuspension,
-          operation,
-          requestEnvironment,
-          this.recordSuspensionRefusal,
-        );
-      }
 
       const admissionIdempotencyKey = idempotencyKeyForAdmission(
         operation,
@@ -204,44 +182,60 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         hardStopOnQuota: authenticated.hardStopOnQuota,
       };
       const policy = gradedAdmissionPolicy(requestedInput);
-      // Quota held by accepted work that is not metered yet (async jobs) is
-      // already spoken for; an unreadable count admits as quota-unverified.
-      let reservationsUnverified = false;
-      let reserved = 0;
-      if (policy.quota !== null) {
-        try {
-          reserved = await this.reservations.count({
-            organizationId: authenticated.organizationId,
-            environment: requestedInput.environment,
-          });
-        } catch {
-          reservationsUnverified = true;
-        }
-      }
-      const admissionInput: AdmitGradedRequestInput = {
-        ...requestedInput,
-        monthlyRequestQuota:
-          policy.quota === null ? null : Math.max(0, policy.quota - reserved),
-      };
       metering.setDimensions({
         operation,
         identityMode: identity.mode,
         retryBudget: policy.retryBudget,
       });
 
-      const decision = await admitGradedRequest(this.admission, admissionInput);
+      const decision = await this.gate.admit(
+        {
+          operation,
+          environment: requestEnvironment,
+          requestedInput,
+          quota: policy.quota,
+          countReserved: async () =>
+            await this.reservations.count({
+              organizationId: authenticated.organizationId,
+              environment: requestedInput.environment,
+            }),
+          maxConcurrent: authenticated.maxConcurrent,
+        },
+        async () => {
+          try {
+            prepared = await context.prepareInput(context.signal);
+            replay.completed = await findCompletedWritingReplay(
+              this.idempotency,
+              {
+                organizationId: authenticated.organizationId,
+                operation,
+                environment: requestEnvironment,
+                idempotencyKey: requestedInput.idempotencyKey,
+                actorId: userId,
+                requestBody: prepared.input,
+              },
+            );
+          } catch {
+            // A quota bypass requires a valid body and a confirmed stored replay.
+          }
+          return replay.completed !== undefined;
+        },
+      );
       context.onRateLimitStanding?.(decision.rate);
-      if (decision.stage === 'rate_limit') {
-        context.markAdmission();
-        recordRejected('rate_limit');
-        throw gradedAdmissionRefusal(
-          decision,
-          authenticated.organizationId,
-          () => this.now(),
-        );
-      }
-      if (decision.stage === 'retry_budget') {
-        context.markAdmission();
+      if (decision.kind === 'refused') {
+        if (decision.stage === 'concurrency') {
+          recordRejected('concurrency');
+          throw concurrencyLimited(decision.retryAfterMs);
+        }
+        if (decision.stage === 'rate_limit') {
+          context.markAdmission();
+          recordRejected('rate_limit');
+        } else if (decision.stage === 'retry_budget') {
+          context.markAdmission();
+        } else {
+          context.markAdmission();
+          recordRejected('quota');
+        }
         throw gradedAdmissionRefusal(
           decision,
           authenticated.organizationId,
@@ -250,44 +244,10 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       }
 
       metering.addEvidence({ quotaTracked: policy.quotaTracked });
-      if (decision.stage === 'quota') {
-        try {
-          prepared = await context.prepareInput(context.signal);
-          completedReplay = await findCompletedWritingReplay(this.idempotency, {
-            organizationId: authenticated.organizationId,
-            operation,
-            environment: requestEnvironment,
-            idempotencyKey: admissionInput.idempotencyKey,
-            actorId: userId,
-            requestBody: prepared.input,
-          });
-        } catch {
-          // A quota bypass requires a valid body and a confirmed stored replay.
-        }
-        if (completedReplay === undefined) {
-          context.markAdmission();
-          recordRejected('quota');
-          throw gradedAdmissionRefusal(
-            decision,
-            authenticated.organizationId,
-            () => this.now(),
-          );
-        }
-      } else if (decision.quotaUnverified || reservationsUnverified) {
+      if (decision.quotaUnverified) {
         metering.addEvidence({ quotaUnverified: true });
       }
-
-      const concurrency = await this.concurrencyLimiter.acquire({
-        organizationId: authenticated.organizationId,
-        maxConcurrent: authenticated.maxConcurrent,
-        requestId: context.requestId,
-        environment: authenticated.environment,
-      });
-      if (!concurrency.allowed) {
-        recordRejected('concurrency');
-        throw concurrencyLimited(concurrency.retryAfterMs);
-      }
-      permit = concurrencyPermit(concurrency.lease);
+      permit = concurrencyPermit(decision.lease);
 
       prepared ??= await context.prepareInput(context.signal);
       if (OPERATION_CATALOG[operation].idempotency !== 'none') {
@@ -346,7 +306,9 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
         identityMode: identity.mode,
         scopes: authenticated.scopes,
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-        ...(completedReplay === undefined ? {} : { completedReplay }),
+        ...(replay.completed === undefined
+          ? {}
+          : { completedReplay: replay.completed }),
         ...(backgroundLifecycle === undefined ? {} : { backgroundLifecycle }),
         ...(storeMeteringEvidence === undefined
           ? {}

@@ -55,6 +55,11 @@ import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/
 import { PostgresWritingPracticeRouting } from '@/modules/gateway/dispatch/infrastructure/postgres-writing-practice-routing';
 import { DownstreamCircuitBreakers } from '@/modules/gateway/dispatch/infrastructure/protection/downstream-circuit-breakers';
 import { RedisDownstreamRetryBudget } from '@/modules/gateway/dispatch/infrastructure/protection/redis-downstream-retry-budget';
+import {
+  ADMISSION_GATE,
+  type AdmissionGatePort,
+  createAdmissionGate,
+} from '@/modules/gateway/graded-request/application/admission-gate.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import {
   GRADED_PIPELINE_ENGINE,
@@ -304,36 +309,48 @@ export const GATEWAY_PROVIDERS: Provider[] = [
       new OutstandingQuotaReservationRegistry(),
   },
   {
-    provide: GRADED_PIPELINE_ENGINE,
+    provide: ADMISSION_GATE,
     inject: [
-      GRADING_ORCHESTRATOR,
-      METERING_FINALIZER,
       GRADED_ADMISSION,
       CONCURRENCY_LIMITER,
-      IDEMPOTENCY_SERVICE,
-      OUTSTANDING_QUOTA_RESERVATIONS,
       OPERATION_SUSPENSION,
       OPERATION_SUSPENSION_REFUSAL_RECORDER,
     ],
     useFactory: (
-      orchestrator: GradingOrchestratorPort,
-      finalizer: MeteringFinalizerPort,
       admission: GradedAdmissionPort,
       concurrencyLimiter: ConcurrencyLimiterPort,
-      idempotency: IdempotencyServicePort,
-      reservations: OutstandingQuotaReservationsPort,
       operationSuspension: OperationSuspensionPort,
       recordSuspensionRefusal: OperationSuspensionRefusalRecorder,
+    ): AdmissionGatePort =>
+      createAdmissionGate({
+        admission,
+        concurrencyLimiter,
+        operationSuspension,
+        recordSuspensionRefusal,
+      }),
+  },
+  {
+    provide: GRADED_PIPELINE_ENGINE,
+    inject: [
+      GRADING_ORCHESTRATOR,
+      METERING_FINALIZER,
+      ADMISSION_GATE,
+      IDEMPOTENCY_SERVICE,
+      OUTSTANDING_QUOTA_RESERVATIONS,
+    ],
+    useFactory: (
+      orchestrator: GradingOrchestratorPort,
+      finalizer: MeteringFinalizerPort,
+      gate: AdmissionGatePort,
+      idempotency: IdempotencyServicePort,
+      reservations: OutstandingQuotaReservationsPort,
     ): GradedPipelineEnginePort =>
       new GradedPipelineEngine(
         orchestrator,
         finalizer,
-        admission,
-        concurrencyLimiter,
+        gate,
         idempotency,
         reservations,
-        operationSuspension,
-        recordSuspensionRefusal,
       ),
   },
 ];

@@ -4,6 +4,7 @@ import { firstValueFrom, of } from 'rxjs';
 import { AppError } from '@/common/errors/app-error';
 import type { ConcurrencyLimiterPort } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { GradedAdmissionDecision } from '@/modules/gateway/admission/application/graded-admission.port';
+import { createAdmissionGate } from '@/modules/gateway/graded-request/application/admission-gate.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import type {
   AuthenticatedApiKey,
@@ -161,8 +162,12 @@ function runEngine(
       finalize: async () => undefined,
       recordUndeliveredResponse: async () => undefined,
     },
-    admission,
-    concurrency,
+    createAdmissionGate({
+      admission,
+      concurrencyLimiter: concurrency,
+      operationSuspension: { isSuspended: async () => false },
+      recordSuspensionRefusal: () => undefined,
+    }),
     idempotency,
     { count: async () => 0 },
   );

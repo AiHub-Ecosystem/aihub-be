@@ -101,7 +101,72 @@ export interface EndUserErasureSweepStore {
   record: EndUserErasureStore['record'];
 }
 
+/** What a declared step gate may read before deciding. */
+export interface ErasureStepGateContext {
+  readonly claim: StepClaim;
+  readonly batchSize: number;
+  readonly databaseNow: () => Promise<Date>;
+  readonly liveSpeakingJobs: (subject: ErasureSubject) => Promise<number>;
+  readonly practiceUpstreams: (key: {
+    readonly organizationId: string;
+    readonly endUserId: string;
+    readonly limit: number;
+  }) => Promise<PracticeUpstreamsPage>;
+}
+
+/**
+ * A gate answers "may this step run now?" before its executor erases or calls
+ * anything: `undefined` means run, any other outcome is the step's answer.
+ * Declaring it here (rather than inside a body) keeps every dynamic ordering
+ * rule in one map the graph, the reader and the specs can see. The static
+ * `after`/`heldBy` rules stay in the step graph, which the claim scan applies.
+ */
+export type ErasureStepGate = (
+  context: ErasureStepGateContext,
+) => Promise<StepOutcome | undefined>;
+
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * The dynamic gates, one per step that has a rule the static graph cannot
+ * express.
+ */
+export const ERASURE_STEP_GATES: Readonly<
+  Partial<Record<ErasureStepName, ErasureStepGate>>
+> = {
+  // A completing Speaking worker writes its actor, so usage is anonymized only
+  // once none can still write. Job erasure stays in its own held step.
+  usage_records: async ({ claim, databaseNow, liveSpeakingJobs }) => {
+    const live = await liveSpeakingJobs(claim.subject);
+    if (live === 0) return undefined;
+    return {
+      kind: 'held',
+      notBefore: new Date((await databaseNow()).getTime() + 60_000),
+    };
+  },
+  logs: async ({ claim, databaseNow }) =>
+    (await databaseNow()).getTime() - claim.fenceStartedAt.getTime() >=
+    LOG_RETENTION_MS
+      ? undefined
+      : { kind: 'held' },
+  // A truncated page may hide a Dev assignment, so it counts as unknown.
+  writing_dev_provider: async ({ claim, batchSize, practiceUpstreams }) => {
+    const { upstreams, truncated } = await practiceUpstreams({
+      ...claim.subject,
+      limit: batchSize,
+    });
+    return !truncated && !upstreams.includes(true)
+      ? { kind: 'completed', evidence: { used_dev: false } }
+      : undefined;
+  },
+};
+
+/** Runs the declared gate for one step, if it has one. */
+export async function stepGate(
+  context: ErasureStepGateContext,
+): Promise<StepOutcome | undefined> {
+  return await ERASURE_STEP_GATES[context.claim.stepName]?.(context);
+}
 
 /**
  * One pass over a store: complete once the store has nothing pending and the
@@ -125,6 +190,20 @@ export function endUserErasureStepExecutors(
   options: EndUserErasureExecutorOptions = {},
 ): EndUserErasureStepExecutors {
   const batchSize = options.batchSize ?? 500;
+  const gateContext = (claim: StepClaim): ErasureStepGateContext => ({
+    claim,
+    batchSize,
+    databaseNow: steps.databaseNow,
+    liveSpeakingJobs: steps.liveSpeakingJobs,
+    practiceUpstreams: steps.practiceUpstreams,
+  });
+  /** Runs the declared gate, then the step's own work. */
+  const gated =
+    (
+      work: (claim: StepClaim) => Promise<StepOutcome>,
+    ): EndUserErasureStepExecutor =>
+    async (claim) =>
+      (await stepGate(gateContext(claim))) ?? (await work(claim));
   return {
     drain: async (claim) => {
       const databaseNow = await steps.databaseNow();
@@ -171,29 +250,14 @@ export function endUserErasureStepExecutors(
         steps.writingPracticeExercises,
         claim.subject,
       ),
-    usage_records: async (claim) => {
-      // A completing Speaking worker writes its actor, so anonymize only once
-      // none can still write. Job erasure stays in its own held step.
-      const live = await steps.liveSpeakingJobs(claim.subject);
-      if (live > 0) {
-        return {
-          kind: 'held',
-          notBefore: new Date((await steps.databaseNow()).getTime() + 60_000),
-        };
-      }
-      return await batchedStep(batchSize, steps.usageRecords, claim.subject);
-    },
-    writing_dev_provider: async (claim) => {
-      const { upstreams, truncated } = await steps.practiceUpstreams({
-        ...claim.subject,
-        limit: batchSize,
-      });
-      // A truncated page may hide a Dev assignment, so it counts as unknown.
-      if (!truncated && !upstreams.includes(true)) {
-        return { kind: 'completed', evidence: { used_dev: false } };
-      }
-      return steps.writingProvider({ useDev: true, subject: claim.subject });
-    },
+    usage_records: gated(
+      async (claim) =>
+        await batchedStep(batchSize, steps.usageRecords, claim.subject),
+    ),
+    writing_dev_provider: gated(
+      async (claim) =>
+        await steps.writingProvider({ useDev: true, subject: claim.subject }),
+    ),
     writing_provider: async (claim) =>
       steps.writingProvider({ useDev: false, subject: claim.subject }),
     writing_practice_assignments: async (claim) =>
@@ -206,11 +270,10 @@ export function endUserErasureStepExecutors(
       kind: 'action_required',
       errorCode: 'no_provider_contract',
     }),
-    logs: async (claim) =>
-      (await steps.databaseNow()).getTime() - claim.fenceStartedAt.getTime() >=
-      LOG_RETENTION_MS
-        ? { kind: 'completed', evidence: { retention_days: 30 } }
-        : { kind: 'held' },
+    logs: gated(async () => ({
+      kind: 'completed',
+      evidence: { retention_days: 30 },
+    })),
     backups: async () => ({
       kind: 'completed',
       evidence: { restore_replay: true, dump_retention_days: 365 },

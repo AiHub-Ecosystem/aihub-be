@@ -21,6 +21,7 @@ import type {
   RequestFor,
   ResponseFor,
 } from '@/modules/gateway/dispatch/application/dispatcher/operation-dispatcher.port';
+import { createAdmissionGate } from '@/modules/gateway/graded-request/application/admission-gate.port';
 import { GradedPipelineEngine } from '@/modules/gateway/graded-request/application/graded-pipeline-engine';
 import { type GradedPipelineContext } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 import { GradingOrchestrator } from '@/modules/gateway/graded-request/application/grading-orchestrator';
@@ -190,14 +191,18 @@ async function runOrganizationGradedRequest(
       finalize: async () => undefined,
       recordUndeliveredResponse: async () => undefined,
     },
-    new RedisGradedAdmission(
-      client,
-      () => Date.now(),
-      Math.random,
-      NOOP_LOGGER,
-      new RedisQuotaSeeder(client, { billableCount: async () => 0 }),
-    ),
-    limiter,
+    createAdmissionGate({
+      admission: new RedisGradedAdmission(
+        client,
+        () => Date.now(),
+        Math.random,
+        NOOP_LOGGER,
+        new RedisQuotaSeeder(client, { billableCount: async () => 0 }),
+      ),
+      concurrencyLimiter: limiter,
+      operationSuspension: { isSuspended: async () => false },
+      recordSuspensionRefusal: () => undefined,
+    }),
     idempotency,
     { count: async () => 0 },
   );

@@ -1,6 +1,5 @@
 import type { TrialDispatchAuthorization } from '@/modules/gateway/admission/application/sandbox-dispatch-budget.port';
 
-import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type {
   OperationContractMap,
   OperationContractShape,
@@ -14,7 +13,6 @@ import {
 } from '@/common/postgres/postgres-unavailable-error';
 import type { RequestContext } from '@/common/request-context/request-context';
 import type {
-  OperationEnvironment,
   OperationSuspensionPort,
   OperationSuspensionRefusalRecorder,
 } from '@/modules/gateway/admission/application/operation-suspension.port';
@@ -22,7 +20,7 @@ import type {
   CapacityRefusalRecorder,
   ProcessPressurePort,
 } from '@/modules/gateway/admission/application/process-pressure/process-pressure.port';
-import { requireOperationEnabled } from '@/modules/gateway/admission/application/require-operation-enabled';
+import { requireModelOperationEnabled } from '@/modules/gateway/admission/application/require-operation-enabled';
 import type {
   SandboxAdmission,
   SandboxReservation,
@@ -260,22 +258,15 @@ export class GuardedOperationDispatcher<
               deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
             }
             deadlineMs = Math.min(deadlineMs, requireTimeLeft(run.context));
-            // An operation registered only as an adapter has no catalog entry.
-            if (
-              Object.hasOwn(OPERATION_CATALOG, operationId) &&
-              OPERATION_CATALOG[operationId].meteringMode === 'model'
-            ) {
-              const environment: OperationEnvironment =
-                run.context.environment === 'sandbox'
-                  ? 'sandbox'
-                  : 'production';
-              await requireOperationEnabled(
-                this.operationSuspension,
-                operationId,
-                environment,
-                this.recordSuspensionRefusal,
-              );
-            }
+            // The second check point ADR-0221 requires: one gate rule,
+            // shared with the graded engine, decides which operations are
+            // suspended.
+            await requireModelOperationEnabled(
+              this.operationSuspension,
+              operationId,
+              run.context.environment ?? 'production',
+              this.recordSuspensionRefusal,
+            );
             if (run.context.onBeforeDownstreamSend !== undefined) {
               await run.context.onBeforeDownstreamSend();
             }

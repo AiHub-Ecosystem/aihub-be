@@ -1,3 +1,4 @@
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 import type {
@@ -37,4 +38,34 @@ export async function requireOperationEnabled(
     recordRefusal(operation, environment, 'suspended');
     throw new OperationSuspensionRefusalError('suspended');
   }
+}
+
+/** The suspension environment an operation runs in, from a request tier. */
+export function operationSuspensionEnvironment(
+  environment: string,
+): OperationEnvironment {
+  return environment === 'sandbox' ? 'sandbox' : 'production';
+}
+
+/**
+ * The one model-operation gate (ADR-0221): only a model-metered catalog
+ * operation is checked, in the environment it runs in. An operation
+ * registered only as an adapter has no catalog entry and is never gated.
+ * Both check points the ADR requires (before admission, and before an
+ * outbound send) call this, so which operations are gated is decided once.
+ */
+export async function requireModelOperationEnabled(
+  port: OperationSuspensionPort,
+  operation: OperationId,
+  requestEnvironment: string,
+  recordRefusal: OperationSuspensionRefusalRecorder,
+): Promise<void> {
+  if (!Object.hasOwn(OPERATION_CATALOG, operation)) return;
+  if (OPERATION_CATALOG[operation].meteringMode !== 'model') return;
+  await requireOperationEnabled(
+    port,
+    operation,
+    operationSuspensionEnvironment(requestEnvironment),
+    recordRefusal,
+  );
 }
