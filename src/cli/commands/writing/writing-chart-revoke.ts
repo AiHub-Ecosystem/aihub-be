@@ -281,6 +281,15 @@ async function revokeWritingChartTarget(
     target,
     objectKeys,
   );
+  if (origin !== 'failed' && audit.settleUnresolved !== undefined) {
+    // The keys are confirmed absent, so a write from an earlier attempt can no
+    // longer land; a later run then reports completion (#1206).
+    try {
+      await audit.settleUnresolved(target.assetId, objectKeys);
+    } catch {
+      // The marker stays, and the next run retries it with the deletion.
+    }
+  }
   const edge = await probePublicChart(input, target);
   const completedAt = currentTime(input);
   await appendCompletionAudit(

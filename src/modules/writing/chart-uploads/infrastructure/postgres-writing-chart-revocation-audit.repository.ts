@@ -122,17 +122,18 @@ export class PostgresWritingChartRevocationAuditRepository
           },
         });
       }
+      const objectKeys = [
+        ...new Set(
+          [current?.publishedKey, current?.generationKey].filter(
+            (key): key is string => key !== undefined && key !== null,
+          ),
+        ),
+      ];
       return {
         publicationPending,
         // A publication may have written either key: the public one (older
         // attempts, or a completed copy) and the attempt's own one (#1206).
-        objectKeys: [
-          ...new Set(
-            [current?.publishedKey, current?.generationKey].filter(
-              (key): key is string => key !== undefined && key !== null,
-            ),
-          ),
-        ],
+        objectKeys,
       };
     });
   }
@@ -140,6 +141,29 @@ export class PostgresWritingChartRevocationAuditRepository
   async append(record: WritingChartRevocationAuditRecord): Promise<void> {
     await this.client.writingChartRevocationAudit.create({
       data: auditData(record),
+    });
+  }
+
+  /**
+   * Clears the unresolved marker only when the row still names one of the
+   * keys the revoke just confirmed absent, so a marker set by a newer attempt
+   * is not cleared by an older revoke run (#1206).
+   */
+  async settleUnresolved(
+    assetId: string,
+    objectKeys: readonly string[],
+  ): Promise<void> {
+    if (objectKeys.length === 0) return;
+    await this.client.writingChartUpload.updateMany({
+      where: {
+        id: assetId,
+        publicationUnresolvedAt: { not: null },
+        OR: [
+          { publishedKey: { in: [...objectKeys] } },
+          { generationKey: { in: [...objectKeys] } },
+        ],
+      },
+      data: { publicationUnresolvedAt: null },
     });
   }
 

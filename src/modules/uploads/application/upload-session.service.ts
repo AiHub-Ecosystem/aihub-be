@@ -380,6 +380,9 @@ export class UploadSessionService<
         owner,
         publicationStartedAt,
         reservationId,
+        // The mark transaction (including the public copy) failed with an
+        // unknown storage outcome: the origin may still write.
+        true,
       );
       throw error;
     }
@@ -388,6 +391,7 @@ export class UploadSessionService<
         owner,
         publicationStartedAt,
         reservationId,
+        true,
       );
     if (asset === 'revoked') {
       // Remove both the public object and whatever this attempt wrote, so a
@@ -473,12 +477,15 @@ export class UploadSessionService<
     owner: UploadSessionOwner<E>,
     publicationStartedAt: Date,
     reservationId?: string,
+    unresolved = false,
   ): Promise<void> {
     try {
       await this.repository.releasePublication(
         owner,
         publicationStartedAt,
         reservationId,
+        false,
+        unresolved,
       );
     } catch {
       // The lease lapses, so the slot frees without an explicit release.

@@ -92,6 +92,7 @@ export function mapErasureCandidate(
     environment: row.environment,
     stagingKey: row.stagingKey,
     publishedKey: row.publishedKey,
+    generationKey: row.generationKey,
     status: row.status,
     expiresAt: row.expiresAt,
     publicationStartedAt: row.publicationStartedAt,

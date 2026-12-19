@@ -82,6 +82,8 @@ export interface WritingChartUploadRepositoryPort {
 export interface WritingChartErasureCandidate extends WritingChartUploadOwner {
   readonly stagingKey: string;
   readonly publishedKey: string;
+  /** The last attempt's own key, which erasure must delete too (#1206). */
+  readonly generationKey: string | null;
   readonly status: WritingChartUploadIntent['status'] | 'published';
   readonly expiresAt: Date;
   readonly publicationStartedAt: Date | null;
