@@ -20,6 +20,7 @@ function upload(
     environment: 'production',
     stagingKey: `writing-charts/chart_${status}/staging`,
     publishedKey: `writing-charts/chart_${status}/published`,
+    generationKey: null,
     status,
     expiresAt: times.expiresAt,
     publicationStartedAt: times.publicationStartedAt ?? null,

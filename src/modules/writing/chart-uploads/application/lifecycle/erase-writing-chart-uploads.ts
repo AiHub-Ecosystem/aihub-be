@@ -65,6 +65,12 @@ export class EraseWritingChartUploads {
         environment: upload.environment,
         publishedKey: upload.publishedKey,
       });
+      if (upload.generationKey !== null) {
+        await this.storage.deletePublishedObject({
+          environment: upload.environment,
+          publishedKey: upload.generationKey,
+        });
+      }
       return true;
     } catch {
       return false;

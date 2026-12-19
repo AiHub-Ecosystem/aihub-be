@@ -49,6 +49,12 @@ export interface UploadSessionCleanupCandidate<
   readonly environment: E;
   readonly stagingKey?: string;
   readonly publishedKey: string;
+  /**
+   * A second object key the same candidate may have written, such as a
+   * publication attempt's own key beside the public one (#1206). The sweep
+   * deletes it too, and a failure there keeps the candidate for a retry.
+   */
+  readonly extraPublishedKey?: string;
   readonly createdAt: Date;
   readonly expiresAt?: Date;
   readonly status?: 'open' | 'rejected' | 'active' | 'abandoned';

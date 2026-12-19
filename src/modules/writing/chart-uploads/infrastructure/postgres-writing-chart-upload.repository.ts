@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { internalError } from '@/common/errors/app-error';
 import { storeUnavailable } from '@/common/errors/upload-errors';
 import type { ErasureSubject } from '@/modules/privacy/public/erasure-subject';
@@ -21,6 +23,7 @@ import {
   type WritingChartAsset,
   type WritingChartUploadIntent,
   isWritingChartEnvironment,
+  writingChartGenerationKey,
 } from '@/modules/writing/chart-uploads/domain/writing-chart-upload';
 import type { PrismaClient } from '@prisma-client/client';
 import {
@@ -128,7 +131,18 @@ export class PostgresWritingChartUploadRepository
     readonly owner: WritingChartUploadOwner;
     readonly now: Date;
     readonly rateWindowMs?: number;
-  }): Promise<'started' | 'published' | 'limited' | 'in_progress' | 'missing'> {
+  }): Promise<
+    | 'published'
+    | 'limited'
+    | 'in_progress'
+    | 'missing'
+    | {
+        readonly kind: 'started';
+        readonly reservationId: string;
+        readonly publishedKey: string;
+        readonly generationKey: string;
+      }
+  > {
     return writingChartTransaction(
       this.client,
       input.owner.organizationId,
@@ -192,6 +206,10 @@ export class PostgresWritingChartUploadRepository
         if (published + publishing >= WRITING_CHART_ORG_HOURLY_LIMIT) {
           return 'limited';
         }
+        const generationKey = writingChartGenerationKey(
+          input.owner.assetId,
+          `${input.now.getTime().toString(36)}-${randomUUID()}`,
+        );
         const reservation = await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(input.owner),
@@ -200,9 +218,22 @@ export class PostgresWritingChartUploadRepository
               ? { publicationStartedAt: { lte: publicationLeaseCutoff } }
               : {}),
           },
-          data: { status: 'publishing', publicationStartedAt: input.now },
+          data: {
+            status: 'publishing',
+            publicationStartedAt: input.now,
+            // The attempt writes only this key; the public key is a copy made
+            // after the publication commits (#1206).
+            generationKey,
+          },
         });
-        return reservation.count === 1 ? 'started' : 'missing';
+        return reservation.count === 1
+          ? {
+              kind: 'started',
+              reservationId: generationKey,
+              publishedKey: row.publishedKey,
+              generationKey,
+            }
+          : 'missing';
       },
     );
   }
@@ -212,6 +243,13 @@ export class PostgresWritingChartUploadRepository
     readonly now: Date;
     readonly publicationStartedAt: Date;
     readonly imageUrl: string;
+    /**
+     * Materializes the public key from the attempt's generation object. It
+     * runs under this method's publication lock, only after the row committed
+     * as published and only while no revocation is recorded, so a revoke
+     * cannot interleave between the check and the copy (#1206).
+     */
+    readonly promote?: (sourceKey: string) => Promise<void>;
   }): Promise<WritingChartAsset | 'revoked' | undefined> {
     return writingChartTransaction(
       this.client,
@@ -235,6 +273,18 @@ export class PostgresWritingChartUploadRepository
           });
           return 'revoked';
         }
+        const before = await client.writingChartUpload.findFirst({
+          where: ownerWhere(input.owner),
+          select: { publicationUnresolvedAttemptAt: true },
+        });
+        // A committed publication settles this attempt's write, and only this
+        // one: a marker an earlier attempt left is kept until that write is
+        // fenced or confirmed (#1206).
+        const unresolvedIsOlder =
+          before?.publicationUnresolvedAttemptAt !== null &&
+          before?.publicationUnresolvedAttemptAt !== undefined &&
+          before.publicationUnresolvedAttemptAt.getTime() !==
+            input.publicationStartedAt.getTime();
         const marked = await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(input.owner),
@@ -243,6 +293,12 @@ export class PostgresWritingChartUploadRepository
           },
           data: {
             publicationStartedAt: null,
+            ...(unresolvedIsOlder
+              ? {}
+              : {
+                  publicationUnresolvedAt: null,
+                  publicationUnresolvedAttemptAt: null,
+                }),
             status: 'published',
             publishedAt: input.now,
             retentionExpiresAt: new Date(
@@ -252,10 +308,18 @@ export class PostgresWritingChartUploadRepository
           },
         });
         if (marked.count !== 1) return undefined;
-        const row = await client.writingChartUpload.findFirst({
+        const published = await client.writingChartUpload.findFirst({
           where: { ...ownerWhere(input.owner), status: 'published' },
         });
-        return row === null ? undefined : mapAsset(row);
+        if (published === null) return undefined;
+        if (published.generationKey !== null && input.promote !== undefined) {
+          // Still under the publication lock and past the revocation check,
+          // so a revoke either ran before (and this row is rejected) or waits
+          // for the copy. A failed copy leaves the generation object for the
+          // sweep and no public object.
+          await input.promote(published.generationKey);
+        }
+        return mapAsset(published);
       },
     );
   }
@@ -263,23 +327,55 @@ export class PostgresWritingChartUploadRepository
   async releasePublication(
     owner: WritingChartUploadOwner,
     publicationStartedAt: Date,
+    _reservationId?: string,
+    _beforeStorageWrite?: boolean,
+    unresolved = false,
   ): Promise<void> {
     await writingChartTransaction(
       this.client,
       owner.organizationId,
       async (client) => {
         await lockWritingChart(client, advisoryKey(owner, 'publications'));
-        const status = (await isRevoked(client, owner.assetId))
-          ? 'rejected'
-          : 'open';
+        const revoked = await isRevoked(client, owner.assetId);
+        const status = revoked ? 'rejected' : 'open';
         await client.writingChartUpload.updateMany({
           where: {
             ...ownerWhere(owner),
             status: 'publishing',
             publicationStartedAt,
           },
-          data: { status, publicationStartedAt: null },
+          data: {
+            status,
+            publicationStartedAt: null,
+            // A write whose outcome is unknown keeps a durable marker: the
+            // release must not let a revoke read it as settled (#1206).
+            ...(unresolved
+              ? {
+                  publicationUnresolvedAt: new Date(),
+                  // Which attempt it was, so a later success of another
+                  // attempt does not clear it.
+                  publicationUnresolvedAttemptAt: publicationStartedAt,
+                }
+              : {}),
+          },
         });
+        if (unresolved && revoked) {
+          // A revoke may have moved this attempt's row to `rejected` while its
+          // write was still in flight; the update above then matches nothing,
+          // but the unknown write still needs its marker. The row is not
+          // reopened.
+          await client.writingChartUpload.updateMany({
+            where: {
+              ...ownerWhere(owner),
+              status: 'rejected',
+              publicationStartedAt,
+            },
+            data: {
+              publicationUnresolvedAt: new Date(),
+              publicationUnresolvedAttemptAt: publicationStartedAt,
+            },
+          });
+        }
       },
     );
   }
@@ -336,6 +432,9 @@ export class PostgresWritingChartUploadRepository
         environment: row.environment,
         stagingKey: row.stagingKey,
         publishedKey: row.publishedKey,
+        ...(row.generationKey === null
+          ? {}
+          : { extraPublishedKey: row.generationKey }),
         createdAt: row.createdAt,
       };
     });

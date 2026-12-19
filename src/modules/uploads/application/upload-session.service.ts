@@ -292,6 +292,15 @@ export class UploadSessionService<
       typeof reservation === 'object'
         ? reservation.publishedKey
         : intent.publishedKey;
+    // A feature with generation keys publishes to the attempt's own key and
+    // copies it to the public key only after the publication commits; a late
+    // write from an old attempt then cannot reach the public key (#1206).
+    const generationKey =
+      typeof reservation === 'object' ? reservation.generationKey : undefined;
+    const writeKey =
+      generationKey !== undefined && this.storage.promoteObject !== undefined
+        ? generationKey
+        : publishedKey;
     let imageUrl: string | undefined;
     try {
       const abortedAtPublish = (): boolean => signal.aborted;
@@ -304,7 +313,7 @@ export class UploadSessionService<
         {
           environment: intent.environment,
           stagingKey: intent.stagingKey,
-          publishedKey,
+          publishedKey: writeKey,
           contentType: stored.contentType ?? intent.contentType,
           bytes,
           byteSize: stored.byteSize ?? intent.byteSize,
@@ -324,6 +333,9 @@ export class UploadSessionService<
         publicationStartedAt,
         reservationId,
         imageUrl === undefined,
+        // A rejected object write has no proven outcome: the origin may still
+        // apply it later, so the release marks it unresolved (#1206).
+        !(error instanceof UploadSessionVerificationRefusal),
       );
       if (error instanceof UploadSessionVerificationRefusal) {
         await this.rejectRefused(intent, signal);
@@ -343,12 +355,34 @@ export class UploadSessionService<
         contentType: stored.contentType ?? intent.contentType,
         byteSize: stored.byteSize ?? intent.byteSize,
         ...(reservationId === undefined ? {} : { reservationId }),
+        // With generation keys the public key is copied under the
+        // repository's publication lock, after the row commits and only while
+        // not revoked (#1206).
+        ...(writeKey !== publishedKey &&
+        this.storage.promoteObject !== undefined
+          ? {
+              promote: async (sourceKey: string): Promise<void> => {
+                if (this.storage.promoteObject === undefined) return;
+                await this.storage.promoteObject(
+                  {
+                    environment: intent.environment,
+                    sourceKey,
+                    publishedKey,
+                  },
+                  signal,
+                );
+              },
+            }
+          : {}),
       });
     } catch (error) {
       await this.releaseAfterFailedMark(
         owner,
         publicationStartedAt,
         reservationId,
+        // The mark transaction (including the public copy) failed with an
+        // unknown storage outcome: the origin may still write.
+        true,
       );
       throw error;
     }
@@ -357,19 +391,37 @@ export class UploadSessionService<
         owner,
         publicationStartedAt,
         reservationId,
+        true,
       );
     if (asset === 'revoked') {
-      try {
-        await this.storage.deletePublishedObject({
-          environment: intent.environment,
-          publishedKey,
-        });
-      } catch {
-        // The operator's revoke re-run reports the edge still serving.
+      // Remove both the public object and whatever this attempt wrote, so a
+      // revoked asset leaves no object behind.
+      for (const key of new Set([publishedKey, writeKey])) {
+        try {
+          await this.storage.deletePublishedObject({
+            environment: intent.environment,
+            publishedKey: key,
+          });
+        } catch {
+          // The operator's revoke re-run reports the edge still serving.
+        }
       }
       throw policy.notFound();
     }
     if (asset === undefined) throw policy.storageUnavailable();
+    if (writeKey !== publishedKey) {
+      // The public copy is committed; the attempt's own object is no longer
+      // reachable through any record and is removed here. A failure leaves it
+      // for the sweep.
+      try {
+        await this.storage.deletePublishedObject({
+          environment: intent.environment,
+          publishedKey: writeKey,
+        });
+      } catch {
+        // The sweep removes the orphan generation object.
+      }
+    }
     await this.deleteStaging(intent, signal);
     return asset;
   }
@@ -425,12 +477,15 @@ export class UploadSessionService<
     owner: UploadSessionOwner<E>,
     publicationStartedAt: Date,
     reservationId?: string,
+    unresolved = false,
   ): Promise<void> {
     try {
       await this.repository.releasePublication(
         owner,
         publicationStartedAt,
         reservationId,
+        false,
+        unresolved,
       );
     } catch {
       // The lease lapses, so the slot frees without an explicit release.

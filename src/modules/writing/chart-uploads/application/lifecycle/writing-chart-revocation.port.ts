@@ -43,7 +43,14 @@ export interface WritingChartRevocationAuditRepositoryPort {
   requestRevocation(
     record: Extract<WritingChartRevocationAuditRecord, { phase: 'requested' }>,
     publishingSince: Date,
-  ): Promise<{ readonly publicationPending: boolean }>;
+  ): Promise<{
+    readonly publicationPending: boolean;
+    /**
+     * Every key a publication of this asset could still be writing, the
+     * public key and the attempt generation keys. The caller deletes each.
+     */
+    readonly objectKeys: readonly string[];
+  }>;
   append(record: WritingChartRevocationAuditRecord): Promise<void>;
   pruneExpired(cutoff: Date, batchSize: number): Promise<number>;
   countExpired(cutoff: Date): Promise<number>;
@@ -55,4 +62,17 @@ export interface WritingChartRevocationStoragePort {
     readonly environment: WritingChartEnvironment;
     readonly publishedKey: string;
   }): Promise<'deleted' | 'already_absent'>;
+  /**
+   * Every object key under a published prefix, so a revoke can also remove the
+   * generation objects of earlier attempts that no row names any more
+   * (#1206). Optional so a caller without listing still deletes the named
+   * keys.
+   */
+  listPublishedKeysUnder?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly prefix: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
 }

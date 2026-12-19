@@ -1,7 +1,9 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -269,6 +271,108 @@ export class S3WritingChartUploadStorage
       'published',
     );
     await this.delete(client, bucket, input.publishedKey, signal);
+  }
+
+  /**
+   * Copies an attempt's generation object to the public key server-side. No
+   * bytes pass through the application, and a caller that lost the race still
+   * cannot overwrite the public object with a stale generation.
+   */
+  async promoteObject(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal = objectStorageSignal(),
+  ): Promise<void> {
+    this.require(input.environment, input.sourceKey, 'published');
+    const target = this.require(
+      input.environment,
+      input.publishedKey,
+      'published',
+    );
+    try {
+      await target.client.send(
+        new CopyObjectCommand({
+          Bucket: target.bucket,
+          Key: input.publishedKey,
+          CopySource: `${target.bucket}/${input.sourceKey}`,
+          MetadataDirective: 'COPY',
+          CacheControl: 'public, max-age=300, must-revalidate',
+          ContentDisposition: 'inline',
+        }),
+        { abortSignal: signal },
+      );
+    } catch (error) {
+      throw objectStorageUnavailable(
+        'WRITING_CHART_STORAGE_UNAVAILABLE',
+        'Writing chart storage is unavailable',
+        error,
+        signal,
+      );
+    }
+  }
+
+  /**
+   * Lists the objects under a published prefix. The chart bucket is small per
+   * asset, so one bounded listing of up to 1,000 keys is enough; the sweep
+   * repeats on the next run if more ever exist.
+   */
+  async listPublishedKeysUnder(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly prefix: string;
+    },
+    signal = objectStorageSignal(),
+  ): Promise<readonly string[]> {
+    const { client, bucket } = this.require(
+      input.environment,
+      `${input.prefix.replace(/\/$/u, '')}`,
+      'published',
+    );
+    try {
+      const keys: string[] = [];
+      let continuationToken: string | undefined;
+      do {
+        const response = await client.send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: input.prefix,
+            MaxKeys: 1_000,
+            ...(continuationToken === undefined
+              ? {}
+              : { ContinuationToken: continuationToken }),
+          }),
+          { abortSignal: signal },
+        );
+        for (const object of response.Contents ?? []) {
+          if (object.Key !== undefined) keys.push(object.Key);
+        }
+        // An incomplete listing must not let the caller remove the row, or
+        // the rest of the objects become unfindable (#1206).
+        continuationToken =
+          response.IsTruncated === true
+            ? response.NextContinuationToken
+            : undefined;
+        if (response.IsTruncated === true && continuationToken === undefined) {
+          throw objectStorageUnavailable(
+            'WRITING_CHART_STORAGE_UNAVAILABLE',
+            'Writing chart storage is unavailable',
+            undefined,
+            signal,
+          );
+        }
+      } while (continuationToken !== undefined);
+      return keys;
+    } catch (error) {
+      throw objectStorageUnavailable(
+        'WRITING_CHART_STORAGE_UNAVAILABLE',
+        'Writing chart storage is unavailable',
+        error,
+        signal,
+      );
+    }
   }
 
   async deletePublishedObjectIfPresent(input: {

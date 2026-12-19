@@ -22,6 +22,8 @@ export interface UploadSessionPublicationReservation {
   readonly kind: 'started';
   readonly reservationId: string;
   readonly publishedKey: string;
+  /** The attempt's own object key, when the feature uses generation keys. */
+  readonly generationKey?: string;
 }
 
 export interface UploadSessionRepositoryPort<
@@ -72,6 +74,12 @@ export interface UploadSessionRepositoryPort<
     publicationStartedAt: Date,
     reservationId?: string,
     beforeStorageWrite?: boolean,
+    /**
+     * The object write's outcome is unknown (it rejected, it did not prove it
+     * wrote nothing): the release keeps a durable marker instead of reading
+     * as settled (#1206).
+     */
+    unresolved?: boolean,
   ): Promise<void>;
   cleanupCandidates(input: {
     readonly now: Date;
@@ -135,6 +143,19 @@ export interface UploadSessionStoragePort<
     readonly environment: E;
     readonly publishedKey: string;
   }): string;
+  /**
+   * Copies a generation object to the public key server-side after the
+   * publication is committed (#1206). A feature without generation keys
+   * omits it, and the service then publishes straight to the public key.
+   */
+  promoteObject?(
+    input: {
+      readonly environment: E;
+      readonly sourceKey: string;
+      readonly publishedKey: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** Features with more than one staged key replace the refusal cleanup here. */
   deleteRefusedObject?(
     intent: UploadSessionIntent<C, E>,
@@ -148,6 +169,14 @@ export interface UploadSessionStoragePort<
     input: { readonly environment: E; readonly publishedKey: string },
     signal?: AbortSignal,
   ): Promise<void>;
+  /**
+   * Keys stored under a prefix, for sweeping objects a row no longer names
+   * (#1206). A feature that never writes extra keys omits it.
+   */
+  listPublishedKeysUnder?(
+    input: { readonly environment: E; readonly prefix: string },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
 }
 
 export interface UploadSessionServicePort<
