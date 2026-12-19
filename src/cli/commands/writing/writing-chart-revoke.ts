@@ -206,7 +206,21 @@ async function deletePublishedObject(
   target: WritingChartRevokeTarget,
   objectKeys: readonly string[],
 ): Promise<'deleted' | 'already_absent' | 'failed'> {
-  const keys = [...new Set([target.publishedKey, ...objectKeys])];
+  let keys = [...new Set([target.publishedKey, ...objectKeys])];
+  if (storage.listPublishedKeysUnder !== undefined) {
+    // Earlier attempts' generation objects are not named by any row any more,
+    // so only a listing can find them (#1206). A failed listing still deletes
+    // the named keys and reports the run as failed, so it stays retryable.
+    try {
+      const listed = await storage.listPublishedKeysUnder({
+        environment: input.environment,
+        prefix: `${target.publishedKey}/`,
+      });
+      keys = [...new Set([...keys, ...listed])];
+    } catch {
+      return 'failed';
+    }
+  }
   let outcome: 'deleted' | 'already_absent' = 'already_absent';
   for (const key of keys) {
     try {

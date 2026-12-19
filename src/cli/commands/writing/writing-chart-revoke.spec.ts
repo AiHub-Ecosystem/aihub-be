@@ -126,6 +126,35 @@ describe('runWritingChartRevokeCommand', () => {
     expect(deletePublishedObjectIfPresent).toHaveBeenCalledTimes(1);
   });
 
+  it('deletes every generation object listed under the published prefix', async () => {
+    const { input, storage, deletePublishedObjectIfPresent } = setup();
+    const listPublishedKeysUnder = jest
+      .fn()
+      .mockResolvedValue([
+        `${PUBLISHED_KEY}/attempt-a`,
+        `${PUBLISHED_KEY}/attempt-b`,
+      ]);
+    Object.assign(storage, { listPublishedKeysUnder });
+
+    await expect(runWritingChartRevokeCommand(input)).resolves.toMatchObject({
+      origin: 'deleted',
+    });
+
+    expect(listPublishedKeysUnder).toHaveBeenCalledWith({
+      environment: 'sandbox',
+      prefix: `${PUBLISHED_KEY}/`,
+    });
+    for (const key of [
+      PUBLISHED_KEY,
+      `${PUBLISHED_KEY}/attempt-a`,
+      `${PUBLISHED_KEY}/attempt-b`,
+    ]) {
+      expect(deletePublishedObjectIfPresent).toHaveBeenCalledWith(
+        expect.objectContaining({ publishedKey: key }),
+      );
+    }
+  });
+
   it('deletes only the selected tier key, probes separately, and stores safe audit metadata', async () => {
     const {
       input,

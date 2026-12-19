@@ -62,4 +62,17 @@ export interface WritingChartRevocationStoragePort {
     readonly environment: WritingChartEnvironment;
     readonly publishedKey: string;
   }): Promise<'deleted' | 'already_absent'>;
+  /**
+   * Every object key under a published prefix, so a revoke can also remove the
+   * generation objects of earlier attempts that no row names any more
+   * (#1206). Optional so a caller without listing still deletes the named
+   * keys.
+   */
+  listPublishedKeysUnder?(
+    input: {
+      readonly environment: WritingChartEnvironment;
+      readonly prefix: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<readonly string[]>;
 }
