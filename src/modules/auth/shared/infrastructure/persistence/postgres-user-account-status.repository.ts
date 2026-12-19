@@ -1,4 +1,5 @@
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import {
   disableDecision,
   reopenVerificationDecision,
@@ -18,7 +19,6 @@ import type {
   UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
@@ -213,7 +213,7 @@ export class PostgresUserAccountStatusRepository
         // budget first, and a refused reservation changes nothing.
         const { token } = input;
         const reserved = await emailOutbox.reserveAuthenticationEmailRecipient(
-          new EmailDeliveryTransactionAdapter(transaction),
+          createEmailDeliveryTransaction(transaction),
           { email: identity.canonicalEmail, now: input.occurredAt },
         );
         if (!reserved) {
