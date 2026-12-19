@@ -42,7 +42,6 @@ describe('Writing user identity HTTP flow', () => {
     harness.environment = 'production';
     harness.identityConfigMissing = true;
     harness.monthlyRequestQuota = 0;
-    harness.hardStopOnQuota = true;
 
     const response = await harness.app.inject({
       method: 'POST',

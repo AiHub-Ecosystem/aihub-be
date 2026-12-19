@@ -119,6 +119,21 @@ export function productionAccessRequired(): AppError {
   });
 }
 
+/**
+ * Whether this request must be refused as having no Production access: a
+ * Production request whose Organization's *stored* quota is 0. The stored
+ * quota, never the counter or the quota left after reservations, is what
+ * decides it, so Redis state cannot turn it into a 503 or a quota refusal.
+ * One predicate, so the gateway pipeline and the Speaking job submission
+ * cannot drift (ADR-0271).
+ */
+export function hasNoProductionAccess(input: {
+  readonly environment: 'production' | 'sandbox';
+  readonly monthlyRequestQuota: number | null;
+}): boolean {
+  return input.environment === 'production' && input.monthlyRequestQuota === 0;
+}
+
 /** The one mapping from a refusal stage to its public error. */
 export function gradedAdmissionRefusal(
   decision: GradedAdmissionRefusal,
@@ -135,5 +150,7 @@ export function gradedAdmissionRefusal(
       );
     case 'quota':
       return quotaExceededError(now(), organizationId);
+    case 'production_access':
+      return productionAccessRequired();
   }
 }

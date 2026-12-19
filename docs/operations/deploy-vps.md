@@ -306,12 +306,14 @@ To review the existing Self-serve Organizations, largest quota first:
 ```sql
 SELECT o.id, o.monthly_request_quota, o.hard_stop_on_quota, o.created_at
   FROM organizations o
- WHERE o.monthly_request_quota IS NOT NULL
- ORDER BY o.monthly_request_quota DESC, o.created_at;
+ WHERE o.created_by_user_account_id IS NOT NULL
+ ORDER BY o.monthly_request_quota DESC NULLS LAST, o.created_at;
 ```
 
-Recognised ones keep an explicit quota; the rest are set to `0` with the
-statement above, one at a time.
+A Self-serve Organization is one an AIHUB User Account created, so it carries
+`created_by_user_account_id`; operator-provisioned Organizations leave it null
+and are not part of this review. Recognised ones keep an explicit quota; the
+rest are set to `0` with the statement above, one at a time.
 
 Point the gateway at AIHUB's own PostgreSQL (ADR-0246) over the `backend`
 network; until the cutover below, the URLs still name the shared `aihub-db`.

@@ -4,7 +4,7 @@
 - Date: 2026-12-19
 - Related issue: [#370](https://github.com/AiHub-Ecosystem/aihub-be/issues/370)
 - Amends: [ADR-0041](0041-self-serve-organization-creation-boundary.md) (zero quota refused, deployment-configured quota), [ADR-0052](0052-self-serve-organization-capabilities.md) (100 requests a month)
-- Related: [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md) (quota, Hard stop, and the audit requirement this record temporarily excepts)
+- Related: [ADR-0260](0260-hard-stop-caps-the-bill-and-the-quota-gate-is-best-effort.md) (quota, Hard stop, and the audit requirement this record temporarily excepts), [ADR-0057](0057-graded-request-order-is-a-declared-contract.md) (the graded request order: the no-access check sits before rate-limit admission, and a confirmed completed replay still passes)
 
 ## Context
 

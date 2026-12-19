@@ -30,6 +30,7 @@ import {
   type AdmitGradedRequestInput,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  hasNoProductionAccess,
   productionAccessRequired,
 } from './admit-graded-request';
 import { findCompletedWritingReplay } from './completed-writing-replay';
@@ -233,6 +234,8 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
           recordRejected('rate_limit');
         } else if (decision.stage === 'retry_budget') {
           context.markAdmission();
+        } else if (decision.stage === 'production_access') {
+          throw productionAccessRequired();
         } else {
           context.markAdmission();
           recordRejected('quota');

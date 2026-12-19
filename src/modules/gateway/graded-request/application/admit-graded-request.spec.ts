@@ -12,6 +12,7 @@ import {
   admitGradedRequest,
   gradedAdmissionPolicy,
   gradedAdmissionRefusal,
+  hasNoProductionAccess,
 } from './admit-graded-request';
 
 const now = () => new Date('2026-10-15T00:00:00.000Z');
@@ -153,6 +154,24 @@ describe('gradedAdmissionPolicy', () => {
     expect(
       gradedAdmissionPolicy({ ...input, environment: 'sandbox' }),
     ).toMatchObject({ quota: null, quotaTracked: false });
+  });
+});
+
+describe('hasNoProductionAccess', () => {
+  it('is exactly a production request with a stored quota of zero', () => {
+    expect(
+      hasNoProductionAccess({
+        environment: 'production',
+        monthlyRequestQuota: 0,
+      }),
+    ).toBe(true);
+    for (const input of [
+      { environment: 'production' as const, monthlyRequestQuota: null },
+      { environment: 'production' as const, monthlyRequestQuota: 1 },
+      { environment: 'sandbox' as const, monthlyRequestQuota: 0 },
+    ]) {
+      expect(hasNoProductionAccess(input)).toBe(false);
+    }
   });
 });
 

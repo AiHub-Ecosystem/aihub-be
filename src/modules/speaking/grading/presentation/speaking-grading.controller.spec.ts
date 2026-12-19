@@ -69,6 +69,31 @@ describe('Speaking grading HTTP flow', () => {
     expect(response.payload).not.toContain('speaking-secret');
   });
 
+  it('refuses a zero-quota Production Organization with PRODUCTION_ACCESS_REQUIRED and no provider call', async () => {
+    harness.monthlyRequestQuota = 0;
+    harness.outboundBody = undefined;
+    harness.admissionConsume.mockClear();
+    const request = multipartPayload(
+      { part: '1', question_id: 'p1_hometown', prompt_text: 'Hometown?' },
+      Buffer.alloc(200, 1),
+    );
+
+    const response = await harness.app.inject({
+      method: 'POST',
+      url: '/v1/ielts/speaking/grading',
+      headers: {
+        'content-type': request.contentType,
+        host: 'api.aihubproduction.com',
+      },
+      payload: request.payload,
+    });
+
+    expect(response.statusCode).toBe(403);
+    expectError(response, 'PRODUCTION_ACCESS_REQUIRED', { retryable: false });
+    expect(harness.outboundBody).toBeUndefined();
+    expect(harness.admissionConsume).not.toHaveBeenCalled();
+  });
+
   it('applies the Practice default when test_type is omitted', async () => {
     const request = multipartPayload(
       { part: '1', question_id: 'p1_hometown' },

@@ -22,6 +22,8 @@ import {
   type GradedAdmissionPort,
 } from '@/modules/gateway/admission/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
+import { API_KEY_AUTHENTICATOR } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
+import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
 import {
@@ -162,6 +164,9 @@ export class SpeakingGradingHarness {
   outboundBody: UndiciFormData | undefined;
   outboundJson: Record<string, unknown> | undefined;
   abortJsonRequest = false;
+  /** The quota the authenticated key carries; `null` is unlimited. */
+  monthlyRequestQuota: number | null = null;
+  hardStopOnQuota = false;
   readonly createReadUrl = jest.fn(
     async ({ objectKey }: { readonly objectKey: string }) =>
       `https://signed-audio.test/${objectKey}`,
@@ -233,6 +238,22 @@ export class SpeakingGradingHarness {
         imports: [AppModule],
       }),
     )
+      // The local bypass identity has no quota; this override lets a spec give
+      // the key one without changing the dev-bypass shape.
+      .overrideProvider(API_KEY_AUTHENTICATOR)
+      .useValue({
+        authenticate: async () => ({
+          organizationId: LOCAL_DEVELOPMENT_ORGANIZATION_ID,
+          apiKeyId: 'local-development',
+          environment: 'development',
+          scopes: ['speaking.grade'],
+          rateLimitRpm: 600,
+          maxConcurrent: 20,
+          monthlyRequestQuota: this.monthlyRequestQuota,
+          hardStopOnQuota: this.hardStopOnQuota,
+          allowedEnvironments: ['development', 'production', 'sandbox'],
+        }),
+      })
       .overrideProvider(SPEAKING_AUDIO_UPLOAD_REPOSITORY)
       .useValue(this.audioRepository)
       .overrideProvider(SPEAKING_AUDIO_ASSET_STORAGE)
