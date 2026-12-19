@@ -38,6 +38,7 @@ import { openFlushedSandboxRedis } from '../shared/fixtures/flushed-sandbox-redi
 
 const NOW = new Date('2026-11-08T12:00:00.000Z');
 const QUOTA_RESERVATION_GRACE_MS = 120_000;
+const SETTLEMENT_LOCK_OBSERVATION_TIMEOUT_MS = 3_000;
 const submitClient = createFixturePrismaClient(
   testDatabaseUrl(),
   undefined,
@@ -242,7 +243,11 @@ async function waitForSettlementBlock(): Promise<void> {
   const holderPid = transaction.rows[0]?.pid;
   if (holderPid === undefined) throw new Error('Settlement lock is not held');
   // real-timer-ok: wait for PostgreSQL to prove admission is blocked on settlement.
-  await waitForBlockedBy(observerPool, holderPid);
+  await waitForBlockedBy(
+    observerPool,
+    holderPid,
+    SETTLEMENT_LOCK_OBSERVATION_TIMEOUT_MS,
+  );
 }
 
 function releaseAtGraceElapsed(elapsedMs: number): Promise<number> {
@@ -260,19 +265,52 @@ async function holdUsageWriteForAdmission(
   );
   writer.hold = true;
   const finalizer = meteringFinalizer(writer);
+  let during: Promise<boolean> | undefined;
   const settlement = workerRepository.settleQuotaReservation({
     jobId: job.jobId,
     organizationId: job.organizationId,
-    settle: () => finalizeSuccessfulUsage(finalizer, job),
+    settle: async () => {
+      if (quota > 1) {
+        // Admission does DB preflight and Redis work before reaching this lock.
+        during = admitProbe(job.organizationId, quota);
+        void during.catch(() => undefined);
+        await waitForSettlementBlock();
+      }
+      return finalizeSuccessfulUsage(finalizer, job);
+    },
   });
-  await writer.started.promise;
-  await expect(
-    quotaCounter.read({ organizationId: job.organizationId, occurredAt: NOW }),
-  ).resolves.toBe(1);
-
-  const during = admitProbe(job.organizationId, quota);
-  if (quota > 1) await waitForSettlementBlock();
-  return { writer, settlement, during };
+  try {
+    await Promise.race([
+      writer.started.promise,
+      settlement.then(
+        () => {
+          throw new Error(
+            'Settlement completed before the usage write started',
+          );
+        },
+        (error: unknown) => {
+          throw error;
+        },
+      ),
+    ]);
+    await expect(
+      quotaCounter.read({
+        organizationId: job.organizationId,
+        occurredAt: NOW,
+      }),
+    ).resolves.toBe(1);
+    const admissionDuring = during ?? admitProbe(job.organizationId, quota);
+    during = admissionDuring;
+    void admissionDuring.catch(() => undefined);
+    return { writer, settlement, during: admissionDuring };
+  } catch (error) {
+    writer.releaseWrite.resolve();
+    await Promise.allSettled([
+      settlement,
+      ...(during === undefined ? [] : [during]),
+    ]);
+    throw error;
+  }
 }
 
 beforeAll(async () => {
