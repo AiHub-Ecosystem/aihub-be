@@ -32,6 +32,7 @@ export class OpenApiControllerHarness {
   invalidToken = false;
   remainingReads = Number.POSITIVE_INFINITY;
   compress = false;
+  tokenId = 'test-token';
 
   async init(): Promise<void> {
     const moduleRef = await Test.createTestingModule({
@@ -53,7 +54,7 @@ export class OpenApiControllerHarness {
           useValue: {
             verify: async () => {
               if (this.invalidToken) throw new Error('Invalid token');
-              return verifiedUserAccessToken('active-user', 'test-token');
+              return verifiedUserAccessToken('active-user', this.tokenId);
             },
           },
         },
@@ -122,5 +123,6 @@ export class OpenApiControllerHarness {
     this.invalidToken = false;
     this.remainingReads = Number.POSITIVE_INFINITY;
     this.compress = false;
+    this.tokenId = 'test-token';
   }
 }

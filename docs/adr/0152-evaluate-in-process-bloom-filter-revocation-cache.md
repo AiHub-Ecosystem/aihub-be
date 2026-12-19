@@ -3,11 +3,11 @@
 - Status: Proposed — evaluation only; not adopted for authorization
 - Date: 2026-11-06
 - Amends: none — this proposal does not amend [ADR-0150](0150-revoke-individual-user-access-jwts.md).
-- Related: [#1252](https://github.com/AiHub-Ecosystem/aihub-be/issues/1252), [#518](https://github.com/AiHub-Ecosystem/aihub-be/issues/518), [#1745](https://github.com/AiHub-Ecosystem/aihub-be/issues/1745), [#1861](https://github.com/AiHub-Ecosystem/aihub-be/issues/1861), [ADR-0150](0150-revoke-individual-user-access-jwts.md)
+- Related: [#1252](https://github.com/AiHub-Ecosystem/aihub-be/issues/1252), [#518](https://github.com/AiHub-Ecosystem/aihub-be/issues/518), [#1745](https://github.com/AiHub-Ecosystem/aihub-be/issues/1745), [#1861](https://github.com/AiHub-Ecosystem/aihub-be/issues/1861), [ADR-0150](0150-revoke-individual-user-access-jwts.md), [ADR-0229](0229-spend-bearer-budget-before-authoritative-reads.md) (#2298 positive-only exception)
 
 ## Context
 
-Under ADR-0150, Bearer token verification executes a durable PostgreSQL query (`SELECT EXISTS(...) FROM user_access_token_revocations`) on every authenticated request. Under peak loads of 10,000+ req/s:
+Before ADR-0229's positive-only cache amendment, ADR-0150 sent every authenticated Bearer request to a durable PostgreSQL query (`SELECT EXISTS(...) FROM user_access_token_revocations`). The proposal examined that revocation-read cost under peak loads of 10,000+ req/s:
 
 - Checking token revocation generates tens of thousands of database/Redis network round-trips every second.
 - Any transient database latency jitter or network blip directly degrades API authentication response times.
@@ -17,8 +17,10 @@ Issue #1252 evaluates Canva's In-Process Revocation Filter pattern to verify JWT
 ## Decision & Evaluation Findings
 
 The prototype findings below do not describe the active protected-request path.
-Until a synchronization design proves complete revocation delivery, every
-protected Bearer request uses the direct Postgres lookup required by ADR-0150.
+ADR-0150 as amended by ADR-0229 permits only an exact, previously confirmed
+positive revocation to bypass another Postgres lookup. A miss—including a
+Bloom-filter miss—still follows the Bearer budget and authoritative Postgres
+check; no Bloom-filter miss authorizes a token.
 
 - Prototype `InProcessBloomFilter`:
   - In-memory compact bitset using `Uint8Array` (< 1MB RAM for 100,000 tokens at $p < 0.001\%$).
@@ -49,9 +51,10 @@ omit a committed revocation.
 
 ## Consequences
 
-- The proposed filter reduces memory use only; it does not currently reduce
-  revocation-query traffic on protected requests.
-- Every protected Bearer request depends on Postgres for revocation state and
-  fails closed with a retryable 503 during a database outage.
+- The proposed filter does not reduce revocation-query traffic. Separately, the
+  bounded positive-only cache in ADR-0229 skips repeat reads only for revocations
+  already confirmed by Postgres; every miss still uses the authoritative store.
+- A protected Bearer request that reaches the revocation read depends on Postgres
+  and fails closed with a retryable 503 during a database outage.
 - The prototype's memory estimate is under 1MB per instance for 100,000
   revocations at the measured false-positive rate.

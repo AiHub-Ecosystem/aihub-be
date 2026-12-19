@@ -115,6 +115,7 @@ describe('OpenApiController', () => {
           'harness.revoked',
           'limited',
         ]) {
+          harness.tokenId = `${url}:${ifNoneMatch === undefined ? 'full' : 'conditional'}:${refusal}`;
           harness.invalidToken = refusal === 'invalid';
           harness.status = refusal === 'disabled' ? 'disabled' : 'active';
           harness.revoked = refusal === 'harness.revoked';

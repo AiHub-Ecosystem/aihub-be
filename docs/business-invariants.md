@@ -111,10 +111,13 @@ it short. Do not copy an issue's acceptance criteria here; link it.
   fail closed; a database failure is a retryable `503`.
 - **Evidence**: guard specs; the real HTTP chain test. Executed.
 - **Detection**: authentication rejection metrics.
-- **Status**: **Verified**. A revoked token can still spend its account's
-  Bearer budget before the revocation read
-  ([#2298](https://github.com/AiHub-Ecosystem/aihub-be/issues/2298), P2,
-  accepted by ADR-0229).
+- **Status**: **Verified**. The first request on a guard instance that confirms
+  revocation spends one Bearer unit; repeated requests while that positive result
+  remains cached return `401` before another spend or authoritative read. Cache
+  misses preserve ADR-0229's spend-before-read order. Concurrent first misses may
+  still race before the positive result is stored
+  ([#2298](https://github.com/AiHub-Ecosystem/aihub-be/issues/2298), amended by
+  ADR-0229).
 
 ## Identity, membership and account lifecycle
 

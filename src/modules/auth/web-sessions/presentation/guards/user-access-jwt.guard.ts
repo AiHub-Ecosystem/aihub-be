@@ -48,6 +48,7 @@ import {
   type UserAccessVerificationAdmission,
   type UserAccessVerificationTicket,
 } from '@/modules/auth/web-sessions/application/access-token/user-access-verification-admission';
+import { PositiveUserAccessTokenRevocationCache } from './positive-user-access-token-revocation-cache';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -172,6 +173,9 @@ function hasThreeJwtSegments(token: string): boolean {
 
 @Injectable()
 export class UserAccessJwtGuard implements CanActivate {
+  private readonly revokedTokenCache =
+    new PositiveUserAccessTokenRevocationCache();
+
   constructor(
     @Inject(USER_ACCESS_TOKEN_VERIFIER)
     private readonly verifier: UserAccessTokenVerifierPort,
@@ -254,9 +258,19 @@ export class UserAccessJwtGuard implements CanActivate {
     // verification work stays charged.
     ticket.accepted();
 
-    // ADR-0229: spend as soon as the token and proof are accepted, before the
-    // authoritative reads below. A refused request then costs no database round
-    // trip, while a token that never verified still spends nothing.
+    if (
+      this.revokedTokenCache.has({
+        issuer: verified.issuer,
+        jti: verified.jti,
+        now: new Date(),
+      })
+    ) {
+      challenge(context);
+      throw invalidUserAccessToken();
+    }
+
+    // ADR-0229: unknown revocation state spends before authoritative reads, so
+    // a budget refusal costs no database round trip.
     await enforceAuthRateLimitsWithRejectionMetric(this.rateLimiter, [
       { ...BEARER_REQUEST_RATE_LIMIT, key: verified.userId },
     ]);
@@ -278,13 +292,19 @@ export class UserAccessJwtGuard implements CanActivate {
       throw invalidUserAccessToken();
     }
 
-    if (
-      await this.revocations.isRevoked({
+    const now = new Date();
+    const revoked = await this.revocations.isRevoked({
+      issuer: verified.issuer,
+      jti: verified.jti,
+      now,
+    });
+    if (revoked) {
+      this.revokedTokenCache.remember({
         issuer: verified.issuer,
         jti: verified.jti,
-        now: new Date(),
-      })
-    ) {
+        validUntil: verified.validUntil,
+        now,
+      });
       challenge(context);
       throw invalidUserAccessToken();
     }

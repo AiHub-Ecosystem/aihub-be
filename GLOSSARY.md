@@ -153,8 +153,9 @@ _Avoid_: Organization rate limit, Production API-key rate limit
 **Bearer Request Rate Limit**:
 The maximum number of authenticated requests one AIHUB User Account may send
 across the Bearer boundary in a time window, whatever Organization they name.
-Every authenticated request counts, including one later denied or replayed;
-a request whose User Access JWT is not accepted has no User Account and is not
+An authenticated request normally counts, including one later denied or
+replayed; a token already known to be revoked is refused before it can spend.
+A request whose User Access JWT is not accepted has no User Account and is not
 counted. It is separate from the Organization rate limit in Graded admission and
 from act-specific limits such as the Organization Invitation Send Limit.
 _Avoid_: per-user rate limit, account quota

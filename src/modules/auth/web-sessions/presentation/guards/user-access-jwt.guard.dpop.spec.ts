@@ -143,6 +143,71 @@ describe('UserAccessJwtGuard token use accounting', () => {
     expect(rateLimitCalls).toEqual([]);
   });
 
+  it('checks every DPoP proof but spends only once for a remembered revoked token', async () => {
+    let proofChecks = 0;
+    let statusReads = 0;
+    let revocationReads = 0;
+    let spends = 0;
+    const guard = new UserAccessJwtGuard(
+      { verify: async () => webToken },
+      {
+        findUserAccountStatus: async () => {
+          statusReads += 1;
+          return 'active';
+        },
+      },
+      {
+        revoke: async () => undefined,
+        isRevoked: async () => {
+          revocationReads += 1;
+          return true;
+        },
+        listActiveRevocations: async () => [],
+      },
+      {
+        mode: 'verify',
+        verifier: {
+          verify: async () => {
+            proofChecks += 1;
+            return undefined;
+          },
+        },
+      },
+      {
+        check: async () => ({ allowed: true }),
+        consume: async () => {
+          spends += 1;
+          return { allowed: true };
+        },
+      },
+      unboundedUserAccessVerificationAdmission(),
+    );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        guard.canActivate(
+          context(
+            requestWith({
+              authorization: `DPoP ${TOKEN}`,
+              dpop: `proof-${attempt}`,
+            }),
+            { header: jest.fn() },
+          ),
+        ),
+      ).rejects.toMatchObject({
+        code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+        httpStatus: 401,
+      });
+    }
+
+    expect({ proofChecks, statusReads, revocationReads, spends }).toEqual({
+      proofChecks: 5,
+      statusReads: 1,
+      revocationReads: 1,
+      spends: 1,
+    });
+  });
+
   it('bounds authoritative reads but still verifies the proof for requests the budget refuses', async () => {
     let statusReads = 0;
     let revocationReads = 0;

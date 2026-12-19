@@ -1,6 +1,6 @@
 # ADR-0206: The Bearer Request Rate Limit fails open to process-local counters
 
-- Status: Accepted; identity configuration budget placement amended by [ADR-0207](0207-identity-config-save-admission.md); Bearer spend point amended by [ADR-0229](0229-spend-bearer-budget-before-authoritative-reads.md); pre-verification admission for unverified tokens added by [ADR-0253](0253-bound-user-access-jwt-verification-before-the-signature.md)
+- Status: Accepted; identity configuration budget placement amended by [ADR-0207](0207-identity-config-save-admission.md); Bearer spend point and known-positive revocation exception amended by [ADR-0229](0229-spend-bearer-budget-before-authoritative-reads.md) (#2298); pre-verification admission for unverified tokens added by [ADR-0253](0253-bound-user-access-jwt-verification-before-the-signature.md)
 - Date: 2026-11-29
 - Related issue: [#424](https://github.com/AiHub-Ecosystem/aihub-be/issues/424)
 - Related: [ADR-0006](0006-redis-scoped-role-fail-open.md), [ADR-0096](0096-authentication-rate-limits-by-caller-and-address.md), [ADR-0125](0125-bounded-protection-metrics.md), [ADR-0192](0192-gateway-multi-instance-admission.md)
@@ -20,12 +20,13 @@ any key and fails open to bounded per-process counters (ADR-0096).
 ## Decision
 
 - Every request authenticated by `UserAccessJwtGuard` spends one unit of the
-  Bearer Request Rate Limit. The budget is 120 requests per minute per AIHUB
-  User Account, whichever Organization the request names. The guard spends the
-  unit after token verification and before authorization, validation, or an
-  idempotency replay, so denied and replayed requests count. A request whose
-  token the guard does not accept has no User Account and spends nothing;
-  per-address limits are #139.
+  Bearer Request Rate Limit, except a token whose exact verified `(iss, jti)`
+  pair this guard has already authoritatively confirmed revoked; ADR-0229 amends
+  that known-positive refusal to occur before the spend. The budget is 120
+  requests per minute per AIHUB User Account, whichever Organization the request
+  names. The first request that discovers a revocation still spends its unit.
+  A request whose token the guard does not accept has no User Account and spends
+  nothing; per-address limits are #139.
 - An Identity Configuration save spends one more unit from a separate budget
   of 10 per 15 minutes per User Account. The use case spends it before the
   JWKS URL is resolved or fetched, on every attempt, even one later rejected.

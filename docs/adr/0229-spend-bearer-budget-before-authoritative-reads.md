@@ -1,9 +1,9 @@
 # ADR-0229: Spend the Bearer budget before the authoritative authorization reads
 
-- Status: Accepted; residual pre-verification exposure bounded by [ADR-0253](0253-bound-user-access-jwt-verification-before-the-signature.md)
+- Status: Accepted; known-positive revocation exception amended in this record by #2298; Bloom-filter misses remain untrusted per ADR-0152; residual pre-verification exposure bounded by [ADR-0253](0253-bound-user-access-jwt-verification-before-the-signature.md)
 - Date: 2026-12-04
-- Related issue: [#2267](https://github.com/AiHub-Ecosystem/aihub-be/issues/2267)
-- Amends: [ADR-0206](0206-bearer-request-rate-limit-fails-open.md) for the Bearer spend point
+- Related issue: [#2267](https://github.com/AiHub-Ecosystem/aihub-be/issues/2267), [#2298](https://github.com/AiHub-Ecosystem/aihub-be/issues/2298)
+- Amends: [ADR-0206](0206-bearer-request-rate-limit-fails-open.md) for the Bearer spend point; [ADR-0150](0150-revoke-individual-user-access-jwts.md) for the known-positive revocation lookup exception
 
 ## Context
 
@@ -75,3 +75,60 @@ The measurement is test-level. No production metric separates JWT verification
 from authoritative reads; `aihub_user_access_token_use_total` still counts
 post-verification token use and `aihub_rejected_total{reason="rate_limit"}`
 counts refusals.
+
+## Amendment (2026-12-19, #2298)
+
+### Context
+
+Issue #2298 found that repeated requests with a revoked token continued to
+consume the account's budget and repeat its authoritative lookup after the first
+revocation result. A controlled code-level probe recorded in
+[#2298 comment 7487920101](https://github.com/AiHub-Ecosystem/aihub-be/issues/2298#issuecomment-7487920101)
+observed two spends and two revocation reads for two sequential requests; this
+is not production measurement. The amendment changes only the known-positive
+revocation refusal path below; the original spend-before-read order remains for
+cache misses.
+
+### Decision
+
+- After JWT verification and, for DPoP, proof verification and replay
+  acceptance, the guard checks a process-local positive-only revocation cache.
+  A hit for the exact verified `(iss, jti)` pair is refused with `401` before
+  Bearer spend or authoritative reads. On a miss, the original spend-before-read
+  decision above remains in force.
+- The cache belongs to one `UserAccessJwtGuard` instance, holds at most 10,000
+  positive `(iss, jti)` results, and evicts the oldest inserted result first.
+  Hits do not change FIFO order. It stores only a positive result after Postgres
+  confirms revocation; it never caches a negative result (#1954) or account
+  status (#1617).
+- An entry expires at `verified.validUntil`, the verifier's effective validity
+  deadline (`exp` plus the configured 60-second clock-skew allowance). An
+  expired entry is a miss and is removed when observed; untouched expired
+  entries remain bounded by the fixed capacity.
+- The first request on a guard instance that discovers a revoked token still
+  spends one unit and performs the account-status and revocation reads. A
+  repeated sequential request after that positive result is cached returns
+  `401` without another spend or authoritative read, leaving the same account's
+  other tokens the remaining allowance. Each serving instance has its own
+  cache, so each may spend once on first observation.
+- A cached positive result does not skip JWT verification or DPoP proof/replay
+  checks. No separate cache-hit rate limit is introduced; residual verification
+  load remains subject to existing ingress controls, not the per-account
+  Bearer budget.
+- Concurrent cache misses that arrive before the first positive result is
+  stored can still each spend and read. This amendment bounds sequential
+  repeats, not that in-flight burst.
+
+### Consequences
+
+The #2298 regressions prove that repeated revoked-token requests spend and read
+once per guard instance, a valid sibling can use the remaining allowance, and
+DPoP proofs continue to be checked on each request. Cache hits return `401`
+without consulting account status or revocation state; an over-budget cache
+miss still returns `429` before either authoritative read.
+
+The process-local cache is volatile and not synchronized across guard
+instances. Restart, FIFO eviction, or a concurrent miss can therefore cause a
+later spend and authoritative lookup; Postgres remains the revocation source of
+truth. The cache does not change token acceptance or the verifier's expiry
+policy.

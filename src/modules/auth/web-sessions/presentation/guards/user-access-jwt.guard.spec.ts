@@ -363,6 +363,86 @@ describe('UserAccessJwtGuard', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('spends at most once for a remembered revoked token and preserves the sibling allowance', async () => {
+    const revokedToken = 'revoked.token.value';
+    const siblingToken = 'sibling.token.value';
+    const revoked = { ...verified, jti: 'revoked-jti' };
+    const sibling = { ...verified, jti: 'sibling-jti' };
+    let statusReads = 0;
+    let revocationReads = 0;
+    let spends = 0;
+    const guard = new UserAccessJwtGuard(
+      {
+        verify: async (token) => (token === revokedToken ? revoked : sibling),
+      },
+      {
+        findUserAccountStatus: async () => {
+          statusReads += 1;
+          return 'active';
+        },
+      },
+      {
+        revoke: async () => undefined,
+        isRevoked: async ({ jti }) => {
+          revocationReads += 1;
+          return jti === revoked.jti;
+        },
+        listActiveRevocations: async () => [],
+      },
+      DPOP_OFF_POLICY,
+      {
+        check: async () => ({ allowed: true }),
+        consume: async (input) => {
+          spends += 1;
+          return spends <= input.limit
+            ? { allowed: true }
+            : { allowed: false, retryAfterMs: 60_000 };
+        },
+      },
+      unboundedUserAccessVerificationAdmission(),
+    );
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        guard.canActivate(
+          context({
+            headers: { authorization: `Bearer ${revokedToken}` },
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: 'AUTH_USER_ACCESS_TOKEN_INVALID',
+        httpStatus: 401,
+      });
+    }
+
+    expect({ statusReads, revocationReads, spends }).toEqual({
+      statusReads: 1,
+      revocationReads: 1,
+      spends: 1,
+    });
+
+    for (let attempt = 0; attempt < 119; attempt += 1) {
+      await guard.canActivate(
+        context({
+          headers: { authorization: `Bearer ${siblingToken}` },
+        }),
+      );
+    }
+    await expect(
+      guard.canActivate(
+        context({
+          headers: { authorization: `Bearer ${siblingToken}` },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', httpStatus: 429 });
+
+    expect({ statusReads, revocationReads, spends }).toEqual({
+      statusReads: 120,
+      revocationReads: 120,
+      spends: 121,
+    });
+  });
+
   it('does not spend the budget when token verification fails', async () => {
     const calls: Parameters<AuthRateLimiterPort['consume']>[0][] = [];
     const guard = makeGuard({
