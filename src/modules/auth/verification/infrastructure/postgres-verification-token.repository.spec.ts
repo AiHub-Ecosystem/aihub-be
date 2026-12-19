@@ -127,55 +127,6 @@ describe('PostgresVerificationTokenRepository', () => {
     );
   });
 
-  it('accepts a disabled account when the caller asks for it', async () => {
-    const script = new ScriptedPrisma();
-    script.inside = [
-      [
-        {
-          id: USER_ID,
-          canonical_email: input.email,
-          status: 'disabled',
-        },
-      ],
-    ];
-
-    const result = await repositoryOver(script).rotateVerificationToken({
-      email: input.email,
-      tokenId: input.tokenId,
-      tokenHash: input.tokenHash,
-      tokenExpiresAt: input.tokenExpiresAt,
-      requiresPassword: false,
-      now: input.now,
-      acceptedStatus: 'disabled',
-    });
-
-    expect(result).toEqual({ email: input.email });
-  });
-
-  it('still refuses a disabled account on the ordinary resend', async () => {
-    const script = new ScriptedPrisma();
-    script.inside = [
-      [
-        {
-          id: USER_ID,
-          canonical_email: input.email,
-          status: 'disabled',
-        },
-      ],
-    ];
-
-    await expect(
-      repositoryOver(script).rotateVerificationToken({
-        email: input.email,
-        tokenId: input.tokenId,
-        tokenHash: input.tokenHash,
-        tokenExpiresAt: input.tokenExpiresAt,
-        requiresPassword: false,
-        now: input.now,
-      }),
-    ).resolves.toBeUndefined();
-  });
-
   it('leaves no session behind when a request only verifies', async () => {
     const script = new ScriptedPrisma();
     script.inside = [[{ id: USER_ID, status: 'active' }], [openToken()]];

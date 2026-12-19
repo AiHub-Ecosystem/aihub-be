@@ -48,20 +48,21 @@ Before that guard, restore also promoted pending accounts directly, so
    Verification Token, and queues its email in the same transaction. Only
    accepting that token sets proof and active status. An account that already
    holds proof is refused and directed to restore; a closed account stays
-   terminal.
+   terminal; an exhausted recipient email budget changes nothing.
 6. **The status audit records the transition.** `user_account_status_audits`
    gains nullable `from_status` and `to_status`, required for
    `user_account.disabled`, `user_account.restored`, `user_account.closed`,
-   and the new `user_account.verification_reopened`; global acts keep them
-   NULL. Rows written before this migration stay NULL.
+   and `user_account.verification_reopened`; global acts keep them NULL.
+   Rows written before this migration stay NULL.
 7. **One-way database check, no trigger.** A CHECK forbids
    `email_verified_at IS NOT NULL` while the status is `pending_verification`.
    No trigger blocks an update to `active` without proof, because legacy
    active-but-unproven accounts must remain readable and recoverable rather
    than become unwritable.
 8. **No automatic remediation.** Nothing disables existing `active` accounts
-   without proof on deploy. A read-only report lists them, and each is resolved
-   through the recovery or a reviewed operator decision.
+   without proof on deploy. `user:verification-report --actor` lists them
+   read-only, and each is resolved through the recovery or a reviewed
+   operator decision.
 
 ## Consequences
 
@@ -69,11 +70,19 @@ Before that guard, restore also promoted pending accounts directly, so
   restore of it is refused instead of silently skipping verification.
 - Accounts disabled before this change need the recovery command when they
   genuinely verified in the past but their token history is gone.
+- The backfill trusts migration 0018's `verified` label, which it gave to the
+  newest consumed token of every then-active account. An account an old
+  restore wrongly promoted is therefore proven by that label. This is the
+  accepted residual: the only durable evidence stored is that label, and the
+  alternative was treating every active account as unproven. The read-only
+  report exists so an operator can still find and review active accounts with
+  no proof at all.
 - `pending_verification` is a participating state in registration again: a
   new registration for the same email may take the slot back, and the pending
   expiry sweep may delete it after seven days. The recovery email carries a
-  24-hour link, so the operator runbook is to act promptly; accounts referenced
-  by memberships or sessions are not deleted by the sweep, which fails on the
-  foreign key and reports it.
+  24-hour link, so the operator runbook is to act promptly. A reopened account
+  that still has session or membership rows is not deleted by the sweep: its
+  single statement fails on the foreign key and the run reports it, as it did
+  before for any such pending account.
 - A restore of a proven account still returns pre-disable Access JWTs to usable
   until expiry (ADR-0158), and revives no session.

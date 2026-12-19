@@ -2,6 +2,7 @@ import type {
   EmailOutboxPort,
   QueueEmailDeliveryRequestInput,
 } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import { ScriptedPrisma } from '@/modules/persistence/testing/query-fake-client';
 import { PostgresUserAccountStatusRepository } from './postgres-user-account-status.repository';
 
@@ -378,44 +379,23 @@ describe('PostgresUserAccountStatusRepository', () => {
 
   describe('reopenVerification', () => {
     const TOKEN = {
-      tokenId: 'evt_01J00000000000000000000001',
-      tokenHash: 'a'.repeat(64),
-      tokenRaw: 'opaque-verification-token',
-      tokenExpiresAt: new Date('2026-11-09T12:00:00.000Z'),
+      id: 'evt_01J00000000000000000000001',
+      hash: 'a'.repeat(64),
+      raw: 'opaque-verification-token',
+      expiresAt: new Date('2026-11-09T12:00:00.000Z'),
     };
     const RESEND_INPUT = {
       user: TARGET_USERNAME,
       actorUsername: ACTOR_USERNAME,
       requestId: REQUEST_ID,
       occurredAt: NOW,
-      ...TOKEN,
+      token: TOKEN,
     };
-
-    /** An outbox recording what it was asked to queue. */
-    function recordingOutbox(): EmailOutboxPort & {
-      readonly queued: QueueEmailDeliveryRequestInput[];
-    } {
-      const queued: QueueEmailDeliveryRequestInput[] = [];
-      return {
-        queued,
-        withAdmission: async (_kind, operation) => operation(),
-        reserveAuthenticationEmailRecipient: async () => true,
-        queue: async (_transaction, request) => {
-          queued.push(request);
-          return 'edr_queued';
-        },
-        withdraw: async () => undefined,
-      };
-    }
 
     function repositoryOver(
       script: ScriptedPrisma,
-      emailOutbox: EmailOutboxPort = recordingOutbox(),
     ): PostgresUserAccountStatusRepository {
-      return new PostgresUserAccountStatusRepository(
-        script.client(),
-        emailOutbox,
-      );
+      return new PostgresUserAccountStatusRepository(script.client());
     }
 
     it('reopens a disabled account without proof to pending verification and queues one verification email', async () => {
@@ -433,13 +413,23 @@ describe('PostgresUserAccountStatusRepository', () => {
         { canonicalEmail: 'target@example.com' }, // authIdentity.findFirst
         { id: TARGET_USER_ID, status: 'pending_verification' }, // userAccount.update
         { count: 1 }, // emailVerificationToken.updateMany
-        { id: TOKEN.tokenId }, // emailVerificationToken.create
+        { id: TOKEN.id }, // emailVerificationToken.create
         { id: 'uasa_600' }, // userAccountStatusAudit.create
       ];
-      const emailOutbox = recordingOutbox();
-      const repository = repositoryOver(script, emailOutbox);
+      const queued: QueueEmailDeliveryRequestInput[] = [];
+      const emailOutbox: EmailOutboxPort = {
+        ...UNUSED_EMAIL_OUTBOX,
+        queue: async (_transaction, request) => {
+          queued.push(request);
+          return 'edr_queued';
+        },
+      };
+      const repository = repositoryOver(script);
 
-      const result = await repository.reopenVerification(RESEND_INPUT);
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        emailOutbox,
+      );
 
       expect(result).toEqual({
         kind: 'reopened',
@@ -460,15 +450,15 @@ describe('PostgresUserAccountStatusRepository', () => {
         data: { status: 'pending_verification' },
       });
 
-      expect(emailOutbox.queued).toHaveLength(1);
-      expect(emailOutbox.queued[0]).toMatchObject({
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
         kind: 'verification_email',
         payload: {
           email: 'target@example.com',
-          token: TOKEN.tokenRaw,
-          expiresAt: TOKEN.tokenExpiresAt.toISOString(),
+          token: TOKEN.raw,
+          expiresAt: TOKEN.expiresAt.toISOString(),
         },
-        credentialId: TOKEN.tokenId,
+        credentialId: TOKEN.id,
       });
 
       const auditCreate = script.statements.find(
@@ -481,6 +471,72 @@ describe('PostgresUserAccountStatusRepository', () => {
       expect(auditData['action']).toBe('user_account.verification_reopened');
       expect(auditData['fromStatus']).toBe('disabled');
       expect(auditData['toStatus']).toBe('pending_verification');
+    });
+
+    it('reports a missing password identity instead of a missing account', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        null, // authIdentity.findFirst: no password identity
+      ];
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
+
+      expect(result).toEqual({
+        kind: 'identity_missing',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements.map(({ name }) => name)).not.toContain(
+        'userAccount.update',
+      );
+    });
+
+    it('changes nothing when the recipient email budget refuses', async () => {
+      const script = new ScriptedPrisma();
+      script.inside = [
+        [{ id: ACTOR_ID }],
+        [
+          {
+            id: TARGET_USER_ID,
+            username: TARGET_USERNAME,
+            status: 'disabled',
+            email_verified_at: null,
+          },
+        ],
+        { canonicalEmail: 'target@example.com' },
+      ];
+      const emailOutbox: EmailOutboxPort = {
+        ...UNUSED_EMAIL_OUTBOX,
+        reserveAuthenticationEmailRecipient: async () => false,
+      };
+      const repository = repositoryOver(script);
+
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        emailOutbox,
+      );
+
+      expect(result).toEqual({
+        kind: 'email_suppressed',
+        userId: TARGET_USER_ID,
+        username: TARGET_USERNAME,
+      });
+      expect(script.statements.map(({ name }) => name)).not.toContain(
+        'userAccount.update',
+      );
     });
 
     it('refuses an account that already holds Email Verification Proof', async () => {
@@ -496,10 +552,12 @@ describe('PostgresUserAccountStatusRepository', () => {
           },
         ],
       ];
-      const emailOutbox = recordingOutbox();
-      const repository = repositoryOver(script, emailOutbox);
+      const repository = repositoryOver(script);
 
-      const result = await repository.reopenVerification(RESEND_INPUT);
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
 
       expect(result).toEqual({
         kind: 'already_verified',
@@ -507,7 +565,6 @@ describe('PostgresUserAccountStatusRepository', () => {
         username: TARGET_USERNAME,
       });
       expect(script.statements).toHaveLength(2);
-      expect(emailOutbox.queued).toEqual([]);
     });
 
     it('refuses any other status', async () => {
@@ -525,7 +582,10 @@ describe('PostgresUserAccountStatusRepository', () => {
       ];
       const repository = repositoryOver(script);
 
-      const result = await repository.reopenVerification(RESEND_INPUT);
+      const result = await repository.reopenVerification(
+        RESEND_INPUT,
+        UNUSED_EMAIL_OUTBOX,
+      );
 
       expect(result).toEqual({
         kind: 'not_disabled',

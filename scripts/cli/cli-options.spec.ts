@@ -650,6 +650,7 @@ describe('operator CLI safety', () => {
         'user:erase',
         'user:resend-verification',
         'user:restore',
+        'user:verification-report',
         'writing:chart-revoke',
         'writing:chart-upload-sweep',
         'writing:embed-origin-add',

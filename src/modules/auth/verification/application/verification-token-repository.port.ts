@@ -1,5 +1,4 @@
 import type { QueueEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
-import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 import type { IssuedRefreshToken } from '@/modules/auth/web-sessions/application/refresh/refresh-token.port';
 import type { IssuedWebSessionToken } from '@/modules/auth/web-sessions/application/web-session-token.port';
 
@@ -33,12 +32,6 @@ export interface RotateVerificationTokenInput {
   readonly now: Date;
   /** Written in the same transaction as the rotation, or nowhere. */
   readonly emailDelivery?: QueueEmailDeliveryRequestInput;
-  /**
-   * The one account status this rotation serves; `pending_verification` for
-   * the public resend, `disabled` for the operator's unverified-account
-   * recovery (ADR-0272).
-   */
-  readonly acceptedStatus?: LocalAccountStatus;
 }
 
 /** What a caller needs to prove a token's password before consuming it. */

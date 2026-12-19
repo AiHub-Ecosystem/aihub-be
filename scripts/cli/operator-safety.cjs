@@ -47,6 +47,9 @@ const MUTATION_ACTIONS = {
     'reopen verification for a disabled unverified account and send a new link',
     'user',
   ],
+  'user:verification-report': [
+    'list active accounts without Email Verification Proof',
+  ],
   'user:close': [
     'close a user account and begin personal data erasure',
     'user',
@@ -133,6 +136,7 @@ const MUTATION_PREVIEW_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:resend-verification': ['user', 'actor'],
+  'user:verification-report': ['actor'],
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user', 'reviewed'],
   'session:revoke-all-refresh': ['actor'],
@@ -215,6 +219,7 @@ const COMMAND_OPTIONS = {
   'user:disable': ['user', 'actor'],
   'user:restore': ['user', 'actor'],
   'user:resend-verification': ['user', 'actor'],
+  'user:verification-report': ['actor'],
   'user:close': ['user', 'actor', 'reason'],
   'user:erase': ['user', 'reviewed'],
   'user:erasure-status': ['user'],
@@ -250,6 +255,7 @@ const CONTROL_PLANE_COMMANDS = new Set([
   'user:disable',
   'user:restore',
   'user:resend-verification',
+  'user:verification-report',
   'user:close',
   'session:revoke-all-refresh',
   'token:invalidate-all',

@@ -296,6 +296,12 @@ const reopenVerificationDescriptor = cliRunnerDescriptor(
   'runReopenVerificationCommand',
   'reopen verification command is unavailable',
 );
+/** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runVerificationReportCommand>} */
+const verificationReportDescriptor = cliRunnerDescriptor(
+  'commands/users/user-account-status',
+  'runVerificationReportCommand',
+  'verification report command is unavailable',
+);
 /** @type {CliRunnerDescriptor<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>} */
 const revokeAllRefreshSessionsDescriptor = cliRunnerDescriptor(
   'commands/users/user-account-status',
@@ -422,6 +428,11 @@ async function runRestoreUserAccount(input) {
 /** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runReopenVerificationCommand>[0]} input */
 async function runReopenVerification(input) {
   return runCliCommand(reopenVerificationDescriptor, input);
+}
+
+/** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runVerificationReportCommand>[0]} input */
+async function runVerificationReport(input) {
+  return runCliCommand(verificationReportDescriptor, input);
 }
 
 /** @param {Parameters<typeof import('../../src/cli/commands/users/user-account-status').runRevokeAllRefreshSessionsCommand>[0]} input */
@@ -1429,7 +1440,11 @@ async function userAccountStatusCommand(options, status) {
   if (outcome === 'user_not_found' || outcome === 'actor_invalid') {
     usageError();
   }
-  if (outcome === 'account_closed' || outcome === 'not_disabled') {
+  if (
+    outcome === 'account_closed' ||
+    outcome === 'not_disabled' ||
+    outcome === 'unverified'
+  ) {
     throw new Error(`${command} refused; nothing was changed`);
   }
 }
@@ -1454,9 +1469,21 @@ async function userResendVerificationCommand(options) {
   if (outcome === 'user_not_found' || outcome === 'actor_invalid') {
     usageError();
   }
-  if (outcome === 'already_verified' || outcome === 'not_disabled') {
+  if (outcome !== 'reopened') {
     throw new Error('user:resend-verification refused; nothing was changed');
   }
+}
+
+// Read-only: the active accounts an old restore left without Email Verification
+// Proof (ADR-0272). Nothing is changed here.
+/** @param {CliOptions} options */
+async function userVerificationReportCommand(options) {
+  if (options.has('dry-run') || options.has('target')) usageError();
+  const actorUsername = requiredOption(options, 'actor');
+  await runVerificationReport({
+    databaseUrl: controlPlaneDatabaseUrl(),
+    actorUsername,
+  });
 }
 
 const CLOSURE_REASONS = new Set(['subject_request', 'operator_decision']);
@@ -2317,6 +2344,10 @@ async function main() {
   }
   if (command === 'user:resend-verification') {
     await userResendVerificationCommand(options);
+    return;
+  }
+  if (command === 'user:verification-report') {
+    await userVerificationReportCommand(options);
     return;
   }
   if (command === 'user:close') {

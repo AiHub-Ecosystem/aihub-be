@@ -1,3 +1,4 @@
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type {
   DisableUserAccountInput,
   DisableUserAccountResult,
@@ -9,14 +10,17 @@ import type {
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
   RevokeAllRefreshSessionsResult,
+  UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { UNUSED_EMAIL_OUTBOX } from '@/modules/auth/testing/stubs/email-outbox.stub';
 import {
   runDisableUserAccountCommand,
   runInvalidateAllOneTimeTokensCommand,
   runReopenVerificationCommand,
   runRestoreUserAccountCommand,
   runRevokeAllRefreshSessionsCommand,
+  runVerificationReportCommand,
 } from './user-account-status';
 
 class UserAccountStatusFake implements UserAccountStatusPort {
@@ -80,9 +84,14 @@ class UserAccountStatusFake implements UserAccountStatusPort {
 
   async reopenVerification(
     input: ReopenVerificationInput,
+    _emailOutbox: EmailOutboxPort,
   ): Promise<ReopenVerificationResult> {
     this.reopenCalls.push(input);
     return this.reopenResult;
+  }
+
+  async listUnprovenActiveAccounts(): Promise<UnprovenActiveAccountsResult> {
+    return { kind: 'listed', accounts: [] };
   }
 
   async revokeAllRefreshSessions(
@@ -323,16 +332,19 @@ describe('runReopenVerificationCommand', () => {
     const outcome = await runReopenVerificationCommand({
       ...input,
       repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
       emit: (l) => lines.push(l),
     });
 
     expect(outcome).toBe('reopened');
     expect(repository.reopenCalls).toHaveLength(1);
     expect(repository.reopenCalls[0]).toMatchObject({
-      tokenId: issued.id,
-      tokenHash: issued.hash,
-      tokenRaw: issued.raw,
-      tokenExpiresAt: issued.expiresAt,
+      token: {
+        id: issued.id,
+        hash: issued.hash,
+        raw: issued.raw,
+        expiresAt: issued.expiresAt,
+      },
     });
     expect(repository.closed).toBe(true);
     expect(lines[0]).toMatch(
@@ -356,6 +368,7 @@ describe('runReopenVerificationCommand', () => {
     const outcome = await runReopenVerificationCommand({
       ...input,
       repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
       emit: (l) => lines.push(l),
     });
 
@@ -382,6 +395,7 @@ describe('runReopenVerificationCommand', () => {
     const outcome = await runReopenVerificationCommand({
       ...input,
       repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
       emit: (l) => lines.push(l),
     });
 
@@ -389,6 +403,53 @@ describe('runReopenVerificationCommand', () => {
     expect(lines[0]).toBe(
       'User Account targetuser (usr_target) is closed, not disabled, and cannot be reopened for verification; nothing was recorded.',
     );
+  });
+});
+
+describe('runVerificationReportCommand', () => {
+  it('lists active accounts without proof and closes the repository', async () => {
+    const repository = new UserAccountStatusFake();
+    repository.listUnprovenActiveAccounts = async () => ({
+      kind: 'listed',
+      accounts: [
+        { userId: 'usr_a', username: 'alice' },
+        { userId: 'usr_b', username: 'bob' },
+      ],
+    });
+    const lines: string[] = [];
+    const outcome = await runVerificationReportCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'operator_alice',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(outcome).toBe('listed');
+    expect(lines).toEqual([
+      '2 active User Accounts hold no Email Verification Proof:',
+      'usr_a alice',
+      'usr_b bob',
+    ]);
+    expect(repository.closed).toBe(true);
+  });
+
+  it('says so when none are found', async () => {
+    const repository = new UserAccountStatusFake();
+    repository.listUnprovenActiveAccounts = async () => ({
+      kind: 'listed',
+      accounts: [],
+    });
+    const lines: string[] = [];
+    await runVerificationReportCommand({
+      databaseUrl: 'postgres://unused',
+      actorUsername: 'operator_alice',
+      repository,
+      emit: (l) => lines.push(l),
+    });
+
+    expect(lines).toEqual([
+      'No active User Account is missing Email Verification Proof.',
+    ]);
   });
 });
 

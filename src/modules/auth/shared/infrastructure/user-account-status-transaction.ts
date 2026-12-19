@@ -146,28 +146,40 @@ export async function withLockedActorAndTarget<T>(
   }
 }
 
+type StatusAuditTransition = {
+  readonly userAccountId: string;
+  readonly actorUserAccountId: string;
+  readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
+  readonly action:
+    | 'user_account.disabled'
+    | 'user_account.restored'
+    | 'user_account.closed'
+    | 'user_account.verification_reopened';
+  readonly reason?: UserAccountClosureReason;
+  /** The status the act found and the status it wrote; required for every per-account act (ADR-0272). */
+  readonly fromStatus: LocalAccountStatus;
+  readonly toStatus: LocalAccountStatus;
+  readonly requestId: string;
+  readonly occurredAt: Date;
+};
+
+type GlobalStatusAudit = {
+  readonly userAccountId: null;
+  readonly actorUserAccountId: string;
+  readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
+  readonly action:
+    | 'refresh_session.revoked_all'
+    | 'one_time_token.invalidated_all';
+  readonly requestId: string;
+  readonly occurredAt: Date;
+};
+
 export async function recordStatusAudit(
   transaction: AuthTransactionClient,
-  input: {
-    readonly userAccountId: string | null;
-    readonly actorUserAccountId: string;
-    readonly actorSource?: 'authenticated_user' | 'self_declared_operator';
-    readonly action:
-      | 'user_account.disabled'
-      | 'user_account.restored'
-      | 'user_account.closed'
-      | 'user_account.verification_reopened'
-      | 'refresh_session.revoked_all'
-      | 'one_time_token.invalidated_all';
-    readonly reason?: UserAccountClosureReason;
-    /** The status the act found and the status it wrote; both are required for the three per-account acts (ADR-0272). */
-    readonly fromStatus?: LocalAccountStatus;
-    readonly toStatus?: LocalAccountStatus;
-    readonly requestId: string;
-    readonly occurredAt: Date;
-  },
+  input: StatusAuditTransition | GlobalStatusAudit,
 ): Promise<void> {
   const auditId = `uasa_${ulid()}`;
+  const transition = 'fromStatus' in input ? input : undefined;
   await transaction.userAccountStatusAudit.create({
     data: {
       id: auditId,
@@ -175,9 +187,9 @@ export async function recordStatusAudit(
       actorUserAccountId: input.actorUserAccountId,
       actorSource: input.actorSource ?? 'self_declared_operator',
       action: input.action,
-      reason: input.reason ?? null,
-      fromStatus: input.fromStatus ?? null,
-      toStatus: input.toStatus ?? null,
+      reason: transition?.reason ?? null,
+      fromStatus: transition?.fromStatus ?? null,
+      toStatus: transition?.toStatus ?? null,
       requestId: input.requestId,
       occurredAt: input.occurredAt,
     },

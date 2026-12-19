@@ -1,4 +1,3 @@
-import { internalError } from '@/common/errors/app-error';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import {
   disableDecision,
@@ -16,8 +15,10 @@ import type {
   RestoreUserAccountResult,
   RevokeAllRefreshSessionsInput,
   RevokeAllRefreshSessionsResult,
+  UnprovenActiveAccountsResult,
   UserAccountStatusPort,
 } from '@/modules/auth/shared/application/user-account-status.port';
+import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { insertEmailDelivery } from '@/modules/auth/shared/infrastructure/local-auth-statements';
 import {
   type AuthRepositoryClient,
@@ -48,8 +49,6 @@ export class PostgresUserAccountStatusRepository
     private readonly client: AuthRepositoryClient & {
       close?(): Promise<void>;
     },
-    /** Only the recovery act queues email; every other status act needs none. */
-    private readonly emailOutbox?: EmailOutboxPort,
   ) {}
 
   async disableUserAccount(
@@ -171,13 +170,8 @@ export class PostgresUserAccountStatusRepository
    */
   async reopenVerification(
     input: ReopenVerificationInput,
+    emailOutbox: EmailOutboxPort,
   ): Promise<ReopenVerificationResult> {
-    const emailOutbox = this.emailOutbox;
-    if (emailOutbox === undefined) {
-      throw internalError(
-        'Verification recovery requires the Email Outbox composition',
-      );
-    }
     return withLockedActorAndTarget(
       this.client,
       input,
@@ -201,13 +195,34 @@ export class PostgresUserAccountStatusRepository
               };
         }
 
-        // The address is read under the same lock the transition uses: a
-        // missing identity means no email can be sent, so nothing changes.
+        // The address is read under the same lock the transition uses. No
+        // identity means there is nobody to mail, so the account keeps its
+        // state and the operator learns why.
         const identity = await transaction.authIdentity.findFirst({
           where: { userAccountId: target.id, provider: 'password' },
           select: { canonicalEmail: true },
         });
-        if (identity === null) return { kind: 'user_not_found' };
+        if (identity === null) {
+          return {
+            kind: 'identity_missing',
+            userId: target.id,
+            username: target.username,
+          };
+        }
+        // The same prologue every other verification email runs: recipient
+        // budget first, and a refused reservation changes nothing.
+        const { token } = input;
+        const reserved = await emailOutbox.reserveAuthenticationEmailRecipient(
+          new EmailDeliveryTransactionAdapter(transaction),
+          { email: identity.canonicalEmail, now: input.occurredAt },
+        );
+        if (!reserved) {
+          return {
+            kind: 'email_suppressed',
+            userId: target.id,
+            username: target.username,
+          };
+        }
 
         await transaction.userAccount.update({
           where: { id: target.id },
@@ -219,10 +234,10 @@ export class PostgresUserAccountStatusRepository
         });
         await transaction.emailVerificationToken.create({
           data: {
-            id: input.tokenId,
+            id: token.id,
             userAccountId: target.id,
-            tokenHash: input.tokenHash,
-            expiresAt: input.tokenExpiresAt,
+            tokenHash: token.hash,
+            expiresAt: token.expiresAt,
             createdAt: input.occurredAt,
             browserBindingHash: null,
             requiresPassword: false,
@@ -232,11 +247,11 @@ export class PostgresUserAccountStatusRepository
           kind: 'verification_email',
           payload: {
             email: identity.canonicalEmail,
-            token: input.tokenRaw,
-            expiresAt: input.tokenExpiresAt.toISOString(),
+            token: token.raw,
+            expiresAt: token.expiresAt.toISOString(),
           },
           createdAt: input.occurredAt,
-          credentialId: input.tokenId,
+          credentialId: token.id,
         });
         await recordStatusAudit(transaction, {
           userAccountId: target.id,
@@ -255,6 +270,45 @@ export class PostgresUserAccountStatusRepository
         };
       },
     );
+  }
+
+  /**
+   * Read-only report of the legacy hole: accounts an old restore left active
+   * without ever proving their email (ADR-0272). Bounded and ordered so the
+   * operator sees one deterministic page; it writes nothing.
+   */
+  async listUnprovenActiveAccounts(input: {
+    readonly actorUsername: string;
+    readonly limit: number;
+  }): Promise<UnprovenActiveAccountsResult> {
+    try {
+      return await authTransaction(this.client, async (transaction) => {
+        const actorId = await findActiveActorId(
+          transaction,
+          input.actorUsername,
+        );
+        if (actorId === undefined) return { kind: 'actor_invalid' };
+
+        const rows = await authQueryRows<{ id: string; username: string }>(
+          transaction,
+          `SELECT id, username
+           FROM user_accounts
+           WHERE status = 'active' AND email_verified_at IS NULL
+           ORDER BY id
+           LIMIT $1`,
+          [input.limit],
+        );
+        return {
+          kind: 'listed',
+          accounts: rows.map((row) => ({
+            userId: row.id,
+            username: row.username,
+          })),
+        };
+      });
+    } catch (error) {
+      rethrowDatabaseFailure(error);
+    }
   }
 
   async revokeAllRefreshSessions(

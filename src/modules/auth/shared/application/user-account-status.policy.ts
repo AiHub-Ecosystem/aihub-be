@@ -22,7 +22,7 @@ export function disableDecision(status: LocalAccountStatus): StatusActDecision {
 export function restoreDecision(
   status: LocalAccountStatus,
   emailVerifiedAt: Date | null,
-): 'apply' | 'unchanged' | 'refuse' | 'unverified' {
+): StatusActDecision | 'unverified' {
   if (status === 'active') return 'unchanged';
   if (status !== 'disabled') return 'refuse';
   return emailVerifiedAt === null ? 'unverified' : 'apply';

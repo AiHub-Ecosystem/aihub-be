@@ -1,3 +1,5 @@
+import type { IssuedOpaqueToken } from '@/common/security/opaque-token-issuer';
+import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
 
 export interface DisableUserAccountInput {
@@ -5,6 +7,19 @@ export interface DisableUserAccountInput {
   readonly actorUsername: string;
   readonly requestId: string;
   readonly occurredAt: Date;
+}
+
+/** The two refusals every account-status act shares. */
+export type UserAccountStatusLookupFailure =
+  | { readonly kind: 'user_not_found' }
+  | { readonly kind: 'actor_invalid' };
+
+/** Restore and verification recovery both refuse any target that is not disabled. */
+export interface NotDisabledResult {
+  readonly kind: 'not_disabled';
+  readonly userId: string;
+  readonly username: string;
+  readonly status: LocalAccountStatus;
 }
 
 export interface RevokedSessionsCount {
@@ -32,8 +47,7 @@ export type DisableUserAccountResult =
       readonly userId: string;
       readonly username: string;
     }
-  | { readonly kind: 'user_not_found' }
-  | { readonly kind: 'actor_invalid' };
+  | UserAccountStatusLookupFailure;
 
 export interface RestoreUserAccountInput {
   readonly user: string;
@@ -54,20 +68,14 @@ export type RestoreUserAccountResult =
       readonly userId: string;
       readonly username: string;
     }
-  | {
-      readonly kind: 'not_disabled';
-      readonly userId: string;
-      readonly username: string;
-      readonly status: LocalAccountStatus;
-    }
+  | NotDisabledResult
   | {
       /** Disabled, but with no Email Verification Proof: status alone is not evidence (ADR-0272). */
       readonly kind: 'unverified';
       readonly userId: string;
       readonly username: string;
     }
-  | { readonly kind: 'user_not_found' }
-  | { readonly kind: 'actor_invalid' };
+  | UserAccountStatusLookupFailure;
 
 export interface ReopenVerificationInput {
   readonly user: string;
@@ -75,10 +83,7 @@ export interface ReopenVerificationInput {
   readonly requestId: string;
   readonly occurredAt: Date;
   /** The replacement Verification Token, minted by the caller; its email is queued in the same transaction. */
-  readonly tokenId: string;
-  readonly tokenHash: string;
-  readonly tokenRaw: string;
-  readonly tokenExpiresAt: Date;
+  readonly token: IssuedOpaqueToken;
 }
 
 export type ReopenVerificationResult =
@@ -92,13 +97,31 @@ export type ReopenVerificationResult =
       readonly userId: string;
       readonly username: string;
     }
+  | NotDisabledResult
   | {
-      readonly kind: 'not_disabled';
+      /** The account exists but has no password identity to address an email to. */
+      readonly kind: 'identity_missing';
       readonly userId: string;
       readonly username: string;
-      readonly status: LocalAccountStatus;
     }
-  | { readonly kind: 'user_not_found' }
+  | {
+      /** The recipient's email budget is exhausted, so no email was queued and nothing changed. */
+      readonly kind: 'email_suppressed';
+      readonly userId: string;
+      readonly username: string;
+    }
+  | UserAccountStatusLookupFailure;
+
+export interface UnprovenActiveAccount {
+  readonly userId: string;
+  readonly username: string;
+}
+
+export type UnprovenActiveAccountsResult =
+  | {
+      readonly kind: 'listed';
+      readonly accounts: readonly UnprovenActiveAccount[];
+    }
   | { readonly kind: 'actor_invalid' };
 
 export interface RevokeAllRefreshSessionsInput {
@@ -139,7 +162,17 @@ export interface UserAccountStatusPort {
   ): Promise<RestoreUserAccountResult>;
   reopenVerification(
     input: ReopenVerificationInput,
+    emailOutbox: EmailOutboxPort,
   ): Promise<ReopenVerificationResult>;
+  /**
+   * Read-only: active accounts that hold no Email Verification Proof, left
+   * behind by restores that predate ADR-0272. It changes nothing; each is
+   * resolved by recovery or a reviewed operator decision.
+   */
+  listUnprovenActiveAccounts(input: {
+    readonly actorUsername: string;
+    readonly limit: number;
+  }): Promise<UnprovenActiveAccountsResult>;
   revokeAllRefreshSessions(
     input: RevokeAllRefreshSessionsInput,
   ): Promise<RevokeAllRefreshSessionsResult>;

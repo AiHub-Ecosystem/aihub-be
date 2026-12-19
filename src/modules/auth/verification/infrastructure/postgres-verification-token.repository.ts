@@ -72,7 +72,7 @@ export class PostgresVerificationTokenRepository
           transaction,
           this.emailOutbox,
           input,
-          input.acceptedStatus ?? 'pending_verification',
+          'pending_verification',
         );
         if (row === undefined) {
           return undefined;

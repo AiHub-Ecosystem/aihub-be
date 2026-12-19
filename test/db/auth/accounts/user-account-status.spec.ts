@@ -644,25 +644,24 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
       },
       withdraw: async () => undefined,
     };
-    const recoveryRepository = new PostgresUserAccountStatusRepository(
-      client,
+    const recoveryRepository = new PostgresUserAccountStatusRepository(client);
+
+    const token = {
+      id: `evt_${ulid()}`,
+      hash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+      raw: 'opaque-verification-token',
+      expiresAt: new Date(NOW.getTime() + DAY),
+    };
+    const result = await recoveryRepository.reopenVerification(
+      {
+        user: 'target_dana',
+        actorUsername: 'operator_alice',
+        requestId: 'req_reopen_01',
+        occurredAt: NOW,
+        token,
+      },
       emailOutbox,
     );
-
-    const tokenId = `evt_${ulid()}`;
-    const tokenHash = createHash('sha256')
-      .update(randomBytes(32))
-      .digest('hex');
-    const result = await recoveryRepository.reopenVerification({
-      user: 'target_dana',
-      actorUsername: 'operator_alice',
-      requestId: 'req_reopen_01',
-      occurredAt: NOW,
-      tokenId,
-      tokenHash,
-      tokenRaw: 'opaque-verification-token',
-      tokenExpiresAt: new Date(NOW.getTime() + DAY),
-    });
     expect(result).toEqual({
       kind: 'reopened',
       userId: targetUserId,
@@ -703,7 +702,7 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
     );
     await expect(
       verificationTokens.consumeVerificationToken({
-        tokenHash,
+        tokenHash: token.hash,
         signInSession: {
           kind: 'refresh',
           token: newRefreshToken(),
