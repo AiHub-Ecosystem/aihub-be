@@ -390,6 +390,7 @@ describe('PostgresUserAccountStatusRepository', () => {
       requestId: REQUEST_ID,
       occurredAt: NOW,
       token: TOKEN,
+      requiresPassword: false,
     };
 
     function repositoryOver(

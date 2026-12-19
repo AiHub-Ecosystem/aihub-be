@@ -184,4 +184,38 @@ describe('expiring pending registrations against PostgreSQL', () => {
       }),
     ).resolves.toBe('missing');
   });
+
+  it('skips an account an operator audit references, so the batch still deletes the rest', async () => {
+    const operatorId = (
+      await pool.query<{ id: string }>(
+        `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+         VALUES ($1, 'operator', 'active', $2, $2) RETURNING id`,
+        [`usr_${ulid()}`, CUTOFF],
+      )
+    ).rows[0]?.id;
+    if (operatorId === undefined) throw new Error('operator expected');
+    const recovered = (
+      await pool.query<{ id: string }>(
+        `INSERT INTO user_accounts (id, username, status, created_at, updated_at)
+         VALUES ($1, 'recovered', 'pending_verification', $2, $2) RETURNING id`,
+        [`usr_${ulid()}`, CUTOFF],
+      )
+    ).rows[0]?.id;
+    if (recovered === undefined) throw new Error('recovered expected');
+    await pool.query(
+      `INSERT INTO user_account_status_audits
+         (id, user_account_id, actor_user_account_id, actor_source, action,
+          from_status, to_status, request_id, occurred_at)
+       VALUES ($1, $2, $3, 'self_declared_operator',
+               'user_account.verification_reopened', 'disabled',
+               'pending_verification', 'req_expiry_01', $4)`,
+      [`uasa_${ulid()}`, recovered, operatorId, CUTOFF],
+    );
+    await register('abandoned', new Date(CUTOFF.getTime() - DAY_MS));
+
+    // The audited account would make a single-statement delete fail on its
+    // append-only audit; skipping it keeps the sweep working.
+    await expect(expire()).resolves.toBe(1);
+    await expect(usernames()).resolves.toEqual(['operator', 'recovered']);
+  });
 });

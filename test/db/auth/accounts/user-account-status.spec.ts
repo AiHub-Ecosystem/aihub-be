@@ -659,6 +659,7 @@ describe('User Account status and session revocation against PostgreSQL (Issue #
         requestId: 'req_reopen_01',
         occurredAt: NOW,
         token,
+        requiresPassword: false,
       },
       emailOutbox,
     );

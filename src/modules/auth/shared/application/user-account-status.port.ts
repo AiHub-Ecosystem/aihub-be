@@ -84,6 +84,8 @@ export interface ReopenVerificationInput {
   readonly occurredAt: Date;
   /** The replacement Verification Token, minted by the caller; its email is queued in the same transaction. */
   readonly token: IssuedOpaqueToken;
+  /** Whether accepting the token needs the registration password (ADR-0123), as the runtime setting says. */
+  readonly requiresPassword: boolean;
 }
 
 export type ReopenVerificationResult =

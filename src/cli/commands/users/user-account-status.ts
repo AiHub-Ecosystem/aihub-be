@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { createOperatorAuthClient } from '@/cli/clients/operator/operator-auth-client';
 import { createCliRuntimeSecretProvider } from '@/cli/clients/runtime/runtime-secret-provider';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
@@ -179,6 +180,12 @@ export interface ReopenVerificationCliInput {
   readonly actorUsername: string;
   /** Mints the replacement Verification Token; defaults to the runtime's opaque issuer. */
   readonly issueToken?: (now: Date) => IssuedOpaqueToken;
+  /**
+   * Whether accepting the token needs the registration password (ADR-0123).
+   * Defaults to `AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD`, like registration
+   * and resend, so recovery cannot hand out a weaker credential than they do.
+   */
+  readonly requiresPassword?: boolean;
   readonly repository?: UserAccountStatusPort;
   readonly emailOutbox?: EmailOutboxPort;
   readonly emit?: (line: string) => void;
@@ -256,6 +263,10 @@ export async function runReopenVerificationCommand(
             requestId,
             occurredAt,
             token,
+            requiresPassword:
+              input.requiresPassword ??
+              process.env['AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD'] ===
+                'true',
           },
           emailOutbox,
         );

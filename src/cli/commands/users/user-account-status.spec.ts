@@ -352,6 +352,19 @@ describe('runReopenVerificationCommand', () => {
     );
   });
 
+  it('carries the verification-password requirement into the token', async () => {
+    const repository = new UserAccountStatusFake();
+    await runReopenVerificationCommand({
+      ...input,
+      repository,
+      emailOutbox: UNUSED_EMAIL_OUTBOX,
+      requiresPassword: true,
+      emit: () => undefined,
+    });
+
+    expect(repository.reopenCalls[0]?.requiresPassword).toBe(true);
+  });
+
   it('refuses an account that already holds proof', async () => {
     const repository = new UserAccountStatusFake(
       undefined,

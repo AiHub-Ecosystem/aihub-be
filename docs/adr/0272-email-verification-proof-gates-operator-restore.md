@@ -45,10 +45,14 @@ Before that guard, restore also promoted pending accounts directly, so
 5. **Recovery reopens verification instead of forcing active.**
    `user:resend-verification --user --actor` moves a disabled Unproven account
    to `pending_verification`, supersedes any open token, creates one new
-   Verification Token, and queues its email in the same transaction. Only
-   accepting that token sets proof and active status. An account that already
-   holds proof is refused and directed to restore; a closed account stays
-   terminal; an exhausted recipient email budget changes nothing.
+   Verification Token, and queues its email in the same transaction, through
+   the same outbox admission and recipient budget as registration and resend.
+   The token carries the runtime `AIHUB_EMAIL_VERIFICATION_REQUIRES_PASSWORD`
+   setting, so recovery never hands out a weaker credential than those paths
+   (ADR-0123). Only accepting that token sets proof and active status. An
+   account that already holds proof is refused and directed to restore; a
+   closed account stays terminal; an exhausted recipient email budget changes
+   nothing.
 6. **The status audit records the transition.** `user_account_status_audits`
    gains nullable `from_status` and `to_status`, required for
    `user_account.disabled`, `user_account.restored`, `user_account.closed`,
@@ -80,9 +84,9 @@ Before that guard, restore also promoted pending accounts directly, so
 - `pending_verification` is a participating state in registration again: a
   new registration for the same email may take the slot back, and the pending
   expiry sweep may delete it after seven days. The recovery email carries a
-  24-hour link, so the operator runbook is to act promptly. A reopened account
-  that still has session or membership rows is not deleted by the sweep: its
-  single statement fails on the foreign key and the run reports it, as it did
-  before for any such pending account.
+  24-hour link, so the operator runbook is to act promptly. The expiry sweep
+  skips any pending account a status audit references, so a recovered account
+  neither fails the sweep on its append-only audit nor blocks other expired
+  registrations from being deleted; it waits for the operator to resolve it.
 - A restore of a proven account still returns pre-disable Access JWTs to usable
   until expiry (ADR-0158), and revives no session.

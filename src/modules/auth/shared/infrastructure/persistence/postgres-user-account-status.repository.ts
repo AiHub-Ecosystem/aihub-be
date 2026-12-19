@@ -240,7 +240,7 @@ export class PostgresUserAccountStatusRepository
             expiresAt: token.expiresAt,
             createdAt: input.occurredAt,
             browserBindingHash: null,
-            requiresPassword: false,
+            requiresPassword: input.requiresPassword,
           },
         });
         await insertEmailDelivery(transaction, emailOutbox, {
