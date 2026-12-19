@@ -156,6 +156,7 @@ async function runOrganizationGradedRequest(
       markCompletionStarted: () => undefined,
       markCompletionSettled: () => undefined,
     },
+    registerResponseCompletion: () => undefined,
     markAdmission: () => {
       admitted = true;
     },

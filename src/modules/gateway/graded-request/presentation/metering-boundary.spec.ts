@@ -6,6 +6,7 @@ import {
 import { firstValueFrom, of } from 'rxjs';
 
 import { AppError } from '@/common/errors/app-error';
+import { GRADED_PIPELINE_COMPLETION } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import {
   addMeteringEvidence,
@@ -188,6 +189,14 @@ describe('metering request boundary', () => {
     const finalizer = new FakeFinalizer();
     const request = authenticatedRequest();
     const interceptor = new SuccessEnvelopeInterceptor(finalizer);
+    const events: string[] = [];
+    const completion = jest.fn(async () => {
+      events.push('completion');
+    });
+    jest.spyOn(finalizer, 'finalize').mockImplementation(async (input) => {
+      events.push('metering');
+      finalizer.inputs.push(input);
+    });
 
     const envelope = await firstValueFrom(
       interceptor.intercept(contextFor(request, { header: () => undefined }), {
@@ -197,10 +206,12 @@ describe('metering request boundary', () => {
             data: { band: 7 },
             downstreamMs: 80,
             usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+            [GRADED_PIPELINE_COMPLETION]: completion,
           }),
       }),
     );
 
+    expect(events).toEqual(['metering', 'completion']);
     expect(envelope.data).toEqual({ band: 7 });
     expect(envelope.meta).not.toHaveProperty('usage');
     expect(envelope.meta).not.toHaveProperty('models');

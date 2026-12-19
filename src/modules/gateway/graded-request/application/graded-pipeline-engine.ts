@@ -36,6 +36,7 @@ import { findCompletedWritingReplay } from './completed-writing-replay';
 import { dispatchResultEvidence } from './dispatch-result-evidence';
 import {
   GRADED_PIPELINE_COMPLETION,
+  type GradedPipelineCompletion,
   type GradedPipelineContext,
   type GradedPipelineDispatchResult,
   type GradedPipelineEnginePort,
@@ -337,12 +338,16 @@ export class GradedPipelineEngine implements GradedPipelineEnginePort {
       });
       await context.onDispatchResult?.(result);
       const responsePermit = permit;
+      let responseCompletion: Promise<void> | undefined;
+      const completeResponse: GradedPipelineCompletion = async () => {
+        responseCompletion ??= this.finishRequest(responsePermit, metering);
+        await responseCompletion;
+      };
+      context.registerResponseCompletion(completeResponse);
       releaseTransferred = true;
       return {
         ...result,
-        [GRADED_PIPELINE_COMPLETION]: async () => {
-          await this.finishRequest(responsePermit, metering);
-        },
+        [GRADED_PIPELINE_COMPLETION]: completeResponse,
       };
     } finally {
       try {

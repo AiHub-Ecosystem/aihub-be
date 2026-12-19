@@ -71,10 +71,45 @@ function pipelineContext(
       markCompletionStarted: jest.fn(),
       markCompletionSettled: jest.fn(),
     },
+    registerResponseCompletion: () => undefined,
     markAdmission: jest.fn(),
     prepareInput: jest.fn(async () => ({ input })),
     ...overrides,
   };
+}
+
+function contextWithResponseCompletion(
+  markCompletionSettled: () => void,
+  registerResponseCompletion: (completion: () => Promise<void>) => void,
+) {
+  const baseContext = pipelineContext();
+  return Object.assign(baseContext, {
+    metering: {
+      ...baseContext.metering,
+      markCompletionSettled,
+    },
+    registerResponseCompletion,
+  });
+}
+
+function engineWithRegisteredResponseCompletion() {
+  const release = jest.fn(async () => undefined);
+  const { engine } = engineWith({
+    concurrency: {
+      acquire: async () => ({ allowed: true, lease: { release } }),
+    },
+  });
+  const markCompletionSettled = jest.fn();
+  const completionHolder: {
+    current?: () => Promise<void>;
+  } = {};
+  const context = contextWithResponseCompletion(
+    markCompletionSettled,
+    (completion) => {
+      completionHolder.current = completion;
+    },
+  );
+  return { completionHolder, context, engine, markCompletionSettled, release };
 }
 
 function engineWith(
@@ -151,6 +186,47 @@ describe('GradedPipelineEngine', () => {
     const result = await engine.execute(context);
     expect(release).not.toHaveBeenCalled();
     await completeGradedPipelineResponse(result);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(markCompletionSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the lease when the response consumer ignores the result callback', async () => {
+    const {
+      completionHolder,
+      context,
+      engine,
+      markCompletionSettled,
+      release,
+    } = engineWithRegisteredResponseCompletion();
+
+    await engine.execute(context);
+
+    expect(completionHolder.current).toBeDefined();
+    expect(release).not.toHaveBeenCalled();
+
+    await completionHolder.current!();
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(markCompletionSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one release between the response fallback and result completion signal', async () => {
+    const {
+      completionHolder,
+      context,
+      engine,
+      markCompletionSettled,
+      release,
+    } = engineWithRegisteredResponseCompletion();
+
+    const result = await engine.execute(context);
+    expect(completionHolder.current).toBeDefined();
+
+    await Promise.all([
+      completionHolder.current!(),
+      completeGradedPipelineResponse(result),
+    ]);
+
     expect(release).toHaveBeenCalledTimes(1);
     expect(markCompletionSettled).toHaveBeenCalledTimes(1);
   });

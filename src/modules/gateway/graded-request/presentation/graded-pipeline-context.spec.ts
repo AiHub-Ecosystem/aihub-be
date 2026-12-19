@@ -1,9 +1,70 @@
-import type { FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 
+import { OPERATION_CATALOG } from '@/catalog/operations/operation-catalog';
+import { registerRequestLifecycle } from '@/common/http/hooks/request-lifecycle.hook';
 import type { AuthenticatedRequest } from '@/modules/gateway/shared/presentation/authenticated-request';
+import { openMeteringEvidence } from '@/modules/metering/public/metering-evidence';
 import { createGradedPipelineContext } from './graded-pipeline-context';
 
+function registerGradedRoute(
+  app: FastifyInstance,
+  completion: () => Promise<void>,
+  respond: () => unknown,
+): void {
+  app.post(
+    OPERATION_CATALOG['writing.task1.grade'].path,
+    async (request, reply) => {
+      Object.assign(request, {
+        aihubAuth: {
+          organizationId: 'org_acme',
+          apiKeyId: 'ak_acme',
+          environment: 'production',
+          scopes: ['writing.grade'],
+          rateLimitRpm: 60,
+          maxConcurrent: 2,
+          monthlyRequestQuota: 10,
+          hardStopOnQuota: true,
+          allowedEnvironments: ['production'],
+        },
+        aihubIdentity: {
+          userId: 'user_acme',
+          organizationId: 'org_acme',
+          scopes: [],
+          mode: 'declared_id',
+        },
+      });
+      openMeteringEvidence(request, {
+        operation: 'writing.task1.grade',
+        organizationId: 'org_acme',
+        apiKeyId: 'ak_acme',
+        environment: 'production',
+      });
+      const context = createGradedPipelineContext(
+        request as AuthenticatedRequest,
+        reply,
+        'writing.task1.grade',
+        async () => ({
+          input: {
+            question: 'Describe the chart.',
+            chart_type: 'Line Graph',
+            essay: 'A clear response.',
+            image_url: 'https://example.com/chart.png',
+          },
+        }),
+      );
+      context.registerResponseCompletion(completion);
+      return respond();
+    },
+  );
+}
+
 describe('createGradedPipelineContext', () => {
+  let app: FastifyInstance;
+
+  afterEach(async () => {
+    await app?.close();
+  });
+
   it('fails closed when the catalog operation does not match the route', () => {
     const request = {
       routeOptions: { url: '/v1/unrelated' },
@@ -32,5 +93,39 @@ describe('createGradedPipelineContext', () => {
         async () => ({ input: {} as never }),
       ),
     ).toThrow('Graded admission is not wired for this route');
+  });
+
+  it('completes the registered callback when a response finishes without the interceptor', async () => {
+    const completion = jest.fn(async () => undefined);
+    app = Fastify();
+    registerRequestLifecycle(app);
+    registerGradedRoute(app, completion, async () => ({ ok: true }));
+
+    const response = await app.inject({
+      method: 'POST',
+      url: OPERATION_CATALOG['writing.task1.grade'].path,
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(completion).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes the registered callback when response handling throws after engine work', async () => {
+    const completion = jest.fn(async () => undefined);
+    app = Fastify();
+    registerRequestLifecycle(app);
+    registerGradedRoute(app, completion, async () => {
+      throw new Error('post-engine response failure');
+    });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: OPERATION_CATALOG['writing.task1.grade'].path,
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(completion).toHaveBeenCalledTimes(1);
   });
 });

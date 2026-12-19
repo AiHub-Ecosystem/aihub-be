@@ -123,6 +123,7 @@ function runEngine(
       markCompletionStarted: () => undefined,
       markCompletionSettled: () => undefined,
     },
+    registerResponseCompletion: () => undefined,
     markAdmission: () => undefined,
     prepareInput: async () => ({
       input: {

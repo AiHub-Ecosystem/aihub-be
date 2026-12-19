@@ -135,6 +135,7 @@ it('counts Writing v2 through preparation, the 504, and its detached hard deadli
       markCompletionStarted: () => undefined,
       markCompletionSettled: () => undefined,
     },
+    registerResponseCompletion: () => undefined,
     markAdmission: () => undefined,
     idempotencyKey: 'writing-423',
     prepareInput: async () => {

@@ -53,6 +53,7 @@ function pipelineContext<K extends OperationId>(
       markCompletionStarted: () => undefined,
       markCompletionSettled: () => undefined,
     },
+    registerResponseCompletion: () => undefined,
     markAdmission: () => undefined,
     prepareInput,
   };

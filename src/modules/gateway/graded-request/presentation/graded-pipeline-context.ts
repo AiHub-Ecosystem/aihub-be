@@ -10,7 +10,10 @@ import { markRequestAdmission } from '@/common/http/hooks/request-timing.hook';
 import { routeTemplate } from '@/common/http/hooks/request-tracing.hook';
 import { getAuthenticatedApiKey } from '@/common/security/authenticated-request';
 import { reportStanding } from '@/modules/gateway/admission/presentation/rate-limit-standing';
-import type { GradedPipelineContext } from '@/modules/gateway/graded-request/application/graded-pipeline.port';
+import type {
+  GradedPipelineCompletion,
+  GradedPipelineContext,
+} from '@/modules/gateway/graded-request/application/graded-pipeline.port';
 import type { AuthenticatedRequest } from '@/modules/gateway/shared/presentation/authenticated-request';
 import {
   markGradedCompletionSettled,
@@ -76,6 +79,11 @@ export function createGradedPipelineContext<K extends OperationId>(
       addEvidence: (evidence) => addMeteringEvidence(request, evidence),
       markCompletionStarted: () => markGradedCompletionStarted(request),
       markCompletionSettled: () => markGradedCompletionSettled(request),
+    },
+    registerResponseCompletion: (completion: GradedPipelineCompletion) => {
+      reply.raw.once('finish', () => {
+        void completion().catch(() => undefined);
+      });
     },
     onRateLimitStanding: (standing) => reportStanding(reply, standing),
     markAdmission: () => markRequestAdmission(request.raw),

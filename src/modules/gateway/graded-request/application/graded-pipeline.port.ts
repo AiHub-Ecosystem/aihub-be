@@ -66,6 +66,8 @@ export interface GradedResultHooks {
   ) => (transaction: unknown, requestId: string) => Promise<unknown>;
 }
 
+export type GradedPipelineCompletion = () => Promise<void>;
+
 export interface GradedPipelineContext<K extends OperationId> {
   readonly requestId: string;
   readonly receivedAt: Date;
@@ -77,6 +79,9 @@ export interface GradedPipelineContext<K extends OperationId> {
   /** The raw header is resolved only after admission, matching the public error order. */
   readonly idempotencyKey?: string;
   readonly metering: GradedPipelineMetering;
+  readonly registerResponseCompletion: (
+    completion: GradedPipelineCompletion,
+  ) => void;
   readonly onRateLimitStanding?: (
     standing: RateLimitStanding | undefined,
   ) => void;
@@ -98,7 +103,6 @@ export interface PreparedGradedInput<TInput> {
 }
 
 export const GRADED_PIPELINE_COMPLETION = Symbol('GRADED_PIPELINE_COMPLETION');
-export type GradedPipelineCompletion = () => Promise<void>;
 
 export type GradedPipelineDispatchResult<T> = DispatchResult<T> & {
   readonly [GRADED_PIPELINE_COMPLETION]?: GradedPipelineCompletion;
