@@ -244,19 +244,22 @@ export async function runReopenVerificationCommand(
   const execution = await runOperatorCommand(
     repository,
     input.now,
-    async ({ requestId, occurredAt }) => {
-      const token = tokenIssuer.issue(occurredAt);
-      return repository.reopenVerification(
-        {
-          user: input.user,
-          actorUsername: input.actorUsername,
-          requestId,
-          occurredAt,
-          token,
-        },
-        emailOutbox,
-      );
-    },
+    async ({ requestId, occurredAt }) =>
+      // The same backlog gate registration and resend run: a 24-hour
+      // credential is not queued into an already congested outbox.
+      emailOutbox.withAdmission('verification_email', async () => {
+        const token = tokenIssuer.issue(occurredAt);
+        return repository.reopenVerification(
+          {
+            user: input.user,
+            actorUsername: input.actorUsername,
+            requestId,
+            occurredAt,
+            token,
+          },
+          emailOutbox,
+        );
+      }),
   );
   const { result, context } = execution;
   const requestId = context.requestId;
