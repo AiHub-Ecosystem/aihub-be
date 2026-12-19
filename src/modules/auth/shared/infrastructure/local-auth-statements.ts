@@ -3,11 +3,11 @@ import type {
   QueueEmailDeliveryRequestInput,
 } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import {
   type SessionAdmission,
   assertAdmitted,
 } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   type AuthSqlClient,
   type AuthTransactionClient,
@@ -79,7 +79,7 @@ export async function insertEmailDelivery(
 ): Promise<void> {
   if (emailDelivery !== undefined) {
     await emailOutbox.queue(
-      new EmailDeliveryTransactionAdapter(transaction),
+      createEmailDeliveryTransaction(transaction),
       emailDelivery,
     );
   }
@@ -141,7 +141,7 @@ export async function lockIssuableIdentity(
   if (
     input.emailDelivery !== undefined &&
     !(await emailOutbox.reserveAuthenticationEmailRecipient(
-      new EmailDeliveryTransactionAdapter(transaction),
+      createEmailDeliveryTransaction(transaction),
       { email: input.email, now: input.now },
     ))
   ) {

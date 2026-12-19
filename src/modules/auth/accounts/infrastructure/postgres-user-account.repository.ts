@@ -1,5 +1,4 @@
 import { internalError } from '@/common/errors/app-error';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import { ulid } from 'ulid';
 
 import type {
@@ -9,6 +8,7 @@ import type {
 } from '@/modules/auth/accounts/application/user-account.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
 import type { LocalAccountStatus } from '@/modules/auth/local-credentials/public/local-auth';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { AuthIdentityConflictError } from '@/modules/auth/shared/application/auth-identity-conflict.error';
 import { isAccountStatus } from '@/modules/auth/shared/infrastructure/auth-row';
 import {
@@ -69,7 +69,7 @@ export class PostgresUserAccountRepository
         const recipientAllowed =
           input.emailDelivery === undefined ||
           (await this.emailOutbox.reserveAuthenticationEmailRecipient(
-            new EmailDeliveryTransactionAdapter(transaction),
+            createEmailDeliveryTransaction(transaction),
             { email: input.email, now: input.now },
           ));
         if (!recipientAllowed && pendingId !== undefined) {

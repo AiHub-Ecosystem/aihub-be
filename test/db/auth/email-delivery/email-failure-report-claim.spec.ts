@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { ulid } from 'ulid';
 
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
 import {
@@ -22,7 +22,7 @@ let repository: PostgresEmailDeliveryRequestRepository;
 async function seedUnreportedFailure(): Promise<string> {
   const id = `edr_${ulid()}`;
   await client.$transaction(async (transaction) => {
-    await repository.insert(new EmailDeliveryTransactionAdapter(transaction), {
+    await repository.insert(createEmailDeliveryTransaction(transaction), {
       id,
       kind: 'verification_email',
       payloadCiphertext: 'v1.key-1.iv.tag.ciphertext',

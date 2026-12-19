@@ -1,10 +1,7 @@
 import { AppError } from '@/common/errors/app-error';
 import { isRecord } from '@/common/is-record';
-import {
-  type EmailDeliveryTransaction,
-  emailDeliveryTransactionBrand,
-} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { mayGrantInvitationRole } from '@/modules/identity/invitations/application/organization-invitation.grant-authority.policy';
 import type {
   CreateOrganizationInvitationInput,
@@ -189,10 +186,7 @@ export class PostgresOrganizationInvitationCreateRepository
           // transaction, and queued here so the invitation and the request that
           // emails its credential commit or roll back together (ADR-0074).
           const emailDeliveryRequestId = await this.emailOutbox.queue(
-            {
-              [emailDeliveryTransactionBrand]: undefined,
-              client: transaction,
-            } as EmailDeliveryTransaction,
+            createEmailDeliveryTransaction(transaction),
             {
               kind: 'organization_invite_email',
               organizationId: input.organizationId,

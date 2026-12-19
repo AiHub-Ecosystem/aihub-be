@@ -20,12 +20,12 @@ import {
   withFailureClaims,
 } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-failure-report-claim';
 import { reserveAttemptUnlessUndeliverable } from '@/modules/auth/email-delivery/infrastructure/outbox-store/undeliverable-recipient-gate';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
 import type { EmailOutboxRuntimeSecrets } from '@/modules/secrets/application/runtime-secret-provider.port';
+import { emailDeliveryTransactionClient } from './email-delivery-transaction';
 
 export class EmailDeliveryRequestQueue {
   constructor(
@@ -37,7 +37,7 @@ export class EmailDeliveryRequestQueue {
     input: { readonly email: string; readonly now: Date },
   ): Promise<boolean> {
     return reserveAuthenticationEmailRecipient(
-      (transaction as EmailDeliveryTransactionAdapter).client,
+      emailDeliveryTransactionClient(transaction),
       this.emailOutboxSecrets,
       input,
     );
@@ -47,7 +47,7 @@ export class EmailDeliveryRequestQueue {
     transaction: EmailDeliveryTransaction,
     input: InsertEmailDeliveryRequestInput,
   ): Promise<void> {
-    const client = (transaction as EmailDeliveryTransactionAdapter).client;
+    const client = emailDeliveryTransactionClient(transaction);
     await client.emailDeliveryRequest.create({
       data: {
         id: input.id,
@@ -77,7 +77,7 @@ export class EmailDeliveryRequestQueue {
   ): Promise<
     readonly { readonly id: string; readonly payloadCiphertext: string }[]
   > {
-    const client = (transaction as EmailDeliveryTransactionAdapter).client;
+    const client = emailDeliveryTransactionClient(transaction);
     const rows = await client.emailDeliveryRequest.findMany({
       select: { id: true, payloadCiphertext: true },
       where: {

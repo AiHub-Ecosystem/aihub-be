@@ -7,7 +7,7 @@ import {
 import { ulid } from 'ulid';
 
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { createTestPool, testDatabaseUrl } from '../../shared/database';
 import { createFixturePrismaClient } from '../../shared/fixture-prisma-client';
 
@@ -136,22 +136,19 @@ describe('email delivery logical messages', () => {
 
       await expect(
         prisma.$transaction(async (transaction) => {
-          await repository.insert(
-            new EmailDeliveryTransactionAdapter(transaction),
-            {
-              id: rolledBackId,
-              kind: 'verification_email',
-              payloadCiphertext: 'sealed',
-              createdAt: new Date(),
-            },
-          );
+          await repository.insert(createEmailDeliveryTransaction(transaction), {
+            id: rolledBackId,
+            kind: 'verification_email',
+            payloadCiphertext: 'sealed',
+            createdAt: new Date(),
+          });
           throw new Error('rollback request');
         }),
       ).rejects.toThrow('rollback request');
       expect(await first.waitFor(rolledBackId, 300)).toBeUndefined();
 
       await prisma.$transaction((transaction) =>
-        repository.insert(new EmailDeliveryTransactionAdapter(transaction), {
+        repository.insert(createEmailDeliveryTransaction(transaction), {
           id: committedId,
           kind: 'verification_email',
           payloadCiphertext: 'sealed',

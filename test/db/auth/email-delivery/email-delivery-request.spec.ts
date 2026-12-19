@@ -8,7 +8,7 @@ import {
   type EmailDeliveryTransaction,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { PostgresEmailDeliveryRequestRepository } from '@/modules/auth/email-delivery/infrastructure/postgres/postgres-email-delivery-request.repository';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { createPostgresAuthClient } from '../postgres-auth.client';
 
 import {
@@ -37,8 +37,10 @@ function insertInput(id: string) {
   };
 }
 
-function emailDeliveryTransaction(client: object): EmailDeliveryTransaction {
-  return new EmailDeliveryTransactionAdapter(client as never);
+function emailDeliveryTransaction(
+  client: Parameters<typeof createEmailDeliveryTransaction>[0],
+): EmailDeliveryTransaction {
+  return createEmailDeliveryTransaction(client);
 }
 
 beforeAll(() => {

@@ -5,9 +5,9 @@ import {
   type ApiKeyNearExpiryNotificationInput,
   type ApiKeyNearExpiryNotificationPayload,
   type EmailDeliveryTransaction,
-  emailDeliveryTransactionBrand,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import type { EmailOutboxPort } from '@/modules/auth/email-delivery/application/ports/email-outbox.port';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import type {
   ApiKeyNearExpiryNoticeRecordPort,
   ApiKeyNearExpirySweepSummary,
@@ -168,10 +168,7 @@ const NOTICE_EMAIL_KIND = 'api_key_near_expiry_notification' as const;
 function emailDeliveryTransactionOver(
   transaction: IdentityTransactionClient,
 ): EmailDeliveryTransaction {
-  return {
-    [emailDeliveryTransactionBrand]: undefined,
-    client: transaction,
-  } as EmailDeliveryTransaction;
+  return createEmailDeliveryTransaction(transaction);
 }
 
 /**

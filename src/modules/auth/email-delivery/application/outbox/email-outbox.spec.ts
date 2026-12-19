@@ -1,12 +1,20 @@
-import type {
-  EmailDeliveryRequestWriterPort,
-  EmailDeliveryTransaction,
-  EmailPayloadCipherPort,
-  InsertEmailDeliveryRequestInput,
+import {
+  type EmailDeliveryRequestWriterPort,
+  type EmailDeliveryTransaction,
+  type EmailPayloadCipherPort,
+  type InsertEmailDeliveryRequestInput,
+  emailDeliveryTransactionBrand,
 } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import { EmailOutbox } from './email-outbox';
 
-const transaction = {} as EmailDeliveryTransaction;
+const unbrandedTransaction = {};
+// @ts-expect-error A plain object is not an EmailDeliveryTransaction.
+const invalidTransaction: EmailDeliveryTransaction = unbrandedTransaction;
+void invalidTransaction;
+
+const transaction: EmailDeliveryTransaction = {
+  [emailDeliveryTransactionBrand]: true,
+};
 const now = new Date('2026-10-27T00:00:00.000Z');
 
 function harness() {

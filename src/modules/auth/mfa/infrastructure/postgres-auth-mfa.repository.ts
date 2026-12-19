@@ -9,8 +9,8 @@ import type {
   RecoveryCodeStatus,
 } from '@/modules/auth/mfa/application/auth-mfa-repository.port';
 import { recoveryCodesVersion } from '@/modules/auth/mfa/application/mfa-policy';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { claimTotpStep } from '@/modules/auth/shared/infrastructure/auth-mfa-session.guard';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   LOCK_ACCOUNT_SQL,
   lockActivePasswordIdentity,
@@ -317,7 +317,7 @@ export class PostgresAuthMfaRepository implements AuthMfaRepositoryPort {
     input: QueueEmailDeliveryRequestInput,
   ): Promise<void> {
     await this.emailOutbox.queue(
-      new EmailDeliveryTransactionAdapter(transaction),
+      createEmailDeliveryTransaction(transaction),
       input,
     );
   }

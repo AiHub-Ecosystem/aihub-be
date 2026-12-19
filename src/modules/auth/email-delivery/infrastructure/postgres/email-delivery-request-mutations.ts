@@ -13,11 +13,11 @@ import {
   toRecord,
 } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-request-records';
 import { SETTLE_STALE_EMAIL_DELIVERY_REQUESTS_SQL } from '@/modules/auth/email-delivery/infrastructure/outbox-store/email-delivery-stale-settlement';
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
 import {
   type AuthSqlClient,
   authQueryRows,
 } from '@/modules/auth/shared/infrastructure/persistence/auth-prisma';
+import { emailDeliveryTransactionClient } from './email-delivery-transaction';
 
 /**
  * A request that spent its last attempt but whose outcome was never written:
@@ -68,7 +68,7 @@ export class EmailDeliveryRequestMutations {
     },
   ): Promise<void> {
     if (input.ids.length === 0) return;
-    const client = (transaction as EmailDeliveryTransactionAdapter).client;
+    const client = emailDeliveryTransactionClient(transaction);
     await client.emailDeliveryRequest.updateMany({
       where: {
         id: { in: [...input.ids] },

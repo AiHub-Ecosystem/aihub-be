@@ -1,7 +1,10 @@
-import { EmailDeliveryTransactionAdapter } from '@/modules/auth/shared/infrastructure/email-delivery-transaction.adapter';
+import { createEmailDeliveryTransaction } from '@/modules/auth/public/email-outbox';
 import { Logger } from '@nestjs/common';
 
-import type { InsertEmailDeliveryRequestInput } from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
+import {
+  type InsertEmailDeliveryRequestInput,
+  emailDeliveryTransactionBrand,
+} from '@/modules/auth/email-delivery/application/ports/email-delivery-request.port';
 import {
   type QueryFake,
   ScriptedPrisma,
@@ -52,9 +55,25 @@ function claim(row: Record<string, unknown>) {
 }
 
 describe('PostgresEmailDeliveryRequestRepository', () => {
+  it('rejects a branded transaction that was not created by the Auth facade', async () => {
+    await expect(
+      new PostgresEmailDeliveryRequestRepository().insert(
+        { [emailDeliveryTransactionBrand]: true },
+        {
+          id: ROW_ID,
+          kind: 'verification_email',
+          payloadCiphertext: 'sealed',
+          createdAt: NOW,
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: 'Email delivery transaction is unavailable',
+    });
+  });
+
   it('inserts the outbox row through the caller Prisma transaction', async () => {
     const script = new ScriptedPrisma();
-    const transaction = new EmailDeliveryTransactionAdapter(script.client());
+    const transaction = createEmailDeliveryTransaction(script.client());
     const input: InsertEmailDeliveryRequestInput = {
       id: ROW_ID,
       kind: 'verification_email',
@@ -95,7 +114,7 @@ describe('PostgresEmailDeliveryRequestRepository', () => {
 
   it('stores only opaque invitation scheduling IDs on invitation rows', async () => {
     const script = new ScriptedPrisma();
-    const transaction = new EmailDeliveryTransactionAdapter(script.client());
+    const transaction = createEmailDeliveryTransaction(script.client());
     const input: InsertEmailDeliveryRequestInput = {
       id: ROW_ID,
       kind: 'organization_invite_email',

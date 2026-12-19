@@ -46,7 +46,7 @@ export const emailDeliveryTransactionBrand: unique symbol = Symbol(
 
 /** Opaque capability for the caller-owned PostgreSQL transaction. */
 export interface EmailDeliveryTransaction {
-  readonly [emailDeliveryTransactionBrand]?: unknown;
+  readonly [emailDeliveryTransactionBrand]: true;
 }
 
 /**
