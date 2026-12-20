@@ -4,8 +4,11 @@ import {
   COMMAND_NOT_SENT,
   FakeRedis,
 } from '../../../../../test/support/gateway/redis-concurrency-limiter.spec-support';
+import { readConcurrencyCleanupMetrics } from './concurrency-cleanup-metrics';
 import {
   CONCURRENCY_STALE_LEASE_MS,
+  LEASE_REMOVAL_RETRY_MS,
+  MAX_PENDING_LEASE_REMOVALS,
   RedisConcurrencyLimiter,
 } from './redis-concurrency-limiter';
 
@@ -184,6 +187,120 @@ describe('RedisConcurrencyLimiter', () => {
       expect(zrem).toHaveBeenCalledTimes(1);
     } finally {
       await limiter.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('shares one retry timer across a large ambiguous acquire burst', async () => {
+    jest.useFakeTimers();
+    const redis = new FakeRedis();
+    redis.eval = jest.fn(() => Promise.reject(new Error('Command timed out')));
+    const limiter = new RedisConcurrencyLimiter(redis);
+
+    try {
+      await Promise.all(
+        Array.from({ length: 100 }, (_, index) =>
+          limiter
+            .acquire({
+              organizationId: 'org_burst',
+              maxConcurrent: 1,
+              requestId: `req_ambiguous_${index}`,
+            })
+            .catch((error: unknown) => error),
+        ),
+      );
+
+      expect((await readConcurrencyCleanupMetrics()).pending).toBe(100);
+      expect(jest.getTimerCount()).toBe(1);
+    } finally {
+      await limiter.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the backlog at its bound when ambiguous removals exceed it', async () => {
+    jest.useFakeTimers();
+    const redis = new FakeRedis();
+    redis.eval = jest.fn(() => Promise.reject(new Error('Command timed out')));
+    const limiter = new RedisConcurrencyLimiter(redis);
+    const before = await readConcurrencyCleanupMetrics();
+
+    try {
+      await Promise.all(
+        Array.from({ length: MAX_PENDING_LEASE_REMOVALS + 5 }, (_, index) =>
+          limiter
+            .acquire({
+              organizationId: 'org_overload',
+              maxConcurrent: 1,
+              requestId: `req_overload_${index}`,
+            })
+            .catch((error: unknown) => error),
+        ),
+      );
+
+      const after = await readConcurrencyCleanupMetrics();
+      expect(after.pending).toBe(MAX_PENDING_LEASE_REMOVALS);
+      expect(after.outcomes.backlog_full - before.outcomes.backlog_full).toBe(
+        5,
+      );
+      expect(jest.getTimerCount()).toBe(1);
+    } finally {
+      await limiter.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('removes every bounded lease once Redis recovers before the stale window', async () => {
+    jest.useFakeTimers();
+    let available = false;
+    const redis = new FakeRedis();
+    redis.eval = jest.fn(async () =>
+      available ? 1 : Promise.reject(new Error('redis down')),
+    );
+    const limiter = new RedisConcurrencyLimiter(redis);
+
+    try {
+      available = true;
+      const held = await limiter.acquire({
+        organizationId: 'org_release_burst',
+        maxConcurrent: 1,
+        requestId: 'req_release_burst',
+      });
+      if (!held.allowed) throw new Error('expected a concurrency lease');
+      available = false;
+      await expect(held.lease.release()).rejects.toMatchObject({
+        code: 'REDIS_UNAVAILABLE',
+      });
+      available = true;
+      await jest.advanceTimersByTimeAsync(LEASE_REMOVAL_RETRY_MS);
+      expect((await readConcurrencyCleanupMetrics()).pending).toBe(0);
+    } finally {
+      await limiter.onModuleDestroy();
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels pending cleanup on shutdown', async () => {
+    jest.useFakeTimers();
+    const redis = new FakeRedis();
+    redis.eval = jest.fn(() => Promise.reject(new Error('Command timed out')));
+    const limiter = new RedisConcurrencyLimiter(redis);
+
+    try {
+      await expect(
+        limiter.acquire({
+          organizationId: 'org_shutdown',
+          maxConcurrent: 1,
+          requestId: 'req_shutdown',
+        }),
+      ).rejects.toMatchObject({ code: 'REDIS_UNAVAILABLE' });
+      expect((await readConcurrencyCleanupMetrics()).pending).toBe(1);
+      await limiter.onModuleDestroy();
+      expect((await readConcurrencyCleanupMetrics()).pending).toBe(0);
+      expect(jest.getTimerCount()).toBe(0);
+      const evalCalls = (redis.eval as jest.Mock).mock.calls;
+      expect(evalCalls).toHaveLength(1);
+    } finally {
       jest.useRealTimers();
     }
   });

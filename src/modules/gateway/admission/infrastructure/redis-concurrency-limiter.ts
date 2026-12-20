@@ -26,6 +26,11 @@ import {
 } from '@/modules/gateway/admission/application/concurrency-limiter.port';
 import type { RedisGatewayClient } from '@/modules/gateway/shared/infrastructure/redis-gateway.client';
 
+import {
+  recordConcurrencyCleanupOutcome,
+  setConcurrencyCleanupPending,
+} from './concurrency-cleanup-metrics';
+
 export type RedisConcurrencyClient = Pick<RedisGatewayClient, 'eval'>;
 
 // ioredis rejects with this before writing when the socket is not writable and
@@ -42,10 +47,22 @@ function isCommandNotSent(error: unknown): boolean {
 export const CONCURRENCY_STALE_LEASE_MS = 310_000;
 export const CONCURRENCY_RENEWAL_INTERVAL_MS = 30_000;
 export const LEASE_REMOVAL_RETRY_MS = 1_000;
+// One retry chain owns every ambiguous removal in this process. The entries
+// are only keys, members and owners; the shared timer is the aggregate backlog.
+export const MAX_PENDING_LEASE_REMOVALS = 1_000;
 // Retry for as long as the background drain waits, keeping 15 seconds of it for
 // event-loop delay. Derived, so a longer route timeout widens both together.
 const LEASE_REMOVAL_SHUTDOWN_BUDGET_MS =
   backgroundDrainMs(largestRequestTimeoutMs()) - 15_000;
+
+interface PendingLeaseRemoval {
+  readonly client: RedisConcurrencyClient;
+  readonly keys: readonly string[];
+  readonly member: string;
+  readonly owner: string;
+  readonly startedAt: number;
+  readonly settle: () => void;
+}
 
 // ADR-0211: namespaced execution members share the legacy age-scored zsets.
 // A per-execution owner key expires with the hold; only the latest accepted
@@ -140,11 +157,8 @@ interface SandboxConcurrencyConfiguration {
 export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
   private readonly health: RedisHealthReporter;
   private stopping = false;
-  private readonly pendingRemovals = new Set<() => void>();
-  private readonly removalTimers = new Map<
-    () => void,
-    ReturnType<typeof setTimeout>
-  >();
+  private readonly pendingRemovals = new Set<PendingLeaseRemoval>();
+  private removalTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly client: RedisConcurrencyClient | undefined,
@@ -238,7 +252,9 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
 
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
-    for (const settle of this.pendingRemovals) settle();
+    if (this.removalTimer !== undefined) clearTimeout(this.removalTimer);
+    this.removalTimer = undefined;
+    this.stopPendingRemovals('shutdown_cancelled');
   }
 
   private remoteLease(
@@ -311,79 +327,104 @@ export class RedisConcurrencyLimiter implements ConcurrencyLimiterPort {
     };
   }
 
-  // Retries run until the stale window, however fast each removal fails; a
+  // One retry chain owns every ambiguous removal in this process. Each entry
+  // keeps retrying until the stale window, however fast each removal fails; a
   // permit still held then is pruned on the next acquire.
   private removeLater(
     client: RedisConcurrencyClient,
     keys: readonly string[],
     member: string,
     owner: string,
-    startedAt = Date.now(),
-    settle?: () => void,
   ): void {
-    if (settle === undefined) {
-      backgroundWorkStarted();
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        const timer = this.removalTimers.get(finish);
-        if (timer !== undefined) clearTimeout(timer);
-        this.removalTimers.delete(finish);
-        this.pendingRemovals.delete(finish);
-        backgroundWorkSettled();
-      };
-      this.pendingRemovals.add(finish);
-      this.removeLater(client, keys, member, owner, startedAt, finish);
+    if (this.pendingRemovals.size >= MAX_PENDING_LEASE_REMOVALS) {
+      // A full backlog means the stale window already owns this lease: every
+      // entry is retried and expires no later than the oldest one.
+      recordConcurrencyCleanupOutcome('backlog_full');
       return;
     }
+    backgroundWorkStarted();
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      this.pendingRemovals.delete(removal);
+      setConcurrencyCleanupPending(this.pendingRemovals.size);
+      backgroundWorkSettled();
+    };
+    const removal: PendingLeaseRemoval = {
+      client,
+      keys,
+      member,
+      owner,
+      startedAt: Date.now(),
+      settle,
+    };
+    this.pendingRemovals.add(removal);
+    setConcurrencyCleanupPending(this.pendingRemovals.size);
+    this.scheduleRemovalRetry();
+  }
+
+  private scheduleRemovalRetry(): void {
+    if (this.stopping || this.removalTimer !== undefined) return;
     // Measured from shutdown itself: a release deferred until background work
     // settles can first fail well into the drain.
     const shutdownAt = shutdownStartedAt();
     if (
-      this.stopping ||
-      (shutdownAt !== undefined &&
-        Date.now() - shutdownAt >= LEASE_REMOVAL_SHUTDOWN_BUDGET_MS)
+      shutdownAt !== undefined &&
+      Date.now() - shutdownAt >= LEASE_REMOVAL_SHUTDOWN_BUDGET_MS
     ) {
-      settle();
+      this.stopPendingRemovals('shutdown_cancelled');
       return;
     }
+    this.removalTimer = setTimeout(() => {
+      this.removalTimer = undefined;
+      void this.retryPendingRemovals();
+    }, LEASE_REMOVAL_RETRY_MS);
+    this.removalTimer.unref();
+  }
 
-    const timer = setTimeout(() => {
-      this.removalTimers.delete(settle);
-      void Promise.resolve()
-        .then(async () =>
-          client.eval(
-            RELEASE_CONCURRENCY_SCRIPT,
-            keys.length,
-            ...keys,
-            member,
-            owner,
-          ),
-        )
-        .then(
-          () => {
+  private async retryPendingRemovals(): Promise<void> {
+    const now = Date.now();
+    const removals = [...this.pendingRemovals];
+    await Promise.all(
+      removals.map(
+        async ({ client, keys, member, owner, startedAt, settle }) => {
+          try {
+            await client.eval(
+              RELEASE_CONCURRENCY_SCRIPT,
+              keys.length,
+              ...keys,
+              member,
+              owner,
+            );
             this.health.reportRecovered();
+            recordConcurrencyCleanupOutcome('removed');
             settle();
-            return true;
-          },
-          (error) => {
+          } catch (error) {
             this.health.reportDegraded(error);
             if (
-              Date.now() + LEASE_REMOVAL_RETRY_MS - startedAt <
-                CONCURRENCY_STALE_LEASE_MS &&
-              !this.stopping
+              now + LEASE_REMOVAL_RETRY_MS - startedAt <
+              CONCURRENCY_STALE_LEASE_MS
             ) {
-              this.removeLater(client, keys, member, owner, startedAt, settle);
-            } else {
-              settle();
+              recordConcurrencyCleanupOutcome('retry_failed');
+              return;
             }
-            return false;
-          },
-        );
-    }, LEASE_REMOVAL_RETRY_MS);
-    this.removalTimers.set(settle, timer);
-    timer.unref();
+            recordConcurrencyCleanupOutcome('stale_window_expired');
+            settle();
+          }
+        },
+      ),
+    );
+    this.scheduleRemovalRetry();
+  }
+
+  private stopPendingRemovals(
+    outcome: 'shutdown_cancelled' | 'stale_window_expired',
+  ): void {
+    for (const removal of this.pendingRemovals) {
+      recordConcurrencyCleanupOutcome(outcome);
+      removal.settle();
+    }
   }
 
   private denied(): ConcurrencyDecision {

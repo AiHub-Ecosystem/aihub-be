@@ -1,6 +1,6 @@
 # ADR-0212: Renew concurrency permits during graded execution
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0274](0274-bound-ambiguous-concurrency-lease-cleanup.md) for bounded cleanup
 - Approval: User approved the recommended options for Q1–Q5 in the local #423 design discussion.
 - Related issue: [#423](https://github.com/AiHub-Ecosystem/aihub-be/issues/423)
 - Amends: [ADR-0211](0211-concurrency-permit-ownership.md) for permit lifetime
