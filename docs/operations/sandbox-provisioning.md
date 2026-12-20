@@ -310,15 +310,11 @@ bundle. The Sandbox runtime connection loader reads that bundle and places the
 values in the app process; do not put them in a deployment env file or pass
 them to an operator command.
 
-**Current state (2026-10-18): Sandbox and Production share runtime secrets.**
-Both tiers mount the same rendered directory, and the Production policy can
-read the `sandbox-assertion` path. The isolated Sandbox Agent, AppRole, and
-directory (ADR-0105) were reverted in `57afc075` until #351 provisions the
-Sandbox Vault tier. Until then, treat anything the Sandbox runtime can read as
-reachable from Production, and the reverse. Once #351 lands, the target is the
-one described in [the Vault cutover runbook](deploy-vps.md#cut-over-sandbox-to-its-isolated-agent):
-a Sandbox-only file rendered by `vault-agent-sandbox`, which the Production
-policy cannot read.
+**Superseded.** This paragraph described the state before #351. Each Runtime
+tier now has its own Agent, AppRole and rendered directory, and the Production
+policy cannot read Sandbox paths (ADR-0244). For the current realm and the
+Sandbox Web Session client-secret cutover, see
+[Provision Sandbox Vault data](deploy-vps.md#provision-sandbox-vault-data).
 
 The allowlist and signing bundle are both required. An allowlist without a key
 would accept a request and then fail to sign it, so the route stays closed until

@@ -2202,10 +2202,10 @@ field; each loader refuses a bundle that carries the other tier's field.
 
 Use a separate credentials directory with Sandbox values only: the database
 login `aihub_sandbox_runtime`, the `redis-sandbox` URL, and separate User
-Access JWT, sandbox assertion, email-outbox, MFA, SeaweedFS and Resend
-credentials. The `ai-speaking`, `ai-writing`, `legacy-content-backend` and
-`web-session` bundles are copies of the Production values until #2374, #2121
-and #2375 replace them. Provision with a non-root operator session:
+Access JWT, sandbox assertion, email-outbox, MFA, SeaweedFS, Resend and
+web-session credentials. The `ai-speaking`, `ai-writing` and
+`legacy-content-backend` bundles remain copies of the Production values until
+#2374 and #2121 replace them. Provision with a non-root operator session:
 
 ```sh
 AIHUB_VAULT_PROVISION_ALLOW=true AIHUB_VAULT_ENVIRONMENT=sandbox AIHUB_VAULT_CREDENTIALS_DIR=/secure/aihub/sandbox AIHUB_VAULT_AGENT_CIDR=172.16.2.1/32 AIHUB_VAULT_SECRET_ID_FILE=/srv/aihub/secrets/vault-sandbox-secret-id   node ops/vault/provision-runtime-secrets.mjs
@@ -2435,6 +2435,49 @@ The Customer Web BFF client secret authenticates the Web Session route group's
 `X-AIHUB-Client-Secret`. Production and staging refuse to boot without its
 rendered bundle; missing development/test configuration makes the routes answer
 `503` rather than admitting every caller.
+
+#### Sandbox Web Session client-secret cutover (#2375)
+
+The Sandbox has its own `web-session` value
+([ADR-0273](../adr/0273-sandbox-web-session-client-secret-is-tier-specific.md),
+amending ADR-0244 decision 6). The Sandbox Customer Web BFF runs as a separate
+`frontend-sandbox` runtime service on the same frontend image as Production,
+with its own `AIHUB_WEB_SESSION_CLIENT_SECRET` read at runtime from a host
+secret file; it is not part of the image or the browser bundle. Production
+keeps its existing `frontend` service and value. The Sandbox nginx host and
+`CUSTOMER_WEB_SANDBOX_BASE_URL` are the separate runtime boundary on the AIHUB
+side; neither BFF reaches the other tier's host.
+
+The cutover is one maintenance window with no dual-secret acceptance period:
+
+1. Generate one Sandbox value of at least 32 random bytes
+   (`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`)
+   and write it both to the host file the `frontend-sandbox` service reads and to
+   `/secure/aihub/sandbox/web-session.json` for the Vault helper. Vault is the
+   canonical record; the host file is the BFF's delivery surface. Never paste the
+   value into an issue, chat, log or repository.
+2. Provision the Sandbox KV bundle with the Provision Sandbox Vault data command
+   above.
+3. Stage the `frontend-sandbox` service configuration, recreate it, and
+   health-check it before touching the AIHUB Sandbox realm.
+4. Recreate `vault-agent-sandbox` so the Sandbox document renders the new value,
+   then restart `app-sandbox` (and its standby slot).
+5. Run the probes below in the same window.
+
+Record evidence of all of these: the Sandbox and Production `web-session`
+`client_secret` values differ (compare hashes or equality, never the values);
+Sandbox sign-in succeeds with the new value; the Sandbox refuses a Web Session
+request signed with the Production value; Production sign-in still succeeds with
+its own value; and `AIHUB_VAULT_ENVIRONMENT=sandbox bun run vault:smoke` denies
+every Production path. Record only statuses, request IDs, timestamps, hashes or
+equality results, and deployment identifiers.
+
+The cutover is forward-fix only. If a step fails, stop and repair forward with a
+new or retained Sandbox value and a matching `frontend-sandbox`/Vault pair; do
+not restore the old shared value, which would recreate the ADR-0244 exception.
+Cross-site CSRF tokens derived from the client secret
+([ADR-0157](../adr/0157-cross-site-bff-csrf-contract-for-the-refresh-cookie.md))
+become invalid for Sandbox, so affected holders sign in again.
 
 The `vault-agent` healthcheck requires all three rendered bundles and a reachable
 `metrics_only` listener bound to the Agent container's loopback. This listener
