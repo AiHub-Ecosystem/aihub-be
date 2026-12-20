@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/AiHub-Ecosystem/aihub-be/security/advisories/new
+    about: Report privately; never file a vulnerability as a public issue.
+  - name: Integration guide
+    url: https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/integration-guide.md
+    about: Check the authentication, retry, and error-code guidance before filing.

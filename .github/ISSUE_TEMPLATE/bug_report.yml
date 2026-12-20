@@ -1,0 +1,35 @@
+name: Bug report
+description: Report incorrect behavior in AIHUB
+title: "[Bug]: "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not file security vulnerabilities here. Use the private report link
+        in [SECURITY.md](https://github.com/AiHub-Ecosystem/aihub-be/blob/main/SECURITY.md).
+        A maintainer adds the milestone and priority during triage.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happened, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the operation, environment, and request ID if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Logs or response bodies, with API keys, assertions, and JWTs redacted.
+  - type: input
+    id: revision
+    attributes:
+      label: Deployed revision and API major
+      placeholder: e.g. main@abc1234, /v2

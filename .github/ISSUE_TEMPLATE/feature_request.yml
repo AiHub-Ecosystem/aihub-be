@@ -1,0 +1,30 @@
+name: Feature request
+description: Propose a change to AIHUB's public API or operator tooling
+title: "[Feature]: "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A maintainer adds the milestone, triage role, and priority during
+        triage. Check the [integration guide](https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/integration-guide.md)
+        and open ADRs before proposing a contract change.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you unable to do today, and who is affected?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Name the route, operation, or command you expect to change.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Include why the existing API or command is not enough.
