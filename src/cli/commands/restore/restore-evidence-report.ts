@@ -65,20 +65,34 @@ function sandboxLines(rows: readonly RestoreSandboxComparison[]): string[] {
 function idempotencyLines(
   rows: readonly RestoreIdempotencyComparison[],
 ): string[] {
-  return rows
-    .filter((row) => row.outcome !== 'state_changed')
-    .map((row) =>
-      JSON.stringify({
-        event: 'restore_evidence_idempotency',
-        operation: row.record.operation,
-        organization_id: row.record.organizationId,
-        key_sha256: row.record.keySha256,
-        baseline_state: row.record.state,
-        current_state: row.currentState,
-        outcome: row.outcome,
-        at_most_once_held: false,
-      }),
-    );
+  return (
+    rows
+      // A pending row that completed after the snapshot is the provider result
+      // the baseline cannot recreate: reported as unknown, never rewritten.
+      .filter(
+        (row) =>
+          row.outcome === 'completed_after_snapshot' ||
+          row.outcome !== 'state_changed',
+      )
+      .map((row) =>
+        JSON.stringify({
+          event: 'restore_evidence_idempotency',
+          operation: row.record.operation,
+          organization_id: row.record.organizationId,
+          key_sha256: row.record.keySha256,
+          baseline_state: row.record.state,
+          current_state: row.currentState,
+          outcome: row.outcome,
+          at_most_once_held: false,
+          ...(row.outcome === 'completed_after_snapshot'
+            ? {
+                provider_completion_after_snapshot: true,
+                response_recreated: false,
+              }
+            : {}),
+        }),
+      )
+  );
 }
 
 function usageLines(rows: readonly RestoreUsageGap[]): string[] {

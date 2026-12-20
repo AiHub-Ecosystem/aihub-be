@@ -6,6 +6,7 @@ import {
   RestoreEvidenceCliStore,
   type RestoreSandboxBudget,
 } from '@/cli/commands/restore/restore-evidence-cli-store';
+import { compareBillingAgainstBaseline } from '@/cli/commands/restore/restore-guard';
 import type { RestoreRedisClient } from '@/cli/commands/restore/restore-redis-evidence';
 import { quotaKeyForMonth } from '@/modules/metering/quota/application/quota-key';
 import { QUOTA_TTL_SECONDS } from '@/modules/metering/quota/infrastructure/redis-quota-counter';
@@ -46,6 +47,8 @@ const budget: RestoreSandboxBudget = {
   allowanceFor: async () => allowance.value,
 };
 
+const APPLY = { waivers: [] } as const;
+
 function redisClient(): RestoreRedisClient {
   return {
     scan: async (cursor, match, pattern, count, size) =>
@@ -54,6 +57,8 @@ function redisClient(): RestoreRedisClient {
     get: async (key) => redis.get(key),
     set: async (key, value, mode, seconds) =>
       redis.set(key, value, mode, seconds),
+    eval: async (script, numberOfKeys, ...args) =>
+      Number(await redis.eval(script, numberOfKeys, ...args)),
     quit: async () => undefined,
   };
 }
@@ -259,10 +264,10 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     // The first apply reinserts; the retry finds nothing missing and so
     // repeats no effect.
     expect(
-      (await store.apply(baseline, NOW, 'ops-alice')).lines.join('\n'),
+      (await store.apply(baseline, NOW, 'ops-alice', APPLY)).lines.join('\n'),
     ).toContain('"outcome":"reinserted"');
     expect(
-      (await store.apply(baseline, NOW, 'ops-alice')).lines.join('\n'),
+      (await store.apply(baseline, NOW, 'ops-alice', APPLY)).lines.join('\n'),
     ).toContain('"steps":0');
     const rows = await controlPlane.query<{
       request_id: string;
@@ -287,9 +292,9 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
 
     const check = (await store.check(baseline, NOW)).lines.join('\n');
     expect(check).toContain('"kind":"resurrected_released"');
-    const applied = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
-      '\n',
-    );
+    const applied = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
     expect(applied).not.toContain('resurrected_released');
     expect(
       await controlPlane.query(
@@ -316,7 +321,7 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
     await seedIdempotency();
     const baseline = await captureThenRestore(async () => undefined);
 
-    await store.apply(baseline, NOW, 'ops-alice');
+    await store.apply(baseline, NOW, 'ops-alice', APPLY);
 
     const rows = await controlPlane.query<{
       idempotency_key: string;
@@ -339,9 +344,9 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       await controlPlane.query('TRUNCATE billing_adjustments');
     });
 
-    const lines = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
-      '\n',
-    );
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
 
     expect(lines).toContain('"kind":"billing_closure"');
     expect(lines).toContain('"kind":"billing_adjustment"');
@@ -373,9 +378,9 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       );
     });
 
-    const lines = (await store.apply(baseline, NOW, 'ops-alice')).lines.join(
-      '\n',
-    );
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
 
     expect(lines).toContain('"outcome":"conflict_month_closed"');
     expect(
@@ -416,12 +421,189 @@ describe('restore:evidence over real PostgreSQL and Redis', () => {
       sandbox: budget,
     });
 
-    const lines = (await failing.apply(baseline, NOW, 'ops-alice')).lines.join(
-      '\n',
-    );
+    const lines = (
+      await failing.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
 
     expect(lines).toContain('"event":"restore_evidence_apply_failed"');
     expect(lines).toContain('"event":"restore_evidence_apply_skipped"');
     expect(lines).toContain('"stopped":true');
+  });
+
+  it('reports a pending row completed after the snapshot as unknown and preserves its replay', async () => {
+    await seedIdempotency();
+    const baseline = await captureThenRestore(async () => {
+      // The provider result landed after the snapshot: the row is completed.
+      await controlPlane.query(
+        `UPDATE idempotency_records
+         SET state = 'completed', response_status = 200,
+             response_body = '{"result":"graded"}'::jsonb, completed_at = now()
+         WHERE idempotency_key = 'idem-unexpired'`,
+      );
+    });
+
+    const checked = (await store.check(baseline, NOW)).lines.join('\n');
+    expect(checked).toContain('"outcome":"completed_after_snapshot"');
+    expect(checked).toContain('"provider_completion_after_snapshot":true');
+    expect(checked).toContain('"response_recreated":false');
+
+    await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(
+      await controlPlane.query(
+        `SELECT state, response_status FROM idempotency_records
+         WHERE idempotency_key = 'idem-unexpired'`,
+      ),
+    ).toMatchObject({ rows: [{ state: 'completed', response_status: 200 }] });
+  });
+
+  it('keeps same-key missing, failed and completed rows honest', async () => {
+    await seedIdempotency();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        `DELETE FROM idempotency_records WHERE idempotency_key = 'idem-expired'`,
+      );
+      await controlPlane.query(
+        `UPDATE idempotency_records SET state = 'failed'
+         WHERE idempotency_key = 'idem-unexpired'`,
+      );
+    });
+
+    const checked = (await store.check(baseline, NOW)).lines.join('\n');
+    // A missing row is unknown: a retry may dispatch again, so it is reported
+    // by its hash, never recreated from it.
+    expect(checked).toContain('"outcome":"missing"');
+    await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(
+      await controlPlane.query(
+        `SELECT state FROM idempotency_records
+         WHERE idempotency_key = 'idem-unexpired'`,
+      ),
+    ).toMatchObject({ rows: [{ state: 'failed' }] });
+    // The missing row is not recreated from a hash alone.
+    expect(
+      await controlPlane.query(
+        `SELECT count(*)::int AS count FROM idempotency_records
+         WHERE idempotency_key = 'idem-expired'`,
+      ),
+    ).toMatchObject({ rows: [{ count: 0 }] });
+  });
+
+  it('reuses a released Sandbox row for baseline-reserved evidence without auto-releasing a resurrected unit', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query(
+        `UPDATE sandbox_dispatch_reservations
+         SET status = 'released', released_at = now()
+         WHERE request_id = 'req_sandbox_kept'`,
+      );
+      await controlPlane.query(
+        `UPDATE sandbox_dispatch_reservations
+         SET status = 'reserved', released_at = NULL
+         WHERE request_id = 'req_sandbox_released'`,
+      );
+    });
+
+    const checked = (await store.check(baseline, NOW)).lines.join('\n');
+    // The baseline reserved unit now reads released: reported, not called gone.
+    expect(checked).toContain('"kind":"released_after_reserved"');
+    expect(checked).toContain('"kind":"resurrected_released"');
+
+    await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(
+      await controlPlane.query(
+        `SELECT request_id, status FROM sandbox_dispatch_reservations
+         WHERE request_id IN ('req_sandbox_kept', 'req_sandbox_released')
+         ORDER BY request_id`,
+      ),
+    ).toMatchObject({
+      rows: [
+        { request_id: 'req_sandbox_kept', status: 'released' },
+        { request_id: 'req_sandbox_released', status: 'reserved' },
+      ],
+    });
+  });
+
+  it('proves a restored snapshot taken before a closure and an adjustment', async () => {
+    await seedUsage();
+    const baseline = await captureThenRestore(async () => {
+      await controlPlane.query('TRUNCATE billing_month_closures');
+      await controlPlane.query('TRUNCATE billing_adjustments');
+    });
+
+    const comparison = compareBillingAgainstBaseline(baseline, {
+      closures: [],
+      adjustments: [],
+    });
+    expect(comparison.missing.map((row) => row.kind)).toEqual([
+      'closure',
+      'adjustment',
+    ]);
+    const lines = (
+      await store.apply(baseline, NOW, 'ops-alice', APPLY)
+    ).lines.join('\n');
+    // Repeated AI execution and duplicate customer collection are different:
+    // reinserting the adjustment id makes a second collection impossible.
+    expect(lines).toContain('"kind":"billing_adjustment"');
+    expect(
+      await controlPlane.query(
+        `SELECT requests FROM billing_adjustments
+         WHERE id = 'badj_01J8QK3M7XW2P5NRTVA9BCDEFG'`,
+      ),
+    ).toMatchObject({ rows: [{ requests: -1 }] });
+  });
+
+  it('does not replenish a spent Sandbox unit, including a dispatched failure', async () => {
+    // The Organization and the shared environment are both at their limit,
+    // and one dispatched request failed after taking its unit.
+    await controlPlane.query(
+      `INSERT INTO sandbox_dispatch_reservations
+         (request_id, organization_id, month_start, pool, status)
+       SELECT 'req_spent_' || n, $1, DATE '2026-12-01', 'customer', 'reserved'
+       FROM generate_series(1, 10) AS n`,
+      [ORG],
+    );
+    await controlPlane.query(
+      `INSERT INTO sandbox_dispatch_reservations
+         (request_id, organization_id, month_start, pool, status)
+       SELECT 'req_shared_' || n, 'org_shared_' || n, DATE '2026-12-01',
+              'customer', 'reserved'
+       FROM generate_series(1, 480) AS n`,
+    );
+    await controlPlane.query(
+      `INSERT INTO dispatch_attempts (
+         attempt_id, request_id, organization_id, operation, environment,
+         created_at, unknown_after, outcome)
+       VALUES (gen_random_uuid(), 'req_spent_1', $1, 'writing.task2.grade',
+               'production', '2026-12-20T09:20:00.000Z',
+               '2026-12-20T09:30:00.000Z', 'outcome_unknown')`,
+      [ORG],
+    );
+    const captured = await store.readEvidence({
+      from: RESTORE_POINT,
+      to: CAPTURED_AT,
+    });
+    const baseline = exampleBaseline({
+      restorePoint: RESTORE_POINT,
+      window: { from: RESTORE_POINT, to: CAPTURED_AT },
+      sandbox: captured.sandbox,
+    });
+    expect(captured.sandbox.reserved.rows.length).toBeGreaterThanOrEqual(11);
+
+    // The restore returns an older database: ten reservations are gone.
+    await controlPlane.query(
+      `DELETE FROM sandbox_dispatch_reservations
+       WHERE request_id IN ('req_spent_1', 'req_spent_2')`,
+    );
+    const checked = (await store.check(baseline, NOW)).lines.join('\n');
+    expect(checked).toContain('"kind":"missing_reservation"');
+
+    await store.apply(baseline, NOW, 'ops-alice', APPLY);
+    expect(
+      await controlPlane.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM sandbox_dispatch_reservations
+         WHERE request_id IN ('req_spent_1', 'req_spent_2')
+           AND status = 'reserved'`,
+      ),
+    ).toMatchObject({ rows: [{ count: 2 }] });
   });
 });

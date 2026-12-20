@@ -113,12 +113,15 @@ describe('compareIdempotency', () => {
             {
               state: 'completed',
               expiresAt: new Date('2026-12-20T12:00:00.000Z'),
+              responseStatus: 200,
             },
           ],
         ]),
         NOW,
       )[0]?.outcome,
-    ).toBe('state_changed');
+      // The baseline row was pending: the provider result landed after the
+      // snapshot, so it is exposed as unknown rather than silently filtered.
+    ).toBe('completed_after_snapshot');
     expect(compareIdempotency(baseline, new Map(), NOW)[0]?.outcome).toBe(
       'missing',
     );
@@ -132,7 +135,8 @@ describe('compareUsage', () => {
         organizationId: 'org_a',
         operation: 'writing.task2.grade',
         month: '2026-12',
-        currentSuccess: 0,
+        // A missing aggregate is unknown, never zero.
+        currentSuccess: null,
       }),
     ]);
   });

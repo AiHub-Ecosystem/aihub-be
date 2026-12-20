@@ -156,9 +156,12 @@ const MUTATION_PREVIEW_OPTIONS = {
     'restore-point',
     'source',
     'dump',
+    'scratch-database',
     'acknowledge-dump-source',
     'dump-source-reason',
     'admission-policy',
+    'waiver',
+    'waiver-reason',
   ],
   'end-user:erase': ['organization', 'end-user', 'reason', 'actor', 'reviewed'],
   'end-user:erase-resume': ['organization', 'end-user', 'actor', 'reason'],
@@ -302,10 +305,11 @@ function isMutatingCommand(command, options) {
     MUTATING_COMMANDS.has(command) &&
     (command !== 'billing:statement' ||
       options.get('close')?.trim().toLowerCase() === 'true') &&
-    // restore:evidence --check only reads; --apply (and a --capture that writes
-    // a file) are the mutating modes.
+    // restore:evidence --check only reads; --capture writes the baseline file
+    // and --apply writes recovery, so both are mutating (ADR-0273).
     (command !== 'restore:evidence' ||
-      options.get('apply')?.trim().toLowerCase() === 'true')
+      options.get('apply')?.trim().toLowerCase() === 'true' ||
+      options.get('capture')?.trim().toLowerCase() === 'true')
   );
 }
 

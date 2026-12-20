@@ -45,9 +45,14 @@ export interface RestoreSandboxComparison {
   readonly kind:
     | 'missing_reservation'
     | 'resurrected_released'
+    | 'released_after_reserved'
     | 'missing_allowance_default'
     | 'missing_allowance_override'
-    | 'allowance_conflict';
+    | 'allowance_conflict'
+    | 'allowance_lowered'
+    | 'allowance_unreadable'
+    | 'shared_limit_exceeded'
+    | 'organization_limit_exceeded';
   readonly requestId?: string;
   readonly organizationId?: string;
   readonly monthStart?: string;
@@ -60,17 +65,37 @@ export interface RestoreSandboxCurrent {
   readonly released: ReadonlySet<string>;
   readonly defaults: ReadonlyMap<string, number>;
   readonly overrides: ReadonlyMap<string, number>;
+  /** Admission-seam conflicts the store already read. */
+  readonly allowance?: readonly RestoreSandboxComparison[];
 }
 
 export function compareSandbox(
   baseline: RestoreBaseline,
   current: RestoreSandboxCurrent,
 ): readonly RestoreSandboxComparison[] {
-  const differences: RestoreSandboxComparison[] = [];
-  for (const row of baseline.sandbox.reserved) {
-    if (!current.reserved.has(row.requestId)) {
+  const differences: RestoreSandboxComparison[] = [
+    ...(current.allowance ?? []),
+  ];
+  for (const row of baseline.sandbox.reserved.rows) {
+    // A reserved unit that now reads released is still treated as held: the
+    // baseline proves it was reserved, so the conservative recovery restores
+    // it (the insert-if-absent reuses the row's month and pool).
+    if (
+      !current.reserved.has(row.requestId) &&
+      !current.released.has(row.requestId)
+    ) {
       differences.push({
         kind: 'missing_reservation',
+        requestId: row.requestId,
+        organizationId: row.organizationId,
+        monthStart: row.monthStart,
+      });
+    } else if (
+      !current.reserved.has(row.requestId) &&
+      current.released.has(row.requestId)
+    ) {
+      differences.push({
+        kind: 'released_after_reserved',
         requestId: row.requestId,
         organizationId: row.organizationId,
         monthStart: row.monthStart,
@@ -79,7 +104,7 @@ export function compareSandbox(
   }
   // A released unit the restore brought back reserved is never released
   // automatically: the Organization may already have spent it.
-  for (const row of baseline.sandbox.released) {
+  for (const row of baseline.sandbox.released.rows) {
     if (current.reserved.has(row.requestId)) {
       differences.push({
         kind: 'resurrected_released',
@@ -137,6 +162,12 @@ export type RestoreIdempotencyOutcome =
   | 'unexpired_pending'
   /** Never rewritten: a replay is preserved, a lost result stays unknown. */
   | 'state_changed'
+  /**
+   * The baseline had a pending row and the restored record is completed: the
+   * provider result landed after the snapshot. Shown as unknown, never
+   * recreated, and a replay of it is preserved.
+   */
+  | 'completed_after_snapshot'
   /** Unknown: the row is gone, so a retry may dispatch again. */
   | 'missing';
 
@@ -171,10 +202,17 @@ export function compareIdempotency(
   >,
   now: Date,
 ): readonly RestoreIdempotencyComparison[] {
-  return baseline.idempotency.map((record) => {
+  return baseline.idempotency.rows.map((record) => {
     const row = current.get(idempotencyIdentity(record));
     if (row === undefined) {
       return { record, currentState: null, outcome: 'missing' };
+    }
+    if (record.state === 'pending' && row.state === 'completed') {
+      return {
+        record,
+        currentState: row.state,
+        outcome: 'completed_after_snapshot',
+      };
     }
     if (record.state !== 'pending' || row.state !== 'pending') {
       return {
@@ -199,9 +237,10 @@ export interface RestoreUsageGap {
   readonly operation: string;
   readonly month: string;
   readonly baselineSuccess: number;
-  readonly currentSuccess: number;
+  /** `null` is an unknown aggregate, never zero: the baseline had rows. */
+  readonly currentSuccess: number | null;
   readonly baselineBillable: number;
-  readonly currentBillable: number;
+  readonly currentBillable: number | null;
 }
 
 export function compareUsage(
@@ -218,16 +257,22 @@ export function compareUsage(
   for (const row of baseline.usage) {
     const now = byKey.get(
       `${row.organizationId}\u0000${row.operation}\u0000${row.month}`,
-    ) ?? { success: 0, billable: 0 };
-    if (now.success < row.success || now.billable < row.billable) {
+    );
+    // The baseline proves this aggregate existed, so an absent current one is
+    // unknown, not a zero count: aggregate equality cannot prove absence.
+    if (
+      now === undefined ||
+      now.success < row.success ||
+      now.billable < row.billable
+    ) {
       gaps.push({
         organizationId: row.organizationId,
         operation: row.operation,
         month: row.month,
         baselineSuccess: row.success,
-        currentSuccess: now.success,
+        currentSuccess: now?.success ?? null,
         baselineBillable: row.billable,
-        currentBillable: now.billable,
+        currentBillable: now?.billable ?? null,
       });
     }
   }

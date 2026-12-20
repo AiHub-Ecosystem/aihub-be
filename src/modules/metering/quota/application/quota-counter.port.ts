@@ -18,8 +18,15 @@ export interface QuotaCounterReadRequest {
  * `null` is a missing key, which is not zero usage; a plain counter read that
  * wants zero keeps its own default.
  */
-export interface QuotaCounterNullableReadPort {
+export interface QuotaCounterRestorePort {
   readNullable(request: QuotaCounterReadRequest): Promise<number | null>;
+  /**
+   * Compare-and-set in the store: raises a missing or lower counter and keeps
+   * a higher one, so a concurrent increment is never lowered (ADR-0265).
+   */
+  raiseOnly(
+    request: QuotaCounterOverwriteRequest,
+  ): Promise<'raised' | 'preserved'>;
 }
 
 export interface QuotaCounterOverwritePort {

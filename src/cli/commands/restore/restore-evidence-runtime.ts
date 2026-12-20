@@ -28,6 +28,8 @@ export async function withRestoreEvidenceStore<T>(
     get: async (key) => redisConnection.get(key),
     set: async (key, value, mode, seconds) =>
       redisConnection.set(key, value, mode, seconds),
+    eval: async (script, numberOfKeys, ...args) =>
+      Number(await redisConnection.eval(script, numberOfKeys, ...args)),
     quit: async () => {
       await redisConnection.quit().catch(() => undefined);
       redisConnection.disconnect();

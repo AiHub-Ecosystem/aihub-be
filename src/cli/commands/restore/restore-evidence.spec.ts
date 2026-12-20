@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parseRestoreBaselineText } from './restore-baseline';
+import { parseRestoreBaselineText } from './restore-baseline-parser';
 import {
   type RestoreEvidenceCliInput,
   runRestoreEvidenceCommand,
@@ -18,11 +18,11 @@ function fakeStore(
     readEvidence: async () => ({
       quota: [{ organizationId: 'org_a', month: '2026-12', count: 4 }],
       sandbox: {
-        reserved: [],
-        released: [],
-        allowance: { defaults: [], overrides: [] },
+        reserved: { total: 0, rows: [], truncated: false },
+        released: { total: 0, rows: [], truncated: false },
+        allowance: { defaults: [], overrides: [], effective: [] },
       },
-      idempotency: [],
+      idempotency: { total: 0, rows: [], truncated: false },
       usage: [],
       billing: { closures: [], adjustments: [] },
       requests: { total: 0, rows: [], truncated: false },
@@ -65,11 +65,14 @@ describe('restore:evidence', () => {
   it('captures a mode-0600 baseline atomically and reads it back', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
     const baseline = await runRestoreEvidenceCommand({
       ...BASE,
       mode: 'capture',
       restorePoint: '2026-12-20T09:00:00.000Z',
       out,
+      env: fence(marker),
       store: fakeStore(),
     });
 
@@ -95,11 +98,14 @@ describe('restore:evidence', () => {
   it('refuses check without the held fence and a matching Restore point', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
     await runRestoreEvidenceCommand({
       ...BASE,
       mode: 'capture',
       restorePoint: '2026-12-20T09:00:00.000Z',
       out,
+      env: fence(marker),
       store: fakeStore(),
     });
 
@@ -112,7 +118,6 @@ describe('restore:evidence', () => {
       }),
     ).rejects.toThrow('the restore fence does not hold');
 
-    const marker = join(dir, 'fence');
     writeFileSync(marker, 'restore_point=2026-12-20T08:00:00.000Z\n');
     await expect(
       runRestoreEvidenceCommand({
@@ -127,15 +132,17 @@ describe('restore:evidence', () => {
   it('checks under a matching fence and emits the report', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
     await runRestoreEvidenceCommand({
       ...BASE,
       mode: 'capture',
+      sourceKind: 'live',
       restorePoint: '2026-12-20T09:00:00.000Z',
       out,
+      env: fence(marker),
       store: fakeStore(),
     });
-    const marker = join(dir, 'fence');
-    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
     const lines: string[] = [];
 
     await runRestoreEvidenceCommand({
@@ -146,23 +153,28 @@ describe('restore:evidence', () => {
       store: fakeStore(),
     });
 
-    expect(lines).toEqual(['{"event":"restore_evidence_check_summary"}']);
+    expect(lines).toEqual([
+      '{"event":"restore_evidence_check_summary"}',
+      '{"event":"restore_evidence_gate","unresolved":0,"waived":0,"open":[],"cleared":true}',
+    ]);
   });
 
   it('refuses apply from a dump source until the operator acknowledges it', async () => {
     const dir = directory();
     const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
     await runRestoreEvidenceCommand({
       ...BASE,
       mode: 'capture',
       sourceKind: 'dump',
       dump: 'aihub-20261220T090000Z.dump.age',
+      scratchDatabase: 'aihub_restore',
       restorePoint: '2026-12-20T09:00:00.000Z',
       out,
-      store: fakeStore(),
+      env: fence(marker),
+      store: fakeStore({ databaseName: async () => 'aihub_restore' }),
     });
-    const marker = join(dir, 'fence');
-    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
 
     await expect(
       runRestoreEvidenceCommand({
@@ -172,7 +184,7 @@ describe('restore:evidence', () => {
         env: fence(marker),
         store: fakeStore(),
       }),
-    ).rejects.toThrow('requires live-source evidence');
+    ).rejects.toThrow('needs --acknowledge-dump-source true');
 
     const lines: string[] = [];
     await runRestoreEvidenceCommand({
@@ -189,6 +201,65 @@ describe('restore:evidence', () => {
     expect(lines).toEqual([
       expect.stringContaining('"event":"restore_evidence_weaker_source"'),
       '{"event":"restore_evidence_apply_summary"}',
+      '{"event":"restore_evidence_gate","unresolved":0,"waived":0,"open":[],"cleared":true}',
     ]);
+  });
+
+  it('keeps the gate uncleared while an unknown is neither reconciled nor waived', async () => {
+    const dir = directory();
+    const out = join(dir, 'baseline.json');
+    const marker = join(dir, 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    const store = fakeStore({
+      apply: async () => ({
+        lines: [
+          JSON.stringify({
+            event: 'restore_evidence_usage',
+            organization_id: 'org_a',
+            status: 'unknown',
+          }),
+        ],
+      }),
+    });
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'capture',
+      restorePoint: '2026-12-20T09:00:00.000Z',
+      out,
+      env: fence(marker),
+      store: fakeStore(),
+    });
+
+    const lines: string[] = [];
+    await expect(
+      runRestoreEvidenceCommand({
+        ...BASE,
+        mode: 'apply',
+        out,
+        env: fence(marker),
+        emit: (line) => lines.push(line),
+        store,
+      }),
+    ).rejects.toThrow('unresolved restore evidence remains');
+    expect(lines.at(-1)).toContain('"cleared":false');
+    expect(lines.at(-1)).toContain('"open":["restore_evidence_usage:org_a"]');
+
+    lines.length = 0;
+    await runRestoreEvidenceCommand({
+      ...BASE,
+      mode: 'apply',
+      out,
+      env: fence(marker),
+      emit: (line) => lines.push(line),
+      waiver: 'restore_evidence_usage:org_a',
+      waiverReason: 'usage window under review with #759',
+      admissionPolicy: 'admission stays closed until the usage is reconciled',
+      // The first run recorded its open unknown in the file; a waiver run
+      // reads that record again, as a real retry would.
+      store: fakeStore({
+        apply: async () => ({ lines: [] }),
+      }),
+    });
+    expect(lines.at(-1)).toContain('"cleared":true');
   });
 });

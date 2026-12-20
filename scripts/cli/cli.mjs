@@ -1775,10 +1775,8 @@ async function restoreEvidenceCommand(options) {
   const mode = capture ? 'capture' : apply ? 'apply' : 'check';
   const databaseUrl = process.env.DATABASE_URL ?? '';
   const redisUrl = process.env.REDIS_URL ?? '';
-  if (mode !== 'capture') {
-    const safety = await prepareOperatorMutation('restore:evidence', options);
-    if (safety?.previewed === true) return;
-  }
+  const safety = await prepareOperatorMutation('restore:evidence', options);
+  if (safety?.previewed === true) return;
   await runCliCommand(restoreEvidenceDescriptor, {
     databaseUrl,
     redisUrl,
@@ -1797,12 +1795,21 @@ async function restoreEvidenceCommand(options) {
         }
       : {}),
     ...(options.has('dump') ? { dump: requiredOption(options, 'dump') } : {}),
+    ...(options.has('scratch-database')
+      ? { scratchDatabase: requiredOption(options, 'scratch-database') }
+      : {}),
     acknowledgeDumpSource: booleanOption(options, 'acknowledge-dump-source'),
     ...(options.has('dump-source-reason')
       ? { dumpSourceReason: requiredOption(options, 'dump-source-reason') }
       : {}),
     ...(options.has('admission-policy')
       ? { admissionPolicy: requiredOption(options, 'admission-policy') }
+      : {}),
+    ...(options.has('waiver')
+      ? { waiver: requiredOption(options, 'waiver') }
+      : {}),
+    ...(options.has('waiver-reason')
+      ? { waiverReason: requiredOption(options, 'waiver-reason') }
       : {}),
   });
 }
@@ -2236,13 +2243,6 @@ async function billingStatementCommand(options) {
   const input = {
     databaseUrl: process.env.DATABASE_URL ?? '',
     month: requiredOption(options, 'month'),
-    ...(options.has('baseline')
-      ? {
-          baseline: await readSuppliedBaseline(
-            requiredOption(options, 'baseline'),
-          ),
-        }
-      : {}),
     ...(options.has('org')
       ? { organizationId: requiredOption(options, 'org') }
       : {}),
@@ -2252,7 +2252,16 @@ async function billingStatementCommand(options) {
     const safety = await prepareOperatorMutation('billing:statement', options);
     if (safety?.previewed === true) return;
   }
-  await runBilling(billingStatementDescriptor, input);
+  await runBilling(billingStatementDescriptor, {
+    ...input,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+          ),
+        }
+      : {}),
+  });
 }
 
 // billing:adjust --id <badj_ULID> --org <id> --month YYYY-MM --operation <id>
@@ -2279,13 +2288,6 @@ async function billingAdjustCommand(options) {
     requests: Number(rawRequests),
     reason: requiredOption(options, 'reason'),
     actor: requiredOption(options, 'actor'),
-    ...(options.has('baseline')
-      ? {
-          baseline: await readSuppliedBaseline(
-            requiredOption(options, 'baseline'),
-          ),
-        }
-      : {}),
     corrects: byIds
       ? { requestIds: listOption(options, 'request-ids', '') }
       : {
@@ -2297,7 +2299,16 @@ async function billingAdjustCommand(options) {
   };
   const safety = await prepareOperatorMutation('billing:adjust', options);
   if (safety?.previewed === true) return;
-  await runBilling(billingAdjustDescriptor, input);
+  await runBilling(billingAdjustDescriptor, {
+    ...input,
+    ...(options.has('baseline')
+      ? {
+          baseline: await readSuppliedBaseline(
+            requiredOption(options, 'baseline'),
+          ),
+        }
+      : {}),
+  });
 }
 
 async function main() {

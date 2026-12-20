@@ -4,6 +4,7 @@ import {
   type RestoreBaseline,
   compareBillingAgainstBaseline,
   refuseOnMissingBaselineRows,
+  restoreGuardRequired,
 } from '@/cli/commands/restore/restore-guard';
 import { PostgresBillingStatementRepository } from '@/modules/metering/billing/infrastructure/postgres-billing-statement.repository';
 import {
@@ -199,28 +200,49 @@ async function closed<T>(
 /**
  * The restore guard (#2440, ADR-0275) runs before any billing write: while a
  * supplied baseline has a closure or adjustment this database lost, a close
- * or adjustment could reopen a closed month or drop a credit.
+ * or adjustment could reopen a closed month or drop a credit. A close is
+ * checked per Organization under the billing lock's transaction, so RLS and a
+ * concurrent close are both seen; a read-only statement is never guarded.
  */
 async function requireBaselineRows(
   repository: BillingStatementRepositoryPort,
   baseline: RestoreBaseline | undefined,
   emit: (line: string) => void,
+  organizationIds: readonly string[],
 ): Promise<void> {
-  if (baseline === undefined) return;
+  if (baseline === undefined) {
+    // While a fence holds, a billing write without a baseline is refused: the
+    // baseline is the only account of the restore's lost window.
+    if (restoreGuardRequired()) {
+      throw new BillingStatementError(
+        'BILLING_DATABASE_FAILURE',
+        'a restore fence holds; pass --baseline so billing writes cannot hide lost rows',
+      );
+    }
+    return;
+  }
   if (repository.readBillingIdentities === undefined) {
     throw new BillingStatementError(
       'BILLING_DATABASE_FAILURE',
       'the repository cannot read billing identities for the restore guard',
     );
   }
-  refuseOnMissingBaselineRows(
-    'billing:statement',
-    compareBillingAgainstBaseline(
-      baseline,
-      await repository.readBillingIdentities(),
-    ),
-    emit,
-  );
+  for (const organizationId of organizationIds) {
+    const read = async () =>
+      (await repository.readBillingIdentities?.()) ?? {
+        closures: [],
+        adjustments: [],
+      };
+    const identities =
+      repository.inOrganizationTransaction === undefined
+        ? await read()
+        : await repository.inOrganizationTransaction(organizationId, read);
+    refuseOnMissingBaselineRows(
+      'billing:statement',
+      compareBillingAgainstBaseline(baseline, identities),
+      emit,
+    );
+  }
 }
 
 /** `billing:statement` (ADR-0097). A closed month is compared, never rewritten. */
@@ -234,7 +256,14 @@ export async function runBillingStatementCommand(
       input.databaseUrl,
       input.repository,
     );
-    await requireBaselineRows(repository, input.baseline, emit);
+    if (input.closeAs !== undefined) {
+      await requireBaselineRows(
+        repository,
+        input.baseline,
+        emit,
+        [input.organizationId ?? ''].filter((id) => id !== ''),
+      );
+    }
     const statement = await closed(repository, async () =>
       new BillingStatementService(repository).statement({
         month,
@@ -290,7 +319,9 @@ export async function runBillingAdjustCommand(
       input.databaseUrl,
       input.repository,
     );
-    await requireBaselineRows(repository, input.baseline, emit);
+    await requireBaselineRows(repository, input.baseline, emit, [
+      input.organizationId,
+    ]);
     const result = await closed(repository, async () =>
       new BillingStatementService(repository).adjust({
         id,

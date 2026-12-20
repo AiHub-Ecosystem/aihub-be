@@ -20,6 +20,7 @@ import {
 } from '@/modules/metering/billing/application/billing-statement';
 import { billableRequestSql } from '@/modules/metering/usage-recording/infrastructure/postgres/billable-request-sql';
 import type { PrismaMeteringClient } from '@/modules/metering/usage-recording/infrastructure/prisma-metering.client';
+import { organizationTransaction } from '@/modules/persistence/persistence.module';
 import { CONTROL_PLANE_TRANSACTION_OPTIONS } from '@/modules/persistence/public/prisma-transaction-options';
 import type { Prisma } from '@prisma-client/client';
 
@@ -494,6 +495,15 @@ export class PostgresBillingStatementRepository
         month: text(row['month'], 'month'),
       })),
     };
+  }
+
+  async inOrganizationTransaction<T>(
+    organizationId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return organizationTransaction(this.client, organizationId, async () =>
+      work(),
+    );
   }
 
   async close(): Promise<void> {

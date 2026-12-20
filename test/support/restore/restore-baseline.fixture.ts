@@ -23,41 +23,63 @@ export function exampleBaseline(
     },
     quota: [{ organizationId: 'org_a', month: '2026-12', count: 5 }],
     sandbox: {
-      reserved: [
-        {
-          requestId: 'req_1',
-          organizationId: 'org_a',
-          monthStart: '2026-12-01',
-          pool: 'customer',
-          status: 'reserved',
-        },
-      ],
-      released: [
-        {
-          requestId: 'req_2',
-          organizationId: 'org_a',
-          monthStart: '2026-12-01',
-          pool: 'customer',
-          status: 'released',
-        },
-      ],
+      reserved: {
+        total: 1,
+        rows: [
+          {
+            requestId: 'req_1',
+            organizationId: 'org_a',
+            monthStart: '2026-12-01',
+            pool: 'customer',
+            status: 'reserved',
+          },
+        ],
+        truncated: false,
+      },
+      released: {
+        total: 1,
+        rows: [
+          {
+            requestId: 'req_2',
+            organizationId: 'org_a',
+            monthStart: '2026-12-01',
+            pool: 'customer',
+            status: 'released',
+          },
+        ],
+        truncated: false,
+      },
       allowance: {
         defaults: [{ monthStart: '2026-12-01', allowance: 5 }],
         overrides: [
           { organizationId: 'org_a', monthStart: '2026-12-01', allowance: 2 },
         ],
+        effective: [
+          {
+            organizationId: 'org_a',
+            monthStart: '2026-12-01',
+            monthlyLimit: 2,
+            reserved: 1,
+            sharedMonthlyLimit: 500,
+            sharedReserved: 1,
+          },
+        ],
       },
     },
-    idempotency: [
-      {
-        operation: 'writing.task2.grade',
-        organizationId: 'org_a',
-        actorScope: '',
-        keySha256: 'a'.repeat(64),
-        state: 'pending',
-        expiresAt: '2026-12-20T12:00:00.000Z',
-      },
-    ],
+    idempotency: {
+      total: 1,
+      rows: [
+        {
+          operation: 'writing.task2.grade',
+          organizationId: 'org_a',
+          actorScope: '',
+          keySha256: 'a'.repeat(64),
+          state: 'pending',
+          expiresAt: '2026-12-20T12:00:00.000Z',
+        },
+      ],
+      truncated: false,
+    },
     usage: [
       {
         organizationId: 'org_a',

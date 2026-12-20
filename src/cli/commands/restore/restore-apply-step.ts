@@ -94,14 +94,28 @@ export async function performRestoreApplyStep(
         outcome: 'already_set',
       };
     }
-    // A counter is raised to the baseline, never lowered: a surviving higher
-    // value was returned above (ADR-0265).
-    await redis.set(
+    // One compare-and-set script: a counter incremented between the read above
+    // and this write is never lowered (ADR-0265).
+    const written = await redis.eval(
+      RAISE_ONLY_SCRIPT,
+      1,
       quotaKeyForMonth(step.organizationId, step.month),
       String(step.count),
-      'EX',
-      QUOTA_TTL_SECONDS,
+      String(QUOTA_TTL_SECONDS),
     );
+    if (written === 0) {
+      return {
+        kind: step.kind,
+        organization_id: step.organizationId,
+        month: step.month,
+        outcome: 'preserved',
+        current: await readCounterOrNull(
+          redis,
+          step.organizationId,
+          step.month,
+        ),
+      };
+    }
     return {
       kind: step.kind,
       organization_id: step.organizationId,
@@ -231,3 +245,11 @@ export async function performRestoreApplyStep(
     };
   });
 }
+
+// Raise-only in one script: ARGV[1]=count, ARGV[2]=ttl.
+const RAISE_ONLY_SCRIPT = `
+local current = redis.call('GET', KEYS[1])
+if current and tonumber(current) > tonumber(ARGV[1]) then return 0 end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1
+`;

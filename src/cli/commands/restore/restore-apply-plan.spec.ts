@@ -23,12 +23,12 @@ describe('planRestoreApply', () => {
       sandbox: [{ kind: 'missing_reservation', requestId: 'req_1' }],
       idempotency: [
         {
-          record: baseline.idempotency[0] as never,
+          record: baseline.idempotency.rows[0] as never,
           currentState: 'pending',
           outcome: 'expired_pending',
         },
         {
-          record: baseline.idempotency[0] as never,
+          record: baseline.idempotency.rows[0] as never,
           currentState: 'pending',
           outcome: 'unexpired_pending',
         },

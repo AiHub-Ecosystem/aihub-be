@@ -25,7 +25,9 @@ Run the recovery commands as one-off containers as in
 with the fence held for the whole sequence.
 
 1. **Fence.** `./scripts/ops/backups/restore-fence.sh fence`.
-2. **Capture the baseline before any restore.**
+2. **Capture the baseline before any restore.** Capture runs under the held
+   fence too, with the fence marker's Restore point, so traffic cannot change
+   the snapshot while it is read.
 
    ```sh
    scripts/cli/cli.mjs restore:evidence --capture --actor <you> \
@@ -35,8 +37,11 @@ with the fence held for the whole sequence.
    This writes the file atomically with mode `0600`. Keep it with the incident:
    it is operator-managed and never uploaded. When the live database or Redis
    cannot be read, restore the latest R2 dump into a scratch database and
-   capture from it instead with `--source dump --dump <object name>`; that is
-   weaker evidence and `--apply` will ask you to acknowledge it.
+   capture from it instead with `--source dump --dump <object name>
+--scratch-database <scratch db>`; the command refuses unless the connection
+   really reaches that scratch restore. That is weaker evidence, and check or
+   apply asks you to acknowledge it with `--acknowledge-dump-source true
+--dump-source-reason <why> --admission-policy <how admission is held>`.
 
 3. **Build, swap and validate.** As in `deploy-vps.md`, recording
    `restore-validate-swap --restore-point <dump stamp>`.
@@ -59,7 +64,12 @@ with the fence held for the whole sequence.
 
    Apply is ordered and retry-safe: quota, Sandbox, idempotency, then billing.
    A failure stops the later kinds and prints what already succeeded; rerun it
-   after fixing the cause, since every completed effect is skipped on retry.
+   after fixing the cause, since every completed effect is recorded in the
+   baseline and skipped on retry. To accept an unknown instead of reconciling
+   it, waive it explicitly: `--waiver <labels> --waiver-reason <text>
+--admission-policy <text>`. The `restore_evidence_gate` line is `cleared`
+   only when every unknown was reconciled or waived, and the command exits
+   non-zero otherwise.
 
 6. **Reconcile quota without lowering a surviving counter.**
 
@@ -69,7 +79,10 @@ with the fence held for the whole sequence.
 
    A `quota_reconcile_never_lower` line with `outcome: preserved` means Redis
    survived higher than the restored database and was kept;
-   `redis_count: null` means the counter was missing, not zero.
+   `redis_count: null` means the counter was missing, not zero. The raise is
+   one compare-and-set script in Redis, so an increment arriving between the
+   read and the write is never lowered; without the flag the nightly job keeps
+   its exact overwrite.
 
 7. **Record `restore-evidence`** once every unknown has either been reconciled
    or been explicitly waived with a reason and the admission policy for it:
@@ -86,20 +99,25 @@ recovery evidence. Record the actor, the reason and the admission policy.
 One JSON document, `schemaVersion: 1`, validated on read. Every section is
 required: a missing one fails instead of reading as empty.
 
-| Field                          | Holds                                                                                                                              |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `source`                       | `kind` (`live` or `dump`), the dump name for a dump source, the database, the Redis database index, who captured it and when       |
-| `restorePoint`, `window`       | The Restore point and the affected window (`from` the Restore point, `to` the capture)                                             |
-| `quota`                        | The surviving Redis counter per Organization and month                                                                             |
-| `sandbox`                      | `request_id`s `reserved` and `released`, with Organization, month and pool, and the persisted allowance `defaults` and `overrides` |
-| `idempotency`                  | Operation, Organization, actor scope, SHA-256 of the key, state and `expires_at`                                                   |
-| `usage`                        | Success and billable counts per Organization, operation and month                                                                  |
-| `billing`                      | Every closure and adjustment row                                                                                                   |
-| `requests`, `dispatchAttempts` | Bounded request and dispatch inventory (1,000 rows each) with `total` and `truncated`                                              |
+| Field                          | Holds                                                                                                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`                       | `kind` (`live` or `dump`), the dump name for a dump source, the database, the Redis database index, who captured it and when                                                       |
+| `restorePoint`, `window`       | The Restore point and the affected window (`from` the Restore point, `to` the capture)                                                                                             |
+| `quota`                        | The surviving Redis counter per Organization and month                                                                                                                             |
+| `sandbox`                      | `request_id`s `reserved` and `released`, with Organization, month and pool; the allowance `defaults` and `overrides`; and the effective limit and consumed counts per Organization |
+| `idempotency`                  | Operation, Organization, actor scope, SHA-256 of the key, state and `expires_at`                                                                                                   |
+| `usage`                        | Success and billable counts per Organization, operation and month                                                                                                                  |
+| `billing`                      | Every closure and adjustment row                                                                                                                                                   |
+| `requests`, `dispatchAttempts` | Bounded request and dispatch inventory (1,000 rows each) with `total` and `truncated`                                                                                              |
+| `operational`                  | Apply steps already done and the operator's waivers, so a retry resumes and the gate can be read later                                                                             |
 
 It holds no key, request or response body, token total, provider payload or
 credential. Reading it rejects symlinks, a non-regular file, a truncated or
 malformed document, and an unsupported schema version.
+
+The Sandbox and idempotency sections are bounded too (10,000 rows each) and
+carry their `total`. Rows beyond the bound are unknown, never absent: check
+prints `restore_evidence_baseline_truncated` with the unknown count.
 
 ## What apply does, per kind
 
@@ -111,11 +129,17 @@ malformed document, and an unsupported schema version.
 | Usage       | Nothing: no row is invented                                            | Infer provider execution, tokens, charges or cost from an absent row           |
 | Billing     | Reinsert an exact missing closure or adjustment under the billing lock | Reinsert over a month closed again with another total (conflict)               |
 
+A baseline `reserved` row that now reads `released` is listed
+(`released_after_reserved`) and the insert-if-absent recovery keeps the row's
+month and pool. Allowance defaults, overrides and per-Organization effective
+limits are compared through the admission seam and reported when lower, raised
+or unreadable; they are never silently rewritten.
+
 ## Billing guards
 
-`billing:statement`, `billing:adjust` and `usage:prune` accept `--baseline
-<path>`. With one supplied they refuse to run while a closure or adjustment of
-the baseline is missing (or a closure total changed), printing
+`billing:statement --close`, `billing:adjust` and `usage:prune` accept
+`--baseline <path>`. With one supplied they refuse to run while a closure or
+adjustment of the baseline is missing (or a closure total changed), printing
 `restore_billing_guard_missing` per row, until an operator reconciles and
 reinserts it. This means a lost closure cannot silently reopen a closed month
 and a lost credit neither disappears nor applies twice. Repeated AI execution
@@ -123,6 +147,12 @@ in the lost window is a different thing from duplicate customer collection: the
 first is a provider call that may run again, the second is money taken twice,
 and some adjustment id makes the second impossible. This source audit does not
 verify any existing payment or invoice integration.
+
+While a restore fence holds, those three writes are refused without a
+baseline: a baseline can only be captured under a fence, so the fence is
+exactly when the guard must apply. Outside a restore the guard stays opt-in, so
+the routine billing close and the daily scheduled prune keep running. A
+read-only `billing:statement` is never guarded.
 
 ## Rehearsal scenarios
 
@@ -168,7 +198,11 @@ fresh `pending` one and dispatch again. For a restored row:
   and it is not a safe instruction to dispatch again;
 - **pending and expired** past its hard deadline is marked failed by apply;
 - **completed** is preserved and replays; a provider result completed after the
-  snapshot cannot be recreated from the baseline, and it is reported unknown.
+  snapshot is printed as `completed_after_snapshot` with
+  `provider_completion_after_snapshot: true` and `response_recreated: false`:
+  the stored replay is preserved, and the result itself is never recreated from
+  the baseline. A baseline row that is `failed` now, or vice versa, is a
+  conflict left untouched.
 
 No raw submission, credential or response payload is kept as operational
 evidence. If a result is needed, the customer retries and the ordinary 24-hour

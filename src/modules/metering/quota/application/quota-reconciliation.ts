@@ -4,7 +4,7 @@ import {
   parseQuotaMonth,
   quotaPeriod,
 } from '@/modules/metering/public/quota-counter';
-import type { QuotaCounterNullableReadPort } from './quota-counter.port';
+import type { QuotaCounterRestorePort } from './quota-counter.port';
 import type {
   QuotaCounterOverwritePort,
   QuotaOrganizationSnapshot,
@@ -301,7 +301,8 @@ export class QuotaReconciliationService {
       readonly dryRun?: boolean;
       readonly driftThresholdAbs?: number;
       readonly driftThresholdFraction?: number;
-      readonly neverLower?: boolean;
+      /** The restore path's compare-and-set counter; required with neverLower. */
+      readonly restoreCounter?: QuotaCounterRestorePort;
     } = {},
   ): Promise<QuotaReconciliationSummary> {
     const target = parseTargetMonth(requestedMonth, this.now());
@@ -331,25 +332,21 @@ export class QuotaReconciliationService {
     }
 
     for (const snapshot of snapshots) {
-      if (options.neverLower === true) {
+      if (options.restoreCounter !== undefined) {
         // A restore leaves the database older than Redis: only raise a
         // counter, never lower a surviving one, and never read a missing key
         // as zero usage (ADR-0265, ADR-0275).
-        const nullable = this.counterPort as QuotaCounterOverwritePort &
-          Partial<QuotaCounterNullableReadPort>;
-        if (typeof nullable.readNullable !== 'function') {
-          throw new QuotaReconciliationReadError();
-        }
+        const restore = options.restoreCounter;
         let redisCount: number | null;
         try {
-          redisCount = await nullable.readNullable({
+          redisCount = await restore.readNullable({
             organizationId: snapshot.organizationId,
             month: target.month,
           });
         } catch {
           failRun(snapshot.organizationId);
         }
-        const outcome =
+        let outcome: 'preserved' | 'raised' =
           redisCount !== null && redisCount > snapshot.billableCount
             ? 'preserved'
             : 'raised';
@@ -359,7 +356,7 @@ export class QuotaReconciliationService {
           options.dryRun !== true
         ) {
           try {
-            await this.counterPort.overwrite({
+            outcome = await restore.raiseOnly({
               organizationId: snapshot.organizationId,
               month: target.month,
               count: snapshot.billableCount,

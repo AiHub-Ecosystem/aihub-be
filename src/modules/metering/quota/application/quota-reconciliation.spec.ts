@@ -291,7 +291,7 @@ describe('QuotaReconciliationService', () => {
       const service = new QuotaReconciliationService(source, counter, now);
 
       await service.reconcile('2026-09', (event) => events.push(event), {
-        neverLower: true,
+        restoreCounter: counter,
       });
 
       expect(counter.writes).toEqual([]);
@@ -323,7 +323,7 @@ describe('QuotaReconciliationService', () => {
       const service = new QuotaReconciliationService(source, counter, now);
 
       await service.reconcile('2026-09', () => undefined, {
-        neverLower: true,
+        restoreCounter: counter,
       });
 
       expect(counter.writes).toEqual([
@@ -351,7 +351,7 @@ describe('QuotaReconciliationService', () => {
       const service = new QuotaReconciliationService(source, counter, now);
 
       await service.reconcile('2026-09', (event) => events.push(event), {
-        neverLower: true,
+        restoreCounter: counter,
       });
 
       expect(events[0]).toMatchObject({ redisCount: null, outcome: 'raised' });

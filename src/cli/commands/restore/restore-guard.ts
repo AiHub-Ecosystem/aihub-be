@@ -1,8 +1,6 @@
-import {
-  type RestoreBaseline,
-  parseRestoreBaselineText,
-} from './restore-baseline';
-import { readSafeBaselineFile } from './restore-fence';
+import { type RestoreBaseline } from './restore-baseline';
+import { parseRestoreBaselineText } from './restore-baseline-parser';
+import { readRestoreFence, readSafeBaselineFile } from './restore-fence';
 
 export type { RestoreBaseline } from './restore-baseline';
 /**
@@ -17,6 +15,18 @@ export const RESTORE_BASELINE_GUARDED_COMMANDS = [
   'billing:adjust',
   'usage:prune',
 ] as const;
+
+/**
+ * A write is guarded whenever a restore fence holds: the baseline is the only
+ * record of what the restore lost, and none can be captured outside a fence.
+ * Outside a restore the guard stays opt-in (`--baseline`), so the routine
+ * billing close and the daily scheduled prune keep running.
+ */
+export function restoreGuardRequired(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return readRestoreFence(env) !== undefined;
+}
 
 export type RestoreBaselineGuardedCommand =
   (typeof RESTORE_BASELINE_GUARDED_COMMANDS)[number];

@@ -2,6 +2,7 @@ import { createOperatorMeteringClient } from '@/cli/clients/operator/operator-me
 import {
   compareBillingAgainstBaseline,
   refuseOnMissingBaselineRows,
+  restoreGuardRequired,
 } from '@/cli/commands/restore/restore-guard';
 import { internalError } from '@/common/errors/app-error';
 import {
@@ -197,7 +198,18 @@ async function requireBaselineRows(
   repository: UsageRetentionPort,
   emit: (line: string) => void,
 ): Promise<void> {
-  if (input.baseline === undefined) return;
+  if (input.baseline === undefined) {
+    // Under a held fence a prune without a baseline could delete the only
+    // evidence of the restore's lost window, so it is refused. Outside a
+    // restore the scheduled prune keeps running unguarded.
+    if (restoreGuardRequired()) {
+      throw new UsagePruneError(
+        'DATABASE_FAILURE',
+        'a restore fence holds; pass --baseline before pruning usage evidence',
+      );
+    }
+    return;
+  }
   if (repository.readBillingIdentities === undefined) {
     throw new UsagePruneError(
       'DATABASE_FAILURE',

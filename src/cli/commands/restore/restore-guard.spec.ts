@@ -1,7 +1,12 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
 import {
   compareBillingAgainstBaseline,
   refuseOnMissingBaselineRows,
+  restoreGuardRequired,
 } from './restore-guard';
 
 const baseline = exampleBaseline();
@@ -118,5 +123,19 @@ describe('refuseOnMissingBaselineRows', () => {
       expect.stringContaining('"event":"restore_billing_guard_missing"'),
     ]);
     expect(lines[0]).not.toContain('reason');
+  });
+});
+
+describe('restoreGuardRequired', () => {
+  it('requires the guard only while a restore fence holds', () => {
+    // Outside a restore the routine close and the daily prune keep running.
+    expect(restoreGuardRequired({ AIHUB_RESTORE_FENCE_MARKER: '' })).toBe(
+      false,
+    );
+    const marker = join(mkdtempSync(join(tmpdir(), 'restore-guard-')), 'fence');
+    writeFileSync(marker, 'restore_point=2026-12-20T09:00:00.000Z\n');
+    expect(restoreGuardRequired({ AIHUB_RESTORE_FENCE_MARKER: marker })).toBe(
+      true,
+    );
   });
 });

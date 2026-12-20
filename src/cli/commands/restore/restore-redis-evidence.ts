@@ -25,6 +25,12 @@ export interface RestoreRedisClient {
     mode: 'EX',
     seconds: number,
   ): Promise<unknown>;
+  /** Runs the raise-only compare-and-set script; apply is its only caller. */
+  eval(
+    script: string,
+    numberOfKeys: number,
+    ...args: readonly (string | number)[]
+  ): Promise<number>;
   quit(): Promise<unknown>;
 }
 

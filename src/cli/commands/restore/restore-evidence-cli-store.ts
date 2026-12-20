@@ -11,6 +11,7 @@ import {
   checkRestoreEvidence,
 } from './restore-evidence-report';
 import type {
+  RestoreApplyOptions,
   RestoreCapturedEvidence,
   RestoreEvidenceReport,
   RestoreEvidenceStore,
@@ -22,6 +23,7 @@ import {
   readRestoreUsageEvidence,
 } from './restore-postgres-evidence';
 import {
+  type RestoreSandboxComparison,
   compareIdempotency,
   compareQuota,
   compareSandbox,
@@ -100,8 +102,64 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       from: new Date(window.from),
       to: new Date(window.to),
       monthStart: monthStartOf(new Date(window.from)),
+      allowanceFor: async (organizationId) =>
+        this.input.sandbox.allowanceFor(organizationId),
     });
     return { quota, ...evidence };
+  }
+
+  /**
+   * The consumed Sandbox allowance now, per Organization the baseline saw,
+   * read through the admission seam the dispatcher uses. A month whose rows
+   * were rolled back reads lower, which is exactly the replenishment the
+   * baseline must expose before admission resumes.
+   */
+  private async allowanceConflicts(
+    baseline: RestoreBaseline,
+  ): Promise<RestoreSandboxComparison[]> {
+    const conflicts: RestoreSandboxComparison[] = [];
+    for (const row of baseline.sandbox.allowance.effective) {
+      const now = await this.input.sandbox.allowanceFor(row.organizationId);
+      if (now === null) {
+        conflicts.push({
+          kind: 'allowance_unreadable',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+        });
+        continue;
+      }
+      if (
+        now.reserved < row.reserved ||
+        now.sharedReserved < row.sharedReserved
+      ) {
+        conflicts.push({
+          kind: 'allowance_lowered',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+          baseline: row.reserved,
+          current: now.reserved,
+        });
+      }
+      if (now.sharedReserved > now.sharedMonthlyLimit) {
+        conflicts.push({
+          kind: 'shared_limit_exceeded',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+          baseline: now.sharedMonthlyLimit,
+          current: now.sharedReserved,
+        });
+      }
+      if (now.reserved > now.monthlyLimit) {
+        conflicts.push({
+          kind: 'organization_limit_exceeded',
+          organizationId: row.organizationId,
+          monthStart: row.monthStart,
+          baseline: now.monthlyLimit,
+          current: now.reserved,
+        });
+      }
+    }
+    return conflicts;
   }
 
   private async readTables(baseline: RestoreBaseline): Promise<EvidenceTables> {
@@ -135,7 +193,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       `SELECT operation, COALESCE(organization_id, '') AS organization_id,
               actor_scope,
               encode(sha256(idempotency_key::bytea), 'hex') AS key_sha256,
-              state, expires_at
+              state, expires_at, response_status
        FROM idempotency_records
        WHERE created_at >= $1 OR expires_at >= $1`,
       windowFrom,
@@ -155,7 +213,11 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
 
     const idempotency = new Map<
       string,
-      { state: 'pending' | 'completed' | 'failed'; expiresAt: Date }
+      {
+        state: 'pending' | 'completed' | 'failed';
+        expiresAt: Date;
+        responseStatus: number | null;
+      }
     >();
     for (const value of idempotencyRows) {
       if (
@@ -165,6 +227,8 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
         typeof value['actor_scope'] !== 'string' ||
         typeof value['key_sha256'] !== 'string' ||
         !(value['expires_at'] instanceof Date) ||
+        (value['response_status'] !== null &&
+          typeof value['response_status'] !== 'number') ||
         (value['state'] !== 'pending' &&
           value['state'] !== 'completed' &&
           value['state'] !== 'failed')
@@ -178,7 +242,11 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
           actorScope: value['actor_scope'],
           keySha256: value['key_sha256'],
         }),
-        { state: value['state'], expiresAt: value['expires_at'] },
+        {
+          state: value['state'],
+          expiresAt: value['expires_at'],
+          responseStatus: value['response_status'],
+        },
       );
     }
     const ids = (rows: readonly unknown[], field: string): Set<string> => {
@@ -260,6 +328,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
           released: tables.sandboxReleased,
           defaults: tables.allowanceDefaults,
           overrides: tables.allowanceOverrides,
+          allowance: await this.allowanceConflicts(baseline),
         },
         idempotency: tables.idempotency,
         usage: currentUsage,
@@ -274,13 +343,19 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
     now: Date,
   ): Promise<RestoreEvidenceReport> {
     const { state } = await this.currentState(baseline);
-    return { lines: checkRestoreEvidence(baseline, state, now).lines };
+    return {
+      lines: [
+        ...checkRestoreEvidence(baseline, state, now).lines,
+        ...boundedUnknownLines(baseline),
+      ],
+    };
   }
 
   async apply(
     baseline: RestoreBaseline,
     now: Date,
     actor: string,
+    options: RestoreApplyOptions,
   ): Promise<RestoreEvidenceReport> {
     const { tables, state } = await this.currentState(baseline);
     const identities = await readBillingIdentities(this.input.database);
@@ -296,10 +371,24 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       idempotency: compareIdempotency(baseline, tables.idempotency, now),
       billingMissing,
     });
+    const appliedSteps = new Set(baseline.operational?.appliedSteps ?? []);
 
     const lines: string[] = [];
     let stop = false;
     for (const step of steps) {
+      const label = stepLabel(step);
+      if (appliedSteps.has(label)) {
+        // A completed idempotent effect from an earlier run is skipped, so a
+        // retry resumes instead of repeating it.
+        lines.push(
+          JSON.stringify({
+            event: 'restore_evidence_apply_already_done',
+            kind: step.kind,
+            step: label,
+          }),
+        );
+        continue;
+      }
       if (stop) {
         lines.push(
           JSON.stringify({
@@ -312,6 +401,7 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       }
       try {
         const outcome = await performRestoreApplyStep(step, this.input);
+        appliedSteps.add(label);
         lines.push(
           JSON.stringify({ event: 'restore_evidence_apply', ...outcome }),
         );
@@ -330,13 +420,56 @@ export class RestoreEvidenceCliStore implements RestoreEvidenceStore {
       JSON.stringify({
         event: 'restore_evidence_apply_summary',
         restore_point: baseline.restorePoint,
-        steps: steps.length,
+        steps: appliedSteps.size,
         stopped: stop,
         actor,
+        waivers: options.waivers.length,
         usage_policy:
           'no usage row is invented; the lost window stays unknown until reconciled',
       }),
     );
     return { lines };
   }
+}
+
+/** A stable label for one idempotent effect, recorded in the baseline. */
+function stepLabel(step: ReturnType<typeof planRestoreApply>[number]): string {
+  switch (step.kind) {
+    case 'quota':
+      return `quota:${step.organizationId}:${step.month}`;
+    case 'sandbox_reservation':
+      return `sandbox:${step.reservation.requestId}`;
+    case 'idempotency_failed':
+      return `idempotency:${step.record.keySha256}`;
+    case 'billing_closure':
+      return `closure:${step.closure.organizationId}:${step.closure.month}:${step.closure.operation}`;
+    case 'billing_adjustment':
+      return `adjustment:${step.adjustment.id}`;
+  }
+}
+
+/**
+ * The rows a bounded inventory could not list: unknown, never absent, so no
+ * reader treats the baseline as complete beyond its bound.
+ */
+function boundedUnknownLines(baseline: RestoreBaseline): string[] {
+  const lines: string[] = [];
+  for (const [kind, inventory] of [
+    ['sandbox_reserved', baseline.sandbox.reserved],
+    ['sandbox_released', baseline.sandbox.released],
+    ['idempotency', baseline.idempotency],
+  ] as const) {
+    const unknown = inventory.total - inventory.rows.length;
+    if (unknown > 0) {
+      lines.push(
+        JSON.stringify({
+          event: 'restore_evidence_baseline_truncated',
+          kind,
+          unknown_rows: unknown,
+          status: 'unknown',
+        }),
+      );
+    }
+  }
+  return lines;
 }

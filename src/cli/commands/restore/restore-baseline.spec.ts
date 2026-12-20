@@ -1,10 +1,10 @@
 import { exampleBaseline } from '../../../../test/support/restore/restore-baseline.fixture';
+import { RestoreBaselineError } from './restore-baseline';
 import {
-  RestoreBaselineError,
   parseRestoreBaseline,
   parseRestoreBaselineText,
   windowFromRestorePoint,
-} from './restore-baseline';
+} from './restore-baseline-parser';
 
 /** The baseline error code a call refuses with, or `none` when it did not throw. */
 function refusal(run: () => unknown): string {
@@ -49,7 +49,10 @@ describe('parseRestoreBaseline', () => {
       refusal(() =>
         parseRestoreBaseline({
           ...baseline,
-          idempotency: [{ ...baseline.idempotency[0], keySha256: 'raw-key' }],
+          idempotency: {
+            ...baseline.idempotency,
+            rows: [{ ...baseline.idempotency.rows[0], keySha256: 'raw-key' }],
+          },
         }),
       ),
     ).toBe('RESTORE_BASELINE_INVALID');

@@ -3,19 +3,27 @@ import {
   RESTORE_BASELINE_SCHEMA_VERSION,
   type RestoreBaseline,
   type RestoreBaselineSource,
+} from './restore-baseline';
+import {
   parseRestoreBaselineText,
   windowFromRestorePoint,
-} from './restore-baseline';
+} from './restore-baseline-parser';
 import { withRestoreEvidenceStore } from './restore-evidence-runtime';
-import type {
-  RestoreEvidenceCliInput,
-  RestoreEvidenceStore,
+import {
+  type RestoreEvidenceCliInput,
+  RestoreEvidenceGateError,
+  type RestoreEvidenceStore,
 } from './restore-evidence-store';
 import {
   readSafeBaselineFile,
   requireHeldFence,
   writeAtomicBaseline,
 } from './restore-fence';
+import {
+  type RestoreWaiver,
+  evaluateRestoreGate,
+  operationalEvidence,
+} from './restore-gate';
 
 /**
  * `restore:evidence` (#2440, ADR-0265, ADR-0275): one command with three
@@ -95,8 +103,33 @@ async function runWithStore(
 ): Promise<RestoreBaseline> {
   if (input.mode === 'capture') {
     const point = restorePoint(input.restorePoint);
+    // ADR-0273: capture also runs under the held fence with the marker's
+    // Restore point, so traffic or a restore cannot change the snapshot.
+    requireHeldFence(input.env ?? process.env, point);
     const capturedAt = now();
     const database = await store.databaseName();
+    // A dump-sourced baseline is only honest when it read the scratch restore
+    // of that dump, named explicitly, and not the live target.
+    if (input.sourceKind === 'dump') {
+      const scratch = input.scratchDatabase?.trim() ?? '';
+      if (scratch === '') {
+        throw internalError(
+          '--source dump requires --scratch-database naming the restored scratch database',
+        );
+      }
+      // The connection must reach the named scratch restore and nothing else:
+      // a live database is never called a dump source.
+      if (database !== scratch) {
+        throw internalError(
+          'DATABASE_URL does not point at --scratch-database; restore the dump there and point the container at it',
+        );
+      }
+      if (!/restore|scratch/i.test(database)) {
+        throw internalError(
+          '--scratch-database must be a restore or scratch database, not a live one',
+        );
+      }
+    }
     const evidence = await store.readEvidence(
       windowFromRestorePoint(point, capturedAt.toISOString()),
     );
@@ -142,22 +175,20 @@ async function runWithStore(
   }
   const baseline = parseRestoreBaselineText(readSafeBaselineFile(path));
   requireHeldFence(input.env ?? process.env, baseline.restorePoint);
-  if (
-    input.mode === 'apply' &&
-    baseline.source.kind === 'dump' &&
-    input.acknowledgeDumpSource !== true
-  ) {
-    throw internalError(
-      '--apply requires live-source evidence unless --acknowledge-dump-source true names a reason and admission policy',
-    );
-  }
-  if (input.mode === 'apply' && baseline.source.kind === 'dump') {
+  if (baseline.source.kind === 'dump') {
+    // A dump-sourced baseline only inspects evidence; using it to clear the
+    // gate needs the operator's explicit acknowledgement of the weaker source.
+    if (input.acknowledgeDumpSource !== true) {
+      throw internalError(
+        'a dump-sourced baseline needs --acknowledge-dump-source true with --dump-source-reason and --admission-policy',
+      );
+    }
     if (
       (input.dumpSourceReason?.trim() ?? '') === '' ||
       (input.admissionPolicy?.trim() ?? '') === ''
     ) {
       throw internalError(
-        'a dump-sourced apply requires --dump-source-reason and --admission-policy',
+        'a dump-sourced baseline requires --dump-source-reason and --admission-policy',
       );
     }
     emit(
@@ -173,12 +204,142 @@ async function runWithStore(
   }
 
   if (input.mode === 'check') {
-    const report = await store.check(baseline, now());
+    const checkedAt = now();
+    const report = await store.check(baseline, checkedAt);
     for (const line of report.lines) emit(line);
+    emitGate(baseline, report.lines, emit);
     return baseline;
   }
 
-  const report = await store.apply(baseline, now(), actor);
+  const appliedAt = now();
+  const report = await store.apply(baseline, appliedAt, actor, {
+    waivers: requestedWaivers(input, actor, appliedAt),
+  });
   for (const line of report.lines) emit(line);
+  const gate = emitGate(baseline, report.lines, emit);
+  // Record what this run settled, so a retry resumes instead of repeating.
+  writeAtomicBaseline({
+    path,
+    content: `${JSON.stringify(
+      {
+        ...baseline,
+        operational: operationalEvidence(baseline, {
+          appliedSteps: report.lines
+            .map((line) => appliedStepLabel(line))
+            .filter((label): label is string => label !== undefined),
+        }),
+      },
+      null,
+      2,
+    )}\n`,
+  });
+  if (!gate.cleared) {
+    throw new RestoreEvidenceGateError(gate.open);
+  }
   return baseline;
+}
+
+/**
+ * Evaluates the gate over the unknowns a report printed and emits one line.
+ * A waiver clears its own label; the returned summary is what apply checks
+ * before it may claim the gate is cleared.
+ */
+function emitGate(
+  baseline: RestoreBaseline,
+  lines: readonly string[],
+  emit: (line: string) => void,
+): ReturnType<typeof evaluateRestoreGate> {
+  const gate = evaluateRestoreGate(
+    baseline,
+    lines
+      .map((line) => unknownLabel(line))
+      .filter((label): label is string => label !== undefined),
+  );
+  emit(
+    JSON.stringify({
+      event: 'restore_evidence_gate',
+      unresolved: gate.unresolved.length,
+      waived: gate.waived.length,
+      open: gate.open,
+      cleared: gate.cleared,
+    }),
+  );
+  return gate;
+}
+
+/**
+ * `--waiver <labels> --waiver-reason <text> --admission-policy <text>`: the
+ * operator's explicit decision for each unknown, recorded in the baseline.
+ */
+function requestedWaivers(
+  input: RestoreEvidenceCliInput,
+  actor: string,
+  at: Date,
+): readonly RestoreWaiver[] {
+  const labels = (input.waiver ?? '')
+    .split(',')
+    .filter((label) => label !== '');
+  if (labels.length === 0) return [];
+  const reason = input.waiverReason?.trim() ?? '';
+  const admissionPolicy = input.admissionPolicy?.trim() ?? '';
+  if (reason === '' || admissionPolicy === '') {
+    throw internalError(
+      '--waiver requires --waiver-reason and --admission-policy',
+    );
+  }
+  const waivedAt = at.toISOString();
+  return labels.map((unknown) => ({
+    unknown,
+    actor,
+    reason,
+    admissionPolicy,
+    at: waivedAt,
+  }));
+}
+
+/** The unknown label a report line carries, for the gate. */
+function unknownLabel(line: string): string | undefined {
+  const record = jsonRecord(line);
+  if (
+    record === undefined ||
+    (record['status'] !== 'unknown' && record['unknown'] !== true)
+  ) {
+    return undefined;
+  }
+  return label(record, record['kind'] ?? record['event'] ?? record['outcome']);
+}
+
+function appliedStepLabel(line: string): string | undefined {
+  const record = jsonRecord(line);
+  if (record?.['event'] !== 'restore_evidence_apply') {
+    return undefined;
+  }
+  return label(
+    record,
+    record['kind'],
+    record['request_id'] ??
+      record['id'] ??
+      record['operation'] ??
+      record['month'],
+  );
+}
+
+function label(
+  record: Record<string, unknown>,
+  kind: unknown,
+  id: unknown = record['request_id'] ??
+    record['organization_id'] ??
+    record['id'] ??
+    record['key_sha256'],
+): string | undefined {
+  return typeof kind === 'string'
+    ? `${kind}${typeof id === 'string' ? `:${id}` : ''}`
+    : undefined;
+}
+
+function jsonRecord(line: string): Record<string, unknown> | undefined {
+  const value: unknown = JSON.parse(line);
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
 }

@@ -74,7 +74,7 @@ export function planRestoreApply(
   }
 
   const reservations = new Map(
-    baseline.sandbox.reserved.map((row) => [row.requestId, row]),
+    baseline.sandbox.reserved.rows.map((row) => [row.requestId, row]),
   );
   for (const difference of input.sandbox) {
     if (

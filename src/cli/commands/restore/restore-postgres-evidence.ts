@@ -3,13 +3,13 @@ import { isRecord } from '@/common/is-record';
 import { asDate } from '@/common/postgres/row-readers';
 import {
   RESTORE_BASELINE_LIMITS,
+  type RestoreAllowanceEvidence,
   type RestoreBillingAdjustment,
   type RestoreBillingClosure,
   type RestoreDispatchInventoryRow,
   type RestoreIdempotencyRecord,
   type RestoreInventory,
   type RestoreRequestInventoryRow,
-  type RestoreSandboxAllowance,
   type RestoreSandboxReservation,
   type RestoreUsageCount,
 } from './restore-baseline';
@@ -23,6 +23,28 @@ export interface RestoreQueryClient {
   $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
   /** For statements whose only result is PostgreSQL's `void` (a lock). */
   $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
+}
+
+/** The admission budget seam: what one Organization's allowance reads as. */
+export type RestoreAllowanceReader = (organizationId: string) => Promise<{
+  readonly monthlyLimit: number;
+  readonly reserved: number;
+  readonly sharedMonthlyLimit: number;
+  readonly sharedReserved: number;
+} | null>;
+
+async function readEffectiveAllowances(
+  allowanceFor: RestoreAllowanceReader,
+  organizationIds: readonly string[],
+  monthStart: string,
+): Promise<RestoreAllowanceEvidence['effective']> {
+  const effective: RestoreAllowanceEvidence['effective'][number][] = [];
+  for (const organizationId of organizationIds) {
+    const snapshot = await allowanceFor(organizationId);
+    if (snapshot === null) continue;
+    effective.push({ organizationId, monthStart, ...snapshot });
+  }
+  return effective;
 }
 
 const USAGE_COUNTS_SQL = `
@@ -74,6 +96,19 @@ const SANDBOX_RESERVATIONS_SQL = `
   LIMIT $2
 `;
 
+const SANDBOX_RESERVATIONS_TOTAL_SQL = `
+  SELECT COUNT(*)::bigint AS total
+  FROM sandbox_dispatch_reservations
+  WHERE month_start >= $1::date
+`;
+
+const SANDBOX_RESERVATION_ORGANIZATIONS_SQL = `
+  SELECT DISTINCT organization_id
+  FROM sandbox_dispatch_reservations
+  WHERE month_start >= $1::date
+  ORDER BY organization_id
+`;
+
 const SANDBOX_ALLOWANCE_SQL = `
   SELECT month_start::text AS month_start, allowance
   FROM sandbox_allowance_defaults
@@ -93,6 +128,12 @@ const IDEMPOTENCY_SQL = `
   WHERE created_at >= $1 OR expires_at >= $1
   ORDER BY organization_id, operation, actor_scope, key_sha256
   LIMIT $2
+`;
+
+const IDEMPOTENCY_TOTAL_SQL = `
+  SELECT COUNT(*)::bigint AS total
+  FROM idempotency_records
+  WHERE created_at >= $1 OR expires_at >= $1
 `;
 
 const BILLING_CLOSURES_SQL = `
@@ -117,11 +158,11 @@ export interface RestoreUsageEvidence {
   readonly requests: RestoreInventory<RestoreRequestInventoryRow>;
   readonly dispatchAttempts: RestoreInventory<RestoreDispatchInventoryRow>;
   readonly sandbox: {
-    readonly reserved: readonly RestoreSandboxReservation[];
-    readonly released: readonly RestoreSandboxReservation[];
-    readonly allowance: RestoreSandboxAllowance;
+    readonly reserved: RestoreInventory<RestoreSandboxReservation>;
+    readonly released: RestoreInventory<RestoreSandboxReservation>;
+    readonly allowance: RestoreAllowanceEvidence;
   };
-  readonly idempotency: readonly RestoreIdempotencyRecord[];
+  readonly idempotency: RestoreInventory<RestoreIdempotencyRecord>;
   readonly billing: {
     readonly closures: readonly RestoreBillingClosure[];
     readonly adjustments: readonly RestoreBillingAdjustment[];
@@ -183,9 +224,11 @@ export async function readRestoreUsageEvidence(
     readonly from: Date;
     readonly to: Date;
     readonly monthStart: string;
+    /** The admission budget seam, for the effective allowance snapshot. */
+    readonly allowanceFor?: RestoreAllowanceReader;
   },
 ): Promise<RestoreUsageEvidence> {
-  const { from, to, monthStart } = input;
+  const { from, to, monthStart, allowanceFor } = input;
 
   const usageRows = await client.$queryRawUnsafe<readonly unknown[]>(
     USAGE_COUNTS_SQL,
@@ -276,6 +319,18 @@ export async function readRestoreUsageEvidence(
     monthStart,
     RESTORE_BASELINE_LIMITS.sandboxReservations,
   );
+  const sandboxTotal = count(
+    row(
+      (
+        await client.$queryRawUnsafe<readonly unknown[]>(
+          SANDBOX_RESERVATIONS_TOTAL_SQL,
+          monthStart,
+        )
+      )[0],
+      'total',
+    )['total'],
+    'total',
+  );
   const sandboxRowsParsed = sandboxRows.map((value) => {
     const entry = row(value, 'sandbox');
     const status = text(entry['status'], 'status');
@@ -290,6 +345,14 @@ export async function readRestoreUsageEvidence(
       status,
     } satisfies RestoreSandboxReservation;
   });
+  const reservationOrganizations = (
+    await client.$queryRawUnsafe<readonly unknown[]>(
+      SANDBOX_RESERVATION_ORGANIZATIONS_SQL,
+      monthStart,
+    )
+  ).map((value) =>
+    text(row(value, 'sandbox')['organization_id'], 'organization_id'),
+  );
 
   // A limit whose month rows were rolled back is a replenished allowance, so
   // the policy itself is evidence: the latest default and every override.
@@ -299,7 +362,7 @@ export async function readRestoreUsageEvidence(
   const overrideRows = await client.$queryRawUnsafe<readonly unknown[]>(
     SANDBOX_OVERRIDES_SQL,
   );
-  const allowance: RestoreSandboxAllowance = {
+  const allowance: RestoreAllowanceEvidence = {
     defaults: allowanceRows.map((value) => {
       const entry = row(value, 'sandbox.allowance.defaults');
       return {
@@ -315,6 +378,16 @@ export async function readRestoreUsageEvidence(
         allowance: count(entry['allowance'], 'allowance'),
       };
     }),
+    // The effective limit and consumed counts per Organization, read through
+    // the admission seam so a rolled-back month or a raised limit is visible.
+    effective:
+      allowanceFor === undefined
+        ? []
+        : await readEffectiveAllowances(
+            allowanceFor,
+            reservationOrganizations,
+            monthStart,
+          ),
   };
 
   const idempotencyRows = await client.$queryRawUnsafe<readonly unknown[]>(
@@ -322,7 +395,19 @@ export async function readRestoreUsageEvidence(
     from,
     RESTORE_BASELINE_LIMITS.idempotencyRecords,
   );
-  const idempotency = idempotencyRows.map((value) => {
+  const idempotencyTotal = count(
+    row(
+      (
+        await client.$queryRawUnsafe<readonly unknown[]>(
+          IDEMPOTENCY_TOTAL_SQL,
+          from,
+        )
+      )[0],
+      'total',
+    )['total'],
+    'total',
+  );
+  const idempotencyRowsParsed = idempotencyRows.map((value) => {
     const entry = row(value, 'idempotency');
     const state = text(entry['state'], 'state');
     if (state !== 'pending' && state !== 'completed' && state !== 'failed') {
@@ -339,6 +424,11 @@ export async function readRestoreUsageEvidence(
       expiresAt: iso(entry['expires_at'], 'expires_at'),
     } satisfies RestoreIdempotencyRecord;
   });
+  const idempotency: RestoreInventory<RestoreIdempotencyRecord> = {
+    total: idempotencyTotal,
+    rows: idempotencyRowsParsed,
+    truncated: idempotencyRowsParsed.length < idempotencyTotal,
+  };
 
   const closureRows =
     await client.$queryRawUnsafe<readonly unknown[]>(BILLING_CLOSURES_SQL);
@@ -389,12 +479,18 @@ export async function readRestoreUsageEvidence(
     requests,
     dispatchAttempts,
     sandbox: {
-      reserved: sandboxRowsParsed.filter(
-        (entry) => entry.status === 'reserved',
-      ),
-      released: sandboxRowsParsed.filter(
-        (entry) => entry.status === 'released',
-      ),
+      reserved: {
+        total: sandboxRowsParsed.filter((entry) => entry.status === 'reserved')
+          .length,
+        rows: sandboxRowsParsed.filter((entry) => entry.status === 'reserved'),
+        truncated: sandboxRowsParsed.length < sandboxTotal,
+      },
+      released: {
+        total: sandboxRowsParsed.filter((entry) => entry.status === 'released')
+          .length,
+        rows: sandboxRowsParsed.filter((entry) => entry.status === 'released'),
+        truncated: sandboxRowsParsed.length < sandboxTotal,
+      },
       allowance,
     },
     idempotency,

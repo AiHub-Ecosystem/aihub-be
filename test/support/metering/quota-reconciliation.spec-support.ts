@@ -48,6 +48,17 @@ export class FakeCounter implements QuotaCounterOverwritePort {
       request.count,
     );
   }
+
+  /** Mirrors the store's compare-and-set: never lowers a higher value. */
+  async raiseOnly(
+    request: QuotaCounterOverwriteRequest,
+  ): Promise<'raised' | 'preserved'> {
+    const key = `${request.organizationId}:${request.month}`;
+    const current = this.values.get(key);
+    if (current !== undefined && current > request.count) return 'preserved';
+    await this.overwrite(request);
+    return 'raised';
+  }
 }
 
 export const currentMonth = new Date('2026-09-16T21:00:00.000Z');

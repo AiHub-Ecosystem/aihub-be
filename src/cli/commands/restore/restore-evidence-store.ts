@@ -2,6 +2,7 @@ import type {
   RestoreBaseline,
   RestoreBaselineWindow,
 } from './restore-baseline';
+import type { RestoreWaiver } from './restore-gate';
 
 /** The three modes; `check` is the default. */
 export type RestoreEvidenceMode = 'capture' | 'check' | 'apply';
@@ -18,10 +19,15 @@ export interface RestoreEvidenceCliInput {
   readonly restorePoint?: string;
   readonly sourceKind?: 'live' | 'dump';
   readonly dump?: string;
+  /** The scratch database the dump was restored into, for a dump source. */
+  readonly scratchDatabase?: string;
   /** The operator's explicit acceptance of dump-sourced evidence for apply. */
   readonly acknowledgeDumpSource?: boolean;
   readonly dumpSourceReason?: string;
   readonly admissionPolicy?: string;
+  /** Unknown labels to waive, comma separated; needs a reason and policy. */
+  readonly waiver?: string;
+  readonly waiverReason?: string;
   readonly store?: RestoreEvidenceStore;
   readonly env?: NodeJS.ProcessEnv;
   readonly emit?: (line: string) => void;
@@ -43,6 +49,10 @@ export interface RestoreEvidenceReport {
   readonly lines: readonly string[];
 }
 
+export interface RestoreApplyOptions {
+  readonly waivers: readonly RestoreWaiver[];
+}
+
 /**
  * The seams `restore:evidence` runs against. The CLI implementation binds
  * PostgreSQL, Redis and the Sandbox budget; a spec binds fakes with the same
@@ -57,5 +67,16 @@ export interface RestoreEvidenceStore {
     baseline: RestoreBaseline,
     now: Date,
     actor: string,
+    options: RestoreApplyOptions,
   ): Promise<RestoreEvidenceReport>;
+}
+
+/** An unknown neither reconciled nor waived leaves the gate uncleared. */
+export class RestoreEvidenceGateError extends Error {
+  constructor(readonly open: readonly string[]) {
+    super(
+      'unresolved restore evidence remains; reconcile it or waive it with a reason and admission policy',
+    );
+    this.name = 'RestoreEvidenceGateError';
+  }
 }

@@ -234,6 +234,14 @@ export interface BillingStatementRepositoryPort {
    * the command fails closed when a baseline is supplied and it is absent.
    */
   readBillingIdentities?(): Promise<BillingIdentities>;
+  /**
+   * Runs a read in the Organization transaction seam, so it sees what RLS
+   * lets that Organization see (#785, ADR-0109). Optional for a double.
+   */
+  inOrganizationTransaction?<T>(
+    organizationId: string,
+    work: () => Promise<T>,
+  ): Promise<T>;
   close?(): Promise<void>;
 }
 
