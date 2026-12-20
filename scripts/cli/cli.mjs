@@ -3,33 +3,8 @@ import { readFile } from 'node:fs/promises';
 import process, { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { ulid } from 'ulid';
 import { avatarSweepExitCode } from './avatar-sweep-exit-code.cjs';
 
-// The credential format is owned by the identity domain so that this CLI and
-// the self-service endpoint cannot drift apart in prefix, entropy, or hashing.
-const apiKeyModule = new URL(
-  '../../dist/modules/identity/api-keys/application/organization-api-key-generator.js',
-  import.meta.url,
-);
-
-async function loadApiKeyGenerator() {
-  if (!existsSync(apiKeyModule)) {
-    throw new Error(
-      'The API key generator is unavailable. Run "bun run build" before "key:create".',
-    );
-  }
-
-  const module = /** @type {ApiKeyGeneratorModule} */ (
-    await import(apiKeyModule.href)
-  );
-  const generateApiKey =
-    module.generateApiKey ?? module.default?.generateApiKey;
-  if (typeof generateApiKey !== 'function') {
-    throw new Error('The API key generator is unavailable.');
-  }
-  return generateApiKey;
-}
 const IDENTITY_CONFIG_ALGORITHMS = new Set(['RS256', 'ES256']);
 const MAX_ASSERTION_TTL_SECONDS = 3600;
 const PRIVATE_JWK_MEMBERS = new Set([
@@ -74,9 +49,6 @@ import {
 /** @typedef {{database: string; host: string | null; port: number | null; database_now: Date}} OperatorDatabaseRow */
 /** @typedef {import('./load-cli-runner.d.cts').CliRunner} CliRunner */
 /** @template {CliRunner} T @typedef {import('./load-cli-runner.d.cts').CliRunnerDescriptor<T>} CliRunnerDescriptor */
-/** @typedef {import('../../src/modules/identity/api-keys/domain/api-key.ts').GeneratedApiKey} GeneratedApiKey */
-/** @typedef {(id: string, environment?: string) => GeneratedApiKey} ApiKeyGenerator */
-/** @typedef {{generateApiKey?: ApiKeyGenerator; default?: {generateApiKey?: ApiKeyGenerator}}} ApiKeyGeneratorModule */
 /** @param {string} name @param {string} exportName @param {string} unavailableMessage */
 function cliRunnerDescriptor(name, exportName, unavailableMessage) {
   return {
@@ -964,8 +936,8 @@ async function createOrganization(options) {
 
 // Operator key issuance and revocation record an Organization Audit Event, so
 // both need `--actor`: the operator's own AIHUB User Account (ADR-0044). The
-// raw key is generated here and handed to the runner, which prints it after
-// commit; stdout stays exactly the raw key because `demo-bootstrap` captures it.
+// runner mints the raw key and prints it after commit; stdout stays exactly the
+// raw key because `demo-bootstrap` captures it.
 /** @returns {string} */
 function controlPlaneDatabaseUrl() {
   const explicit = process.env.CONTROL_PLANE_DATABASE_URL?.trim();
@@ -1135,22 +1107,13 @@ async function createKey(options) {
   const safety = await prepareOperatorMutation('key:create', options);
   if (safety?.previewed === true) return;
 
-  const generateApiKey = await loadApiKeyGenerator();
-  const generated = generateApiKey(`ak_${ulid()}`, environment);
-
   const outcome = await runCreateOperatorApiKey({
     databaseUrl: controlPlaneDatabaseUrl(),
     organizationId,
     actorUsername,
-    credential: {
-      id: generated.id,
-      hash: generated.hash,
-      prefix: generated.prefix,
-      raw: generated.raw,
-    },
+    environment,
     name,
     scopes,
-    allowedEnvironments: [environment],
     internal,
   });
   if (outcome !== 'created') {

@@ -60,15 +60,15 @@ function create(
     databaseUrl: 'postgres://unused',
     organizationId: 'org_acme',
     actorUsername: 'aihub-ops-alice',
-    credential: {
+    environment: 'production',
+    generate: () => ({
       id: 'ak_01',
       hash: 'f'.repeat(64),
       prefix: 'aih_live_abcd',
       raw: 'aih_live_abcd_SECRET',
-    },
+    }),
     name: 'Prod backend',
     scopes: ['writing.grade'],
-    allowedEnvironments: ['production'],
     repository,
     print: (line) => printed.push(line),
     emit: (line) => lines.push(line),

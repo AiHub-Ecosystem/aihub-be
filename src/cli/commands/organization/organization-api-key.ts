@@ -1,3 +1,5 @@
+import { ulid } from 'ulid';
+
 import { createOperatorIdentityClient } from '@/cli/clients/operator/operator-identity-client';
 import { purgeApiKeyCache } from '@/cli/clients/runtime/cli-redis';
 import { runOperatorCommand } from '@/cli/shared/operator-command-context';
@@ -8,27 +10,21 @@ import type {
   RevokeOperatorApiKeyResult,
 } from '@/modules/identity/api-keys/application/operator-api-key.port';
 import { PostgresOperatorApiKeyRepository } from '@/modules/identity/api-keys/infrastructure/postgres-operator-api-key.repository';
+import {
+  type GeneratedApiKey,
+  generateApiKey,
+} from '@/modules/identity/public/api-key-generator';
 import type { OperatorRedisFailurePort } from '@/modules/identity/shared/application/operator-redis-failure.port';
-
-/**
- * A credential `scripts/cli/cli.mjs` already generated. The raw value is carried
- * only to be printed after commit; it never reaches the repository.
- */
-export interface GeneratedApiKeyCredential {
-  readonly id: string;
-  readonly hash: string;
-  readonly prefix: string;
-  readonly raw: string;
-}
 
 export interface CreateOperatorApiKeyCliInput {
   readonly databaseUrl: string;
   readonly organizationId: string;
   readonly actorUsername: string;
-  readonly credential: GeneratedApiKeyCredential;
+  readonly environment: string;
+  /** Injected by specs so the minted credential is deterministic. */
+  readonly generate?: (id: string, environment?: string) => GeneratedApiKey;
   readonly name: string;
   readonly scopes: readonly string[];
-  readonly allowedEnvironments: readonly string[];
   readonly internal?: boolean;
   readonly repository?: OperatorApiKeyPort;
   /** The raw key, on stdout: `demo-bootstrap` captures it from there. */
@@ -78,6 +74,12 @@ export async function runCreateOperatorApiKeyCommand(
   const print = input.print ?? console.log;
   const emit = input.emit ?? console.error;
   const repository = await openRepository(input.databaseUrl, input.repository);
+  // The credential format is owned by Identity so the operator CLI and the
+  // self-service endpoint cannot drift apart in prefix, entropy or hashing.
+  const generated = (input.generate ?? generateApiKey)(
+    `ak_${ulid()}`,
+    input.environment,
+  );
   const { result } = await runOperatorCommand(
     repository,
     input.now,
@@ -85,12 +87,12 @@ export async function runCreateOperatorApiKeyCommand(
       repository.createApiKey({
         organizationId: input.organizationId,
         actorUsername: input.actorUsername,
-        apiKeyId: input.credential.id,
-        keyHash: input.credential.hash,
-        keyPrefix: input.credential.prefix,
+        apiKeyId: generated.id,
+        keyHash: generated.hash,
+        keyPrefix: generated.prefix,
         name: input.name,
         scopes: input.scopes,
-        allowedEnvironments: input.allowedEnvironments,
+        allowedEnvironments: [input.environment],
         ...(input.internal === true ? { internal: true } : {}),
         requestId,
         occurredAt,
@@ -104,7 +106,7 @@ export async function runCreateOperatorApiKeyCommand(
       `Organization ${input.organizationId} was not found or is not active.`,
     );
   } else {
-    print(input.credential.raw);
+    print(generated.raw);
   }
   return result.kind;
 }
