@@ -29,6 +29,12 @@ The Vault credential held by an operator session while provisioning runtime
 secrets. It authorizes provisioning commands and is distinct from a **Secret ID**.
 _Avoid_: Agent token, wrapping token
 
+**Web Session client secret**:
+A static credential a Customer Web BFF sends on Web Session routes to prove its
+Runtime tier to AIHUB. Each Runtime tier has its own value. It is separate from
+the browser's **Web Session**, the User Access JWT and the Vault **Secret ID**.
+_Avoid_: browser session secret, Web Session token
+
 **Business module**:
 A capability area of the application under `src/modules`: auth, avatar,
 content-proxy, gateway, idempotency, identity, metering, persistence, secrets,

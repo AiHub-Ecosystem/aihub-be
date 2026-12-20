@@ -118,6 +118,14 @@ base64 alphabet:
 Generate it with
 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`.
 
+Each Deployment secret realm has its own `web-session` value
+([ADR-0273](../../docs/adr/0273-sandbox-web-session-client-secret-is-tier-specific.md),
+amending ADR-0244 decision 6). The Sandbox value must differ from Production's
+and is also configured in the separate `frontend-sandbox` service's host secret
+file. The helper already writes the `web-session` bundle for the selected
+environment, so #2375 is a data cutover: provision the distinct Sandbox KV
+value and the matching BFF host secret in one window.
+
 Every value in a bundle file is a string. In `email-outbox.json` that includes
 `keys`, which is a JSON object **encoded as a string**, mapping each key id to 32
 random bytes in base64. The template inserts that string into the rendered
