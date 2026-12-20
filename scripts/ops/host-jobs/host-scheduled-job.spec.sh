@@ -96,10 +96,23 @@ cp "$repository_root/scripts/ops/host-jobs/finish-host-jobs.sh" \
   "$app_dir/scripts/ops/host-jobs/"
 cp "$repository_root/ops/host-jobs/aihub.crontab" \
   "$app_dir/.aihub-host-jobs-candidate/aihub.crontab"
+mkdir -p "$app_dir/scripts/ops/backups"
 chmod 755 "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" \
   "$app_dir/scripts/ops/logs/prune-deploy-log-snapshots.sh" \
   "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
   "$app_dir/scripts/ops/host-jobs/finish-host-jobs.sh"
+
+# The backup catch-up after an install or restore (#2451): it receives the
+# post-restore marker only from the Restore fence's lift, and its failure is
+# reported without undoing the committed schedule.
+cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "$*" "${AIHUB_BACKUP_POST_RESTORE:-}" >>"$FAKE_BACKUP_CALLS"
+[[ -z "${FAKE_BACKUP_FAIL:-}" ]] || exit 1
+STUB
+chmod 755 "$app_dir/scripts/ops/backups/backup-postgres.sh"
+export FAKE_BACKUP_CALLS="$test_root/backup-calls"
+: >"$FAKE_BACKUP_CALLS"
 
 cat >"$app_dir/scripts/ops/blue-green/blue-green-host.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -534,6 +547,9 @@ assert_not_contains "$test_root/install-crontab-failed.out" 'scheduled host job 
 FAKE_EXPECT_SUSPENDED_CRON=true APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
 assert_contains "$app_dir/scripts/ops/host-jobs/host-scheduled-job.sh" 'CONTAINER_CLI'
 assert_contains "$app_dir/ops/host-jobs/aihub.crontab" 'BEGIN AIHUB MANAGED JOBS'
+# A successful install asks the backup for one catch-up, which decides
+# freshness itself under the backup lock.
+: >"$FAKE_BACKUP_CALLS"
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh"
 assert_contains "$FAKE_CRONTAB_FILE" '/home/operator/wispace-vault/snapshot.sh'
 assert_contains "$FAKE_CRONTAB_FILE" "host-scheduled-job.sh' avatar-sweep"
@@ -549,6 +565,19 @@ assert_not_contains "$FAKE_CRONTAB_FILE" 'aihub-avatar-sweep.sh'
 [[ "$(grep -c 'host-scheduled-job.sh' "$FAKE_CRONTAB_FILE")" == 11 ]]
 # A second install keeps one separator line instead of adding another.
 [[ "$(grep -c '^$' "$FAKE_CRONTAB_FILE")" == 1 ]]
+assert_contains "$FAKE_BACKUP_CALLS" 'catch-up '
+assert_not_contains "$FAKE_BACKUP_CALLS" 'catch-up 1'
+
+# A stale catch-up that fails is reported while the schedule stays installed.
+: >"$FAKE_BACKUP_CALLS"
+set +e
+FAKE_BACKUP_FAIL=1 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" \
+  >"$test_root/install-catch-up-failed.out" 2>&1
+install_status=$?
+set -e
+[[ "$install_status" == 0 ]]
+assert_contains "$test_root/install-catch-up-failed.out" 'backup catch-up failed'
+assert_contains "$FAKE_CRONTAB_FILE" 'BEGIN AIHUB MANAGED JOBS'
 
 cp "$FAKE_CRONTAB_FILE" "$test_root/crontab.before-suspend"
 printf '1\n' >"$FAKE_PGREP_REMAINING_FILE"
@@ -596,6 +625,16 @@ assert_contains "$FAKE_CRONTAB_FILE" '# BEGIN AIHUB MANAGED JOBS'
 APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
 cmp -s "$test_root/crontab.before-suspend" "$FAKE_CRONTAB_FILE"
 [[ ! -e "$app_dir/.aihub-host-jobs-state" ]]
+# A plain restore runs the catch-up, but the restore after a fence lift does
+# not: lift takes its own mandatory backup (#2451 story 38).
+: >"$FAKE_BACKUP_CALLS"
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
+[[ "$(grep -c '^catch-up $' "$FAKE_BACKUP_CALLS")" == 1 ]]
+APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" suspend
+AIHUB_BACKUP_POST_RESTORE=1 APP_DIR="$app_dir" \
+  bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" restore
+[[ "$(grep -c '^catch-up $' "$FAKE_BACKUP_CALLS")" == 1 ]]
 
 # A backup already running at pause time must finish before suspend returns.
 backup_active="$test_root/backup-active"
@@ -711,4 +750,4 @@ APP_DIR="$app_dir" bash "$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" su
 assert_contains "$test_root/fence-suspend.out" 'suspended and drained'
 rm "$app_dir/.aihub-restore-fence"
 
-printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore, restore fence\n'
+printf 'host installer test passed: smoke rollback, schedule suspend/drain/restore, backup catch-up, restore fence\n'

@@ -176,6 +176,9 @@ drain_host_jobs() {
 run_backup_catch_up() {
   local backup="$APP_DIR/scripts/ops/backups/backup-postgres.sh"
   [[ -x "$backup" ]] || return 0
+  # A restore-fence lift restores the schedule and takes its one mandatory
+  # backup itself (#2451 story 38), so this path takes no second one.
+  [[ -z "${AIHUB_BACKUP_POST_RESTORE:-}" ]] || return 0
   if ! "$backup" catch-up; then
     printf 'warning: the post-install backup catch-up failed; the schedule stays installed and backup freshness will alert (see %s)\n' \
       "${AIHUB_BACKUP_LOG:-$HOME/aihub-postgres-backup.log}" >&2

@@ -237,6 +237,12 @@ assert_contains "$manifest_plain" '"host": "backup-host"'
 assert_contains "$manifest_plain" "\"encrypted_size_bytes\": $dump_size"
 assert_contains "$manifest_plain" "\"encrypted_sha256\": \"$dump_digest\""
 assert_contains "$manifest_plain" '"recipients": ["sha256:'
+expected_fingerprint="$(printf '%s' age1testrecipient | sha256sum | cut -c1-16)"
+assert_contains "$manifest_plain" "\"recipients\": [\"sha256:$expected_fingerprint\"]"
+sandbox_manifest="$plain_dir/aihub_sandbox-20261018T134700Z.manifest.age.plain"
+assert_contains "$sandbox_manifest" '"database": "aihub_sandbox"'
+assert_contains "$sandbox_manifest" '"host": "backup-host"'
+assert_contains "$sandbox_manifest" '"dump_object": "aihub_sandbox-20261018T134700Z.dump.age"'
 assert_contains "$manifest_plain" '{"schema":"public","table":"empty_table","rows":0}'
 assert_contains "$manifest_plain" '{"schema":"public","table":"users","rows":3}'
 assert_contains "$manifest_plain" '"newest_migration": {"filename":"0100_users.sql","applied_at":"2026-10-01T02:03:04Z"}'
@@ -432,6 +438,18 @@ assert_contains "$record" 'reason=provider outage accepted'
 assert_eq "$(sed -n 's/^last_success_at=//p' "$state_dir/cadence/$db-$cadence.state")" \
   "$success_before" 'acknowledgement advanced success'
 
+# A gap stays isolated: repairing or acknowledging one period leaves the
+# other unresolved periods of the same database and cadence missing.
+for missing_record in "$missing_dir/$db-$cadence-"*.state; do
+  [[ -e "$missing_record" ]] || continue
+  [[ "$(sed -n 's/^status=//p' "$missing_record")" == missing ]] || continue
+  other_period=$(basename -- "$missing_record" .state)
+  other_period=${other_period#"$db-$cadence-"}
+  run_backup bash "$script" acknowledge "$db" "$cadence" "$other_period" --reason 'accepted gap'
+  assert_contains "$missing_record" 'status=acknowledged'
+  assert_contains "$record" 'status=acknowledged'
+  break
+done
 # Catch-up runs only while hourly evidence is stale.
 reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-03T06:10:00Z bash "$script" catch-up
@@ -441,6 +459,13 @@ reset_fakes
 run_backup env AIHUB_BACKUP_NOW=2026-12-05T06:10:00Z bash "$script" catch-up
 assert_contains "$test_root/backup.log" 'backup catch_up starting'
 [[ -s "$test_root/dump.calls" ]] || fail_test 'catch-up did not dump while stale'
+# Once an older period is settled, a later missed window is still recorded:
+# a newer success never rewrites history, and an older record never hides it.
+count_before=$(missing_count "$db" "$cadence")
+reset_fakes
+run_backup env AIHUB_BACKUP_NOW=2026-12-15T05:00:00Z bash "$script"
+count_after=$(missing_count "$db" "$cadence")
+(( count_after > count_before )) || fail_test 'a new missed window was not recorded after an older one was settled'
 
 # 00 UTC on the first of a month also copies to daily and monthly.
 reset_fakes

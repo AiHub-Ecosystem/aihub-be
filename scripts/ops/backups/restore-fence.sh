@@ -10,6 +10,8 @@
 #   restore-fence.sh waive <step> --reason <text>
 #   restore-fence.sh lift                  reopen after the checklist, the
 #                                          960 s JWT wait, and the slot check
+#   restore-fence.sh pre-restore-backup     one backup before the restore, so
+#                                          the restored point is not the newest
 #
 # While the marker exists, the backup job, the host-scheduled wrapper, the
 # container watchdog, the host-job installer (install/restore) and the
@@ -349,11 +351,16 @@ cmd_lift() {
   fi
 
   rm -f -- "$MARKER"
-  bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
+  AIHUB_BACKUP_POST_RESTORE=1 \
+    bash "$APP_DIR/scripts/ops/host-jobs/install-host-jobs.sh" restore || {
     log_line "restore lift host_jobs_restore=failed"
     printf 'warning: host-job schedule restore failed after lift; restore it by hand (see deploy-vps.md)\n' >&2
     return 1
   }
+  # The schedule's restore runs no catch-up (AIHUB_BACKUP_POST_RESTORE), so
+  # this is the only mandatory post-lift backup: the restore is now older
+  # than the newest dump, and the catch-up's freshness check would otherwise
+  # run a second one.
   if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh"; then
     log_line "restore lift backup=failed"
     printf 'warning: the post-lift backup failed; run backup-postgres.sh by hand\n' >&2
@@ -371,14 +378,30 @@ cmd_lift() {
   printf 'restore fence lifted: traffic reopened, schedule restored, backup taken\n'
 }
 
+# Run by the restore runbook after a restore and before `lift`: the dump that
+# covers the restored point, so the post-lift backup is the only one after it.
+cmd_pre_restore_backup() {
+  if [[ -e "$MARKER" ]]; then
+    printf 'restore fence holds (%s); run this before `restore-fence.sh fence` or after `lift`\n' "$MARKER" >&2
+    return 1
+  fi
+  if ! bash "$APP_DIR/scripts/ops/backups/backup-postgres.sh"; then
+    printf 'the pre-restore backup failed; do not start the restore without it (see deploy-vps.md)\n' >&2
+    return 1
+  fi
+  log_line 'restore pre_restore_backup=succeeded'
+  printf 'pre-restore backup taken\n'
+}
+
 case "${1:-}" in
   fence) cmd_fence ;;
   status) cmd_status ;;
   record) shift; cmd_record "$@" ;;
   waive) shift; cmd_waive "$@" ;;
   lift) cmd_lift ;;
+  pre-restore-backup) cmd_pre_restore_backup ;;
   *)
-    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|lift\n' "$0" >&2
+    printf 'usage: %s fence|status|record <step> [--restore-point <dump stamp>]|waive <step> --reason <text>|pre-restore-backup|lift\n' "$0" >&2
     exit 2
     ;;
 esac

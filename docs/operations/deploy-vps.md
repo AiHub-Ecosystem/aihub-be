@@ -1809,8 +1809,12 @@ succeeded) and `AIHUBPostgresBackupMissingPeriod`. After a deployment installs
 or restores the schedule, one catch-up backup runs only when hourly evidence is
 stale; it rechecks freshness under the backup lock and refuses while the
 restore fence holds. A failed catch-up is reported but does not undo the
-installed schedule, and the Restore fence's post-lift backup stays the only
-mandatory one.
+installed schedule. The Restore fence's post-lift backup stays the only
+mandatory one: lift restores the schedule with `AIHUB_BACKUP_POST_RESTORE=1`,
+so that restore takes no catch-up, and `restore-fence.sh pre-restore-backup`
+(run after the restore and before `lift`, or before fencing) takes the dump
+that covers the restored point, so the post-lift backup is the only dump
+after it.
 
 | Bucket prefix   | Written by               | Kept (R2 lifecycle rule) |
 | --------------- | ------------------------ | ------------------------ |
@@ -1885,10 +1889,14 @@ from `~/.aihub-backup.env` (default `aihub-db`).
 1. **Fence.** Stop every writer before touching the database:
 
    ```sh
+   ./scripts/ops/backups/restore-fence.sh pre-restore-backup
    ./scripts/ops/backups/restore-fence.sh fence
    ./scripts/ops/backups/restore-fence.sh status
    ```
 
+   `pre-restore-backup` takes one full backup first, so the restored point is
+   not the newest dump and the freshness-based catch-up cannot mistake it for
+   one; it refuses while a fence holds.
    `fence` writes the marker `.aihub-restore-fence` in the deployment
    directory, suspends the managed host schedule (draining running jobs),
    stops every running app slot of both tiers with `docker compose stop`,

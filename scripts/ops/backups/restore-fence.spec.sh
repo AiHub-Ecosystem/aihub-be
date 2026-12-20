@@ -3,8 +3,10 @@
 # curl, and the host-job installer / backup job: fence writes the marker and
 # stops only the running app slots, waive-only steps refuse to record,
 # waive requires a reason, and lift refuses on a missing step, inside the
-# 960 s wait, and on wrong replication-slot state before it reopens
-# (#2436). The shared Restore point helper is exercised through the guard.
+# 960 s wait, and on wrong replication-slot state before it reopens; lift
+# takes exactly one post-lift backup while the restored schedule takes no
+# catch-up, and the pre-restore backup refuses under the fence (#2436,
+# #2451). The shared Restore point helper is exercised through the guard.
 set -uo pipefail
 
 repository_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
@@ -70,7 +72,7 @@ printf 'ok\n'
 STUB
 cat >"$app_dir/scripts/ops/host-jobs/install-host-jobs.sh" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$FAKE_INSTALLER_CALLS"
+printf '%s AIHUB_BACKUP_POST_RESTORE=%s\n' "$*" "${AIHUB_BACKUP_POST_RESTORE:-}" >>"$FAKE_INSTALLER_CALLS"
 STUB
 cat >"$app_dir/scripts/ops/backups/backup-postgres.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -126,6 +128,11 @@ expect_failure 'record without a fence' \
   run_fence record session-token-reset
 assert_contains "$test_root/last.err" 'no restore fence'
 expect_failure 'lift without a fence' run_fence lift
+# The pre-restore backup runs only without a fence: it would otherwise dump
+# a half-restored database.
+run_fence pre-restore-backup >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
+[[ -s "$test_root/backup.calls" ]] || { echo 'pre-restore backup ran no backup' >&2; exit 1; }
+: >"$test_root/backup.calls"
 
 # Fence: marker written, schedule suspended, only running app slots stopped.
 run_fence fence >"$test_root/last.out" 2>&1 || { cat "$test_root/last.out" >&2; exit 1; }
@@ -138,6 +145,9 @@ assert_not_contains "$test_root/docker.calls" 'vault-agent'
 assert_not_contains "$test_root/docker.calls" 'aihub-postgres'
 expect_failure 'fence twice' run_fence fence
 assert_contains "$test_root/last.err" 'already'
+expect_failure 'pre-restore backup under the fence' run_fence pre-restore-backup
+assert_contains "$test_root/last.err" 'restore fence holds'
+[[ ! -s "$test_root/backup.calls" ]] || { echo 'pre-restore backup ran under the fence' >&2; exit 1; }
 
 # Status names the recorded services and every missing step.
 run_fence status >"$test_root/last.out" 2>&1
@@ -233,8 +243,9 @@ assert_contains "$test_root/docker.calls" ' stop app app-sandbox'
 [[ -e "$marker" ]] || { echo 'unhealthy lift removed the marker' >&2; exit 1; }
 
 # A complete lift starts exactly the recorded services, waits for health,
-# removes the marker, restores the schedule, backs up, and logs the
-# measured loss window and downtime.
+# removes the marker, restores the schedule, backs up exactly once (the
+# restored schedule itself takes no catch-up), and logs the measured loss
+# window and downtime.
 : >"$test_root/docker.calls"; : >"$test_root/curl.calls"
 : >"$test_root/installer.calls"; : >"$test_root/backup.calls"
 export FAKE_SLOTS_LIVE=1 FAKE_SLOTS_PRE_RESTORE=0 FAKE_PRE_RESTORE_EXISTS=1
@@ -244,7 +255,11 @@ assert_contains "$test_root/docker.calls" ' start app app-sandbox'
 assert_contains "$test_root/curl.calls" '/health'
 [[ ! -e "$marker" ]] || { echo 'a successful lift kept the marker' >&2; exit 1; }
 assert_contains "$test_root/installer.calls" 'restore'
-[[ -s "$test_root/backup.calls" ]] || { echo 'lift ran no backup' >&2; exit 1; }
+[[ "$(wc -l <"$test_root/backup.calls")" == 1 ]] || {
+  echo 'lift must run exactly one backup' >&2; cat "$test_root/backup.calls" >&2; exit 1;
+}
+# The installer is told it restores after a restore, so it skips its catch-up.
+assert_contains "$test_root/installer.calls" 'restore AIHUB_BACKUP_POST_RESTORE=1'
 assert_contains "$test_root/restore.log" 'restore_point=2026-12-16T05:47:00Z'
 assert_contains "$test_root/restore.log" 'loss_window_seconds=380'
 grep -Eq 'downtime_seconds=[0-9]+' "$test_root/restore.log" || {
@@ -266,4 +281,4 @@ assert_contains "$test_root/installer.calls" 'suspend'
 assert_contains "$test_root/installer.calls" 'restore'
 [[ ! -e "$marker" ]] || { echo 'failed fence kept the marker' >&2; exit 1; }
 
-printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, restore point helper\n'
+printf 'restore fence test passed: fence, status, record, waive, lift refusals, measured lift, one post-lift backup, pre-restore backup refusal, restore point helper\n'
