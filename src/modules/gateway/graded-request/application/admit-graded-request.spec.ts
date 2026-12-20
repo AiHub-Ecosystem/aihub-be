@@ -140,7 +140,7 @@ describe('gradedAdmissionPolicy', () => {
     ).toMatchObject({ retryBudgetKey: undefined, retryBudget: 'none' });
   });
 
-  it('tracks a quota for a limited production key only', () => {
+  it('tracks a quota for model operations only', () => {
     expect(gradedAdmissionPolicy(input)).toMatchObject({
       quota: 100,
       quotaTracked: true,
@@ -154,6 +154,16 @@ describe('gradedAdmissionPolicy', () => {
     expect(
       gradedAdmissionPolicy({ ...input, environment: 'sandbox' }),
     ).toMatchObject({ quota: null, quotaTracked: false });
+    for (const operation of [
+      'speaking.v2.response-get',
+      'speaking.v2.part-get',
+      'speaking.v2.test-get',
+    ] as const) {
+      expect(gradedAdmissionPolicy({ ...input, operation })).toMatchObject({
+        quota: null,
+        quotaTracked: false,
+      });
+    }
   });
 });
 

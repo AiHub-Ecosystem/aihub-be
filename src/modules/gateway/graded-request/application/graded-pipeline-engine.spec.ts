@@ -31,15 +31,17 @@ const input = {
   image_url: 'https://example.com/chart.png',
 };
 
-function pipelineContext(
-  overrides: Partial<GradedPipelineContext<typeof operation>> = {},
-): GradedPipelineContext<typeof operation> {
+function pipelineContext<K extends OperationId = typeof operation>(
+  overrides: Partial<GradedPipelineContext<K>> & {
+    readonly operation?: K;
+  } = {},
+): GradedPipelineContext<K> {
   return {
     requestId: 'req_pipeline',
     receivedAt: new Date('2026-11-03T00:00:00.000Z'),
     signal: new AbortController().signal,
     dispose: jest.fn(),
-    operation,
+    operation: (overrides.operation ?? operation) as K,
     authenticated: {
       organizationId: 'org_acme',
       apiKeyId: 'ak_acme',
@@ -290,6 +292,38 @@ describe('GradedPipelineEngine', () => {
     expect(consume).toHaveBeenCalledWith(
       expect.objectContaining({ monthlyRequestQuota: 6 }),
     );
+  });
+
+  it('admits a stored-result read without reservations, quota, or model access, but with concurrency', async () => {
+    const consume = jest.fn(async () => ({ stage: 'admitted' as const }));
+    const count = jest.fn(async () => 10);
+    const acquire = jest.fn(async () => ({
+      allowed: true as const,
+      lease: { release: async () => undefined },
+    }));
+    const { engine } = engineWith({
+      admission: { consume },
+      reservations: { count },
+      concurrency: { acquire },
+    });
+
+    const context = pipelineContext({
+      operation: 'speaking.v2.response-get',
+      authenticated: {
+        ...pipelineContext().authenticated,
+        monthlyRequestQuota: 0,
+      },
+      prepareInput: jest.fn(async () => ({ input: {} as never })),
+    });
+
+    const result = await engine.execute(context);
+
+    expect(count).not.toHaveBeenCalled();
+    expect(consume).toHaveBeenCalledWith(
+      expect.objectContaining({ monthlyRequestQuota: null }),
+    );
+    expect(acquire).toHaveBeenCalledTimes(1);
+    await completeGradedPipelineResponse(result);
   });
 
   it('refuses on quota when reservations exhaust it', async () => {

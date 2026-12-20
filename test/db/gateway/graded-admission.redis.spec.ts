@@ -11,6 +11,7 @@ import {
   organizationRateLimitKey,
   sandboxApiKeyRateLimitKey,
 } from '@/modules/gateway/admission/infrastructure/redis-rate-limiter';
+import { admitGradedRequest } from '@/modules/gateway/graded-request/application/admit-graded-request';
 import { ORGANIZATION_RETRY_BUDGET_POLICY } from '@/modules/gateway/graded-request/application/retry-budget-policy';
 import {
   type RedisGatewayClient,
@@ -214,6 +215,43 @@ describe('graded admission script on a real Redis', () => {
       quota: 0,
     });
   });
+
+  it.each([
+    'speaking.v2.response-get',
+    'speaking.v2.part-get',
+    'speaking.v2.test-get',
+  ] as const)(
+    'bypasses exhausted production quota for %s while retaining rate limiting',
+    async (operation) => {
+      const organizationId = `org_${randomUUID()}`;
+      const input = {
+        apiKeyId: `ak_${randomUUID()}`,
+        rateLimitRpm: 1,
+        organizationId,
+        requestId: `req_${randomUUID()}`,
+        operation,
+        environment: 'production' as const,
+        monthlyRequestQuota: 0,
+        hardStopOnQuota: true,
+      };
+
+      await expect(redis.exists(quotaKey(organizationId))).resolves.toBe(0);
+      await expect(admitGradedRequest(admission, input)).resolves.toMatchObject(
+        {
+          stage: 'admitted',
+          rate: { limit: 1, remaining: 0 },
+        },
+      );
+      await expect(redis.exists(quotaKey(organizationId))).resolves.toBe(0);
+
+      await expect(
+        admitGradedRequest(admission, {
+          ...input,
+          requestId: `req_${randomUUID()}`,
+        }),
+      ).resolves.toMatchObject({ stage: 'rate_limit' });
+    },
+  );
 
   it('treats an invalid counter value as unavailable and leaves it unchanged', async () => {
     const input = request({ monthlyRequestQuota: 5 });

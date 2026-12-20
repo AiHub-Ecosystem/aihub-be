@@ -1,4 +1,7 @@
-import { retryBudgetOperations } from '@/catalog/operations/operation-catalog';
+import {
+  isModelOperation,
+  retryBudgetOperations,
+} from '@/catalog/operations/operation-catalog';
 import type { OperationId } from '@/catalog/operations/operation-id';
 import { AppError } from '@/common/errors/app-error';
 
@@ -54,8 +57,9 @@ export interface GradedAdmissionPolicy {
 
 /**
  * The one place that decides which of the retry budget and the monthly quota
- * apply to a request: a sandbox key has no quota (ADR-0056), and only the
- * operations in `RETRY_BUDGET_OPERATIONS` count same-key repeats.
+ * apply to a request: Sandbox and non-model operations have no quota
+ * (ADR-0056, ADR-0018), and only the operations in `RETRY_BUDGET_OPERATIONS`
+ * count same-key repeats.
  */
 export function gradedAdmissionPolicy(
   input: Pick<
@@ -67,7 +71,9 @@ export function gradedAdmissionPolicy(
     ? input.idempotencyKey
     : undefined;
   const quota =
-    input.environment === 'sandbox' ? null : input.monthlyRequestQuota;
+    input.environment === 'sandbox' || !isModelOperation(input.operation)
+      ? null
+      : input.monthlyRequestQuota;
   return {
     retryBudgetKey,
     retryBudget: retryBudgetKey === undefined ? 'none' : 'keyed_writing',

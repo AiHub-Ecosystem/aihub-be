@@ -9,6 +9,10 @@ import {
 import { AppModule } from '@/app.module';
 import { isRecord } from '@/common/is-record';
 import { databaseUnavailableError } from '@/common/postgres/postgres-unavailable-error';
+import {
+  GRADED_ADMISSION,
+  type GradedAdmissionPort,
+} from '@/modules/gateway/admission/application/graded-admission.port';
 import { DownstreamHttpClient } from '@/modules/gateway/dispatch/infrastructure/http/downstream-http.client';
 import {
   API_KEY_AUTHENTICATOR,
@@ -16,6 +20,10 @@ import {
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { ORGANIZATION_IDENTITY_CONFIG_REPOSITORY } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
 import { LOCAL_DEVELOPMENT_ORGANIZATION_ID } from '@/modules/identity/shared/presentation/user-identity/request-environment';
+import {
+  USER_IDENTITY_RESOLVER,
+  type UserIdentityResolverPort,
+} from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { DISPATCH_ATTEMPT_RECORD } from '@/modules/metering/public/dispatch-attempts';
 import { METERING_FINALIZER } from '@/modules/metering/public/metering-finalizer';
 import { noOpDispatchAttemptRecord } from '@/modules/metering/testing/no-op-dispatch-attempt-record';
@@ -155,6 +163,13 @@ export class SpeakingV2Harness {
   outboundHeaders: unknown;
   providerCalls = 0;
   ownership!: FakeResultOwnership;
+  monthlyRequestQuota: number | null = null;
+  rateLimitRpm = 60;
+  maxConcurrent = 2;
+  /** Distinguishes admission keys between tests that share one Redis. */
+  callerSuffix = '';
+  endUserId = 'local-development';
+  admissionConsume!: jest.SpiedFunction<GradedAdmissionPort['consume']>;
   readonly meteringFinalized: unknown[] = [];
   provider(
     method: 'GET' | 'POST',
@@ -177,9 +192,36 @@ export class SpeakingV2Harness {
       })
       .persist();
   }
-  async init(): Promise<void> {
+  async init(
+    options:
+      | { readonly admission?: 'stub' }
+      | {
+          readonly admission: 'redis';
+          readonly redisUrl: string;
+          readonly databaseUrl: string;
+          readonly runtimeScope?: 'production' | 'sandbox';
+        } = {},
+  ): Promise<void> {
+    const realAdmission = options.admission === 'redis';
     useTestRuntimeConfiguration({
-      AIHUB_ALLOW_UNAUTHENTICATED_DEV: 'true',
+      AIHUB_ALLOW_UNAUTHENTICATED_DEV: realAdmission ? 'false' : 'true',
+      ...(realAdmission
+        ? {
+            AIHUB_RUNTIME_DATABASE_SCOPE: options.runtimeScope ?? 'production',
+            AIHUB_PRODUCTION_HOST:
+              (options.runtimeScope ?? 'production') === 'production'
+                ? 'api.aihub.test'
+                : undefined,
+            AIHUB_SANDBOX_HOST:
+              options.runtimeScope === 'sandbox'
+                ? 'sandbox.aihub.test'
+                : undefined,
+            REDIS_URL: options.redisUrl,
+            DATABASE_URL: options.databaseUrl,
+            CONTROL_PLANE_DATABASE_URL: options.databaseUrl,
+            CONTROL_PLANE_READ_DATABASE_URL: options.databaseUrl,
+          }
+        : {}),
       DOWNSTREAM_AI_SPEAKING_URL: PROVIDER,
       DOWNSTREAM_AI_SPEAKING_CLIENT_ID: 'speaking-client',
       DOWNSTREAM_AI_SPEAKING_SECRET_KEY: 'speaking-secret',
@@ -231,21 +273,25 @@ export class SpeakingV2Harness {
       aiSpeakingFixture('grading-v2-not-found.404.json'),
     );
 
-    const builder = overrideOpenEndUserErasureFence(
+    let builder = overrideOpenEndUserErasureFence(
       Test.createTestingModule({ imports: [AppModule] }),
     )
       .overrideProvider(API_KEY_AUTHENTICATOR)
       .useValue({
         authenticate: async ({ environment }) => ({
-          organizationId: 'org_production',
-          apiKeyId: 'ak_production',
+          organizationId: this.callerOrganization(
+            environment === 'sandbox' ? 'sandbox' : 'production',
+          ),
+          apiKeyId: this.callerApiKeyId(
+            environment === 'sandbox' ? 'sandbox' : 'production',
+          ),
           environment,
           scopes: ['speaking.grade'],
-          rateLimitRpm: 60,
-          maxConcurrent: 2,
-          monthlyRequestQuota: null,
+          rateLimitRpm: this.rateLimitRpm,
+          maxConcurrent: this.maxConcurrent,
+          monthlyRequestQuota: this.monthlyRequestQuota,
           hardStopOnQuota: true,
-          allowedEnvironments: ['production'],
+          allowedEnvironments: [environment],
         }),
       } satisfies ApiKeyAuthenticatorPort)
       .overrideProvider(ORGANIZATION_IDENTITY_CONFIG_REPOSITORY)
@@ -268,15 +314,95 @@ export class SpeakingV2Harness {
           this.meteringFinalized.push(record);
         },
       });
-    const moduleRef = await allowAllConcurrencyAndAdmission(builder).compile();
+    // Stub-mode specs keep the real resolver, which generates a guest id when
+    // no x-user-identity is sent; only real admission needs a fixed caller.
+    if (realAdmission) {
+      builder = builder.overrideProvider(USER_IDENTITY_RESOLVER).useValue({
+        resolve: async ({
+          organizationId,
+          value,
+        }: Parameters<UserIdentityResolverPort['resolve']>[0]) => ({
+          userId: value ?? this.endUserId,
+          organizationId,
+          scopes: [],
+          mode: 'declared_id' as const,
+        }),
+      });
+    }
+    const admissionBuilder = realAdmission
+      ? builder
+      : allowAllConcurrencyAndAdmission(builder);
+    const moduleRef = await admissionBuilder.compile();
 
     this.app = createSpeakingTestApp(moduleRef);
     await this.app.init();
     await this.app.getHttpAdapter().getInstance().ready();
+    this.admissionConsume = jest.spyOn(
+      this.app.get<GradedAdmissionPort>(GRADED_ADMISSION),
+      'consume',
+    );
   }
 
   async close(): Promise<void> {
     await this.app.close();
+  }
+
+  /** The Organization the authenticated caller belongs to, as admission keys it. */
+  callerOrganization(
+    environment: 'production' | 'sandbox' = 'production',
+  ): string {
+    return `${environment === 'sandbox' ? 'org_sandbox' : 'org_production'}${this.callerSuffix}`;
+  }
+
+  /** The API key the authenticated caller presents, as admission keys it. */
+  callerApiKeyId(environment: 'production' | 'sandbox' = 'production'): string {
+    return `${environment === 'sandbox' ? 'ak_sandbox' : 'ak_production'}${this.callerSuffix}`;
+  }
+
+  /** The monthly quota each admitted request handed to graded admission. */
+  admittedQuotas(): (number | null)[] {
+    return this.admissionConsume.mock.calls.map(
+      ([request]) => request.monthlyRequestQuota,
+    );
+  }
+
+  /** The three stored-result reads, one after another, as status and body. */
+  async readStoredResults(
+    headers: Record<string, string>,
+  ): Promise<{ readonly status: number; readonly body: unknown }[]> {
+    const results: { readonly status: number; readonly body: unknown }[] = [];
+    for (const url of [
+      '/v2/ielts/speaking/responses/resp-1',
+      '/v2/ielts/speaking/parts/part-1',
+      '/v2/ielts/speaking/tests/test-1',
+    ]) {
+      const response = await this.app.inject({ method: 'GET', url, headers });
+      results.push({
+        status: response.statusCode,
+        body: payloadJson(response),
+      });
+    }
+    return results;
+  }
+
+  /** The status codes of the three stored-result reads. */
+  async readStoredResultStatuses(
+    headers: Record<string, string>,
+  ): Promise<number[]> {
+    return (await this.readStoredResults(headers)).map(
+      (result) => result.status,
+    );
+  }
+
+  /** Owns the three stored results the read paths return, for one caller. */
+  seedStoredResults(owner?: SpeakingV2ResultOwner): void {
+    this.ownership.rows.clear();
+    const stored = [
+      ['response', 'resp-1'],
+      ['part', 'part-1'],
+      ['test', 'test-1'],
+    ] as const;
+    for (const [kind, id] of stored) this.ownership.seed(kind, id, owner);
   }
 
   reset(): void {
@@ -284,11 +410,14 @@ export class SpeakingV2Harness {
     this.outboundJson = undefined;
     this.outboundHeaders = undefined;
     this.providerCalls = 0;
-    this.ownership.rows.clear();
+    this.monthlyRequestQuota = null;
+    this.rateLimitRpm = 60;
+    this.maxConcurrent = 2;
+    this.callerSuffix = '';
+    this.endUserId = 'local-development';
+    this.admissionConsume?.mockClear();
     this.ownership.failWrites = false;
     this.meteringFinalized.length = 0;
-    this.ownership.seed('response', 'resp-1');
-    this.ownership.seed('part', 'part-1');
-    this.ownership.seed('test', 'test-1');
+    this.seedStoredResults();
   }
 }

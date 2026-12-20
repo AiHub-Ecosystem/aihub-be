@@ -31,6 +31,13 @@ describe('operation catalog', () => {
           operation.meteringMode === 'none',
       ),
     ).toBe(true);
+    // Quota participation follows meteringMode, so an unmetered entry must be
+    // a read: a non-read 'none' operation would silently lose its quota.
+    expect(
+      entries
+        .filter((operation) => operation.meteringMode === 'none')
+        .every((operation) => operation.method === 'GET'),
+    ).toBe(true);
     expect(entries.every((operation) => operation.timeoutMs > 0)).toBe(true);
   });
 
