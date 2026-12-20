@@ -76,6 +76,61 @@ describe('createMicroExerciseAdapter', () => {
     expect(JSON.stringify(result)).not.toMatch(/"(usage|metrics|message)"/);
   });
 
+  describe('explicit exercise type (#2184)', () => {
+    const TYPES = [
+      'multiple_choice_single',
+      'multiple_choice_multiple',
+      'choose_from_list',
+      'gap_filling',
+      'annotation',
+      'reorder',
+      'short_writing',
+    ] as const;
+
+    it.each(TYPES)(
+      'accepts a %s response for its own explicit type',
+      (type) => {
+        const input = microInput(`micro-${type}.request.json`);
+        expect(input.exercise_type).toBe(type);
+
+        const result = createMicroExerciseAdapter.parseResponse(
+          providerResponse(`micro-${type}.response.json`),
+          input,
+        );
+
+        expect(result.meta.type).toBe(type);
+      },
+    );
+
+    it.each(TYPES.filter((type) => type !== 'short_writing'))(
+      'rejects a %s response to an explicit short_writing request',
+      (type) => {
+        expect(() =>
+          createMicroExerciseAdapter.parseResponse(
+            providerResponse(`micro-${type}.response.json`),
+            microInput('micro-short_writing.request.json'),
+          ),
+        ).toThrow('AI service returned an unexpected response shape');
+      },
+    );
+
+    it.each(TYPES)(
+      'lets the provider choose %s when the type is null or omitted',
+      (type) => {
+        const { exercise_type: _omitted, ...omitted } = microInput(
+          'micro-short_writing.request.json',
+        );
+        for (const input of [{ ...omitted, exercise_type: null }, omitted]) {
+          const result = createMicroExerciseAdapter.parseResponse(
+            providerResponse(`micro-${type}.response.json`),
+            input,
+          );
+          expect(result.meta.type).toBe(type);
+        }
+      },
+    );
+  });
+
   it.each([
     ['micro-multiple_choice_single.response.json', 0, 'E'],
     ['micro-multiple_choice_single.response.json', 0, 'a'],
