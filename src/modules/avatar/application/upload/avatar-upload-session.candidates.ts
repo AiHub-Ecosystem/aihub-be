@@ -44,18 +44,8 @@ export class AvatarCoreCandidateSource
       input.after === undefined
         ? undefined
         : this.startAfter.get(input.after.assetId);
-    const listedObjects: ListedAvatarObject[] = [];
-    for await (const row of this.storage.listObjects('users/', afterKey)) {
-      listedObjects.push(row);
-    }
-    for await (const row of this.storage.listStagingObjects(
-      'users/',
-      afterKey,
-    )) {
-      listedObjects.push(row);
-    }
     const seen = new Set<string>();
-    for (const listed of listedObjects) {
+    for await (const listed of this.listedObjects(afterKey)) {
       if (seen.has(listed.objectKey)) continue;
       seen.add(listed.objectKey);
       if (!isAvatarObjectKey(listed.objectKey)) continue;
@@ -84,6 +74,14 @@ export class AvatarCoreCandidateSource
       if (candidates.length >= input.limit) break;
     }
     return candidates;
+  }
+
+  /** Both listings in their existing order, consumed as storage yields them. */
+  private async *listedObjects(
+    afterKey: string | undefined,
+  ): AsyncIterable<ListedAvatarObject> {
+    yield* this.storage.listObjects('users/', afterKey);
+    yield* this.storage.listStagingObjects('users/', afterKey);
   }
 
   async removeCleanupCandidate(

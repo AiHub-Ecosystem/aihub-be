@@ -125,4 +125,51 @@ describe('AvatarCoreCandidateSource cleanup', () => {
       expect.objectContaining({ assetId: ASSET, stagingKey: KEY }),
     ]);
   });
+
+  it('stops the storage listing once the page is filled', async () => {
+    let yielded = 0;
+    let drainedFinal = false;
+    let drainedStaging = false;
+    const source = new AvatarCoreCandidateSource(
+      { recordedObjectKeys: async () => new Set() },
+      {
+        async *listObjects() {
+          try {
+            for (let index = 0; index < 10; index += 1) {
+              yielded += 1;
+              yield {
+                objectKey: avatarObjectKey(
+                  USER,
+                  `ava_01J000000000000000000000${String(index).padStart(2, '0')}`,
+                ),
+                lastModified: new Date(0),
+              };
+            }
+          } finally {
+            drainedFinal = true;
+          }
+        },
+        async *listStagingObjects() {
+          try {
+            yield* [];
+          } finally {
+            drainedStaging = true;
+          }
+        },
+        async deleteObject() {},
+        async deleteStagingObject() {},
+      },
+    );
+
+    await expect(
+      source.cleanupCandidates({
+        now: NOW,
+        orphanBefore: NOW,
+        limit: 2,
+      }),
+    ).resolves.toHaveLength(2);
+    expect(yielded).toBe(2);
+    expect(drainedFinal).toBe(true);
+    expect(drainedStaging).toBe(false);
+  });
 });
