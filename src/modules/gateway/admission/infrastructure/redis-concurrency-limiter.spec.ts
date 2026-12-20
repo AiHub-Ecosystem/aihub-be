@@ -169,4 +169,31 @@ describe('RedisConcurrencyLimiter', () => {
     } satisfies Partial<AppError>);
     await limiter.onModuleDestroy();
   });
+
+  it.each([
+    { name: 'Production', environment: undefined, keys: 2 },
+    { name: 'Sandbox', environment: 'sandbox' as const, keys: 3 },
+  ])(
+    'refuses an existing live member before writing in $name',
+    async ({ environment, keys }) => {
+      const redis = new FakeRedis();
+      const limiter = new RedisConcurrencyLimiter(redis);
+
+      const decision = await limiter.acquire({
+        organizationId: 'org_acme',
+        maxConcurrent: 20,
+        requestId: 'req_01JCONCURRENCYDUP000000000000',
+        ...(environment === undefined ? {} : { environment }),
+      });
+
+      expect(decision.allowed).toBe(true);
+      const script = redis.evaluations[0]?.script ?? '';
+      const existingCheck = script.indexOf("ZSCORE', KEYS[1]");
+      expect(existingCheck).toBeGreaterThan(-1);
+      expect(existingCheck).toBeLessThan(script.indexOf("redis.call('ZADD'"));
+      expect(script).toContain("SET', KEYS[");
+      expect(redis.evaluations[0]?.numberOfKeys).toBe(keys);
+      if (decision.allowed) await decision.lease.release();
+    },
+  );
 });

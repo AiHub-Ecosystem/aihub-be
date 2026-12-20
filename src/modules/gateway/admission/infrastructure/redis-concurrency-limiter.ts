@@ -56,6 +56,14 @@ local now_ms = tonumber(server_time[1]) * 1000 + math.floor(tonumber(server_time
 local stale_ms = tonumber(ARGV[3])
 local ttl_seconds = math.ceil(stale_ms / 1000)
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now_ms - stale_ms)
+local existing = redis.call('ZSCORE', KEYS[1], ARGV[2])
+if existing and tonumber(existing) > now_ms - stale_ms then
+  redis.call('EXPIRE', KEYS[1], ttl_seconds)
+  return 0
+end
+if existing then
+  redis.call('ZREM', KEYS[1], ARGV[2])
+end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
   redis.call('EXPIRE', KEYS[1], ttl_seconds)
   return 0
@@ -73,6 +81,24 @@ local stale_ms = tonumber(ARGV[4])
 local ttl_seconds = math.ceil(stale_ms / 1000)
 for i = 1, 2 do
   redis.call('ZREMRANGEBYSCORE', KEYS[i], '-inf', now_ms - stale_ms)
+end
+local existing = redis.call('ZSCORE', KEYS[1], ARGV[3])
+if existing and tonumber(existing) > now_ms - stale_ms then
+  redis.call('EXPIRE', KEYS[1], ttl_seconds)
+  redis.call('EXPIRE', KEYS[2], ttl_seconds)
+  return 0
+end
+if existing then
+  redis.call('ZREM', KEYS[1], ARGV[3])
+end
+local sandboxExisting = redis.call('ZSCORE', KEYS[2], ARGV[3])
+if sandboxExisting and tonumber(sandboxExisting) > now_ms - stale_ms then
+  redis.call('EXPIRE', KEYS[1], ttl_seconds)
+  redis.call('EXPIRE', KEYS[2], ttl_seconds)
+  return 0
+end
+if sandboxExisting then
+  redis.call('ZREM', KEYS[2], ARGV[3])
 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) or
    redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[2]) then
