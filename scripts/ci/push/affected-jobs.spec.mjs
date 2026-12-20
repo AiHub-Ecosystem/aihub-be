@@ -272,6 +272,8 @@ await test('the CI aggregate requires success from the selected unit lane', () =
       SHELL_SPECS_RESULT: 'success',
       DEV_RESTART_BUDGET_RESULT: 'success',
       CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+      RUN_MUTATION_CHANGED: 'false',
+      MUTATION_CHANGED_RESULT: 'skipped',
       RUN_UNIT_REPEATABILITY: 'false',
       UNIT_REPEATABILITY_RESULT: 'skipped',
       PUBLISH_IMAGE_RESULT: 'skipped',
@@ -306,6 +308,57 @@ await test('the CI aggregate requires success from the selected unit lane', () =
   }
 });
 
+await test('the CI aggregate requires mutation success on pull requests only', () => {
+  const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
+  const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
+  assert.notEqual(run, undefined);
+  const input = (run ?? '').replace(/^ {10}/gm, '');
+  /** @type {readonly [string, string, number][]} */
+  const cases = [
+    ['pull_request', 'success', 0],
+    ['pull_request', 'failure', 1],
+    ['push', 'skipped', 0],
+    ['push', 'failure', 1],
+  ];
+  for (const [event, mutationResult, expectedStatus] of cases) {
+    /** @type {NodeJS.ProcessEnv} */
+    const env = {
+      ...process.env,
+      AFFECTED_JOBS_RESULT: 'success',
+      SECRET_SCAN_RESULT: 'success',
+      SHELL_SPECS_RESULT: 'success',
+      DEV_RESTART_BUDGET_RESULT: 'success',
+      CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+      RUN_MUTATION_CHANGED: String(event === 'pull_request'),
+      MUTATION_CHANGED_RESULT: mutationResult,
+      RUN_UNIT_REPEATABILITY: 'false',
+      UNIT_REPEATABILITY_RESULT: 'skipped',
+      PUBLISH_IMAGE_RESULT: 'skipped',
+      API_COMPATIBILITY_RELEASE_RESULT: 'skipped',
+      RUN_OUTBOX_EVALUATION: 'false',
+      OUTBOX_EVALUATION_RESULT: 'skipped',
+      EVENT_NAME: event,
+      REF: event === 'push' ? 'refs/heads/topic' : 'refs/pull/1/merge',
+    };
+    for (const job of CI_JOBS) {
+      const key = job.toUpperCase().replace('-', '_');
+      env[`AFFECTED_${key}`] = 'true';
+      env[`${key}_RESULT`] = 'success';
+    }
+    const result = spawnSync(bashExecutable(), ['-e', '-o', 'pipefail'], {
+      input,
+      env,
+      encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(
+      result.status,
+      expectedStatus,
+      `${event} ${mutationResult}: ${result.stderr}`,
+    );
+  }
+});
+
 await test('the CI aggregate requires release compatibility on main and a skip on other events', () => {
   const gate = WORKFLOW.slice(WORKFLOW.indexOf('\n  ci:'));
   const run = gate.match(/^        run: \|\n((?: {10}[^\n]*\n|\n)+)/m)?.[1];
@@ -327,6 +380,8 @@ await test('the CI aggregate requires release compatibility on main and a skip o
         SHELL_SPECS_RESULT: 'success',
         DEV_RESTART_BUDGET_RESULT: 'success',
         CUSTOMER_WEB_CONTRACT_RESULT: 'success',
+        RUN_MUTATION_CHANGED: 'false',
+        MUTATION_CHANGED_RESULT: 'skipped',
         RUN_UNIT_REPEATABILITY: 'false',
         UNIT_REPEATABILITY_RESULT: 'skipped',
         PUBLISH_IMAGE_RESULT: releaseRequired ? 'success' : 'skipped',
