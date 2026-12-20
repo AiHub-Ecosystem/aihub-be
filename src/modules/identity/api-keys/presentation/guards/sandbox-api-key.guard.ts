@@ -14,6 +14,7 @@ import {
   authenticateApiKey,
   forbidden,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { AuthenticatedRequest } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
 import {
   type RequestEnvironmentConfig,
@@ -23,7 +24,6 @@ import {
   SANDBOX_ASSERTION_POLICY,
   type SandboxAssertionPolicyPort,
 } from '@/modules/identity/user-assertions/application/sandbox/sandbox-assertion-policy.port';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 function notFound(): AppError {
   return new AppError({
@@ -61,8 +61,17 @@ export class SandboxApiKeyGuard implements CanActivate {
     private readonly authenticator: ApiKeyAuthenticatorPort,
     @Inject(SANDBOX_ASSERTION_POLICY)
     private readonly policy: SandboxAssertionPolicyPort,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
-    private readonly configuration: RequestEnvironmentConfig,
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
+    private readonly configuration: Pick<
+      RequestEnvironmentConfig,
+      | 'AIHUB_RUNTIME_DATABASE_SCOPE'
+      | 'NODE_ENV'
+      | 'AIHUB_ALLOW_UNAUTHENTICATED_DEV'
+      | 'AIHUB_PRODUCTION_HOST'
+      | 'AIHUB_STAGING_HOST'
+      | 'AIHUB_DEVELOPMENT_HOST'
+      | 'AIHUB_SANDBOX_HOST'
+    >,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

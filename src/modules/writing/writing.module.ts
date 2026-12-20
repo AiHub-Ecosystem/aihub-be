@@ -17,6 +17,10 @@ import {
   ORGANIZATION_AUDIT_RECORDER,
   type OrganizationAuditRecorderPort,
 } from '@/modules/identity/public/organization-audit';
+import {
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from '@/modules/identity/shared/application/request-environment-config.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
   CONTROL_PLANE_PRISMA_CLIENT,
@@ -119,6 +123,13 @@ import { WritingV2GradingController } from './grading/presentation/writing-v2-gr
     WritingChartUploadController,
   ],
   providers: [
+    {
+      provide: REQUEST_ENVIRONMENT_CONFIG,
+      inject: [appConfig.KEY],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+      ): RequestEnvironmentConfig => configuration,
+    },
     SuccessEnvelopeInterceptor,
     {
       provide: WRITING_PRACTICE_EXERCISE_REPOSITORY,

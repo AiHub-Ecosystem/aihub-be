@@ -12,13 +12,13 @@ import {
   type AuthenticatedApiKey,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import type { OrganizationIdentityConfig } from '@/modules/identity/organization-identity-configuration/application/organization-identity-config-repository.port';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import type { UserAssertionReplayMarkerPort } from '@/modules/identity/user-assertions/application/user-assertion-replay-marker.port';
 import { UserAssertionVerifier } from '@/modules/identity/user-assertions/application/user-assertion-verifier';
 import { UserIdentityResolver } from '@/modules/identity/user-assertions/application/user-identity-resolver';
 import { USER_IDENTITY_RESOLVER } from '@/modules/identity/user-assertions/application/user-identity-resolver.port';
 import { HttpExceptionFilter } from '@/modules/metering/shared/presentation/http-exception.filter';
 import { END_USER_ERASURE_FENCE } from '@/modules/privacy/public/end-user-erasure-fence';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { GetSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/get-speaking-grading-job';
 import { SubmitSpeakingGradingJob } from '@/modules/speaking/grading-jobs/application/submit-speaking-grading-job';
 import { SpeakingGradingJobsController } from '@/modules/speaking/grading-jobs/presentation/speaking-grading-jobs.controller';
@@ -110,7 +110,7 @@ describe('Signed User Assertion clock rollback over HTTP', () => {
         },
         { provide: USER_IDENTITY_RESOLVER, useValue: resolver },
         {
-          provide: RUNTIME_PRESENTATION_CONFIGURATION,
+          provide: REQUEST_ENVIRONMENT_CONFIG,
           useValue: {
             AIHUB_RUNTIME_DATABASE_SCOPE: 'production',
             AIHUB_PRODUCTION_HOST: 'api.clock.test',

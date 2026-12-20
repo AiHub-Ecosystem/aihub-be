@@ -16,6 +16,7 @@ import {
   type ApiKeyAuthenticatorPort,
 } from '@/modules/identity/api-keys/application/authentication/api-key-authenticator.port';
 import { isAiServiceScope } from '@/modules/identity/api-keys/domain/api-key';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import {
   USER_IDENTITY_RESOLVER,
   type UserIdentityResolverPort,
@@ -24,7 +25,6 @@ import {
   END_USER_ERASURE_FENCE,
   type EndUserErasureFencePort,
 } from '@/modules/privacy/public/end-user-erasure-fence';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 import {
   authenticateApiKey,
@@ -45,7 +45,7 @@ export class ApiKeyUserIdentityGuard implements CanActivate {
     private readonly authenticator: ApiKeyAuthenticatorPort,
     @Inject(USER_IDENTITY_RESOLVER)
     private readonly resolver: UserIdentityResolverPort,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration: RequestEnvironmentConfig,
     @Inject(END_USER_ERASURE_FENCE)
     private readonly fence: EndUserErasureFencePort,

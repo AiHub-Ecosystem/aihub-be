@@ -6,17 +6,15 @@ import {
 } from '@nestjs/common';
 
 import { AppError } from '@/common/errors/app-error';
-import {
-  RUNTIME_PRESENTATION_CONFIGURATION,
-  type RuntimePresentationConfiguration,
-} from '@/modules/secrets/application/runtime-connection-configuration.port';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
+import type { RequestEnvironmentConfig } from './user-identity/request-environment';
 
 @Injectable()
 export class SandboxManagementGuard implements CanActivate {
   constructor(
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration: Pick<
-      RuntimePresentationConfiguration,
+      RequestEnvironmentConfig,
       'AIHUB_RUNTIME_DATABASE_SCOPE'
     >,
   ) {}

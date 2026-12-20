@@ -18,10 +18,10 @@ import { RedisContentRateLimiter } from '@/modules/content-proxy/infrastructure/
 import { ContentProxyController } from '@/modules/content-proxy/presentation/content-proxy.controller';
 import { ContentRateLimitGuard } from '@/modules/content-proxy/presentation/content-rate-limit.guard';
 import { PracticeContentApiKeyGuard } from '@/modules/identity/public/practice-content-api-key-guard';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import { HttpExceptionFilter } from '@/modules/metering/public/http-exception-filter';
 import { getMeteringEvidence } from '@/modules/metering/public/metering-evidence';
 import type { MeteringFinalizeInput } from '@/modules/metering/usage-recording/application/ports/metering-finalizer.port';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 import {
   API_KEY_AUTHENTICATOR,
   ApiKeyAuthenticator,
@@ -178,7 +178,7 @@ export async function createApp(scope: 'production' | 'sandbox') {
       ContentRateLimitGuard,
       { provide: API_KEY_AUTHENTICATOR, useValue: authenticator },
       {
-        provide: RUNTIME_PRESENTATION_CONFIGURATION,
+        provide: REQUEST_ENVIRONMENT_CONFIG,
         useValue: {
           NODE_ENV: 'test',
           AIHUB_ALLOW_UNAUTHENTICATED_DEV: false,

@@ -16,6 +16,7 @@ import {
   callerIsAuthenticated,
   parseRequestBody,
 } from '@/common/http/parsing/parse-request-body';
+import type { RuntimeConfiguration } from '@/config/runtime-configuration';
 import {
   type SpeakingGradeJsonInput,
   SpeakingGradeJsonRequestSchema,
@@ -27,16 +28,13 @@ import {
   type GradedPipelineEnginePort,
   createGradedPipelineContext,
 } from '@/modules/gateway/public/graded-pipeline';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import { GradedRequest } from '@/modules/identity/shared/presentation/access-control/graded-request.decorator';
 import { RequireOperation } from '@/modules/identity/shared/presentation/access-control/require-operation.decorator';
 import {
   type AuthenticatedRequest,
   getAuthenticatedApiKey,
 } from '@/modules/identity/shared/presentation/user-identity/authenticated-request';
-import {
-  RUNTIME_PRESENTATION_CONFIGURATION,
-  type RuntimePresentationConfiguration,
-} from '@/modules/secrets/application/runtime-connection-configuration.port';
 import { SpeakingRecordingAccess } from '@/modules/speaking/audio/application/speaking-recording-access';
 import {
   SPEAKING_AUDIO_URL_REJECTION_RECORDER,
@@ -66,7 +64,10 @@ interface ParsedJsonBody {
 function parseJsonBody(
   body: unknown,
   request: AuthenticatedRequest,
-  configuration: RuntimePresentationConfiguration,
+  configuration: Pick<
+    RuntimeConfiguration,
+    'SEAWEEDFS_AUDIO_ASSET_BUCKET' | 'SEAWEEDFS_BUCKET'
+  >,
   rejections: SpeakingAudioUrlRejectionRecorderPort,
 ): ParsedJsonBody {
   const parsed = parseRequestBody(
@@ -113,8 +114,11 @@ export class SpeakingGradingController {
     private readonly multipartParser: SpeakingMultipartParserPort,
     @Inject(SPEAKING_UPLOAD_CEILING)
     private readonly uploadCeiling: InFlightCeiling,
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
-    private readonly configuration: RuntimePresentationConfiguration,
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
+    private readonly configuration: Pick<
+      RuntimeConfiguration,
+      'SEAWEEDFS_AUDIO_ASSET_BUCKET' | 'SEAWEEDFS_BUCKET'
+    >,
     @Inject(SPEAKING_AUDIO_URL_REJECTION_RECORDER)
     private readonly urlRejections: SpeakingAudioUrlRejectionRecorderPort,
     @Inject(SpeakingRecordingAccess)

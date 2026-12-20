@@ -34,6 +34,7 @@ import {
   forbidden,
   forwardedVisitorIp,
 } from '@/modules/identity/api-keys/presentation/authenticate-api-key';
+import { REQUEST_ENVIRONMENT_CONFIG } from '@/modules/identity/shared/application/request-environment-config.port';
 import {
   ADDITIONAL_OPERATION_SCOPES_METADATA,
   REQUIRED_OPERATION_METADATA,
@@ -46,7 +47,6 @@ import {
   resolveAihubEnvironment,
 } from '@/modules/identity/shared/presentation/user-identity/request-environment';
 import { openMeteringEvidence } from '@/modules/metering/public/metering-evidence';
-import { RUNTIME_PRESENTATION_CONFIGURATION } from '@/modules/secrets/application/runtime-connection-configuration.port';
 
 function visitorIpForBffRequest(
   request: AuthenticatedRequest,
@@ -101,7 +101,7 @@ export class ApiKeyGuard implements CanActivate {
     @Inject(API_KEY_AUTHENTICATOR)
     private readonly authenticator: ApiKeyAuthenticatorPort,
     @Optional()
-    @Inject(RUNTIME_PRESENTATION_CONFIGURATION)
+    @Inject(REQUEST_ENVIRONMENT_CONFIG)
     private readonly configuration?: RequestEnvironmentConfig,
     @Optional()
     @Inject(WEB_SESSION_CLIENT_SECRET)

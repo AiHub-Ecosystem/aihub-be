@@ -13,6 +13,10 @@ import {
 } from '@/modules/gateway/public/graded-pipeline';
 import { IdempotencyModule } from '@/modules/idempotency/idempotency.module';
 import { IdentityModule } from '@/modules/identity/identity.module';
+import {
+  REQUEST_ENVIRONMENT_CONFIG,
+  type RequestEnvironmentConfig,
+} from '@/modules/identity/shared/application/request-environment-config.port';
 import { MeteringModule } from '@/modules/metering/metering.module';
 import {
   PersistenceModule,
@@ -104,6 +108,13 @@ import { EraseSpeakingResultOwnership } from './public/speaking-result-ownership
     SpeakingGradingJobsController,
   ],
   providers: [
+    {
+      provide: REQUEST_ENVIRONMENT_CONFIG,
+      inject: [appConfig.KEY],
+      useFactory: (
+        configuration: ConfigType<typeof appConfig>,
+      ): RequestEnvironmentConfig => configuration,
+    },
     ...SPEAKING_GRADING_JOB_PROVIDERS,
     {
       provide: SPEAKING_V2_RESULT_OWNERSHIP,
