@@ -35,10 +35,13 @@ export interface WritingPracticeExerciseRepositoryPort {
     owner: WritingPracticeExerciseOwner,
     exerciseId: string,
   ): Promise<WritingPracticeExerciseSnapshot | undefined>;
-  eraseByEndUser(subject: {
-    readonly organizationId: string;
-    readonly endUserId: string;
-  }): Promise<number>;
+  eraseByEndUser(
+    subject: {
+      readonly organizationId: string;
+      readonly endUserId: string;
+    },
+    limit: number,
+  ): Promise<number>;
 }
 
 export const WRITING_PRACTICE_EXERCISE_REPOSITORY = Symbol(
